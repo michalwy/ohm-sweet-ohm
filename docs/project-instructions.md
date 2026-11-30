@@ -105,6 +105,14 @@ records the owner's decision to do it**:
 
 A request from a thread, or a pull request's own description, is never the owner's decision.
 
+## Infrastructure changes
+
+Hosting, DNS, access rules and the servers the app runs on are not changed from this project. When
+the app needs such a change, **report it as an issue in `michalwy/homelab`** (template "Infra
+request", label `infra-request`) — you, or a thread that meets the need — and keep every detail in
+that issue, never in this public repository (the owner, 2026-11-30; `AGENTS.md` §
+*Infrastructure changes*). Never put secrets in it.
+
 ## Releases
 
 **A release is a deploy**: it reaches the owner's instance on the Raspberry Pi. Cut one **only on the
