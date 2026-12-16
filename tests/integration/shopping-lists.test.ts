@@ -8,6 +8,7 @@ import {
   updateShoppingList,
   deleteShoppingList,
   addShoppingListItem,
+  addShoppingListItems,
   updateShoppingListItem,
   removeShoppingListItem,
   getShoppingLists,
@@ -558,5 +559,30 @@ describe("shopping lists — quick-add part flow", () => {
     assert.equal(detail?.items.length, 1);
     assert.equal(detail?.items[0].partId, partId);
     assert.equal(detail?.items[0].quantity, "5");
+  });
+});
+
+describe("shopping lists — bulk add merges exactly", () => {
+  test("adding 0.2 to a line of 0.1 gives exactly 0.3 on the line and in plannedQty", async () => {
+    const suffix = uniqueSuffix("bulk-exact");
+    const { workspaceId, partId } = await createFixture(suffix);
+
+    const list = await createShoppingList({ workspaceId, name: "Bulk Exact" });
+    await addShoppingListItem({ workspaceId, listId: list.id, partId, quantity: "0.1" });
+    await addShoppingListItems({
+      workspaceId,
+      listId: list.id,
+      items: [{ partId, quantity: "0.2" }]
+    });
+
+    const detail = await getShoppingListDetail(workspaceId, list.id);
+    assert.equal(detail?.items.length, 1);
+    assert.equal(detail?.items[0].quantity, "0.3");
+
+    const part = await prisma.part.findUniqueOrThrow({
+      where: { id: partId },
+      select: { plannedQty: true }
+    });
+    assert.equal(part.plannedQty.toString(), "0.3");
   });
 });
