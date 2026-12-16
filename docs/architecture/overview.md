@@ -48,10 +48,11 @@ The same page offers a **Claude plugin** for download (#350, `src/server/plugin/
 instance on each download, it bundles the connector entry (this instance's MCP address, from
 `BETTER_AUTH_URL`) with skills kept in the repository as Markdown files.
 
-[ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16) has decided, and not yet
-built, three changes to the above: the MCP server moves to the SDK's second generation (#345) and
-also serves protocol revision 2026-07-28 (#346), and a grant, then a token, reaches a chosen set of
-workspaces or all of them, with every call still acting in exactly one (#348, #349).
+[ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16) moved the MCP server to the
+SDK's second generation, `@modelcontextprotocol/server` (#345), and has decided, not yet built, two
+more changes to the above: the server also serves protocol revision 2026-07-28 (#346), and a grant,
+then a token, reaches a chosen set of workspaces or all of them, with every call still acting in
+exactly one (#348, #349).
 
 The foundations (#274, #275) are in `src/server/api/` and `src/server/mcp/`. An operation (zod
 schemas plus permission, `*Operations.ts`) is bound to its service function by `implementOperation`;

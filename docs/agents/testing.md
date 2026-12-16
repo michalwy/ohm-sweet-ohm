@@ -29,6 +29,15 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
 - `tests/integration/tsconfig.json` with its `server-only` shim is required — do not remove it.
 - Add or update integration coverage when changing inventory mutations, concurrency-sensitive logic,
   or other server-side domain rules.
+- **The MCP wire record** (#345): `mcp-wire-record.test.ts` compares what `/api/mcp` answers on the
+  wire — the complete `tools/list` for a member and for an instance administrator, `initialize`, the
+  unknown-tool error and the protocol revisions served — with the JSON files in
+  `tests/integration/records/`. A change meant to alter what an MCP client sees (a tool, a
+  description, a schema, a revision) rewrites them in the same pull request with
+  `OSO_UPDATE_MCP_RECORD=1` set for that test file, and the diff of those files shows the change; a
+  change not meant to alter it leaves them alone and must pass. One tool sits on one line, so the
+  diff names the tools touched. Two pull requests that both change the record conflict there: the
+  second rebases and regenerates.
 
 ### Parallel worktrees
 

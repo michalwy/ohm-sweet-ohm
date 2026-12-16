@@ -1,16 +1,14 @@
 import "server-only";
 
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
-  CallToolRequestSchema,
-  ErrorCode,
-  ListToolsRequestSchema,
-  McpError,
+  ProtocolError,
+  ProtocolErrorCode,
+  Server,
+  WebStandardStreamableHTTPServerTransport,
   type CallToolResult,
   type Tool,
   type ToolAnnotations
-} from "@modelcontextprotocol/sdk/types.js";
+} from "@modelcontextprotocol/server";
 
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import { executeOperation } from "@/server/api/execute";
@@ -122,15 +120,20 @@ export function createMcpServer(actor: WorkspaceActor, tools: readonly McpTool[]
   });
   const toolsByName = new Map(tools.map((tool) => [tool.implementation.operation.name, tool]));
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  server.setRequestHandler("tools/list", async () => ({
     tools: tools.map(describeTool)
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
+  server.setRequestHandler("tools/call", async (request): Promise<CallToolResult> => {
     const tool = toolsByName.get(request.params.name);
 
     if (!tool) {
-      throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`);
+      // The SDK's first generation prefixed every protocol error's message with "MCP error <code>: ";
+      // the second does not. The prefix is kept, so that the error a client sees is unchanged (#345).
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `MCP error ${ProtocolErrorCode.InvalidParams}: Unknown tool: ${request.params.name}`
+      );
     }
 
     const result = await executeOperation(

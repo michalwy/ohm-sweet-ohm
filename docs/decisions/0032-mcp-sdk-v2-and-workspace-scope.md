@@ -59,6 +59,12 @@ server, stable tool names. This ADR keeps all of them.
      schemas, annotations, results, errors and the 401 challenge. A recorded `tools/list` answer,
      for a member and for an instance administrator, is taken before the change and must pass
      unchanged after it. The server keeps serving exactly the revisions it serves today.
+     *Built 2026-12-16 by #345*: `@modelcontextprotocol/server` 2.5.0 and, for the tests,
+     `@modelcontextprotocol/client` 2.5.0, moved with the SDK's codemod (`v1-to-v2`). The record
+     (`tests/integration/records/`, taken on 1.32.2) also holds `initialize`, the unknown-tool error
+     and the revisions served; all pass unchanged. One difference needed code: the first
+     generation's `McpError` prefixed its message with `MCP error <code>: `, its successor
+     `ProtocolError` does not, so the unknown-tool error writes the prefix itself.
   2. **#346 — the protocol** (§ 2).
 
 ### 2. Protocol revisions served
