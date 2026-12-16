@@ -8,6 +8,12 @@ import { getCurrentSession } from "@/server/auth/currentContext";
 import { FEEDBACK_STATUSES, type FeedbackStatus } from "@/server/feedback/feedbackPolicy";
 
 import {
+  archiveWorkspaceAs,
+  attachUserAs,
+  deleteWorkspaceAs,
+  detachUserAs,
+  restoreWorkspaceAs,
+  setMemberRolesAs,
   deleteUserAs,
   deleteUserDataAs,
   setRegistrationOpenAs,
@@ -15,6 +21,7 @@ import {
   type AdminActionResult
 } from "./adminActionCore";
 import type { AdminDeletionResult } from "./adminUsers";
+import type { AdminWorkspace } from "./adminWorkspaces";
 
 /**
  * The admin panel's server actions (#324, feedback triage #325). Each acts for the signed-in user, and refuses anyone who
@@ -59,6 +66,69 @@ export async function updateFeedbackAction(
     await updateFeedbackAs(await sessionUserId(), String(feedbackId), {
       status,
       issueUrl: typeof input?.issueUrl === "string" ? input.issueUrl : undefined
+    })
+  );
+}
+
+function roleNameList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
+}
+
+export async function archiveWorkspaceAction(workspaceId: string): Promise<AdminActionResult<AdminWorkspace>> {
+  return revalidateOnSuccess(await archiveWorkspaceAs(await sessionUserId(), String(workspaceId)));
+}
+
+export async function restoreWorkspaceAction(workspaceId: string): Promise<AdminActionResult<AdminWorkspace>> {
+  return revalidateOnSuccess(await restoreWorkspaceAs(await sessionUserId(), String(workspaceId)));
+}
+
+export async function deleteWorkspaceAction(
+  workspaceId: string,
+  confirmSlug: string
+): Promise<AdminActionResult<AdminWorkspace>> {
+  return revalidateOnSuccess(
+    await deleteWorkspaceAs(await sessionUserId(), String(workspaceId), String(confirmSlug ?? ""))
+  );
+}
+
+export async function attachUserAction(input: {
+  workspaceId: string;
+  userId?: string;
+  email?: string;
+  roleNames: string[];
+}): Promise<AdminActionResult<AdminWorkspace>> {
+  return revalidateOnSuccess(
+    await attachUserAs(await sessionUserId(), {
+      workspaceId: String(input?.workspaceId ?? ""),
+      userId: typeof input?.userId === "string" && input.userId ? input.userId : undefined,
+      email: typeof input?.email === "string" && input.email ? input.email : undefined,
+      roleNames: roleNameList(input?.roleNames)
+    })
+  );
+}
+
+export async function setMemberRolesAction(input: {
+  workspaceId: string;
+  userId: string;
+  roleNames: string[];
+}): Promise<AdminActionResult<AdminWorkspace>> {
+  return revalidateOnSuccess(
+    await setMemberRolesAs(await sessionUserId(), {
+      workspaceId: String(input?.workspaceId ?? ""),
+      userId: String(input?.userId ?? ""),
+      roleNames: roleNameList(input?.roleNames)
+    })
+  );
+}
+
+export async function detachUserAction(input: {
+  workspaceId: string;
+  userId: string;
+}): Promise<AdminActionResult<AdminWorkspace>> {
+  return revalidateOnSuccess(
+    await detachUserAs(await sessionUserId(), {
+      workspaceId: String(input?.workspaceId ?? ""),
+      userId: String(input?.userId ?? "")
     })
   );
 }

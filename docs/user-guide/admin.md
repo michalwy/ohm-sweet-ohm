@@ -5,7 +5,7 @@ title: Instance administration
 # Instance administration
 
 The **instance administration** panel lets the person who runs an OSO instance see who uses it and
-how much, clean up accounts, open or close registration, read the feedback people send, and check that stored stock quantities match their sources — without touching the database. It is
+how much, clean up accounts and workspaces, put people into workspaces, open or close registration, read the feedback people send, and check that stored stock quantities match their sources — without touching the database. It is
 for the whole instance, not for one workspace.
 
 ## Who is the administrator
@@ -13,6 +13,8 @@ for the whole instance, not for one workspace.
 The **first account created on the instance** is its administrator. Only the administrator sees the
 **Instance administration** button on the Workspaces screen (`/admin`); anyone else who opens the
 address gets *page not found*, and the panel's actions and the admin MCP tools refuse them.
+
+The panel's header shows the OSO version the instance runs (*dev* outside a release).
 
 ## Accounts
 
@@ -35,6 +37,49 @@ asks you to type the account's email to confirm.
   author.
 
 You cannot delete your own account or an administrator's here.
+
+## Workspaces
+
+**Workspaces** in the panel (`/admin/workspaces`) lists every workspace on the instance, oldest
+first: its name and address (`/w/<slug>`), when it was created, its state, how many members it has
+and the storage it uses. **Active**, **Archived** and **All** at the top filter it. An archived
+workspace shows the date it will be **deleted automatically** (the retention period after archiving,
+30 days unless the instance sets another).
+
+Open a workspace to see its members — email, name, roles, and when they joined; **Administers**
+marks a member whose role lets them manage the workspace — and to act on it. The panel never shows
+what is inside a workspace (parts, stock, orders).
+
+- **Archive** — the members can no longer open it until it is restored, and it is deleted
+  automatically after the retention period, exactly as when its own administrator archives it.
+- **Restore** — an archived workspace comes back as it was.
+- **Delete permanently** — only for an archived workspace: type its slug to confirm. The deletion
+  runs in the background; the workspace shows **Deletion in progress** and cannot be restored, then
+  disappears. **This cannot be undone.**
+
+Nobody is notified of any of these.
+
+## Members
+
+The administrator can put an existing account into any active workspace, change what it may do
+there, or take it out — to set up a workspace for somebody, fix a mistake or help someone who lost
+access. (Workspace owners managing their own members is a separate, later feature.)
+
+- On a workspace's page, **Attach an account** asks for the email of an existing account and a role
+  of the workspace (**owner** by default; also **editor**, **reader**…). Someone without an account
+  registers first.
+- On an account's page, **Attach to a workspace** lists the active workspaces it is not in yet.
+- **Roles** in a member's row changes their roles; **Detach** takes them out of the workspace. On an
+  account's page, **Detach** is in each workspace's row.
+
+Nobody is notified; the change is felt on the person's next page. Records a detached person made in
+the workspace stay. Refused, with the reason on screen:
+
+- attaching an account that already is a member;
+- any change to an **archived** workspace — restore it first;
+- detaching or demoting the workspace's **last member who administers it** (the owner role), its last
+  member included: nobody could manage it any more. Give another member the owner role first, or
+  archive the workspace.
 
 ## Storage
 
@@ -99,7 +144,11 @@ it; the administrator also gets it from Claude as `admin_get_stock_integrity` (b
 
 The same operations are MCP tools, offered only when the token's or connected app's user is the
 administrator: `admin_list_users`, `admin_get_user`, `admin_delete_user` (`deleteData` to delete the
-solely owned workspaces too), `admin_delete_user_data`, `admin_get_storage_usage`,
+solely owned workspaces too), `admin_delete_user_data`, for workspaces `admin_list_workspaces`
+(`state`: active, archived or all), `admin_get_workspace`, `admin_archive_workspace`,
+`admin_restore_workspace`, `admin_delete_workspace` (`confirmSlug` repeats the slug), for members
+`admin_attach_user` (by `userId` or `email`, with `roleNames`), `admin_set_member_roles`,
+`admin_detach_user`, `admin_get_storage_usage`,
 `admin_get_stock_integrity` (`workspaceId` for one workspace), `admin_get_registration`, `admin_set_registration_open`, and for feedback `admin_list_feedback`
 (`status` to show only new or triaged reports), `admin_get_feedback` and `admin_update_feedback`
 (status and issue URL). The tools that change something need a

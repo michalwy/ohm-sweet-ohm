@@ -14,6 +14,29 @@ import {
   adminSetRegistrationOpenOperation
 } from "./adminOperations";
 import { getStorageUsage } from "./adminStorage";
+import { assertSlugConfirmed } from "./adminActionCore";
+import {
+  adminArchiveWorkspaceOperation,
+  adminAttachUserOperation,
+  adminDeleteWorkspaceOperation,
+  adminDetachUserOperation,
+  adminGetWorkspaceOperation,
+  adminListWorkspacesOperation,
+  adminRestoreWorkspaceOperation,
+  adminSetMemberRolesOperation
+} from "./adminWorkspaceOperations";
+import {
+  adminArchiveWorkspace,
+  adminAttachUser,
+  adminDeleteWorkspace,
+  adminDetachUser,
+  adminRestoreWorkspace,
+  adminSetMemberRoles,
+  getAdminWorkspace,
+  listAdminWorkspaces,
+  type AdminWorkspace,
+  type AdminWorkspaceSummary
+} from "./adminWorkspaces";
 import { deleteAdminUser, deleteAdminUserData, getAdminUser, listAdminUsers, type AdminUser } from "./adminUsers";
 import { requireInstanceAdminActor } from "./instanceAdmin";
 import { getStockIntegrityReport } from "./stockIntegrity";
@@ -91,5 +114,105 @@ export const adminGetStockIntegrityImplementation = implementUserOperation(
     await requireInstanceAdminActor(actor, { write: false });
 
     return getStockIntegrityReport({ workspaceId: input.workspaceId });
+  }
+);
+
+function iso(date: Date | null) {
+  return date?.toISOString() ?? null;
+}
+
+export function toAdminWorkspaceSummaryOutput(workspace: AdminWorkspaceSummary) {
+  return {
+    id: workspace.id,
+    name: workspace.name,
+    slug: workspace.slug,
+    createdAt: workspace.createdAt.toISOString(),
+    state: workspace.state,
+    archivedAt: iso(workspace.archivedAt),
+    deletionDueAt: iso(workspace.deletionDueAt),
+    deletionScheduledAt: iso(workspace.deletionScheduledAt),
+    memberCount: workspace.memberCount,
+    bytes: workspace.bytes
+  };
+}
+
+export function toAdminWorkspaceOutput(workspace: AdminWorkspace) {
+  return {
+    ...toAdminWorkspaceSummaryOutput(workspace),
+    roles: workspace.roles,
+    members: workspace.members.map((member) => ({ ...member, joinedAt: member.joinedAt.toISOString() }))
+  };
+}
+
+export const adminListWorkspacesImplementation = implementUserOperation(
+  adminListWorkspacesOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: false });
+
+    return { workspaces: (await listAdminWorkspaces(input.state)).map(toAdminWorkspaceSummaryOutput) };
+  }
+);
+
+export const adminGetWorkspaceImplementation = implementUserOperation(
+  adminGetWorkspaceOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: false });
+
+    return toAdminWorkspaceOutput(await getAdminWorkspace(input.workspaceId));
+  }
+);
+
+export const adminArchiveWorkspaceImplementation = implementUserOperation(
+  adminArchiveWorkspaceOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: true });
+
+    return toAdminWorkspaceOutput(await adminArchiveWorkspace(actor.user.id, input.workspaceId));
+  }
+);
+
+export const adminRestoreWorkspaceImplementation = implementUserOperation(
+  adminRestoreWorkspaceOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: true });
+
+    return toAdminWorkspaceOutput(await adminRestoreWorkspace(actor.user.id, input.workspaceId));
+  }
+);
+
+export const adminDeleteWorkspaceImplementation = implementUserOperation(
+  adminDeleteWorkspaceOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: true });
+    await assertSlugConfirmed(input.workspaceId, input.confirmSlug);
+
+    return toAdminWorkspaceOutput(await adminDeleteWorkspace(actor.user.id, input.workspaceId));
+  }
+);
+
+export const adminAttachUserImplementation = implementUserOperation(
+  adminAttachUserOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: true });
+
+    return toAdminWorkspaceOutput(await adminAttachUser(actor.user.id, input));
+  }
+);
+
+export const adminSetMemberRolesImplementation = implementUserOperation(
+  adminSetMemberRolesOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: true });
+
+    return toAdminWorkspaceOutput(await adminSetMemberRoles(actor.user.id, input));
+  }
+);
+
+export const adminDetachUserImplementation = implementUserOperation(
+  adminDetachUserOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: true });
+
+    return toAdminWorkspaceOutput(await adminDetachUser(actor.user.id, input));
   }
 );

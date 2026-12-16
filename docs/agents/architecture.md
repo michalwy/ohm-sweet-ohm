@@ -75,6 +75,14 @@ the decision — fix this file.
   measured in PostgreSQL (`adminStorage.ts`): row bytes per workspace across every table with
   `workspaceId` plus the listed child tables — a new child table without `workspaceId` must be added
   to `CHILD_TABLES` to be counted.
+- **Admin workspaces and memberships (#437, #438)** — `adminWorkspaces.ts`. The panel reaches any
+  workspace's lifecycle and members, never its contents. Archive / restore / permanent deletion reuse
+  the workspace's own lifecycle (`archiveMutations.ts`, `enqueueWorkspaceDeletion` with trigger
+  `manual`), with the same rules as a workspace administrator: delete only when archived, restore
+  only while no deletion is scheduled; no second soft-delete. Attach / set roles / detach act on
+  `WorkspaceMember` with the workspace's own roles, refuse an archived workspace, and keep at least
+  one member whose roles hold `admin` (detaching the last member included). This is the instance
+  administrator's tool, not workspace member management (#58).
 - **Stock integrity report (#422)** — `getStockIntegrityReport` (`src/server/admin/stockIntegrity.ts`,
   page `/admin/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
   only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,

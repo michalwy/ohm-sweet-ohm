@@ -293,6 +293,33 @@ export const adminMcpTools: readonly McpTool[] = [
     destructive: false,
     idempotent: true
   }),
+  defineMcpTool("List workspaces (admin)", adminApi.adminListWorkspacesImplementation, { readOnly: true }),
+  defineMcpTool("Get a workspace (admin)", adminApi.adminGetWorkspaceImplementation, { readOnly: true }),
+  defineMcpTool("Archive a workspace (admin)", adminApi.adminArchiveWorkspaceImplementation, {
+    readOnly: false,
+    destructive: true
+  }),
+  defineMcpTool("Restore a workspace (admin)", adminApi.adminRestoreWorkspaceImplementation, {
+    readOnly: false,
+    destructive: false
+  }),
+  defineMcpTool("Delete a workspace permanently (admin)", adminApi.adminDeleteWorkspaceImplementation, {
+    readOnly: false,
+    destructive: true
+  }),
+  defineMcpTool("Attach an account to a workspace (admin)", adminApi.adminAttachUserImplementation, {
+    readOnly: false,
+    destructive: false
+  }),
+  defineMcpTool("Set a member's roles (admin)", adminApi.adminSetMemberRolesImplementation, {
+    readOnly: false,
+    destructive: true,
+    idempotent: true
+  }),
+  defineMcpTool("Detach an account from a workspace (admin)", adminApi.adminDetachUserImplementation, {
+    readOnly: false,
+    destructive: true
+  }),
   defineMcpTool("List feedback (admin)", feedbackApi.adminListFeedbackImplementation, { readOnly: true }),
   defineMcpTool("Get feedback (admin)", feedbackApi.adminGetFeedbackImplementation, { readOnly: true }),
   defineMcpTool("Triage feedback (admin)", feedbackApi.adminUpdateFeedbackImplementation, {
