@@ -99,6 +99,10 @@ jobs:
     services:
       postgres:
         image: postgres:18-alpine
+        # Pulled as the Docker Hub user (#398); with the secrets absent the runner pulls anonymously.
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: oso
           POSTGRES_PASSWORD: oso_e2e_password
@@ -171,9 +175,23 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
 
+    env:
+      # Only the user name, for the login step's condition; the token stays in `secrets` (#398).
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v7.0.0
+
+      # Docker Hub rate-limits anonymous pulls (#398). Log in before Buildx starts, so BuildKit's own
+      # image and the Dockerfile's Docker Hub base image are pulled as an authenticated user.
+      # Skipped while the secrets are absent (forks, or before they were added).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.2.0
@@ -225,10 +243,21 @@ jobs:
 
     env:
       IMAGE_NAME: ghcr.io/${{ github.repository }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v7.0.0
+
+      # Docker Hub rate-limits anonymous pulls (#398). Log in before Buildx starts, so BuildKit's own
+      # image and the Dockerfile's Docker Hub base image are pulled as an authenticated user.
+      # Skipped while the secrets are absent (forks, or before they were added).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.2.0
@@ -294,6 +323,7 @@ jobs:
 
     env:
       IMAGE_NAME: ghcr.io/${{ github.repository }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
 
     steps:
       - name: Download the digests
@@ -302,6 +332,16 @@ jobs:
           path: ${{ runner.temp }}/digests
           pattern: image-digest-*
           merge-multiple: true
+
+      # Docker Hub rate-limits anonymous pulls (#398). Log in before Buildx starts, so BuildKit's own
+      # image and the Dockerfile's Docker Hub base image are pulled as an authenticated user.
+      # Skipped while the secrets are absent (forks, or before they were added).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.2.0
