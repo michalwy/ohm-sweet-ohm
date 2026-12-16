@@ -1625,32 +1625,32 @@ export async function deleteBuild({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  const build = await prisma.build.findFirst({
-    where: { id: buildId, workspaceId },
-    select: {
-      id: true,
-      state: true,
-      targetQuantity: true,
-      designRevision: { select: { design: { select: { outputPartId: true } } } },
-      lineItems: { select: { allocations: { select: { partId: true, quantity: true } } } }
+  return runBuildTransaction(async (tx) => {
+    await lockBuildOrThrow(tx, workspaceId, buildId);
+    const build = await tx.build.findFirstOrThrow({
+      where: { id: buildId, workspaceId },
+      select: {
+        id: true,
+        state: true,
+        targetQuantity: true,
+        designRevision: { select: { design: { select: { outputPartId: true } } } },
+        lineItems: { select: { allocations: { select: { partId: true, quantity: true } } } }
+      }
+    });
+
+    if (build.state !== "ALLOCATING" && build.state !== "CANCELLED") {
+      throw new BuildActionError("build-not-deletable");
     }
-  });
-  if (!build) return { ok: false, error: "build-not-found" };
 
-  if (build.state !== "ALLOCATING" && build.state !== "CANCELLED") {
-    return { ok: false, error: "build-not-deletable" };
-  }
-
-  // An ALLOCATING build holds live allocatedQty/plannedQty (ADR 0025) from the moment it's created,
-  // so deleting it must release those the same way cancelling would. A CANCELLED build already
-  // released its holds when it was cancelled.
-  if (build.state === "ALLOCATING") {
-    const requiredByPart = aggregateRequirementsByPart(
-      build.lineItems.flatMap((line) =>
-        line.allocations.map((a) => ({ partId: a.partId, required: a.quantity }))
-      )
-    );
-    await prisma.$transaction(async (tx) => {
+    // An ALLOCATING build holds live allocatedQty/plannedQty (ADR 0025) from the moment it's created,
+    // so deleting it must release those the same way cancelling would. A CANCELLED build already
+    // released its holds when it was cancelled.
+    if (build.state === "ALLOCATING") {
+      const requiredByPart = aggregateRequirementsByPart(
+        build.lineItems.flatMap((line) =>
+          line.allocations.map((a) => ({ partId: a.partId, required: a.quantity }))
+        )
+      );
       if (requiredByPart.size > 0) {
         await lockParts(tx, workspaceId, [...requiredByPart.keys()]);
         for (const [partId, amount] of requiredByPart) {
@@ -1662,13 +1662,10 @@ export async function deleteBuild({
         where: { id: build.designRevision.design.outputPartId },
         data: { plannedQty: { decrement: build.targetQuantity } }
       });
-      await tx.build.delete({ where: { id: buildId } });
-    });
-    return { ok: true, data: null };
-  }
-
-  await prisma.build.delete({ where: { id: buildId } });
-  return { ok: true, data: null };
+    }
+    await tx.build.delete({ where: { id: buildId } });
+    return null;
+  });
 }
 
 // --- Mutations: allocation ---
@@ -1699,6 +1696,7 @@ export async function setBuildLineAllocations({
     select: { id: true, buildId: true, build: { select: { state: true } } }
   });
   if (!line) return { ok: false, error: "build-line-not-found" };
+  // Fast refusal; the state is checked again under the build lock below.
   if (line.build.state !== "ALLOCATING") return { ok: false, error: "build-not-editable" };
 
   for (const entry of entries) {
@@ -1716,11 +1714,6 @@ export async function setBuildLineAllocations({
     }
   }
 
-  // Stock guard: never allocate more of a part than is available — on hand (currentStock −
-  // reservedQty) plus incoming (onOrderQty + inProductionQty, #185) — nor more at a (part,
-  // location) than that location physically holds (incoming stock has no location, so it never
-  // enters the per-location check below). The build holds no hard reservation of its own yet —
-  // availability is otherwise-committed/incoming stock.
   const perPart = new Map<string, number>();
   const perPartLocation = new Map<string, { partId: string; locationId: string; qty: number }>();
   for (const entry of entries) {
@@ -1736,78 +1729,63 @@ export async function setBuildLineAllocations({
     }
   }
 
-  // Stock claimed by the build's other lines must be reserved for them, so it is netted out of
-  // what this line may draw (parts are shared workspace stock).
-  const otherAllocations = await prisma.buildLineAllocation.findMany({
-    where: { workspaceId, buildLineItem: { buildId: line.buildId }, buildLineItemId: { not: buildLineItemId } },
-    select: { partId: true, sourceLocationId: true, quantity: true }
-  });
-  const otherByPart = new Map<string, number>();
-  const otherByPartLocation = new Map<string, number>();
-  for (const a of otherAllocations) {
-    otherByPart.set(a.partId, (otherByPart.get(a.partId) ?? 0) + a.quantity);
-    if (a.sourceLocationId) {
-      const key = partLocationKey(a.partId, a.sourceLocationId);
-      otherByPartLocation.set(key, (otherByPartLocation.get(key) ?? 0) + a.quantity);
-    }
-  }
+  // Everything that depends on the build's state or on its saved allocations is read after the
+  // build row is locked, so a repeated or overlapping save sees the previous one's result (#371).
+  return runBuildTransaction(async (tx) => {
+    await lockBuildOrThrow(tx, workspaceId, line.buildId);
+    const build = await tx.build.findFirstOrThrow({
+      where: { id: line.buildId, workspaceId },
+      select: { state: true }
+    });
+    if (build.state !== "ALLOCATING") throw new BuildActionError("build-not-editable");
 
-  const parts = await prisma.part.findMany({
-    where: { id: { in: [...perPart.keys()] }, workspaceId },
-    select: {
-      id: true,
-      currentStock: true,
-      reservedQty: true,
-      onOrderQty: true,
-      inProductionQty: true
-    }
-  });
-  const availableById = new Map(
-    parts.map((p) => [
-      p.id,
-      p.currentStock.minus(p.reservedQty).plus(p.onOrderQty).plus(p.inProductionQty)
-    ])
-  );
-  for (const [partId, qty] of perPart) {
-    const available = (availableById.get(partId) ?? new Prisma.Decimal(0)).minus(
-      otherByPart.get(partId) ?? 0
-    );
-    if (available.lessThan(qty)) return { ok: false, error: "insufficient-available-stock" };
-  }
-
-  const balancesByPart = new Map<string, Map<string, Prisma.Decimal>>();
-  for (const { partId, locationId, qty } of perPartLocation.values()) {
-    let balances = balancesByPart.get(partId);
-    if (!balances) {
-      balances = await getPartLocationBalances({ workspaceId, partId });
-      balancesByPart.set(partId, balances);
-    }
-    const balance = (balances.get(locationId) ?? new Prisma.Decimal(0)).minus(
-      otherByPartLocation.get(partLocationKey(partId, locationId)) ?? 0
-    );
-    if (balance.lessThan(qty)) return { ok: false, error: "insufficient-location-stock" };
-  }
-
-  // Live allocatedQty maintenance (ADR 0025): diff this line's previously-persisted entries
-  // against the new ones and apply the per-part delta, instead of deferring to a bulk "allocate".
-  const oldEntries = await prisma.buildLineAllocation.findMany({
-    where: { buildLineItemId },
-    select: { partId: true, quantity: true }
-  });
-  const oldPerPart = new Map<string, number>();
-  for (const e of oldEntries) oldPerPart.set(e.partId, (oldPerPart.get(e.partId) ?? 0) + e.quantity);
-  const deltaByPart = new Map<string, number>();
-  for (const partId of new Set([...perPart.keys(), ...oldPerPart.keys()])) {
-    const delta = (perPart.get(partId) ?? 0) - (oldPerPart.get(partId) ?? 0);
-    if (delta !== 0) deltaByPart.set(partId, delta);
-  }
-
-  await prisma.$transaction(async (tx) => {
-    if (deltaByPart.size > 0) {
-      await lockParts(tx, workspaceId, [...deltaByPart.keys()]);
-      for (const [partId, delta] of deltaByPart) {
-        await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: delta } } });
+    // Stock claimed by the build's other lines must be reserved for them, so it is netted out of
+    // what this line may draw (parts are shared workspace stock).
+    const otherAllocations = await tx.buildLineAllocation.findMany({
+      where: { workspaceId, buildLineItem: { buildId: line.buildId }, buildLineItemId: { not: buildLineItemId } },
+      select: { partId: true, sourceLocationId: true, quantity: true }
+    });
+    const otherByPart = new Map<string, number>();
+    const otherByPartLocation = new Map<string, number>();
+    for (const a of otherAllocations) {
+      otherByPart.set(a.partId, (otherByPart.get(a.partId) ?? 0) + a.quantity);
+      if (a.sourceLocationId) {
+        const key = partLocationKey(a.partId, a.sourceLocationId);
+        otherByPartLocation.set(key, (otherByPartLocation.get(key) ?? 0) + a.quantity);
       }
+    }
+
+    // Live allocatedQty maintenance (ADR 0025): diff this line's previously-persisted entries
+    // against the new ones and apply the per-part delta, instead of deferring to a bulk "allocate".
+    const oldEntries = await tx.buildLineAllocation.findMany({
+      where: { buildLineItemId },
+      select: { partId: true, quantity: true }
+    });
+    const oldPerPart = new Map<string, number>();
+    for (const e of oldEntries) oldPerPart.set(e.partId, (oldPerPart.get(e.partId) ?? 0) + e.quantity);
+
+    await lockParts(tx, workspaceId, [...new Set([...perPart.keys(), ...oldPerPart.keys()])]);
+
+    // Stock guard: never allocate more of a part than is available — on hand (currentStock −
+    // reservedQty) plus incoming (onOrderQty + inProductionQty, #185) — nor more at a (part,
+    // location) than that location physically holds (incoming stock has no location, so it never
+    // enters the per-location check below). The build holds no hard reservation of its own yet —
+    // availability is otherwise-committed/incoming stock.
+    await assertAllocationStock(tx, {
+      workspaceId,
+      perPart,
+      perPartLocation,
+      otherByPart,
+      otherByPartLocation
+    });
+
+    const deltaByPart = new Map<string, number>();
+    for (const partId of new Set([...perPart.keys(), ...oldPerPart.keys()])) {
+      const delta = (perPart.get(partId) ?? 0) - (oldPerPart.get(partId) ?? 0);
+      if (delta !== 0) deltaByPart.set(partId, delta);
+    }
+    for (const [partId, delta] of deltaByPart) {
+      await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: delta } } });
     }
     await tx.buildLineAllocation.deleteMany({ where: { buildLineItemId } });
     if (entries.length > 0) {
@@ -1821,9 +1799,8 @@ export async function setBuildLineAllocations({
         }))
       });
     }
+    return null;
   });
-
-  return { ok: true, data: null };
 }
 
 /**
@@ -1852,13 +1829,10 @@ export async function setBuildAllocations({
 
   const build = await prisma.build.findFirst({
     where: { id: buildId, workspaceId },
-    select: {
-      id: true,
-      state: true,
-      lineItems: { select: { id: true, allocations: { select: { partId: true, quantity: true } } } }
-    }
+    select: { id: true, state: true, lineItems: { select: { id: true } } }
   });
   if (!build) return { ok: false, error: "build-not-found" };
+  // Fast refusal; the state is checked again under the build lock below.
   if (build.state !== "ALLOCATING") return { ok: false, error: "build-not-editable" };
 
   const lineIds = new Set(build.lineItems.map((l) => l.id));
@@ -1882,7 +1856,6 @@ export async function setBuildAllocations({
     }
   }
 
-  // Aggregate stock guard across the whole build at once — this is what makes per-line saves safe.
   const perPart = new Map<string, number>();
   const perPartLocation = new Map<string, { partId: string; locationId: string; qty: number }>();
   for (const entry of allEntries) {
@@ -1898,7 +1871,78 @@ export async function setBuildAllocations({
     }
   }
 
-  const parts = await prisma.part.findMany({
+  // The state and the previously saved rows are read after the build row is locked, so a repeated
+  // or overlapping save diffs against the previous one's result instead of applying twice (#371).
+  return runBuildTransaction(async (tx) => {
+    await lockBuildOrThrow(tx, workspaceId, buildId);
+    const locked = await tx.build.findFirstOrThrow({
+      where: { id: buildId, workspaceId },
+      select: {
+        state: true,
+        lineItems: { select: { allocations: { select: { partId: true, quantity: true } } } }
+      }
+    });
+    if (locked.state !== "ALLOCATING") throw new BuildActionError("build-not-editable");
+
+    // Live allocatedQty maintenance (ADR 0025): diff the build's previously-persisted entries
+    // (across all lines) against the new aggregate and apply the per-part delta.
+    const oldPerPart = new Map<string, number>();
+    for (const l of locked.lineItems) {
+      for (const a of l.allocations) oldPerPart.set(a.partId, (oldPerPart.get(a.partId) ?? 0) + a.quantity);
+    }
+
+    await lockParts(tx, workspaceId, [...new Set([...perPart.keys(), ...oldPerPart.keys()])]);
+
+    // Aggregate stock guard across the whole build at once — this is what makes per-line saves safe.
+    await assertAllocationStock(tx, { workspaceId, perPart, perPartLocation });
+
+    const deltaByPart = new Map<string, number>();
+    for (const partId of new Set([...perPart.keys(), ...oldPerPart.keys()])) {
+      const delta = (perPart.get(partId) ?? 0) - (oldPerPart.get(partId) ?? 0);
+      if (delta !== 0) deltaByPart.set(partId, delta);
+    }
+    for (const [partId, delta] of deltaByPart) {
+      await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: delta } } });
+    }
+    await tx.buildLineAllocation.deleteMany({ where: { buildLineItem: { buildId } } });
+    const data = lines.flatMap((line) =>
+      line.entries.map((entry) => ({
+        workspaceId,
+        buildLineItemId: line.buildLineItemId,
+        partId: entry.partId,
+        sourceLocationId: entry.sourceLocationId,
+        quantity: entry.quantity
+      }))
+    );
+    if (data.length > 0) await tx.buildLineAllocation.createMany({ data });
+    return null;
+  });
+}
+
+/**
+ * Stock guard shared by the allocation saves: a part's requested total may not exceed what is
+ * available — on hand (currentStock − reservedQty) plus incoming (onOrderQty + inProductionQty,
+ * #185) — and a (part, location) total may not exceed what that location holds. Quantities claimed
+ * by the build's other lines (`otherBy…`) are netted out first. Runs inside the save's transaction
+ * with the parts locked; throws {@link BuildActionError}.
+ */
+async function assertAllocationStock(
+  tx: Prisma.TransactionClient,
+  {
+    workspaceId,
+    perPart,
+    perPartLocation,
+    otherByPart = new Map(),
+    otherByPartLocation = new Map()
+  }: {
+    workspaceId: string;
+    perPart: Map<string, number>;
+    perPartLocation: Map<string, { partId: string; locationId: string; qty: number }>;
+    otherByPart?: Map<string, number>;
+    otherByPartLocation?: Map<string, number>;
+  }
+): Promise<void> {
+  const parts = await tx.part.findMany({
     where: { id: { in: [...perPart.keys()] }, workspaceId },
     select: {
       id: true,
@@ -1915,54 +1959,24 @@ export async function setBuildAllocations({
     ])
   );
   for (const [partId, qty] of perPart) {
-    const available = availableById.get(partId) ?? new Prisma.Decimal(0);
-    if (available.lessThan(qty)) return { ok: false, error: "insufficient-available-stock" };
+    const available = (availableById.get(partId) ?? new Prisma.Decimal(0)).minus(
+      otherByPart.get(partId) ?? 0
+    );
+    if (available.lessThan(qty)) throw new BuildActionError("insufficient-available-stock");
   }
 
   const balancesByPart = new Map<string, Map<string, Prisma.Decimal>>();
   for (const { partId, locationId, qty } of perPartLocation.values()) {
     let balances = balancesByPart.get(partId);
     if (!balances) {
-      balances = await getPartLocationBalances({ workspaceId, partId });
+      balances = await getPartLocationBalancesWithDb(tx, { workspaceId, partId });
       balancesByPart.set(partId, balances);
     }
-    const balance = balances.get(locationId) ?? new Prisma.Decimal(0);
-    if (balance.lessThan(qty)) return { ok: false, error: "insufficient-location-stock" };
-  }
-
-  // Live allocatedQty maintenance (ADR 0025): diff the build's previously-persisted entries
-  // (across all lines) against the new aggregate and apply the per-part delta.
-  const oldPerPart = new Map<string, number>();
-  for (const l of build.lineItems) {
-    for (const a of l.allocations) oldPerPart.set(a.partId, (oldPerPart.get(a.partId) ?? 0) + a.quantity);
-  }
-  const deltaByPart = new Map<string, number>();
-  for (const partId of new Set([...perPart.keys(), ...oldPerPart.keys()])) {
-    const delta = (perPart.get(partId) ?? 0) - (oldPerPart.get(partId) ?? 0);
-    if (delta !== 0) deltaByPart.set(partId, delta);
-  }
-
-  await prisma.$transaction(async (tx) => {
-    if (deltaByPart.size > 0) {
-      await lockParts(tx, workspaceId, [...deltaByPart.keys()]);
-      for (const [partId, delta] of deltaByPart) {
-        await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: delta } } });
-      }
-    }
-    await tx.buildLineAllocation.deleteMany({ where: { buildLineItem: { buildId } } });
-    const data = lines.flatMap((line) =>
-      line.entries.map((entry) => ({
-        workspaceId,
-        buildLineItemId: line.buildLineItemId,
-        partId: entry.partId,
-        sourceLocationId: entry.sourceLocationId,
-        quantity: entry.quantity
-      }))
+    const balance = (balances.get(locationId) ?? new Prisma.Decimal(0)).minus(
+      otherByPartLocation.get(partLocationKey(partId, locationId)) ?? 0
     );
-    if (data.length > 0) await tx.buildLineAllocation.createMany({ data });
-  });
-
-  return { ok: true, data: null };
+    if (balance.lessThan(qty)) throw new BuildActionError("insufficient-location-stock");
+  }
 }
 
 // --- Mutations: state transitions ---
@@ -1984,16 +1998,19 @@ export async function startBuild({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  const build = await loadBuildForTransition(workspaceId, buildId);
-  if (!build) return { ok: false, error: "build-not-found" };
-  if (build.state !== "ALLOCATING") return { ok: false, error: "invalid-build-transition" };
-  if (!isFullyAllocated(build)) return { ok: false, error: "build-not-fully-allocated" };
+  return runBuildTransaction(
+    async (tx) => {
+      // The build row is locked before its state is read, so of two overlapping starts the second
+      // sees STARTED and is refused instead of reserving twice (#371).
+      await lockBuildOrThrow(tx, workspaceId, buildId);
+      const build = await loadBuildForTransition(tx, workspaceId, buildId);
+      if (!build) throw new BuildActionError("build-not-found");
+      if (build.state !== "ALLOCATING") throw new BuildActionError("invalid-build-transition");
+      if (!isFullyAllocated(build)) throw new BuildActionError("build-not-fully-allocated");
 
-  const requiredByPart = buildRequirements(build);
-  const requiredByPartLocation = requirementsByPartLocation(build);
+      const requiredByPart = buildRequirements(build);
+      const requiredByPartLocation = requirementsByPartLocation(build);
 
-  try {
-    await prisma.$transaction(async (tx) => {
       await lockParts(tx, workspaceId, [...requiredByPart.keys()]);
 
       // Part-level availability: currentStock − reservedQty must cover the new reservation.
@@ -2005,7 +2022,7 @@ export async function startBuild({
         const required = requiredByPart.get(part.id) ?? 0;
         const available = new Prisma.Decimal(part.currentStock).minus(part.reservedQty);
         if (available.lessThan(required)) {
-          throw new Error("insufficient-available-stock");
+          throw new BuildActionError("insufficient-available-stock");
         }
       }
 
@@ -2020,7 +2037,7 @@ export async function startBuild({
         }
         const balance = balances.get(locationId) ?? new Prisma.Decimal(0);
         if (balance.lessThan(required)) {
-          throw new Error("insufficient-location-stock");
+          throw new BuildActionError("insufficient-location-stock");
         }
       }
 
@@ -2075,12 +2092,10 @@ export async function startBuild({
         where: { id: buildId },
         data: { state: "STARTED", startedAt: new Date() }
       });
-    });
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "start-failed" };
-  }
-
-  return { ok: true, data: null };
+      return null;
+    },
+    { fallbackError: "start-failed" }
+  );
 }
 
 type AssignmentForAssembly = {
@@ -2119,6 +2134,13 @@ async function issueAssignmentWithinTx(
     assignment: AssignmentForAssembly;
   }
 ): Promise<void> {
+  // Conditional on the row still being unassembled: a row is issued once, whatever else races it.
+  const marked = await tx.buildDesignatorAssignment.updateMany({
+    where: { id: assignment.id, assembled: false },
+    data: { assembled: true, assembledAt: new Date() }
+  });
+  if (marked.count !== 1) throw new BuildActionError("designator-already-assembled");
+
   await createInventoryEntryWithinTx(tx, {
     workspaceId,
     partId: assignment.partId as string,
@@ -2132,11 +2154,6 @@ async function issueAssignmentWithinTx(
   await tx.part.update({
     where: { id: assignment.partId as string },
     data: { reservedQty: { decrement: 1 } }
-  });
-
-  await tx.buildDesignatorAssignment.update({
-    where: { id: assignment.id },
-    data: { assembled: true, assembledAt: new Date() }
   });
 }
 
@@ -2202,60 +2219,49 @@ export async function assembleDesignator({
 }): Promise<ActionResult<{ completed: boolean }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  const assignment = await prisma.buildDesignatorAssignment.findFirst({
+  const target = await prisma.buildDesignatorAssignment.findFirst({
     where: { id: assignmentId, workspaceId },
-    select: {
-      id: true,
-      designator: true,
-      unitIndex: true,
-      assembled: true,
-      partId: true,
-      sourceLocationId: true,
-      buildLineItem: {
-        select: {
-          build: {
-            select: {
-              id: true,
-              state: true,
-              targetQuantity: true,
-              outputLocationId: true,
-              designRevision: {
-                select: { design: { select: { outputPartId: true } } }
-              }
-            }
-          }
-        }
-      }
-    }
+    select: { buildLineItem: { select: { buildId: true } } }
   });
-  if (!assignment) return { ok: false, error: "assignment-not-found" };
-  if (assignment.assembled) return { ok: false, error: "designator-already-assembled" };
+  if (!target) return { ok: false, error: "assignment-not-found" };
+  const buildId = target.buildLineItem.buildId;
 
-  const build = assignment.buildLineItem.build;
-  if (build.state !== "STARTED" && build.state !== "IN_PROGRESS") {
-    return { ok: false, error: "invalid-build-transition" };
-  }
-  if (!assignment.partId || !assignment.sourceLocationId) {
-    return { ok: false, error: "build-not-fully-allocated" };
-  }
-  if (!build.outputLocationId) {
-    return { ok: false, error: "output-location-required" };
-  }
-
-  try {
-    const completed = await prisma.$transaction(async (tx) => {
-      await issueAssignmentWithinTx(tx, { workspaceId, userId, build, assignment });
-      return checkBuildCompletionWithinTx(tx, {
-        userId,
-        workspaceId,
-        build: build as BuildForAssembly
+  return runBuildTransaction(
+    async (tx) => {
+      // Lock the build, then read the row and the build state: of two overlapping requests for the
+      // same row the second sees it assembled, and completion is decided by one request at a time
+      // (#371).
+      await lockBuildOrThrow(tx, workspaceId, buildId);
+      const assignment = await tx.buildDesignatorAssignment.findFirstOrThrow({
+        where: { id: assignmentId, workspaceId },
+        select: {
+          id: true,
+          designator: true,
+          unitIndex: true,
+          assembled: true,
+          partId: true,
+          sourceLocationId: true
+        }
       });
-    });
+      if (assignment.assembled) throw new BuildActionError("designator-already-assembled");
 
-    return { ok: true, data: { completed } };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "assemble-failed" };
-  }
+      const build = await loadBuildForAssembly(tx, workspaceId, buildId);
+      if (build.state !== "STARTED" && build.state !== "IN_PROGRESS") {
+        throw new BuildActionError("invalid-build-transition");
+      }
+      if (!assignment.partId || !assignment.sourceLocationId) {
+        throw new BuildActionError("build-not-fully-allocated");
+      }
+      if (!build.outputLocationId) {
+        throw new BuildActionError("output-location-required");
+      }
+
+      await issueAssignmentWithinTx(tx, { workspaceId, userId, build, assignment });
+      const completed = await checkBuildCompletionWithinTx(tx, { userId, workspaceId, build });
+      return { completed };
+    },
+    { fallbackError: "assemble-failed" }
+  );
 }
 
 /**
@@ -2276,7 +2282,51 @@ export async function assembleBuildUnit({
 }): Promise<ActionResult<{ completed: boolean }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  const build = await prisma.build.findFirst({
+  return runBuildTransaction(
+    async (tx) => {
+      // Lock the build before reading which rows are still unassembled, so an overlapping request
+      // for the same unit finds none left instead of issuing them again (#371).
+      await lockBuildOrThrow(tx, workspaceId, buildId);
+      const build = await loadBuildForAssembly(tx, workspaceId, buildId);
+      if (build.state !== "STARTED" && build.state !== "IN_PROGRESS") {
+        throw new BuildActionError("invalid-build-transition");
+      }
+      if (!build.outputLocationId) {
+        throw new BuildActionError("output-location-required");
+      }
+
+      const assignments = await tx.buildDesignatorAssignment.findMany({
+        where: { workspaceId, unitIndex, assembled: false, buildLineItem: { buildId } },
+        select: {
+          id: true,
+          designator: true,
+          unitIndex: true,
+          assembled: true,
+          partId: true,
+          sourceLocationId: true
+        }
+      });
+      if (assignments.length === 0) throw new BuildActionError("unit-already-assembled");
+      if (assignments.some((a) => !a.partId || !a.sourceLocationId)) {
+        throw new BuildActionError("build-not-fully-allocated");
+      }
+
+      for (const assignment of assignments) {
+        await issueAssignmentWithinTx(tx, { workspaceId, userId, build, assignment });
+      }
+      const completed = await checkBuildCompletionWithinTx(tx, { userId, workspaceId, build });
+      return { completed };
+    },
+    { fallbackError: "assemble-failed" }
+  );
+}
+
+async function loadBuildForAssembly(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  buildId: string
+): Promise<BuildForAssembly> {
+  const build = await tx.build.findFirstOrThrow({
     where: { id: buildId, workspaceId },
     select: {
       id: true,
@@ -2286,42 +2336,7 @@ export async function assembleBuildUnit({
       designRevision: { select: { design: { select: { outputPartId: true } } } }
     }
   });
-  if (!build) return { ok: false, error: "build-not-found" };
-  if (build.state !== "STARTED" && build.state !== "IN_PROGRESS") {
-    return { ok: false, error: "invalid-build-transition" };
-  }
-  if (!build.outputLocationId) {
-    return { ok: false, error: "output-location-required" };
-  }
-
-  const assignments = await prisma.buildDesignatorAssignment.findMany({
-    where: { workspaceId, unitIndex, assembled: false, buildLineItem: { buildId } },
-    select: {
-      id: true,
-      designator: true,
-      unitIndex: true,
-      assembled: true,
-      partId: true,
-      sourceLocationId: true
-    }
-  });
-  if (assignments.length === 0) return { ok: false, error: "unit-already-assembled" };
-  if (assignments.some((a) => !a.partId || !a.sourceLocationId)) {
-    return { ok: false, error: "build-not-fully-allocated" };
-  }
-
-  try {
-    const completed = await prisma.$transaction(async (tx) => {
-      for (const assignment of assignments) {
-        await issueAssignmentWithinTx(tx, { workspaceId, userId, build, assignment });
-      }
-      return checkBuildCompletionWithinTx(tx, { userId, workspaceId, build });
-    });
-
-    return { ok: true, data: { completed } };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "assemble-failed" };
-  }
+  return { ...build, state: build.state as BuildState };
 }
 
 /**
@@ -2352,6 +2367,7 @@ export async function reassignDesignatorAssignment({
       partId: true,
       buildLineItem: {
         select: {
+          buildId: true,
           sourceBomLineItemId: true,
           build: { select: { state: true } }
         }
@@ -2392,11 +2408,25 @@ export async function reassignDesignatorAssignment({
     if (error) return { ok: false, error };
   }
 
-  const oldPartId = assignment.partId;
   const amount = 1; // each row is exactly one physical unit's designator.
+  const buildId = assignment.buildLineItem.buildId;
 
-  try {
-    await prisma.$transaction(async (tx) => {
+  return runBuildTransaction(
+    async (tx) => {
+      // Re-read the row under the build lock: an assembly or another reassignment that ran in
+      // between must not have its reservation moved a second time (#371).
+      await lockBuildOrThrow(tx, workspaceId, buildId);
+      const locked = await tx.buildDesignatorAssignment.findFirstOrThrow({
+        where: { id: assignmentId, workspaceId },
+        select: { assembled: true, partId: true, buildLineItem: { select: { build: { select: { state: true } } } } }
+      });
+      const lockedState = locked.buildLineItem.build.state;
+      if (lockedState !== "STARTED" && lockedState !== "IN_PROGRESS") {
+        throw new BuildActionError("invalid-build-transition");
+      }
+      if (locked.assembled) throw new BuildActionError("designator-already-assembled");
+      const oldPartId = locked.partId;
+
       const lockIds = [...new Set([partId, ...(oldPartId ? [oldPartId] : [])])];
       await lockParts(tx, workspaceId, lockIds);
 
@@ -2408,14 +2438,14 @@ export async function reassignDesignatorAssignment({
       const available = new Prisma.Decimal(newPartRow.currentStock).minus(newPartRow.reservedQty);
       const alreadyReservedHere = oldPartId === partId ? amount : 0;
       if (available.plus(alreadyReservedHere).lessThan(amount)) {
-        throw new Error("insufficient-available-stock");
+        throw new BuildActionError("insufficient-available-stock");
       }
 
       if (sourceLocationId) {
         const balances = await getPartLocationBalancesWithDb(tx, { workspaceId, partId });
         const balance = balances.get(sourceLocationId) ?? new Prisma.Decimal(0);
         if (balance.lessThan(amount)) {
-          throw new Error("insufficient-location-stock");
+          throw new BuildActionError("insufficient-location-stock");
         }
       }
 
@@ -2434,12 +2464,10 @@ export async function reassignDesignatorAssignment({
         where: { id: assignmentId },
         data: { partId, sourceLocationId }
       });
-    });
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "reassign-failed" };
-  }
-
-  return { ok: true, data: null };
+      return null;
+    },
+    { fallbackError: "reassign-failed" }
+  );
 }
 
 /**
@@ -2457,50 +2485,52 @@ export async function cancelBuild({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  const build = await prisma.build.findFirst({
-    where: { id: buildId, workspaceId },
-    select: {
-      id: true,
-      state: true,
-      targetQuantity: true,
-      designRevision: { select: { design: { select: { outputPartId: true } } } },
-      lineItems: {
-        select: {
-          allocations: { select: { partId: true, quantity: true } },
-          assignments: { select: { partId: true, assembled: true } }
+  return runBuildTransaction(async (tx) => {
+    // The state and what remains held are read after the build row is locked, so of two
+    // overlapping cancels the second sees CANCELLED and is refused instead of releasing twice (#371).
+    await lockBuildOrThrow(tx, workspaceId, buildId);
+    const build = await tx.build.findFirstOrThrow({
+      where: { id: buildId, workspaceId },
+      select: {
+        id: true,
+        state: true,
+        targetQuantity: true,
+        designRevision: { select: { design: { select: { outputPartId: true } } } },
+        lineItems: {
+          select: {
+            allocations: { select: { partId: true, quantity: true } },
+            assignments: { select: { partId: true, assembled: true } }
+          }
         }
       }
+    });
+    if (!isCancellable(build.state as BuildState)) {
+      throw new BuildActionError("invalid-build-transition");
     }
-  });
-  if (!build) return { ok: false, error: "build-not-found" };
-  if (!isCancellable(build.state as BuildState)) {
-    return { ok: false, error: "invalid-build-transition" };
-  }
 
-  const releasesInProduction = build.state === "STARTED" || build.state === "IN_PROGRESS";
-  const releasesPlanned = build.state === "ALLOCATING";
+    const releasesInProduction = build.state === "STARTED" || build.state === "IN_PROGRESS";
+    const releasesPlanned = build.state === "ALLOCATING";
 
-  // What remains reserved/allocated depends on the phase: before start the hold lives on the
-  // allocation entries (`allocatedQty`, live since creation per ADR 0025); once started it lives
-  // on the un-assembled portion of the per-designator rows (`reservedQty`).
-  const releaseField = releasesPlanned ? "allocatedQty" : "reservedQty";
+    // What remains reserved/allocated depends on the phase: before start the hold lives on the
+    // allocation entries (`allocatedQty`, live since creation per ADR 0025); once started it lives
+    // on the un-assembled portion of the per-designator rows (`reservedQty`).
+    const releaseField = releasesPlanned ? "allocatedQty" : "reservedQty";
 
-  const remainingByPart = releasesPlanned
-    ? aggregateRequirementsByPart(
-        build.lineItems.flatMap((line) =>
-          line.allocations.map((a) => ({ partId: a.partId, required: a.quantity }))
+    const remainingByPart = releasesPlanned
+      ? aggregateRequirementsByPart(
+          build.lineItems.flatMap((line) =>
+            line.allocations.map((a) => ({ partId: a.partId, required: a.quantity }))
+          )
         )
-      )
-    : aggregateRequirementsByPart(
-        build.lineItems.flatMap((line) =>
-          line.assignments.map((a) => ({
-            partId: a.partId,
-            required: a.assembled ? 0 : 1
-          }))
-        )
-      );
+      : aggregateRequirementsByPart(
+          build.lineItems.flatMap((line) =>
+            line.assignments.map((a) => ({
+              partId: a.partId,
+              required: a.assembled ? 0 : 1
+            }))
+          )
+        );
 
-  await prisma.$transaction(async (tx) => {
     await lockParts(tx, workspaceId, [...remainingByPart.keys()]);
     for (const [partId, amount] of remainingByPart) {
       if (amount === 0) continue;
@@ -2523,12 +2553,58 @@ export async function cancelBuild({
       where: { id: buildId },
       data: { state: "CANCELLED", cancelledAt: new Date() }
     });
+    return null;
   });
-
-  return { ok: true, data: null };
 }
 
 // --- Shared helpers ---
+
+/** A refusal raised inside a build transaction; its `code` is the action's error. */
+class BuildActionError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "BuildActionError";
+  }
+}
+
+/**
+ * Run a build mutation in one transaction and turn a {@link BuildActionError} into the action's
+ * error result. With `fallbackError`, any other error is returned as its message (or the fallback)
+ * instead of being thrown — the behaviour these actions had before #371.
+ */
+async function runBuildTransaction<T>(
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  options: { fallbackError?: string } = {}
+): Promise<ActionResult<T>> {
+  try {
+    return { ok: true, data: await prisma.$transaction(fn) };
+  } catch (error) {
+    if (error instanceof BuildActionError) return { ok: false, error: error.code };
+    if (options.fallbackError) {
+      return { ok: false, error: error instanceof Error ? error.message : options.fallbackError };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Lock the build row (`SELECT … FOR UPDATE`) for the rest of the transaction. Every build mutation
+ * takes this lock first, before reading the build's state or its rows, so overlapping requests on
+ * one build run one after the other and each sees what the previous one committed (#371). Always
+ * taken before any `Part` lock, so the two never deadlock. Throws `build-not-found`.
+ */
+async function lockBuildOrThrow(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  buildId: string
+): Promise<void> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "Build"
+    WHERE "workspaceId" = ${workspaceId} AND id = ${buildId}
+    FOR UPDATE
+  `;
+  if (rows.length === 0) throw new BuildActionError("build-not-found");
+}
 
 type TransitionAllocation = { partId: string; sourceLocationId: string | null; quantity: number };
 
@@ -2540,10 +2616,11 @@ type BuildForTransition = {
 };
 
 async function loadBuildForTransition(
+  db: Prisma.TransactionClient,
   workspaceId: string,
   buildId: string
 ): Promise<BuildForTransition | null> {
-  const build = await prisma.build.findFirst({
+  const build = await db.build.findFirst({
     where: { id: buildId, workspaceId },
     select: {
       state: true,

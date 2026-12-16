@@ -73,6 +73,11 @@ step or locked-then-reopened state. Allocation entries can be added, edited, or 
 before you choose **Start**, and every save immediately updates the **Allocated** figures shown on
 the parts list.
 
+Every build action — saving allocations, **Start**, **Assemble**, **Assemble whole unit**,
+**Cancel** and **Delete** — takes effect once. While one is running, the build's action buttons are
+disabled. A repeated request (a second tab, or an API or MCP retry) is refused with the action's
+usual error, such as "already assembled", and changes no stock.
+
 ## Allocating parts
 
 While a build is **Allocating**, open it and allocate each line. A line can be **split across

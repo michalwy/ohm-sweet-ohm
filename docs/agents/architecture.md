@@ -381,6 +381,9 @@ What a client sees on the wire is recorded (`tests/integration/records/`, `testi
   location of the same workspace when set, and a location that either names cannot be deleted
   (`location-in-use`). Pickers resolve the preselection with `resolvePreselectedLocationId`
   (`src/lib/defaultLocation.ts`): the receive-order dialog and a build's output location.
+- Build mutations (ADR 0021, #371): a new one runs in `runBuildTransaction` and calls
+  `lockBuildOrThrow` before it reads the build's state or rows, then locks parts; never check a
+  build's state outside its transaction. Refusals are thrown as `BuildActionError`.
 
 ## Lists at scale
 

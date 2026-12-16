@@ -21,6 +21,7 @@ import {
   assembleDesignator,
   cancelBuild,
   createBuild,
+  deleteBuild,
   getBuildDetail,
   reassignDesignatorAssignment,
   setBuildAllocations,
@@ -1364,5 +1365,225 @@ describe("build flow", () => {
     const partBalances = line?.partBalances.find((pb) => pb.partId === scenario.buildLinePartId);
     const sourceBalance = partBalances?.balances.find((b) => b.locationId === scenario.sourceLocationId);
     assert.equal(sourceBalance?.balance, "4");
+  });
+});
+
+type Outcome = { ok: true } | { ok: false; error: string };
+
+/** Run two calls at once; exactly one must succeed and the other be refused with `refusals`. */
+async function expectOneOfTwo<T extends Outcome>(
+  calls: [() => Promise<T>, () => Promise<T>],
+  refusals: string[]
+) {
+  const results = await Promise.all(calls.map((call) => call()));
+  assert.equal(results.filter((r) => r.ok).length, 1, JSON.stringify(results));
+  const refused = results.find((r) => !r.ok) as { ok: false; error: string } | undefined;
+  assert.ok(refused && refusals.includes(refused.error), JSON.stringify(results));
+  return results;
+}
+
+async function assertNoNegativeQuantities(workspaceId: string, partIds: string[]) {
+  for (const partId of partIds) {
+    const stock = await partStock(workspaceId, partId);
+    for (const [field, value] of Object.entries(stock)) {
+      assert.ok(Number(value) >= 0, `${field} of ${partId} is ${value}`);
+    }
+  }
+}
+
+async function assignmentsOf(buildId: string) {
+  return prisma.buildDesignatorAssignment.findMany({
+    where: { buildLineItem: { buildId } },
+    orderBy: [{ unitIndex: "asc" }, { designator: "asc" }],
+    select: { id: true }
+  });
+}
+
+async function issueCount(workspaceId: string, partId: string) {
+  return prisma.inventoryEntry.count({ where: { workspaceId, partId, entryType: "ISSUE" } });
+}
+
+async function receiptCount(workspaceId: string, partId: string) {
+  return prisma.inventoryEntry.count({ where: { workspaceId, partId, entryType: "RECEIPT" } });
+}
+
+describe("build actions apply exactly once when repeated (#371)", () => {
+  test("assembling the last designator twice at once issues it once and receives the output once", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "3" });
+    const { buildId } = await createAndAllocateBuild(scenario, 1);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+
+    const assignments = await assignmentsOf(buildId);
+    assert.equal(assignments.length, 3);
+    for (const assignment of assignments.slice(0, 2)) {
+      const result = await assembleDesignator({
+        userId: scenario.userId,
+        workspaceId: scenario.workspaceId,
+        assignmentId: assignment.id
+      });
+      assert.ok(result.ok, JSON.stringify(result));
+    }
+
+    const last = () =>
+      assembleDesignator({
+        userId: scenario.userId,
+        workspaceId: scenario.workspaceId,
+        assignmentId: assignments[2]!.id
+      });
+    const results = await expectOneOfTwo([last, last], ["designator-already-assembled"]);
+    assert.ok(results.some((r) => r.ok && r.data.completed), "the request that ran completed the build");
+
+    assert.equal(await issueCount(scenario.workspaceId, scenario.buildLinePartId), 3, "one issue per designator");
+    const component = await partStock(scenario.workspaceId, scenario.buildLinePartId);
+    assert.equal(component.currentStock, "0");
+    assert.equal(component.reservedQty, "0", "reserved back to zero");
+
+    assert.equal(await receiptCount(scenario.workspaceId, scenario.outputPartId), 1, "output received once");
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.currentStock, "1");
+    assert.equal(output.inProductionQty, "0");
+    assert.equal(
+      (await prisma.build.findFirstOrThrow({ where: { id: buildId }, select: { state: true } })).state,
+      "COMPLETED"
+    );
+    await assertNoNegativeQuantities(scenario.workspaceId, [scenario.buildLinePartId, scenario.outputPartId]);
+  });
+
+  test("assembling the same unit twice at once issues its designators once", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "6" });
+    const { buildId } = await createAndAllocateBuild(scenario, 2);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+
+    const unit = () =>
+      assembleBuildUnit({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId, unitIndex: 1 });
+    await expectOneOfTwo([unit, unit], ["unit-already-assembled"]);
+
+    assert.equal(await issueCount(scenario.workspaceId, scenario.buildLinePartId), 3, "unit 1's three designators");
+    const component = await partStock(scenario.workspaceId, scenario.buildLinePartId);
+    assert.equal(component.currentStock, "3");
+    assert.equal(component.reservedQty, "3", "unit 2 still reserved");
+    assert.equal(await receiptCount(scenario.workspaceId, scenario.outputPartId), 0, "build not complete yet");
+    await assertNoNegativeQuantities(scenario.workspaceId, [scenario.buildLinePartId, scenario.outputPartId]);
+  });
+
+  test("cancelling a started build twice at once releases the reservation once", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "6" });
+    const { buildId } = await createAndAllocateBuild(scenario, 2);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+    const [first] = await assignmentsOf(buildId);
+    const assembled = await assembleDesignator({
+      userId: scenario.userId,
+      workspaceId: scenario.workspaceId,
+      assignmentId: first!.id
+    });
+    assert.ok(assembled.ok, JSON.stringify(assembled));
+
+    const cancel = () => cancelBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    await expectOneOfTwo([cancel, cancel], ["invalid-build-transition"]);
+
+    const component = await partStock(scenario.workspaceId, scenario.buildLinePartId);
+    assert.equal(component.currentStock, "5", "the assembled unit stays consumed");
+    assert.equal(component.reservedQty, "0", "released once");
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.inProductionQty, "0", "in production released once");
+    await assertNoNegativeQuantities(scenario.workspaceId, [scenario.buildLinePartId, scenario.outputPartId]);
+  });
+
+  test("cancelling an allocating build twice at once releases the allocation once", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "6" });
+    const { buildId } = await createAndAllocateBuild(scenario, 2);
+
+    const cancel = () => cancelBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    await expectOneOfTwo([cancel, cancel], ["invalid-build-transition"]);
+
+    const component = await partStock(scenario.workspaceId, scenario.buildLinePartId);
+    assert.equal(component.allocatedQty, "0");
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.plannedQty, "0");
+    await assertNoNegativeQuantities(scenario.workspaceId, [scenario.buildLinePartId, scenario.outputPartId]);
+  });
+
+  test("saving the build's allocations twice at once leaves allocated equal to the saved rows", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "6" });
+    const buildId = await createBuildFor(scenario, 1);
+    const line = await firstLineId(buildId);
+    // Start from nothing allocated (creation pre-fills the line).
+    await setAllocations(scenario, line.id, []);
+    assert.equal((await partStock(scenario.workspaceId, scenario.buildLinePartId)).allocatedQty, "0");
+
+    const save = () =>
+      setBuildAllocations({
+        userId: scenario.userId,
+        workspaceId: scenario.workspaceId,
+        buildId,
+        lines: [
+          {
+            buildLineItemId: line.id,
+            entries: [{ partId: scenario.buildLinePartId, sourceLocationId: scenario.sourceLocationId, quantity: 3 }]
+          }
+        ]
+      });
+    const results = await Promise.all([save(), save()]);
+    assert.ok(results.every((r) => r.ok), JSON.stringify(results));
+
+    const rows = await prisma.buildLineAllocation.findMany({ where: { buildLineItemId: line.id }, select: { quantity: true } });
+    assert.equal(rows.reduce((sum, r) => sum + r.quantity, 0), 3, "saved rows total 3");
+    assert.equal((await partStock(scenario.workspaceId, scenario.buildLinePartId)).allocatedQty, "3");
+  });
+
+  test("saving one line's allocation twice at once leaves allocated equal to the saved rows", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "6" });
+    const buildId = await createBuildFor(scenario, 1);
+    const line = await firstLineId(buildId);
+    await setAllocations(scenario, line.id, []);
+
+    const save = () =>
+      setBuildLineAllocations({
+        userId: scenario.userId,
+        workspaceId: scenario.workspaceId,
+        buildLineItemId: line.id,
+        entries: [{ partId: scenario.buildLinePartId, sourceLocationId: scenario.sourceLocationId, quantity: 3 }]
+      });
+    const results = await Promise.all([save(), save()]);
+    assert.ok(results.every((r) => r.ok), JSON.stringify(results));
+
+    const rows = await prisma.buildLineAllocation.findMany({ where: { buildLineItemId: line.id }, select: { quantity: true } });
+    assert.equal(rows.reduce((sum, r) => sum + r.quantity, 0), 3);
+    assert.equal((await partStock(scenario.workspaceId, scenario.buildLinePartId)).allocatedQty, "3");
+  });
+
+  test("starting twice at once starts once and refuses the other with a build error", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "6" });
+    const { buildId } = await createAndAllocateBuild(scenario, 2);
+
+    const start = () => startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    await expectOneOfTwo([start, start], ["invalid-build-transition"]);
+
+    assert.equal((await assignmentsOf(buildId)).length, 6, "assignment rows created once");
+    const component = await partStock(scenario.workspaceId, scenario.buildLinePartId);
+    assert.equal(component.reservedQty, "6");
+    assert.equal(component.allocatedQty, "0");
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.plannedQty, "0");
+    assert.equal(output.inProductionQty, "2");
+    await assertNoNegativeQuantities(scenario.workspaceId, [scenario.buildLinePartId, scenario.outputPartId]);
+  });
+
+  test("deleting an allocating build twice at once releases its holds once", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "6" });
+    const { buildId } = await createAndAllocateBuild(scenario, 2);
+
+    const remove = () => deleteBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    await expectOneOfTwo([remove, remove], ["build-not-found"]);
+
+    assert.equal(await prisma.build.count({ where: { id: buildId } }), 0);
+    const component = await partStock(scenario.workspaceId, scenario.buildLinePartId);
+    assert.equal(component.allocatedQty, "0");
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.plannedQty, "0");
+    await assertNoNegativeQuantities(scenario.workspaceId, [scenario.buildLinePartId, scenario.outputPartId]);
   });
 });
