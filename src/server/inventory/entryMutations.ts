@@ -161,6 +161,23 @@ export async function createInventoryEntryWithinTx(
   }
 }
 
+/**
+ * Checks, inside the caller's transaction, that `locationId` is a location a RECEIPT may book into,
+ * with the same errors `createInventoryEntryWithinTx` raises. Receiving a purchase order calls it
+ * for every item before it writes anything, so one bad item refuses the whole delivery (#370).
+ */
+export async function assertReceiptLocation(
+  tx: Prisma.TransactionClient,
+  input: { workspaceId: string; locationId: string | null }
+) {
+  validateEntryShape("RECEIPT", { fromLocationId: null, toLocationId: input.locationId });
+  await getValidatedLocations(tx, {
+    workspaceId: input.workspaceId,
+    fromLocationId: null,
+    toLocationId: input.locationId
+  });
+}
+
 export async function getPartLocationBalances(input: {
   workspaceId: string;
   partId: string;

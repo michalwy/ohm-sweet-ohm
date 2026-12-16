@@ -25,7 +25,10 @@ received item becomes a **Receipt** stock movement at a storage location, carryi
    else ask the user. `list_locations` gives every location with its full path. The location must
    not be archived.
 6. Show the user the plan (item, quantity, location) and, once confirmed, call
-   `receive_purchase_order_items` with every item of this delivery at once.
+   `receive_purchase_order_items` with every item of this delivery at once. The call is all or
+   nothing: when it fails, nothing was received, so fix what it names and send it again. When it
+   fails with `receive-exceeds-ordered-quantity` or `order-already-received` after a call that may
+   have gone through, read the order again before sending anything: the first call counted.
 7. Report what was received where, and whether the order is now `RECEIVED` (every item received
    in full).
 

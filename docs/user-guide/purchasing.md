@@ -142,3 +142,5 @@ Each received item creates a **Receipt** inventory movement automatically. Items
 When all items reach their full ordered quantity the order status advances to **Received** automatically.
 
 Partial receives are supported — you can receive in multiple sessions until the order is complete.
+
+A receive is all or nothing: if any item is refused (for example more than is still outstanding, or an archived location), nothing from that save is booked, so you can correct it and save again. If the same receive is sent twice — from two tabs, or by an assistant or API client that retries — the second one is refused with "more than ordered" or "already received", because the first one already counted. The same holds for **Mark as ordered**, **Revert to draft** and deleting an order: a repeated request is refused and changes no quantity.
