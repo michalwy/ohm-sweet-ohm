@@ -481,12 +481,21 @@ describe("REST /api/v1/inventory", () => {
     const { workspace, part, readWrite } = await setup("inv-errors");
     const cabinet = await seedLocation(workspace.id, "Cabinet", { isAssignable: false });
     const drawer = await seedLocation(workspace.id, "Drawer", { parentId: cabinet.id });
+    const shelf = await seedLocation(workspace.id, "Shelf");
 
     const cases: Array<[Record<string, unknown>, number, string]> = [
       [{ entryType: "RECEIPT", quantity: "1", fromLocationId: drawer.id }, 400, "invalid-entry-shape"],
       [{ entryType: "ISSUE", quantity: "1", fromLocationId: drawer.id }, 409, "insufficient-stock"],
       [{ entryType: "RECEIPT", quantity: "1.5", toLocationId: drawer.id }, 409, "fractional-quantity-not-allowed"],
       [{ entryType: "RECEIPT", quantity: "0", toLocationId: drawer.id }, 400, "invalid-quantity"],
+      [{ entryType: "RECEIPT", quantity: "-5", toLocationId: drawer.id }, 400, "invalid-quantity"],
+      [{ entryType: "ISSUE", quantity: "-8", fromLocationId: drawer.id }, 400, "invalid-quantity"],
+      [
+        { entryType: "TRANSFER", quantity: "-100", fromLocationId: drawer.id, toLocationId: shelf.id },
+        400,
+        "invalid-quantity"
+      ],
+      [{ entryType: "ADJUSTMENT", quantity: "-1", toLocationId: drawer.id }, 409, "insufficient-stock"],
       [{ entryType: "RECEIPT", quantity: "1", toLocationId: cabinet.id }, 409, "location-not-assignable"],
       [{ entryType: "MOVE", quantity: "1", toLocationId: drawer.id }, 400, "invalid-input"]
     ];
@@ -698,6 +707,15 @@ describe("MCP location and inventory tools", () => {
     });
 
     assert.ok(!moved.isError, JSON.stringify(moved));
+
+    // Only an adjustment may be negative (#372).
+    const negative = await client.callTool({
+      name: "create_inventory_entry",
+      arguments: { partId: part.id, entryType: "RECEIPT", quantity: "-5", toLocationId: tray.id }
+    });
+
+    assert.equal(negative.isError, true);
+    assert.match(JSON.stringify(negative.content), /invalid-quantity/);
 
     const balances = await client.callTool({
       name: "get_part_stock_balances",

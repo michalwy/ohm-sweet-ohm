@@ -44,6 +44,7 @@ type Copy = {
   stockActionInvalid: string;
   stockInsufficientStock: string;
   stockInvalidQuantity: string;
+  stockInvalidAdjustmentQuantity: string;
   stockFractionalQuantityNotAllowed: string;
   stockLocationArchived: string;
   stockLocationNotAssignable: string;
@@ -85,12 +86,13 @@ function collectLocationIdsWithStock(
   return anyKept;
 }
 
-function getStockActionErrorMessage(copy: Copy, error: string) {
+function getStockActionErrorMessage(copy: Copy, error: string, entryType: EntryType) {
   if (error === "insufficient-stock") {
     return copy.stockInsufficientStock;
   }
   if (error === "invalid-quantity") {
-    return copy.stockInvalidQuantity;
+    // Only an adjustment may be negative; every other movement needs a quantity above zero.
+    return entryType === "ADJUSTMENT" ? copy.stockInvalidAdjustmentQuantity : copy.stockInvalidQuantity;
   }
   if (error === "fractional-quantity-not-allowed") {
     return copy.stockFractionalQuantityNotAllowed;
@@ -359,7 +361,7 @@ export function PartStockDialog({
         <DialogActions
           actionLabel={copy.addMovement}
           disabled={!canWriteInventory || movementMutation.isPending || !part}
-          error={submitError ? getStockActionErrorMessage(copy, submitError) : undefined}
+          error={submitError ? getStockActionErrorMessage(copy, submitError, entryType) : undefined}
           errorAlign="end"
           onAction={submit}
         />

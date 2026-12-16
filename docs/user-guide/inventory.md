@@ -99,6 +99,10 @@ For each movement, you enter quantity and optional note, and select source/desti
 The system then updates current stock based on recorded movement history.
 When multiple stock updates for the same part happen at nearly the same time, OSO applies them in a transaction-safe order so stock cannot be driven below zero by race conditions.
 
+A receipt, an issue and a transfer always move a quantity greater than zero. Only an adjustment may be
+negative: a positive adjustment raises the stock at its location, a negative one lowers it, and it can
+never take that location below zero. A zero quantity is never a movement.
+
 ## Reserved and Available Stock
 
 In addition to on-hand stock, OSO tracks two build-related quantities per part:
