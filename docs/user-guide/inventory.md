@@ -103,7 +103,7 @@ OSO currently supports four movement types:
 
 For each movement, you enter quantity and optional note, and select source/destination locations when relevant.  
 The system then updates current stock based on recorded movement history.
-When multiple stock updates for the same part happen at nearly the same time, OSO applies them in a transaction-safe order so stock cannot be driven below zero by race conditions.
+When multiple stock updates for the same part happen at nearly the same time, OSO applies them in a transaction-safe order so overlapping movements cannot take a location below zero by race conditions.
 
 A receipt, an issue and a transfer always move a quantity greater than zero. Only an adjustment may be
 negative: a positive adjustment raises the stock at its location, a negative one lowers it, and it can
@@ -114,7 +114,7 @@ never take that location below zero. A zero quantity is never a movement.
 In addition to on-hand stock, OSO tracks two build-related quantities per part:
 
 - **Reserved** — a hard reservation held by started [builds](builds.md). Reserved stock reduces what is available to commit elsewhere.
-- **Available** — on-hand stock minus reserved stock. This is the amount you can still use for new builds or movements.
+- **Available** — on-hand stock minus reserved stock. Builds and the build allocation editor honor it. Manual issues, transfers and negative adjustments do **not**: they check only the stock at the location, so a movement can take stock that a started build has reserved, and the build then cannot be completed until stock is back.
 
 The parts list has optional **Reserved**, **Allocated**, and **Available** columns (enable them from *Configure list*); **Allocated** is a soft, informational reservation that does not reduce Available. All three columns support sorting with cursor-based pagination so they work efficiently across large datasets. When a build is **started**, its parts are reserved; assembling a designator consumes the reserved parts via an issue movement; cancelling a started build releases the remaining reservation. See [Builds](builds.md) for the full flow.
 

@@ -245,7 +245,10 @@ export async function updatePartForActor(
   return { id: input.id };
 }
 
-/** Deletes a part; one that stock, orders or builds still refer to is `part-in-use`. */
+/**
+ * Deletes a part. One that a design's output or a build's allocations refer to is `part-in-use`; its stock and
+ * movement history are deleted with it.
+ */
 export async function deletePartForActor(actor: WorkspaceActor, id: string): Promise<{ id: string }> {
   requireActorPermission(actor, "parts:write");
 

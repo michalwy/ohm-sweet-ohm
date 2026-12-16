@@ -49,7 +49,7 @@ Use **Purchase Orders** to track formal orders sent to a supplier.
 
 ### Pricing And Currencies
 
-OSO tracks net prices and computes gross amounts on the fly.
+OSO stores both net and gross amounts for every line and additional cost, and keeps the gross amounts in step when the order's tax rate changes (see below). The gross amount of a line is fixed with the line: changing the tax rate in the supplier or workspace defaults later does not touch orders that already exist.
 
 **Workspace primary currency** is set when you create a workspace and cannot be changed. It is used for all cost summaries and the average cost column in the parts list.
 
@@ -74,7 +74,7 @@ OSO tracks net prices and computes gross amounts on the fly.
 
 **Order totals** — the detail panel shows a totals footer (net and gross) whenever at least one item has a price. If the order currency differs from your primary currency and the order has been marked as ordered, primary-currency equivalents are shown alongside.
 
-**Average cost column** — the parts list has an **Avg. cost** column (hidden by default). It shows the weighted-average net receipt cost in your workspace primary currency, calculated from all received purchase order items that had a price at receive time.
+**Average cost column** — the parts list has an **Avg. cost** column (hidden by default). It shows a **moving average** of the net receipt cost in your workspace primary currency. Every receipt that carries a cost (a received purchase order item with a price, or additional costs allocated to it) blends its unit cost into the average, weighted by the stock already on hand and the quantity received. A receipt without a cost, such as one recorded by hand, leaves the average unchanged, so the stock it adds is valued at the average from before. Issues, transfers and adjustments never change the average.
 
 ### Additional Costs (Shipping, Customs, Handling)
 
@@ -85,7 +85,7 @@ A purchase order can carry one or more named additional costs — shipping, cust
 - Additional costs are folded into the **Order totals** footer as regular priced lines (their own tax rate contributes to the gross total, same as an item).
 - At receive time, each additional cost is spread across the order's line items **proportionally to each line's net value**, using the full ordered quantity. The allocated net share is added to that item's unit cost, and the allocated gross share (reflecting that cost line's own tax rate) is added to its gross unit cost, before being recorded on the **Receipt** inventory movement — so it flows into the part's **Avg. cost** column just like the line price itself.
 - The allocation is computed from the order's current items and costs, not from what has been received so far, so the per-unit figure stays the same across multiple partial receive sessions.
-- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed — this keeps already-recorded inventory costs consistent with what's shown on the order.
+- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed — so the costs of later receipts are not changed by editing them. Editing, adding or removing an *item* of a partly received order is still allowed, and it changes the share of the additional costs that the receipts still to come carry; receipts already booked are never recalculated.
 
 ### Creating An Order
 
@@ -125,7 +125,7 @@ Click **Add multiple items** (next to **Add item** in the detail panel, visible 
 
 When you have submitted the order to the supplier, click **Mark as ordered** in the detail panel. This records the order date and advances the status to **Ordered**.
 
-You can still add, edit, or remove items on an ordered order. Removing an item from an ordered order immediately decrements the on-order quantity shown in the parts list.
+You can still add, edit, or remove items on an ordered order. Removing an item from an ordered order immediately decrements the on-order quantity shown in the parts list by the item's full ordered quantity, even when part of it has already been received (the received part has left the on-order quantity at receipt, so on-order can come out too low). Receive an item completely, or leave it on the order, rather than removing a partly received one.
 
 ### Reverting An Order To Draft
 
@@ -135,7 +135,7 @@ If you need to make changes after marking an order as ordered, click **Revert to
 
 Draft and ordered orders can be deleted using the delete icon in the order list. Received orders cannot be deleted.
 
-Deleting a draft order returns any quantities it contributed to the **Planned** column in the parts list. Deleting an ordered order decrements the **On order** column; for items that originated from a shopping list, the quantity returns to **Planned** since those shopping list items still exist.
+Deleting a draft order returns any quantities it contributed to the **Planned** column in the parts list. Deleting an ordered order, or reverting it to draft, moves the full ordered quantity of each item out of the **On order** column, including any part that has already been received; for items that originated from a shopping list, the quantity returns to **Planned** since those shopping list items still exist.
 
 ### Receiving Items
 

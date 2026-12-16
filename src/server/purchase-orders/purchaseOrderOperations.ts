@@ -296,7 +296,7 @@ export const deletePurchaseOrderOperation = defineOperation({
 export const addPurchaseOrderItemOperation = defineOperation({
   name: "add_purchase_order_item",
   description:
-    "Add one item to a purchase order that is not received yet: a part (partId), or a free-text item (description). The part's planned quantity rises by it. To add several parts, merging into the lines already there, use add_purchase_order_items.",
+    "Add one item to a purchase order that is not received yet: a part (partId), or a free-text item (description). The part's planned quantity rises by it on a draft order, and its on-order quantity on an ordered one. To add several parts, merging into the lines already there, use add_purchase_order_items.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
