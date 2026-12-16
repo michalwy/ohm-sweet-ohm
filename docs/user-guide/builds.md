@@ -133,6 +133,11 @@ Once every line is fully allocated, choose **Start**. A build can only start whe
 1. Every line is fully allocated.
 2. **Available** stock (on hand minus existing reservations) covers every part's requirement.
 3. Each chosen source location physically holds enough of its part.
+4. Each chosen source location still has enough of its part **free** once the reservations other
+   started builds hold there are set aside. Two builds can therefore never both start on the same
+   units at one location: the second is refused at **Start**, with a message saying how much is
+   free at that location and which build (or builds) hold the rest, instead of failing later at
+   assembly.
 
 Starting converts the soft allocation into a hard reservation, so the reserved parts are no
 longer available to other builds. Starting also **distributes** each line's allocation down to a
@@ -154,7 +159,8 @@ unit (reducing on-hand stock) and releases its reservation.
 If the wrong part was actually used, choose **Change part** on a designator that has not been
 assembled yet (on that unit) and pick any part that matches the line's specification (with its
 source location); the reservation moves to the new part for that unit only — other units of the
-same designator are unaffected. A unit is complete once every one of its designators is assembled;
+same designator are unaffected. The new source location must have a unit of that part that no
+other build has reserved there. A unit is complete once every one of its designators is assembled;
 the build completes automatically once every unit is complete, and the target quantity of the
 output part is received into the output location.
 

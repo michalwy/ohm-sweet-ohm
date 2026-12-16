@@ -31,7 +31,7 @@ import {
 
 export type BuildActionResult<T> =
   | { ok: true; data: T; submittedAt: number }
-  | { ok: false; error: string; submittedAt: number };
+  | { ok: false; error: string; errorDetails?: Record<string, string>; submittedAt: number };
 
 // --- Queries ---
 
@@ -177,7 +177,7 @@ export async function createBuildAction(input: {
       outputLocationId: input.outputLocationId,
       createdByUserId: context.user.id
     });
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw toRefusal(result);
     return success(result.data);
   } catch (error) {
     return failure(error);
@@ -195,7 +195,7 @@ export async function deleteBuildAction(input: {
       workspaceId: context.workspace.id,
       buildId: input.buildId
     });
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw toRefusal(result);
     return success(null);
   } catch (error) {
     return failure(error);
@@ -215,7 +215,7 @@ export async function setBuildLineAllocationsAction(input: {
       buildLineItemId: input.buildLineItemId,
       entries: input.entries
     });
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw toRefusal(result);
     return success(null);
   } catch (error) {
     return failure(error);
@@ -238,7 +238,7 @@ export async function setBuildAllocationsAction(input: {
       buildId: input.buildId,
       lines: input.lines
     });
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw toRefusal(result);
     return success(null);
   } catch (error) {
     return failure(error);
@@ -260,7 +260,7 @@ export async function reassignDesignatorAssignmentAction(input: {
       partId: input.partId,
       sourceLocationId: input.sourceLocationId
     });
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw toRefusal(result);
     return success(null);
   } catch (error) {
     return failure(error);
@@ -278,7 +278,7 @@ export async function startBuildAction(input: {
       workspaceId: context.workspace.id,
       buildId: input.buildId
     });
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw toRefusal(result);
     return success(null);
   } catch (error) {
     return failure(error);
@@ -296,7 +296,7 @@ export async function assembleDesignatorAction(input: {
       workspaceId: context.workspace.id,
       assignmentId: input.assignmentId
     });
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw toRefusal(result);
     return success(result.data);
   } catch (error) {
     return failure(error);
@@ -316,7 +316,7 @@ export async function assembleBuildUnitAction(input: {
       buildId: input.buildId,
       unitIndex: input.unitIndex
     });
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw toRefusal(result);
     return success(result.data);
   } catch (error) {
     return failure(error);
@@ -334,7 +334,7 @@ export async function cancelBuildAction(input: {
       workspaceId: context.workspace.id,
       buildId: input.buildId
     });
-    if (!result.ok) throw new Error(result.error);
+    if (!result.ok) throw toRefusal(result);
     return success(null);
   } catch (error) {
     return failure(error);
@@ -351,7 +351,20 @@ function success<T>(data: T): BuildActionResult<T> {
   return { ok: true, data, submittedAt: Date.now() };
 }
 
-/** A domain code is passed on; anything else is logged and reported as `internal-error` (#379). */
+/** A domain refusal as a thrown error that keeps its `details` (#409). */
+function toRefusal(result: { error: string; details?: Record<string, string> }) {
+  return Object.assign(new Error(result.error), result.details ? { details: result.details } : {});
+}
+
+/**
+ * A domain code is passed on, with its `details` when it has them (`stock-reserved-by-build`,
+ * #409); anything else is logged and reported as `internal-error` (#379).
+ */
 function failure(error: unknown): BuildActionResult<never> {
-  return { ok: false, error: toActionErrorCode(error, "internal-error"), submittedAt: Date.now() };
+  const code = toActionErrorCode(error, "internal-error");
+  const details =
+    error instanceof Error && "details" in error && code !== "internal-error"
+      ? (error.details as Record<string, string>)
+      : undefined;
+  return { ok: false, error: code, ...(details ? { errorDetails: details } : {}), submittedAt: Date.now() };
 }

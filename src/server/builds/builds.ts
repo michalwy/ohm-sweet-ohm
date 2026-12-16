@@ -29,8 +29,10 @@ import {
 import { type MatcherOperator } from "@/server/designs/bomMatcherEvaluation";
 import {
   createInventoryEntryWithinTx,
+  createStockReservedError,
   getLocationAvailableBalancesForParts,
   getLocationBalancesForParts,
+  getPartLocationAvailableBalancesWithDb,
   getPartLocationBalancesWithDb,
   issueSingleUnitsWithinTx
 } from "@/server/inventory/entryMutations";
@@ -41,6 +43,7 @@ import {
 } from "@/server/inventory/locationMutations";
 import { getPartCategories } from "@/server/parts/categories";
 import { aggregateRequirementsByPart, isCancellable } from "@/server/builds/buildTransitions";
+import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
 
 export type BuildState = "ALLOCATING" | "STARTED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
 
@@ -235,7 +238,13 @@ export type BuildAssemblyList = {
   units: BuildAssemblyListUnit[];
 };
 
-type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
+/**
+ * `details` comes with a refusal that says more than its code: `stock-reserved-by-build` (#409)
+ * names the free quantity and the builds that hold the rest.
+ */
+type ActionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; details?: Record<string, string> };
 
 export type BuildSortBy = "design" | "revision" | "targetQuantity" | "state" | "createdAt";
 
@@ -1179,8 +1188,9 @@ async function getAllocationWarnings(
     if (available.lessThan(required)) shortPartIds.add(partId);
   }
 
+  // Net of what started builds hold at each location, as `startBuild` checks it (#409).
   const shortLocationKeys = new Set<string>();
-  const balancesByPart = await getLocationBalancesForParts(prisma, {
+  const balancesByPart = await getLocationAvailableBalancesForParts(prisma, {
     workspaceId,
     partIds: [...requiredByPartLocation.keys()].map((key) => splitPartLocationKey(key).partId)
   });
@@ -2077,16 +2087,33 @@ export async function startBuild({
         }
       }
 
-      // Each (part, source location) balance must physically cover its aggregated requirement.
-      const balancesByPart = await getLocationBalancesForParts(tx, {
-        workspaceId,
-        partIds: [...requiredByPart.keys()]
-      });
+      // Each (part, source location) balance must physically cover its aggregated requirement,
+      // and so must what is left there once other started builds' reservations are set aside
+      // (#409): otherwise two builds start on the same stock and the second fails at assembly.
+      // This build reserves nothing until it starts, so every reservation there is another's.
+      const partIds = [...requiredByPart.keys()];
+      const [balancesByPart, availableByPart] = await Promise.all([
+        getLocationBalancesForParts(tx, { workspaceId, partIds }),
+        getLocationAvailableBalancesForParts(tx, { workspaceId, partIds })
+      ]);
       for (const [key, required] of requiredByPartLocation) {
         const { partId, locationId } = splitPartLocationKey(key);
         const balance = balancesByPart.get(partId)?.get(locationId) ?? new Prisma.Decimal(0);
         if (balance.lessThan(required)) {
           throw new BuildActionError("insufficient-location-stock");
+        }
+      }
+      for (const [key, required] of requiredByPartLocation) {
+        const { partId, locationId } = splitPartLocationKey(key);
+        const free = availableByPart.get(partId)?.get(locationId) ?? new Prisma.Decimal(0);
+        if (free.lessThan(required)) {
+          throw await createStockReservedError(tx, {
+            workspaceId,
+            partId,
+            locationId,
+            requestedQuantity: required,
+            freeQuantity: free
+          });
         }
       }
 
@@ -2477,7 +2504,12 @@ export async function reassignDesignatorAssignment({
       await lockBuildOrThrow(tx, workspaceId, buildId);
       const locked = await tx.buildDesignatorAssignment.findFirstOrThrow({
         where: { id: assignmentId, workspaceId },
-        select: { assembled: true, partId: true, buildLineItem: { select: { build: { select: { state: true } } } } }
+        select: {
+          assembled: true,
+          partId: true,
+          sourceLocationId: true,
+          buildLineItem: { select: { build: { select: { state: true } } } }
+        }
       });
       const lockedState = locked.buildLineItem.build.state;
       if (lockedState !== "STARTED" && lockedState !== "IN_PROGRESS") {
@@ -2505,6 +2537,21 @@ export async function reassignDesignatorAssignment({
         const balance = balances.get(sourceLocationId) ?? new Prisma.Decimal(0);
         if (balance.lessThan(amount)) {
           throw new BuildActionError("insufficient-location-stock");
+        }
+        // The new source must have a unit no build holds there (#409); this row's own unit counts
+        // as free when it already reserves this part at this location.
+        const available = await getPartLocationAvailableBalancesWithDb(tx, { workspaceId, partId });
+        const ownHere =
+          oldPartId === partId && locked.sourceLocationId === sourceLocationId ? amount : 0;
+        const free = (available.get(sourceLocationId) ?? new Prisma.Decimal(0)).plus(ownHere);
+        if (free.lessThan(amount)) {
+          throw await createStockReservedError(tx, {
+            workspaceId,
+            partId,
+            locationId: sourceLocationId,
+            requestedQuantity: amount,
+            freeQuantity: free
+          });
         }
       }
 
@@ -2640,6 +2687,9 @@ async function runBuildTransaction<T>(
     return { ok: true, data: await prisma.$transaction(fn, LARGE_TRANSACTION_OPTIONS) };
   } catch (error) {
     if (error instanceof BuildActionError) return { ok: false, error: error.code };
+    if (error instanceof StockReservedByBuildError) {
+      return { ok: false, error: error.code, details: error.details };
+    }
     return { ok: false, error: toActionErrorCode(error, options.fallbackError) };
   }
 }
