@@ -83,7 +83,87 @@ async function readRecord(name: string) {
   return JSON.parse(await readFile(new URL(`${name}.json`, recordsDir), "utf8")) as unknown;
 }
 
+/** One raw POST, answered however the server answers it: status, media type and body. */
+async function post(token: string, body: unknown, protocolVersion?: string) {
+  const response = await mcpPost(
+    new Request(endpoint, {
+      method: "POST",
+      headers: {
+        ...bearer(token),
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...(protocolVersion ? { "mcp-protocol-version": protocolVersion } : {})
+      },
+      body: JSON.stringify(body)
+    })
+  );
+  const text = await response.text();
+
+  return {
+    status: response.status,
+    contentType: response.headers.get("content-type")?.split(";")[0] ?? null,
+    body: text ? (JSON.parse(text) as Record<string, unknown>) : null
+  };
+}
+
+/** Revisions a client may offer: every one either SDK generation knows, and one nobody does. */
+const OFFERED_REVISIONS = [
+  "2026-07-28",
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+  "2024-10-07",
+  "2000-01-01"
+];
+
 describe("MCP wire record (#345)", () => {
+  test("the protocol revisions served answer as recorded", async () => {
+    const { workspace, owner } = await createApiTestWorkspace("mcp-record-revisions");
+    const { value } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+    const answers: Record<string, unknown> = {};
+
+    for (const revision of OFFERED_REVISIONS) {
+      const initialize = await post(value, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: revision,
+          capabilities: {},
+          clientInfo: { name: "oso-record", version: "1.0.0" }
+        }
+      });
+      const result = initialize.body?.result as { protocolVersion?: string } | undefined;
+
+      answers[`initialize offering ${revision}`] = {
+        status: initialize.status,
+        contentType: initialize.contentType,
+        protocolVersion: result?.protocolVersion ?? null,
+        error: initialize.body?.error ?? null
+      };
+
+      const ping = await post(value, { jsonrpc: "2.0", id: 2, method: "ping" }, revision);
+
+      answers[`ping with header ${revision}`] = ping;
+    }
+
+    answers["ping without a protocol header"] = await post(value, {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "ping"
+    });
+    answers["server/discover without a protocol header"] = await post(value, {
+      jsonrpc: "2.0",
+      id: 4,
+      method: "server/discover",
+      params: {}
+    });
+
+    await matchesRecord("mcp-protocol-revisions", answers);
+  });
+
+
   test("initialize answers as recorded", async () => {
     const { workspace, owner } = await createApiTestWorkspace("mcp-record-init");
     const { value } = await createTestToken(owner.id, workspace.id, { access: "read-write" });
