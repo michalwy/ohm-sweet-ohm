@@ -402,7 +402,7 @@ describe("build flow", () => {
     assert.equal(lines[0]?.allocations.length, 1);
     assert.equal(lines[0]?.allocations[0]?.partId, scenario.buildLinePartId);
     assert.equal(lines[0]?.allocations[0]?.sourceLocationId, scenario.sourceLocationId);
-    assert.equal(lines[0]?.allocations[0]?.quantity, 6);
+    assert.equal(lines[0]?.allocations[0]?.quantity.toNumber(), 6);
   });
 
   test("createBuild pre-fill caps a pinned line's entry to what's actually at the best location, splitting across a second location instead of over-suggesting", async () => {
@@ -416,13 +416,13 @@ describe("build flow", () => {
     // Must never suggest more than a location physically holds (the bug: 12 all from a
     // location with only 11), and must cover the requirement by splitting across both locations.
     for (const allocation of line.allocations) {
-      assert.ok(allocation.quantity <= 11, "no single entry may exceed its location's balance");
+      assert.ok(allocation.quantity.lessThanOrEqualTo(11), "no single entry may exceed its location's balance");
     }
     assert.equal(
-      line.allocations.reduce((sum, a) => sum + a.quantity, 0),
+      line.allocations.reduce((sum, a) => sum + a.quantity.toNumber(), 0),
       12
     );
-    const bySourceLocation = new Map(line.allocations.map((a) => [a.sourceLocationId, a.quantity]));
+    const bySourceLocation = new Map(line.allocations.map((a) => [a.sourceLocationId, a.quantity.toNumber()]));
     assert.equal(bySourceLocation.get(scenario.sourceLocationId), 11);
     assert.equal(bySourceLocation.get(scenario.secondLocationId), 1);
   });
@@ -442,8 +442,8 @@ describe("build flow", () => {
     assert.equal(line.allocations.length, 2);
     const onHand = line.allocations.find((a) => a.sourceLocationId === scenario.sourceLocationId);
     const incoming = line.allocations.find((a) => a.sourceLocationId === null);
-    assert.equal(onHand?.quantity, 11, "on-hand entry capped to the location's actual balance");
-    assert.equal(incoming?.quantity, 1, "the remaining unit falls back to incoming stock");
+    assert.equal(onHand?.quantity.toNumber(), 11, "on-hand entry capped to the location's actual balance");
+    assert.equal(incoming?.quantity.toNumber(), 1, "the remaining unit falls back to incoming stock");
     assert.equal(
       (await partStock(scenario.workspaceId, scenario.buildLinePartId)).allocatedQty,
       "12",
@@ -954,7 +954,7 @@ describe("build flow", () => {
     assert.equal(line1Allocs, 0, "line 1 emptied");
     assert.equal(line2Allocs.length, 1);
     assert.equal(line2Allocs[0]?.partId, scenario.partAId);
-    assert.equal(line2Allocs[0]?.quantity, 1);
+    assert.equal(line2Allocs[0]?.quantity.toNumber(), 1);
   });
 
   test("createBuild pre-fill does not over-allocate a part shared by two lines", async () => {
@@ -972,7 +972,7 @@ describe("build flow", () => {
       where: { buildLineItem: { buildId }, partId: scenario.partAId },
       select: { quantity: true }
     });
-    const totalA = allocations.reduce((sum, a) => sum + a.quantity, 0);
+    const totalA = allocations.reduce((sum, a) => sum + a.quantity.toNumber(), 0);
     assert.ok(totalA <= 3, `pre-fill suggested ${totalA} of part A but only 3 exist`);
   });
 
@@ -1530,7 +1530,7 @@ describe("build actions apply exactly once when repeated (#371)", () => {
     assert.ok(results.every((r) => r.ok), JSON.stringify(results));
 
     const rows = await prisma.buildLineAllocation.findMany({ where: { buildLineItemId: line.id }, select: { quantity: true } });
-    assert.equal(rows.reduce((sum, r) => sum + r.quantity, 0), 3, "saved rows total 3");
+    assert.equal(rows.reduce((sum, r) => sum + r.quantity.toNumber(), 0), 3, "saved rows total 3");
     assert.equal((await partStock(scenario.workspaceId, scenario.buildLinePartId)).allocatedQty, "3");
   });
 
@@ -1551,7 +1551,7 @@ describe("build actions apply exactly once when repeated (#371)", () => {
     assert.ok(results.every((r) => r.ok), JSON.stringify(results));
 
     const rows = await prisma.buildLineAllocation.findMany({ where: { buildLineItemId: line.id }, select: { quantity: true } });
-    assert.equal(rows.reduce((sum, r) => sum + r.quantity, 0), 3);
+    assert.equal(rows.reduce((sum, r) => sum + r.quantity.toNumber(), 0), 3);
     assert.equal((await partStock(scenario.workspaceId, scenario.buildLinePartId)).allocatedQty, "3");
   });
 

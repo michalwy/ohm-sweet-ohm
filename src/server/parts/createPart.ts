@@ -174,7 +174,8 @@ function getPartFormFields(formData: FormData): PartFields | null {
     manufacturerName,
     primaryCategoryId: getOptionalFormValue(formData, "primaryCategoryId"),
     secondaryCategoryId: getOptionalFormValue(formData, "secondaryCategoryId"),
-    defaultLocationId: getOptionalFormValue(formData, "defaultLocationId")
+    defaultLocationId: getOptionalFormValue(formData, "defaultLocationId"),
+    divisible: getOptionalBooleanFormValue(formData, "divisible")
   };
 }
 
@@ -191,6 +192,15 @@ async function getPartResult(id: string, workspaceId: string) {
   const part = await getPartListItem({ id, workspaceId });
 
   return part ? getFormSuccessState(part) : getFormErrorState("database-unavailable");
+}
+
+/** "true" or "false"; anything else (or nothing) leaves the setting to its default. */
+function getOptionalBooleanFormValue(formData: FormData, name: string) {
+  const value = formData.get(name);
+
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return null;
 }
 
 function getRequiredFormValue(formData: FormData, name: string) {
@@ -338,6 +348,7 @@ async function getPartListItem({
           select: { id: true }
         },
         isArchived: true,
+        divisible: true,
         primaryCategoryId: true,
         secondaryCategoryId: true,
         defaultLocation: {
@@ -389,6 +400,7 @@ async function getPartListItem({
     manufacturerName: part.manufacturer.name,
     isAssembled: part.assembledByDesign !== null,
     isArchived: part.isArchived,
+    divisible: part.divisible,
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId

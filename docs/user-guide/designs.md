@@ -75,6 +75,12 @@ derives the **quantity** automatically (`R5-R10` → 6 designators, quantity 6).
 must be unique within a line item; duplicates or overlapping ranges are rejected. Tokens
 in one line may use different prefixes (for example `R1, C2`).
 
+Each line also has a **quantity per designator**, 1 unless you set it: how much of the part each
+designator takes. A wire harness line `W1` with 0.5 m of wire per designator needs 0.5 m per built
+unit, and the BOM shows it as `1 × 0.5`. A fractional amount needs a **divisible** part (see Parts):
+a pinned part that is not divisible is refused, and only divisible parts match the line, in the
+match count, the shortage analysis and the build's candidates.
+
 ### Attribute Matchers
 
 Instead of pointing at a part, a line item holds a set of **attribute matchers**. Each
@@ -134,7 +140,7 @@ analysis reports what cannot be fulfilled from current stock.
   same.
 - **Line shortages** lists each BOM line with its **Required**, **Available**, **Incoming**,
   **Short now** and **Short after delivery** quantities. The required quantity is
-  `designators × target quantity`. **Short now** is what on-hand stock cannot cover;
+  `designators × quantity per designator × target quantity`, exact also for fractions. **Short now** is what on-hand stock cannot cover;
   **Short after delivery** is what is still missing once incoming stock arrives. Stock is
   **combined across all parts that match the line's spec**: on-hand stock of every matching
   part is used before any incoming stock, so a line is short only when the matching parts

@@ -46,6 +46,11 @@ const labels = {
   designators: "Designators",
   designatorsPlaceholder: "e.g. R1, R3, R5-R10",
   quantity: "Quantity",
+  quantityPerDesignator: "Quantity per designator",
+  quantityPerDesignatorHint:
+    "How much of the part each designator takes, e.g. 0.5 for half a metre of wire. Fractions need a divisible part.",
+  quantityPerDesignatorInvalid: "Enter a positive number.",
+  perUnitTotal: (total: string) => `Per unit built: ${total}`,
   category: "Category (optional)",
   noCategory: "Any category",
   pinnedPart: "Pinned part (optional)",
@@ -177,6 +182,10 @@ function LineItemForm({
     }))
   );
   const [notes, setNotes] = useState(editing?.notes ?? "");
+  const [quantityPerDesignator, setQuantityPerDesignator] = useState(editing?.quantityPerDesignator ?? "1");
+  const perDesignator = Number(quantityPerDesignator.trim());
+  const quantityPerDesignatorValid =
+    quantityPerDesignator.trim() !== "" && Number.isFinite(perDesignator) && perDesignator > 0;
 
   const { data: dialogData } = useQuery<BomDialogData | null>({
     queryKey: ["bom-dialog-data", workspaceSlug],
@@ -247,13 +256,15 @@ function LineItemForm({
     () => ({
       categoryId: categoryId || null,
       pinnedPartId,
+      // A fractional quantity per designator matches only divisible parts (#418).
+      quantityPerDesignator: quantityPerDesignatorValid ? quantityPerDesignator.trim() : "1",
       matchers: readyMatchers.map((row) => ({
         attributeId: row.attributeId,
         operator: row.operator,
         rawValue: row.rawValue.trim()
       }))
     }),
-    [categoryId, pinnedPartId, readyMatchers]
+    [categoryId, pinnedPartId, readyMatchers, quantityPerDesignatorValid, quantityPerDesignator]
   );
   const debouncedSpec = useDebouncedValue(JSON.stringify(previewSpec), 400);
 
@@ -273,6 +284,7 @@ function LineItemForm({
   function handleSubmit() {
     onSubmit({
       designators,
+      quantityPerDesignator: quantityPerDesignator.trim(),
       categoryId: categoryId || null,
       pinnedPartId,
       notes: notes || null,
@@ -284,7 +296,8 @@ function LineItemForm({
     });
   }
 
-  const canSave = designatorResult.quantity > 0 && !designatorResult.error && !isSaving;
+  const canSave =
+    designatorResult.quantity > 0 && !designatorResult.error && quantityPerDesignatorValid && !isSaving;
   const matchersDisabled = Boolean(pinnedPartId);
 
   return (
@@ -312,6 +325,30 @@ function LineItemForm({
             />
             <p className="mt-1 text-xs text-[var(--color-text-muted)]">
               {labels.quantity}: {designatorResult.quantity}
+            </p>
+          </div>
+
+          {/* Quantity per designator (#418) */}
+          <div>
+            <LabelWithError
+              htmlFor="bom-quantity-per-designator"
+              error={quantityPerDesignatorValid ? undefined : labels.quantityPerDesignatorInvalid}
+            >
+              {labels.quantityPerDesignator}
+            </LabelWithError>
+            <input
+              id="bom-quantity-per-designator"
+              className={`mt-1 ${inputClassName}`}
+              type="text"
+              inputMode="decimal"
+              value={quantityPerDesignator}
+              onChange={(event) => setQuantityPerDesignator(event.target.value)}
+            />
+            <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+              {labels.quantityPerDesignatorHint}
+              {quantityPerDesignatorValid && designatorResult.quantity > 0
+                ? ` ${labels.perUnitTotal(String(Math.round(designatorResult.quantity * perDesignator * 1e9) / 1e9))}`
+                : ""}
             </p>
           </div>
 

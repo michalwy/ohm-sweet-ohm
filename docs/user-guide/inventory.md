@@ -105,6 +105,9 @@ For each movement, you enter quantity and optional note, and select source/desti
 The system then updates current stock based on recorded movement history.
 When multiple stock updates for the same part happen at nearly the same time, OSO applies them in a transaction-safe order so overlapping movements cannot take a location below zero by race conditions.
 
+A quantity can be fractional only for a **divisible** part (see Parts); any other part takes whole
+numbers only.
+
 A receipt, an issue and a transfer always move a quantity greater than zero. Only an adjustment may be
 negative: a positive adjustment raises the stock at its location, a negative one lowers it, and it can
 never take that location below zero. A zero quantity is never a movement.

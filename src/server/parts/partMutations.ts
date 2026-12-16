@@ -26,6 +26,7 @@ import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
  * `part-not-found`, `duplicate-part`, `part-in-use` (a `PartInUseError`, whose details offer
  * archiving), `invalid-unit`, `invalid-category`,
  * `secondary-without-primary`, `duplicate-categories`, `invalid-default-location`,
+ * `part-has-fractional-stock` (a part holding a fractional quantity cannot stop being divisible),
  * `invalid-attribute-value`, `invalid-attribute`; anything else is unexpected and rethrown as it is.
  *
  * Part attribute values survive category changes (`docs/agents/architecture.md`): only attributes
@@ -41,6 +42,11 @@ export type PartFields = {
   primaryCategoryId: string | null;
   secondaryCategoryId: string | null;
   defaultLocationId: string | null;
+  /**
+   * Whether the part takes fractional quantities (#418). Left out (`undefined` or `null`) on
+   * create, it comes from the unit's `allowsFraction`; on update the part keeps its setting.
+   */
+  divisible?: boolean | null;
 };
 
 /**
@@ -84,7 +90,7 @@ export async function createPartForActor(
     primaryCategoryId: input.primaryCategoryId,
     secondaryCategoryId: input.secondaryCategoryId
   });
-  await validatePartUnit({ workspaceId, unitId: input.unitId });
+  const unit = await validatePartUnit({ workspaceId, unitId: input.unitId });
 
   const attributeValueWrites = await getAttributeValueWrites({
     workspaceId,
@@ -113,7 +119,8 @@ export async function createPartForActor(
           manufacturerId: manufacturer.id,
           primaryCategoryId: input.primaryCategoryId,
           secondaryCategoryId: input.secondaryCategoryId,
-          defaultLocationId: input.defaultLocationId
+          defaultLocationId: input.defaultLocationId,
+          divisible: input.divisible ?? unit.allowsFraction
         },
         select: { id: true }
       });
@@ -171,12 +178,17 @@ export async function updatePartForActor(
       manufacturer: { select: { name: true } },
       primaryCategoryId: true,
       secondaryCategoryId: true,
-      defaultLocationId: true
+      defaultLocationId: true,
+      divisible: true
     }
   });
 
   if (!current) {
     throw new Error("part-not-found");
+  }
+
+  if (input.divisible === false && current.divisible) {
+    await assertNoFractionalStock({ workspaceId, partId: input.id });
   }
 
   const categoriesChanged =
@@ -229,6 +241,7 @@ export async function updatePartForActor(
             input.defaultLocationId !== undefined
               ? input.defaultLocationId
               : current.defaultLocationId,
+          ...(typeof input.divisible === "boolean" ? { divisible: input.divisible } : {}),
           ...(input.isArchived !== undefined ? { isArchived: input.isArchived } : {})
         }
       });
@@ -424,11 +437,42 @@ async function validatePartCategoryAssignment({
 async function validatePartUnit({ workspaceId, unitId }: { workspaceId: string; unitId: string }) {
   const unit = await prisma.unit.findFirst({
     where: { id: unitId, workspaceId },
-    select: { id: true }
+    select: { id: true, allowsFraction: true }
   });
 
   if (!unit) {
     throw new Error("invalid-unit");
+  }
+
+  return unit;
+}
+
+/**
+ * A part that holds a fractional quantity anywhere — in stock at a location or allocated or
+ * reserved by a build — cannot stop being divisible (#418): whole-number movements could never
+ * take that stock out again. `part-has-fractional-stock` otherwise.
+ */
+async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: string; partId: string }) {
+  const rows = await prisma.$queryRaw<Array<{ found: boolean }>>`
+    SELECT (
+      EXISTS (
+        SELECT 1 FROM "PartLocationStock"
+        WHERE "workspaceId" = ${workspaceId} AND "partId" = ${partId} AND "quantity" <> trunc("quantity")
+      )
+      OR EXISTS (
+        SELECT 1 FROM "BuildLineAllocation"
+        WHERE "workspaceId" = ${workspaceId} AND "partId" = ${partId} AND "quantity" <> trunc("quantity")
+      )
+      OR EXISTS (
+        SELECT 1 FROM "BuildDesignatorAssignment"
+        WHERE "workspaceId" = ${workspaceId} AND "partId" = ${partId} AND "assembled" = false
+          AND "quantity" <> trunc("quantity")
+      )
+    ) AS found
+  `;
+
+  if (rows[0]?.found) {
+    throw new Error("part-has-fractional-stock");
   }
 }
 

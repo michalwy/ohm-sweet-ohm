@@ -1,6 +1,7 @@
 import "server-only";
 
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { parseDesignatorRange } from "@/lib/designators";
 import {
@@ -32,6 +33,12 @@ export type BomLineItemInput = {
   pinnedPartId?: string | null;
   matchers: BomMatcherInput[];
   notes?: string | null;
+  /**
+   * How much of the part each designator takes, a decimal string (#418); "1" when left out (an
+   * update replaces the whole line, as the dialog saves it). A fractional amount needs a divisible
+   * part: a pinned part that is not is refused, and only divisible parts match the line.
+   */
+  quantityPerDesignator?: string | null;
 };
 
 export type BomMatcherSummary = {
@@ -47,6 +54,8 @@ export type BomLineItemSummary = {
   id: string;
   designators: string;
   quantity: number;
+  /** How much of the part each designator takes, a decimal string (#418). */
+  quantityPerDesignator: string;
   sortOrder: number;
   notes: string | null;
   category: { id: string; name: string } | null;
@@ -160,10 +169,33 @@ function resolvedToSpecMatcher(matcher: ResolvedMatcher): MatchSpecMatcher {
   };
 }
 
+/**
+ * A BOM line's quantity per designator (#418): a decimal greater than zero, or `null` when none was
+ * given. `invalid-quantity-per-designator` otherwise.
+ */
+export function parseQuantityPerDesignator(
+  rawValue: string | null | undefined
+): Prisma.Decimal | null | { error: string } {
+  if (rawValue === null || rawValue === undefined || rawValue.trim() === "") return null;
+  let value: Prisma.Decimal;
+  try {
+    value = new Prisma.Decimal(rawValue.trim());
+  } catch {
+    return { error: "invalid-quantity-per-designator" };
+  }
+  if (!value.isFinite() || value.lessThanOrEqualTo(0)) {
+    return { error: "invalid-quantity-per-designator" };
+  }
+  return value;
+}
+
 async function validateLineItemReferences(
   workspaceId: string,
   input: BomLineItemInput
-): Promise<{ designators: string[]; quantity: number } | { error: string }> {
+): Promise<
+  | { designators: string[]; quantity: number; quantityPerDesignator: Prisma.Decimal }
+  | { error: string }
+> {
   let parsed: { designators: string[]; quantity: number };
   try {
     parsed = parseDesignatorRange(input.designators);
@@ -171,6 +203,12 @@ async function validateLineItemReferences(
     return { error: error instanceof Error ? error.message : "invalid-designators" };
   }
   if (parsed.quantity === 0) return { error: "designators-required" };
+
+  const parsedQuantityPerDesignator = parseQuantityPerDesignator(input.quantityPerDesignator);
+  if (parsedQuantityPerDesignator && "error" in parsedQuantityPerDesignator) {
+    return { error: parsedQuantityPerDesignator.error };
+  }
+  const quantityPerDesignator = parsedQuantityPerDesignator ?? new Prisma.Decimal(1);
 
   if (input.categoryId) {
     const category = await prisma.partCategory.findFirst({
@@ -183,12 +221,16 @@ async function validateLineItemReferences(
   if (input.pinnedPartId) {
     const part = await prisma.part.findFirst({
       where: { id: input.pinnedPartId, workspaceId },
-      select: { id: true }
+      select: { id: true, divisible: true }
     });
     if (!part) return { error: "part-not-found" };
+    // Only a divisible part is used in fractions (#418).
+    if (!part.divisible && !quantityPerDesignator.isInteger()) {
+      return { error: "fractional-quantity-not-allowed" };
+    }
   }
 
-  return parsed;
+  return { ...parsed, quantityPerDesignator };
 }
 
 // --- Queries ---
@@ -264,6 +306,7 @@ export async function getBomLineItems({
       id: true,
       designators: true,
       quantity: true,
+      quantityPerDesignator: true,
       sortOrder: true,
       notes: true,
       pinnedPartId: true,
@@ -302,7 +345,8 @@ export async function getBomLineItems({
           quantityBaseValue: matcher.quantityBaseValue?.toString() ?? null,
           booleanValue: matcher.booleanValue,
           choiceOptionId: matcher.choiceOptionId
-        }))
+        })),
+        requiresDivisible: !row.quantityPerDesignator.isInteger()
       }
     });
 
@@ -310,6 +354,7 @@ export async function getBomLineItems({
       id: row.id,
       designators: row.designators,
       quantity: row.quantity,
+      quantityPerDesignator: row.quantityPerDesignator.toString(),
       sortOrder: row.sortOrder,
       notes: row.notes,
       category: row.category,
@@ -337,7 +382,13 @@ export async function previewLineItemMatches({
 }: {
   userId: string;
   workspaceId: string;
-  input: { categoryId?: string | null; pinnedPartId?: string | null; matchers: BomMatcherInput[] };
+  input: {
+    categoryId?: string | null;
+    pinnedPartId?: string | null;
+    matchers: BomMatcherInput[];
+    /** With a fractional amount, only divisible parts match (#418). */
+    quantityPerDesignator?: string | null;
+  };
   limit?: number;
 }): Promise<ActionResult<{ count: number; parts: MatchingPart[] }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:read" });
@@ -349,12 +400,18 @@ export async function previewLineItemMatches({
     return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
   }
 
+  const quantityPerDesignator = parseQuantityPerDesignator(input.quantityPerDesignator);
+  if (quantityPerDesignator && "error" in quantityPerDesignator) {
+    return { ok: false, error: quantityPerDesignator.error };
+  }
+
   const matches = await findMatchingParts({
     workspaceId,
     spec: {
       pinnedPartId: input.pinnedPartId,
       categoryId: input.categoryId,
-      matchers: resolved.map(resolvedToSpecMatcher)
+      matchers: resolved.map(resolvedToSpecMatcher),
+      requiresDivisible: quantityPerDesignator ? !quantityPerDesignator.isInteger() : false
     }
   });
 
@@ -407,6 +464,7 @@ export async function createBomLineItem({
       pinnedPartId: input.pinnedPartId ?? null,
       designators: input.designators.trim(),
       quantity: references.quantity,
+      quantityPerDesignator: references.quantityPerDesignator,
       sortOrder,
       notes: input.notes?.trim() || null,
       matchers: {
@@ -467,6 +525,7 @@ export async function updateBomLineItem({
         pinnedPartId: input.pinnedPartId ?? null,
         designators: input.designators.trim(),
         quantity: references.quantity,
+        quantityPerDesignator: references.quantityPerDesignator,
         notes: input.notes?.trim() || null,
         matchers: {
           create: resolved.map((matcher) => ({

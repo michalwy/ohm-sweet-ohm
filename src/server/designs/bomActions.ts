@@ -80,6 +80,7 @@ export async function previewLineItemMatchesAction(input: {
   categoryId?: string | null;
   pinnedPartId?: string | null;
   matchers: BomMatcherInput[];
+  quantityPerDesignator?: string | null;
 }): Promise<BomActionResult<{ count: number; parts: MatchingPart[] }>> {
   try {
     const context = await getContext(input.workspaceSlug, "designs:read");
@@ -89,7 +90,8 @@ export async function previewLineItemMatchesAction(input: {
       input: {
         categoryId: input.categoryId,
         pinnedPartId: input.pinnedPartId,
-        matchers: input.matchers
+        matchers: input.matchers,
+        quantityPerDesignator: input.quantityPerDesignator ?? null
       }
     });
     if (!result.ok) throw new Error(result.error);

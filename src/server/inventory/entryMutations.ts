@@ -80,11 +80,7 @@ export async function createInventoryEntryWithinTx(
         currentStock: true,
         avgNetCostPrimary: true,
         avgGrossCostPrimary: true,
-        unit: {
-          select: {
-            allowsFraction: true
-          }
-        }
+        divisible: true
       }
     });
 
@@ -92,7 +88,8 @@ export async function createInventoryEntryWithinTx(
       throw new Error("part-not-found");
     }
 
-    if (!part.unit.allowsFraction && !quantity.isInteger()) {
+    // Only a divisible part moves in fractions (#418).
+    if (!part.divisible && !quantity.isInteger()) {
       throw new Error("fractional-quantity-not-allowed");
     }
 
@@ -111,7 +108,7 @@ export async function createInventoryEntryWithinTx(
       toLocationId: locations.toLocationId
     });
 
-    const reservationUnitsToRelocate =
+    const reservationToRelocate =
       input.entryType === "TRANSFER" && locations.fromLocationId
         ? await computeReservationUnitsToRelocate(tx, {
             workspaceId: input.workspaceId,
@@ -119,7 +116,7 @@ export async function createInventoryEntryWithinTx(
             locationId: locations.fromLocationId,
             transferQuantity: quantity
           })
-        : 0;
+        : new Prisma.Decimal(0);
 
     const entry = await tx.inventoryEntry.create({
       data: {
@@ -148,13 +145,13 @@ export async function createInventoryEntryWithinTx(
       toLocationId: locations.toLocationId
     });
 
-    if (reservationUnitsToRelocate > 0 && locations.fromLocationId && locations.toLocationId) {
+    if (reservationToRelocate.greaterThan(0) && locations.fromLocationId && locations.toLocationId) {
       await relocateReservationsForTransfer(tx, {
         workspaceId: input.workspaceId,
         partId: input.partId,
         fromLocationId: locations.fromLocationId,
         toLocationId: locations.toLocationId,
-        unitsToRelocate: reservationUnitsToRelocate
+        quantityToRelocate: reservationToRelocate
       });
     }
 
@@ -474,7 +471,7 @@ export async function createStockReservedError(
     db.buildDesignatorAssignment.groupBy({
       by: ["buildLineItemId"],
       where: { workspaceId: input.workspaceId, ...held },
-      _count: { _all: true }
+      _sum: { quantity: true }
     })
   ]);
 
@@ -492,13 +489,14 @@ export async function createStockReservedError(
       }
     }
   });
-  const countByLineItem = new Map(
-    assignmentCounts.map((row) => [row.buildLineItemId, row._count._all])
+  // What each line's unassembled rows hold: a piece each, or the line's fraction (#418).
+  const heldByLineItem = new Map(
+    assignmentCounts.map((row) => [row.buildLineItemId, row._sum.quantity ?? new Prisma.Decimal(0)])
   );
 
   const builds = new Map<
     string,
-    { buildId: string; createdAt: Date; label: string; quantity: number }
+    { buildId: string; createdAt: Date; label: string; quantity: Prisma.Decimal }
   >();
   for (const line of lineItems) {
     const build = builds.get(line.build.id) ?? {
@@ -509,9 +507,9 @@ export async function createStockReservedError(
         revisionNumber: line.build.designRevision.revisionNumber,
         targetQuantity: line.build.targetQuantity
       }),
-      quantity: 0
+      quantity: new Prisma.Decimal(0)
     };
-    build.quantity += countByLineItem.get(line.id) ?? 0;
+    build.quantity = build.quantity.plus(heldByLineItem.get(line.id) ?? 0);
     builds.set(build.buildId, build);
   }
 
@@ -530,7 +528,7 @@ export async function createStockReservedError(
           left.createdAt.getTime() - right.createdAt.getTime() ||
           left.buildId.localeCompare(right.buildId)
       )
-      .map(({ buildId, label, quantity }) => ({ buildId, label, quantity: String(quantity) }))
+      .map(({ buildId, label, quantity }) => ({ buildId, label, quantity: quantity.toString() }))
   });
 }
 
@@ -749,42 +747,55 @@ export async function applyMovementsToLocationStock(
 }
 
 /**
- * Many issues of one unit each, inside the caller's transaction (#379): what
- * `createInventoryEntryWithinTx` does for one `ISSUE` of quantity 1, for any number of them, in a
- * number of statements that grows with neither the number of issues nor the number of parts. Each
- * issue is still its own movement with its own note (assembly keeps one per designator, ADR 0024).
+ * Many issues, inside the caller's transaction (#379): what `createInventoryEntryWithinTx` does for
+ * one `ISSUE`, for any number of them, in a number of statements that grows with neither the number
+ * of issues nor the number of parts. Each issue is still its own movement with its own note
+ * (assembly keeps one per designator, ADR 0024) and its own quantity — one piece, or the fraction a
+ * designator of a divisible part takes (#418).
  *
  * The parts are locked (in id order) before any balance is read, as a single movement does. The
  * whole batch is refused, with the codes a single issue has, when a part or a location is not
- * usable or a location holds fewer units of a part than the batch takes from it
- * (`insufficient-stock`).
+ * usable, a fraction is issued of a part that is not divisible (`fractional-quantity-not-allowed`)
+ * or a location holds less of a part than the batch takes from it (`insufficient-stock`).
  */
-export async function issueSingleUnitsWithinTx(
+export async function issueQuantitiesWithinTx(
   tx: Prisma.TransactionClient,
   input: {
     workspaceId: string;
     createdByUserId: string | null;
-    issues: Array<{ partId: string; fromLocationId: string; note: string | null }>;
+    issues: Array<{
+      partId: string;
+      fromLocationId: string;
+      quantity: Prisma.Decimal;
+      note: string | null;
+    }>;
   }
 ) {
   if (input.issues.length === 0) return;
 
-  const perPart = new Map<string, number>();
-  const perPartLocation = new Map<string, { partId: string; locationId: string; count: number }>();
+  const perPart = new Map<string, Prisma.Decimal>();
+  const perPartLocation = new Map<
+    string,
+    { partId: string; locationId: string; quantity: Prisma.Decimal }
+  >();
   for (const issue of input.issues) {
-    perPart.set(issue.partId, (perPart.get(issue.partId) ?? 0) + 1);
+    perPart.set(issue.partId, (perPart.get(issue.partId) ?? new Prisma.Decimal(0)).plus(issue.quantity));
     const key = getPartLocationKey(issue.partId, issue.fromLocationId);
     const pair = perPartLocation.get(key);
     if (pair) {
-      pair.count += 1;
+      pair.quantity = pair.quantity.plus(issue.quantity);
     } else {
-      perPartLocation.set(key, { partId: issue.partId, locationId: issue.fromLocationId, count: 1 });
+      perPartLocation.set(key, {
+        partId: issue.partId,
+        locationId: issue.fromLocationId,
+        quantity: issue.quantity
+      });
     }
   }
   const partIds = [...perPart.keys()];
 
-  const locked = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id
+  const locked = await tx.$queryRaw<Array<{ id: string; divisible: boolean }>>`
+    SELECT id, divisible
     FROM "Part"
     WHERE "workspaceId" = ${input.workspaceId}
       AND id IN (${Prisma.join(partIds)})
@@ -794,6 +805,15 @@ export async function issueSingleUnitsWithinTx(
   if (locked.length !== partIds.length) {
     throw new Error("part-not-found");
   }
+  const divisibleById = new Map(locked.map((part) => [part.id, part.divisible]));
+  for (const issue of input.issues) {
+    if (issue.quantity.lessThanOrEqualTo(0)) {
+      throw new Error("invalid-quantity");
+    }
+    if (!divisibleById.get(issue.partId) && !issue.quantity.isInteger()) {
+      throw new Error("fractional-quantity-not-allowed");
+    }
+  }
 
   await assertMovementLocations(tx, {
     workspaceId: input.workspaceId,
@@ -801,9 +821,9 @@ export async function issueSingleUnitsWithinTx(
   });
 
   const balances = await getLocationBalancesForParts(tx, { workspaceId: input.workspaceId, partIds });
-  for (const { partId, locationId, count } of perPartLocation.values()) {
+  for (const { partId, locationId, quantity } of perPartLocation.values()) {
     const balance = balances.get(partId)?.get(locationId) ?? new Prisma.Decimal(0);
-    if (balance.lessThan(count)) {
+    if (balance.lessThan(quantity)) {
       throw new Error("insufficient-stock");
     }
   }
@@ -813,7 +833,7 @@ export async function issueSingleUnitsWithinTx(
       workspaceId: input.workspaceId,
       partId: issue.partId,
       entryType: "ISSUE" as const,
-      quantity: new Prisma.Decimal(1),
+      quantity: issue.quantity,
       fromLocationId: issue.fromLocationId,
       toLocationId: null,
       note: normalizeOptionalText(issue.note),
@@ -826,7 +846,7 @@ export async function issueSingleUnitsWithinTx(
     movements: [...perPartLocation.values()].map((pair) => ({
       partId: pair.partId,
       entryType: "ISSUE" as const,
-      quantity: new Prisma.Decimal(pair.count),
+      quantity: pair.quantity,
       fromLocationId: pair.locationId,
       toLocationId: null
     }))
@@ -888,14 +908,17 @@ export async function getLocationAvailableBalancesForParts(
             sourceLocationId: { not: null },
             ...heldReservationWhere
           },
-          _count: { _all: true }
+          _sum: { quantity: true }
         })
   ]);
 
-  const reserved = new Map<string, number>();
+  const reserved = new Map<string, Prisma.Decimal>();
   for (const row of reservedRows) {
     if (row.partId && row.sourceLocationId) {
-      reserved.set(getPartLocationKey(row.partId, row.sourceLocationId), row._count._all);
+      reserved.set(
+        getPartLocationKey(row.partId, row.sourceLocationId),
+        row._sum.quantity ?? new Prisma.Decimal(0)
+      );
     }
   }
 
@@ -969,7 +992,7 @@ export async function getReservedQuantitiesAtLocations(input: {
       sourceLocationId: { in: input.locationIds },
       ...heldReservationWhere
     },
-    _count: { _all: true }
+    _sum: { quantity: true }
   });
 
   const reserved = new Map<string, Prisma.Decimal>();
@@ -977,7 +1000,7 @@ export async function getReservedQuantitiesAtLocations(input: {
     if (row.partId && row.sourceLocationId) {
       reserved.set(
         getPartLocationKey(row.partId, row.sourceLocationId),
-        new Prisma.Decimal(row._count._all)
+        row._sum.quantity ?? new Prisma.Decimal(0)
       );
     }
   }
@@ -1003,13 +1026,13 @@ async function getReservedQuantitiesByLocationWithDb(
       sourceLocationId: { not: null },
       ...heldReservationWhere
     },
-    _count: { _all: true }
+    _sum: { quantity: true }
   });
 
   const reserved = new Map<string, Prisma.Decimal>();
   for (const row of rows) {
     if (row.sourceLocationId) {
-      reserved.set(row.sourceLocationId, new Prisma.Decimal(row._count._all));
+      reserved.set(row.sourceLocationId, row._sum.quantity ?? new Prisma.Decimal(0));
     }
   }
   return reserved;
@@ -1019,8 +1042,8 @@ async function getReservedQuantitiesByLocationWithDb(
  * A transfer that dips into stock already held by a hard reservation (a started build's
  * not-yet-assembled `BuildDesignatorAssignment` rows) would otherwise leave that reservation
  * pointing at a location with no physical stock left to cover it, producing negative available
- * quantity there. Compute how many reserved units the transfer must carry along with it so the
- * source location's available quantity never drops below zero.
+ * quantity there. Compute how much reserved stock the transfer must carry along with it so the
+ * source location's available quantity never drops below zero (in the part's unit, #418).
  */
 async function computeReservationUnitsToRelocate(
   db: Prisma.TransactionClient,
@@ -1042,16 +1065,17 @@ async function computeReservationUnitsToRelocate(
   const deficit = input.transferQuantity.minus(available);
 
   if (deficit.lessThanOrEqualTo(0)) {
-    return 0;
+    return new Prisma.Decimal(0);
   }
 
-  const unitsToRelocate = deficit.greaterThan(reserved) ? reserved : deficit;
-  return unitsToRelocate.ceil().toNumber();
+  return deficit.greaterThan(reserved) ? reserved : deficit;
 }
 
 /**
  * Moves the oldest not-yet-assembled reservations at `fromLocationId` onto `toLocationId` so a
- * transfer that consumed reserved stock keeps the build's future assembly sourcing correct.
+ * transfer that consumed reserved stock keeps the build's future assembly sourcing correct: whole
+ * rows, oldest first, until they hold at least `quantityToRelocate` (a row of a divisible part may
+ * hold a fraction, #418).
  */
 async function relocateReservationsForTransfer(
   db: Prisma.TransactionClient,
@@ -1060,10 +1084,10 @@ async function relocateReservationsForTransfer(
     partId: string;
     fromLocationId: string;
     toLocationId: string;
-    unitsToRelocate: number;
+    quantityToRelocate: Prisma.Decimal;
   }
 ) {
-  const assignments = await db.buildDesignatorAssignment.findMany({
+  const rows = await db.buildDesignatorAssignment.findMany({
     where: {
       workspaceId: input.workspaceId,
       partId: input.partId,
@@ -1071,17 +1095,24 @@ async function relocateReservationsForTransfer(
       assembled: false,
       buildLineItem: { build: { state: { in: ["STARTED", "IN_PROGRESS"] } } }
     },
-    select: { id: true },
-    orderBy: { createdAt: "asc" },
-    take: input.unitsToRelocate
+    select: { id: true, quantity: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }]
   });
 
-  if (assignments.length === 0) {
+  const ids: string[] = [];
+  let moved = new Prisma.Decimal(0);
+  for (const row of rows) {
+    if (moved.greaterThanOrEqualTo(input.quantityToRelocate)) break;
+    ids.push(row.id);
+    moved = moved.plus(row.quantity);
+  }
+
+  if (ids.length === 0) {
     return;
   }
 
   await db.buildDesignatorAssignment.updateMany({
-    where: { id: { in: assignments.map((assignment) => assignment.id) } },
+    where: { id: { in: ids } },
     data: { sourceLocationId: input.toLocationId }
   });
 }

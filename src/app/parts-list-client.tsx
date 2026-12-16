@@ -269,6 +269,9 @@ type Copy = {
   missingCatalogNumber: string;
   missingManufacturer: string;
   missingUnit: string;
+  divisible: string;
+  divisibleHint: string;
+  partHasFractionalStock: string;
   invalidCategory: string;
   secondaryWithoutPrimary: string;
   duplicateCategories: string;
@@ -360,7 +363,7 @@ type ListPage<TItem> = {
 };
 
 type PartDialogTab = "details" | "attributes";
-type PartFormField = "catalogNumber" | "manufacturerName" | "unitId" | "primaryCategoryId" | "secondaryCategoryId" | "submit" | "delete";
+type PartFormField = "catalogNumber" | "manufacturerName" | "unitId" | "divisible" | "primaryCategoryId" | "secondaryCategoryId" | "submit" | "delete";
 type PartFormErrors = Partial<Record<PartFormField, string>>;
 type MatchingDialogState = {
   provider: SupplierProviderKey;
@@ -450,6 +453,10 @@ export function PartsListClient({
   const [dialogDescription, setDialogDescription] = useState("");
   const [dialogManufacturerName, setDialogManufacturerName] = useState("");
   const [dialogUnitId, setDialogUnitId] = useState("");
+  // Whether the part takes fractional quantities (#418). On create it follows the unit's default
+  // until the user sets it; on edit it keeps the part's own setting.
+  const [dialogDivisible, setDialogDivisible] = useState(false);
+  const [dialogDivisibleTouched, setDialogDivisibleTouched] = useState(false);
   const [dialogPrimaryCategoryId, setDialogPrimaryCategoryId] = useState("");
   const [dialogSecondaryCategoryId, setDialogSecondaryCategoryId] = useState("");
   const [dialogDefaultLocationId, setDialogDefaultLocationId] = useState("");
@@ -958,6 +965,8 @@ export function PartsListClient({
       setDialogDescription(part.description ?? "");
       setDialogManufacturerName(part.manufacturerName);
       setDialogUnitId(part.unitId);
+      setDialogDivisible(part.divisible);
+      setDialogDivisibleTouched(true);
       setDialogPrimaryCategoryId(part.primaryCategoryId ?? "");
       setDialogSecondaryCategoryId(part.secondaryCategoryId ?? "");
       setDialogDefaultLocationId(part.defaultLocationId ?? "");
@@ -976,6 +985,8 @@ export function PartsListClient({
       setDialogDescription("");
       setDialogManufacturerName("");
       setDialogUnitId("");
+      setDialogDivisible(false);
+      setDialogDivisibleTouched(false);
       setDialogPrimaryCategoryId(defaultPrimaryCategoryId);
       setDialogSecondaryCategoryId("");
       setDialogDefaultLocationId("");
@@ -1134,6 +1145,8 @@ export function PartsListClient({
       setDialogDescription(part.description ?? "");
       setDialogManufacturerName(part.manufacturerName);
       setDialogUnitId(part.unitId);
+      setDialogDivisible(part.divisible);
+      setDialogDivisibleTouched(true);
       setDialogPrimaryCategoryId(part.primaryCategoryId ?? "");
       setDialogSecondaryCategoryId(part.secondaryCategoryId ?? "");
       setDialogDefaultLocationId(part.defaultLocationId ?? "");
@@ -1458,6 +1471,7 @@ export function PartsListClient({
     formData.set("catalogNumber", dialogCatalogNumber);
     formData.set("manufacturerName", dialogManufacturerName);
     formData.set("unitId", dialogUnitId);
+    formData.set("divisible", dialogDivisible ? "true" : "false");
     formData.set("description", dialogDescription);
     formData.set("primaryCategoryId", dialogPrimaryCategoryId);
     formData.set("secondaryCategoryId", dialogSecondaryCategoryId);
@@ -2197,6 +2211,12 @@ export function PartsListClient({
                     manufacturerName={dialogManufacturerName}
                     unitId={dialogUnitId}
                     units={units}
+                    divisible={dialogDivisible}
+                    onDivisibleChange={(value) => {
+                      setDialogDivisible(value);
+                      setDialogDivisibleTouched(true);
+                      clearPartFieldError(setDialogFieldErrors, "divisible");
+                    }}
                     manufacturerSuggestions={currentManufacturerSuggestions}
                     partCategories={partCategories}
                     primaryCategoryId={dialogPrimaryCategoryId}
@@ -2216,6 +2236,9 @@ export function PartsListClient({
                     }}
                     onUnitIdChange={(value) => {
                       setDialogUnitId(value);
+                      if (!dialogDivisibleTouched) {
+                        setDialogDivisible(units.find((unit) => unit.id === value)?.allowsFraction ?? false);
+                      }
                       clearPartFieldError(setDialogFieldErrors, "unitId");
                     }}
                     onSupplierSuggestionSelect={editingPart ? () => {} : (suggestion) => {
@@ -2871,6 +2894,10 @@ function getPartFormErrors(copy: Copy, error: string): PartFormErrors {
     return { unitId: copy.missingUnit };
   }
 
+  if (error === "part-has-fractional-stock") {
+    return { divisible: copy.partHasFractionalStock };
+  }
+
   if (error === "secondary-without-primary") {
     return { secondaryCategoryId: copy.secondaryWithoutPrimary };
   }
@@ -2935,6 +2962,10 @@ function getPartFormErrorMessage(copy: Copy, error: string) {
 
   if (error === "duplicate-part") {
     return copy.duplicatePart;
+  }
+
+  if (error === "part-has-fractional-stock") {
+    return copy.partHasFractionalStock;
   }
 
   if (error === "invalid-category") {
@@ -3014,6 +3045,8 @@ function PartDetailsFields({
   manufacturerName,
   unitId,
   units,
+  divisible,
+  onDivisibleChange,
   manufacturerSuggestions,
   partCategories,
   primaryCategoryId,
@@ -3045,6 +3078,8 @@ function PartDetailsFields({
   manufacturerName: string;
   unitId: string;
   units: UnitListItem[];
+  divisible: boolean;
+  onDivisibleChange: (divisible: boolean) => void;
   manufacturerSuggestions: ManufacturerSuggestion[];
   partCategories: PartCategoryListItem[];
   primaryCategoryId: string;
@@ -3463,6 +3498,20 @@ function PartDetailsFields({
             className="w-full"
           />
         </div>
+      </div>
+      <div className="grid gap-1">
+        <label className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
+          <input
+            type="checkbox"
+            checked={divisible}
+            disabled={disabled}
+            onChange={(event) => onDivisibleChange(event.target.checked)}
+          />
+          {copy.divisible}
+        </label>
+        <p className={`text-xs ${errors.divisible ? "text-[var(--color-error)]" : "text-[var(--color-text-muted)]"}`}>
+          {errors.divisible ?? copy.divisibleHint}
+        </p>
       </div>
       <div className="grid grid-cols-2 gap-3">
         <CategoryTreeSelect

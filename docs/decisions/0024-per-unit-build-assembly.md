@@ -70,7 +70,8 @@ plan) and its per-line editing semantics are unchanged.
   "assemble this whole board" convenience the per-unit UI needs.
 - *(Amended 2026-12-16, #379.)* Assembly still writes **one `ISSUE` movement of
   one per assembled designator**, with the designator and unit in its note, but
-  writes a whole unit's rows together (`issueSingleUnitsWithinTx`): the number
+  writes a whole unit's rows together (`issueSingleUnitsWithinTx`, since #418
+  `issueQuantitiesWithinTx`, which issues each row's own quantity, ADR 0036): the number
   of statements no longer grows with the designators or the parts, so a unit of
   600 designators assembles in about 0.3 s instead of failing at the
   transaction's 5 s limit. The totals per part and location and the

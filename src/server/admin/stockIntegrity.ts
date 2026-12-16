@@ -22,8 +22,8 @@ import { prisma } from "@/server/db/prisma";
  *   order, items of `DRAFT` purchase orders, and the target quantity of `ALLOCATING` builds of a
  *   design that has the part as its output.
  * - `Part.allocatedQty` — allocation entries of `ALLOCATING` builds.
- * - `Part.reservedQty` — designator units not yet assembled in `STARTED` or `IN_PROGRESS` builds
- *   (one unit each).
+ * - `Part.reservedQty` — designator rows not yet assembled in `STARTED` or `IN_PROGRESS` builds,
+ *   each holding its own quantity (the line's quantity per designator, #418).
  * - `Part.inProductionQty` — the target quantity of `STARTED` or `IN_PROGRESS` builds of a design
  *   that has the part as its output.
  *
@@ -168,7 +168,7 @@ export async function getStockIntegrityReport(
         GROUP BY a."partId"
       ),
       reserved AS (
-        SELECT a."partId", COUNT(*) AS q
+        SELECT a."partId", SUM(a."quantity") AS q
         FROM "BuildDesignatorAssignment" a
         JOIN "BuildLineItem" li ON li."id" = a."buildLineItemId"
         JOIN "Build" b ON b."id" = li."buildId"

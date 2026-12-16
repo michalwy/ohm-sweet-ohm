@@ -1,5 +1,6 @@
 import "server-only";
 
+import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission, hasWorkspacePermission } from "@/server/access-control/authorize";
 import { prisma } from "@/server/db/prisma";
 
@@ -30,6 +31,9 @@ import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
  * - Cycles (a design that transitively requires itself) are reported, never looped.
  * - Archived parts never match a line (#431), so their stock is not counted and they are never
  *   procurement candidates; a line pinned to one is flagged `pinnedPartArchived`.
+ * - A line needs designators × quantity per designator × the quantity built (#418), so a line of
+ *   0.5 m of wire takes fractions; the arithmetic is decimal throughout and only divisible parts
+ *   match a fractional line. The figures are returned as numbers.
  */
 
 export type LineShortageMatcherFilter = {
@@ -148,11 +152,13 @@ type MatcherRow = {
 function toMatchSpec(row: {
   pinnedPartId: string | null;
   categoryId: string | null;
+  quantityPerDesignator: Prisma.Decimal;
   matchers: MatcherRow[];
 }): MatchSpec {
   return {
     pinnedPartId: row.pinnedPartId,
     categoryId: row.categoryId,
+    requiresDivisible: !row.quantityPerDesignator.isInteger(),
     matchers: row.matchers.map((matcher) => ({
       attributeId: matcher.attributeId,
       type: matcher.attribute.type,
@@ -168,12 +174,14 @@ function toMatchSpec(row: {
 
 type BuildHolding = {
   /** Allocated from a source location: on-hand stock. */
-  allocatedOnHand: number;
+  allocatedOnHand: Prisma.Decimal;
   /** Allocated without a source location: incoming stock. */
-  allocatedIncoming: number;
+  allocatedIncoming: Prisma.Decimal;
   /** Hard reservation of a started build (unassembled designators): on-hand stock. */
-  reserved: number;
+  reserved: Prisma.Decimal;
 };
+
+const ZERO = new Prisma.Decimal(0);
 
 type BuildMeta = { designName: string; revisionNumber: number; state: BuildState };
 
@@ -250,10 +258,10 @@ export async function analyzeShortage({
   // Shared pools, lazily seeded per part: `onHandPool` is what is available — on hand minus what
   // other builds hold of it (#420) — and `incomingPool` is on order plus in production, minus other
   // builds' allocations against incoming stock and whatever they hold beyond what is on hand.
-  const onHandPool = new Map<string, number>();
-  const incomingPool = new Map<string, number>();
+  const onHandPool = new Map<string, Prisma.Decimal>();
+  const incomingPool = new Map<string, Prisma.Decimal>();
   // Per part, per other build: how much that build holds (#420), for naming the holders.
-  const heldByPart = new Map<string, Map<string, number>>();
+  const heldByPart = new Map<string, Map<string, Prisma.Decimal>>();
   const buildMeta = new Map<string, BuildMeta>();
   async function ensurePool(partIds: string[]): Promise<void> {
     const missing = [...new Set(partIds)].filter((id) => !onHandPool.has(id));
@@ -268,33 +276,37 @@ export async function analyzeShortage({
     const found = new Set<string>();
     for (const part of parts) {
       const own = buildId ? holdings.get(part.id)?.get(buildId) : undefined;
-      let otherAllocatedOnHand = 0;
-      let otherAllocatedIncoming = 0;
+      let otherAllocatedOnHand = ZERO;
+      let otherAllocatedIncoming = ZERO;
       for (const [holderId, holding] of holdings.get(part.id) ?? []) {
         if (holderId === buildId) continue;
-        otherAllocatedOnHand += holding.allocatedOnHand;
-        otherAllocatedIncoming += holding.allocatedIncoming;
-        const total = holding.allocatedOnHand + holding.allocatedIncoming + holding.reserved;
-        if (total > 0) {
-          const byBuild = heldByPart.get(part.id) ?? new Map<string, number>();
+        otherAllocatedOnHand = otherAllocatedOnHand.plus(holding.allocatedOnHand);
+        otherAllocatedIncoming = otherAllocatedIncoming.plus(holding.allocatedIncoming);
+        const total = holding.allocatedOnHand.plus(holding.allocatedIncoming).plus(holding.reserved);
+        if (total.greaterThan(0)) {
+          const byBuild = heldByPart.get(part.id) ?? new Map<string, Prisma.Decimal>();
           byBuild.set(holderId, total);
           heldByPart.set(part.id, byBuild);
         }
       }
       // `reservedQty` holds every started build's reservation; the build's own stays available.
-      const onHand =
-        Number(part.currentStock) - Number(part.reservedQty) + (own?.reserved ?? 0) - otherAllocatedOnHand;
-      const incoming =
-        Number(part.inProductionQty) + Number(part.onOrderQty) - otherAllocatedIncoming + Math.min(onHand, 0);
-      onHandPool.set(part.id, Math.max(onHand, 0));
-      incomingPool.set(part.id, Math.max(incoming, 0));
+      const onHand = part.currentStock
+        .minus(part.reservedQty)
+        .plus(own?.reserved ?? ZERO)
+        .minus(otherAllocatedOnHand);
+      const incoming = part.inProductionQty
+        .plus(part.onOrderQty)
+        .minus(otherAllocatedIncoming)
+        .plus(Prisma.Decimal.min(onHand, 0));
+      onHandPool.set(part.id, Prisma.Decimal.max(onHand, 0));
+      incomingPool.set(part.id, Prisma.Decimal.max(incoming, 0));
       found.add(part.id);
     }
     // A pinned part that no longer exists still counts as zero available.
     for (const id of missing) {
       if (!found.has(id)) {
-        onHandPool.set(id, 0);
-        incomingPool.set(id, 0);
+        onHandPool.set(id, ZERO);
+        incomingPool.set(id, ZERO);
       }
     }
   }
@@ -319,7 +331,7 @@ export async function analyzeShortage({
           assembled: false,
           buildLineItem: { build: { state: { in: ["STARTED", "IN_PROGRESS"] } } }
         },
-        _count: { _all: true }
+        _sum: { quantity: true }
       })
     ]);
     const lineItemIds = [
@@ -357,21 +369,25 @@ export async function analyzeShortage({
       if (!holderId) return null;
       const byBuild = result.get(partId) ?? new Map<string, BuildHolding>();
       result.set(partId, byBuild);
-      const holding = byBuild.get(holderId) ?? { allocatedOnHand: 0, allocatedIncoming: 0, reserved: 0 };
+      const holding = byBuild.get(holderId) ?? {
+        allocatedOnHand: ZERO,
+        allocatedIncoming: ZERO,
+        reserved: ZERO
+      };
       byBuild.set(holderId, holding);
       return holding;
     }
     for (const row of allocations) {
       const holding = holdingFor(row.partId, row.buildLineItemId);
       if (!holding) continue;
-      const quantity = row._sum.quantity ?? 0;
-      if (row.sourceLocationId) holding.allocatedOnHand += quantity;
-      else holding.allocatedIncoming += quantity;
+      const quantity = row._sum.quantity ?? ZERO;
+      if (row.sourceLocationId) holding.allocatedOnHand = holding.allocatedOnHand.plus(quantity);
+      else holding.allocatedIncoming = holding.allocatedIncoming.plus(quantity);
     }
     for (const row of reservations) {
       if (!row.partId) continue;
       const holding = holdingFor(row.partId, row.buildLineItemId);
-      if (holding) holding.reserved += row._count._all;
+      if (holding) holding.reserved = holding.reserved.plus(row._sum.quantity ?? ZERO);
     }
     return result;
   }
@@ -379,16 +395,16 @@ export async function analyzeShortage({
   /** The other builds holding stock of these parts, most held first. */
   function holdersOf(partIds: string[]): ShortageHolder[] {
     if (!showHolders) return [];
-    const totals = new Map<string, number>();
+    const totals = new Map<string, Prisma.Decimal>();
     for (const partId of new Set(partIds)) {
       for (const [holderId, quantity] of heldByPart.get(partId) ?? []) {
-        totals.set(holderId, (totals.get(holderId) ?? 0) + quantity);
+        totals.set(holderId, (totals.get(holderId) ?? ZERO).plus(quantity));
       }
     }
     return [...totals.entries()]
       .map(([holderId, heldQty]) => {
         const meta = buildMeta.get(holderId)!;
-        return { buildId: holderId, ...meta, heldQty };
+        return { buildId: holderId, ...meta, heldQty: heldQty.toNumber() };
       })
       .sort(
         (a, b) =>
@@ -399,15 +415,16 @@ export async function analyzeShortage({
       );
   }
 
-  let incomingConsumed = 0;
+  let incomingConsumed = ZERO;
 
   const lines: LineShortage[] = [];
-  const procurement = new Map<string, ProcurementItem>();
+  // Shortage quantities are summed as decimals and returned as numbers at the end.
+  const procurement = new Map<string, Omit<ProcurementItem, "shortageQty"> & { shortageQty: Prisma.Decimal }>();
   const cycles: CycleReport[] = [];
 
   async function explode(
     currentRevisionId: string,
-    multiplier: number,
+    multiplier: Prisma.Decimal,
     isRoot: boolean,
     visited: Set<string>,
     visitedPath: string[]
@@ -419,6 +436,7 @@ export async function analyzeShortage({
         id: true,
         designators: true,
         quantity: true,
+        quantityPerDesignator: true,
         pinnedPartId: true,
         pinnedPart: { select: { isArchived: true } },
         category: { select: { id: true, name: true } },
@@ -445,6 +463,7 @@ export async function analyzeShortage({
         toMatchSpec({
           pinnedPartId: row.pinnedPartId,
           categoryId: row.category?.id ?? null,
+          quantityPerDesignator: row.quantityPerDesignator,
           matchers: row.matchers
         })
       )
@@ -452,7 +471,7 @@ export async function analyzeShortage({
     await ensurePool(candidatesByRow.flat().map((candidate) => candidate.id));
 
     for (const [rowIndex, row] of rows.entries()) {
-      const required = row.quantity * multiplier;
+      const required = row.quantityPerDesignator.mul(row.quantity).mul(multiplier);
       const candidates = candidatesByRow[rowIndex] ?? [];
 
       // Consume shared stock across all matching parts in a deterministic order
@@ -460,40 +479,40 @@ export async function analyzeShortage({
       // own stock — including a sub-design output part's stock — before any sourcing:
       // first what is on hand, then what is incoming, so incoming stock is used only for
       // what on-hand stock of every matching part cannot cover.
-      function consume(from: Map<string, number>, wanted: number): number {
+      function consume(from: Map<string, Prisma.Decimal>, wanted: Prisma.Decimal): Prisma.Decimal {
         let left = wanted;
         for (const candidate of candidates) {
-          if (left <= 0) break;
-          const stock = from.get(candidate.id) ?? 0;
-          const take = Math.min(stock, left);
-          if (take > 0) {
-            from.set(candidate.id, stock - take);
-            left -= take;
+          if (left.lessThanOrEqualTo(0)) break;
+          const stock = from.get(candidate.id) ?? ZERO;
+          const take = Prisma.Decimal.min(stock, left);
+          if (take.greaterThan(0)) {
+            from.set(candidate.id, stock.minus(take));
+            left = left.minus(take);
           }
         }
-        return wanted - left;
+        return wanted.minus(left);
       }
       const fromOnHand = consume(onHandPool, required);
-      const fromIncoming = consume(incomingPool, required - fromOnHand);
-      incomingConsumed += fromIncoming;
-      const remaining = required - fromOnHand - fromIncoming;
+      const fromIncoming = consume(incomingPool, required.minus(fromOnHand));
+      incomingConsumed = incomingConsumed.plus(fromIncoming);
+      const remaining = required.minus(fromOnHand).minus(fromIncoming);
 
       if (isRoot) {
         // Determine sourcing design for the badge before pushing line data.
         const firstCandidate = candidates[0];
         const sourcingDesign =
-          remaining > 0 && firstCandidate
+          remaining.greaterThan(0) && firstCandidate
             ? (outputDesignByPartId.get(firstCandidate.id) ?? null)
             : null;
         lines.push({
           lineItemId: row.id,
           designators: row.designators,
           categoryName: row.category?.name ?? null,
-          requiredQty: required,
-          availableQty: fromOnHand,
-          incomingQty: fromIncoming,
-          gapQty: required - fromOnHand,
-          gapAfterIncomingQty: remaining,
+          requiredQty: required.toNumber(),
+          availableQty: fromOnHand.toNumber(),
+          incomingQty: fromIncoming.toNumber(),
+          gapQty: required.minus(fromOnHand).toNumber(),
+          gapAfterIncomingQty: remaining.toNumber(),
           matchCount: candidates.length,
           sourcingDesignName: sourcingDesign?.designName ?? null,
           sourcingDesignId: sourcingDesign?.designId ?? null,
@@ -514,7 +533,7 @@ export async function analyzeShortage({
         });
       }
 
-      if (remaining <= 0 || candidates.length === 0) continue;
+      if (remaining.lessThanOrEqualTo(0) || candidates.length === 0) continue;
 
       // Source the still-unmet remainder from the first candidate deterministically: build it
       // when it is a sub-design output part, otherwise treat it as a leaf part to purchase.
@@ -550,7 +569,7 @@ export async function analyzeShortage({
 
       const existing = procurement.get(sourcing.id);
       if (existing) {
-        existing.shortageQty += remaining;
+        existing.shortageQty = existing.shortageQty.plus(remaining);
         for (const candidate of leafCandidates) {
           if (!existing.candidates.some((c) => c.partId === candidate.partId)) {
             existing.candidates.push(candidate);
@@ -570,7 +589,7 @@ export async function analyzeShortage({
 
   await explode(
     revision.id,
-    targetQuantity,
+    new Prisma.Decimal(targetQuantity),
     true,
     new Set<string>([revision.design.id]),
     [revision.design.name]
@@ -581,12 +600,13 @@ export async function analyzeShortage({
     procurement: [...procurement.values()]
       .map((item) => ({
         ...item,
+        shortageQty: item.shortageQty.toNumber(),
         candidates: [...item.candidates].sort((a, b) =>
           a.catalogNumber.localeCompare(b.catalogNumber)
         )
       }))
       .sort((a, b) => a.catalogNumber.localeCompare(b.catalogNumber)),
     cycles,
-    requiresIncoming: incomingConsumed > 0
+    requiresIncoming: incomingConsumed.greaterThan(0)
   };
 }

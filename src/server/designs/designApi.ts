@@ -134,13 +134,15 @@ function toLineItemInput(input: {
   pinnedPartId?: string | null;
   matchers?: BomLineItemInput["matchers"];
   notes?: string | null;
+  quantityPerDesignator?: string | null;
 }): BomLineItemInput {
   return {
     designators: input.designators,
     categoryId: input.categoryId ?? null,
     pinnedPartId: input.pinnedPartId ?? null,
     matchers: input.matchers ?? [],
-    notes: input.notes ?? null
+    notes: input.notes ?? null,
+    quantityPerDesignator: input.quantityPerDesignator ?? null
   };
 }
 
@@ -308,7 +310,8 @@ export const previewBomLineItemMatchesImplementation = implementOperation(
       input: {
         categoryId: input.categoryId,
         pinnedPartId: input.pinnedPartId,
-        matchers: input.matchers ?? []
+        matchers: input.matchers ?? [],
+        quantityPerDesignator: input.quantityPerDesignator ?? null
       }
     });
 
