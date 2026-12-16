@@ -62,9 +62,9 @@ not restate that reasoning here; add it to the topic file instead.
   a question if there is one; details go in the pull request. There is no limit on how many threads
   run at once (the owner, 2026-12-16, #342); small related issues from one area share a thread (the
   owner, 2026-11-23, #247).
-- **A release is a deploy to the owner's instance on the Pi**, so it is cut **only on the owner's
-  explicit word** in the project conversation. **No thread ever deploys**, and no thread can reach
-  the Pi. → [`release-versioning.md`](docs/agents/release-versioning.md)
+- **A release is a deploy**: the owner's instance follows published releases, so a release is cut
+  **only on the owner's explicit word** in the project conversation. **No thread ever deploys**, and
+  no thread can reach the owner's instance. → [`release-versioning.md`](docs/agents/release-versioning.md)
 - **GraphQL is blocked in a cloud thread**: `gh issue`, `gh pr`, `gh run`, `gh release` and
   GitHub's auto-merge all fail. Use `gh api` (REST) or the built-in GitHub tools.
   → [`collaboration.md`](docs/agents/collaboration.md) § *GitHub from a cloud thread*
@@ -96,12 +96,9 @@ not restate that reasoning here; add it to the topic file instead.
 
 ## Infrastructure changes
 
-Do not change hosting, DNS, access rules or the servers this app runs on yourself. They are
-managed by the owner in a separate private repository, `michalwy/homelab`. When this app needs
-such a change, open an issue there (template "Infra request", label `infra-request`) instead of
-changing anything by hand, and keep all details in that issue, never in this public repository:
-no addresses, ports, hostnames or access details in code, docs, issues, PRs or commit messages
-here. Never put secrets in the issue.
+Hosting and deployment of the owner's instance are managed outside this repository; this public
+repository holds no infrastructure details, and a needed infrastructure change is reported to the
+project conversation, never made or described here.
 
 ## Topic Map
 

@@ -1,6 +1,7 @@
 # ADR 0028 — A Release Deploys to the Pi Through a Self-Hosted Runner
 
-**Status:** Accepted
+**Status:** Superseded by [ADR 0035](0035-no-deploy-in-this-repository.md) (2026-12-16, #403): the
+deploy workflow, its script, the runner hook and the runbook this ADR describes were removed.
 **Date:** 2026-11-23
 
 Decided by the owner on 2026-11-23 and recorded in #249: port Stamporama's release-to-Pi deploy
@@ -92,7 +93,7 @@ reaches the production database.
 
 The owner's runbook — runner, hook, `prod` environment, fork approval, turning Watchtower off, the
 first deploy, rollback and restoring a dump — is
-[`docs/deployment/pi-deploy.md`](../deployment/pi-deploy.md).
+`docs/deployment/pi-deploy.md` (removed by #403).
 
 ## Consequences
 

@@ -1,26 +1,24 @@
 #!/usr/bin/env node
 /**
- * Does any workflow other than the deploy workflow reach a self-hosted runner? (#249)
+ * Does any workflow reach a self-hosted runner? (#249, #403)
  *
  *     node scripts/check-self-hosted-runners.mjs [repo-root]   # exit 1 when one does
  *
- * This repository is public and the Raspberry Pi that runs the owner's instance has a self-hosted
- * runner registered on it. A job on that runner executes whatever the triggering commit says, on
- * the machine that holds the production `.env` and reaches the production database — so a workflow
- * a fork's pull request can start must never be able to land there. The owner's rule (2026-11-23):
- * **no workflow other than `deploy.yml` may use a self-hosted runner**, and CI fails when one names
- * `self-hosted`. `deploy.yml` itself is pinned by `tests/unit/deploy-workflow.test.ts`: release and
- * manual triggers only, never `pull_request`, `pull_request_target` or `workflow_call`.
+ * This repository is public. A job on a self-hosted runner executes whatever the triggering commit
+ * says, on a machine that is not GitHub's — so **no workflow here may use a self-hosted runner**,
+ * and CI fails when one names `self-hosted` (the owner, 2026-11-23). Until #403 the deploy workflow
+ * was the one exception; it is gone, and so is the exception: every workflow runs on GitHub-hosted
+ * runners.
  *
- * **Two checks, because the owner's one has a hole.** A self-hosted runner carries the label
- * `self-hosted` automatically, but a job does not have to ask for it: `runs-on: [pi]` matches the
- * Pi's runner just as well. So besides refusing the word, every `runs-on:` in another workflow must
- * resolve to a **GitHub-hosted** label (`ubuntu-…`, `windows-…`, `macos-…`), either written out or
- * through `${{ matrix.<key> }}` whose every `<key>:` value in that file is one. Anything else — a
- * list, a `group:`, a `vars.` expression, a label this script does not recognise — is a failure.
- * The check **fails closed**: it reads lines rather than YAML (no dependency, no install), so a
- * shape it does not understand is reported, never guessed at. Extending the allowed shapes is a
- * change to this file, which is what a reviewer will see.
+ * **Two checks, because the word alone has a hole.** A self-hosted runner carries the label
+ * `self-hosted` automatically, but a job does not have to ask for it: a bare custom label matches
+ * such a runner just as well. So besides refusing the word, every `runs-on:` must resolve to a
+ * **GitHub-hosted** label (`ubuntu-…`, `windows-…`, `macos-…`), either written out or through
+ * `${{ matrix.<key> }}` whose every `<key>:` value in that file is one. Anything else — a list, a
+ * `group:`, a `vars.` expression, a label this script does not recognise — is a failure. The check
+ * **fails closed**: it reads lines rather than YAML (no dependency, no install), so a shape it does
+ * not understand is reported, never guessed at. Extending the allowed shapes is a change to this
+ * file, which is what a reviewer will see.
  *
  * Run by `tests/unit/self-hosted-runners.test.ts`, inside the required `Unit tests` check; that
  * job runs on every push and pull request (CI has no path filters).
@@ -28,9 +26,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-/** The one workflow allowed onto a self-hosted runner. */
-export const DEPLOY_WORKFLOW = "deploy.yml";
 
 const GITHUB_HOSTED = /^(ubuntu|windows|macos)-[A-Za-z0-9.-]+$/;
 const MATRIX_REF = /^\$\{\{\s*matrix\.([A-Za-z0-9_-]+)\s*\}\}$/;
@@ -52,13 +47,12 @@ function valueOf(line, key) {
 
 /** Every problem in one workflow's text. */
 export function problemsIn(name, text) {
-  if (name === DEPLOY_WORKFLOW) return [];
   const problems = [];
   const lines = text.split("\n");
 
   lines.forEach((line, i) => {
     if (/self-hosted/i.test(line)) {
-      problems.push(`${name}:${i + 1}: names "self-hosted" - only ${DEPLOY_WORKFLOW} may.`);
+      problems.push(`${name}:${i + 1}: names "self-hosted" - no workflow may use a self-hosted runner.`);
     }
   });
 
@@ -70,7 +64,7 @@ export function problemsIn(name, text) {
     const matrix = value.match(MATRIX_REF);
     if (!matrix) {
       problems.push(
-        `${where}: runs-on "${value}" is not a GitHub-hosted label - only ${DEPLOY_WORKFLOW} may use another runner.`,
+        `${where}: runs-on "${value}" is not a GitHub-hosted label - no workflow may use another runner.`,
       );
       return;
     }
@@ -104,9 +98,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (problems.length > 0) {
     for (const p of problems) console.error(p);
     console.error(
-      `\n${problems.length} problem(s). A self-hosted runner here is the owner's Raspberry Pi; see docs/deployment/pi-deploy.md.`,
+      `\n${problems.length} problem(s). This repository is public: every workflow runs on GitHub-hosted runners.`,
     );
     process.exit(1);
   }
-  console.log(`No workflow but ${DEPLOY_WORKFLOW} can reach a self-hosted runner.`);
+  console.log("No workflow can reach a self-hosted runner.");
 }

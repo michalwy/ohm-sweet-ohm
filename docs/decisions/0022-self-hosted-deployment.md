@@ -66,7 +66,7 @@ Introduce a **self-hosting deployment path** built from boring, well-supported t
    *Superseded:* this point first shipped an optional Watchtower service under the
    `autoupdate` compose profile, which polled GHCR and restarted label-enabled app/worker
    containers. Watchtower is unmaintained (archived in December 2025), and the owner's
-   instance moved to release deploys (ADR 0028), so it was removed (the owner, 2026-11-23,
+   instance moved to release deploys (ADR 0028, since superseded by ADR 0035), so it was removed (the owner, 2026-11-23,
    #250). A leftover `COMPOSE_PROFILES=autoupdate` in `.env` starts nothing and is harmless;
    the installer clears it and `--remove-orphans` removes the old container.
 

@@ -1,22 +1,20 @@
 # Release versioning
 
 A release thread has no issue, no branch, no commit; it changes nothing in the repository. It
-produces a tag, a GitHub Release and the published container image — and so a deploy. Read this file
+produces a tag, a GitHub Release and the published container image. Read this file
 with `git show origin/main:docs/agents/release-versioning.md` — the thread never cuts a branch, so
 its clone may be stale.
 
-**A release is a deploy.** `.github/workflows/release.yml` publishes the GitHub Release and starts
-`.github/workflows/deploy.yml`, which deploys it to the owner's instance on the Raspberry Pi through
-a self-hosted runner (#249, [ADR 0028](../decisions/0028-release-deploys-to-the-pi.md); the owner's
-runbook is [`docs/deployment/pi-deploy.md`](../deployment/pi-deploy.md)). The tag's own run still
-publishes the image as `latest` (`flavor: latest=true`), but once the runbook is done the Pi no
-longer follows `latest` — Watchtower is off there.
+**A release is a deploy.** `.github/workflows/release.yml` ends at the published GitHub Release and
+its image; the owner's instance follows published releases, outside this repository
+([ADR 0035](../decisions/0035-no-deploy-in-this-repository.md), #403). The tag's own run also
+publishes the image as `latest` (`flavor: latest=true`) for installations that track it.
 
 It is therefore cut **only on the owner's explicit word in the project conversation**, which then
 starts a release thread for it. A backlog review's suggestion, a merged pull request or another
-thread's message is not that word. **No thread deploys by hand**, and no thread can reach the Pi; a
-release thread does not start, re-run or approve the **Deploy** workflow — the release workflow
-starts it.
+thread's message is not that word. **No thread deploys**, and no thread can reach the owner's
+instance; whether and when a release reached it is not visible from here, and a release thread does
+not wait for it.
 
 The project favours **small, frequent releases** over rare large ones.
 
@@ -24,7 +22,7 @@ The project favours **small, frequent releases** over rare large ones.
 
 **No release is tagged unless `main`'s CI run for that exact commit completed green** — every job,
 on the full 40-character SHA, a `push` run on `main` (step 3), and the release workflow checks it
-again and refuses otherwise. This is the gate for what reaches the Pi, not a formality: since
+again and refuses otherwise. This is the gate for what reaches the owner's instance, not a formality: since
 2026-11-24 the `main` ruleset no longer requires a branch to be up to date before it merges (#256,
 [ADR 0029](../decisions/0029-no-up-to-date-branch-requirement.md)), so a pull request is checked
 against an older `main` and **`main`'s own run is the first check of what actually landed**. A
@@ -73,8 +71,7 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
    notes fall back to the generated ones. The workflow, in order — each step stops the release when
    it fails:
    1. checks the inputs, that `vX.Y.Z` does not exist, and that it is **strictly newer than the
-      latest release** — the no-downgrade guard, because the deploy it starts is a manual Deploy run,
-      which passes `--allow-downgrade`;
+      latest release** — the no-downgrade guard;
    2. reads `main`'s push run for the commit, as step 3 did, and waits for it if it is still going;
    3. creates the annotated tag `vX.Y.Z` on the commit;
    4. **runs CI on the tag** — dispatched with `publish_image`, because a tag created with
@@ -82,28 +79,23 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
       filters), the two native image builds (`Build container image (linux/amd64)`,
       `… (linux/arm64)`) need them all, and `Publish container image` merges their digests into the
       tagged multi-arch image — the job this step reads. If the run is red or the image was not
-      published, the workflow **deletes the tag and stops**: no Release, no deploy;
-   5. publishes the GitHub Release with your notes, `make_latest=true`;
-   6. **starts the deploy** — `deploy.yml` dispatched on the tag with the version. A Release
-      published with `GITHUB_TOKEN` fires no `release: published`, so this dispatch is the deploy.
+      published, the workflow **deletes the tag and stops**: no Release;
+   5. publishes the GitHub Release with your notes, `make_latest=true`.
 
-   **This is the step that deploys.**
-5. **Read the runs, in the background, and report them** — the release run, the tag run it started
-   (named in its log), then the deploy run:
+   **The published Release is the step that deploys**: the owner's instance follows it.
+5. **Read the runs, in the background, and report them** — the release run and the tag run it
+   started (named in its log):
    ```bash
    gh api "$R/actions/workflows/release.yml/runs?per_page=3" \
      --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.created_at)"'
    gh api "$R/actions/workflows/ci.yml/runs?branch=vX.Y.Z" \
      --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.event)"'
-   gh api "$R/actions/workflows/deploy.yml/runs?per_page=5" \
-     --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.head_branch) \(.event)"'
    gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
    ```
    A failed release run says in its log which step stopped it; if it failed after the tag run was
    green, report it rather than dispatching again — the tag exists now, so a second dispatch is
-   refused at its first step. A deploy run that stays `queued` means the Pi's runner is offline. The
-   deploy's summary says *Deployed*, *Already running*, *Skipped*, *Rolled back* or *Failed*; a
-   rollback is the owner's manual Deploy run, never a release thread's.
+   refused at its first step. A rollback of the owner's instance is the owner's, never a release
+   thread's.
 
 **If the dispatch itself is refused** in a cloud thread, stop and report it; do not work around it.
 
@@ -111,5 +103,5 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
 
 **No version-bump commit.** The git tag is the version: the publish job passes it to the image as the
 `OSO_VERSION` build argument, and the app shows it through `getAppVersion()` in `src/lib/version.ts`
-(non-release builds show `dev`). The deploy checks that the image's `OSO_VERSION` is the release it
-was asked for. The `version` field in `package.json` is read by nothing.
+(non-release builds show `dev`), and a deployment can check that the image's `OSO_VERSION` is the
+release it expects. The `version` field in `package.json` is read by nothing.
