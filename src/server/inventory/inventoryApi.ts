@@ -12,6 +12,7 @@ import {
   createInventoryEntryOperation,
   getLocationStockOperation,
   getPartStockBalancesOperation,
+  getStockValueReportOperation,
   listInventoryEntriesOperation
 } from "@/server/inventory/inventoryOperations";
 import {
@@ -19,6 +20,7 @@ import {
   getStorageLocations
 } from "@/server/inventory/locationMutations";
 import { getLocationStock } from "@/server/inventory/locationStock";
+import { getStockValueReport } from "@/server/inventory/stockValue";
 
 /**
  * The inventory operations (#280), over the same domain functions as the server actions in
@@ -78,4 +80,13 @@ export const getLocationStockImplementation = implementOperation(
       includeSublocations: input.includeSublocations ?? false
     })
   })
+);
+
+export const getStockValueReportImplementation = implementOperation(
+  getStockValueReportOperation,
+  async (actor, input) =>
+    getStockValueReport({
+      workspaceId: actor.workspace.id,
+      includeParts: input.includeParts ?? false
+    })
 );

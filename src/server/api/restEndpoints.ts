@@ -45,6 +45,7 @@ import {
   createInventoryEntryOperation,
   getLocationStockOperation,
   getPartStockBalancesOperation,
+  getStockValueReportOperation,
   listInventoryEntriesOperation
 } from "@/server/inventory/inventoryOperations";
 import {
@@ -397,6 +398,13 @@ export const restEndpoints: RestEndpoint[] = [
     summary: "A part's stock per location",
     tag: "Inventory",
     operation: getPartStockBalancesOperation
+  },
+  {
+    method: "get",
+    path: "/inventory/stock-value",
+    summary: "The stock value report",
+    tag: "Inventory",
+    operation: getStockValueReportOperation
   },
   // Purchase orders (#282)
   { method: "get", path: "/purchase-orders", summary: "List purchase orders", tag: "Purchase orders", operation: listPurchaseOrdersOperation },
