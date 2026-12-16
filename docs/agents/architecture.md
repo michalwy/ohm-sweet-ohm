@@ -238,6 +238,13 @@ An area exposes an operation in six steps (#274, #275, #276, #287):
    offer. An area issue replaces its `pending` entries; the milestone is complete when none is left.
    Server actions are declared in modules, never inline (the check reports an inline `"use server"`).
 
+**Record links** (#354): a record schema is declared with `linkedRecord(kind, z.object({…}))`
+(`src/server/api/recordLinks.ts`), which adds a `url` field; `executeOperation` fills it for every
+such record anywhere in an output (lists, nested results) from the actor's workspace slug and
+`BETTER_AUTH_URL`, so a service function never returns it (`WithoutRecordUrl`). The kinds are the
+ones the UI can already open or highlight by address (`entity-links.tsx`): part, purchase order,
+shopping list, build, location. A new kind needs its page to read a `selected…Id` search param first.
+
 Errors are one shape everywhere, `{ code, message, issues?, details? }` — `details` carries the
 facts a caller needs to recover, from an error object's `details` (#282: `exchange-rate-unavailable`
 names `from`, `to`, `date`): REST answers

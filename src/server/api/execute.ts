@@ -9,6 +9,7 @@ import {
   type OperationError
 } from "@/server/api/operations";
 import { errorStatusForCode } from "@/server/api/errorStatus";
+import { addRecordUrls } from "@/server/api/recordLinks";
 
 /**
  * An operation bound to the service function that performs it (ADR 0030, #274, #275).
@@ -18,17 +19,27 @@ import { errorStatusForCode } from "@/server/api/errorStatus";
  * runs the service function and checks its output against the schema. Neither adapter adds rules
  * of its own, so they cannot drift apart.
  */
+/**
+ * What a service function returns: the output schema's shape without the `url` of its linked
+ * records (#354), which `executeOperation` adds.
+ */
+export type WithoutRecordUrl<T> = T extends readonly (infer U)[]
+  ? WithoutRecordUrl<U>[]
+  : T extends object
+    ? { [K in keyof T as K extends "url" ? never : K]: WithoutRecordUrl<T[K]> }
+    : T;
+
 export type OperationImplementation<
   TInput extends z.ZodType = z.ZodType,
   TOutput extends z.ZodType = z.ZodType
 > = {
   operation: Operation<TInput, TOutput>;
-  run: (actor: WorkspaceActor, input: z.output<TInput>) => Promise<z.input<TOutput>>;
+  run: (actor: WorkspaceActor, input: z.output<TInput>) => Promise<WithoutRecordUrl<z.input<TOutput>>>;
 };
 
 export function implementOperation<TInput extends z.ZodType, TOutput extends z.ZodType>(
   operation: Operation<TInput, TOutput>,
-  run: (actor: WorkspaceActor, input: z.output<TInput>) => Promise<z.input<TOutput>>
+  run: (actor: WorkspaceActor, input: z.output<TInput>) => Promise<WithoutRecordUrl<z.input<TOutput>>>
 ): OperationImplementation<TInput, TOutput> {
   return { operation, run };
 }
@@ -70,7 +81,7 @@ export async function executeOperation<TInput extends z.ZodType, TOutput extends
     return { ok: false, status: 400, error: input.error };
   }
 
-  let result: z.input<TOutput>;
+  let result: WithoutRecordUrl<z.input<TOutput>>;
 
   try {
     result = await implementation.run(actor, input.data);
@@ -78,7 +89,9 @@ export async function executeOperation<TInput extends z.ZodType, TOutput extends
     return { ok: false, ...toOperationFailure(error) };
   }
 
-  const output = operation.output.safeParse(result);
+  const output = operation.output.safeParse(
+    addRecordUrls(operation.output, result, actor.workspace.slug)
+  );
 
   if (!output.success) {
     console.error(`Operation ${operation.name} returned output outside its schema`, output.error);

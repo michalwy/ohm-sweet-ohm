@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
+import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
 import { supplierMatchingInputSchema } from "@/server/integrations/supplierOperations";
 
@@ -26,7 +27,7 @@ export const partAttributeValueSchema = z.object({
     .describe("The value as the app shows it, e.g. \"10 kΩ\"; can be sent back as it is.")
 });
 
-export const partSchema = z.object({
+export const partSchema = linkedRecord("part", z.object({
   id: z.string().describe("The part's id."),
   catalogNumber: z
     .string()
@@ -85,7 +86,7 @@ export const partSchema = z.object({
     .string()
     .nullable()
     .describe("Average gross unit cost in the workspace's primary currency; null when unknown.")
-});
+}));
 
 export const partListSortFields = [
   "manufacturerName",
