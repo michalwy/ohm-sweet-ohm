@@ -77,6 +77,7 @@ const copy = {
   lineItemSpec: "Spec",
   lineItemMatches: "Matches",
   pinnedLabel: "Pinned",
+  pinnedPartArchived: "Archived part: matches nothing",
   deleteLineItem: "Delete line item",
   deleteLineItemBody: "This will remove the line item and its attribute matchers.",
   lineItemCreatedToast: "Line item added",

@@ -127,6 +127,7 @@ type Copy = {
   lineItemSpec: string;
   lineItemMatches: string;
   pinnedLabel: string;
+  pinnedPartArchived: string;
   deleteLineItem: string;
   deleteLineItemBody: string;
   lineItemCreatedToast: string;
@@ -941,8 +942,15 @@ export function DesignsClient({
                       </td>
                       <td className="px-3 py-2 text-[var(--color-text-secondary)]">
                         {item.pinnedPart ? (
-                          <span className="font-mono">
-                            {copy.pinnedLabel}: {item.pinnedPart.catalogNumber}
+                          <span className="inline-flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono">
+                              {copy.pinnedLabel}: {item.pinnedPart.catalogNumber}
+                            </span>
+                            {item.pinnedPart.isArchived ? (
+                              <span className="rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
+                                {copy.pinnedPartArchived}
+                              </span>
+                            ) : null}
                           </span>
                         ) : item.matchers.length === 0 ? (
                           <EmptyCell />

@@ -115,7 +115,8 @@ export type BuildLineMatchSpecMatcher = {
 };
 
 export type BuildLineMatchSpec = {
-  pinnedPart: { id: string; catalogNumber: string } | null;
+  /** `isArchived`: the pinned part is archived, so the line has no candidates (#431). */
+  pinnedPart: { id: string; catalogNumber: string; isArchived: boolean } | null;
   matchers: BuildLineMatchSpecMatcher[];
 };
 
@@ -1236,7 +1237,7 @@ async function loadLineMatchSpecDisplays(
     where: { id: { in: bomLineItemIds }, workspaceId },
     select: {
       id: true,
-      pinnedPart: { select: { id: true, catalogNumber: true } },
+      pinnedPart: { select: { id: true, catalogNumber: true, isArchived: true } },
       matchers: {
         select: {
           attributeId: true,
@@ -1383,14 +1384,9 @@ async function loadSuggestionInputs(
   workspaceId: string,
   specs: MatchSpec[]
 ): Promise<{ matchIds: string[][]; stock: SuggestionStock }> {
-  const unpinned = specs.filter((spec) => !spec.pinnedPartId);
-  const unpinnedMatches = await findMatchingPartsForSpecs({ workspaceId, specs: unpinned });
-  let unpinnedIndex = 0;
-  const matchIds = specs.map((spec) =>
-    spec.pinnedPartId
-      ? [spec.pinnedPartId]
-      : (unpinnedMatches[unpinnedIndex++] ?? []).map((match) => match.id)
-  );
+  // A pinned spec resolves to its pinned part, or to nothing when that part is archived (#431).
+  const matches = await findMatchingPartsForSpecs({ workspaceId, specs });
+  const matchIds = matches.map((specMatches) => specMatches.map((match) => match.id));
 
   const partIds = [...new Set(matchIds.flat())];
   const [availableByPart, incomingParts, otherAllocations] = await Promise.all([

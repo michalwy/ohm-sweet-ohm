@@ -10,6 +10,7 @@ import {
 } from "../../src/server/units/defaultUnits";
 import { createDesign } from "../../src/server/designs/designs";
 import { analyzeShortage } from "../../src/server/designs/shortageAnalysis";
+import { getBomLineItems } from "../../src/server/designs/bomLineItems";
 
 function uniqueSuffix() {
   return randomBytes(4).toString("hex");
@@ -368,6 +369,90 @@ describe("shortage analysis", () => {
     assert.equal(lineResult.availableQty, 5); // covered by the 6-unit combined pool
     assert.equal(lineResult.gapQty, 0);
     assert.equal(result.procurement.length, 0);
+  });
+
+  test("archived parts are left out: their stock is not counted, a pinned line is flagged (#431)", async () => {
+    const ws = await createTestWorkspace(uniqueSuffix());
+    const design = await createDesignWithRevision(ws, "Widget", "WIDGET-1");
+
+    const resistance = await prisma.attribute.create({
+      data: {
+        workspaceId: ws.workspaceId,
+        name: "Resistance",
+        normalizedName: "resistance",
+        type: "QUANTITY",
+        baseUnitSymbol: "Ω"
+      },
+      select: { id: true }
+    });
+    const active = await createLeafPart(ws, "R-1k-ACTIVE", 2, 0, {
+      attributeId: resistance.id,
+      quantityBaseValue: "1000"
+    });
+    const archived = await createLeafPart(ws, "R-1k-ARCHIVED", 10, 0, {
+      attributeId: resistance.id,
+      quantityBaseValue: "1000"
+    });
+    await prisma.part.update({ where: { id: archived.id }, data: { isArchived: true } });
+
+    const matched = await prisma.bomLineItem.create({
+      data: {
+        workspaceId: ws.workspaceId,
+        revisionId: design.revisionId,
+        designators: "R1-R5",
+        quantity: 5,
+        matchers: {
+          create: [
+            {
+              workspaceId: ws.workspaceId,
+              attributeId: resistance.id,
+              operator: "EQ",
+              quantityBaseValue: "1000",
+              displayValue: "1000 Ω"
+            }
+          ]
+        }
+      },
+      select: { id: true }
+    });
+    await addPinnedLine(ws, design.revisionId, "R6", 1, archived.id);
+
+    const result = await analyzeShortage({
+      userId: ws.userId,
+      workspaceId: ws.workspaceId,
+      revisionId: design.revisionId,
+      targetQuantity: 1
+    });
+
+    const matchedLine = result.lines.find((l) => l.lineItemId === matched.id)!;
+    assert.equal(matchedLine.matchCount, 1);
+    assert.equal(matchedLine.availableQty, 2);
+    assert.equal(matchedLine.gapQty, 3);
+    assert.equal(matchedLine.pinnedPartArchived, false);
+
+    const pinnedLine = result.lines.find((l) => l.designators === "R6")!;
+    assert.equal(pinnedLine.matchCount, 0);
+    assert.equal(pinnedLine.availableQty, 0);
+    assert.equal(pinnedLine.gapQty, 1);
+    assert.equal(pinnedLine.pinnedPartArchived, true);
+
+    assert.deepEqual(
+      result.procurement.map((item) => item.partId),
+      [active.id]
+    );
+    assert.deepEqual(
+      result.procurement[0]!.candidates.map((candidate) => candidate.partId),
+      [active.id]
+    );
+
+    const lines = await getBomLineItems({
+      userId: ws.userId,
+      workspaceId: ws.workspaceId,
+      revisionId: design.revisionId
+    });
+    const summary = lines.find((l) => l.designators === "R6")!;
+    assert.equal(summary.matchCount, 0);
+    assert.equal(summary.pinnedPart?.isArchived, true);
   });
 
   test("shared stock pool is netted once across multiple lines", async () => {

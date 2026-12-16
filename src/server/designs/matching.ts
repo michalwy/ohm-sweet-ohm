@@ -59,6 +59,9 @@ function toMatchingPart(part: {
  * When a part is pinned, that single part (if still in the workspace) is the result and
  * matchers are ignored. Otherwise parts are narrowed by category (including descendants)
  * and every matcher must pass `evaluateMatcher` against the part's attribute values.
+ *
+ * Archived parts never match (the owner, 2026-12-16, #431): not by matchers, and not when a
+ * line is pinned to one — such a line matches nothing and its readers show a warning.
  */
 export async function findMatchingParts({
   workspaceId,
@@ -98,7 +101,7 @@ export async function findMatchingPartsForSpecs({
   const [pinnedParts, unpinnedMatches] = await Promise.all([
     pinnedIds.size > 0
       ? prisma.part.findMany({
-          where: { workspaceId, id: { in: [...pinnedIds] } },
+          where: { workspaceId, id: { in: [...pinnedIds] }, isArchived: false },
           select: matchingPartSelect
         })
       : [],
@@ -305,7 +308,10 @@ function candidateQuery(
   categoryIdsByRoot: Map<string, string[]>,
   textValuesByAttribute: Map<string, string[]>
 ): Prisma.Sql {
-  const conditions: Prisma.Sql[] = [Prisma.sql`p."workspaceId" = ${workspaceId}`];
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`p."workspaceId" = ${workspaceId}`,
+    Prisma.sql`p."isArchived" = false`
+  ];
   if (spec.categoryId) {
     const categoryIds = categoryIdsByRoot.get(spec.categoryId) ?? [spec.categoryId];
     conditions.push(

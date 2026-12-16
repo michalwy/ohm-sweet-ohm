@@ -116,6 +116,7 @@ export type BuildsCopy = {
   removeEntry: string;
   applyAllocation: string;
   allocatedOfRequired: string;
+  pinnedPartArchived: string;
   assembledOfRequired: string;
   allocationTotalMismatch: string;
   invalidAllocationQuantity: string;
@@ -1679,6 +1680,11 @@ function BuildLineRow({
           {line.categoryName && (
             <span className="rounded bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-xs text-[var(--color-text-secondary)]">
               {line.categoryName}
+            </span>
+          )}
+          {line.matchSpec?.pinnedPart?.isArchived && (
+            <span className="rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
+              {copy.pinnedPartArchived}: {line.matchSpec.pinnedPart.catalogNumber}
             </span>
           )}
           {hasSpec && (

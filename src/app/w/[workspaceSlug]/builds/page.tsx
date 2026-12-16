@@ -60,6 +60,7 @@ const copy: BuildsCopy = {
   removeEntry: "Remove",
   applyAllocation: "Apply",
   allocatedOfRequired: "Allocated",
+  pinnedPartArchived: "BOM pins an archived part",
   assembledOfRequired: "Assembled",
   allocationTotalMismatch: "Allocated quantity must equal the required quantity.",
   invalidAllocationQuantity: "Each entry needs a whole quantity of at least 1.",

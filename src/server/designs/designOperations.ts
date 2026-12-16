@@ -107,7 +107,13 @@ export const bomLineItemSchema = z.object({
     .nullable()
     .describe("The category parts must be in (or below); null for any."),
   pinnedPart: z
-    .object({ id: z.string().describe("The part's id."), catalogNumber: z.string().describe("Its catalog number.") })
+    .object({
+      id: z.string().describe("The part's id."),
+      catalogNumber: z.string().describe("Its catalog number."),
+      isArchived: z
+        .boolean()
+        .describe("True when the pinned part is archived: archived parts never match, so the line matches nothing.")
+    })
     .nullable()
     .describe("The part the line is pinned to; null when it matches by category and attributes."),
   matchers: z
@@ -154,6 +160,9 @@ export const shortageAnalysisSchema = z.object({
         categoryName: z.string().nullable().describe("The line's category; null when none."),
         categoryId: z.string().nullable().describe("The line's category id; null when none."),
         pinnedPartId: z.string().nullable().describe("The part the line is pinned to; null when none."),
+        pinnedPartArchived: z
+          .boolean()
+          .describe("True when the line is pinned to an archived part: archived parts never match, so nothing covers it."),
         requiredQty: z.number().describe("Parts the line needs for the target quantity."),
         availableQty: z.number().describe("How many of them available stock covers: only what is physically on hand."),
         incomingQty: z
