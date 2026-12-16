@@ -53,7 +53,7 @@ OSO tracks net prices and computes gross amounts on the fly.
 
 **Workspace primary currency** is set when you create a workspace and cannot be changed. It is used for all cost summaries and the average cost column in the parts list.
 
-**Order currency** — set an optional currency on each purchase order. When the order currency differs from your workspace primary currency, OSO fetches the exchange rate from the ECB (via the Frankfurter API) and shows amounts in both currencies wherever applicable. Currency is locked after creation.
+**Order currency** — set an optional currency on each purchase order. When the order currency differs from your workspace primary currency, OSO fetches the exchange rate from the ECB (via the Frankfurter API) and shows amounts in both currencies wherever applicable. Currency is locked after creation. An order without a currency is treated as an order in the primary currency: its totals, and the cost a receipt records for the average cost, are in the primary currency.
 
 **Tax rate cascade** — tax rate defaults follow this hierarchy: per-item override → PO default → supplier default → workspace ordering default → 0. Set workspace-level defaults under **Settings → Ordering**.
 

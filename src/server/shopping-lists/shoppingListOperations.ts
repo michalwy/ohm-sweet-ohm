@@ -220,7 +220,7 @@ export const getPartShoppingListsOperation = defineOperation({
 export const convertShoppingListToPurchaseOrderOperation = defineOperation({
   name: "convert_shopping_list_to_purchase_order",
   description:
-    "Put items of a shopping list on a purchase order: a new draft order for supplierId, or the existing draft order purchaseOrderId (which wins when both are sent). Items already on an order are refused (items-already-on-order). The items stay on the list, marked as ordered.",
+    "Put items of a shopping list on a purchase order: a new draft order for supplierId (with the supplier's, else the workspace's, currency, tax rate and price entry mode, and a generated order number, as create_purchase_order gives), or the existing draft order purchaseOrderId (which wins when both are sent). Items already on an order are refused (items-already-on-order). The items stay on the list, marked as ordered.",
   permission: "shopping-lists:write",
   input: z.object({
     listId: listIdSchema,

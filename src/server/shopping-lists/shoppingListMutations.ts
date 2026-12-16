@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
+import { generateOrderNumber, getPurchaseOrderCreateDefaults } from "@/server/purchase-orders/purchaseOrderMutations";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import {
   decodeListCursor,
@@ -500,6 +501,8 @@ export async function convertShoppingListToOrder(input: {
   selectedItemIds: string[];
   supplierId?: string | null;
   existingOrderId?: string | null;
+  /** Who creates the order, when a new one is made. */
+  createdByUserId?: string | null;
 }) {
   if (input.selectedItemIds.length === 0) {
     throw new Error("no-items-selected");
@@ -556,10 +559,21 @@ export async function convertShoppingListToOrder(input: {
   });
   if (!supplier) throw new Error("supplier-not-found");
 
+  // A new order gets what an order made in the New order dialog or by create_purchase_order gets:
+  // the supplier's, else the workspace's, currency, tax rate and price entry mode, a generated
+  // order number and its creator (#373).
+  const defaults = await getPurchaseOrderCreateDefaults(input.workspaceId, input.supplierId!);
+  const orderNumber = await generateOrderNumber(input.workspaceId);
+
   return prisma.purchaseOrder.create({
     data: {
       workspaceId: input.workspaceId,
       supplierId: input.supplierId!,
+      createdByUserId: input.createdByUserId ?? null,
+      orderNumber,
+      currency: defaults.currency,
+      taxRate: defaults.taxRate ? new Prisma.Decimal(defaults.taxRate) : null,
+      priceEntryMode: defaults.priceEntryMode,
       sourceShoppingListId: input.listId,
       items: { create: newItems }
     }

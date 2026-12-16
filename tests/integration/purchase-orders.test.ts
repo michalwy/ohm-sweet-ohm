@@ -1232,3 +1232,106 @@ describe("purchase orders — non-inventory items", () => {
     assert.equal(onOrderAfter, 0);
   });
 });
+
+describe("purchase orders — orders without a currency (#373)", () => {
+  test("receiving an order with no currency records the net cost in the primary currency", async () => {
+    const suffix = uniqueSuffix("no-currency-receive");
+    const { workspaceId, supplierId, partId, locationId, userId } = await createFixture(suffix);
+
+    const order = await createPurchaseOrder({ workspaceId, supplierId, taxRate: "23" });
+    assert.equal(order.currency, null);
+    const item = await addOrderItem({ workspaceId, orderId: order.id, partId, quantity: "10", unitPrice: "2.50" });
+    await markOrdered({ workspaceId, orderId: order.id });
+    await receiveItems({
+      workspaceId,
+      orderId: order.id,
+      createdByUserId: userId,
+      items: [{ itemId: item.id, quantity: "10", locationId }]
+    });
+
+    const receipt = await prisma.inventoryEntry.findFirstOrThrow({
+      where: { partId, entryType: "RECEIPT" }
+    });
+    assert.equal(receipt.unitCostPrimary?.toString(), "2.5");
+    assert.equal(receipt.costCurrency, "EUR");
+    assert.equal(receipt.unitGrossCostPrimary?.toString(), "3.075");
+
+    const part = await prisma.part.findUniqueOrThrow({ where: { id: partId } });
+    assert.equal(part.avgNetCostPrimary?.toString(), "2.5");
+    assert.equal(part.avgGrossCostPrimary?.toString(), "3.075");
+  });
+
+  test("an order made from a shopping list gets the supplier's defaults, a number and its creator", async () => {
+    const suffix = uniqueSuffix("convert-defaults");
+    const { workspaceId, supplierId, partId, userId } = await createFixture(suffix);
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { primaryCurrency: "PLN" } });
+    await prisma.organization.update({
+      where: { id: supplierId },
+      data: { currency: "USD", defaultTaxRate: "8", defaultPriceEntryMode: "gross" }
+    });
+
+    const list = await createShoppingList({ workspaceId, name: "Defaults" });
+    const slItem = await addShoppingListItem({ workspaceId, listId: list.id, partId, quantity: "4" });
+    const order = await convertShoppingListToOrder({
+      workspaceId,
+      listId: list.id,
+      selectedItemIds: [slItem.id],
+      supplierId,
+      createdByUserId: userId
+    });
+
+    assert.equal(order.currency, "USD");
+    assert.equal(order.taxRate?.toString(), "8");
+    assert.equal(order.priceEntryMode, "gross");
+    assert.match(order.orderNumber ?? "", /^PO-\d{4}-\d{3}$/);
+    assert.equal(order.createdByUserId, userId);
+  });
+
+  test("an order made from a shopping list falls back to the workspace's defaults", async () => {
+    const suffix = uniqueSuffix("convert-workspace-defaults");
+    const { workspaceId, supplierId, partId } = await createFixture(suffix);
+    await prisma.workspace.update({
+      where: { id: workspaceId },
+      data: { primaryCurrency: "PLN", defaultTaxRate: "23", defaultPriceEntryMode: "net" }
+    });
+
+    const list = await createShoppingList({ workspaceId, name: "Workspace defaults" });
+    const slItem = await addShoppingListItem({ workspaceId, listId: list.id, partId, quantity: "1" });
+    const order = await convertShoppingListToOrder({
+      workspaceId,
+      listId: list.id,
+      selectedItemIds: [slItem.id],
+      supplierId
+    });
+
+    assert.equal(order.currency, "PLN");
+    assert.equal(order.taxRate?.toString(), "23");
+    assert.equal(order.priceEntryMode, "net");
+    assert.equal(order.orderNumber, "PO-" + new Date().getFullYear() + "-001");
+  });
+
+  test("updating an order leaves the fields it is not given unchanged", async () => {
+    const suffix = uniqueSuffix("partial-update");
+    const { workspaceId, supplierId } = await createFixture(suffix);
+
+    const order = await createPurchaseOrder({
+      workspaceId,
+      supplierId,
+      orderNumber: "PO-KEEP",
+      currency: "USD",
+      notes: "Keep me"
+    });
+    await updatePurchaseOrder({ workspaceId, orderId: order.id, supplierOrderNumber: "S-1" });
+
+    const after = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: order.id } });
+    assert.equal(after.orderNumber, "PO-KEEP");
+    assert.equal(after.currency, "USD");
+    assert.equal(after.notes, "Keep me");
+    assert.equal(after.supplierOrderNumber, "S-1");
+
+    await updatePurchaseOrder({ workspaceId, orderId: order.id, notes: null });
+    const cleared = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: order.id } });
+    assert.equal(cleared.notes, null);
+    assert.equal(cleared.currency, "USD");
+  });
+});
