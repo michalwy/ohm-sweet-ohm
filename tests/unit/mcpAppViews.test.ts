@@ -212,6 +212,223 @@ describe("MCP App design shortage view (#359)", () => {
   });
 });
 
+type PickDesignator = { assignmentId: string; designator: string; assembled: boolean };
+type PickLocation = {
+  locationId: string | null;
+  locationPath: string | null;
+  total: number;
+  placed: number;
+  units: Array<{ unitIndex: number; designators: PickDesignator[] }> | null;
+  designators: string | null;
+};
+type PickPart = {
+  partId: string;
+  catalogNumber: string;
+  manufacturerName: string;
+  categoryName: string | null;
+  total: number;
+  placed: number;
+  locations: PickLocation[];
+};
+type AssemblyEntry = {
+  assignmentId: string;
+  designator: string;
+  categoryName: string | null;
+  part: { id: string; catalogNumber: string; manufacturerName: string } | null;
+  sourceLocation: { id: string; name: string; path: string } | null;
+  assembled: boolean;
+};
+type AssemblyList = { state: string; units: Array<{ unitIndex: number; entries: AssemblyEntry[] }> };
+type PickListResult = {
+  id: string;
+  state: string;
+  groups: Array<{
+    locationId: string | null;
+    locationPath: string;
+    entries: Array<{
+      partId: string;
+      catalogNumber: string;
+      manufacturerName: string;
+      categoryName: string | null;
+      totalQuantity: number;
+      assembledQuantity: number;
+    }>;
+  }>;
+};
+type BuildPickList = {
+  canTick: (state: string) => boolean;
+  errorCode: (result: unknown) => string | null;
+  pickParts: (input: { pickList: PickListResult; assemblyList?: AssemblyList | null; buildLines?: unknown[] | null }) => PickPart[];
+  progress: (parts: PickPart[]) => { placed: number; total: number };
+  assembleArguments: (input: { buildId?: string; assignmentId?: string }) =>
+    | { ok: true; arguments: { buildId: string; assignmentId: string } }
+    | { ok: false; error: string };
+  markAssembled: (assemblyList: AssemblyList, assignmentId: string) => AssemblyList;
+  isPickList: (value: unknown) => boolean;
+};
+
+/** The build pick list view's pure part, run as the page runs it, after the runtime, with no page. */
+function loadBuildPickList(): BuildPickList {
+  const context = vm.createContext({});
+
+  vm.runInContext(readFileSync(path.join(APPS_DIRECTORY, "runtime.js"), "utf8"), context);
+  vm.runInContext(readFileSync(path.join(APPS_DIRECTORY, "build-pick-list.js"), "utf8"), context);
+
+  return (context as { OsoBuildPickList: BuildPickList }).OsoBuildPickList;
+}
+
+/** Plain data out of the `vm` context, so deepEqual compares values, not realms. */
+const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+describe("MCP App build pick list view (#360)", () => {
+  const view = loadBuildPickList();
+  const drawer = { id: "drawer", name: "Drawer 5", path: "Shelf A / Drawer 5" };
+  const bin = { id: "bin", name: "Bin 1", path: "Shelf A / Bin 1" };
+  const resistor = { id: "r", catalogNumber: "RES-10K", manufacturerName: "Maker" };
+  const capacitor = { id: "c", catalogNumber: "CAP-100N", manufacturerName: "Maker" };
+  const entry = (
+    assignmentId: string,
+    designator: string,
+    part: typeof resistor,
+    sourceLocation: typeof drawer,
+    assembled = false
+  ): AssemblyEntry => ({ assignmentId, designator, categoryName: "Passives", part, sourceLocation, assembled });
+  // Two units; R1 from the drawer, R2 from the bin, C1 from the drawer; unit 1's R1 already placed.
+  const assemblyList: AssemblyList = {
+    state: "IN_PROGRESS",
+    units: [
+      {
+        unitIndex: 1,
+        entries: [entry("c1-1", "C1", capacitor, drawer), entry("r1-1", "R1", resistor, drawer, true), entry("r2-1", "R2", resistor, bin)]
+      },
+      {
+        unitIndex: 2,
+        entries: [entry("c1-2", "C1", capacitor, drawer), entry("r1-2", "R1", resistor, drawer), entry("r2-2", "R2", resistor, bin)]
+      }
+    ]
+  };
+  const pickList: PickListResult = {
+    id: "build",
+    state: "IN_PROGRESS",
+    groups: [
+      {
+        locationId: "drawer",
+        locationPath: drawer.path,
+        entries: [
+          { partId: "r", catalogNumber: "RES-10K", manufacturerName: "Maker", categoryName: "Passives", totalQuantity: 2, assembledQuantity: 1 },
+          { partId: "c", catalogNumber: "CAP-100N", manufacturerName: "Maker", categoryName: "Passives", totalQuantity: 2, assembledQuantity: 0 }
+        ]
+      },
+      {
+        locationId: "bin",
+        locationPath: bin.path,
+        entries: [
+          { partId: "r", catalogNumber: "RES-10K", manufacturerName: "Maker", categoryName: "Passives", totalQuantity: 2, assembledQuantity: 0 }
+        ]
+      }
+    ]
+  };
+
+  test("the page is one self-contained document with the view's script last", () => {
+    const html = renderMcpAppView(getMcpAppView("build-pick-list"));
+
+    assert.match(html, /<title>Build pick list<\/title>/);
+    assert.equal(html.match(/<script type="module">/g)?.length, 3);
+    assert.ok(html.indexOf("globalThis.OsoMcpView =") < html.indexOf("globalThis.OsoBuildPickList ="));
+    assert.match(html, /"assemble_build_designator"/);
+  });
+
+  test("a started build is grouped by part, then location, then unit, with one tick per designator", () => {
+    const parts = view.pickParts({ pickList, assemblyList });
+
+    assert.deepEqual(
+      plain(parts).map((part) => [part.catalogNumber, part.placed, part.total]),
+      [
+        ["CAP-100N", 0, 2],
+        ["RES-10K", 1, 4]
+      ]
+    );
+
+    const [, resistorPart] = plain(parts);
+
+    assert.deepEqual(
+      resistorPart.locations.map((location) => [location.locationPath, location.placed, location.total]),
+      [
+        ["Shelf A / Bin 1", 0, 2],
+        ["Shelf A / Drawer 5", 1, 2]
+      ]
+    );
+    assert.deepEqual(resistorPart.locations[1].units, [
+      { unitIndex: 1, designators: [{ assignmentId: "r1-1", designator: "R1", assembled: true }] },
+      { unitIndex: 2, designators: [{ assignmentId: "r1-2", designator: "R1", assembled: false }] }
+    ]);
+    assert.deepEqual(plain(view.progress(parts)), { placed: 1, total: 6 });
+  });
+
+  test("without designators the pick list's own quantities show, the same progress", () => {
+    const parts = view.pickParts({ pickList });
+
+    assert.deepEqual(plain(view.progress(parts)), { placed: 1, total: 6 });
+    assert.ok(parts.every((part) => part.locations.every((location) => location.units === null && location.designators === null)));
+  });
+
+  test("a build being allocated names the designators of the lines allocating each part there", () => {
+    const allocating = { ...pickList, state: "ALLOCATING" };
+    const buildLines = [
+      { designators: "R1, R2", allocations: [{ part: { id: "r" }, sourceLocation: drawer }, { part: { id: "r" }, sourceLocation: bin }] },
+      { designators: "C1", allocations: [{ part: { id: "c" }, sourceLocation: drawer }] },
+      { designators: "R9", allocations: [{ part: { id: "r" }, sourceLocation: null }] }
+    ];
+    const parts = plain(view.pickParts({ pickList: allocating, buildLines }));
+
+    assert.deepEqual(
+      parts.flatMap((part) => part.locations.map((location) => [part.catalogNumber, location.locationPath, location.designators])),
+      [
+        ["CAP-100N", "Shelf A / Drawer 5", "C1"],
+        ["RES-10K", "Shelf A / Bin 1", "R1, R2"],
+        ["RES-10K", "Shelf A / Drawer 5", "R1, R2"]
+      ]
+    );
+    assert.equal(view.canTick("ALLOCATING"), false);
+    assert.equal(view.canTick("STARTED"), true);
+    assert.equal(view.canTick("IN_PROGRESS"), true);
+    assert.equal(view.canTick("COMPLETED"), false);
+  });
+
+  test("a tick sends exactly the build and the designator, and marks only that one placed", () => {
+    assert.deepEqual(plain(view.assembleArguments({ buildId: "build", assignmentId: "r2-2" })), {
+      ok: true,
+      arguments: { buildId: "build", assignmentId: "r2-2" }
+    });
+    assert.equal(view.assembleArguments({ buildId: "build" }).ok, false);
+    assert.equal(view.assembleArguments({ assignmentId: "r2-2" }).ok, false);
+
+    const after = view.markAssembled(assemblyList, "r2-2");
+
+    assert.deepEqual(
+      after.units.flatMap((unit) => unit.entries.filter((e) => e.assembled).map((e) => e.assignmentId)),
+      ["r1-1", "r2-2"]
+    );
+    // The list it was given is left as it was.
+    assert.equal(assemblyList.units[1].entries[2].assembled, false);
+    assert.deepEqual(plain(view.progress(view.pickParts({ pickList, assemblyList: after }))), { placed: 2, total: 6 });
+  });
+
+  test("an error result's code is read, and only a pick list is shown", () => {
+    const refusal = {
+      isError: true,
+      content: [{ type: "text", text: JSON.stringify({ error: { code: "designator-already-assembled", message: "…" } }) }]
+    };
+
+    assert.equal(view.errorCode(refusal), "designator-already-assembled");
+    assert.equal(view.errorCode({ isError: true, content: [{ type: "text", text: "plain" }] }), null);
+    assert.equal(view.errorCode({ content: [] }), null);
+    assert.equal(view.isPickList(pickList), true);
+    assert.equal(view.isPickList({ id: "x" }), false);
+    assert.equal(view.isPickList(null), false);
+  });
+});
+
 describe("MCP App runtime", () => {
   const runtime = loadRuntime();
 

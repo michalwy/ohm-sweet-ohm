@@ -17,9 +17,10 @@ import { getOAuthBaseUrl } from "../../src/server/oauth/oauthServer";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 /**
- * MCP App views (#355, #359, ADR 0033): the parts list and shortage tools point at their views, the
- * views are served as resources on both protocol generations, a tool's result is the same whether
- * or not the client declares MCP Apps, and the shortage view adds exactly what the user chose.
+ * MCP App views (#355, #359, #360, ADR 0033): the parts list, shortage and pick list tools point at
+ * their views, the views are served as resources on both protocol generations, a tool's result is
+ * the same whether or not the client declares MCP Apps, the shortage view adds exactly what the user
+ * chose, and a tick in the pick list view assembles exactly the designator ticked.
  */
 
 const endpoint = new URL("http://localhost/api/mcp");
@@ -27,6 +28,7 @@ const LEGACY_REVISION = "2025-11-25";
 const MODERN_REVISION = "2026-07-28";
 const PARTS_TABLE_URI = "ui://ohm-sweet-ohm/parts-table";
 const DESIGN_SHORTAGE_URI = "ui://ohm-sweet-ohm/design-shortage";
+const BUILD_PICK_LIST_URI = "ui://ohm-sweet-ohm/build-pick-list";
 const VIEW_META = (uri: string) => ({ ui: { resourceUri: uri }, "ui/resourceUri": uri });
 const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 /** The MCP Apps extension a client declares support for (ext-apps' `EXTENSION_ID`). */
@@ -137,8 +139,8 @@ async function createWorkspaceWithParts(label: string) {
   return { readOnly };
 }
 
-describe("MCP App views (#355, #359)", () => {
-  test("list_parts and analyze_shortage point at their views, and no other tool names a view", async () => {
+describe("MCP App views (#355, #359, #360)", () => {
+  test("list_parts, analyze_shortage and get_build_pick_list point at their views, and no other tool names a view", async () => {
     const { workspace, owner } = await createApiTestWorkspace("apps-list");
     const { value } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
 
@@ -147,9 +149,10 @@ describe("MCP App views (#355, #359)", () => {
 
       assert.deepEqual(tools.find((tool) => tool.name === "list_parts")?._meta, VIEW_META(PARTS_TABLE_URI));
       assert.deepEqual(tools.find((tool) => tool.name === "analyze_shortage")?._meta, VIEW_META(DESIGN_SHORTAGE_URI));
+      assert.deepEqual(tools.find((tool) => tool.name === "get_build_pick_list")?._meta, VIEW_META(BUILD_PICK_LIST_URI));
       assert.deepEqual(
         tools.filter((tool) => tool._meta !== undefined).map((tool) => tool.name),
-        ["list_parts", "analyze_shortage"]
+        ["list_parts", "get_build_pick_list", "analyze_shortage"]
       );
     }
 
@@ -157,6 +160,7 @@ describe("MCP App views (#355, #359)", () => {
       mcpTools.filter((tool) => tool.view).map((tool) => [tool.implementation.operation.name, tool.view]),
       [
         ["list_parts", "parts-table"],
+        ["get_build_pick_list", "build-pick-list"],
         ["analyze_shortage", "design-shortage"]
       ]
     );
@@ -190,13 +194,15 @@ describe("MCP App views (#355, #359)", () => {
         mcpAppViews.map((view) => [view.uri, view.title]),
         [
           [PARTS_TABLE_URI, "Parts and stock"],
+          [BUILD_PICK_LIST_URI, "Build pick list"],
           [DESIGN_SHORTAGE_URI, "Design shortage"]
         ]
       );
 
       for (const [uri, toolName] of [
         [PARTS_TABLE_URI, "list_parts"],
-        [DESIGN_SHORTAGE_URI, "add_shopping_list_items"]
+        [DESIGN_SHORTAGE_URI, "add_shopping_list_items"],
+        [BUILD_PICK_LIST_URI, "assemble_build_designator"]
       ]) {
         const read = await rpc(value, "resources/read", { uri });
         const [content, ...rest] = (read.result as { contents: ResourceContent[] }).contents;
@@ -364,7 +370,260 @@ describe("MCP App views (#355, #359)", () => {
 
     assert.equal((after.result as { structuredContent: { items: unknown[] } }).structuredContent.items.length, 2);
   });
+
+  test("get_build_pick_list answers the same with and without MCP Apps", async () => {
+    const b = await createWorkspaceWithBuild("apps-pick-result");
+    const args = { buildId: b.buildId };
+
+    const legacy = await legacyRpc(b.readOnly, "tools/call", { name: "get_build_pick_list", arguments: args });
+    const plain = await modernRpc(b.readOnly, "tools/call", { name: "get_build_pick_list", arguments: args });
+    const withApps = await modernRpc(
+      b.readOnly,
+      "tools/call",
+      { name: "get_build_pick_list", arguments: args },
+      { extensions: UI_EXTENSION }
+    );
+    const pickList = (legacy.result as { structuredContent: PickList }).structuredContent;
+
+    assert.deepEqual(legacy.result, {
+      content: [{ type: "text", text: JSON.stringify(pickList) }],
+      structuredContent: pickList
+    });
+    assert.deepEqual(withApps.result, plain.result);
+    assert.deepEqual((plain.result as { structuredContent: unknown }).structuredContent, pickList);
+  });
+
+  test("a build being allocated shows what to pick and its designators, with nothing to tick", async () => {
+    const b = await createWorkspaceWithBuild("apps-pick-allocating", { start: false });
+    const view = loadBuildPickListView();
+    const pickList = await b.call<PickList>("get_build_pick_list", { buildId: b.buildId });
+    const build = await b.call<{ lines: unknown[] }>("get_build", { buildId: b.buildId });
+
+    assert.equal(pickList.state, "ALLOCATING");
+    assert.equal(view.canTick(pickList.state), false);
+
+    const parts = view.pickParts({ pickList, buildLines: build.lines });
+
+    assert.deepEqual(plain(parts), [
+      {
+        partId: b.componentId,
+        catalogNumber: b.catalogNumber,
+        manufacturerName: "Acme",
+        categoryName: null,
+        total: 4,
+        placed: 0,
+        locations: [{ locationId: b.sourceId, locationPath: b.sourcePath, total: 4, placed: 0, units: null, designators: "R1, R2" }]
+      }
+    ]);
+  });
+
+  test("a tick in the pick list view assembles exactly that designator, through the tool", async () => {
+    const b = await createWorkspaceWithBuild("apps-pick-tick");
+    const view = loadBuildPickListView();
+    const pickList = await b.call<PickList>("get_build_pick_list", { buildId: b.buildId });
+    const assemblyList = await b.call<AssemblyList>("get_build_assembly_list", { buildId: b.buildId });
+
+    assert.equal(pickList.state, "STARTED");
+    assert.equal(view.canTick(pickList.state), true);
+
+    // One part, from one location, to R1 and R2 of both units: four ticks, none placed.
+    const [part, ...others] = view.pickParts({ pickList, assemblyList });
+
+    assert.equal(others.length, 0);
+    assert.equal(part.partId, b.componentId);
+    assert.deepEqual([part.placed, part.total], [0, 4]);
+    assert.deepEqual(plain(view.progress([part])), { placed: 0, total: 4 });
+    assert.deepEqual(
+      plain(part.locations[0].units?.map((unit) => [unit.unitIndex, unit.designators.map((designator) => designator.designator)])),
+      [
+        [1, ["R1", "R2"]],
+        [2, ["R1", "R2"]]
+      ]
+    );
+
+    // The user ticks R2 of unit 2.
+    const ticked = part.locations[0].units![1].designators[1];
+    const request = view.assembleArguments({ buildId: pickList.id, assignmentId: ticked.assignmentId });
+
+    assert.ok(request.ok);
+    assert.deepEqual(plain(request.arguments), { buildId: b.buildId, assignmentId: ticked.assignmentId });
+
+    const assembled = await b.call<{ state: string; completed: boolean }>("assemble_build_designator", request.arguments);
+
+    assert.deepEqual([assembled.state, assembled.completed], ["IN_PROGRESS", false]);
+
+    // Recorded in OSO: exactly that designator is assembled, its part issued from the location.
+    const after = await b.call<AssemblyList>("get_build_assembly_list", { buildId: b.buildId });
+
+    assert.deepEqual(
+      after.units.flatMap((unit) =>
+        unit.entries.filter((entry) => entry.assembled).map((entry) => [unit.unitIndex, entry.designator])
+      ),
+      [[2, "R2"]]
+    );
+    assert.equal((await b.call<{ currentStock: string }>("get_part", { id: b.componentId })).currentStock, "4");
+
+    // What the view shows after the tick is what OSO now says, in the view and in the pick list.
+    const local = view.pickParts({ pickList, assemblyList: view.markAssembled(assemblyList, ticked.assignmentId) });
+
+    assert.deepEqual(plain(local), plain(view.pickParts({ pickList, assemblyList: after })));
+    assert.deepEqual(plain(view.progress(local)), { placed: 1, total: 4 });
+
+    const pickAfter = await b.call<PickList>("get_build_pick_list", { buildId: b.buildId });
+
+    assert.deepEqual(plain(view.progress(view.pickParts({ pickList: pickAfter }))), { placed: 1, total: 4 });
+
+    // A second tick of the same designator is refused as already assembled, which the view reads
+    // as placed; nothing is issued twice.
+    const again = await legacyRpc(b.readWrite, "tools/call", { name: "assemble_build_designator", arguments: request.arguments });
+
+    assert.equal(view.errorCode(again.result), "designator-already-assembled");
+    assert.equal((await b.call<{ currentStock: string }>("get_part", { id: b.componentId })).currentStock, "4");
+
+    // A read-only connection cannot tick: the tool's own rules apply.
+    const other = part.locations[0].units![0].designators[0];
+    const refused = await legacyRpc(b.readOnly, "tools/call", {
+      name: "assemble_build_designator",
+      arguments: { buildId: b.buildId, assignmentId: other.assignmentId }
+    });
+
+    assert.ok(refused.error ?? (refused.result as { isError?: boolean }).isError, JSON.stringify(refused));
+
+    const unchanged = await b.call<AssemblyList>("get_build_assembly_list", { buildId: b.buildId });
+
+    assert.deepEqual(plain(view.progress(view.pickParts({ pickList, assemblyList: unchanged }))), { placed: 1, total: 4 });
+  });
 });
+
+type PickList = {
+  id: string;
+  state: string;
+  groups: Array<{
+    locationId: string | null;
+    locationPath: string;
+    entries: Array<{ partId: string; totalQuantity: number; assembledQuantity: number }>;
+  }>;
+};
+
+type AssemblyList = {
+  units: Array<{
+    unitIndex: number;
+    entries: Array<{ assignmentId: string; designator: string; assembled: boolean }>;
+  }>;
+};
+
+type PickPart = {
+  partId: string;
+  placed: number;
+  total: number;
+  locations: Array<{
+    units: Array<{ unitIndex: number; designators: Array<{ assignmentId: string; designator: string }> }> | null;
+  }>;
+};
+
+type BuildPickListView = {
+  canTick: (state: string) => boolean;
+  errorCode: (result: unknown) => string | null;
+  pickParts: (input: { pickList: PickList; assemblyList?: AssemblyList; buildLines?: unknown[] }) => PickPart[];
+  progress: (parts: PickPart[]) => { placed: number; total: number };
+  assembleArguments: (input: { buildId: string; assignmentId: string }) =>
+    | { ok: true; arguments: { buildId: string; assignmentId: string } }
+    | { ok: false; error: string };
+  markAssembled: (assemblyList: AssemblyList, assignmentId: string) => AssemblyList;
+};
+
+/** Plain data out of the `vm` context, so deepEqual compares values, not realms. */
+const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/** The pick list view's own code for what it shows and sends, run as the page runs it. */
+function loadBuildPickListView(): BuildPickListView {
+  const directory = path.join(process.cwd(), "src", "server", "mcp", "apps");
+  const context = vm.createContext({});
+
+  vm.runInContext(readFileSync(path.join(directory, "runtime.js"), "utf8"), context);
+  vm.runInContext(readFileSync(path.join(directory, "build-pick-list.js"), "utf8"), context);
+
+  return (context as { OsoBuildPickList: BuildPickListView }).OsoBuildPickList;
+}
+
+/**
+ * A workspace with a component (5 in stock at one location), an output location, and a design whose
+ * BOM line R1, R2 is pinned to the component; a build of 2 units allocated from that location, and
+ * started unless `start` is false. Read-write and read-only tokens.
+ */
+async function createWorkspaceWithBuild(label: string, { start = true } = {}) {
+  const { workspace, owner } = await createApiTestWorkspace(label);
+  const suffix = uniqueSuffix();
+  const { value: readWrite } = await createTestToken(owner.id, workspace.id, { access: "read-write" });
+  const { value: readOnly } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+
+  await ensureDefaultUnitsForWorkspace(prisma, workspace.id);
+
+  const unitId = (await getDefaultPartUnitId(prisma, workspace.id)) as string;
+  const sourcePath = `Source ${suffix}`;
+  const source = await createStorageLocation({ workspaceId: workspace.id, parentId: null, name: sourcePath, isAssignable: true });
+  const output = await createStorageLocation({
+    workspaceId: workspace.id,
+    parentId: null,
+    name: `Output ${suffix}`,
+    isAssignable: true
+  });
+
+  const call = async <T>(name: string, args: Record<string, unknown>) => {
+    const answer = await legacyRpc(readWrite, "tools/call", { name, arguments: args });
+
+    assert.ok(!(answer.result as { isError?: boolean }).isError, `${name}: ${JSON.stringify(answer)}`);
+
+    return (answer.result as { structuredContent: T }).structuredContent;
+  };
+  const catalogNumber = `RES-${suffix}`;
+  const component = await call<{ id: string }>("create_part", { catalogNumber, manufacturerName: "Acme", unitId });
+
+  await createInventoryEntry({
+    workspaceId: workspace.id,
+    partId: component.id,
+    entryType: "RECEIPT",
+    quantity: "5",
+    toLocationId: source.id
+  });
+
+  const design = await call<{ revisions: Array<{ id: string }> }>("create_design", { name: `Board ${suffix}` });
+  const revisionId = design.revisions[0].id;
+
+  await call("create_bom_line_item", { revisionId, designators: "R1, R2", pinnedPartId: component.id });
+
+  const build = await call<{ id: string; lines: Array<{ id: string }> }>("create_build", {
+    designRevisionId: revisionId,
+    targetQuantity: 2,
+    outputLocationId: output.id
+  });
+
+  await call("set_build_allocations", {
+    buildId: build.id,
+    lines: [
+      {
+        buildLineItemId: build.lines[0].id,
+        entries: [{ partId: component.id, sourceLocationId: source.id, quantity: 4 }]
+      }
+    ]
+  });
+
+  if (start) {
+    await call("start_build", { buildId: build.id });
+  }
+
+  return {
+    readWrite,
+    readOnly,
+    call,
+    buildId: build.id,
+    componentId: component.id,
+    catalogNumber,
+    sourceId: source.id,
+    sourcePath
+  };
+}
+
 
 type Shortage = {
   procurement: Array<{

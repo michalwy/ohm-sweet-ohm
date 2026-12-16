@@ -195,4 +195,7 @@ To recover them (for example by desoldering), make a manual stock adjustment in
 Builds — listing, creating, allocating, starting, assembling (one designator or a whole unit),
 cancelling and deleting them, their pick and assembly lists, and the builds holding or producing a
 part — are also available through the API and the MCP server, with the same rules and stock effects
-as these screens. See [API & MCP](api-and-mcp.md#what-is-available).
+as these screens. See [API & MCP](api-and-mcp.md#what-is-available). In claude.ai and Claude
+Desktop, a build's pick list can appear as an interactive checklist in the conversation, where
+ticking a designator assembles it as **Assemble** does here (see
+[API & MCP](api-and-mcp.md#a-builds-pick-list-in-the-conversation)).
