@@ -15,6 +15,9 @@ For workspace storage locations:
 - If stock remains, archiving must fail with a clear validation error.
 - Archived locations remain visible in read paths (for example part stock-by-location views) so existing balances do not disappear from inventory context.
 - Archived locations remain blocked for new inventory movements.
+- A location cannot be archived while a build in Allocating, Started or In progress uses it as its
+  output location or as the source of an allocation or designator assignment (#376): the build
+  could not finish otherwise. The same zero-stock rule refuses making a location organizational.
 
 ## Consequences
 

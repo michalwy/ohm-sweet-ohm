@@ -86,6 +86,7 @@ type Copy = {
   locationInUse: string;
   locationHasChildren: string;
   locationHasStock: string;
+  locationUsedByActiveBuild: string;
   filterArchived: string;
   filterParentLocation: string;
   storedParts: string;
@@ -732,6 +733,9 @@ function getLocationFormErrors(copy: Copy, error: string): LocationFormErrors {
   }
   if (error === "location-has-stock") {
     return { submit: copy.locationHasStock };
+  }
+  if (error === "location-used-by-active-build") {
+    return { submit: copy.locationUsedByActiveBuild };
   }
   return { submit: copy.invalidInput };
 }

@@ -361,6 +361,47 @@ describe("REST /api/v1/locations", () => {
       "an archived location stays in the stock read views"
     );
   });
+
+  test("a location with stock cannot be made organizational until its stock is gone (#376)", async () => {
+    const { workspace, part, readWrite } = await setup("loc-organizational");
+    const drawer = await seedLocation(workspace.id, "Drawer");
+
+    await json(await postEntry(readWrite, {
+      partId: part.id,
+      entryType: "RECEIPT",
+      quantity: "5",
+      toLocationId: drawer.id
+    }));
+
+    const withStock = await updateLocation(
+      jsonRequest(`${base}/locations/${drawer.id}`, "PATCH", readWrite, { isAssignable: false }),
+      params(drawer.id)
+    );
+
+    assert.equal(withStock.status, 409);
+    assert.equal(await errorCode(withStock), "location-has-stock");
+    assert.equal(
+      (await prisma.storageLocation.findUniqueOrThrow({ where: { id: drawer.id } })).isAssignable,
+      true
+    );
+
+    await json(await postEntry(readWrite, {
+      partId: part.id,
+      entryType: "TRANSFER",
+      quantity: "5",
+      fromLocationId: drawer.id,
+      toLocationId: (await seedLocation(workspace.id, "Bin")).id
+    }));
+
+    const organizational = await json<Location>(
+      await updateLocation(
+        jsonRequest(`${base}/locations/${drawer.id}`, "PATCH", readWrite, { isAssignable: false }),
+        params(drawer.id)
+      )
+    );
+
+    assert.equal(organizational.isAssignable, false);
+  });
 });
 
 describe("REST /api/v1/inventory", () => {
@@ -723,6 +764,14 @@ describe("MCP location and inventory tools", () => {
 
     assert.equal(archive.isError, true);
     assert.match(JSON.stringify(archive.content), /location-has-stock/);
+
+    const organizational = await client.callTool({
+      name: "update_location",
+      arguments: { id: tray.id, isAssignable: false }
+    });
+
+    assert.equal(organizational.isError, true);
+    assert.match(JSON.stringify(organizational.content), /location-has-stock/);
 
     await client.close();
   });

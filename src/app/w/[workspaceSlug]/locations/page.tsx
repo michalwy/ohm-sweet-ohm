@@ -115,7 +115,9 @@ const copy = {
   locationInUse: "This location is used and cannot be deleted.",
   locationHasChildren: "Delete child locations before deleting this location.",
   locationHasStock:
-    "This location still has stock. Move or adjust stock to zero before archiving.",
+    "This location still has stock. Move or adjust stock to zero before archiving it or making it organizational.",
+  locationUsedByActiveBuild:
+    "A build that is not completed or cancelled takes parts from or puts its output in this location. Complete or cancel it, or change its locations, before archiving.",
   databaseUnavailable:
     "Database is not available, so locations cannot be managed right now.",
   storedParts: "Stored parts",
