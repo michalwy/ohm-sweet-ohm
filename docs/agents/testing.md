@@ -72,6 +72,13 @@ Nothing to set up: run `pnpm test:integration` from any worktree. Also:
   be removed by its owner.
 - CI does not use the script: its `Integration tests` job has its own Postgres service on 5433 and
   sets `DATABASE_URL` for the whole workflow.
+- **CI pulls from Docker Hub as a logged-in user** (#398): Docker Hub rate-limits anonymous pulls
+  from the runners' shared addresses, which turned `main` red on 2026-12-16. The repository secrets
+  `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a read-only personal access token, owned by the
+  owner) give the Postgres service container its `credentials`, and every job that sets up Docker
+  Buildx runs `docker/login-action` first, so BuildKit's own image and the Dockerfile's base image
+  are pulled authenticated. Without the secrets (a fork) the login is skipped and pulls stay
+  anonymous. Any new job that pulls from Docker Hub gets the same login.
 
 ## Migrations
 
