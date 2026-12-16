@@ -323,7 +323,9 @@ There is still no rate limiting (ADR 0030).
   directory listing (the owner: "Ok"; #350). Every instance has its own address, which therefore
   never appears in this repository.
 - **MCP Apps start with one pilot**: a read-only table of parts and stock (the owner: "Ok"; #355).
-  Further views are written only after the owner has tried it (#356).
+  Further views are written only after the owner has tried it (#356). *Built by #355:*
+  [ADR 0033](0033-mcp-app-views.md) records how views are served; the owner has since asked for
+  three more views on the same plumbing (#356, #359, #360).
 
 The coverage check that keeps this true sees server actions only; #353 extends it to what a page
 shows.

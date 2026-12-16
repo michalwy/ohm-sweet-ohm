@@ -1,0 +1,134 @@
+/*
+ * The shared look of OSO's MCP App views (#355, ADR 0033). The host's style variables (Claude's
+ * design guidelines, read on 2026-12-16) with fallbacks for hosts that send none; no background of
+ * our own, so the view blends into the conversation in light and dark mode. Desktop layout only.
+ */
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  color: var(--color-text-primary, CanvasText);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: var(--font-text-sm-size, 13px);
+  line-height: var(--font-text-sm-line-height, 1.4);
+}
+
+#root {
+  padding: 4px 2px 8px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.toolbar input[type="search"] {
+  flex: 1 1 auto;
+  min-width: 200px;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input,
+select {
+  padding: 4px 8px;
+  background: var(--color-background-primary, Canvas);
+  border: var(--border-width-regular, 1px) solid var(--color-border-primary, GrayText);
+  border-radius: var(--border-radius-sm, 6px);
+}
+
+button.action {
+  padding: 4px 12px;
+  background: var(--color-background-secondary, ButtonFace);
+  border: var(--border-width-regular, 1px) solid var(--color-border-primary, GrayText);
+  border-radius: var(--border-radius-sm, 6px);
+  cursor: pointer;
+}
+
+button.action:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.status {
+  color: var(--color-text-secondary, GrayText);
+}
+
+.message {
+  padding: 8px 0;
+  color: var(--color-text-secondary, GrayText);
+}
+
+.message.error {
+  color: var(--color-text-danger, #c0392b);
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+caption {
+  text-align: left;
+  padding-bottom: 4px;
+  color: var(--color-text-secondary, GrayText);
+}
+
+th,
+td {
+  padding: 4px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: var(--border-width-regular, 1px) solid var(--color-border-tertiary, var(--color-border-primary, GrayText));
+}
+
+th {
+  font-weight: var(--font-weight-semibold, 600);
+  white-space: nowrap;
+}
+
+th.number,
+td.number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+button.sort {
+  padding: 0;
+  background: none;
+  border: 0;
+  font-weight: inherit;
+  cursor: pointer;
+}
+
+a {
+  color: var(--color-text-info, LinkText);
+}
+
+.empty {
+  color: var(--color-text-tertiary, GrayText);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}

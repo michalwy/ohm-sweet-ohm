@@ -3,12 +3,15 @@ import "server-only";
 import {
   ProtocolError,
   ProtocolErrorCode,
+  ResourceNotFoundError,
   Server,
   WebStandardStreamableHTTPServerTransport,
   createMcpHandler,
   isLegacyRequest,
   type CallToolResult,
   type McpRequestContext,
+  type ReadResourceResult,
+  type Resource,
   type Tool,
   type ToolAnnotations
 } from "@modelcontextprotocol/server";
@@ -39,6 +42,12 @@ import { oauthUrls } from "@/server/oauth/oauthValues";
 import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getAppVersion } from "@/lib/version";
 import { adminMcpTools, mcpTools, type McpTool, type McpToolBehavior } from "@/server/mcp/tools";
+import { getMcpAppView, type McpAppView } from "@/server/mcp/apps/views";
+import {
+  MCP_APP_MIME_TYPE,
+  MCP_APP_RESOURCE_META,
+  renderMcpAppView
+} from "@/server/mcp/apps/viewDocument";
 import {
   chooseCallWorkspace,
   splitWorkspaceArgument,
@@ -64,6 +73,10 @@ import {
  * **One workspace per call** (#348, ADR 0032 § 3): a connected app may reach several workspaces,
  * so every tool that acts in a workspace takes an optional `workspace` argument, and the caller is
  * resolved in that workspace for that call only (`workspaceArgument.ts`).
+ *
+ * **MCP App views** (#355, ADR 0033): a tool declared with a `view` names its `ui://` resource in
+ * `_meta.ui` of its `tools/list` entry, and the server offers those views as resources. A host
+ * without MCP Apps ignores both; no tool's result changes.
  */
 
 const SERVER_INFO = { name: "ohm-sweet-ohm", title: "OhmSweetOhm" };
@@ -247,7 +260,7 @@ export function createMcpServer(connection: McpConnection, tools: readonly McpTo
     // The app's real version (#346): "dev" outside a release.
     { ...SERVER_INFO, version: getAppVersion() },
     {
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, resources: {} },
       instructions: INSTRUCTIONS,
       // The tool list differs per caller (an instance administrator is offered more tools), so on
       // revision 2026-07-28 it is declared private: no shared cache may store it (ADR 0032 § 2).
@@ -259,6 +272,35 @@ export function createMcpServer(connection: McpConnection, tools: readonly McpTo
   server.setRequestHandler("tools/list", async () => ({
     tools: tools.map(describeTool)
   }));
+
+  // The MCP App views of the offered tools (#355): static pages, the same for every caller. A view
+  // holds no data; what it shows comes from tool calls, which are checked as any other call.
+  const views = offeredViews(tools);
+
+  server.setRequestHandler("resources/list", async () => ({
+    resources: views.map(describeView)
+  }));
+
+  server.setRequestHandler("resources/templates/list", async () => ({ resourceTemplates: [] }));
+
+  server.setRequestHandler("resources/read", async (request): Promise<ReadResourceResult> => {
+    const view = views.find((candidate) => candidate.uri === request.params.uri);
+
+    if (!view) {
+      throw new ResourceNotFoundError(request.params.uri, `Resource not found: ${request.params.uri}`);
+    }
+
+    return {
+      contents: [
+        {
+          uri: view.uri,
+          mimeType: MCP_APP_MIME_TYPE,
+          text: renderMcpAppView(view),
+          _meta: MCP_APP_RESOURCE_META
+        }
+      ]
+    };
+  });
 
   server.setRequestHandler("tools/call", async (request): Promise<CallToolResult> => {
     const tool = toolsByName.get(request.params.name);
@@ -331,7 +373,32 @@ function describeTool(tool: McpTool): Tool {
       ? withWorkspaceArgument(inputSchema)
       : inputSchema) as Tool["inputSchema"],
     outputSchema: withoutDialect(schemas.output) as Tool["outputSchema"],
-    annotations: toAnnotations(tool.title, tool.behavior)
+    annotations: toAnnotations(tool.title, tool.behavior),
+    ...(tool.view ? { _meta: viewToolMeta(getMcpAppView(tool.view)) } : {})
+  };
+}
+
+/**
+ * Where a host finds a tool's view: `_meta.ui.resourceUri`, and the same address under the flat
+ * key `ui/resourceUri` that earlier hosts read — what the SDK's `registerAppTool` writes.
+ */
+export function viewToolMeta(view: McpAppView) {
+  return { ui: { resourceUri: view.uri }, "ui/resourceUri": view.uri };
+}
+
+function offeredViews(tools: readonly McpTool[]): McpAppView[] {
+  const names = [...new Set(tools.flatMap((tool) => (tool.view ? [tool.view] : [])))];
+
+  return names.map(getMcpAppView);
+}
+
+function describeView(view: McpAppView): Resource {
+  return {
+    uri: view.uri,
+    name: view.name,
+    title: view.title,
+    description: view.description,
+    mimeType: MCP_APP_MIME_TYPE
   };
 }
 

@@ -48,6 +48,10 @@ MCP call acts in one, named by the tool's optional `workspace` argument. Users d
 The same page offers a **Claude plugin** for download (#350, `src/server/plugin/`): generated per
 instance on each download, it bundles the connector entry (this instance's MCP address, from
 `BETTER_AUTH_URL`) with skills kept in the repository as Markdown files.
+A tool can also point at an **MCP App view** (#355, [ADR 0033](../decisions/0033-mcp-app-views.md),
+`src/server/mcp/apps/`): an interactive page served as a `ui://` resource that hosts supporting MCP
+Apps render in the conversation — the first is a read-only parts and stock table for `list_parts`.
+Tool results are unchanged by it.
 
 [ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16) moved the MCP server to the
 SDK's second generation, `@modelcontextprotocol/server` (#345), which serves protocol revision

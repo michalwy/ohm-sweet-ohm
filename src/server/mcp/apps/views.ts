@@ -1,0 +1,57 @@
+/**
+ * The MCP App views the server offers (#355, ADR 0033): interactive HTML views a host that supports
+ * MCP Apps renders in the conversation, in place of (or beside) a tool's result.
+ *
+ * A view is a `ui://` resource. A tool points at it with `_meta.ui.resourceUri` in `tools/list`; a
+ * host that supports MCP Apps reads the resource with `resources/read`, renders it in a sandboxed
+ * frame and hands it the tool's input and result. A host without MCP Apps ignores the `_meta` and
+ * gets the tool's ordinary result, which a view never changes.
+ *
+ * Every view is **read-only by construction**: it shows a tool's result, and anything more it loads
+ * comes from calling the server's tools through the host, as the connection's caller, with the
+ * permissions that caller has. A view adds no operation the tools lack.
+ *
+ * To add a view: write its script next to this file (`<name>.js`, in the shape `parts-table.js`
+ * has), add an entry here, and name it as `view` in the tool's `defineMcpTool` (`tools.ts`).
+ * Pure, so the unit tests can load it.
+ */
+
+export type McpAppViewName = "parts-table";
+
+export type McpAppView = {
+  name: McpAppViewName;
+  /** The resource's address; stable once released, like a tool name. */
+  uri: string;
+  /** Shown by hosts that list resources. */
+  title: string;
+  description: string;
+  /** The view's script, a file in `src/server/mcp/apps/`, run after the shared runtime. */
+  script: string;
+};
+
+const URI_PREFIX = "ui://ohm-sweet-ohm/";
+
+export const mcpAppViews: readonly McpAppView[] = [
+  {
+    name: "parts-table",
+    uri: `${URI_PREFIX}parts-table`,
+    title: "Parts and stock",
+    description:
+      "An interactive, read-only table of the parts list_parts returned, with their stock: filter, sort, load more and open a part in OhmSweetOhm.",
+    script: "parts-table.js"
+  }
+];
+
+export function getMcpAppView(name: McpAppViewName): McpAppView {
+  const view = mcpAppViews.find((candidate) => candidate.name === name);
+
+  if (!view) {
+    throw new Error(`Unknown MCP App view: ${name}`);
+  }
+
+  return view;
+}
+
+export function findMcpAppViewByUri(uri: string): McpAppView | undefined {
+  return mcpAppViews.find((view) => view.uri === uri);
+}
