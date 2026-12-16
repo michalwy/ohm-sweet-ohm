@@ -46,8 +46,9 @@ reads the whole history: it only moves the growth into the database.
 5. **A row exists for every location a movement of the part touched, even at zero** (reading): the
    part stock breakdown always listed every such location, so the row is kept rather than deleted
    when the balance reaches zero. `getLocationStock` leaves zero rows out, as it did.
-6. **Rows go with what they describe**: they cascade with the part and the workspace, and restrict
-   deleting a location, as the movements do. Workspace deletion and reset delete them beside the
+6. **Rows go with what they describe**: they cascade with the workspace, and restrict deleting a
+   location, as the movements do. Since #410 they also restrict deleting the part, as the movements
+   now do: a part with stock or history is archived, never deleted. Workspace deletion and reset delete them beside the
    movements.
 7. **Reservations are not stored** (reading): the available quantity per location still subtracts the
    hard reservations counted from `BuildDesignatorAssignment`, which grow with running builds, not

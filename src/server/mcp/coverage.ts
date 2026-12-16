@@ -180,7 +180,8 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   "src/server/parts/createPart.ts": {
     createPart: { tool: "create_part" },
     updatePart: { tool: "update_part" },
-    deletePart: { tool: "delete_part" }
+    deletePart: { tool: "delete_part" },
+    setPartArchived: { tool: "update_part" }
   },
   "src/server/parts/listActions.ts": {
     getPartsListFilterDataForWorkspace: {

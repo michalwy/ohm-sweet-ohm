@@ -9,6 +9,7 @@ import type { PartsListItem } from "@/server/parts/getParts";
 import type { ListPage } from "@/server/pagination";
 import type { FilterValues } from "@/app/use-filter-url-state";
 import { useDebouncedValue } from "@/app/use-debounced-value";
+import { toPartArchivedFilter } from "@/server/parts/partArchivedFilters";
 
 export type PartsListQueryOpts = {
   workspaceSlug: string;
@@ -37,6 +38,8 @@ export function usePartsListQuery({
   const manufacturerFilter = filterValues["manufacturer"] ?? "";
   const locationFilterId = filterValues["location"] ?? "";
   const stockQuantityFilter = filterValues["stockQty"] ?? "";
+  // Archived parts are hidden unless the filter asks for them (#410).
+  const archivedFilter = toPartArchivedFilter(filterValues["archived"]);
 
   const attributeFilters = useMemo(() => {
     const result: Record<string, string> = {};
@@ -62,6 +65,7 @@ export function usePartsListQuery({
       manufacturerFilter: debouncedManufacturerFilter,
       locationFilterId,
       stockQuantityFilter,
+      archivedFilter,
       attributeFilters,
       sorting,
       pinnedId
@@ -81,6 +85,7 @@ export function usePartsListQuery({
         manufacturerFilter: debouncedManufacturerFilter,
         locationFilterId: locationFilterId || null,
         stockQuantityFilter: stockQuantityFilter || null,
+        archivedFilter,
         attributeFilters: Object.keys(attributeFilters).length > 0 ? attributeFilters : null,
         sortBy: activeSorting?.id ?? null,
         sortDirection: activeSorting?.desc ? "desc" : "asc",
@@ -102,6 +107,7 @@ export function usePartsListQuery({
       !debouncedManufacturerFilter &&
       !locationFilterId &&
       !stockQuantityFilter &&
+      archivedFilter === "active" &&
       Object.keys(attributeFilters).length === 0 &&
       !pinnedId &&
       sorting.length === 0
@@ -123,6 +129,7 @@ export function usePartsListQuery({
     Boolean(manufacturerFilter) ||
     Boolean(locationFilterId) ||
     Boolean(stockQuantityFilter) ||
+    archivedFilter !== "active" ||
     Object.keys(attributeFilters).length > 0;
 
   const partsCounts = partsQuery.data?.pages[0] ??

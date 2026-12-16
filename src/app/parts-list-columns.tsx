@@ -54,6 +54,10 @@ export type PartsListColumnsCopy = PartsListCategoriesCopy & {
   // Full-mode action button labels
   editPart?: string;
   deletePart?: string;
+  archivePart?: string;
+  unarchivePart?: string;
+  /** Shown beside an archived part's catalog number (#410). */
+  archivedBadge?: string;
   addToPurchaseOrder?: string;
   addToShoppingList?: string;
 };
@@ -306,10 +310,13 @@ type FullModeOpts = CommonOpts & {
   mode: "full";
   isDatabaseAvailable: boolean;
   isDeletePending: boolean;
+  isArchivePending: boolean;
   canWriteShoppingLists: boolean;
   canWritePurchaseOrders: boolean;
   onEditPart: (part: PartsListItem) => void;
   onDeletePart: (part: PartsListItem) => void;
+  /** Archives (true) or unarchives (false) the part (#410). */
+  onSetPartArchived: (part: PartsListItem, isArchived: boolean) => void;
   onAddToPO?: (part: PartsListItem) => void;
   onAddToSL?: (part: PartsListItem) => void;
 };
@@ -400,8 +407,15 @@ export function buildPartsListColumns(
       header: copy.catalogNumber,
       size: 190,
       minSize: 64,
-      cell: ({ getValue }) => (
-        <span className="font-mono text-[var(--color-text-primary)]">{getValue()}</span>
+      cell: ({ getValue, row }) => (
+        <span className="inline-flex items-center gap-2">
+          <span className="font-mono text-[var(--color-text-primary)]">{getValue()}</span>
+          {row.original.isArchived && copy.archivedBadge ? (
+            <span className="rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)]">
+              {copy.archivedBadge}
+            </span>
+          ) : null}
+        </span>
       )
     }),
     columnHelper.accessor("description", {
@@ -713,10 +727,12 @@ export function buildPartsListColumns(
   const {
     isDatabaseAvailable,
     isDeletePending,
+    isArchivePending,
     canWriteShoppingLists,
     canWritePurchaseOrders,
     onEditPart,
     onDeletePart,
+    onSetPartArchived,
     onAddToPO,
     onAddToSL
   } = opts;
@@ -725,15 +741,15 @@ export function buildPartsListColumns(
     id: "actions",
     header: "",
     size:
-      104 +
+      152 +
       (canWritePurchaseOrders ? 48 : 0) +
       (canWriteShoppingLists ? 48 : 0),
     minSize:
-      104 +
+      152 +
       (canWritePurchaseOrders ? 48 : 0) +
       (canWriteShoppingLists ? 48 : 0),
     maxSize:
-      104 +
+      152 +
       (canWritePurchaseOrders ? 48 : 0) +
       (canWriteShoppingLists ? 48 : 0),
     enableResizing: false,
@@ -827,6 +843,38 @@ export function buildPartsListColumns(
             </button>
           </Tooltip>
         ) : null}
+        <Tooltip label={(row.original.isArchived ? copy.unarchivePart : copy.archivePart) ?? ""}>
+          <button
+            className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
+            aria-label={row.original.isArchived ? copy.unarchivePart : copy.archivePart}
+            disabled={!isDatabaseAvailable || isArchivePending}
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSetPartArchived(row.original, !row.original.isArchived);
+            }}
+          >
+            <svg
+              aria-hidden="true"
+              className="h-4 w-4"
+              viewBox="0 0 20 20"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                d={
+                  row.original.isArchived
+                    ? "M3.5 4.5h13v3h-13v-3Zm1 3v8h11v-8M10 14.5v-4.5m-2 2 2-2 2 2"
+                    : "M3.5 4.5h13v3h-13v-3Zm1 3v8h11v-8M8 10.5h4"
+                }
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </Tooltip>
         <Tooltip label={copy.deletePart}>
           <button
             className="min-h-8 rounded-md border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)] focus:outline-none focus:ring-2 focus:ring-[var(--color-error-border)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"

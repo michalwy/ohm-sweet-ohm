@@ -6,7 +6,7 @@ title: Parts, Categories, Attributes, and Units
 
 The **Parts** screen is the main operational view.
 
-Here you can create, update, and remove parts. Each part is identified by manufacturer and catalog number, and you can also maintain description, unit, and category assignment.
+Here you can create, update, archive, and remove parts. Each part is identified by manufacturer and catalog number, and you can also maintain description, unit, and category assignment.
 
 You can also:
 
@@ -34,7 +34,7 @@ Yes/no (boolean) attribute values are shown as icons rather than text: a green c
 The filter bar above the parts list lets you narrow down which parts are shown.
 
 - The **search** input is always visible and matches across catalog number, manufacturer name, category, and value.
-- **Category** and **Manufacturer** are toggleable filters shown by default.
+- **Category**, **Manufacturer** and **Archived parts** are toggleable filters shown by default.
 - **Default location** and **Current stock** are optional filters — enable them via the **Configure filters** button.
 - The order of visible filters can be changed by dragging items in the **Configure filters** panel.
 - Filter configuration (which filters are shown and in what order) is saved per browser, so it persists across page reloads.
@@ -131,7 +131,29 @@ offered only when adding a part, not when editing one.
 
 - Use row actions to open edit mode for a selected part.
 - Update fields and save, or remove the part if needed.
-- If deletion fails (for example, due to a server error), an error notification appears and the part remains in the list.
+- **Only a part without stock and without any stock movement history can be deleted.** Deleting
+  would lose its history, so a part that has stock, or ever had a movement (even if its stock is back
+  to zero), cannot be deleted: the app offers to **archive** it instead. Neither can a part that
+  purchase orders, shopping lists, designs or builds refer to.
+- If deletion fails for another reason (for example, a server error), an error notification appears and the part remains in the list.
+
+### Archiving A Part
+
+A part you no longer use can be archived with the **Archive** row action, whether or not it has
+stock. An archived part:
+
+- is hidden from the parts list, from search, and from every part picker (adding a part to a
+  purchase order, a shopping list, a BOM line or a build);
+- keeps its stock, its movement history, and everything that refers to it (orders, shopping lists,
+  designs, builds) exactly as they were, and links to it still open it;
+- can be shown again with the **Archived parts** filter: **Hide archived** (the default), **Only
+  archived** or **Show all**. An archived part carries an **Archived** badge beside its catalog
+  number;
+- can be restored at any time with the **Unarchive** row action.
+
+Through the API and MCP, `update_part` (`PATCH /parts/{id}`) with `isArchived` archives or
+unarchives a part, and `list_parts` (`GET /parts`) leaves archived parts out unless `archived` is
+`archived` or `all`.
 
 ### Default Location
 

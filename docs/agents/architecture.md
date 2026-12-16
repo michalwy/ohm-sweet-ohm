@@ -439,6 +439,11 @@ What a client sees on the wire is recorded (`tests/integration/records/`, `testi
   edited on its own. Whatever writes an `InventoryEntry` calls `applyMovementToLocationStock` in the
   same transaction (`applyMovementsToLocationStock` for a batch, #379); read balances with
   `getPartLocationBalancesWithDb`, never by summing the history.
+- Archived parts (#410): a part with stock or any `InventoryEntry` is never deleted, only archived
+  (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). A new part list,
+  search or picker reads through `getPartsListPage`, whose archived filter hides archived parts by
+  default; a by-id read (pinned part, `get_part`, a link) still returns one. Archiving changes no
+  stock, history or record that refers to the part.
 - Archived locations (ADR 0013): a location can be archived only when stock is zero for every part;
   archived locations stay visible in stock read views and cannot be used in new stock movements.
 - Default locations (#37, #39): a part's own `defaultLocationId` wins; a part with none falls back to

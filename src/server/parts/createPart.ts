@@ -9,6 +9,8 @@ import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
 import {
   createPartForActor,
   deletePartForActor,
+  PartInUseError,
+  setPartArchivedForActor,
   updatePartForActor,
   type PartFields,
   type SupplierMatchingPayload
@@ -115,7 +117,12 @@ export async function deletePart(formData: FormData): Promise<PartDeleteResult> 
 
     await deletePartForActor(context, id);
   } catch (error) {
-    return getDeleteErrorState(getPartFormError(error));
+    // A part with stock or history can only be archived (#410): the dialog offers that instead.
+    return getDeleteErrorState(
+      error instanceof PartInUseError && error.reason === "stock-or-history"
+        ? "part-has-stock-or-history"
+        : getPartFormError(error)
+    );
   }
 
   return {
@@ -123,6 +130,31 @@ export async function deletePart(formData: FormData): Promise<PartDeleteResult> 
     id,
     submittedAt: Date.now()
   };
+}
+
+/** Archives (`isArchived` "true") or unarchives a part (#410); returns the part as the list shows it. */
+export async function setPartArchived(formData: FormData): Promise<PartMutationResult> {
+  const workspaceSlug = getRequiredFormValue(formData, "workspaceSlug");
+  const id = getRequiredFormValue(formData, "id");
+  const isArchived = getRequiredFormValue(formData, "isArchived");
+
+  if (!workspaceSlug || !id || (isArchived !== "true" && isArchived !== "false")) {
+    return getFormErrorState("missing-required-fields");
+  }
+
+  try {
+    const context = await resolveWorkspaceActor({ kind: "session", workspaceSlug });
+
+    if (!context) {
+      return getFormErrorState("database-unavailable");
+    }
+
+    await setPartArchivedForActor(context, id, isArchived === "true");
+
+    return await getPartResult(id, context.workspace.id);
+  } catch (error) {
+    return getFormErrorState(getPartFormError(error));
+  }
 }
 
 /** The part dialog's fields, or null when a required one is missing. */
@@ -305,6 +337,7 @@ async function getPartListItem({
         assembledByDesign: {
           select: { id: true }
         },
+        isArchived: true,
         primaryCategoryId: true,
         secondaryCategoryId: true,
         defaultLocation: {
@@ -355,6 +388,7 @@ async function getPartListItem({
     description: part.description,
     manufacturerName: part.manufacturer.name,
     isAssembled: part.assembledByDesign !== null,
+    isArchived: part.isArchived,
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId

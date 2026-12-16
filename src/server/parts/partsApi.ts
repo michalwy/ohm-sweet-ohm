@@ -38,6 +38,7 @@ export const listPartsImplementation = implementOperation(
       manufacturerFilter: input.manufacturer,
       locationFilterId: input.locationId,
       stockQuantityFilter: input.stockFilter,
+      archivedFilter: input.archived,
       attributeFilters: toAttributeFilterRecord(input.attributeFilters)
     });
 
@@ -82,7 +83,8 @@ export const updatePartImplementation = implementOperation(
       primaryCategoryId: optionalEmptyToNull(input.primaryCategoryId),
       secondaryCategoryId: optionalEmptyToNull(input.secondaryCategoryId),
       defaultLocationId: optionalEmptyToNull(input.defaultLocationId),
-      attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" }
+      attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
+      isArchived: input.isArchived
     });
 
     return readPart(actor, input.id);
