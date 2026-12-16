@@ -4,10 +4,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// `.github/workflows/release.yml` cuts a release and starts the deploy (#249). What keeps it safe is
-// pinned here: only a manual dispatch from `main` starts it, it runs on a GitHub-hosted runner, it
-// never starts a deploy before the tag's own CI run and the image are green, and no input reaches a
-// `run:` script except through `env:`. Read as text, like `deploy-workflow.test.ts`.
+// `.github/workflows/release.yml` cuts a release (#249): tag, the tag's own CI run, GitHub Release.
+// What keeps it safe is pinned here: only a manual dispatch from `main` starts it, it runs on a
+// GitHub-hosted runner, it never publishes a Release before the tag's own CI run and the image are
+// green, it dispatches no workflow but CI (it has no deploy of its own any more, #403), and no input
+// reaches a `run:` script except through `env:`. Read as text: there is no YAML parser among this
+// repository's dependencies.
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const text = readFileSync(path.join(repoRoot, ".github", "workflows", "release.yml"), "utf8");
@@ -40,7 +42,7 @@ describe("release workflow", () => {
     assert.ok(has(/^ {2}cancel-in-progress: false$/));
   });
 
-  it("publishes the Release and deploys only after the tag run, in that order", () => {
+  it("publishes the Release only after the tag run, in that order", () => {
     const at = (name: string) => {
       const index = lines.findIndex((line) => line.trim() === `- name: ${name}`);
       assert.notEqual(index, -1, `no step "${name}"`);
@@ -52,9 +54,16 @@ describe("release workflow", () => {
       "Create the annotated tag",
       "Run CI on the tag and wait for it",
       "Publish the GitHub Release",
-      "Start the deploy",
     ].map(at);
     assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  });
+
+  it("dispatches no workflow but CI: a release ends at the published GitHub Release (#403)", () => {
+    const dispatched = lines
+      .map((line) => line.match(/actions\/workflows\/([A-Za-z0-9._-]+)\/dispatches/))
+      .filter((match) => match !== null)
+      .map((match) => match[1]);
+    assert.deepEqual(dispatched, ["ci.yml"]);
   });
 
   it("puts no expression inside a run: script, where free-text notes could become shell", () => {

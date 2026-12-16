@@ -14,8 +14,8 @@ most once per 30 s, so one fire can stand for several reports). The routine star
 only reply is the line **"New in-app feedback."**; on that line the project conversation lists the
 `status=new` reports, hands them to a running triage thread or starts one with this brief, and
 resolves the notification thread. The instance needs `FEEDBACK_NOTIFY_URL` and
-`FEEDBACK_NOTIFY_TOKEN` for this (`docs/deployment/pi-deploy.md` § *Feedback notification
-settings*); without them nothing fires and triage starts only when someone asks.
+`FEEDBACK_NOTIFY_TOKEN` in its configuration for this (`.env.prod.example`); without them nothing
+fires and triage starts only when someone asks.
 
 ## Who you are
 

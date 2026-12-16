@@ -41,27 +41,20 @@ commands; this file has the rules.
   `autoupdate` profile were removed (the owner, 2026-11-23, #250); a leftover
   `COMPOSE_PROFILES=autoupdate` in an old `.env` starts nothing, and the installer clears it.
 
-## The owner's instance on the Pi (ADR 0028)
+## The owner's instance (ADR 0035)
 
-- **A release deploys it**: `release.yml` dispatches `.github/workflows/deploy.yml`, which runs
-  `scripts/deploy.sh` on a self-hosted runner on the Pi. The runbook (the owner's steps) is
-  `docs/deployment/pi-deploy.md`. No thread can reach the Pi or start a deploy.
-- The deploy moves **`app` and `worker` to the same digest**, decides health by `app`'s health check,
-  then checks that `worker` is running without restarts, and **rolls both back together**. Change
-  the services, their commands or the health check → update `scripts/deploy.sh`, the runbook and
-  ADR 0028 too.
-- The configuration stays in the installation's `.env`; the deploy writes only `OSO_IMAGE_TAG`
-  (`X.Y.Z@sha256:…`) and, when GitHub has them, the feedback notification's `FEEDBACK_NOTIFY_URL`
-  (variable) and `FEEDBACK_NOTIFY_TOKEN` (secret) — the owner's decision in #326; a change to either
-  recreates the containers even when the version is already running — keeps the compose project name and refuses when it would differ, and refuses
-  while an old install still has Watchtower on (the profile in `.env`, or its leftover container).
-- **`deploy.yml` is the only workflow allowed onto a self-hosted runner.** The repository is public:
-  `scripts/check-self-hosted-runners.mjs` (in `Unit tests`) fails any other workflow whose `runs-on`
-  is not a GitHub-hosted label, `tests/unit/deploy-workflow.test.ts` pins Deploy's triggers, and the
-  runner's job-started hook (`scripts/runner-job-started-hook.sh`) refuses every other job on the Pi.
-  A change to any of these, or to the deploy or release workflows, crosses the deploy / CI-trigger
-  guardrail in `merge-checklist.md`.
-- The deploy's log is public: it prints no `.env`, database address, Pi path or application log.
+- **This repository does not deploy it.** A release ends at the published GitHub Release and its
+  image (`release-versioning.md`); the owner's instance follows published releases, outside this
+  repository (#403). No thread can reach it or start a deploy.
+- **No workflow may use a self-hosted runner.** The repository is public:
+  `scripts/check-self-hosted-runners.mjs` (in `Unit tests`) fails any workflow that names
+  `self-hosted` or whose `runs-on` is not a GitHub-hosted label. A change to it, or to the release
+  workflow, crosses the deploy / CI-trigger guardrail in `merge-checklist.md`.
+- What a deployment relies on is the image's contract: `app` runs the migrations at start and has
+  the health check, `worker` (`pnpm worker`) runs the same image without one, the image reports its
+  release in `OSO_VERSION` and its commit in the `org.opencontainers.image.revision` label, and the
+  configuration is the `.env` of `.env.prod.example`. Change any of these → say so in the release
+  notes.
 - The optional overlay `docker-compose.network.yml` (appended to `COMPOSE_FILE`, network named by
   `OSO_DB_NETWORK`) attaches the app and worker to a pre-existing external Docker network for a
   port-less database.
@@ -70,4 +63,4 @@ commands; this file has the rules.
 
 **Keep these in sync** when changing runtime environment variables, the worker command,
 migrations-on-start behavior, or the Dockerfile `runner` target: the prod compose file, the env
-template, the installer, ADR 0022, `scripts/deploy.sh` and its runbook, and this file.
+template, the installer, ADR 0022 and this file.

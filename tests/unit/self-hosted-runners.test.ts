@@ -6,9 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// `scripts/check-self-hosted-runners.mjs` keeps every workflow but `deploy.yml` off self-hosted
-// runners (#249): the repository is public and the one self-hosted runner is the owner's Raspberry
-// Pi. This is the CI check the owner asked for — it runs inside the required `Unit tests` job, which
+// `scripts/check-self-hosted-runners.mjs` keeps every workflow off self-hosted runners (#249,
+// #403): the repository is public. This is the CI check the owner asked for — it runs inside the required `Unit tests` job, which
 // runs on every pull request (CI has no path filters) — so its first case is the tree as it stands,
 // and the rest pin that it actually fails on the shapes it exists to catch. A check that passes everything looks
 // exactly like one that passes the tree.
@@ -37,6 +36,7 @@ const job = (runsOn: string, extra = "") =>
   `name: X\non:\n  pull_request:\njobs:\n  build:\n${extra}    runs-on: ${runsOn}\n    steps:\n      - run: echo hi\n`;
 
 const DEPLOY = "name: Deploy\non:\n  release:\n    types: [published]\njobs:\n  deploy:\n    runs-on: [self-hosted, pi, ohm-sweet-ohm]\n";
+const HOSTED = job("ubuntu-latest");
 
 describe("check-self-hosted-runners", () => {
   it("passes the workflows as they are in this repository", () => {
@@ -44,11 +44,10 @@ describe("check-self-hosted-runners", () => {
     assert.equal(result.status, 0, result.stderr);
   });
 
-  it("allows deploy.yml its self-hosted runner, and GitHub-hosted runners elsewhere", () => {
+  it("allows GitHub-hosted runners", () => {
     const result = run(
       tree({
-        "deploy.yml": DEPLOY,
-        "ci.yml": job("ubuntu-latest"),
+        "ci.yml": HOSTED,
         "quoted.yml": job('"windows-2025"  # a comment'),
         "matrix.yml": job(
           "${{ matrix.runner }}",
@@ -72,12 +71,18 @@ describe("check-self-hosted-runners", () => {
       "    strategy:\n      matrix:\n        runner: [ubuntu-latest]\n        include:\n          - runner: pi\n",
     ),
     "a matrix key that cannot be found": job("${{ matrix.host }}"),
-    "another workflow named like deploy": job("self-hosted").replace("name: X", "name: Deploy"),
+    "a workflow named like deploy": job("self-hosted").replace("name: X", "name: Deploy"),
   };
+
+  it("fails on deploy.yml too: no workflow is exempt any more (#403)", () => {
+    const result = run(tree({ "ci.yml": HOSTED, "deploy.yml": DEPLOY }));
+    assert.equal(result.status, 1, `expected a failure, got:\n${result.stdout}${result.stderr}`);
+    assert.match(result.stderr, /deploy\.yml:\d+:/);
+  });
 
   for (const [what, text] of Object.entries(bad)) {
     it(`fails on ${what}`, () => {
-      const result = run(tree({ "deploy.yml": DEPLOY, "other.yml": text }));
+      const result = run(tree({ "ci.yml": HOSTED, "other.yml": text }));
       assert.equal(result.status, 1, `expected a failure, got:\n${result.stdout}${result.stderr}`);
       assert.match(result.stderr, /other\.yml:\d+:/);
     });

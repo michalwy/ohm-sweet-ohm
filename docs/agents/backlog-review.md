@@ -108,8 +108,8 @@ redirects when he wants to; do not ask him which direction to pursue.
 ## Suggest a release, never cut one
 
 When a coherent batch of shippable commits has accumulated since the last release, say so — the
-project favours small, frequent releases. **A release is a deploy** to the owner's instance on the
-Pi, so it is cut only on the owner's explicit word in the project conversation, by a release thread
+project favours small, frequent releases. **A release is a deploy**: the owner's instance follows
+published releases, so it is cut only on the owner's explicit word in the project conversation, by a release thread
 ([`release-versioning.md`](release-versioning.md)). A suggestion is not that word, and neither is
 silence after one.
 
