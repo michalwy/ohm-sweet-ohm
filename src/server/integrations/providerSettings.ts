@@ -46,3 +46,31 @@ export async function setWorkspaceActiveSupplierProvider(input: {
     }
   });
 }
+
+/**
+ * Whether each supplier integration of the workspace is set up (#352), as Settings → Integrations
+ * shows it: a yes or no per supplier, true when both its client id and its secret are saved. The
+ * credentials themselves are read only to test them for emptiness and never leave this function.
+ */
+export async function getWorkspaceSupplierIntegrationStatus(workspaceId: string): Promise<{
+  activeProvider: SupplierProviderKey | null;
+  digikey: boolean;
+  tme: boolean;
+}> {
+  const credentialSelect = { clientId: true, clientSecret: true } as const;
+  const [workspace, digikey, tme] = await Promise.all([
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { activeSupplierProvider: true } }),
+    prisma.workspaceDigiKeyIntegration.findUnique({ where: { workspaceId }, select: credentialSelect }),
+    prisma.workspaceTmeIntegration.findUnique({ where: { workspaceId }, select: credentialSelect })
+  ]);
+  const isSet = (row: { clientId: string; clientSecret: string } | null) =>
+    Boolean(row?.clientId.trim() && row.clientSecret.trim());
+
+  return {
+    activeProvider: workspace?.activeSupplierProvider
+      ? supplierProviderToKey[workspace.activeSupplierProvider]
+      : null,
+    digikey: isSet(digikey),
+    tme: isSet(tme)
+  };
+}

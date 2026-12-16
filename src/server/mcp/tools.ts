@@ -1,6 +1,7 @@
 import "server-only";
 
 import * as adminApi from "@/server/admin/adminApi";
+import * as apiTokenApi from "@/server/api-tokens/apiTokenApi";
 import * as feedbackApi from "@/server/feedback/feedbackApi";
 import type { OperationImplementation } from "@/server/api/execute";
 import {
@@ -39,6 +40,7 @@ import {
   listPartsImplementation,
   updatePartImplementation
 } from "@/server/parts/partsApi";
+import * as connectedAppApi from "@/server/oauth/connectedAppApi";
 import * as workspaceApi from "@/server/workspaces/workspaceApi";
 
 /**
@@ -92,6 +94,13 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Restore a workspace", workspaceApi.restoreWorkspaceImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("My display preferences", workspaceApi.getDisplayPreferencesImplementation, { readOnly: true }),
   defineMcpTool("Update my display preferences", workspaceApi.updateDisplayPreferencesImplementation, { readOnly: false, destructive: true, idempotent: true }),
+  // Feedback, API tokens, connected apps and supplier set-up status (#352)
+  defineMcpTool("Send feedback", feedbackApi.sendFeedbackImplementation, { readOnly: false, destructive: false }),
+  defineMcpTool("List my API tokens", apiTokenApi.listApiTokensImplementation, { readOnly: true }),
+  defineMcpTool("Revoke an API token", apiTokenApi.revokeApiTokenImplementation, { readOnly: false, destructive: true }),
+  defineMcpTool("List my connected apps", connectedAppApi.listConnectedAppsImplementation, { readOnly: true }),
+  defineMcpTool("Disconnect a connected app", connectedAppApi.disconnectConnectedAppImplementation, { readOnly: false, destructive: true }),
+  defineMcpTool("Supplier integrations status", supplierApi.getSupplierIntegrationsImplementation, { readOnly: true }),
   defineMcpTool("List organizations", listOrganizationsImplementation, { readOnly: true }),
   defineMcpTool("Get an organization", getOrganizationImplementation, { readOnly: true }),
   defineMcpTool("Create an organization", createOrganizationImplementation, {

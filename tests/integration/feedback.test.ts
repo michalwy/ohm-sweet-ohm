@@ -187,15 +187,16 @@ describe("in-app feedback (#325)", () => {
     assert.ok(!fresh.reports.some((report) => report.id === row.id));
   });
 
-  test("a non-administrator gets no feedback tools, and the implementation refuses anyway", async () => {
+  test("a non-administrator gets no admin feedback tools, and the implementation refuses anyway", async () => {
     const { workspace, owner } = await createApiTestWorkspace("feedback-mcp-denied");
     const { value } = await createTestToken(owner.id, workspace.id, { access: "read-write" });
     const client = await connect(value);
     const { tools } = await client.listTools();
 
+    // Everyone may send feedback (#352); only an administrator reads it.
     assert.deepEqual(
       tools.map((tool) => tool.name).filter((name) => name.includes("feedback")),
-      []
+      ["send_feedback"]
     );
     await assert.rejects(client.callTool({ name: "admin_list_feedback", arguments: {} }));
     await client.close();

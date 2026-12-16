@@ -60,7 +60,8 @@ Reports people send with **Send feedback** (see [Sending feedback](feedback.md))
 **Feedback** in the panel — the card shows how many are **new**. The list shows each report's time,
 kind (problem, idea, question), status, message, reporter (or *Anonymous*) and the GitHub issue it
 became; filter it by **New** or **Triaged**. Open a report to read the whole message and the
-diagnostic context sent with it, and in **Triage** set its status and the **GitHub issue URL**
+diagnostic context sent with it (a report an assistant sent with the `send_feedback` MCP tool says
+**Sent through: MCP** and has no page or browser details), and in **Triage** set its status and the **GitHub issue URL**
 (`https://github.com/<owner>/<repo>/issues/<n>`; leave it empty to clear it).
 
 Deleting the reporter's account or the workspace keeps the report, without the link to them.

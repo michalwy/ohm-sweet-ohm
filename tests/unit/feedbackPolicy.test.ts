@@ -78,7 +78,7 @@ describe("feedback rules (#325)", () => {
     assert.equal(allow("a", 1000), true);
   });
 
-  test("the feedback admin operations have object schemas", () => {
+  test("the feedback operations have object schemas", () => {
     const operations = Object.values(feedbackOperations).filter(
       (value): value is typeof feedbackOperations.adminListFeedbackOperation =>
         typeof value === "object" && value !== null && "name" in value && "permission" in value
@@ -86,7 +86,7 @@ describe("feedback rules (#325)", () => {
 
     assert.deepEqual(
       operations.map((operation) => operation.name).sort(),
-      ["admin_get_feedback", "admin_list_feedback", "admin_update_feedback"]
+      ["admin_get_feedback", "admin_list_feedback", "admin_update_feedback", "send_feedback"]
     );
 
     for (const operation of operations) {

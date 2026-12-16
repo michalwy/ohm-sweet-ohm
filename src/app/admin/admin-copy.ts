@@ -83,6 +83,8 @@ export const adminCopy = {
   contextTheme: "Theme",
   contextClientTime: "Reporter's clock",
   contextWorkspace: "Workspace",
+  contextSource: "Sent through",
+  contextSourceMcp: "MCP",
   contextRecentErrors: "Recent page errors",
   contextNone: "None",
   triageTitle: "Triage",

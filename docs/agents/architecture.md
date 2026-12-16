@@ -85,7 +85,10 @@ the decision — fix this file.
   refused), the page's query values that may carry credentials are redacted before storing, and the
   app version is the server's own. A fixed-window in-memory limit (5 per 10 minutes per account, or
   per forwarded client address when anonymous) keeps the anonymous entry point from flooding the
-  table; it is per process, which is enough for the single-container deployment. The triage
+  table; it is per process, which is enough for the single-container deployment. The
+  `send_feedback` MCP tool (#352) sends one as the actor's user from the actor's workspace, with no
+  page or browser context; `submitFeedback` stores `context.source = "mcp"` for it, set by the
+  server only (a `source` the browser sends is dropped). The triage
   persona is [`feedback-triage.md`](feedback-triage.md).
 - Registration and routing (ADR 0007): sign-up creates only a global user; sign-in returns users to
   their last accessible workspace when remembered; users choose or create workspaces at
@@ -120,7 +123,6 @@ it is, and each row below stops being true when its issue merges — that issue 
 | Protocol revisions up to 2025-11-25, one hand-wired transport per POST | 2026-07-28 **and** the 2025-era revisions on the same address, through the SDK's `createMcpHandler`; still stateless | #346 |
 | A connected app's grant reaches one workspace; no tool takes a workspace | A grant reaches a chosen set of workspaces or all of them; every call acts in exactly one, named by an optional `workspace` argument | #348 |
 | A personal API token reaches one workspace | The same scope as a grant; REST names the workspace in a request header | #349 |
-| Token and connected-app management, feedback and supplier set-up status have no tool | Listing, revoking and disconnecting, sending feedback and a set-up flag per supplier are exposed; **creating a token never is** | #352 |
 
 Rules of ADR 0032 that bind any change to this area from now on:
 
@@ -162,10 +164,11 @@ says what a member may do. Rules:
 - **Presets are stored by name** (`read-only`, `read-write`) and resolved on use
   (`apiTokenPermissions.ts`), so a permission key added for a new area reaches existing tokens of
   that preset; a custom set is stored as keys.
-- **Token management is session-only**: the actions in `apiTokenActions.ts` act for the signed-in
-  user and are not exposed to token callers. ADR 0032 opens the list and revoking (#352);
-  **creating a token stays session-only for good** — a token can never create a token (the owner,
-  2026-12-16).
+- **Token management**: the actions in `apiTokenActions.ts` act for the signed-in user. Since #352
+  (ADR 0032) MCP lists the user's tokens and revokes one (`list_api_tokens`, `revoke_api_token`;
+  `workspace:read` / `workspace:write`, so a read-only connection cannot revoke), never returning a
+  value; **creating a token stays session-only for good** — a token can never create a token (the
+  owner, 2026-12-16).
 
 ### Connected apps (OAuth, #322)
 
@@ -184,8 +187,9 @@ sign-in instead of a pasted token. Rules:
   credential stored as a SHA-256 hash. Do not relax one of these to fit a client without an ADR.
 - **The public URL is `BETTER_AUTH_URL`** (`getOAuthBaseUrl`); metadata and redirects are built from
   it, never from the request's `Host`.
-- Connected apps are managed by the session's user only (`connectedAppActions.ts`, excluded from MCP
-  coverage like API tokens) until #352 exposes the list and disconnecting (ADR 0032).
+- Connected apps are managed by their user: in Settings (`connectedAppActions.ts`), and since #352
+  over MCP (`list_connected_apps`, `disconnect_connected_app`, `connectedAppApi.ts`; disconnecting
+  is `workspace:write`, so a read-only connection cannot). No OAuth credential is ever returned.
 
 ### Claude plugin (#350)
 
@@ -245,7 +249,7 @@ implementations check the administrator themselves. Everything else names a key.
 
 ### REST endpoints and MCP tools
 
-An area exposes an operation in six steps (#274, #275, #276, #287):
+An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
 
 1. **Implement it**: `implementOperation(operation, (actor, input) => …)` in a `server-only` module
    (`src/server/<area>/<area>Api.ts`; example `workspaceApi.ts`). The function scopes every read and
@@ -295,6 +299,16 @@ An area exposes an operation in six steps (#274, #275, #276, #287):
    without an action, and `tests/integration/api-mcp.test.ts` on a `tool` the registry does not
    offer. An area issue replaces its `pending` entries; the milestone is complete when none is left.
    Server actions are declared in modules, never inline (the check reports an inline `"use server"`).
+   **An exclusion cites the owner and a date** ("the owner, YYYY-MM-DD"): a gap left by a thread's
+   own reading is not an exclusion, and the check fails on it (#352).
+7. **Pages** (#353): what a page shows without an action escapes step 6, so every `page.tsx` under
+   `src/app` also has an entry in `pageCoverage` (same file) — `{ tools: [...] }` naming the MCP
+   tools that return what it shows, `{ excluded }` citing the owner (sign-in, sign-up, the OAuth
+   consent screen), `{ showsNoData }` for a page that only redirects, or `{ pending: "#NNN" }` naming
+   the open issue that adds its tools (never a silent gap). **A new page needs an entry**:
+   `tests/unit/mcpCoverage.test.ts` fails on a page without one and on an entry whose page is gone,
+   and `tests/integration/api-mcp.test.ts` on a named tool the registry does not offer. When a page
+   starts showing something new, add the tool that returns it to its entry.
 
 **Record links** (#354): a record schema is declared with `linkedRecord(kind, z.object({…}))`
 (`src/server/api/recordLinks.ts`), which adds a `url` field; `executeOperation` fills it for every

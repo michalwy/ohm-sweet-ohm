@@ -30,6 +30,14 @@ are signed in — your account and the workspace you are in. **Show what is atta
 shows the context exactly as it will be sent, apart from your account and the app version, which
 the server adds.
 
+## From an assistant (MCP)
+
+An assistant connected to OSO through MCP — such as Claude — can send feedback for you with the
+`send_feedback` tool: the kind and your message, as your account, from the workspace it works in.
+It has no page or browser, so none of the diagnostic context above is attached; the report is
+marked as sent through MCP instead. The same limit of 5 reports in 10 minutes applies to your
+account. See [API and MCP](api-and-mcp.md#what-is-available).
+
 ## What happens next
 
 Reports go to the instance's administrator, who reads them in

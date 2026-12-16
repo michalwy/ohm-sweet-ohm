@@ -71,6 +71,10 @@ Desktop or claude.ai, and what each one offers today.
 Select **Revoke** on the token's row and confirm. Anything using the token stops working at once;
 this cannot be undone.
 
+An assistant connected through MCP can also list your tokens (never their values) and revoke one
+(`list_api_tokens`, `revoke_api_token`), if its own connection may write. It can never create a
+token: that is only done here.
+
 ## Connected Apps
 
 **Settings → Connected apps** lists the apps you connected to OSO by signing in and approving them —
@@ -85,7 +89,9 @@ the app renews it by itself.
 
 Select **Disconnect** on its row and confirm to take its access away at once: its next call is
 refused, and to use it again you connect it again. Approving the same app again (for example to
-pick another workspace) replaces the earlier approval.
+pick another workspace) replaces the earlier approval. An assistant connected through MCP can list
+your connected apps and disconnect one too (`list_connected_apps`, `disconnect_connected_app`), if
+its own connection may write.
 
 Below the list, **Download plugin** gives you a **Claude plugin** for this OSO instance: the same
 connection plus skills that teach Claude OSO's everyday workflows. See

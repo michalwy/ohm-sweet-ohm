@@ -1,22 +1,33 @@
 /**
- * MCP coverage (#276): every server action is either an MCP tool or excluded with a reason.
+ * MCP coverage (#276, #353): every server action, and every page, is covered by MCP tools or
+ * excluded with the owner's reason.
  *
- * The owner wants MCP to cover everything the UI can do (ADR 0030, the decisions of #79). A server
- * action is how the UI does something, so each exported function of a `"use server"` module has an
- * entry here, keyed by its file and export name:
+ * The owner wants MCP to cover everything the app can do (ADR 0030, the decisions of #79; ADR 0032,
+ * 2026-12-16). Two inventories keep that true:
+ *
+ * **Server actions** (#276) — how the UI *does* something. Each exported function of a
+ * `"use server"` module has an entry, keyed by its file and export name:
  *
  * - `{ tool }` — the MCP tool (the operation's stable `name`) that does the same thing;
- * - `{ excluded }` — why it has no tool: one of the owner's exclusions (demo reset, scheduled
- *   deletion, sign-up/in/out, DigiKey/TME credentials), or a UI-only helper (dialog data, filter
- *   options, "next number" previews) no agent needs to complete a task;
- * - `{ pending }` — the area issue of the milestone that will map it. Each area issue (#277–#286)
- *   replaces its pending entries with tools or exclusions; the milestone is complete when no
- *   pending entry is left.
+ * - `{ excluded }` — why it has no tool, citing the owner and a date: one of the owner's exclusions
+ *   (demo reset, scheduled deletion, sign-up/in/out, DigiKey/TME credentials, creating a token), or
+ *   a UI-only helper (dialog data, filter options, "next number" previews) whose data other tools
+ *   return;
+ * - `{ pending }` — the open issue that will add the tool.
  *
- * `tests/unit/mcpCoverage.test.ts` fails when an action has no entry, when an entry names an
- * action that no longer exists, and `tests/integration/api-mcp.test.ts` when a `tool` entry names
- * a tool the registry (`tools.ts`) does not offer. This module is pure data: no `server-only`, so
- * the unit test can read it.
+ * **Pages** (#353) — what the UI *shows* without an action: a page reads its data on the server,
+ * which the action inventory cannot see (the token list, the connected apps and the supplier status
+ * escaped it that way). Each `page.tsx` under `src/app` has an entry, keyed by its file:
+ *
+ * - `{ tools }` — the MCP tools that return what the page shows;
+ * - `{ excluded }` — why it has none, citing the owner and a date (sign-in, sign-up, consent);
+ * - `{ showsNoData }` — a page that only redirects and shows nothing of its own;
+ * - `{ pending }` — the open issue that will add the tools; no silent gap.
+ *
+ * `tests/unit/mcpCoverage.test.ts` fails when an action or a page has no entry, when an entry names
+ * one that no longer exists, and when an exclusion does not cite the owner with a date;
+ * `tests/integration/api-mcp.test.ts` fails when an entry names a tool the registry (`tools.ts`)
+ * does not offer. This module is pure data: no `server-only`, so the unit test can read it.
  */
 
 export type ServerActionCoverage =
@@ -27,17 +38,12 @@ export type ServerActionCoverage =
 /** Coverage entries by repository-relative file, then by exported action name. */
 export type ServerActionCoverageMap = Record<string, Record<string, ServerActionCoverage>>;
 
-const AUTH = "Sign-up, sign-in and sign-out are not exposed (the owner, 2026-11-24, #79).";
+const AUTH = "Sign-up, sign-in and sign-out are not exposed (the owner, 2026-11-24, #79; confirmed 2026-12-16, ADR 0032).";
 const CREDENTIALS =
-  "DigiKey and TME credentials are never readable or settable through the API or MCP (the owner, 2026-11-24, #79).";
-const API_TOKENS =
-  "API tokens are managed by a signed-in user in Settings (#273); no area issue of the milestone exposes token management to a token.";
-
-const CONNECTED_APPS =
-  "Connected apps are managed by a signed-in user in Settings (#322), as API tokens are; a token never manages them.";
-
-const FEEDBACK =
-  "Feedback is sent from the app's \"Send feedback\" dialog, with the browser's diagnostic context (#325); the issue asks for no MCP tool to send it, only the admin tools to read and triage it.";
+  "DigiKey and TME credentials are never readable or settable through the API or MCP (the owner, 2026-11-24, #79; confirmed 2026-12-16, ADR 0032).";
+const NO_TOKEN_CREATION =
+  "A token can never create a token: API tokens are created only by the signed-in user in the app (the owner, 2026-12-16, ADR 0032 § 6, #352).";
+const UI_HELPER = "the owner, 2026-11-24, ADR 0030: UI-only helpers are not tools unless an agent needs them";
 
 export const serverActionCoverage: ServerActionCoverageMap = {
   "src/server/admin/adminActions.ts": {
@@ -47,14 +53,14 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     updateFeedbackAction: { tool: "admin_update_feedback" }
   },
   "src/server/feedback/feedbackActions.ts": {
-    submitFeedbackAction: { excluded: FEEDBACK }
+    submitFeedbackAction: { tool: "send_feedback" }
   },
   "src/server/api-tokens/apiTokenActions.ts": {
-    createApiTokenAction: { excluded: API_TOKENS },
-    revokeApiTokenAction: { excluded: API_TOKENS }
+    createApiTokenAction: { excluded: NO_TOKEN_CREATION },
+    revokeApiTokenAction: { tool: "revoke_api_token" }
   },
   "src/server/oauth/connectedAppActions.ts": {
-    disconnectConnectedAppAction: { excluded: CONNECTED_APPS }
+    disconnectConnectedAppAction: { tool: "disconnect_connected_app" }
   },
   "src/server/auth/actions.ts": {
     signInWithPassword: { excluded: AUTH },
@@ -65,7 +71,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     getBuildsPageForWorkspace: { tool: "list_builds" },
     searchDesignsForWorkspace: {
       excluded:
-        "UI-only helper: the design picker of the builds list filter; get_build_create_options lists the designs (#79, UI-only helpers)."
+        `UI-only helper: the design picker of the builds list filter; get_build_create_options lists the designs (${UI_HELPER}).`
     },
     getPartBuildAllocationsForWorkspace: { tool: "get_part_build_allocations" },
     getPartProductionBuildsForWorkspace: { tool: "get_part_production_builds" },
@@ -84,11 +90,11 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   "src/server/designs/bomActions.ts": {
     getBomLineItemsAction: { tool: "list_bom_line_items" },
     getBomDialogDataAction: {
-      excluded: "UI-only helper: data for the BOM line item dialog (#79, UI-only helpers)."
+      excluded: `UI-only helper: data for the BOM line item dialog (${UI_HELPER}).`
     },
     getBomCategoryAttributesAction: {
       excluded:
-        "UI-only helper: the BOM dialog's attribute picker; get_category_attributes answers a category's effective attributes (#79, UI-only helpers)."
+        `UI-only helper: the BOM dialog's attribute picker; get_category_attributes answers a category's effective attributes (${UI_HELPER}).`
     },
     previewLineItemMatchesAction: { tool: "preview_bom_line_item_matches" },
     analyzeShortageAction: { tool: "analyze_shortage" },
@@ -100,7 +106,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     getDesignsPageForWorkspace: { tool: "list_designs" },
     getDesignDetailAction: { tool: "get_design" },
     getNextDesignCatalogNumberAction: {
-      excluded: "UI-only helper: the \"next number\" preview of the design dialog (#79, UI-only helpers)."
+      excluded: `UI-only helper: the "next number" preview of the design dialog (${UI_HELPER}).`
     },
     createDesignAction: { tool: "create_design" },
     updateDesignAction: { tool: "update_design" },
@@ -178,7 +184,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   },
   "src/server/parts/listActions.ts": {
     getPartsListFilterDataForWorkspace: {
-      excluded: "UI-only helper: filter options of the parts list (#79, UI-only helpers)."
+      excluded: `UI-only helper: filter options of the parts list (${UI_HELPER}).`
     },
     getPartsListPageForWorkspace: { tool: "list_parts" }
   },
@@ -187,7 +193,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     getPurchaseOrderDetailForWorkspace: { tool: "get_purchase_order" },
     getPartPurchaseOrderHistoryForWorkspace: { tool: "get_part_purchase_history" },
     getNextOrderNumberForWorkspace: {
-      excluded: "UI-only helper: the \"next number\" preview of the purchase order dialog (#79, UI-only helpers)."
+      excluded: `UI-only helper: the "next number" preview of the purchase order dialog (${UI_HELPER}).`
     },
     searchSupplierOrganizationsForWorkspace: { tool: "search_suppliers" },
     lookupSupplierItemForWorkspace: { tool: "lookup_supplier_item" },
@@ -237,10 +243,10 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     archiveWorkspace: { tool: "archive_workspace" },
     restoreWorkspaceFromPicker: { tool: "restore_workspace" },
     scheduleWorkspaceDeletion: {
-      excluded: "Scheduled workspace deletion is not exposed (the owner, 2026-11-24, #79)."
+      excluded: "Scheduled workspace deletion is not exposed (the owner, 2026-11-24, #79; confirmed 2026-12-16, ADR 0032)."
     },
     resetWorkspaceToDemoPreset: {
-      excluded: "Reset to the demo preset is not exposed (the owner, 2026-11-24, #79)."
+      excluded: "Reset to the demo preset is not exposed (the owner, 2026-11-24, #79; confirmed 2026-12-16, ADR 0032)."
     },
     loadStarterDictionaries: { tool: "load_starter_dictionaries" }
   },
@@ -251,6 +257,136 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     updateWorkspaceOrderingDefaults: { tool: "update_workspace_settings" }
   }
 };
+
+export type PageCoverage =
+  | { tools: readonly [string, ...string[]] }
+  | { excluded: string }
+  | { showsNoData: string }
+  | { pending: `#${number}` };
+
+/** Coverage entries by repository-relative `page.tsx` file. */
+export type PageCoverageMap = Record<string, PageCoverage>;
+
+const OAUTH_CONSENT =
+  "The consent screen where the signed-in user approves an app's connection: part of signing in, which is not exposed (the owner, 2026-11-24, #79; confirmed 2026-12-16, ADR 0032). list_connected_apps shows its result.";
+
+export const pageCoverage: PageCoverageMap = {
+  "src/app/page.tsx": {
+    showsNoData: "Redirects to the last workspace used (or to sign-in); it shows nothing of its own."
+  },
+  "src/app/sign-in/page.tsx": { excluded: AUTH },
+  "src/app/sign-up/page.tsx": { excluded: AUTH },
+  "src/app/oauth/authorize/page.tsx": { excluded: OAUTH_CONSENT },
+  "src/app/workspaces/page.tsx": { tools: ["list_workspaces"] },
+  "src/app/admin/page.tsx": {
+    tools: ["admin_list_users", "admin_get_storage_usage", "admin_get_registration", "admin_list_feedback"]
+  },
+  "src/app/admin/users/[userId]/page.tsx": { tools: ["admin_get_user", "admin_get_storage_usage"] },
+  "src/app/admin/feedback/page.tsx": { tools: ["admin_list_feedback"] },
+  "src/app/admin/feedback/[feedbackId]/page.tsx": { tools: ["admin_get_feedback"] },
+  "src/app/w/[workspaceSlug]/parts/page.tsx": {
+    tools: [
+      "list_parts",
+      "get_part",
+      "get_part_category_tree",
+      "get_category_attributes",
+      "get_workspace_attributes",
+      "list_units",
+      "list_locations",
+      "list_organizations",
+      "get_part_stock_balances",
+      "list_inventory_entries",
+      "get_part_purchase_history",
+      "get_part_shopping_lists",
+      "get_part_build_allocations",
+      "get_part_production_builds",
+      "get_workspace"
+    ]
+  },
+  "src/app/w/[workspaceSlug]/part-categories/page.tsx": {
+    tools: ["get_part_category_tree", "get_category_attributes", "get_workspace_attributes"]
+  },
+  "src/app/w/[workspaceSlug]/attributes/page.tsx": { tools: ["list_attributes"] },
+  "src/app/w/[workspaceSlug]/units/page.tsx": { tools: ["list_units"] },
+  "src/app/w/[workspaceSlug]/locations/page.tsx": { tools: ["list_locations", "get_location", "get_location_stock"] },
+  "src/app/w/[workspaceSlug]/organizations/page.tsx": { tools: ["list_organizations", "get_organization"] },
+  "src/app/w/[workspaceSlug]/shopping-lists/page.tsx": { tools: ["list_shopping_lists", "get_shopping_list"] },
+  "src/app/w/[workspaceSlug]/purchase-orders/page.tsx": {
+    tools: ["list_purchase_orders", "get_purchase_order", "list_locations"]
+  },
+  "src/app/w/[workspaceSlug]/designs/page.tsx": {
+    tools: ["list_designs", "get_design", "list_bom_line_items", "analyze_shortage"]
+  },
+  "src/app/w/[workspaceSlug]/builds/page.tsx": { tools: ["list_builds", "get_build"] },
+  "src/app/w/[workspaceSlug]/builds/[buildId]/pick-list/page.tsx": { tools: ["get_build_pick_list"] },
+  "src/app/w/[workspaceSlug]/builds/[buildId]/assembly-list/page.tsx": { tools: ["get_build_assembly_list"] },
+  "src/app/w/[workspaceSlug]/settings/general/page.tsx": { tools: ["get_workspace"] },
+  "src/app/w/[workspaceSlug]/settings/display/page.tsx": { tools: ["get_display_preferences"] },
+  "src/app/w/[workspaceSlug]/settings/inventory/page.tsx": { tools: ["get_workspace", "list_locations"] },
+  "src/app/w/[workspaceSlug]/settings/ordering/page.tsx": { tools: ["get_workspace"] },
+  "src/app/w/[workspaceSlug]/settings/integrations/page.tsx": { tools: ["get_supplier_integrations"] },
+  "src/app/w/[workspaceSlug]/settings/api-tokens/page.tsx": { tools: ["list_api_tokens"] },
+  "src/app/w/[workspaceSlug]/settings/connected-apps/page.tsx": { tools: ["list_connected_apps"] }
+};
+
+/** Every MCP tool an entry of either inventory names, as `entry -> tool` pairs. */
+export function coverageToolReferences(
+  actions: ServerActionCoverageMap,
+  pages: PageCoverageMap
+): Array<{ entry: string; tool: string }> {
+  const references: Array<{ entry: string; tool: string }> = [];
+
+  for (const [file, entries] of Object.entries(actions)) {
+    for (const [name, entry] of Object.entries(entries)) {
+      if ("tool" in entry) references.push({ entry: `${file}#${name}`, tool: entry.tool });
+    }
+  }
+
+  for (const [file, entry] of Object.entries(pages)) {
+    if ("tools" in entry) {
+      for (const tool of entry.tools) references.push({ entry: file, tool });
+    }
+  }
+
+  return references;
+}
+
+/**
+ * An exclusion's reason must cite the owner and a date, "the owner, YYYY-MM-DD" (#352): a gap a
+ * thread chose by its own reading is not an exclusion.
+ */
+export const OWNER_CITATION = /\bthe owner, \d{4}-\d{2}-\d{2}\b/;
+
+/**
+ * The problems that fail the page check, given the `page.tsx` files found under `src/app`. Empty
+ * when every page has an entry, every entry names a page, every tool list is non-empty and every
+ * exclusion cites the owner.
+ */
+export function findPageCoverageProblems(pages: readonly string[], coverage: PageCoverageMap): string[] {
+  const problems: string[] = [];
+
+  for (const page of pages) {
+    if (!Object.hasOwn(coverage, page)) {
+      problems.push(
+        `${page} is a page with no MCP coverage entry: name the MCP tools that return what it shows, or exclude it with the owner's reason, in src/server/mcp/coverage.ts (pageCoverage).`
+      );
+    }
+  }
+
+  for (const [page, entry] of Object.entries(coverage)) {
+    if (!pages.includes(page)) {
+      problems.push(`${page} has a page coverage entry but is no longer a page.`);
+    } else if ("tools" in entry && entry.tools.some((tool) => tool.trim() === "")) {
+      problems.push(`${page} names an empty MCP tool.`);
+    } else if ("excluded" in entry && !OWNER_CITATION.test(entry.excluded)) {
+      problems.push(`${page} is excluded without citing the owner and a date.`);
+    } else if ("showsNoData" in entry && entry.showsNoData.trim() === "") {
+      problems.push(`${page} says it shows no data without saying why.`);
+    }
+  }
+
+  return problems;
+}
 
 /**
  * The problems that fail the check, given the server actions found in the source (by file, then
@@ -282,6 +418,8 @@ export function findCoverageProblems(
         problems.push(`${file}#${name} names an empty MCP tool.`);
       } else if ("excluded" in entry && entry.excluded.trim() === "") {
         problems.push(`${file}#${name} is excluded without a reason.`);
+      } else if ("excluded" in entry && !OWNER_CITATION.test(entry.excluded)) {
+        problems.push(`${file}#${name} is excluded without citing the owner and a date.`);
       }
     }
   }
@@ -289,16 +427,22 @@ export function findCoverageProblems(
   return problems;
 }
 
-/** The entries still waiting for their area issue, as `file#name` by issue. */
-export function pendingCoverage(coverage: ServerActionCoverageMap): Map<string, string[]> {
+/** The entries still waiting for their issue, as `file#name` (actions) or `file` (pages) by issue. */
+export function pendingCoverage(
+  coverage: ServerActionCoverageMap,
+  pages: PageCoverageMap = {}
+): Map<string, string[]> {
   const pending = new Map<string, string[]>();
+  const add = (issue: string, entry: string) => pending.set(issue, [...(pending.get(issue) ?? []), entry]);
 
   for (const [file, entries] of Object.entries(coverage)) {
     for (const [name, entry] of Object.entries(entries)) {
-      if ("pending" in entry) {
-        pending.set(entry.pending, [...(pending.get(entry.pending) ?? []), `${file}#${name}`]);
-      }
+      if ("pending" in entry) add(entry.pending, `${file}#${name}`);
     }
+  }
+
+  for (const [file, entry] of Object.entries(pages)) {
+    if ("pending" in entry) add(entry.pending, file);
   }
 
   return pending;

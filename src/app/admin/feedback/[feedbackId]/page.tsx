@@ -66,6 +66,9 @@ export default async function AdminFeedbackReportPage({ params }: { params: Prom
                 {copy.feedbackContext}
               </h2>
               <dl>
+                {context.source === "mcp" ? (
+                  <ContextRow label={copy.contextSource} value={copy.contextSourceMcp} />
+                ) : null}
                 <ContextRow label={copy.contextPage} value={report.path} />
                 <ContextRow label={copy.contextVersion} value={report.appVersion} />
                 <ContextRow
