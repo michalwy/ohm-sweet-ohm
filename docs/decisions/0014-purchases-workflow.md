@@ -34,6 +34,14 @@ Two distinct concepts were identified:
 - When adding an item, the active supplier integration (DigiKey or TME) is queried to pre-fill supplier SKU and unit price for that part.
 - Partial receives are supported: each item tracks `receivedQuantity` independently. Receiving items generates one `InventoryEntry` (type: `RECEIPT`) per item received, choosing a target storage location at receive time.
 - An order can be received in multiple sessions until all items are fully received.
+- Amended 2026-12-16 (#408, the owner's answers to audit questions Q1 and Q2):
+  - An ordered order with anything received can be **closed** (`ORDERED → CLOSED`): what was not
+    delivered leaves On order and nothing more is received. One with nothing received can be
+    **cancelled** (`ORDERED → CANCELLED`): its whole quantity leaves On order. Both are final, like
+    `RECEIVED`; a cancelled order can still be deleted.
+  - A receipt may exceed the ordered quantity, with a warning: all of it goes into stock, only the
+    outstanding part leaves On order, and the line's cost is spread over every unit received (units
+    beyond the ordered quantity in a later receipt come at no cost, so the line is booked once).
 
 ### Traceability
 

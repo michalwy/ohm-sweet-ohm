@@ -37,6 +37,8 @@ import {
   receiveItemsForWorkspace,
   removeOrderItemForWorkspace,
   revertOrderToDraftForWorkspace,
+  closeOrderForWorkspace,
+  cancelOrderForWorkspace,
   saveManualExchangeRateForWorkspace,
   searchSupplierOrganizationsForWorkspace,
   updateAdditionalCostForWorkspace,
@@ -50,6 +52,7 @@ import type {
   PurchaseOrderAdditionalCost,
   PurchaseOrderDetail,
   PurchaseOrderItem,
+  PurchaseOrderStatusValue,
   PurchaseOrderSummary
 } from "@/server/purchase-orders/purchaseOrderMutations";
 import type { PurchaseOrderSortBy } from "@/server/purchase-orders/purchaseOrderMutations";
@@ -403,6 +406,8 @@ type Copy = {
   statusDraft: string;
   statusOrdered: string;
   statusReceived: string;
+  statusClosed: string;
+  statusCancelled: string;
   markOrdered: string;
   markOrderedConfirmTitle: string;
   markOrderedConfirmBody: string;
@@ -448,6 +453,16 @@ type Copy = {
   revertToDraftConfirmTitle: string;
   revertToDraftConfirmBody: string;
   revertedToast: string;
+  closeOrder: string;
+  closeOrderConfirmTitle: string;
+  closeOrderConfirmBody: string;
+  closedToast: string;
+  cancelOrder: string;
+  cancelOrderConfirmTitle: string;
+  cancelOrderConfirmBody: string;
+  cancelledToast: string;
+  overDeliveryWarning: string;
+  overDeliveryToast: string;
   createdToast: string;
   updatedToast: string;
   deletedToast: string;
@@ -646,6 +661,7 @@ export function PurchaseOrdersClient({
   const [orderPendingDelete, setOrderPendingDelete] = useState<PurchaseOrderSummary | null>(null);
   const [markOrderedPending, setMarkOrderedPending] = useState(false);
   const [revertToDraftPending, setRevertToDraftPending] = useState(false);
+  const [endOrderMode, setEndOrderMode] = useState<"close" | "cancel" | null>(null);
   const [itemDialogMode, setItemDialogMode] = useState<"create" | "edit" | null>(null);
   const [editingItem, setEditingItem] = useState<PurchaseOrderItem | null>(null);
   const [itemType, setItemType] = useState<"part" | "other">("part");
@@ -675,6 +691,7 @@ export function PurchaseOrdersClient({
   const receiveDialogRef = useRef<HTMLDialogElement>(null);
   const markOrderedDialogRef = useRef<HTMLDialogElement>(null);
   const revertToDraftDialogRef = useRef<HTMLDialogElement>(null);
+  const endOrderDialogRef = useRef<HTMLDialogElement>(null);
   const costDialogRef = useRef<HTMLDialogElement>(null);
   const [costDialogMode, setCostDialogMode] = useState<"create" | "edit" | null>(null);
   const [editingCost, setEditingCost] = useState<PurchaseOrderAdditionalCost | null>(null);
@@ -750,7 +767,9 @@ export function PurchaseOrdersClient({
         choiceOptions: [
           { id: "DRAFT", label: copy.statusDraft },
           { id: "ORDERED", label: copy.statusOrdered },
-          { id: "RECEIVED", label: copy.statusReceived }
+          { id: "RECEIVED", label: copy.statusReceived },
+          { id: "CLOSED", label: copy.statusClosed },
+          { id: "CANCELLED", label: copy.statusCancelled }
         ]
       },
       {
@@ -831,7 +850,7 @@ export function PurchaseOrdersClient({
         sortDirection: activeSorting ? (activeSorting.desc ? "desc" : "asc") : null,
         pinnedId: pinnedOrderId,
         searchQuery: debouncedSearch || null,
-        statusFilter: (filterValues.status || null) as "DRAFT" | "ORDERED" | "RECEIVED" | null,
+        statusFilter: (filterValues.status || null) as PurchaseOrderStatusValue | null,
         supplierIdFilter: filterValues.supplier || null,
         orderedAtFilter: filterValues.orderedAt || null,
         receivedAtFilter: filterValues.receivedAt || null,
@@ -959,6 +978,19 @@ export function PurchaseOrdersClient({
     }
   });
 
+  const endOrderMutation = useMutation({
+    mutationFn: (variables: { workspaceSlug: string; orderId: string; mode: "close" | "cancel" }) =>
+      variables.mode === "close" ? closeOrderForWorkspace(variables) : cancelOrderForWorkspace(variables),
+    onSuccess: (result, variables) => {
+      if (!result.ok) { addToast(getErrorMsg(copy, result.error)); return; }
+      closeDialog(endOrderDialogRef.current);
+      setEndOrderMode(null);
+      addToast(variables.mode === "close" ? copy.closedToast : copy.cancelledToast);
+      refreshDetail(variables.orderId);
+      reloadOrders();
+    }
+  });
+
   const revertToDraftMutation = useMutation({
     mutationFn: revertOrderToDraftForWorkspace,
     onSuccess: (result, variables) => {
@@ -1041,6 +1073,9 @@ export function PurchaseOrdersClient({
       if (!result.ok) { setReceiveFormErrors({ submit: getErrorMsg(copy, result.error) }); return; }
       closeReceiveDialog();
       addToast(copy.receivedToast);
+      if (result.data.overDeliveries.length > 0) {
+        addToast(copy.overDeliveryToast.replace("{count}", String(result.data.overDeliveries.length)));
+      }
       refreshDetail(variables.orderId);
       reloadOrders();
     }
@@ -1482,18 +1517,21 @@ export function PurchaseOrdersClient({
     receiveItemsMutation.isPending ||
     markOrderedMutation.isPending ||
     revertToDraftMutation.isPending ||
+    endOrderMutation.isPending ||
     saveManualRateMutation.isPending ||
     addAdditionalCostMutation.isPending ||
     updateAdditionalCostMutation.isPending;
 
-  function statusLabel(status: "DRAFT" | "ORDERED" | "RECEIVED") {
+  function statusLabel(status: PurchaseOrderStatusValue) {
     if (status === "DRAFT") return copy.statusDraft;
     if (status === "ORDERED") return copy.statusOrdered;
+    if (status === "CLOSED") return copy.statusClosed;
+    if (status === "CANCELLED") return copy.statusCancelled;
     return copy.statusReceived;
   }
 
-  function statusBadgeClass(status: "DRAFT" | "ORDERED" | "RECEIVED") {
-    if (status === "DRAFT") return "bg-[var(--color-bg-muted)] text-[var(--color-text-secondary)]";
+  function statusBadgeClass(status: PurchaseOrderStatusValue) {
+    if (status === "DRAFT" || status === "CANCELLED") return "bg-[var(--color-bg-muted)] text-[var(--color-text-secondary)]";
     if (status === "ORDERED") return "bg-amber-100 text-amber-800";
     return "bg-[var(--color-success-soft)] text-[var(--color-success)]";
   }
@@ -1674,7 +1712,7 @@ export function PurchaseOrdersClient({
               <button
                 aria-label={copy.edit}
                 className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
-                disabled={!canWrite || row.original.status === "RECEIVED"}
+                disabled={!canWrite || isFinalStatus(row.original.status)}
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1693,6 +1731,7 @@ export function PurchaseOrdersClient({
                 disabled={
                   !canWrite ||
                   row.original.status === "RECEIVED" ||
+                  row.original.status === "CLOSED" ||
                   row.original.lockedAfterReceipt ||
                   deleteOrderMutation.isPending
                 }
@@ -1861,6 +1900,20 @@ export function PurchaseOrdersClient({
                   {copy.receiveItems}
                 </button>
               ) : null}
+              {detail?.status === "ORDERED" ? (
+                <button
+                  className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
+                  type="button"
+                  disabled={!canWrite}
+                  onClick={() => {
+                    // Once anything is received the order can only be closed; before, only cancelled (#408).
+                    setEndOrderMode(detailLocked ? "close" : "cancel");
+                    window.requestAnimationFrame(() => openDialog(endOrderDialogRef.current));
+                  }}
+                >
+                  {detailLocked ? copy.closeOrder : copy.cancelOrder}
+                </button>
+              ) : null}
               {detail?.status === "ORDERED" && !detailLocked ? (
                 <button
                   className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -1880,7 +1933,7 @@ export function PurchaseOrdersClient({
             <section className="grid gap-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{copy.items}</h3>
-                {detail?.status !== "RECEIVED" && !detailLocked ? (
+                {!isFinalStatus(detail?.status) && !detailLocked ? (
                   <div className="flex items-center gap-2">
                     <button
                       className="inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -1921,7 +1974,7 @@ export function PurchaseOrdersClient({
                         </th>
                         <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">{copy.quantity}</th>
                         <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">{copy.received}</th>
-                        {detail?.status !== "RECEIVED" && !detailLocked ? (
+                        {!isFinalStatus(detail?.status) && !detailLocked ? (
                           <th className="px-3 py-2" />
                         ) : null}
                       </tr>
@@ -1955,7 +2008,7 @@ export function PurchaseOrdersClient({
                               orderId={detail?.id ?? ""}
                               workspaceSlug={workspaceSlug}
                               canWrite={canWrite}
-                              isReceived={detail?.status === "RECEIVED" || detailLocked}
+                              isReceived={isFinalStatus(detail?.status) || detailLocked}
                               isPending={updateItemPriceMutation.isPending}
                               onSave={updateItemPriceMutation.mutate}
                               noAttributeLabel={copy.noAttribute}
@@ -1983,7 +2036,7 @@ export function PurchaseOrdersClient({
                               orderId={detail?.id ?? ""}
                               workspaceSlug={workspaceSlug}
                               canWrite={canWrite}
-                              isReceived={detail?.status === "RECEIVED" || detailLocked}
+                              isReceived={isFinalStatus(detail?.status) || detailLocked}
                               isPending={updateItemPriceMutation.isPending}
                               onSave={updateItemPriceMutation.mutate}
                               noAttributeLabel={copy.noAttribute}
@@ -1995,7 +2048,7 @@ export function PurchaseOrdersClient({
                                 <span className="ml-1 text-xs text-[var(--color-success)]">✓</span>
                               ) : null}
                             </td>
-                            {detail?.status !== "RECEIVED" && !detailLocked ? (
+                            {!isFinalStatus(detail?.status) && !detailLocked ? (
                               <td className="px-3 py-2">
                                 <div className="flex justify-end gap-1">
                                   <Tooltip label={copy.editItem}>
@@ -2650,6 +2703,7 @@ export function PurchaseOrdersClient({
                               <input
                                 type="text"
                                 inputMode="decimal"
+                                aria-describedby={parseFloat(row.quantity) > remaining ? `receive-over-${item.id}` : undefined}
                                 value={row.quantity}
                                 onChange={(e) => setReceiveRows((prev) => {
                                   const next = new Map(prev);
@@ -2658,6 +2712,15 @@ export function PurchaseOrdersClient({
                                 })}
                                 className="w-24 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                               />
+                              {parseFloat(row.quantity) > remaining ? (
+                                // An over-delivery is allowed, with a warning before confirming (#408).
+                                <p id={`receive-over-${item.id}`} className="mt-1 max-w-56 text-xs text-amber-700">
+                                  {copy.overDeliveryWarning.replace(
+                                    "{extra}",
+                                    String(Number((parseFloat(row.quantity) - remaining).toFixed(6)))
+                                  )}
+                                </p>
+                              ) : null}
                             </td>
                             <td className="px-3 py-2">
                               {isNonInventory ? (
@@ -2830,6 +2893,33 @@ export function PurchaseOrdersClient({
         ) : null}
       </DialogShell>
 
+      {/* Close or cancel confirmation (#408) */}
+      <DialogShell
+        ref={endOrderDialogRef}
+        closeLabel={copy.close}
+        title={endOrderMode === "close" ? copy.closeOrderConfirmTitle : copy.cancelOrderConfirmTitle}
+        titleId="end-order-dialog-title"
+        widthClassName="w-[min(28rem,calc(100vw-3rem))]"
+        onClose={() => setEndOrderMode(null)}
+      >
+        {endOrderMode ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <DialogBody>
+              <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+                {endOrderMode === "close" ? copy.closeOrderConfirmBody : copy.cancelOrderConfirmBody}
+              </p>
+            </DialogBody>
+            <DialogActions
+              actionLabel={endOrderMode === "close" ? copy.closeOrder : copy.cancelOrder}
+              disabled={isMutating}
+              onAction={() => {
+                if (selectedOrderId) endOrderMutation.mutate({ workspaceSlug, orderId: selectedOrderId, mode: endOrderMode });
+              }}
+            />
+          </div>
+        ) : null}
+      </DialogShell>
+
       {/* Revert to draft confirmation */}
       <DialogShell
         ref={revertToDraftDialogRef}
@@ -2957,6 +3047,11 @@ export function PurchaseOrdersClient({
       <ToastNotice messages={toastMessages} onDismiss={(id) => setToastMessages((msgs) => msgs.filter((m) => m.id !== id))} />
     </>
   );
+}
+
+/** Received, closed and cancelled orders are final: nothing on them changes (#408). */
+function isFinalStatus(status: PurchaseOrderStatusValue | undefined) {
+  return status === "RECEIVED" || status === "CLOSED" || status === "CANCELLED";
 }
 
 function getString(formData: FormData, name: string) {

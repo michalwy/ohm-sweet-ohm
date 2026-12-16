@@ -29,9 +29,9 @@ const lockedAfterReceiptSchema = z
   );
 
 const statusSchema = z
-  .enum(["DRAFT", "ORDERED", "RECEIVED"])
+  .enum(["DRAFT", "ORDERED", "RECEIVED", "CLOSED", "CANCELLED"])
   .describe(
-    "DRAFT while being put together; ORDERED once marked ordered (its parts count as on order); RECEIVED once every item is received in full."
+    "DRAFT while being put together; ORDERED once marked ordered (its parts count as on order); RECEIVED once every item is received in full; CLOSED when ended after a partial delivery; CANCELLED when ended with nothing received. The last three are final."
   );
 
 const orderIdSchema = z.string().min(1).describe("The purchase order's id.");
@@ -89,7 +89,7 @@ export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.objec
   taxRate: z.string().nullable().describe("The order's default tax rate, in percent."),
   priceEntryMode: z.enum(["net", "gross"]).describe("Whether the UI shows and takes prices net or gross."),
   orderedAt: z.iso.datetime().nullable().describe("When it was ordered (ISO 8601, UTC)."),
-  receivedAt: z.iso.datetime().nullable().describe("When it was received in full (ISO 8601, UTC)."),
+  receivedAt: z.iso.datetime().nullable().describe("When it was received in full or closed (ISO 8601, UTC)."),
   notes: z.string().nullable().describe("Free-text notes."),
   createdByName: z.string().nullable().describe("Name of the user who created it; null when unknown."),
   itemCount: z.number().int().describe("How many items (lines) the order has."),
@@ -295,7 +295,7 @@ export const updatePurchaseOrderOperation = defineOperation({
 export const deletePurchaseOrderOperation = defineOperation({
   name: "delete_purchase_order",
   description:
-    "Delete a purchase order with nothing received yet, with its items (order-locked-after-receipt once anything is received). The parts' planned and on-order quantities are put back; shopping list items its items were converted from count as planned again.",
+    "Delete a purchase order with nothing received yet, with its items (order-locked-after-receipt once anything is received); a cancelled one too. The parts' planned and on-order quantities are put back; shopping list items its items were converted from count as planned again.",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema }),
   output: z.object({ orderId: z.string().describe("The deleted order's id.") })
@@ -414,7 +414,7 @@ export const markPurchaseOrderOrderedOperation = defineOperation({
 export const receivePurchaseOrderItemsOperation = defineOperation({
   name: "receive_purchase_order_items",
   description:
-    "Receive items of an ordered purchase order, in full or in part, into storage locations: each part item becomes a stock receipt at that location, with its unit cost (including its share of the additional costs). From the first receipt on, only the order's notes and supplierOrderNumber can change (lockedAfterReceipt). Once every item is received in full, the order becomes RECEIVED.",
+    "Receive items of an ordered purchase order, in full or in part, into storage locations: each part item becomes a stock receipt at that location, with its unit cost (including its share of the additional costs). More than outstanding may be received: all of it goes into stock, the line's cost is spread over every unit received, and overDeliveries lists it. From the first receipt on, only notes and supplierOrderNumber can change (lockedAfterReceipt). Once every item is received in full, the order becomes RECEIVED.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -422,7 +422,7 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
       .array(
         z.object({
           itemId: itemIdSchema,
-          quantity: quantitySchema.describe("How many arrived; at most what is still outstanding."),
+          quantity: quantitySchema.describe("How many arrived; more than outstanding is an over-delivery."),
           locationId: z
             .string()
             .nullable()
@@ -434,6 +434,35 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
       .min(1)
       .describe("The items received in this delivery.")
   }),
+  output: z.object({
+    overDeliveries: z
+      .array(
+        z.object({
+          itemId: z.string().describe("The item's id."),
+          orderedQuantity: z.string().describe("How many were ordered."),
+          receivedQuantity: z.string().describe("How many are received now, more than ordered.")
+        })
+      )
+      .describe("Warnings: the items this receipt took beyond their ordered quantity; empty when none."),
+    purchaseOrder: purchaseOrderSchema
+  })
+});
+
+export const closePurchaseOrderOperation = defineOperation({
+  name: "close_purchase_order",
+  description:
+    "End an ordered purchase order after a partial delivery: what was not delivered leaves the parts' on-order quantities and the order becomes CLOSED. Needs something received (order-nothing-received; cancel it instead).",
+  permission: "purchase-orders:write",
+  input: z.object({ orderId: orderIdSchema }),
+  output: purchaseOrderSchema
+});
+
+export const cancelPurchaseOrderOperation = defineOperation({
+  name: "cancel_purchase_order",
+  description:
+    "Cancel an ordered purchase order with nothing received (order-locked-after-receipt otherwise; close it instead): its whole quantity leaves the parts' on-order quantities and it becomes CANCELLED.",
+  permission: "purchase-orders:write",
+  input: z.object({ orderId: orderIdSchema }),
   output: purchaseOrderSchema
 });
 

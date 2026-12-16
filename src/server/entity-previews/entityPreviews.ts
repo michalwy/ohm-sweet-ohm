@@ -15,7 +15,7 @@ export type PartPreview = {
 export type PurchaseOrderPreview = {
   id: string;
   orderNumber: string | null;
-  status: "DRAFT" | "ORDERED" | "RECEIVED";
+  status: "DRAFT" | "ORDERED" | "RECEIVED" | "CLOSED" | "CANCELLED";
   supplierName: string;
   itemCount: number;
 };

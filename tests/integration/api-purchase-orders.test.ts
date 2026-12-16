@@ -31,6 +31,8 @@ import {
 import { POST as markOrdered } from "../../src/app/api/v1/purchase-orders/[orderId]/mark-ordered/route";
 import { POST as receive } from "../../src/app/api/v1/purchase-orders/[orderId]/receive/route";
 import { POST as revertToDraft } from "../../src/app/api/v1/purchase-orders/[orderId]/revert-to-draft/route";
+import { POST as closeOrder } from "../../src/app/api/v1/purchase-orders/[orderId]/close/route";
+import { POST as cancelOrder } from "../../src/app/api/v1/purchase-orders/[orderId]/cancel/route";
 import { GET as partHistory } from "../../src/app/api/v1/parts/[id]/purchase-history/route";
 import { GET as supplierItem } from "../../src/app/api/v1/parts/[id]/supplier-item/route";
 import { GET as searchSuppliers } from "../../src/app/api/v1/suppliers/route";
@@ -412,7 +414,7 @@ describe("REST /api/v1/purchase-orders", () => {
 
     assert.ok(otherItem);
 
-    const partial = await json<Order>(
+    const partialReceipt = await json<{ overDeliveries: unknown[]; purchaseOrder: Order }>(
       await receive(
         jsonRequest(`${base}/purchase-orders/${created.id}/receive`, "POST", readWrite, {
           items: [{ itemId: item.id, quantity: "2", locationId: location.id }]
@@ -420,6 +422,16 @@ describe("REST /api/v1/purchase-orders", () => {
         params({ orderId: created.id })
       )
     );
+    assert.deepEqual(partialReceipt.overDeliveries, []);
+    const partial = partialReceipt.purchaseOrder;
+
+    // Something is received: it can be closed, no longer cancelled (#408).
+    const lockedCancel = await cancelOrder(
+      jsonRequest(`${base}/purchase-orders/${created.id}/cancel`, "POST", readWrite),
+      params({ orderId: created.id })
+    );
+    assert.equal(lockedCancel.status, 409);
+    assert.equal(await errorCode(lockedCancel), "order-locked-after-receipt");
 
     assert.equal(partial.status, "ORDERED");
     assert.equal(partial.items.find((entry) => entry.id === item.id)?.receivedQuantity, "2");
@@ -481,19 +493,28 @@ describe("REST /api/v1/purchase-orders", () => {
     assert.equal(renoted.notes, "Rest next week");
     assert.equal(renoted.supplierOrderNumber, "R-78");
 
-    const full = await json<Order>(
+    // One more of the other part than ordered: accepted, with a warning (#408).
+    const fullReceipt = await json<{
+      overDeliveries: Array<{ itemId: string; orderedQuantity: string; receivedQuantity: string }>;
+      purchaseOrder: Order;
+    }>(
       await receive(
         jsonRequest(`${base}/purchase-orders/${created.id}/receive`, "POST", readWrite, {
           items: [
             { itemId: item.id, quantity: "3", locationId: location.id },
-            { itemId: otherItem.id, quantity: "5", locationId: location.id }
+            { itemId: otherItem.id, quantity: "6", locationId: location.id }
           ]
         }),
         params({ orderId: created.id })
       )
     );
+    const full = fullReceipt.purchaseOrder;
 
+    assert.deepEqual(fullReceipt.overDeliveries, [
+      { itemId: otherItem.id, orderedQuantity: "5", receivedQuantity: "6" }
+    ]);
     assert.equal(full.status, "RECEIVED");
+    assert.deepEqual(await partQuantities(other.id), { planned: "0", onOrder: "0" });
     assert.deepEqual(await partQuantities(part.id), { planned: "0", onOrder: "0" });
 
     const receipts = await prisma.inventoryEntry.findMany({
@@ -832,6 +853,8 @@ describe("REST /api/v1/purchase-orders", () => {
         orderParams
       ),
       await revertToDraft(jsonRequest(`${orderPath}/revert-to-draft`, "POST", readOnly), orderParams),
+      await closeOrder(jsonRequest(`${orderPath}/close`, "POST", readOnly), orderParams),
+      await cancelOrder(jsonRequest(`${orderPath}/cancel`, "POST", readOnly), orderParams),
       await saveRate(
         jsonRequest(`${base}/exchange-rates`, "PUT", readOnly, { from: "USD", to: "EUR", date: today, rate: "9" })
       )
@@ -933,6 +956,8 @@ describe("REST /api/v1/purchase-orders", () => {
         paramsB
       ),
       await revertToDraft(jsonRequest(`${pathB}/revert-to-draft`, "POST", token), paramsB),
+      await closeOrder(jsonRequest(`${pathB}/close`, "POST", token), paramsB),
+      await cancelOrder(jsonRequest(`${pathB}/cancel`, "POST", token), paramsB),
       await createOrder(jsonRequest(`${base}/purchase-orders`, "POST", token, { supplierId: supplierB.id })),
       await partHistory(getRequest(`${base}/parts/${partB.id}/purchase-history`, token), params({ id: partB.id })),
       await supplierItem(getRequest(`${base}/parts/${partB.id}/supplier-item`, token), params({ id: partB.id }))

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
+import { Prisma } from "../../src/generated/prisma/client";
 import { prisma } from "../../src/server/db/prisma";
 import {
   addOrderItem,
@@ -137,7 +138,8 @@ function messages(results: PromiseSettledResult<unknown>[]) {
 describe("receiving a purchase order is all or nothing", () => {
   for (const [label, badItem] of [
     ["an archived location", { quantity: "10", location: "archived" }],
-    ["more than ordered", { quantity: "11", location: "ok" }]
+    // More than ordered is accepted since #408; a fraction of a part counted in whole units is not.
+    ["a fraction of a whole-unit part", { quantity: "1.5", location: "ok" }]
   ] as const) {
     test(`a refused second item (${label}) leaves no trace of the first, and the retry books each once`, async () => {
       const fixture = await createFixture("receive-atomic");
@@ -159,7 +161,7 @@ describe("receiving a purchase order is all or nothing", () => {
               }
             ]
           }),
-        { message: badItem.location === "archived" ? "location-archived" : "receive-exceeds-ordered-quantity" }
+        { message: badItem.location === "archived" ? "location-archived" : "fractional-quantity-not-allowed" }
       );
 
       assert.deepEqual(await partState(partAId), { stock: 0, planned: 0, onOrder: 10, avgNetCost: null, receipts: 0 });
@@ -233,7 +235,7 @@ describe("overlapping requests on one purchase order apply once", () => {
     assert.equal(await receivedQuantity(itemBId), 10);
   });
 
-  test("two concurrent partial receives that together exceed the order: the second sees the first", async () => {
+  test("two concurrent partial receives that together exceed the order: the second sees the first (an over-delivery, #408)", async () => {
     const fixture = await createFixture("receive-partial-concurrent");
     const { workspaceId, userId, locationId, partAId } = fixture;
     const { orderId, itemAId } = await createOrderedOrder(fixture);
@@ -247,9 +249,20 @@ describe("overlapping requests on one purchase order apply once", () => {
       });
     const results = await Promise.allSettled([receiveSix(), receiveSix()]);
 
-    assert.deepEqual(messages(results), ["receive-exceeds-ordered-quantity"]);
-    assert.deepEqual(await partState(partAId), { stock: 6, planned: 0, onOrder: 4, avgNetCost: "2", receipts: 1 });
-    assert.equal(await receivedQuantity(itemAId), 6);
+    // Both are booked; the second sees the first's 6, so only 4 of its 6 were outstanding: it alone
+    // reports the over-delivery, takes only 4 off On order, and spreads the line's remaining 8.00
+    // over its 6 units. The line's 20.00 is booked once in all.
+    assert.deepEqual(messages(results), []);
+    const overDeliveries = results.map((result) =>
+      result.status === "fulfilled" ? result.value.overDeliveries.length : -1
+    );
+    assert.deepEqual(overDeliveries.sort(), [0, 1]);
+    const state = await partState(partAId);
+    assert.equal(state.stock, 12);
+    assert.equal(state.onOrder, 0);
+    assert.equal(state.receipts, 2);
+    assert.equal(new Prisma.Decimal(state.avgNetCost!).toDecimalPlaces(4).toString(), "1.6667");
+    assert.equal(await receivedQuantity(itemAId), 12);
   });
 
   test("two concurrent \"mark as ordered\" move planned to on-order once", async () => {

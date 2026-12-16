@@ -990,10 +990,14 @@ model ShoppingListItem {
   @@index([partId])
 }
 
+/// RECEIVED: every item received in full. CLOSED: ended early, after a partial delivery; what was
+/// not delivered left on order. CANCELLED: ended with nothing received (#408).
 enum PurchaseOrderStatus {
   DRAFT
   ORDERED
   RECEIVED
+  CLOSED
+  CANCELLED
 }
 
 model PurchaseOrder {

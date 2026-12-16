@@ -133,7 +133,7 @@ As soon as the first item of an order is received (in full or in part), the orde
 
 - item quantities and prices can no longer change, and items can no longer be added or removed;
 - the additional costs, the supplier, the order number, the tax rate and the order date can no longer change;
-- the order can no longer be reverted to draft or deleted.
+- the order can no longer be reverted to draft, cancelled or deleted; it can still be [closed](#closing-an-order-short).
 
 Only the order's **notes** and the **supplier order number** can still be edited. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only those two as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`.
 
@@ -141,11 +141,21 @@ Only the order's **notes** and the **supplier order number** can still be edited
 
 If you need to make changes after marking an order as ordered, click **Revert to draft** in the detail panel. This moves the order back to **Draft** status, clears the recorded order date, and returns the on-order quantities to planned. An order with anything received cannot be reverted, and the button is not shown.
 
+### Closing An Order Short
+
+When a supplier will not deliver the rest of an order (a line was cancelled, or out of stock for good), click **Close order** in the detail panel of an ordered order that has anything received. The order ends with what was delivered: whatever was not delivered leaves the **On order** column in the parts list, nothing more can be received, and the order shows as **Closed**, with its received quantities. A closed order is final, like a received one: it cannot be edited, reverted or deleted.
+
+### Cancelling An Order
+
+An ordered order with nothing received yet can be cancelled with **Cancel order** in the detail panel. Its whole quantity leaves **On order** and the order shows as **Cancelled**; it cannot be received or edited afterwards, but it can still be deleted. Once anything is received, the order can only be closed. To change an order rather than abandon it, [revert it to draft](#reverting-an-order-to-draft) instead.
+
+The order list can be filtered by every status: Draft, Ordered, Received, Closed and Cancelled.
+
 ### Deleting An Order
 
-Draft orders, and ordered orders with nothing received yet, can be deleted using the delete icon in the order list. An order with anything received cannot be deleted.
+Draft orders, ordered orders with nothing received yet, and cancelled orders can be deleted using the delete icon in the order list. An order with anything received cannot be deleted.
 
-Deleting a draft order takes its items out of the **Planned** column in the parts list; deleting an ordered order takes them out of **On order**. Shopping list items that the order's items came from count as **Planned** again, with the shopping list item's quantity, since those shopping list items still exist.
+Deleting a draft order takes its items out of the **Planned** column in the parts list; deleting an ordered order takes them out of **On order** (a cancelled one has already left it). Shopping list items that the order's items came from count as **Planned** again, with the shopping list item's quantity, since those shopping list items still exist.
 
 ### Receiving Items
 
@@ -159,6 +169,8 @@ Each received item creates a **Receipt** inventory movement automatically. Items
 
 When all items reach their full ordered quantity the order status advances to **Received** automatically.
 
-Partial receives are supported — you can receive in multiple sessions until the order is complete.
+Partial receives are supported — you can receive in multiple sessions until the order is complete. If the rest will never come, [close the order](#closing-an-order-short).
 
-A receive is all or nothing: if any item is refused (for example more than is still outstanding, or an archived location), nothing from that save is booked, so you can correct it and save again. If the same receive is sent twice — from two tabs, or by an assistant or API client that retries — the second one is refused with "more than ordered" or "already received", because the first one already counted. The same holds for **Mark as ordered**, **Revert to draft** and deleting an order: a repeated request is refused and changes no quantity.
+**More than ordered.** Suppliers sometimes send more than ordered — a full reel or tape length, or free extras. You can receive more than is outstanding: the dialog warns under the quantity before you save, and the API and MCP list the item under `overDeliveries` in their answer. Everything received goes into stock, only what was outstanding leaves **On order**, and the line's cost is spread over every unit received, so the unit cost goes down: 12 received of 10 ordered at a line cost of 10.00 come in at 0.8333 each. Extra units that arrive after the line was already received in full come at no cost, so the line's cost is booked exactly once.
+
+A receive is all or nothing: if any item is refused (for example an archived location, or a fraction of a part counted in whole units), nothing from that save is booked, so you can correct it and save again. If the same receive is sent twice — from two tabs, or by an assistant or API client that retries — the second one sees the first: once the order is received in full it is refused with "already received", but a repeated partial receive is booked again, as more of the item, and is flagged as an over-delivery once it goes past the ordered quantity. The same holds for **Mark as ordered**, **Revert to draft** and deleting an order: a repeated request is refused and changes no quantity.

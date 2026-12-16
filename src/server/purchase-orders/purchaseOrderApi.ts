@@ -23,6 +23,8 @@ import {
   receiveItems,
   removeOrderItem,
   revertOrderToDraft,
+  closeOrder,
+  cancelOrder,
   updateAdditionalCost,
   updateOrderItem,
   updatePurchaseOrder
@@ -44,6 +46,8 @@ import {
   receivePurchaseOrderItemsOperation,
   removePurchaseOrderItemOperation,
   revertPurchaseOrderToDraftOperation,
+  closePurchaseOrderOperation,
+  cancelPurchaseOrderOperation,
   saveExchangeRateOperation,
   searchSuppliersOperation,
   updateAdditionalCostOperation,
@@ -335,12 +339,30 @@ export const markPurchaseOrderOrderedImplementation = implementOperation(
 export const receivePurchaseOrderItemsImplementation = implementOperation(
   receivePurchaseOrderItemsOperation,
   async (actor, input) => {
-    await receiveItems({
+    const { overDeliveries } = await receiveItems({
       workspaceId: actor.workspace.id,
       orderId: input.orderId,
       createdByUserId: actor.user.id,
       items: input.items
     });
+
+    return { overDeliveries, purchaseOrder: await readPurchaseOrder(actor, input.orderId) };
+  }
+);
+
+export const closePurchaseOrderImplementation = implementOperation(
+  closePurchaseOrderOperation,
+  async (actor, input) => {
+    await closeOrder({ workspaceId: actor.workspace.id, orderId: input.orderId });
+
+    return readPurchaseOrder(actor, input.orderId);
+  }
+);
+
+export const cancelPurchaseOrderImplementation = implementOperation(
+  cancelPurchaseOrderOperation,
+  async (actor, input) => {
+    await cancelOrder({ workspaceId: actor.workspace.id, orderId: input.orderId });
 
     return readPurchaseOrder(actor, input.orderId);
   }
