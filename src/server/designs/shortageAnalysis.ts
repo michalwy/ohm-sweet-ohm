@@ -10,9 +10,13 @@ import { findMatchingParts, type MatchSpec } from "./matching";
  * build quantity and reports what cannot be fulfilled.
  *
  * Semantics (see docs/decisions ADR on shortage analysis):
- * - Availability of a part = `currentStock - reservedQty` (allocated does not reduce it).
+ * - Availability of a part = `currentStock - reservedQty`: only what is physically on hand
+ *   (allocated does not reduce it). Incoming stock (on order or in production) is reported
+ *   separately and never counts as available (the owner, 2026-12-16, #364).
  * - A BOM line's available quantity aggregates the available stock of ALL parts matching
- *   its spec; the line is short only if the combined pool cannot cover the requirement.
+ *   its spec. Its shortage is reported twice: now (on hand only) and after delivery (on hand
+ *   plus incoming). Procurement and sub-assembly explosion use the shortage after delivery,
+ *   so stock already on order is not bought again.
  * - Stock is a single shared pool consumed as the tree is walked, so a part used by several
  *   lines (or sub-designs) competes for one pool ("net once").
  * - When a matched part is itself the output part of another Design, its own stock is netted
@@ -39,8 +43,14 @@ export type LineShortage = {
   designators: string;
   categoryName: string | null;
   requiredQty: number;
+  /** How many of the required parts on-hand stock covers. */
   availableQty: number;
+  /** How many more incoming stock (on order or in production) covers once it arrives. */
+  incomingQty: number;
+  /** Shortage now: required − available (on hand only). */
   gapQty: number;
+  /** Shortage after delivery: required − available − incoming. */
+  gapAfterIncomingQty: number;
   matchCount: number;
   /** Design name when the shortage remainder is resolved by building this sub-assembly, else null. */
   sourcingDesignName: string | null;
@@ -176,12 +186,12 @@ export async function analyzeShortage({
     });
   }
 
-  // Shared availability pools, lazily seeded per part.
-  // `pool` includes in-production stock; `onHandPool` is on-hand only (currentStock - reservedQty).
-  const pool = new Map<string, number>();
+  // Shared pools, lazily seeded per part: `onHandPool` is what is available
+  // (currentStock - reservedQty); `incomingPool` is on order plus in production.
   const onHandPool = new Map<string, number>();
+  const incomingPool = new Map<string, number>();
   async function ensurePool(partIds: string[]): Promise<void> {
-    const missing = partIds.filter((id) => !pool.has(id));
+    const missing = partIds.filter((id) => !onHandPool.has(id));
     if (missing.length === 0) return;
     const parts = await prisma.part.findMany({
       where: { workspaceId, id: { in: missing } },
@@ -189,16 +199,15 @@ export async function analyzeShortage({
     });
     const found = new Set<string>();
     for (const part of parts) {
-      const onHand = Number(part.currentStock) - Number(part.reservedQty);
-      onHandPool.set(part.id, onHand);
-      pool.set(part.id, onHand + Number(part.inProductionQty) + Number(part.onOrderQty));
+      onHandPool.set(part.id, Math.max(Number(part.currentStock) - Number(part.reservedQty), 0));
+      incomingPool.set(part.id, Math.max(Number(part.inProductionQty) + Number(part.onOrderQty), 0));
       found.add(part.id);
     }
     // A pinned part that no longer exists still counts as zero available.
     for (const id of missing) {
       if (!found.has(id)) {
-        pool.set(id, 0);
         onHandPool.set(id, 0);
+        incomingPool.set(id, 0);
       }
     }
   }
@@ -254,24 +263,28 @@ export async function analyzeShortage({
 
       await ensurePool(candidates.map((candidate) => candidate.id));
 
-      // Consume shared available stock across all matching parts in a deterministic order
+      // Consume shared stock across all matching parts in a deterministic order
       // (findMatchingParts returns candidates by catalogNumber asc), netting each part's
-      // own stock — including a sub-design output part's stock — before any sourcing.
-      // Also drain the on-hand-only pool in parallel to detect reliance on in-production stock.
-      let remaining = required;
-      for (const candidate of candidates) {
-        if (remaining <= 0) break;
-        const available = pool.get(candidate.id) ?? 0;
-        const take = Math.min(available, remaining);
-        if (take > 0) {
-          const onHandAvailable = onHandPool.get(candidate.id) ?? 0;
-          const fromOnHand = Math.min(take, onHandAvailable);
-          incomingConsumed += take - fromOnHand;
-          pool.set(candidate.id, available - take);
-          onHandPool.set(candidate.id, onHandAvailable - fromOnHand);
-          remaining -= take;
+      // own stock — including a sub-design output part's stock — before any sourcing:
+      // first what is on hand, then what is incoming, so incoming stock is used only for
+      // what on-hand stock of every matching part cannot cover.
+      function consume(from: Map<string, number>, wanted: number): number {
+        let left = wanted;
+        for (const candidate of candidates) {
+          if (left <= 0) break;
+          const stock = from.get(candidate.id) ?? 0;
+          const take = Math.min(stock, left);
+          if (take > 0) {
+            from.set(candidate.id, stock - take);
+            left -= take;
+          }
         }
+        return wanted - left;
       }
+      const fromOnHand = consume(onHandPool, required);
+      const fromIncoming = consume(incomingPool, required - fromOnHand);
+      incomingConsumed += fromIncoming;
+      const remaining = required - fromOnHand - fromIncoming;
 
       if (isRoot) {
         // Determine sourcing design for the badge before pushing line data.
@@ -285,8 +298,10 @@ export async function analyzeShortage({
           designators: row.designators,
           categoryName: row.category?.name ?? null,
           requiredQty: required,
-          availableQty: required - remaining,
-          gapQty: Math.max(remaining, 0),
+          availableQty: fromOnHand,
+          incomingQty: fromIncoming,
+          gapQty: required - fromOnHand,
+          gapAfterIncomingQty: remaining,
           matchCount: candidates.length,
           sourcingDesignName: sourcingDesign?.designName ?? null,
           sourcingDesignId: sourcingDesign?.designId ?? null,

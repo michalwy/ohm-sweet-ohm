@@ -179,6 +179,61 @@ describe("shortage analysis", () => {
     assert.equal(result.cycles.length, 0);
   });
 
+  test("on-order stock is not available now but covers the shortage after delivery (#364)", async () => {
+    const ws = await createTestWorkspace(uniqueSuffix());
+    const design = await createDesignWithRevision(ws, "Widget", "WIDGET-1");
+    const partA = await createLeafPart(ws, "PART-A", 2);
+    await prisma.part.update({ where: { id: partA.id }, data: { onOrderQty: 4 } });
+    await addPinnedLine(ws, design.revisionId, "R1-R8", 8, partA.id);
+
+    // required 8: 2 on hand, 4 on order → short 6 now, 2 after delivery; buy only 2.
+    const result = await analyzeShortage({
+      userId: ws.userId,
+      workspaceId: ws.workspaceId,
+      revisionId: design.revisionId,
+      targetQuantity: 1
+    });
+
+    const line = result.lines[0]!;
+    assert.equal(line.requiredQty, 8);
+    assert.equal(line.availableQty, 2);
+    assert.equal(line.incomingQty, 4);
+    assert.equal(line.gapQty, 6);
+    assert.equal(line.gapAfterIncomingQty, 2);
+    assert.equal(result.procurement.length, 1);
+    assert.equal(result.procurement[0]!.shortageQty, 2);
+    assert.equal(result.requiresIncoming, true);
+  });
+
+  test("a line covered only after delivery buys nothing and flags incoming (#364)", async () => {
+    const ws = await createTestWorkspace(uniqueSuffix());
+    const design = await createDesignWithRevision(ws, "Widget", "WIDGET-1");
+    // One line covered from stock on hand, one only by stock on order.
+    const partA = await createLeafPart(ws, "PART-A", 0);
+    const partB = await createLeafPart(ws, "PART-B", 3);
+    await prisma.part.update({ where: { id: partA.id }, data: { onOrderQty: 5 } });
+    await addPinnedLine(ws, design.revisionId, "R1-R3", 3, partB.id);
+    await addPinnedLine(ws, design.revisionId, "R4-R7", 4, partA.id);
+
+    const result = await analyzeShortage({
+      userId: ws.userId,
+      workspaceId: ws.workspaceId,
+      revisionId: design.revisionId,
+      targetQuantity: 1
+    });
+
+    const [first, second] = result.lines;
+    assert.equal(first!.availableQty, 3);
+    assert.equal(first!.incomingQty, 0);
+    assert.equal(first!.gapQty, 0);
+    assert.equal(second!.availableQty, 0);
+    assert.equal(second!.incomingQty, 4);
+    assert.equal(second!.gapQty, 4);
+    assert.equal(second!.gapAfterIncomingQty, 0);
+    assert.equal(result.procurement.length, 0);
+    assert.equal(result.requiresIncoming, true);
+  });
+
   test("simple shortage reports required/available/gap and procurement", async () => {
     const ws = await createTestWorkspace(uniqueSuffix());
     const design = await createDesignWithRevision(ws, "Widget", "WIDGET-1");

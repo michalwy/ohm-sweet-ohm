@@ -33,6 +33,14 @@ Part availability = `currentStock − reservedQty`. `allocatedQty`, `onOrderQty`
 `plannedQty` do **not** reduce it. This matches the availability formula already used across
 the parts list and build flow.
 
+**Amended 2026-12-16 (#364, the owner's decision).** Available means only what is physically on
+hand. Incoming stock (`onOrderQty + inProductionQty`) is a second, separate pool: per line, the
+on-hand stock of every matching part is consumed first, then incoming stock. Each line reports
+`availableQty` (on hand), `incomingQty`, `gapQty` (short now) and `gapAfterIncomingQty` (short
+after delivery). Procurement and sub-assembly explosion use the shortage after delivery, so stock
+already on order is not bought again; `requiresIncoming` is true when anything relies on incoming
+stock.
+
 ### Aggregate across matches
 
 A line's available quantity is the summed available stock of **all** parts matching its

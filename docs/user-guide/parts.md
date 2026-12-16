@@ -108,6 +108,25 @@ Attribute filter values are reflected in the URL and persist across page reloads
 5. Optionally choose a **Default location** — a storage location that will be pre-selected whenever you receive or move this part.
 6. Save.
 
+#### Adding A Part From A Supplier Search
+
+When a supplier integration is active for the workspace (DigiKey or TME, see
+[Integrations](integrations.md)), the add-part dialog searches it as you type the catalog number:
+
+1. Type at least 3 characters of the catalog number (2 for TME). After a short pause, a
+   **Supplier suggestions** list opens below the field; scroll it to load more results.
+2. Choose a suggestion. The catalog number, manufacturer and description are filled in from the
+   supplier.
+3. The **Supplier matching** dialog opens. Map the supplier's manufacturer, category and attributes
+   to your own manufacturer, categories and attributes, and adjust the values. Your mapping is
+   remembered and proposed the next time a part from that supplier uses the same names. Choose
+   **Skip matching** to keep only the filled-in fields; nothing is remembered then.
+4. Check the rest of the form (unit, categories, attribute values, default location) and save.
+
+Searching needs the **parts:write** permission. If the supplier cannot be reached, the dialog says
+that supplier search is unavailable, and the part can still be added by hand. Supplier search is
+offered only when adding a part, not when editing one.
+
 ### Editing Or Deleting A Part
 
 - Use row actions to open edit mode for a selected part.
