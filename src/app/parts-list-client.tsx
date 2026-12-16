@@ -1966,7 +1966,7 @@ export function PartsListClient({
                             <td className="px-3 py-2 align-middle">
                               <span className={[
                                 "inline-block rounded px-1.5 py-0.5 font-mono text-xs font-medium",
-                                entry.status === "RECEIVED"
+                                entry.status === "RECEIVED" || entry.status === "CLOSED"
                                   ? "bg-green-100 text-green-800"
                                   : entry.status === "ORDERED"
                                     ? "bg-amber-100 text-amber-800"

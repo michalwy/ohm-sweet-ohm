@@ -258,6 +258,8 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Mark a purchase order ordered", purchaseOrderApi.markPurchaseOrderOrderedImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("Receive purchase order items", purchaseOrderApi.receivePurchaseOrderItemsImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("Revert a purchase order to draft", purchaseOrderApi.revertPurchaseOrderToDraftImplementation, { readOnly: false, destructive: true }),
+  defineMcpTool("Close a purchase order", purchaseOrderApi.closePurchaseOrderImplementation, { readOnly: false, destructive: true }),
+  defineMcpTool("Cancel a purchase order", purchaseOrderApi.cancelPurchaseOrderImplementation, { readOnly: false, destructive: true }),
   defineMcpTool("List draft purchase orders", purchaseOrderApi.listDraftPurchaseOrdersImplementation, { readOnly: true }),
   defineMcpTool("Purchase history of a part", purchaseOrderApi.getPartPurchaseHistoryImplementation, { readOnly: true }),
   defineMcpTool("Search suppliers", purchaseOrderApi.searchSuppliersImplementation, { readOnly: true }),

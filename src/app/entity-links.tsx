@@ -29,7 +29,9 @@ const previewCopy = {
   name: "Name",
   statusDraft: "Draft",
   statusOrdered: "Ordered",
-  statusReceived: "Received"
+  statusReceived: "Received",
+  statusClosed: "Closed",
+  statusCancelled: "Cancelled"
 };
 
 type PreviewField = { label: string; value: string };
@@ -79,9 +81,11 @@ function EntityPreview<T>({
   );
 }
 
-function purchaseOrderStatusLabel(status: "DRAFT" | "ORDERED" | "RECEIVED") {
+function purchaseOrderStatusLabel(status: "DRAFT" | "ORDERED" | "RECEIVED" | "CLOSED" | "CANCELLED") {
   if (status === "DRAFT") return previewCopy.statusDraft;
   if (status === "ORDERED") return previewCopy.statusOrdered;
+  if (status === "CLOSED") return previewCopy.statusClosed;
+  if (status === "CANCELLED") return previewCopy.statusCancelled;
   return previewCopy.statusReceived;
 }
 

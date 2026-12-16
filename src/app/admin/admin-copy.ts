@@ -134,7 +134,13 @@ export const adminCopy = {
     reservedQty: "Reserved",
     inProductionQty: "In production"
   } as Record<string, string>,
-  orderStatus: { DRAFT: "Draft", ORDERED: "Ordered", RECEIVED: "Received" } as Record<string, string>,
+  orderStatus: {
+    DRAFT: "Draft",
+    ORDERED: "Ordered",
+    RECEIVED: "Received",
+    CLOSED: "Closed",
+    CANCELLED: "Cancelled"
+  } as Record<string, string>,
   workspacesSummary: (active: number, archived: number) =>
     `${active} active, ${archived} archived.`,
   openWorkspaces: "Open workspaces",

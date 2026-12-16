@@ -18,6 +18,13 @@ import { computeAllocatedUnitCosts } from "@/lib/purchaseOrderCostAllocation";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 
+/**
+ * An order's status (#408): DRAFT → ORDERED → RECEIVED (every item in full), or CLOSED (ended after a
+ * partial delivery) or CANCELLED (ended with nothing received). RECEIVED, CLOSED and CANCELLED are
+ * final: nothing more is received, edited or reverted.
+ */
+export type PurchaseOrderStatusValue = "DRAFT" | "ORDERED" | "RECEIVED" | "CLOSED" | "CANCELLED";
+
 export type PurchaseOrderItem = {
   id: string;
   partId: string | null;
@@ -55,7 +62,7 @@ export type PurchaseOrderDetail = {
   supplierId: string;
   supplierName: string;
   sourceShoppingListId: string | null;
-  status: "DRAFT" | "ORDERED" | "RECEIVED";
+  status: PurchaseOrderStatusValue;
   orderNumber: string | null;
   supplierOrderNumber: string | null;
   currency: string | null;
@@ -85,7 +92,7 @@ export type PurchaseOrderSummary = {
   id: string;
   supplierId: string;
   supplierName: string;
-  status: "DRAFT" | "ORDERED" | "RECEIVED";
+  status: PurchaseOrderStatusValue;
   orderNumber: string | null;
   supplierOrderNumber: string | null;
   currency: string | null;
@@ -129,7 +136,7 @@ export type PurchaseOrdersPageInput = {
   sortDirection?: PurchaseOrderSortDirection | null;
   pinnedId?: string | null;
   searchQuery?: string | null;
-  statusFilter?: "DRAFT" | "ORDERED" | "RECEIVED" | null;
+  statusFilter?: PurchaseOrderStatusValue | null;
   supplierIdFilter?: string | null;
   orderedAtFilter?: string | null;
   receivedAtFilter?: string | null;
@@ -172,7 +179,7 @@ type OrderNumberCursor = { orderNumber: string | null; id: string };
 type CreatedAtCursor = { createdAt: string; id: string };
 type OffsetCursor = { offset: number };
 
-const STATUS_RANK: Record<string, number> = { DRAFT: 0, ORDERED: 1, RECEIVED: 2 };
+const STATUS_RANK: Record<string, number> = { DRAFT: 0, ORDERED: 1, RECEIVED: 2, CLOSED: 3, CANCELLED: 4 };
 const TOTAL_SORT_COLS = new Set(["totalNetValue", "totalGrossValue", "totalNetValuePrimary", "totalGrossValuePrimary"]);
 
 const orderSelectShape = {
@@ -201,7 +208,7 @@ const orderSelectShape = {
 
 function toOrderSummary(order: {
   id: string;
-  status: "DRAFT" | "ORDERED" | "RECEIVED";
+  status: PurchaseOrderStatusValue;
   orderNumber: string | null;
   supplierOrderNumber: string | null;
   currency: string | null;
@@ -691,10 +698,7 @@ export async function updatePurchaseOrder(input: {
   notes?: string | null;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-
-  if (order.status === "RECEIVED") {
-    throw new Error("order-already-received");
-  }
+  assertOrderOpen(order.status);
 
   if (input.supplierId && input.supplierId !== order.supplierId) {
     await assertSupplierBelongsToWorkspace(input.workspaceId, input.supplierId);
@@ -724,9 +728,7 @@ export async function updatePurchaseOrder(input: {
     // Under the order's lock, so a tax-rate change cannot overlap a receive that reads the gross
     // values it changes (#370, #374).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
-    if (locked.status === "RECEIVED") {
-      throw new Error("order-already-received");
-    }
+    assertOrderOpen(locked.status);
     // Once anything is received only the notes and the supplier's order number may change; a field
     // sent with the value it already has is not a change, so a caller that sends the whole order
     // back with new notes still works.
@@ -804,7 +806,7 @@ export async function deletePurchaseOrder(input: {
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
 
-  if (order.status === "RECEIVED") {
+  if (order.status === "RECEIVED" || order.status === "CLOSED") {
     throw new Error("received-orders-cannot-be-deleted");
   }
 
@@ -812,7 +814,7 @@ export async function deletePurchaseOrder(input: {
     // The status above may be stale: re-read it under the order's lock, so a delete that overlaps
     // a receive, a transition or another delete takes the quantities back exactly once (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
-    if (locked.status === "RECEIVED") {
+    if (locked.status === "RECEIVED" || locked.status === "CLOSED") {
       throw new Error("received-orders-cannot-be-deleted");
     }
     await assertNothingReceived(tx, input.orderId);
@@ -825,12 +827,15 @@ export async function deletePurchaseOrder(input: {
     await tx.purchaseOrder.delete({ where: { id: input.orderId } });
 
     // A draft order's items count as planned, an ordered one's as on order (nothing of it was
-    // received, see above). Items made from a shopping list hand their part back to the list item.
-    for (const [partId, delta] of sumQtyByPartId(items)) {
-      await tx.part.update({
-        where: { id: partId },
-        data: locked.status === "DRAFT" ? { plannedQty: { decrement: delta } } : { onOrderQty: { decrement: delta } }
-      });
+    // received, see above), and a cancelled one's as neither any more (#408). Items made from a
+    // shopping list hand their part back to the list item.
+    if (locked.status !== "CANCELLED") {
+      for (const [partId, delta] of sumQtyByPartId(items)) {
+        await tx.part.update({
+          where: { id: partId },
+          data: locked.status === "DRAFT" ? { plannedQty: { decrement: delta } } : { onOrderQty: { decrement: delta } }
+        });
+      }
     }
     await restorePlannedForShoppingListItems(
       tx,
@@ -935,9 +940,7 @@ export async function addOrderItem(input: {
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
 
-  if (order.status === "RECEIVED") {
-    throw new Error("order-already-received");
-  }
+  assertOrderOpen(order.status);
 
   const normalizedDescription = normalizeOptionalText(input.description);
   if (!input.partId && !normalizedDescription) {
@@ -987,9 +990,7 @@ export async function addOrderItem(input: {
     // Under the order's lock, so the item change and the quantities it moves follow the order's
     // status as it is now, not as it was before an overlapping transition or receive (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
-    if (locked.status === "RECEIVED") {
-      throw new Error("order-already-received");
-    }
+    assertOrderOpen(locked.status);
     await assertNothingReceived(tx, input.orderId);
 
     // The list item it is made from stops counting as planned, unless something was made from it
@@ -1057,9 +1058,7 @@ export async function updateOrderItem(input: {
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
 
-  if (order.status === "RECEIVED") {
-    throw new Error("order-already-received");
-  }
+  assertOrderOpen(order.status);
 
   await assertItemBelongsToOrder(input.orderId, input.itemId);
 
@@ -1104,9 +1103,7 @@ export async function updateOrderItem(input: {
     // Under the order's lock, so the item change and the quantities it moves follow the order's
     // status as it is now, not as it was before an overlapping transition or receive (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
-    if (locked.status === "RECEIVED") {
-      throw new Error("order-already-received");
-    }
+    assertOrderOpen(locked.status);
     await assertNothingReceived(tx, input.orderId);
 
     const currentItem = await tx.purchaseOrderItem.findUniqueOrThrow({
@@ -1152,9 +1149,7 @@ export async function removeOrderItem(input: {
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
 
-  if (order.status === "RECEIVED") {
-    throw new Error("order-already-received");
-  }
+  assertOrderOpen(order.status);
 
   await assertItemBelongsToOrder(input.orderId, input.itemId);
 
@@ -1162,9 +1157,7 @@ export async function removeOrderItem(input: {
     // Under the order's lock, so the item change and the quantities it moves follow the order's
     // status as it is now, not as it was before an overlapping transition or receive (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
-    if (locked.status === "RECEIVED") {
-      throw new Error("order-already-received");
-    }
+    assertOrderOpen(locked.status);
     await assertNothingReceived(tx, input.orderId);
 
     const item = await tx.purchaseOrderItem.findUniqueOrThrow({
@@ -1197,7 +1190,7 @@ export async function addAdditionalCost(input: {
   taxRate?: string | null;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertAdditionalCostsEditable(input.orderId);
+  await assertAdditionalCostsEditable(input.orderId, order.status);
 
   const label = normalizeOptionalText(input.label);
   if (!label) throw new Error("missing-required-fields");
@@ -1232,7 +1225,7 @@ export async function updateAdditionalCost(input: {
   taxRate?: string | null;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertAdditionalCostsEditable(input.orderId);
+  await assertAdditionalCostsEditable(input.orderId, order.status);
   await assertAdditionalCostBelongsToOrder(input.orderId, input.costId);
 
   const label = normalizeOptionalText(input.label);
@@ -1262,8 +1255,8 @@ export async function deleteAdditionalCost(input: {
   orderId: string;
   costId: string;
 }) {
-  await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertAdditionalCostsEditable(input.orderId);
+  const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
+  await assertAdditionalCostsEditable(input.orderId, order.status);
   await assertAdditionalCostBelongsToOrder(input.orderId, input.costId);
 
   await prisma.$transaction(async (tx) => {
@@ -1437,6 +1430,9 @@ export async function getPurchaseOrderCreateDefaults(workspaceId: string, suppli
   };
 }
 
+/** An item received beyond its ordered quantity, as a receipt reports it (#408). */
+export type OverDelivery = { itemId: string; orderedQuantity: string; receivedQuantity: string };
+
 export type ReceiveItemInput = {
   itemId: string;
   quantity: string;
@@ -1528,6 +1524,7 @@ export async function receiveItems(input: {
 
     // Validate every item before the first write.
     const receipts = [];
+    const overDeliveries: OverDelivery[] = [];
     for (const receiveInput of input.items) {
       const orderItem = orderItemsById.get(receiveInput.itemId)!;
       const qty = parseQuantity(receiveInput.quantity);
@@ -1537,9 +1534,19 @@ export async function receiveItems(input: {
         throw new Error("fractional-quantity-not-allowed");
       }
 
-      const remaining = new Prisma.Decimal(orderItem.quantity).minus(orderItem.receivedQuantity);
-      if (qty.greaterThan(remaining)) {
-        throw new Error("receive-exceeds-ordered-quantity");
+      // More than is still outstanding may arrive (the owner, 2026-12-16, #408): the whole
+      // quantity goes into stock, only the outstanding part leaves On order, and the caller is warned.
+      const outstanding = Prisma.Decimal.max(
+        new Prisma.Decimal(orderItem.quantity).minus(orderItem.receivedQuantity),
+        0
+      );
+      const covered = Prisma.Decimal.min(qty, outstanding);
+      if (qty.greaterThan(outstanding)) {
+        overDeliveries.push({
+          itemId: orderItem.id,
+          orderedQuantity: new Prisma.Decimal(orderItem.quantity).toString(),
+          receivedQuantity: new Prisma.Decimal(orderItem.receivedQuantity).plus(qty).toString()
+        });
       }
 
       if (orderItem.partId !== null) {
@@ -1549,7 +1556,7 @@ export async function receiveItems(input: {
         });
       }
 
-      receipts.push({ orderItem, qty, locationId: receiveInput.locationId });
+      receipts.push({ orderItem, qty, covered, locationId: receiveInput.locationId });
     }
 
     // Additional costs (shipping, customs, etc.) are spread across the order's line
@@ -1581,7 +1588,7 @@ export async function receiveItems(input: {
       ? new Map<string, number>()
       : computeAllocatedUnitCosts(allocationBase, totalAdditionalCostsGross.toNumber());
 
-    for (const { orderItem, qty, locationId } of receipts) {
+    for (const { orderItem, qty, covered, locationId } of receipts) {
       // Compute unit cost for inventory tracking, including this item's allocated
       // share of the order's additional costs.
       // toFixed(10) strips floating-point noise (e.g. 8.4/7 -> 1.2000000000000002)
@@ -1630,6 +1637,17 @@ export async function receiveItems(input: {
         }
       }
 
+      // An over-delivery spreads the line's cost over every unit received (the owner, 2026-12-16,
+      // #408): the units of this receipt that were still outstanding carry their cost, and it is
+      // shared by all the units of this receipt. Units beyond the ordered quantity in a later
+      // receipt therefore come at no cost, and the line's whole cost is booked exactly once.
+      if (!covered.equals(qty)) {
+        const share = covered.div(qty);
+        unitCost = unitCost?.mul(share) ?? null;
+        unitCostPrimary = unitCostPrimary?.mul(share) ?? null;
+        unitGrossCostPrimary = unitGrossCostPrimary?.mul(share).toDecimalPlaces(8) ?? null;
+      }
+
       if (orderItem.partId !== null) {
         // In this transaction, so the receipt, the new average cost and the stock change
         // commit together with the order's own counters, or not at all (#370).
@@ -1646,10 +1664,12 @@ export async function receiveItems(input: {
           unitGrossCostPrimary
         });
 
-        await tx.part.update({
-          where: { id: orderItem.partId },
-          data: { onOrderQty: { decrement: qty } }
-        });
+        if (!covered.isZero()) {
+          await tx.part.update({
+            where: { id: orderItem.partId },
+            data: { onOrderQty: { decrement: covered } }
+          });
+        }
       }
 
       await tx.purchaseOrderItem.update({
@@ -1675,16 +1695,82 @@ export async function receiveItems(input: {
         data: { status: "RECEIVED", receivedAt: new Date() }
       });
     }
+
+    return { overDeliveries };
   }, LARGE_TRANSACTION_OPTIONS);
+}
+
+/**
+ * Ends an ordered order after a partial delivery (the owner, 2026-12-16, #408): what was not
+ * delivered leaves On order, nothing more can be received, and the order is CLOSED with what it
+ * delivered. An order with nothing received is cancelled instead (`cancelOrder`).
+ */
+export async function closeOrder(input: { workspaceId: string; orderId: string }) {
+  await prisma.$transaction(async (tx) => {
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    assertOrderReceivable(locked.status);
+    if (!(await hasReceivedAnything(tx, input.orderId))) {
+      throw new Error("order-nothing-received");
+    }
+
+    const items = await tx.purchaseOrderItem.findMany({
+      where: { purchaseOrderId: input.orderId, partId: { not: null } },
+      select: { partId: true, quantity: true, receivedQuantity: true }
+    });
+    const undelivered = items
+      .map((item) => ({
+        partId: item.partId,
+        quantity: Prisma.Decimal.max(new Prisma.Decimal(item.quantity).minus(item.receivedQuantity), 0)
+      }))
+      .filter((item) => !item.quantity.isZero());
+    for (const [partId, delta] of sumQtyByPartId(undelivered)) {
+      await tx.part.update({ where: { id: partId }, data: { onOrderQty: { decrement: delta } } });
+    }
+
+    await tx.purchaseOrder.update({
+      where: { id: input.orderId },
+      data: { status: "CLOSED", receivedAt: new Date() }
+    });
+  });
+}
+
+/**
+ * Cancels an ordered order with nothing received (the owner, 2026-12-16, #408): its whole quantity
+ * leaves On order and it becomes CANCELLED, final. Once anything is received it can only be closed.
+ */
+export async function cancelOrder(input: { workspaceId: string; orderId: string }) {
+  await prisma.$transaction(async (tx) => {
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    assertOrderReceivable(locked.status);
+    await assertNothingReceived(tx, input.orderId);
+
+    const items = await tx.purchaseOrderItem.findMany({
+      where: { purchaseOrderId: input.orderId, partId: { not: null } },
+      select: { partId: true, quantity: true }
+    });
+    for (const [partId, delta] of sumQtyByPartId(items)) {
+      await tx.part.update({ where: { id: partId }, data: { onOrderQty: { decrement: delta } } });
+    }
+
+    await tx.purchaseOrder.update({ where: { id: input.orderId }, data: { status: "CANCELLED" } });
+  });
 }
 
 function assertOrderReceivable(status: string) {
   if (status === "DRAFT") {
     throw new Error("order-not-ordered");
   }
-  if (status === "RECEIVED") {
-    throw new Error("order-already-received");
-  }
+  assertOrderOpen(status);
+}
+
+/**
+ * A received, closed or cancelled order is final: nothing on it changes any more (#408). Each says
+ * why in its own error.
+ */
+function assertOrderOpen(status: string) {
+  if (status === "RECEIVED") throw new Error("order-already-received");
+  if (status === "CLOSED") throw new Error("order-closed");
+  if (status === "CANCELLED") throw new Error("order-cancelled");
 }
 
 function rateKey(currency: string, date: Date) {
@@ -2092,7 +2178,8 @@ async function assertAdditionalCostBelongsToOrder(orderId: string, costId: strin
   if (!cost) throw new Error("additional-cost-not-found");
 }
 
-async function assertAdditionalCostsEditable(orderId: string) {
+async function assertAdditionalCostsEditable(orderId: string, status: string) {
+  assertOrderOpen(status);
   const receivedItem = await prisma.purchaseOrderItem.findFirst({
     where: { purchaseOrderId: orderId, receivedQuantity: { gt: 0 } },
     select: { id: true }
@@ -2198,7 +2285,7 @@ export type PartPurchaseOrderHistoryItem = {
   orderId: string;
   orderNumber: string | null;
   supplierName: string;
-  status: "DRAFT" | "ORDERED" | "RECEIVED";
+  status: PurchaseOrderStatusValue;
   orderedAt: string | null;
   quantity: string;
   unitPriceNet: string | null;

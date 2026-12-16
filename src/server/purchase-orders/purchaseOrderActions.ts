@@ -19,6 +19,8 @@ import {
   receiveItems,
   removeOrderItem,
   revertOrderToDraft,
+  closeOrder,
+  cancelOrder,
   updateAdditionalCost,
   type DraftPurchaseOrderOption,
   type PartPurchaseOrderHistoryItem,
@@ -26,6 +28,7 @@ import {
   type PurchaseOrderSummary,
   type PurchaseOrdersPageInput,
   type ReceiveItemInput,
+  type OverDelivery,
   type SupplierLookupResult,
   updateOrderItem,
   updatePurchaseOrder
@@ -378,15 +381,42 @@ export async function receiveItemsForWorkspace(input: {
   workspaceSlug: string;
   orderId: string;
   items: ReceiveItemInput[];
+}): Promise<PurchaseOrderActionResult<{ overDeliveries: OverDelivery[] }>> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    return success(
+      await receiveItems({
+        workspaceId: context.workspace.id,
+        orderId: input.orderId,
+        createdByUserId: context.user.id,
+        items: input.items
+      })
+    );
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function closeOrderForWorkspace(input: {
+  workspaceSlug: string;
+  orderId: string;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
-    await receiveItems({
-      workspaceId: context.workspace.id,
-      orderId: input.orderId,
-      createdByUserId: context.user.id,
-      items: input.items
-    });
+    await closeOrder({ workspaceId: context.workspace.id, orderId: input.orderId });
+    return success(null);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function cancelOrderForWorkspace(input: {
+  workspaceSlug: string;
+  orderId: string;
+}): Promise<PurchaseOrderActionResult<null>> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    await cancelOrder({ workspaceId: context.workspace.id, orderId: input.orderId });
     return success(null);
   } catch (error) {
     return failure(error);

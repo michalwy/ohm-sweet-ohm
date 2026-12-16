@@ -218,6 +218,8 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     markOrderedForWorkspace: { tool: "mark_purchase_order_ordered" },
     receiveItemsForWorkspace: { tool: "receive_purchase_order_items" },
     revertOrderToDraftForWorkspace: { tool: "revert_purchase_order_to_draft" },
+    closeOrderForWorkspace: { tool: "close_purchase_order" },
+    cancelOrderForWorkspace: { tool: "cancel_purchase_order" },
     getExchangeRateForWorkspace: { tool: "get_exchange_rate" },
     getDraftPurchaseOrdersForWorkspace: { tool: "list_draft_purchase_orders" },
     addMultipleOrderItemsForWorkspace: { tool: "add_purchase_order_items" },

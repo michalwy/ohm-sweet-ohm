@@ -435,7 +435,7 @@ describe("purchase orders — receive flow", () => {
     assert.equal(entries[1].quantity.toString(), "4");
   });
 
-  test("rejects receive exceeding ordered quantity", async () => {
+  test("receiving more than ordered books it all into stock and warns (#408)", async () => {
     const suffix = uniqueSuffix("exceed-qty");
     const { workspaceId, supplierId, partId, locationId, userId } = await createFixture(suffix);
 
@@ -443,16 +443,20 @@ describe("purchase orders — receive flow", () => {
     const item = await addOrderItem({ workspaceId, orderId: order.id, partId, quantity: "3" });
     await markOrdered({ workspaceId, orderId: order.id });
 
-    await assert.rejects(
-      () =>
-        receiveItems({
-          workspaceId,
-          orderId: order.id,
-          createdByUserId: userId,
-          items: [{ itemId: item.id, quantity: "10", locationId }]
-        }),
-      { message: "receive-exceeds-ordered-quantity" }
-    );
+    const result = await receiveItems({
+      workspaceId,
+      orderId: order.id,
+      createdByUserId: userId,
+      items: [{ itemId: item.id, quantity: "10", locationId }]
+    });
+
+    assert.deepEqual(result.overDeliveries, [
+      { itemId: item.id, orderedQuantity: "3", receivedQuantity: "10" }
+    ]);
+    const part = await prisma.part.findUniqueOrThrow({ where: { id: partId } });
+    assert.equal(part.currentStock.toString(), "10");
+    assert.equal(part.onOrderQty.toString(), "0");
+    assert.equal((await getPurchaseOrderDetail(workspaceId, order.id))?.status, "RECEIVED");
   });
 
   test("rejects receive to an archived location", async () => {
