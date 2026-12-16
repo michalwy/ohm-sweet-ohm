@@ -172,9 +172,9 @@ export async function updateStorageLocation(input: {
     await assertLocationHasZeroStock(input.workspaceId, input.locationId);
   }
 
-  // Archived locations take no new movements (ADR 0013), so a build that will still issue from or
-  // assemble into this location could not finish (#376).
-  if (becomesArchived) {
+  // Archived and organizational locations take no new movements (ADR 0013), so a build that will
+  // still issue from or assemble into this location could not finish (#376, #390).
+  if (becomesArchived || becomesOrganizational) {
     await assertLocationNotUsedByActiveBuild(input.workspaceId, input.locationId);
   }
 

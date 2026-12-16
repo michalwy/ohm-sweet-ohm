@@ -22,6 +22,7 @@ import {
 /**
  * #376: a location that a build which is not completed or cancelled will still issue from or
  * assemble into cannot be archived, because archived locations take no new movements (ADR 0013).
+ * #390: the same holds for making such a location organizational.
  */
 
 async function createScenario() {
@@ -130,6 +131,43 @@ async function archive(workspaceId: string, id: string) {
     return (error as Error).message;
   }
 }
+
+async function makeOrganizational(workspaceId: string, id: string) {
+  try {
+    await patchStorageLocation({ workspaceId, id, isAssignable: false });
+    return "organizational";
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+describe("making a location a build uses organizational (#390)", () => {
+  test("refused while the build is not completed or cancelled, allowed after cancelling", async () => {
+    const scenario = await createScenario();
+    const { workspaceId, userId, buildId } = scenario;
+
+    // Output location while allocating, and again once started.
+    assert.equal(
+      await makeOrganizational(workspaceId, scenario.outputId),
+      "location-used-by-active-build"
+    );
+    const started = await startBuild({ userId, workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+    assert.equal(
+      await makeOrganizational(workspaceId, scenario.outputId),
+      "location-used-by-active-build"
+    );
+    // A location no build uses is unaffected.
+    assert.equal(await makeOrganizational(workspaceId, scenario.spareId), "organizational");
+
+    // The source still holds stock, so the stock rule answers first.
+    assert.equal(await makeOrganizational(workspaceId, scenario.sourceId), "location-has-stock");
+
+    const cancelled = await cancelBuild({ userId, workspaceId, buildId });
+    assert.ok(cancelled.ok, JSON.stringify(cancelled));
+    assert.equal(await makeOrganizational(workspaceId, scenario.outputId), "organizational");
+  });
+});
 
 describe("archiving a location a build uses (#376)", () => {
   test("refused while the build allocates, is started or in progress; allowed once completed", async () => {

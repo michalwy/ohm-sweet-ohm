@@ -18,8 +18,9 @@ Archived location behavior:
 - archived locations cannot be used as source or destination in new stock movements
 - if an archived location still has stock, it remains visible in part stock breakdown with an archived marker
 - archiving is blocked while a location has non-zero stock; move or adjust stock to zero first
-- archiving is also blocked while a build that is not completed or cancelled takes parts from the
-  location or puts its output there; complete or cancel the build, or change its locations, first
+- archiving, or making the location organizational, is also blocked while a build that is not
+  completed or cancelled takes parts from the location or puts its output there; complete or cancel
+  the build, or change its locations, first
 
 An organizational location never holds stock itself, so a location that still has stock cannot be
 made organizational; move or adjust its stock to zero first.

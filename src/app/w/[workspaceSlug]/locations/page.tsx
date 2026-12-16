@@ -117,7 +117,7 @@ const copy = {
   locationHasStock:
     "This location still has stock. Move or adjust stock to zero before archiving it or making it organizational.",
   locationUsedByActiveBuild:
-    "A build that is not completed or cancelled takes parts from or puts its output in this location. Complete or cancel it, or change its locations, before archiving.",
+    "A build that is not completed or cancelled takes parts from or puts its output in this location. Complete or cancel it, or change its locations, before archiving it or making it organizational.",
   databaseUnavailable:
     "Database is not available, so locations cannot be managed right now.",
   storedParts: "Stored parts",
