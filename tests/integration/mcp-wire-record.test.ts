@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
+import { getAppVersion } from "../../src/lib/version";
 import { prisma } from "../../src/server/db/prisma";
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
@@ -22,6 +23,10 @@ import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
  * A change that is meant to alter what a client sees updates the record in the same pull request:
  * `OSO_UPDATE_MCP_RECORD=1 pnpm test:integration` rewrites the files under `records/`, and the
  * diff of those files is the reviewable change.
+ *
+ * Revision 2026-07-28 (#346) is recorded beside it: its `server/discover` answer, and its
+ * `tools/list` answer, which must be the member's record plus only the fields that revision itself
+ * adds to a cacheable result.
  */
 
 const endpoint = new URL("http://localhost/api/mcp");
@@ -42,6 +47,43 @@ async function rpc(token: string, method: string, params: Record<string, unknown
         ...(method === "initialize" ? {} : { "mcp-protocol-version": PROTOCOL_VERSION })
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+    })
+  );
+
+  assert.equal(response.status, 200, `${method} answered ${response.status}`);
+  assert.match(response.headers.get("content-type") ?? "", /^application\/json/);
+
+  return (await response.json()) as Record<string, unknown>;
+}
+
+/** The revision a 2026-07-28 client names in every request's envelope and header (#346). */
+const MODERN_REVISION = "2026-07-28";
+
+/** One request as a 2026-07-28 client sends it: the `_meta` envelope and the standard headers. */
+async function modernRpc(token: string, method: string, params: Record<string, unknown> = {}) {
+  const response = await mcpPost(
+    new Request(endpoint, {
+      method: "POST",
+      headers: {
+        ...bearer(token),
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": MODERN_REVISION,
+        "mcp-method": method
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": MODERN_REVISION,
+            "io.modelcontextprotocol/clientInfo": { name: "oso-record", version: "1.0.0" },
+            "io.modelcontextprotocol/clientCapabilities": {}
+          }
+        }
+      })
     })
   );
 
@@ -215,5 +257,29 @@ describe("MCP wire record (#345)", () => {
       "mcp-unknown-tool",
       await rpc(value, "tools/call", { name: "no_such_tool", arguments: {} })
     );
+  });
+
+  test("server/discover on 2026-07-28 answers as recorded", async () => {
+    const { workspace, owner } = await createApiTestWorkspace("mcp-record-discover");
+    const { value } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+
+    await matchesRecord("mcp-server-discover", await modernRpc(value, "server/discover"));
+  });
+
+  test("tools/list on 2026-07-28 is the recorded list plus the revision's cache fields", async () => {
+    const { workspace, owner } = await createApiTestWorkspace("mcp-record-modern-list");
+    const { value } = await createTestToken(owner.id, workspace.id, { access: "read-write" });
+
+    const answer = (await modernRpc(value, "tools/list")) as ToolsListAnswer;
+    const member = (await readRecord("mcp-tools-list-member")) as ToolsListAnswer;
+    const { tools, ...added } = answer.result as { tools: unknown[] } & Record<string, unknown>;
+
+    assert.deepEqual(tools, member.result.tools, "the same tools, byte for byte");
+    assert.deepEqual(added, {
+      resultType: "complete",
+      ttlMs: 0,
+      cacheScope: "private",
+      _meta: { "io.modelcontextprotocol/serverInfo": { name: "ohm-sweet-ohm", title: "OhmSweetOhm", version: getAppVersion() } }
+    });
   });
 });

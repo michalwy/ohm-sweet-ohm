@@ -89,6 +89,19 @@ server, stable tool names. This ADR keeps all of them.
   (reading). If the framing proves a problem in practice, #346 may keep the present JSON-only
   wiring for 2025-era requests behind the SDK's `isLegacyRequest` predicate; that is the same
   decision.
+- *Built 2026-12-16 by #346*, with that variant: `isLegacyRequest` routes each authenticated request.
+  A 2026-07-28 request goes to `createMcpHandler` with `legacy: 'reject'`, whose factory receives the
+  app's actor in `authInfo` (§ 5); a 2025-era request goes to the stateless JSON-only transport of
+  before. So a 2025-era client sees exactly what it saw before #346 — every answer one plain JSON
+  body — apart from the server's version, and the one thing that changed for it is a request that
+  names 2026-07-28 in its header without the envelope: it now gets the new revision's `-32602`
+  instead of "unsupported protocol version" (the wire record shows both). The reason is risk, not a
+  defect found: connected clients (the claude.ai connector among them) keep the framing they were
+  tested with, and the variant is the SDK's documented composition, its predicate being the entry's
+  own classification. On 2026-07-28 answers are plain JSON too, since no handler emits a message
+  before its result, except the acknowledgement of a `subscriptions/listen` below. `server/discover` carries the SDK's default cache scope, also `private`. A
+  `subscriptions/listen` is acknowledged and closed at once, in one short event stream, the server
+  declaring no `listChanged`, so no stream outlives its request in either generation.
 - **The server reports the app's real version** in its identity, in place of the constant `"1"`.
 - **The tool list is private to its caller.** An instance administrator is offered the `admin_…`
   tools and nobody else is (#324). The specification allows a tool list to "vary by the

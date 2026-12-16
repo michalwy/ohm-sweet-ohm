@@ -99,8 +99,10 @@ client for your language. It always describes the version of OSO you are running
 ## 3. Connect Claude (MCP)
 
 The MCP server is at `https://oso.example.com/api/mcp`. It is a **remote** MCP server using
-**Streamable HTTP**, authenticated by the same `Authorization: Bearer <token>` header. Once
-connected, ask the assistant something like *"Who am I in OSO?"* — its `whoami` tool tells it the
+**Streamable HTTP**, authenticated by the same `Authorization: Bearer <token>` header. It speaks
+MCP protocol revision **2026-07-28** and, for clients that have not moved to it yet, the earlier
+revisions up to **2025-11-25**, on the same address: your client picks, and there is nothing to set
+up. Once connected, ask the assistant something like *"Who am I in OSO?"* — its `whoami` tool tells it the
 user, the workspace and the permissions it has.
 
 The assistant acts in the token's workspace only, with the token's permissions. Tools that only

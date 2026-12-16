@@ -31,7 +31,9 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   or other server-side domain rules.
 - **The MCP wire record** (#345): `mcp-wire-record.test.ts` compares what `/api/mcp` answers on the
   wire — the complete `tools/list` for a member and for an instance administrator, `initialize`, the
-  unknown-tool error and the protocol revisions served — with the JSON files in
+  unknown-tool error, the protocol revisions served and, on revision 2026-07-28 (#346),
+  `server/discover` and a `tools/list` that must be the member's record plus only the cache fields
+  that revision adds — with the JSON files in
   `tests/integration/records/`. A change meant to alter what an MCP client sees (a tool, a
   description, a schema, a revision) rewrites them in the same pull request with
   `OSO_UPDATE_MCP_RECORD=1` set for that test file, and the diff of those files shows the change; a
