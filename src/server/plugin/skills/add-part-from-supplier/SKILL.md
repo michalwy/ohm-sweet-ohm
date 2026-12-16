@@ -9,8 +9,9 @@ OSO can search the workspace's active supplier (DigiKey or TME) with the workspa
 credentials, as the add-part dialog does, and create the part from the result. A part is unique in
 the workspace by its manufacturer and catalog number.
 
-1. Call `whoami` to see the workspace and your permissions. Searching the supplier and creating a
-   part both need write access to parts.
+1. Call `whoami` to see the workspaces you can act in and your permissions in each. When there are
+   several, agree with the user which one, and pass its slug as `workspace` in every call. Searching
+   the supplier and creating a part both need write access to parts.
 2. Check that the part is not in OSO already: search `list_parts` for the catalog number.
 3. Search the supplier with `search_supplier_parts` (a catalog number, a manufacturer or
    keywords). Show the user the results and let them pick one when more than one fits. If the

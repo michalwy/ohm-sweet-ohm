@@ -1,6 +1,6 @@
 import "server-only";
 
-import { implementOperation } from "@/server/api/execute";
+import { implementUserOperation } from "@/server/api/execute";
 
 import { listApiTokensOperation, revokeApiTokenOperation } from "./apiTokenOperations";
 import { listApiTokensForUser, revokeApiToken, type ApiTokenSummary } from "./apiTokens";
@@ -24,11 +24,11 @@ function toTokenOutput(token: ApiTokenSummary) {
   };
 }
 
-export const listApiTokensImplementation = implementOperation(listApiTokensOperation, async (actor) => ({
+export const listApiTokensImplementation = implementUserOperation(listApiTokensOperation, async (actor) => ({
   tokens: (await listApiTokensForUser(actor.user.id)).map(toTokenOutput)
 }));
 
-export const revokeApiTokenImplementation = implementOperation(
+export const revokeApiTokenImplementation = implementUserOperation(
   revokeApiTokenOperation,
   async (actor, input) => {
     await revokeApiToken(actor.user.id, input.tokenId);

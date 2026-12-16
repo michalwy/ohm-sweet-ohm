@@ -79,17 +79,19 @@ token: that is only done here.
 
 **Settings → Connected apps** lists the apps you connected to OSO by signing in and approving them —
 for example OSO added as a **custom connector in claude.ai** ([API and MCP](api-and-mcp.md#claudeai-custom-connector)).
-It shows, for each app, the workspace it acts in, its access (read-only or read-write), when you
-connected it and when it was last used. The page lists all your apps, from every workspace.
+It shows, for each app, the workspaces it reaches — the ones you ticked, or **All workspaces** —
+its access (read-only or read-write), when you connected it and when it was last used. The page
+lists all your apps, from every workspace.
 
-A connected app works like an API token you never have to copy: it acts as **you**, in the one
-workspace you chose when you approved it, never with more than your roles there allow, and only
-through the MCP server (`/api/mcp`) — not the REST API. Its access lasts until you disconnect it;
+A connected app works like an API token you never have to copy: it acts as **you**, in the
+workspaces you chose when you approved it, one workspace per call, never with more than your roles
+in that workspace allow, and only through the MCP server (`/api/mcp`) — not the REST API. **All
+workspaces** includes workspaces you create or join later. Its access lasts until you disconnect it;
 the app renews it by itself.
 
-Select **Disconnect** on its row and confirm to take its access away at once: its next call is
-refused, and to use it again you connect it again. Approving the same app again (for example to
-pick another workspace) replaces the earlier approval. An assistant connected through MCP can list
+Select **Disconnect** on its row and confirm to take its access away at once, in every workspace:
+its next call is refused, and to use it again you connect it again. Approving the same app again
+(for example to choose other workspaces) replaces the earlier approval. An assistant connected through MCP can list
 your connected apps and disconnect one too (`list_connected_apps`, `disconnect_connected_app`), if
 its own connection may write.
 

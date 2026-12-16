@@ -13,17 +13,38 @@ import {
   type ToolAnnotations
 } from "@modelcontextprotocol/server";
 
-import type { WorkspaceActor } from "@/server/access-control/actor";
+import {
+  resolveTokenActor,
+  userActorFromWorkspaceActor,
+  type UserActor,
+  type WorkspaceActor,
+  type WorkspaceSummary
+} from "@/server/access-control/actor";
 import { executeOperation } from "@/server/api/execute";
-import { getOperationJsonSchemas } from "@/server/api/operations";
+import { getOperationJsonSchemas, type OperationError } from "@/server/api/operations";
 import { readBearerToken } from "@/server/api/bearer";
 import { jsonResponse, unauthorizedFailure } from "@/server/api/rest";
-import { resolveWorkspaceActor } from "@/server/auth/currentActor";
-import { getOAuthBaseUrl, isOAuthAccessToken } from "@/server/oauth/oauthServer";
+import {
+  connectedAppUserActor,
+  listConnectedAppWorkspaces,
+  resolveConnectedAppWorkspaceActor
+} from "@/server/oauth/connectedAppAccess";
+import {
+  getOAuthBaseUrl,
+  isOAuthAccessToken,
+  recordOAuthGrantUse,
+  resolveOAuthConnection
+} from "@/server/oauth/oauthServer";
 import { oauthUrls } from "@/server/oauth/oauthValues";
 import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getAppVersion } from "@/lib/version";
 import { adminMcpTools, mcpTools, type McpTool, type McpToolBehavior } from "@/server/mcp/tools";
+import {
+  chooseCallWorkspace,
+  splitWorkspaceArgument,
+  withWorkspaceArgument,
+  workspaceNotFoundError
+} from "@/server/mcp/workspaceArgument";
 
 /**
  * The MCP server at `/api/mcp` (#275): Streamable HTTP, inside the app (ADR 0030, ADR 0032).
@@ -36,15 +57,19 @@ import { adminMcpTools, mcpTools, type McpTool, type McpToolBehavior } from "@/s
  * `createMcpServer`, builds the server for both, so they cannot offer different tools.
  *
  * **Stateless** in both: every HTTP request is authenticated by its own bearer token, *before* the
- * SDK sees it, and served by a fresh server bound to that token's actor. No MCP session id and no
- * stream that outlives a request. Nothing outlives a request, so a revoked token or a lost role
- * takes effect on the next call, and the app needs no session store.
+ * SDK sees it, and served by a fresh server bound to that token's caller. No MCP session id and no
+ * stream that outlives a request. Nothing outlives a request, so a revoked token, a changed scope
+ * or a lost role takes effect on the next call, and the app needs no session store.
+ *
+ * **One workspace per call** (#348, ADR 0032 § 3): a connected app may reach several workspaces,
+ * so every tool that acts in a workspace takes an optional `workspace` argument, and the caller is
+ * resolved in that workspace for that call only (`workspaceArgument.ts`).
  */
 
 const SERVER_INFO = { name: "ohm-sweet-ohm", title: "OhmSweetOhm" };
 
 const INSTRUCTIONS =
-  "OhmSweetOhm manages a home electronics workshop: parts, stock in storage locations, suppliers, purchase orders, designs and builds. You act as the token's user, in the one workspace the token is bound to; call whoami to see which, and which permissions you hold. A tool needing a permission you lack returns a permission-denied error.";
+  "OhmSweetOhm manages a home electronics workshop: parts, stock in storage locations, suppliers, purchase orders, designs and builds. You act as the connection's user, in the workspaces the connection reaches; every call acts in exactly one of them. Call whoami to see which workspaces, and which permissions you hold in each. When the connection reaches several, name one in each call's workspace argument (its slug or id). A tool needing a permission you lack returns a permission-denied error.";
 
 export async function handleMcpRequest(
   request: Request,
@@ -67,15 +92,17 @@ export async function handleMcpRequest(
     );
   }
 
-  const actor = await authenticateMcpRequest(request);
+  const connection = await authenticateMcpRequest(request);
 
-  if (!actor) {
+  if (!connection) {
     return mcpUnauthorizedResponse(readBearerToken(request.headers) !== null);
   }
 
   // The admin tools (#324) are offered to an instance administrator only; each checks it again.
-  const offered = (await isInstanceAdmin(actor.user.id)) ? [...tools, ...adminTools] : tools;
-  const caller: McpCaller = { actor, tools: offered };
+  const offered = (await isInstanceAdmin(connection.userActor.user.id))
+    ? [...tools, ...adminTools]
+    : tools;
+  const caller: McpCaller = { ...connection, tools: offered };
 
   if (await isLegacyRequest(request)) {
     return serveLegacyRequest(request, caller);
@@ -87,8 +114,20 @@ export async function handleMcpRequest(
   });
 }
 
-/** Who a request was authenticated as, and the tools offered to them: what the factory needs. */
-type McpCaller = { actor: WorkspaceActor; tools: readonly McpTool[] };
+/**
+ * Who a request was authenticated as (#348): the caller as its user, the workspaces its tools can
+ * act in, and how to resolve it in one of them for one call.
+ */
+type McpConnection = {
+  userActor: UserActor;
+  /** The active workspaces a workspace tool may act in, oldest membership first. */
+  reachable: readonly WorkspaceSummary[];
+  /** The caller in one reachable workspace; `null` when it can no longer act there. */
+  actorIn: (workspaceId: string) => Promise<WorkspaceActor | null>;
+};
+
+/** A connection and the tools offered to it: what the factory needs. */
+type McpCaller = McpConnection & { tools: readonly McpTool[] };
 
 const CALLER = "ohmSweetOhmCaller";
 
@@ -105,7 +144,7 @@ const modernHandler = createMcpHandler(
       throw new Error("An MCP request reached the server without an authenticated caller.");
     }
 
-    return createMcpServer(caller.actor, caller.tools);
+    return createMcpServer(caller, caller.tools);
   },
   { legacy: "reject" }
 );
@@ -115,8 +154,8 @@ const modernHandler = createMcpHandler(
  * with one plain JSON body. Kept in place of the SDK entry's own stateless fallback, which would
  * answer the same request as an event stream (ADR 0032 § 2 allows either).
  */
-async function serveLegacyRequest(request: Request, { actor, tools }: McpCaller) {
-  const server = createMcpServer(actor, tools);
+async function serveLegacyRequest(request: Request, caller: McpCaller) {
+  const server = createMcpServer(caller, caller.tools);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true
@@ -132,18 +171,56 @@ async function serveLegacyRequest(request: Request, { actor, tools }: McpCaller)
 }
 
 /**
- * The actor for an MCP request: a personal API token (#273) or, from a connected app such as a
- * claude.ai custom connector, an OAuth access token (#322) — both through `resolveWorkspaceActor`.
- * Cookies are never read.
+ * The caller of an MCP request. Cookies are never read.
+ *
+ * - A personal API token (#273) is bound to one workspace until #349: its actor resolves there or
+ *   the request is refused, exactly as before #348.
+ * - A connected app's OAuth access token (#322) reaches the workspaces of its grant's scope
+ *   (#348). A token whose scope reaches no active workspace of its user is refused like an invalid
+ *   one, as a grant whose one workspace was archived or left always was.
  */
-async function authenticateMcpRequest(request: Request): Promise<WorkspaceActor | null> {
+async function authenticateMcpRequest(request: Request): Promise<McpConnection | null> {
   const token = readBearerToken(request.headers);
 
   if (!token) {
     return null;
   }
 
-  return resolveWorkspaceActor({ kind: isOAuthAccessToken(token) ? "oauth" : "token", token });
+  if (!isOAuthAccessToken(token)) {
+    const actor = await resolveTokenActor(token);
+
+    if (!actor) {
+      return null;
+    }
+
+    const userActor = userActorFromWorkspaceActor(actor);
+
+    return {
+      userActor,
+      reachable: userActor.reachableWorkspaces,
+      actorIn: async (workspaceId) => (workspaceId === actor.workspace.id ? actor : null)
+    };
+  }
+
+  const connection = await resolveOAuthConnection(token);
+
+  if (!connection) {
+    return null;
+  }
+
+  const reachable = await listConnectedAppWorkspaces(connection);
+
+  if (reachable.length === 0) {
+    return null;
+  }
+
+  await recordOAuthGrantUse(connection.grantId);
+
+  return {
+    userActor: connectedAppUserActor(connection, reachable),
+    reachable,
+    actorIn: (workspaceId) => resolveConnectedAppWorkspaceActor(connection, workspaceId)
+  };
 }
 
 /**
@@ -164,8 +241,8 @@ export function mcpUnauthorizedResponse(tokenPresented: boolean) {
   });
 }
 
-/** An MCP server whose tools all run as `actor`. */
-export function createMcpServer(actor: WorkspaceActor, tools: readonly McpTool[]) {
+/** An MCP server whose tools all run as the connection's caller. */
+export function createMcpServer(connection: McpConnection, tools: readonly McpTool[]) {
   const server = new Server(
     // The app's real version (#346): "dev" outside a release.
     { ...SERVER_INFO, version: getAppVersion() },
@@ -195,17 +272,32 @@ export function createMcpServer(actor: WorkspaceActor, tools: readonly McpTool[]
       );
     }
 
-    const result = await executeOperation(
-      actor,
-      tool.implementation,
-      request.params.arguments ?? {}
-    );
+    const args = request.params.arguments ?? {};
+    let result: Awaited<ReturnType<typeof executeOperation>>;
+
+    if (tool.implementation.actsIn === "user") {
+      result = await executeOperation(connection.userActor, tool.implementation, args);
+    } else {
+      // The workspace of the call (#348): chosen, checked against the scope, and the caller
+      // resolved there with its roles, before the operation's own checks run.
+      const { workspace, input } = splitWorkspaceArgument(args);
+      const chosen = chooseCallWorkspace(connection.reachable, workspace);
+
+      if (!chosen.ok) {
+        return toolError(chosen.error);
+      }
+
+      const actor = await connection.actorIn(chosen.workspace.id);
+
+      if (!actor) {
+        return toolError(workspaceNotFoundError());
+      }
+
+      result = await executeOperation(actor, tool.implementation, input);
+    }
 
     if (!result.ok) {
-      return {
-        isError: true,
-        content: [{ type: "text", text: JSON.stringify({ error: result.error }) }]
-      };
+      return toolError(result.error);
     }
 
     const data = result.data as Record<string, unknown>;
@@ -219,18 +311,25 @@ export function createMcpServer(actor: WorkspaceActor, tools: readonly McpTool[]
   return server;
 }
 
+function toolError(error: OperationError): CallToolResult {
+  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error }) }] };
+}
+
 function describeTool(tool: McpTool): Tool {
   const { operation } = tool.implementation;
   const schemas = getOperationJsonSchemas(operation);
   const description = operation.permission
     ? `${operation.description} Requires the ${operation.permission} permission.`
     : operation.description;
+  const inputSchema = withoutDialect(schemas.input);
 
   return {
     name: operation.name,
     title: tool.title,
     description,
-    inputSchema: withoutDialect(schemas.input) as Tool["inputSchema"],
+    inputSchema: (tool.implementation.actsIn === "workspace"
+      ? withWorkspaceArgument(inputSchema)
+      : inputSchema) as Tool["inputSchema"],
     outputSchema: withoutDialect(schemas.output) as Tool["outputSchema"],
     annotations: toAnnotations(tool.title, tool.behavior)
   };

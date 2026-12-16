@@ -134,7 +134,7 @@ on 2026-07-28 (`cacheHints`); `server/discover` gets the SDK's default, which is
 
 | Today | Decided | Built by |
 | --- | --- | --- |
-| A connected app's grant reaches one workspace; no tool takes a workspace | A grant reaches a chosen set of workspaces or all of them; every call acts in exactly one, named by an optional `workspace` argument | #348 |
+| ~~A connected app's grant reaches one workspace; no tool takes a workspace~~ *Built* | A grant reaches a chosen set of workspaces or all of them; every call acts in exactly one, named by an optional `workspace` argument | #348 (done) |
 | A personal API token reaches one workspace | The same scope as a grant; REST names the workspace in a request header | #349 |
 
 Rules of ADR 0032 that bind any change to this area from now on:
@@ -153,8 +153,14 @@ Rules of ADR 0032 that bind any change to this area from now on:
   REST from the header — and resolves the actor before the operation runs.
 - **A connection's scope is a boundary** (the ADR's reading): no new operation reads or changes a
   workspace the connection does not reach, and an unreachable workspace is *not found*, like one
-  that does not exist. The three workspace tools of #286 that still cross it are named under
-  *Personal API tokens*; #348 ends that.
+  that does not exist. For connected apps #348 built it; the three workspace tools of #286 still
+  cross it for personal API tokens until #349 (*Personal API tokens*).
+- **An operation acts in a workspace or for the user** (#348): `implementOperation` for the first,
+  `implementUserOperation` (a `UserActor`, `actor.ts`) for `whoami`, the user's workspaces,
+  display preferences, feedback, the token and connected-app lists and the `admin_…` tools. The
+  MCP adapter adds the `workspace` argument to the first kind only (`workspaceArgument.ts`), takes it
+  out before `executeOperation`, and resolves the caller there per call; a new operation picks its
+  kind by whether it has a workspace to act in.
 
 ### Personal API tokens
 
@@ -172,8 +178,8 @@ says what a member may do. Rules:
   `workspace:write` **and** the user's `admin` role in the workspace acted on, read from the roles
   by `requireUserWorkspaceAdmin` (`src/server/workspaces/workspaceLifecycle.ts`); archive and
   restore act on any workspace of the user, by id, while the token stays bound to its own.
-  ADR 0032 § 3 narrows that when #348 lands: archive, restore and the workspace list then reach
-  only the workspaces the connection reaches (the ADR's reading, which the owner may overrule).
+  For connected apps #348 narrowed that (the owner, 2026-12-16): archive, restore and the workspace
+  list reach only the workspaces the app reaches. Tokens keep the old reach until #349.
 - **Presets are stored by name** (`read-only`, `read-write`) and resolved on use
   (`apiTokenPermissions.ts`), so a permission key added for a new area reaches existing tokens of
   that preset; a custom set is stored as keys.
@@ -189,11 +195,15 @@ says what a member may do. Rules:
 OAuth 2.1 authorization server for its MCP server, so a claude.ai custom connector connects with a
 sign-in instead of a pasted token. Rules:
 
-- **A grant is an API token the user never sees**: bound to one workspace (until #348, ADR 0032)
-  and the `read-only` or `read-write` preset, chosen on the consent screen; `resolveOAuthActor`
-  resolves it through the same
-  `resolveMemberActor`, reached from `resolveWorkspaceActor({ kind: "oauth" })`. MCP picks the kind
-  by the token's prefix (`osoat_`); **REST never accepts an OAuth token**.
+- **A grant is an API token the user never sees**, with the `read-only` or `read-write` preset and a
+  **workspace scope** (#348, ADR 0032 § 3): chosen workspaces (`OAuthGrantWorkspace`) or all of
+  them (`allWorkspaces`, read at each call), picked on the consent screen. `resolveOAuthConnection`
+  checks the token; `connectedAppAccess.ts` lists the active workspaces of the scope and resolves
+  the caller in the one a call names through the same `resolveMemberActor` (preset ∩ roles there).
+  A scope with no active workspace is a 401. `OAuthGrant.workspaceId` is the pre-#348 column, kept
+  by decision: it holds one workspace of the scope and is moved off a workspace before that is
+  deleted (`moveOAuthGrantsOffWorkspace`), else its cascade would delete the whole grant. MCP picks
+  the token kind by its prefix (`osoat_`); **REST never accepts an OAuth token**.
 - **Consent is always asked**, and its answer (`POST /api/oauth/authorize`) must come from the app's
   own origin; `decideAuthorization` re-validates the whole request — never trust the form.
 - **PKCE S256 always; exact redirect URIs; single-use codes; rotating refresh tokens**; every

@@ -47,7 +47,8 @@ everything from the MCP URL alone.
   *Amended 2026-12-16 by [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) § 3: at consent the user
   chooses the workspaces the app reaches, or all of them, including workspaces created later; one
   access preset still covers the whole grant, and every call still acts in exactly one workspace
-  (the owner, 2026-12-16; #348). Until #348 lands a grant is bound to one workspace, as above.*
+  (the owner, 2026-12-16; #348). Built by #348 on 2026-12-16; a grant made before it reaches its
+  one workspace, unchanged.*
 - **One grant per user and client**; approving again replaces it and ends the tokens issued under the
   earlier approval. **Disconnecting deletes the grant** with its codes and tokens.
 - **Codes are single use and live 5 minutes; access tokens live 1 hour; refresh tokens 30 days and

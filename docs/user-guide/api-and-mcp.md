@@ -105,7 +105,9 @@ revisions up to **2025-11-25**, on the same address: your client picks, and ther
 up. Once connected, ask the assistant something like *"Who am I in OSO?"* — its `whoami` tool tells it the
 user, the workspace and the permissions it has.
 
-The assistant acts in the token's workspace only, with the token's permissions. Tools that only
+With a personal API token, the assistant acts in the token's workspace only, with the token's
+permissions; a [connected app](#claudeai-custom-connector) can reach several workspaces, one per
+call. Tools that only
 read are marked as such; tools that change or delete data are marked too, so your MCP client can
 ask you before it runs them.
 
@@ -169,16 +171,29 @@ Code or Claude Desktop with a token instead.
 1. In claude.ai open **Settings → Connectors** and add a **custom connector**.
 2. Give it a name (for example "OSO") and, as its URL, enter `https://oso.example.com/api/mcp`.
    Leave the advanced OAuth fields empty: claude.ai registers itself with OSO.
-3. Select **Connect**. A window opens on OSO: sign in if you are not, then choose the **workspace**
-   the connector works in and its **access** — **read-only** or **read-write** — and select
-   **Approve**.
+3. Select **Connect**. A window opens on OSO: sign in if you are not, then choose the
+   **workspaces** the connector may reach — tick one or more, or choose **All workspaces** — and its
+   **access** — **read-only** or **read-write** — and select **Approve**.
 4. You are back in claude.ai and the connector is connected. Ask *"Who am I in OSO?"* to check.
 
-The connector acts as **you**, in the workspace you approved, never with more than your roles allow.
-To change the workspace or the access, connect it again and approve the new choice. To take its
+The connector acts as **you**, in the workspaces you approved, never with more than your roles
+allow. **All workspaces** means every workspace you are a member of when the connector makes a
+call: one you create or join later is reached at once, and one you leave is not. The access you
+choose applies to every workspace, and is further limited by your role in each: where you can only
+read, the connector only reads too.
+
+Every call acts in **one** workspace. When the connector reaches a single workspace it needs
+nothing more, as before. When it reaches several, each tool takes a `workspace` argument — the
+workspace's slug (as in its address, `/w/<slug>`) or id — and the assistant names the workspace you
+mean; ask it *"Which OSO workspaces can you reach?"* and it lists them (`whoami`). A call that
+names no workspace is refused with the list, and a workspace outside the connector's choice is
+refused as if it did not exist. `list_workspaces` lists only the workspaces the connector reaches,
+with what it may do in each, and it can archive or restore only those.
+
+To change the workspaces or the access, connect it again and approve the new choice. To take its
 access away, select **Disconnect** in OSO's **Settings → Connected apps** (or remove the connector
-in claude.ai). In an organization, a connector you add is yours: members who use it sign in to OSO
-with their own account.
+in claude.ai): it loses every workspace at once. In an organization, a connector you add is yours:
+members who use it sign in to OSO with their own account.
 
 Claude Desktop's **Settings → Connectors** adds the same kind of connector, the same way.
 
@@ -206,7 +221,7 @@ one folder, `ohm-sweet-ohm`.
 
 - **claude.ai**: open **Customize → Plugins**, choose **Add → Upload plugin**
   and select the `.zip`. Then open the plugin, find the **oso** connector under **Connectors** and
-  connect it: sign in to OSO and approve the workspace and access, as in
+  connect it: sign in to OSO and approve the workspaces and access, as in
   [the custom connector](#claudeai-custom-connector). The same condition applies: your OSO address
   must be reachable from the internet over HTTPS.
 - **Claude Code**: unpack the `.zip`. For one session, start `claude --plugin-dir ./ohm-sweet-ohm`;
@@ -227,7 +242,7 @@ complete, exact reference for the version you run.
 | --- | --- | --- |
 | Workspace | `GET /me`, `GET /workspace`, `PATCH /workspace` (ordering defaults, the default storage location and the supplier catalogue; only the fields you send change), `POST /workspace/starter-dictionaries`, `GET` / `PATCH /me/display-preferences` (yours, in every workspace); your workspaces: `GET /workspaces` (`includeArchived`), `POST /workspaces`, `POST /workspaces/{id}/archive`, `POST /workspaces/{id}/restore` — changing settings, loading the starter dictionaries, archiving and restoring need you to be an administrator of the workspace, and a token stays bound to its own workspace (create a token for a new or restored one) | `whoami`, `get_workspace`, `update_workspace_settings`, `load_starter_dictionaries`, `get_display_preferences`, `update_display_preferences`, `list_workspaces`, `create_workspace`, `archive_workspace`, `restore_workspace` |
 | Your API tokens and connected apps | MCP only | `list_api_tokens` and `revoke_api_token`, `list_connected_apps` and `disconnect_connected_app` — yours, from every workspace, as **Settings → API tokens** and **Settings → Connected apps** list them. A token's value is never shown, and **no tool creates a token**: you create tokens in the app. Revoking and disconnecting work at once and need a connection that may write; revoking the token, or disconnecting the app, that the assistant itself uses ends its connection |
-| Feedback | MCP only | `send_feedback` — what **Send feedback** does in the app: a problem, an idea or a question, sent as you, from the connection's workspace. An assistant has no page or browser to describe, so the report carries none of that context and is marked as sent through MCP ([Sending feedback](feedback.md)) |
+| Feedback | MCP only | `send_feedback` — what **Send feedback** does in the app: a problem, an idea or a question, sent as you, from the connection's workspace (none, when it reaches several). An assistant has no page or browser to describe, so the report carries none of that context and is marked as sent through MCP ([Sending feedback](feedback.md)) |
 | Organizations (manufacturers and suppliers) | `GET /organizations` (`searchQuery`, `roleFilter`), `POST /organizations`, `GET /organizations/{id}`, `PATCH /organizations/{id}` (only the fields you send change), `DELETE /organizations/{id}` | `list_organizations`, `get_organization`, `create_organization`, `update_organization`, `delete_organization` |
 | Part categories | `GET /part-categories` (the whole tree), `POST /part-categories`, `POST /part-categories/paths` (a path such as `Passives/Resistors/SMD` at once), `PATCH /part-categories/{categoryId}`, `POST /part-categories/{categoryId}/move`, `DELETE /part-categories/{categoryId}` | `get_part_category_tree`, `create_part_category`, `create_part_category_path`, `update_part_category`, `move_part_category`, `delete_part_category` |
 | Attributes | `GET /attributes`, `POST /attributes`, `PATCH /attributes/{attributeId}`, `DELETE /attributes/{attributeId}`, `POST /attributes/{attributeId}/choice-options`, `PATCH /attribute-choice-options/{optionId}`, `DELETE /attribute-choice-options/{optionId}`; on a category: `GET /part-categories/{categoryId}/attributes` (its effective attributes), `PUT /part-categories/{categoryId}/attributes` (save its whole configuration), `PUT` / `DELETE /part-categories/{categoryId}/attributes/{attributeId}` (attach or override / detach), `PUT /part-categories/{categoryId}/value-attribute`; on the workspace: `GET` / `PUT /workspace/attributes` | `list_attributes`, `create_attribute`, `update_attribute`, `delete_attribute`, `create_attribute_choice_option`, `update_attribute_choice_option`, `delete_attribute_choice_option`, `get_category_attributes`, `save_category_attribute_configuration`, `attach_category_attribute`, `detach_category_attribute`, `set_category_value_attribute`, `get_workspace_attributes`, `save_workspace_attribute_configuration` |
@@ -275,6 +290,10 @@ token was **last used**.
 - **403 `permission-denied`** — the token or your role lacks a permission. `GET /api/v1/me` (or the
   `whoami` tool) lists the permissions the token really has.
 - **404 on a record you can see in the app** — the record is in another workspace than the token's.
+- **`workspace-required` from a connector** — the connector reaches several workspaces and the call
+  named none: ask the assistant to say which workspace it means. **`workspace-not-found`** — the
+  workspace named is not one the connector was given (or it is archived, or you left it); connect it
+  again to change its workspaces.
 - **400 `missing-credentials` on a supplier search** — the workspace has no active supplier, or its
   credentials are not set: an owner sets them in **Settings → Integrations** (never through the API).
 - **The claude.ai connector does not connect** — claude.ai must reach your OSO address from the

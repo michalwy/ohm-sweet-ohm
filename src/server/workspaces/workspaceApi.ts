@@ -1,8 +1,9 @@
 import "server-only";
 
 import type { Workspace } from "@/generated/prisma/client";
-import { actorHasPermission, type WorkspaceActor } from "@/server/access-control/actor";
-import { implementOperation } from "@/server/api/execute";
+import { actorHasPermission, type UserActor } from "@/server/access-control/actor";
+import type { EffectivePermissions } from "@/server/access-control/effectivePermissions";
+import { implementOperation, implementUserOperation } from "@/server/api/execute";
 import { API_TOKEN_PERMISSION_KEYS } from "@/server/api-tokens/apiTokenPermissions";
 import { prisma } from "@/server/db/prisma";
 import { setWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
@@ -43,19 +44,38 @@ import {
  * The permission keys an actor holds, expanded: `admin` (a session wildcard; never a token's) is
  * listed as every key it grants, so a caller sees what it may actually do.
  */
-export function listActorPermissions(actor: WorkspaceActor) {
+export function listActorPermissions(actor: { permissions: EffectivePermissions }) {
   return API_TOKEN_PERMISSION_KEYS.filter((key) => actorHasPermission(actor, key)).sort();
 }
 
-export const whoamiImplementation = implementOperation(whoamiOperation, async (actor) => ({
-  user: { id: actor.user.id, name: actor.user.name, email: actor.user.email },
-  workspace: {
-    id: actor.workspace.id,
-    name: actor.workspace.name,
-    slug: actor.workspace.slug
-  },
-  permissions: listActorPermissions(actor)
-}));
+/**
+ * Who the caller is and where it can act (#348): every workspace it reaches, with its permissions
+ * in each. `workspace` and `permissions` describe the one a call without the `workspace` argument
+ * acts in; when there is none, `permissions` is the connection's own set, before any role.
+ */
+export const whoamiImplementation = implementUserOperation(whoamiOperation, async (actor) => {
+  const workspaces = await Promise.all(
+    actor.reachableWorkspaces.map(async (workspace) => ({
+      id: workspace.id,
+      name: workspace.name,
+      slug: workspace.slug,
+      permissions: listActorPermissions({ permissions: await actor.permissionsIn(workspace.id) })
+    }))
+  );
+  const defaultWorkspace = actor.defaultWorkspace
+    ? workspaces.find(({ id }) => id === actor.defaultWorkspace?.id) ?? null
+    : null;
+
+  return {
+    user: { id: actor.user.id, name: actor.user.name, email: actor.user.email },
+    workspace: defaultWorkspace
+      ? { id: defaultWorkspace.id, name: defaultWorkspace.name, slug: defaultWorkspace.slug }
+      : null,
+    permissions: defaultWorkspace ? defaultWorkspace.permissions : listActorPermissions(actor),
+    allWorkspaces: actor.reachesAllWorkspaces,
+    workspaces
+  };
+});
 
 type WorkspaceDetailsSource = Pick<
   Workspace,
@@ -102,7 +122,7 @@ type UserWorkspaceSource = {
   createdAt: Date;
 };
 
-function toUserWorkspace(actor: WorkspaceActor, workspace: UserWorkspaceSource) {
+async function toUserWorkspace(actor: UserActor, workspace: UserWorkspaceSource) {
   return {
     id: workspace.id,
     name: workspace.name,
@@ -111,27 +131,44 @@ function toUserWorkspace(actor: WorkspaceActor, workspace: UserWorkspaceSource) 
     archivedAt: workspace.archivedAt?.toISOString() ?? null,
     deletionScheduledAt: workspace.deletionScheduledAt?.toISOString() ?? null,
     createdAt: workspace.createdAt.toISOString(),
-    isTokenWorkspace: workspace.id === actor.workspace.id
+    isTokenWorkspace: workspace.id === actor.defaultWorkspace?.id,
+    permissions: listActorPermissions({ permissions: await actor.permissionsIn(workspace.id) })
   };
 }
 
+/**
+ * A workspace outside what the caller may see does not exist for it (#348: a connected app's scope
+ * is a hard boundary, the owner, 2026-12-16).
+ */
+function requireVisibleWorkspace(actor: UserActor, workspaceId: string) {
+  if (actor.visibleWorkspaceIds !== null && !actor.visibleWorkspaceIds.includes(workspaceId)) {
+    throw new Error("workspace-not-found");
+  }
+}
+
 /*
- * The user's workspaces (#286). A token is bound to one workspace, but these act for its user on
- * any workspace they belong to, as the workspace picker does; archiving and restoring also need the
- * user's administrative role in the workspace acted on, read from their roles (a token never holds
- * `admin`). Archiving the token's own workspace is allowed: the token then stops working.
+ * The user's workspaces (#286). These act for the user, not in a workspace: a connected app sees
+ * and acts on the workspaces of its scope only (#348); a personal API token still sees every
+ * workspace of its user, as the workspace picker does, until #349. Archiving and restoring also
+ * need the user's administrative role in the workspace acted on, read from their roles (a token
+ * never holds `admin`). Archiving a workspace the caller acts in is allowed: it then stops reaching
+ * it.
  */
 
-export const listWorkspacesImplementation = implementOperation(
+export const listWorkspacesImplementation = implementUserOperation(
   listWorkspacesOperation,
-  async (actor, input) => ({
-    items: (await listUserWorkspaces(actor.user.id, { includeArchived: input.includeArchived })).map(
-      (workspace) => toUserWorkspace(actor, workspace)
-    )
-  })
+  async (actor, input) => {
+    const workspaces = (
+      await listUserWorkspaces(actor.user.id, { includeArchived: input.includeArchived })
+    ).filter(
+      ({ id }) => actor.visibleWorkspaceIds === null || actor.visibleWorkspaceIds.includes(id)
+    );
+
+    return { items: await Promise.all(workspaces.map((workspace) => toUserWorkspace(actor, workspace))) };
+  }
 );
 
-export const createWorkspaceImplementation = implementOperation(
+export const createWorkspaceImplementation = implementUserOperation(
   createWorkspaceOperation,
   async (actor, input) => {
     const name = input.name.trim();
@@ -151,17 +188,19 @@ export const createWorkspaceImplementation = implementOperation(
   }
 );
 
-export const archiveWorkspaceImplementation = implementOperation(
+export const archiveWorkspaceImplementation = implementUserOperation(
   archiveWorkspaceOperation,
   async (actor, { id }) => {
+    requireVisibleWorkspace(actor, id);
     await archiveUserWorkspace(actor.user.id, id);
     return toUserWorkspace(actor, await getUserWorkspace(actor.user.id, id));
   }
 );
 
-export const restoreWorkspaceImplementation = implementOperation(
+export const restoreWorkspaceImplementation = implementUserOperation(
   restoreWorkspaceOperation,
   async (actor, { id }) => {
+    requireVisibleWorkspace(actor, id);
     await restoreUserWorkspace(actor.user.id, id);
     return toUserWorkspace(actor, await getUserWorkspace(actor.user.id, id));
   }
@@ -224,12 +263,12 @@ export const loadStarterDictionariesImplementation = implementOperation(
 );
 
 /** The user's own display preferences; they are not the workspace's, and apply in every one. */
-export const getDisplayPreferencesImplementation = implementOperation(
+export const getDisplayPreferencesImplementation = implementUserOperation(
   getDisplayPreferencesOperation,
   async (actor) => getDisplayPreferencesForUser(actor.user.id)
 );
 
-export const updateDisplayPreferencesImplementation = implementOperation(
+export const updateDisplayPreferencesImplementation = implementUserOperation(
   updateDisplayPreferencesOperation,
   async (actor, input) => updateDisplayPreferencesForUser(actor.user.id, input)
 );

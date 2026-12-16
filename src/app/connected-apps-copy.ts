@@ -2,10 +2,12 @@
 export const connectedAppsCopy = {
   title: "Connected apps",
   intro:
-    "Apps you connected through OAuth, such as a claude.ai custom connector. Each acts as you, in one workspace, with the access you approved.",
+    "Apps you connected through OAuth, such as a claude.ai custom connector. Each acts as you, in the workspaces you chose, with the access you approved. To change them, connect the app again.",
   empty: "You have not connected any apps. Add OhmSweetOhm as a custom connector in claude.ai to connect one.",
   nameColumn: "App",
-  workspaceColumn: "Workspace",
+  workspaceColumn: "Workspaces",
+  allWorkspaces: "All workspaces",
+  noWorkspaces: "None you are still a member of",
   accessColumn: "Access",
   connectedColumn: "Connected",
   lastUsedColumn: "Last used",

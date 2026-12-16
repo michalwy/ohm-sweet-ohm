@@ -9,8 +9,9 @@ Parts that arrive from a supplier are booked into OSO by receiving their purchas
 received item becomes a **Receipt** stock movement at a storage location, carrying its unit cost
 (including its share of the order's additional costs), so the part's average cost stays right.
 
-1. Call `whoami` to see the workspace you act in and your permissions. Receiving needs write access
-   to purchase orders.
+1. Call `whoami` to see the workspaces you can act in and your permissions in each. When there are
+   several, agree with the user which one, and pass its slug as `workspace` in every call. Receiving
+   needs write access to purchase orders.
 2. Find the order. Search with `list_purchase_orders` by the order number or supplier the user
    gives; without one, list the orders in status `ORDERED`. Read the order with
    `get_purchase_order`: its items, how many of each were ordered and how many are already received.

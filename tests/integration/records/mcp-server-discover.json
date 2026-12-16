@@ -6,7 +6,7 @@
     "capabilities": {
       "tools": {}
     },
-    "instructions": "OhmSweetOhm manages a home electronics workshop: parts, stock in storage locations, suppliers, purchase orders, designs and builds. You act as the token's user, in the one workspace the token is bound to; call whoami to see which, and which permissions you hold. A tool needing a permission you lack returns a permission-denied error.",
+    "instructions": "OhmSweetOhm manages a home electronics workshop: parts, stock in storage locations, suppliers, purchase orders, designs and builds. You act as the connection's user, in the workspaces the connection reaches; every call acts in exactly one of them. Call whoami to see which workspaces, and which permissions you hold in each. When the connection reaches several, name one in each call's workspace argument (its slug or id). A tool needing a permission you lack returns a permission-denied error.",
     "resultType": "complete",
     "ttlMs": 0,
     "cacheScope": "private",

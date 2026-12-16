@@ -83,7 +83,7 @@ async function approve(
   const { verifier, challenge } = pkce();
   const decided = await decideAuthorization(userId, authorizationParams(id, challenge), {
     approve: true,
-    workspaceId,
+    workspaces: [workspaceId],
     access
   });
 
@@ -229,7 +229,7 @@ describe("Remote MCP connector: OAuth 2.1 (#322)", () => {
 
     const foreign = await decideAuthorization(owner.id, authorizationParams(body.client_id, challenge), {
       approve: true,
-      workspaceId: other.workspace.id,
+      workspaces: [other.workspace.id],
       access: "read-write"
     });
     assert.deepEqual(foreign, { ok: false, show: "workspace-not-found" });
@@ -339,7 +339,8 @@ describe("Remote MCP connector: OAuth 2.1 (#322)", () => {
 
     assert.equal(apps.length, 1);
     assert.equal(apps[0].name, "Claude");
-    assert.equal(apps[0].workspace.id, workspace.id);
+    assert.deepEqual(apps[0].workspaces.map(({ id }) => id), [workspace.id]);
+    assert.equal(apps[0].allWorkspaces, false);
     assert.equal(apps[0].access, "read-only");
     assert.equal(apps[0].redirectHost, "claude.ai");
     assert.ok(apps[0].lastUsedAt, "use is recorded");
@@ -438,7 +439,7 @@ describe("Remote MCP connector: OAuth 2.1 (#322)", () => {
     const apps = await listConnectedApps(owner.id);
 
     assert.equal(apps.length, 1);
-    assert.equal(apps[0].workspace.id, second.workspace.id);
+    assert.deepEqual(apps[0].workspaces.map(({ id }) => id), [second.workspace.id]);
 
     await prisma.workspace.update({ where: { id: second.workspace.id }, data: { archivedAt: new Date() } });
     assert.equal((await mcpStatus(tokensB.body.access_token)).status, 401);

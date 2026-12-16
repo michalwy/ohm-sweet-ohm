@@ -118,7 +118,7 @@ async function oauthAccessToken(userId: string, workspaceId: string) {
       scope: "mcp",
       resource: urls.resource
     },
-    { approve: true, workspaceId, access: "read-only" }
+    { approve: true, workspaces: [workspaceId], access: "read-only" }
   );
 
   assert.ok(decided.ok, JSON.stringify(decided));

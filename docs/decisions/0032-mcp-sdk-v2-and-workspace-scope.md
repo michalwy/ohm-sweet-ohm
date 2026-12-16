@@ -211,6 +211,36 @@ Left to #348, as its issue says: how the scope of an existing connection is chan
 again replaces the grant, as ADR 0031 has it), and what an archived workspace inside the scope does
 to a call.
 
+*Built 2026-12-16 by #348*, for connected apps (personal API tokens follow in #349):
+
+- **Storage.** A grant carries `allWorkspaces` and, when that is false, a row per chosen workspace
+  (`OAuthGrantWorkspace`). The migration adds both and fills the rows from each grant's own
+  workspace column, which stays; it drops and rewrites nothing, and no token changes. That column
+  now holds one workspace of the scope — the first chosen, or for "all" one the user belonged to
+  when approving — and, because its foreign key still deletes the grant with the workspace, a grant
+  whose scope reaches another workspace is moved to it before a workspace is deleted.
+- **The consent screen** offers *Chosen workspaces* (ticked, the first one ticked by default) or
+  *All workspaces*, with one access level. Every chosen workspace must be an active one of the user's.
+- **Changing the scope** is approving again, which replaces the grant and ends its earlier tokens
+  (ADR 0031, unchanged).
+- **An archived workspace inside the scope** is not reached until it is restored: a call naming it
+  is *not found*, it does not count when the argument is left out, and `whoami` leaves it out.
+  `list_workspaces` with `includeArchived` lists it with no permissions, and `restore_workspace`
+  restores it, both because it is in the scope.
+- **A connection whose scope reaches no active workspace** (all of them archived or left) is
+  answered 401, as a one-workspace grant whose workspace was archived or left always was.
+- **Operations that act for the user** are marked as such in their implementation
+  (`implementUserOperation`); the MCP adapter offers every other tool the `workspace` argument and
+  resolves the caller in that workspace per call, before the operation's own checks. For a connected
+  app those operations are checked against the grant's own access preset. A personal API token, and
+  every REST call, still runs them with the permissions held in the token's workspace, and still
+  lists, archives and restores every workspace of its user, until #349.
+- **What a caller is told.** `whoami` adds `allWorkspaces` and `workspaces` (each with its
+  permissions); its `workspace` is null when the connection reaches several. `list_workspaces` adds
+  `permissions` per workspace, and `isTokenWorkspace` means "a call without the argument acts here".
+  `list_connected_apps` adds `allWorkspaces` and `workspaces`; its `workspace` is null unless the app
+  was given exactly one.
+
 ### 4. What stays the app's own code
 
 The SDK is used for what it is for: JSON-RPC, protocol negotiation and the Streamable HTTP

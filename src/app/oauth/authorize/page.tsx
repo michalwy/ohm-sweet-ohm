@@ -101,28 +101,40 @@ export default async function OAuthAuthorizePage({ searchParams }: AuthorizePage
             ) : null
           )}
 
-          <label className="grid gap-1 text-sm font-medium text-[var(--color-text-secondary)]">
-            {copy.workspaceLabel}
-            <select
-              className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-action-focus)]"
-              name="workspaceId"
-              defaultValue={workspaces[0]?.workspace.id}
-            >
-              {workspaces.map(({ workspace }) => (
-                <option key={workspace.id} value={workspace.id}>
+          <fieldset className="grid gap-2">
+            <legend className="mb-1 text-sm font-medium text-[var(--color-text-secondary)]">
+              {copy.workspaceLabel}
+            </legend>
+            <ChoiceOption
+              name="scope"
+              value="selected"
+              label={copy.scopeSelected}
+              help={copy.scopeSelectedHelp}
+              defaultChecked
+            />
+            <div className="ml-6 grid gap-1">
+              {workspaces.map(({ workspace }, index) => (
+                <label key={workspace.id} className="flex items-center gap-2 text-sm text-[var(--color-text-primary)]">
+                  <input defaultChecked={index === 0} name="workspaceId" type="checkbox" value={workspace.id} />
                   {workspace.name}
-                </option>
+                </label>
               ))}
-            </select>
-            <span className="text-xs font-normal text-[var(--color-text-muted)]">{copy.workspaceHelp}</span>
-          </label>
+            </div>
+            <ChoiceOption name="scope" value="all" label={copy.scopeAll} help={copy.scopeAllHelp} />
+          </fieldset>
 
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-sm font-medium text-[var(--color-text-secondary)]">
               {copy.accessLabel}
             </legend>
-            <AccessOption value="read-only" label={copy.accessReadOnly} help={copy.accessReadOnlyHelp} defaultChecked />
-            <AccessOption value="read-write" label={copy.accessReadWrite} help={copy.accessReadWriteHelp} />
+            <ChoiceOption
+              name="access"
+              value="read-only"
+              label={copy.accessReadOnly}
+              help={copy.accessReadOnlyHelp}
+              defaultChecked
+            />
+            <ChoiceOption name="access" value="read-write" label={copy.accessReadWrite} help={copy.accessReadWriteHelp} />
           </fieldset>
 
           <div className="flex justify-end gap-2">
@@ -151,12 +163,14 @@ export default async function OAuthAuthorizePage({ searchParams }: AuthorizePage
   );
 }
 
-function AccessOption({
+function ChoiceOption({
+  name,
   value,
   label,
   help,
   defaultChecked = false
 }: {
+  name: string;
   value: string;
   label: string;
   help: string;
@@ -164,7 +178,7 @@ function AccessOption({
 }) {
   return (
     <label className="flex items-start gap-2 text-sm text-[var(--color-text-primary)]">
-      <input className="mt-1" defaultChecked={defaultChecked} name="access" type="radio" value={value} />
+      <input className="mt-1" defaultChecked={defaultChecked} name={name} type="radio" value={value} />
       <span>
         <span className="font-medium">{label}</span>
         <span className="block text-xs text-[var(--color-text-muted)]">{help}</span>

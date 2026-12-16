@@ -8,8 +8,9 @@ description: Check and correct the stock of a storage location in OhmSweetOhm (O
 OSO keeps stock per part and storage location as the sum of recorded movements: receipts, issues,
 transfers and adjustments. To correct a count, record a movement; stock is never edited directly.
 
-1. Call `whoami` to see the workspace and your permissions. Reading stock needs read access to
-   inventory; correcting it needs write access.
+1. Call `whoami` to see the workspaces you can act in and your permissions in each. When there are
+   several, agree with the user which one, and pass its slug as `workspace` in every call. Reading
+   stock needs read access to inventory; correcting it needs write access.
 2. Find the location with `list_locations`, which gives every location with its full path.
 3. Call `get_location_stock` for what it holds: each part with its stock and available quantity
    there. An organizational location never holds stock itself; pass `includeSublocations` to see
