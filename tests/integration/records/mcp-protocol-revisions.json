@@ -1,0 +1,134 @@
+{
+  "initialize offering 2026-07-28": {
+    "status": 200,
+    "contentType": "application/json",
+    "protocolVersion": "2025-11-25",
+    "error": null
+  },
+  "ping with header 2026-07-28": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "jsonrpc": "2.0",
+      "error": {
+        "code": -32000,
+        "message": "Bad Request: Unsupported protocol version: 2026-07-28 (supported versions: 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07)"
+      },
+      "id": null
+    }
+  },
+  "initialize offering 2025-11-25": {
+    "status": 200,
+    "contentType": "application/json",
+    "protocolVersion": "2025-11-25",
+    "error": null
+  },
+  "ping with header 2025-11-25": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "result": {},
+      "jsonrpc": "2.0",
+      "id": 2
+    }
+  },
+  "initialize offering 2025-06-18": {
+    "status": 200,
+    "contentType": "application/json",
+    "protocolVersion": "2025-06-18",
+    "error": null
+  },
+  "ping with header 2025-06-18": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "result": {},
+      "jsonrpc": "2.0",
+      "id": 2
+    }
+  },
+  "initialize offering 2025-03-26": {
+    "status": 200,
+    "contentType": "application/json",
+    "protocolVersion": "2025-03-26",
+    "error": null
+  },
+  "ping with header 2025-03-26": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "result": {},
+      "jsonrpc": "2.0",
+      "id": 2
+    }
+  },
+  "initialize offering 2024-11-05": {
+    "status": 200,
+    "contentType": "application/json",
+    "protocolVersion": "2024-11-05",
+    "error": null
+  },
+  "ping with header 2024-11-05": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "result": {},
+      "jsonrpc": "2.0",
+      "id": 2
+    }
+  },
+  "initialize offering 2024-10-07": {
+    "status": 200,
+    "contentType": "application/json",
+    "protocolVersion": "2024-10-07",
+    "error": null
+  },
+  "ping with header 2024-10-07": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "result": {},
+      "jsonrpc": "2.0",
+      "id": 2
+    }
+  },
+  "initialize offering 2000-01-01": {
+    "status": 200,
+    "contentType": "application/json",
+    "protocolVersion": "2025-11-25",
+    "error": null
+  },
+  "ping with header 2000-01-01": {
+    "status": 400,
+    "contentType": "application/json",
+    "body": {
+      "jsonrpc": "2.0",
+      "error": {
+        "code": -32000,
+        "message": "Bad Request: Unsupported protocol version: 2000-01-01 (supported versions: 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07)"
+      },
+      "id": null
+    }
+  },
+  "ping without a protocol header": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "result": {},
+      "jsonrpc": "2.0",
+      "id": 3
+    }
+  },
+  "server/discover without a protocol header": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "error": {
+        "code": -32601,
+        "message": "Method not found"
+      }
+    }
+  }
+}
