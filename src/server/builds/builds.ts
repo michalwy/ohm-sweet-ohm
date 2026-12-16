@@ -1393,16 +1393,46 @@ async function loadSuggestionInputs(
   );
 
   const partIds = [...new Set(matchIds.flat())];
-  const [availableByPart, incomingParts] = await Promise.all([
+  const [availableByPart, incomingParts, otherAllocations] = await Promise.all([
     getLocationAvailableBalancesForParts(prisma, { workspaceId, partIds }),
     prisma.part.findMany({
       where: { workspaceId, id: { in: partIds } },
       select: { id: true, onOrderQty: true, inProductionQty: true }
-    })
+    }),
+    // What builds still being allocated hold (#420): the new build has no allocations yet, so
+    // every allocation is another build's.
+    partIds.length === 0
+      ? []
+      : prisma.buildLineAllocation.groupBy({
+          by: ["partId", "sourceLocationId"],
+          where: { workspaceId, partId: { in: partIds }, buildLineItem: { build: { state: "ALLOCATING" } } },
+          _sum: { quantity: true }
+        })
   ]);
   const incomingByPart = new Map(
     incomingParts.map((part) => [part.id, part.onOrderQty.plus(part.inProductionQty)])
   );
+
+  // Other builds' allocations are not available to this one: an allocation from a location comes
+  // off that location's balance, one against incoming stock off the incoming pool, and whatever
+  // other builds allocated beyond what a location holds off the incoming pool too.
+  for (const row of otherAllocations) {
+    const quantity = row._sum.quantity ?? 0;
+    if (quantity <= 0) continue;
+    let fromIncoming = quantity;
+    const balances = row.sourceLocationId ? availableByPart.get(row.partId) : undefined;
+    const balance = row.sourceLocationId ? balances?.get(row.sourceLocationId) : undefined;
+    if (balances && row.sourceLocationId && balance) {
+      const atLocation = Prisma.Decimal.max(balance, 0);
+      const taken = Prisma.Decimal.min(atLocation, quantity);
+      balances.set(row.sourceLocationId, atLocation.minus(taken));
+      fromIncoming = quantity - taken.toNumber();
+    }
+    if (fromIncoming > 0) {
+      const incoming = incomingByPart.get(row.partId);
+      if (incoming) incomingByPart.set(row.partId, Prisma.Decimal.max(incoming.minus(fromIncoming), 0));
+    }
+  }
   return { matchIds, stock: { availableByPart, incomingByPart } };
 }
 

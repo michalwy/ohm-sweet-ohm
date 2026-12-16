@@ -112,11 +112,18 @@ Below the bill of materials, the details panel shows a **Shortage analysis** for
 selected revision. Enter a **target quantity** (how many units you intend to build) and the
 analysis reports what cannot be fulfilled from current stock.
 
-- **Available** means only what is physically on hand: a part's current stock minus its
-  reserved quantity. Allocated quantities do not reduce it.
+- **Available** means only what is physically on hand and not held by another build: a part's
+  current stock minus what other builds hold of it — the reservations of started builds and the
+  allocations of builds still being allocated. Two planned builds that need the same parts
+  therefore no longer both look fully covered: the second one sees the shortage. When the analysis
+  is opened from a build, that build's own allocations and reservations stay available to it.
 - **Incoming** is stock on its way: on order from a supplier, or being produced by another
   active build. It is shown separately and never counts as available, so you do not start a
-  build on parts that have not arrived.
+  build on parts that have not arrived. Other builds' allocations against incoming stock reduce it.
+- **Held by other builds** appears under a line when other builds hold stock of its matching
+  parts: each build is named with its design and revision, and how many it holds (allocated or
+  reserved). You need permission to read builds to see the names; without it the numbers are the
+  same.
 - **Line shortages** lists each BOM line with its **Required**, **Available**, **Incoming**,
   **Short now** and **Short after delivery** quantities. The required quantity is
   `designators × target quantity`. **Short now** is what on-hand stock cannot cover;

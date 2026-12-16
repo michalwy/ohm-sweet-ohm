@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 import { prisma } from "../../src/server/db/prisma";
+import { createBuild } from "../../src/server/builds/builds";
 import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
 import { createPartCategory } from "../../src/server/parts/categories";
 import { createShoppingList } from "../../src/server/shopping-lists/shoppingListMutations";
@@ -53,7 +54,13 @@ type Line = {
 };
 
 type Shortage = {
-  lines: { lineItemId: string; requiredQty: number; availableQty: number; gapQty: number }[];
+  lines: {
+    lineItemId: string;
+    requiredQty: number;
+    availableQty: number;
+    gapQty: number;
+    heldByOtherBuilds: { buildId: string; designName: string; revisionNumber: number; state: string; heldQty: number }[];
+  }[];
   procurement: { partId: string; shortageQty: number; candidates: { partId: string }[] }[];
   cycles: unknown[];
   requiresIncoming: boolean;
@@ -144,6 +151,8 @@ async function setup(label: string) {
 
   return {
     workspace,
+    ownerId: owner.id,
+    locationId: location.id,
     readWrite: readWrite.value,
     readOnly: readOnly.value,
     designsOnly: designsOnly.value,
@@ -418,6 +427,64 @@ describe("REST /api/v1 designs and BOMs", () => {
 
     assert.equal(nothing.status, 409);
     assert.equal(await errorCode(nothing), "nothing-to-add");
+  });
+
+  test("shortage analysis names other builds holding stock, and a build's own holdings stay available to it (#420)", async () => {
+    const s = await setup("dsg-held");
+    const { revisionId, line } = await createDesignWithLine(s);
+    // The build pre-fills its allocation with the one resistor on hand.
+    const build = await createBuild({
+      userId: s.ownerId,
+      workspaceId: s.workspace.id,
+      designRevisionId: revisionId,
+      targetQuantity: 1,
+      outputLocationId: s.locationId
+    });
+    assert.ok(build.ok, JSON.stringify(build));
+    const buildId = build.ok ? build.data.id : "";
+    const url = `${base}/design-revisions/${revisionId}/shortage?targetQuantity=1`;
+
+    const planned = await ok<Shortage>(await analyzeShortage(getRequest(url, s.readOnly), params({ revisionId })));
+    assert.deepEqual(planned.lines, [
+      {
+        ...planned.lines[0],
+        lineItemId: line.id,
+        requiredQty: 4,
+        availableQty: 0,
+        gapQty: 4,
+        heldByOtherBuilds: [
+          { buildId, designName: "Amplifier", revisionNumber: 1, state: "ALLOCATING", heldQty: 1 }
+        ]
+      }
+    ]);
+
+    const forBuild = await ok<Shortage>(
+      await analyzeShortage(getRequest(`${url}&buildId=${buildId}`, s.readOnly), params({ revisionId }))
+    );
+    assert.deepEqual(forBuild.lines, [
+      { ...forBuild.lines[0], availableQty: 1, gapQty: 3, heldByOtherBuilds: [] }
+    ]);
+
+    // Without builds:read: the same numbers, no holders, and no analysing for a build.
+    const designsOnly = await ok<Shortage>(
+      await analyzeShortage(getRequest(url, s.designsOnly), params({ revisionId }))
+    );
+    assert.deepEqual(designsOnly.lines, [{ ...designsOnly.lines[0], availableQty: 0, heldByOtherBuilds: [] }]);
+    const refused = await analyzeShortage(getRequest(`${url}&buildId=${buildId}`, s.designsOnly), params({ revisionId }));
+    assert.equal(refused.status, 403);
+
+    const client = await connect(s.readOnly);
+    try {
+      const result = await client.callTool({
+        name: "analyze_shortage",
+        arguments: { revisionId, targetQuantity: 1, buildId }
+      });
+      assert.ok(!result.isError, JSON.stringify(result.content));
+      const structured = result.structuredContent as Shortage;
+      assert.deepEqual(structured.lines, [{ ...structured.lines[0], availableQty: 1, heldByOtherBuilds: [] }]);
+    } finally {
+      await client.close();
+    }
   });
 
   test("a token without the permission is refused", async () => {

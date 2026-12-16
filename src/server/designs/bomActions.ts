@@ -1,5 +1,6 @@
 "use server";
 
+import { actorHasPermission } from "@/server/access-control/actor";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
@@ -102,6 +103,8 @@ export async function analyzeShortageAction(input: {
   workspaceSlug: string;
   revisionId: string;
   targetQuantity: number;
+  /** The existing build the analysis is for (#420); its own holdings stay available to it. */
+  buildId?: string;
 }): Promise<BomActionResult<ShortageAnalysis>> {
   try {
     const context = await getContext(input.workspaceSlug, "designs:read");
@@ -109,7 +112,9 @@ export async function analyzeShortageAction(input: {
       userId: context.user.id,
       workspaceId: context.workspace.id,
       revisionId: input.revisionId,
-      targetQuantity: input.targetQuantity
+      targetQuantity: input.targetQuantity,
+      buildId: input.buildId,
+      canReadBuilds: actorHasPermission(context, "builds:read")
     });
     return success(analysis);
   } catch (error) {

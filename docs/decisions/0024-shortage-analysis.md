@@ -41,6 +41,19 @@ after delivery). Procurement and sub-assembly explosion use the shortage after d
 already on order is not bought again; `requiresIncoming` is true when anything relies on incoming
 stock.
 
+**Amended 2026-12-16 (#420, the owner's decision on audit question Q14).** What other builds
+hold is not available: per part, on hand is reduced by the reservations of started builds
+(`reservedQty`) and by the allocations of builds still `ALLOCATING` that draw on a source location;
+incoming stock is reduced by their allocations without a source location (against incoming stock)
+and by whatever they hold beyond what is on hand. An optional `buildId` names the build the
+analysis is for, whose own allocations and reservations stay available to it; without one (the
+design panel, the build create dialog) every build's holdings are another build's. Each top-level
+line lists `heldByOtherBuilds` — the builds holding stock of its matching parts and how much each
+holds — for a caller with `builds:read`; without it the list is empty and the numbers are the
+same. Holdings are read in a fixed number of grouped queries per pool load (#380). The build
+creation pre-fill (ADR 0025, continuous allocation) leaves other builds' allocations out of the
+stock it suggests from in the same way.
+
 ### Aggregate across matches
 
 A line's available quantity is the summed available stock of **all** parts matching its

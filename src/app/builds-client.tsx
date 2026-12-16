@@ -1407,6 +1407,7 @@ function BuildDetailContent({
                 workspaceSlug={workspaceSlug}
                 revisionId={detail.revisionId}
                 targetQuantity={detail.targetQuantity}
+                buildId={detail.id}
                 onOpen={() => setShortageModalOpen(true)}
               />
             </div>
@@ -1457,6 +1458,7 @@ function BuildDetailContent({
         workspaceSlug={workspaceSlug}
         revisionId={detail.revisionId}
         targetQuantity={detail.targetQuantity}
+        buildId={detail.id}
         canWriteShoppingLists={canWriteShoppingLists}
         onToast={onToast}
         onCreateSubBuild={

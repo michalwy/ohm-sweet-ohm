@@ -1,6 +1,6 @@
 import "server-only";
 
-import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
+import { authorizeWorkspacePermission, hasWorkspacePermission } from "@/server/access-control/authorize";
 import { prisma } from "@/server/db/prisma";
 
 import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
@@ -10,9 +10,15 @@ import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
  * build quantity and reports what cannot be fulfilled.
  *
  * Semantics (see docs/decisions ADR on shortage analysis):
- * - Availability of a part = `currentStock - reservedQty`: only what is physically on hand
- *   (allocated does not reduce it). Incoming stock (on order or in production) is reported
- *   separately and never counts as available (the owner, 2026-12-16, #364).
+ * - Availability of a part = what is physically on hand minus what OTHER builds hold: the hard
+ *   reservations of started builds and the allocations of builds still being allocated (the
+ *   owner, 2026-12-16, #420). When the analysis is run for a build (`buildId`), that build's own
+ *   allocations and reservations stay available to it. Incoming stock (on order or in
+ *   production) is reported separately and never counts as available (the owner, 2026-12-16,
+ *   #364); other builds' allocations against incoming stock (no source location) reduce it, and
+ *   so does whatever other builds hold beyond what is on hand.
+ * - Each top-level line names the other builds holding stock of its matching parts, and how much
+ *   each holds (only for a caller that may read builds).
  * - A BOM line's available quantity aggregates the available stock of ALL parts matching
  *   its spec. Its shortage is reported twice: now (on hand only) and after delivery (on hand
  *   plus incoming). Procurement and sub-assembly explosion use the shortage after delivery,
@@ -36,6 +42,18 @@ export type LineShortageMatcherFilter = {
   booleanValue: boolean | null;
   /** Only set for CHOICE matchers. */
   choiceOptionId: string | null;
+};
+
+type BuildState = "ALLOCATING" | "STARTED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+
+/** Another build holding stock of a line's matching parts (#420). */
+export type ShortageHolder = {
+  buildId: string;
+  designName: string;
+  revisionNumber: number;
+  state: BuildState;
+  /** Units of the line's matching parts the build holds: allocated while allocating, reserved once started. */
+  heldQty: number;
 };
 
 export type LineShortage = {
@@ -64,6 +82,11 @@ export type LineShortage = {
   categoryId: string | null;
   /** Serialized matcher data for building attr_<id>=<value> filter URL params. */
   matchers: LineShortageMatcherFilter[];
+  /**
+   * Other builds holding stock of the line's matching parts, most held first (#420). Empty when
+   * none does, or when the caller may not read builds.
+   */
+  heldByOtherBuilds: ShortageHolder[];
 };
 
 export type ProcurementCandidate = {
@@ -139,21 +162,55 @@ function toMatchSpec(row: {
   };
 }
 
+type BuildHolding = {
+  /** Allocated from a source location: on-hand stock. */
+  allocatedOnHand: number;
+  /** Allocated without a source location: incoming stock. */
+  allocatedIncoming: number;
+  /** Hard reservation of a started build (unassembled designators): on-hand stock. */
+  reserved: number;
+};
+
+type BuildMeta = { designName: string; revisionNumber: number; state: BuildState };
+
+const holdingStates: BuildState[] = ["ALLOCATING", "STARTED", "IN_PROGRESS"];
+
 export async function analyzeShortage({
   userId,
   workspaceId,
   revisionId,
-  targetQuantity
+  targetQuantity,
+  buildId,
+  canReadBuilds
 }: {
   userId: string;
   workspaceId: string;
   revisionId: string;
   targetQuantity: number;
+  /**
+   * The build the analysis is for, when it exists already: its own allocations and reservations
+   * stay available to it. Without one, every build's holdings count as another build's (#420).
+   */
+  buildId?: string;
+  /**
+   * Whether the caller may see which builds hold stock. The API adapters pass the request
+   * actor's `builds:read`; left out, the user's own permission decides.
+   */
+  canReadBuilds?: boolean;
 }): Promise<ShortageAnalysis> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:read" });
 
   if (!Number.isInteger(targetQuantity) || targetQuantity < 1) {
     throw new Error("invalid-target-quantity");
+  }
+
+  const showHolders =
+    canReadBuilds ?? (await hasWorkspacePermission({ userId, workspaceId, permission: "builds:read" }));
+
+  if (buildId !== undefined) {
+    if (!showHolders) throw new Error("workspace-permission-denied");
+    const build = await prisma.build.findFirst({ where: { id: buildId, workspaceId }, select: { id: true } });
+    if (!build) throw new Error("build-not-found");
   }
 
   const revision = await prisma.designRevision.findFirst({
@@ -186,21 +243,47 @@ export async function analyzeShortage({
     });
   }
 
-  // Shared pools, lazily seeded per part: `onHandPool` is what is available
-  // (currentStock - reservedQty); `incomingPool` is on order plus in production.
+  // Shared pools, lazily seeded per part: `onHandPool` is what is available — on hand minus what
+  // other builds hold of it (#420) — and `incomingPool` is on order plus in production, minus other
+  // builds' allocations against incoming stock and whatever they hold beyond what is on hand.
   const onHandPool = new Map<string, number>();
   const incomingPool = new Map<string, number>();
+  // Per part, per other build: how much that build holds (#420), for naming the holders.
+  const heldByPart = new Map<string, Map<string, number>>();
+  const buildMeta = new Map<string, BuildMeta>();
   async function ensurePool(partIds: string[]): Promise<void> {
     const missing = [...new Set(partIds)].filter((id) => !onHandPool.has(id));
     if (missing.length === 0) return;
-    const parts = await prisma.part.findMany({
-      where: { workspaceId, id: { in: missing } },
-      select: { id: true, currentStock: true, reservedQty: true, inProductionQty: true, onOrderQty: true }
-    });
+    const [parts, holdings] = await Promise.all([
+      prisma.part.findMany({
+        where: { workspaceId, id: { in: missing } },
+        select: { id: true, currentStock: true, reservedQty: true, inProductionQty: true, onOrderQty: true }
+      }),
+      loadBuildHoldings(missing)
+    ]);
     const found = new Set<string>();
     for (const part of parts) {
-      onHandPool.set(part.id, Math.max(Number(part.currentStock) - Number(part.reservedQty), 0));
-      incomingPool.set(part.id, Math.max(Number(part.inProductionQty) + Number(part.onOrderQty), 0));
+      const own = buildId ? holdings.get(part.id)?.get(buildId) : undefined;
+      let otherAllocatedOnHand = 0;
+      let otherAllocatedIncoming = 0;
+      for (const [holderId, holding] of holdings.get(part.id) ?? []) {
+        if (holderId === buildId) continue;
+        otherAllocatedOnHand += holding.allocatedOnHand;
+        otherAllocatedIncoming += holding.allocatedIncoming;
+        const total = holding.allocatedOnHand + holding.allocatedIncoming + holding.reserved;
+        if (total > 0) {
+          const byBuild = heldByPart.get(part.id) ?? new Map<string, number>();
+          byBuild.set(holderId, total);
+          heldByPart.set(part.id, byBuild);
+        }
+      }
+      // `reservedQty` holds every started build's reservation; the build's own stays available.
+      const onHand =
+        Number(part.currentStock) - Number(part.reservedQty) + (own?.reserved ?? 0) - otherAllocatedOnHand;
+      const incoming =
+        Number(part.inProductionQty) + Number(part.onOrderQty) - otherAllocatedIncoming + Math.min(onHand, 0);
+      onHandPool.set(part.id, Math.max(onHand, 0));
+      incomingPool.set(part.id, Math.max(incoming, 0));
       found.add(part.id);
     }
     // A pinned part that no longer exists still counts as zero available.
@@ -210,6 +293,106 @@ export async function analyzeShortage({
         incomingPool.set(id, 0);
       }
     }
+  }
+
+  /**
+   * What each build holds of each part, in a fixed number of queries: allocations of builds still
+   * being allocated (split by whether they draw on a location or on incoming stock) and the
+   * unassembled designators of started builds.
+   */
+  async function loadBuildHoldings(ids: string[]): Promise<Map<string, Map<string, BuildHolding>>> {
+    const [allocations, reservations] = await Promise.all([
+      prisma.buildLineAllocation.groupBy({
+        by: ["buildLineItemId", "partId", "sourceLocationId"],
+        where: { workspaceId, partId: { in: ids }, buildLineItem: { build: { state: "ALLOCATING" } } },
+        _sum: { quantity: true }
+      }),
+      prisma.buildDesignatorAssignment.groupBy({
+        by: ["buildLineItemId", "partId"],
+        where: {
+          workspaceId,
+          partId: { in: ids },
+          assembled: false,
+          buildLineItem: { build: { state: { in: ["STARTED", "IN_PROGRESS"] } } }
+        },
+        _count: { _all: true }
+      })
+    ]);
+    const lineItemIds = [
+      ...new Set([...allocations, ...reservations].map((row) => row.buildLineItemId))
+    ];
+    const lineItems =
+      lineItemIds.length === 0
+        ? []
+        : await prisma.buildLineItem.findMany({
+            where: { workspaceId, id: { in: lineItemIds }, build: { state: { in: holdingStates } } },
+            select: {
+              id: true,
+              build: {
+                select: {
+                  id: true,
+                  state: true,
+                  designRevision: { select: { revisionNumber: true, design: { select: { name: true } } } }
+                }
+              }
+            }
+          });
+    const buildIdByLineItem = new Map<string, string>();
+    for (const lineItem of lineItems) {
+      buildIdByLineItem.set(lineItem.id, lineItem.build.id);
+      buildMeta.set(lineItem.build.id, {
+        designName: lineItem.build.designRevision.design.name,
+        revisionNumber: lineItem.build.designRevision.revisionNumber,
+        state: lineItem.build.state
+      });
+    }
+
+    const result = new Map<string, Map<string, BuildHolding>>();
+    function holdingFor(partId: string, lineItemId: string): BuildHolding | null {
+      const holderId = buildIdByLineItem.get(lineItemId);
+      if (!holderId) return null;
+      const byBuild = result.get(partId) ?? new Map<string, BuildHolding>();
+      result.set(partId, byBuild);
+      const holding = byBuild.get(holderId) ?? { allocatedOnHand: 0, allocatedIncoming: 0, reserved: 0 };
+      byBuild.set(holderId, holding);
+      return holding;
+    }
+    for (const row of allocations) {
+      const holding = holdingFor(row.partId, row.buildLineItemId);
+      if (!holding) continue;
+      const quantity = row._sum.quantity ?? 0;
+      if (row.sourceLocationId) holding.allocatedOnHand += quantity;
+      else holding.allocatedIncoming += quantity;
+    }
+    for (const row of reservations) {
+      if (!row.partId) continue;
+      const holding = holdingFor(row.partId, row.buildLineItemId);
+      if (holding) holding.reserved += row._count._all;
+    }
+    return result;
+  }
+
+  /** The other builds holding stock of these parts, most held first. */
+  function holdersOf(partIds: string[]): ShortageHolder[] {
+    if (!showHolders) return [];
+    const totals = new Map<string, number>();
+    for (const partId of new Set(partIds)) {
+      for (const [holderId, quantity] of heldByPart.get(partId) ?? []) {
+        totals.set(holderId, (totals.get(holderId) ?? 0) + quantity);
+      }
+    }
+    return [...totals.entries()]
+      .map(([holderId, heldQty]) => {
+        const meta = buildMeta.get(holderId)!;
+        return { buildId: holderId, ...meta, heldQty };
+      })
+      .sort(
+        (a, b) =>
+          b.heldQty - a.heldQty ||
+          a.designName.localeCompare(b.designName) ||
+          a.revisionNumber - b.revisionNumber ||
+          a.buildId.localeCompare(b.buildId)
+      );
   }
 
   let incomingConsumed = 0;
@@ -320,7 +503,8 @@ export async function analyzeShortage({
             numberValue: m.numberValue?.toString() ?? null,
             booleanValue: m.booleanValue ?? null,
             choiceOptionId: m.choiceOptionId ?? null
-          }))
+          })),
+          heldByOtherBuilds: holdersOf(candidates.map((candidate) => candidate.id))
         });
       }
 

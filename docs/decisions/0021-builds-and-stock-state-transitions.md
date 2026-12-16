@@ -54,6 +54,12 @@ edited while the build is in `created` or `allocated`.
 - **Allocated** is a soft reservation: a planning signal ("I plan to use these"). Over-allocation
   is allowed, it never reduces `availableQty`, and the same parts can still be consumed by other
   means.
+
+  > **Note, 2026-12-16 (#420, the owner's decision on audit question Q14).** Allocation stays
+  > informational for every guard — saving allocations, starting, issuing stock — but planning now
+  > respects it: shortage analysis and the build creation pre-fill treat what other builds have
+  > allocated (as well as reserved) as not available, and the analysis names the builds holding it
+  > ([ADR 0024](0024-shortage-analysis.md)).
 - **Reserved** is a hard reservation: it reduces `availableQty = currentStock − reservedQty`.
   Parts cannot be used elsewhere until the build is cancelled or the designator is assembled
   (which converts the reservation into actual consumption).

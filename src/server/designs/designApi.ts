@@ -323,7 +323,13 @@ export const previewBomLineItemMatchesImplementation = implementOperation(
 export const analyzeShortageImplementation = implementOperation(
   analyzeShortageOperation,
   async (actor, input) =>
-    analyzeShortage({ ...scope(actor), revisionId: input.revisionId, targetQuantity: input.targetQuantity })
+    analyzeShortage({
+      ...scope(actor),
+      revisionId: input.revisionId,
+      targetQuantity: input.targetQuantity,
+      buildId: input.buildId,
+      canReadBuilds: actorHasPermission(actor, "builds:read")
+    })
 );
 
 /**
@@ -346,7 +352,9 @@ export const addShortageToShoppingListImplementation = implementOperation(
     const analysis = await analyzeShortage({
       ...scope(actor),
       revisionId: input.revisionId,
-      targetQuantity: input.targetQuantity
+      targetQuantity: input.targetQuantity,
+      buildId: input.buildId,
+      canReadBuilds: actorHasPermission(actor, "builds:read")
     });
     const procurement = new Map(analysis.procurement.map((item) => [item.partId, item]));
     const overrides = new Map<string, { substitutePartId?: string; quantity?: number }>();

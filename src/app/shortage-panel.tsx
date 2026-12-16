@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { analyzeShortageAction } from "@/server/designs/bomActions";
-import type { ShortageAnalysis, LineShortage, LineShortageMatcherFilter } from "@/server/designs/shortageAnalysis";
+import type {
+  ShortageAnalysis,
+  LineShortage,
+  LineShortageMatcherFilter,
+  ShortageHolder
+} from "@/server/designs/shortageAnalysis";
 import {
   DialogBody,
   DialogFooter,
@@ -105,6 +110,12 @@ export type ShortagePanelCopy = {
   createSubBuild: string;
   createShoppingListFromShortage: string;
   viewMatchingParts: string;
+  /** Lead-in for the other builds holding a line's parts (#420). */
+  heldByOtherBuilds: string;
+  /** A holding build: "{design} rev {revision}". */
+  holderBuild: string;
+  holderAllocating: string;
+  holderReserved: string;
   // Compact status + modal
   statusSelectDesign: string;
   statusFulfillable: string;
@@ -138,6 +149,10 @@ export const DEFAULT_SHORTAGE_COPY: ShortagePanelCopy = {
   shortageQty: "Shortage",
   cyclesHeading: "Design cycles detected",
   viewMatchingParts: "View matching parts",
+  heldByOtherBuilds: "Held by other builds:",
+  holderBuild: "{design} rev {revision}",
+  holderAllocating: "{quantity} allocated",
+  holderReserved: "{quantity} reserved",
   viaSubDesign: "via",
   createSubBuild: "Create build",
   createShoppingListFromShortage: "Create shopping list",
@@ -155,6 +170,17 @@ function formatQty(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, "");
 }
 
+function formatHolder(copy: ShortagePanelCopy, holder: ShortageHolder): string {
+  const build = copy.holderBuild
+    .replace("{design}", holder.designName)
+    .replace("{revision}", String(holder.revisionNumber));
+  const held = (holder.state === "ALLOCATING" ? copy.holderAllocating : copy.holderReserved).replace(
+    "{quantity}",
+    formatQty(holder.heldQty)
+  );
+  return `${build} (${held})`;
+}
+
 /**
  * A revision is fully fulfillable when nothing is short after delivery, unmatched, missing, or
  * cyclic; `requiresIncoming` then says whether it waits for incoming stock.
@@ -170,16 +196,17 @@ export function isFulfillable(data: ShortageAnalysis): boolean {
 export function useShortageAnalysis(
   workspaceSlug: string,
   revisionId: string | null,
-  targetQuantity: number
+  targetQuantity: number,
+  buildId?: string
 ): UseQueryResult<ShortageAnalysis | null> {
   const enabled =
     Boolean(revisionId) && Number.isInteger(targetQuantity) && targetQuantity >= 1;
 
   return useQuery<ShortageAnalysis | null>({
-    queryKey: ["shortage", workspaceSlug, revisionId, targetQuantity],
+    queryKey: ["shortage", workspaceSlug, revisionId, targetQuantity, buildId ?? null],
     queryFn: async () => {
       if (!revisionId) return null;
-      const result = await analyzeShortageAction({ workspaceSlug, revisionId, targetQuantity });
+      const result = await analyzeShortageAction({ workspaceSlug, revisionId, targetQuantity, buildId });
       if (!result.ok) throw new Error(result.error);
       return result.data;
     },
@@ -274,6 +301,12 @@ function ShortageResults({
                       <span className="ml-2 rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
                         {copy.noMatches}
                       </span>
+                    )}
+                    {line.heldByOtherBuilds.length > 0 && (
+                      <p className="mt-0.5 font-sans text-xs text-[var(--color-text-muted)]">
+                        {copy.heldByOtherBuilds}{" "}
+                        {line.heldByOtherBuilds.map((holder) => formatHolder(copy, holder)).join(", ")}
+                      </p>
                     )}
                     {!unmatched && line.sourcingDesignName && (
                       <span className="ml-2 inline-flex items-center gap-1.5">
@@ -497,6 +530,8 @@ type ShortageStatusProps = {
   workspaceSlug: string;
   revisionId: string | null;
   targetQuantity: number;
+  /** The existing build the analysis is for; its own allocations stay available to it (#420). */
+  buildId?: string;
   onOpen: () => void;
   copy?: ShortagePanelCopy;
 };
@@ -505,13 +540,15 @@ export function ShortageStatus({
   workspaceSlug,
   revisionId,
   targetQuantity,
+  buildId,
   onOpen,
   copy = DEFAULT_SHORTAGE_COPY
 }: ShortageStatusProps) {
   const { data, isFetching, isError } = useShortageAnalysis(
     workspaceSlug,
     revisionId,
-    targetQuantity
+    targetQuantity,
+    buildId
   );
 
   let text = copy.statusSelectDesign;
@@ -572,6 +609,8 @@ type ShortageAnalysisModalProps = {
   workspaceSlug: string;
   revisionId: string | null;
   targetQuantity: number;
+  /** The existing build the analysis is for; its own allocations stay available to it (#420). */
+  buildId?: string;
   canWriteShoppingLists: boolean;
   onToast: (msg: string) => void;
   onCreateSubBuild?: (prefill: SubBuildPrefill) => void;
@@ -584,13 +623,14 @@ export function ShortageAnalysisModal({
   workspaceSlug,
   revisionId,
   targetQuantity,
+  buildId,
   canWriteShoppingLists,
   onToast,
   onCreateSubBuild,
   copy = DEFAULT_SHORTAGE_COPY
 }: ShortageAnalysisModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const query = useShortageAnalysis(workspaceSlug, revisionId, targetQuantity);
+  const query = useShortageAnalysis(workspaceSlug, revisionId, targetQuantity, buildId);
 
   useEffect(() => {
     const dialog = dialogRef.current;
