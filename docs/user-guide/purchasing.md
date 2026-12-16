@@ -57,6 +57,8 @@ OSO tracks net prices and computes gross amounts on the fly.
 
 **Tax rate cascade** — tax rate defaults follow this hierarchy: per-item override → PO default → supplier default → workspace ordering default → 0. Set workspace-level defaults under **Settings → Ordering**.
 
+**Changing the order tax rate** — editing a draft or ordered order's tax rate recomputes the gross amount of every line and additional cost that takes its rate from the order, and the order totals, in the order currency and in the primary currency. Lines and costs with a rate of their own are not touched. A received order cannot be edited.
+
 **Price entry mode** — each PO has a price entry mode: **Net** (you enter net prices, gross is computed) or **Gross** (you enter gross prices, net is back-calculated and stored). Set at PO creation; cannot be changed afterwards.
 
 - In **Net** mode: enter net price per item; the dialog shows gross as a read-only computed value.

@@ -629,40 +629,48 @@ export async function updatePurchaseOrder(input: {
     (input.orderedAt?.toISOString() ?? null) !== (order.orderedAt?.toISOString() ?? null);
   const needsRateRecompute = orderedAtChanged && order.status === "ORDERED";
 
-  if (needsRateRecompute) {
-    const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
-    const rateDate = input.orderedAt ?? new Date();
-    const rate = await resolvePrimaryRate(order.currency, primaryCurrency, rateDate, false);
+  const newTaxRate = input.taxRate !== undefined ? (input.taxRate ? parseTaxRate(input.taxRate) : null) : undefined;
+  const taxRateChanged =
+    newTaxRate !== undefined &&
+    (newTaxRate === null || order.taxRate === null
+      ? newTaxRate !== order.taxRate
+      : !newTaxRate.equals(order.taxRate));
 
-    await prisma.$transaction(async (tx) => {
-      await tx.purchaseOrder.update({
-        where: { id: input.orderId },
-        data: {
-          ...(input.supplierId ? { supplierId: input.supplierId } : {}),
-          orderNumber: normalizeOptionalText(input.orderNumber),
-          supplierOrderNumber: normalizeOptionalText(input.supplierOrderNumber),
-          currency: normalizeOptionalText(input.currency),
-          ...(input.taxRate !== undefined ? { taxRate: input.taxRate ? parseTaxRate(input.taxRate) : null } : {}),
-          orderedAt: input.orderedAt,
-          notes: normalizeOptionalText(input.notes)
-        }
-      });
-      await applyRateToAllItems(tx, input.orderId, rate);
-    });
-    return;
+  // Fetch the rate OUTSIDE the transaction to avoid holding a DB connection during an API call.
+  let rate: Prisma.Decimal | null = null;
+  if (needsRateRecompute || taxRateChanged) {
+    const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
+    const rateDate = (needsRateRecompute ? input.orderedAt : order.orderedAt) ?? new Date();
+    rate = await resolvePrimaryRate(order.currency, primaryCurrency, rateDate, !needsRateRecompute);
   }
 
-  return prisma.purchaseOrder.update({
-    where: { id: input.orderId },
-    data: {
-      ...(input.supplierId ? { supplierId: input.supplierId } : {}),
-      orderNumber: normalizeOptionalText(input.orderNumber),
-      supplierOrderNumber: normalizeOptionalText(input.supplierOrderNumber),
-      currency: normalizeOptionalText(input.currency),
-      ...(input.taxRate !== undefined ? { taxRate: input.taxRate ? parseTaxRate(input.taxRate) : null } : {}),
-      ...(input.orderedAt !== undefined ? { orderedAt: input.orderedAt } : {}),
-      notes: normalizeOptionalText(input.notes)
+  return prisma.$transaction(async (tx) => {
+    // Under the order's lock, so a tax-rate change cannot overlap a receive that reads the gross
+    // values it changes (#370, #374).
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    if (locked.status === "RECEIVED") {
+      throw new Error("order-already-received");
     }
+
+    const updated = await tx.purchaseOrder.update({
+      where: { id: input.orderId },
+      data: {
+        ...(input.supplierId ? { supplierId: input.supplierId } : {}),
+        orderNumber: normalizeOptionalText(input.orderNumber),
+        supplierOrderNumber: normalizeOptionalText(input.supplierOrderNumber),
+        currency: normalizeOptionalText(input.currency),
+        ...(newTaxRate !== undefined ? { taxRate: newTaxRate } : {}),
+        ...(input.orderedAt !== undefined ? { orderedAt: input.orderedAt } : {}),
+        notes: normalizeOptionalText(input.notes)
+      }
+    });
+    if (needsRateRecompute) {
+      await applyRateToAllItems(tx, input.orderId, rate);
+    }
+    if (taxRateChanged) {
+      await applyOrderTaxRate(tx, input.orderId, newTaxRate ?? new Prisma.Decimal(0), rate);
+    }
+    return updated;
   });
 }
 
@@ -1680,6 +1688,56 @@ async function recomputeOrderTotalsFromItems(
     where: { id: orderId },
     data: { totalNetValue, totalGrossValue, totalNetValuePrimary, totalGrossValuePrimary }
   });
+}
+
+/**
+ * Re-computes the gross values (and their primary-currency twins) of every line and additional
+ * cost that takes its tax rate from the order, then the order's totals (#374). Rows with a rate of
+ * their own are untouched. The primary figure is only written where the row already has one.
+ */
+async function applyOrderTaxRate(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  orderTaxRate: Prisma.Decimal,
+  primaryRate: Prisma.Decimal | null
+): Promise<void> {
+  const factor = new Prisma.Decimal(1).plus(orderTaxRate.div(100));
+
+  const items = await tx.purchaseOrderItem.findMany({
+    where: { purchaseOrderId: orderId, taxRate: null, lineNetValue: { not: null } },
+    select: { id: true, lineNetValue: true, lineNetValuePrimary: true }
+  });
+  for (const item of items) {
+    const gross = item.lineNetValue!.mul(factor).toDecimalPlaces(2);
+    await tx.purchaseOrderItem.update({
+      where: { id: item.id },
+      data: {
+        lineGrossValue: gross,
+        ...(item.lineNetValuePrimary !== null && primaryRate
+          ? { lineGrossValuePrimary: gross.mul(primaryRate).toDecimalPlaces(2) }
+          : {})
+      }
+    });
+  }
+
+  const costs = await tx.purchaseOrderAdditionalCost.findMany({
+    where: { purchaseOrderId: orderId, taxRate: null },
+    select: { id: true, amount: true, amountPrimary: true }
+  });
+  for (const cost of costs) {
+    const gross = cost.amount.mul(factor).toDecimalPlaces(2);
+    await tx.purchaseOrderAdditionalCost.update({
+      where: { id: cost.id },
+      data: {
+        grossAmount: gross,
+        ...(cost.amountPrimary !== null && primaryRate
+          ? { grossAmountPrimary: gross.mul(primaryRate).toDecimalPlaces(2) }
+          : {})
+      }
+    });
+  }
+
+  await recomputeOrderTotalsFromItems(tx, orderId);
 }
 
 async function applyRateToAllItems(
