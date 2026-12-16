@@ -25,6 +25,8 @@ export type PartsListItem = {
   isAssembled: boolean;
   /** Archived parts are hidden from the list, search and pickers unless asked for (#410). */
   isArchived: boolean;
+  /** Takes fractional quantities in BOMs, builds and stock movements (#418). */
+  divisible: boolean;
   valueDisplayValue: string | null;
   primaryCategoryId: string | null;
   primaryCategoryPath: string | null;
@@ -433,6 +435,7 @@ const partListSelect = {
   avgGrossCostPrimary: true,
   valueSortNumber: true,
   isArchived: true,
+  divisible: true,
   manufacturer: {
     select: {
       name: true,
@@ -972,6 +975,7 @@ function mapPartListItem({
     manufacturerName: part.manufacturer.name,
     isAssembled: part.assembledByDesign !== null,
     isArchived: part.isArchived,
+    divisible: part.divisible,
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId

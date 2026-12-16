@@ -1512,7 +1512,7 @@ export async function receiveItems(input: {
         currency: true,
         lineNetValue: true,
         lineGrossValuePrimary: true,
-        part: { select: { unit: { select: { allowsFraction: true } } } }
+        part: { select: { divisible: true } }
       }
     });
     const orderItemsById = new Map(allOrderItems.map((item) => [item.id, item]));
@@ -1532,7 +1532,8 @@ export async function receiveItems(input: {
       const orderItem = orderItemsById.get(receiveInput.itemId)!;
       const qty = parseQuantity(receiveInput.quantity);
 
-      if (orderItem.partId && orderItem.part?.unit && !orderItem.part.unit.allowsFraction && !qty.isInteger()) {
+      // Only a divisible part is received in fractions (#418).
+      if (orderItem.partId && orderItem.part && !orderItem.part.divisible && !qty.isInteger()) {
         throw new Error("fractional-quantity-not-allowed");
       }
 

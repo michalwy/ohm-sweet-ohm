@@ -110,6 +110,12 @@ client for your language. It always describes the version of OSO you are running
   back as `?cursor=<nextCursor>` to get the next page. There are no more pages when it is `null`.
   Without a `pageSize`, a REST list gives 50 items and an MCP list tool 15, so that a page fits
   what an assistant reads at once; either may ask for up to 100.
+- **Fractional quantities need a divisible part.** A part's `divisible` flag (set on `POST` /
+  `PATCH /parts`, defaulting from the unit) decides whether it takes fractions; a BOM line's
+  `quantityPerDesignator` is a decimal string (`"0.5"`), and a build's allocation entries are a
+  whole number of designators × that amount. A fraction for a part that is not divisible answers
+  `fractional-quantity-not-allowed`; turning `divisible` off while the part holds a fraction answers
+  `part-has-fractional-stock`.
 - **Records link to the app.** A part, purchase order, shopping list, build or location in a result
   (REST and MCP alike) carries a `url`: open it to see the record in the app. It is built from the
   instance's public URL; other record types have no screen to open by address, so they carry none.

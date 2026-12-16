@@ -476,8 +476,8 @@ What a client sees on the wire is recorded (`tests/integration/records/`, `testi
   (#379).
 - Work that grows with a build is written in batches (#379): starting a build and assembling rows
   send a number of statements that grows with neither the designators nor the parts — the
-  assignment rows in one `createMany`, the issues through `issueSingleUnitsWithinTx` (one `ISSUE` of
-  one per designator, ADR 0024), part counters through `groupByAmount` (one `updateMany` per distinct
+  assignment rows in one `createMany`, the issues through `issueQuantitiesWithinTx` (one `ISSUE` per
+  designator, of the row's quantity, ADR 0024, ADR 0036), part counters through `groupByAmount` (one `updateMany` per distinct
   quantity). A new build or stock path does not loop a statement over rows or parts.
   `tests/integration/build-large.test.ts` counts the statements. The few transactions whose work
   still grows with the input (starting, assembling, receiving an order) take

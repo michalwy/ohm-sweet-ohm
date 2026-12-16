@@ -31,6 +31,10 @@ model Part {
   /// Archived parts are hidden from the parts list, search and pickers, and keep their stock and
   /// history (#410). A part with stock or movement history cannot be deleted, only archived.
   isArchived          Boolean  @default(false)
+  /// Whether the part is used in fractions (#418, the owner's decision Q12): a divisible part takes
+  /// fractional quantities in BOMs, builds and stock movements; any other part whole numbers only.
+  /// New parts take it from their unit's `allowsFraction`; it can be changed per part.
+  divisible           Boolean  @default(false)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -117,17 +121,20 @@ enum BomMatcherOperator {
 }
 
 model BomLineItem {
-  id           String   @id @default(cuid())
-  workspaceId  String
-  revisionId   String
-  categoryId   String?
-  pinnedPartId String?
-  designators  String
-  quantity     Int
-  sortOrder    Int      @default(0)
-  notes        String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  workspaceId           String
+  revisionId            String
+  categoryId            String?
+  pinnedPartId          String?
+  designators           String
+  quantity              Int
+  /// How much of the part each designator takes (#418): 1 for a piece; 0.5 for half a metre of
+  /// wire. A fractional amount needs a divisible part.
+  quantityPerDesignator Decimal  @default(1)
+  sortOrder             Int      @default(0)
+  notes                 String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   revision       DesignRevision  @relation(fields: [revisionId], references: [id], onDelete: Cascade)
@@ -199,15 +206,17 @@ model Build {
 }
 
 model BuildLineItem {
-  id                  String   @id @default(cuid())
-  workspaceId         String
-  buildId             String
-  sourceBomLineItemId String?
-  designators         String
-  designatorCount     Int
-  categoryName        String?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  workspaceId           String
+  buildId               String
+  sourceBomLineItemId   String?
+  designators           String
+  designatorCount       Int
+  /// The BOM line's quantity per designator when the build was created (#418).
+  quantityPerDesignator Decimal  @default(1)
+  categoryName          String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   workspace         Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   build             Build                       @relation(fields: [buildId], references: [id], onDelete: Cascade)
@@ -228,7 +237,9 @@ model BuildLineAllocation {
   buildLineItemId  String
   partId           String
   sourceLocationId String?
-  quantity         Int
+  /// In the part's unit: a whole number of designator rows, each the line's quantity per
+  /// designator (#418).
+  quantity         Decimal
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -253,6 +264,9 @@ model BuildDesignatorAssignment {
   unitIndex        Int
   partId           String?
   sourceLocationId String?
+  /// How much of the part this row takes: the line's quantity per designator (#418). Reservations
+  /// are the sum of the unassembled rows' quantities.
+  quantity         Decimal   @default(1)
   assembled        Boolean   @default(false)
   assembledAt      DateTime?
   createdAt        DateTime  @default(now())
@@ -333,7 +347,7 @@ enum InventoryAdjustmentReason {
 }
 
 model InventoryEntry {
-  id                   String             @id @default(cuid())
+  id                   String                     @id @default(cuid())
   workspaceId          String
   partId               String
   entryType            InventoryEntryType
@@ -346,9 +360,9 @@ model InventoryEntry {
   unitCost             Decimal?
   costCurrency         String?
   unitCostPrimary      Decimal?
-  unitGrossCostPrimary Decimal?           @db.Decimal
+  unitGrossCostPrimary Decimal?                   @db.Decimal
   createdByUserId      String?
-  createdAt            DateTime           @default(now())
+  createdAt            DateTime                   @default(now())
 
   workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   part          Part             @relation(fields: [partId], references: [id], onDelete: Restrict)

@@ -9,7 +9,7 @@ export const unitSchema = z.object({
   symbol: z.string().describe("The unit's symbol, e.g. \"pcs\"."),
   allowsFraction: z
     .boolean()
-    .describe("Whether quantities in this unit may be fractional (e.g. metres of wire).")
+    .describe("New parts' default divisible.")
 });
 
 export const unitListSortFields = ["name", "symbol", "allowsFraction"] as const;
@@ -41,7 +41,7 @@ export const createUnitOperation = defineOperation({
     symbol: z.string().min(1).describe("The unit's symbol, e.g. \"m\"."),
     allowsFraction: z
       .boolean()
-      .describe("Whether quantities in this unit may be fractional (true for metres of wire, false for pieces).")
+      .describe("New parts' default divisible.")
   }),
   output: unitSchema
 });
@@ -57,7 +57,7 @@ export const updateUnitOperation = defineOperation({
     allowsFraction: z
       .boolean()
       .optional()
-      .describe("Whether quantities in this unit may be fractional.")
+      .describe("New parts' default divisible.")
   }),
   output: unitSchema
 });

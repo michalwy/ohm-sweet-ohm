@@ -938,7 +938,9 @@ export function DesignsClient({
                         {item.designators}
                       </td>
                       <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                        {item.quantity}
+                        {item.quantityPerDesignator === "1"
+                          ? item.quantity
+                          : `${item.quantity} × ${item.quantityPerDesignator}`}
                       </td>
                       <td className="px-3 py-2 text-[var(--color-text-secondary)]">
                         {item.pinnedPart ? (

@@ -106,6 +106,12 @@ incoming). An incoming-backed entry always keeps its line — and so the build �
 actually lands, edit the entry to add a real location (an ordinary save, no extra step needed) and
 the build becomes start-ready.
 
+Each designator of each unit takes the line's **quantity per designator** (frozen from the BOM when
+the build is created) from a single part and location, so an entry covers whole designators: its
+quantity is a multiple of the line's quantity per designator. A line of 0.5 m of wire per designator
+for 4 units needs 2 m, allocated as 0.5, 1, 1.5 or 2 m per entry, never 0.75 m. Such a line shows
+its quantity per designator beside its designators.
+
 Each line shows its running **Allocated** total against the required quantity. You cannot allocate
 more of a part than is **available** — on hand plus incoming, combined — nor more from a location
 than that location has **available** there — the source-location picker and its per-location
@@ -145,7 +151,8 @@ Starting converts the soft allocation into a hard reservation, so the reserved p
 longer available to other builds. Starting also **distributes** each line's allocation down to a
 per-unit assembly list: every one of the build's `target quantity` physical units gets its own
 assignment for each designator, each naming a concrete part (and location). When a line is split
-across parts, units are handed out in order, so a single designator can end up using different
+across parts, units are handed out in order, and each assignment reserves (and, when assembled,
+consumes) the line's quantity per designator, so a single designator can end up using different
 parts on different units (possible when the target quantity is greater than one) — for example
 unit 1's `R5` might use one resistor and unit 3's `R5` another.
 

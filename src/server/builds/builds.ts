@@ -9,9 +9,7 @@ import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-ran
 import { parseDesignatorRange } from "@/lib/designators";
 import {
   distributeAllocations,
-  requiredUnits,
   suggestAllocation,
-  sumEntries,
   type AllocationCandidate,
   type AllocationEntry
 } from "@/lib/buildAllocation";
@@ -34,7 +32,7 @@ import {
   getLocationBalancesForParts,
   getPartLocationAvailableBalancesWithDb,
   getPartLocationBalancesWithDb,
-  issueSingleUnitsWithinTx
+  issueQuantitiesWithinTx
 } from "@/server/inventory/entryMutations";
 import {
   buildStorageLocationPaths,
@@ -42,7 +40,7 @@ import {
   type StorageLocationListItem
 } from "@/server/inventory/locationMutations";
 import { getPartCategories } from "@/server/parts/categories";
-import { aggregateRequirementsByPart, isCancellable } from "@/server/builds/buildTransitions";
+import { isCancellable } from "@/server/builds/buildTransitions";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
 
 export type BuildState = "ALLOCATING" | "STARTED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
@@ -95,6 +93,7 @@ export type BuildAllocationDetail = {
     incomingAvailableQuantity: string;
   };
   sourceLocation: BuildLocationRef | null;
+  /** In the part's unit; a whole number of designator rows of the line (#418). */
   quantity: number;
 };
 
@@ -102,6 +101,8 @@ export type BuildAssignmentDetail = {
   id: string;
   designator: string;
   unitIndex: number;
+  /** How much of the part the row takes: the line's quantity per designator (#418). */
+  quantity: number;
   part: { id: string; catalogNumber: string } | null;
   sourceLocation: BuildLocationRef | null;
   assembled: boolean;
@@ -125,7 +126,10 @@ export type BuildLineDetail = {
   sourceBomLineItemId: string | null;
   designators: string;
   designatorCount: number;
+  /** How much of the part each designator takes (#418), a decimal string. */
+  quantityPerDesignator: string;
   categoryName: string | null;
+  /** Parts the line needs: designators × quantity per designator × target quantity. */
   requiredUnits: number;
   allocations: BuildAllocationDetail[];
   assignments: BuildAssignmentDetail[];
@@ -273,6 +277,7 @@ const buildSummarySelect = {
   lineItems: {
     select: {
       designatorCount: true,
+      quantityPerDesignator: true,
       allocations: { select: { quantity: true } },
       // Counted in the database: a build has one assignment row per designator per unit (#380).
       _count: { select: { assignments: { where: { assembled: true } } } }
@@ -288,8 +293,10 @@ function mapBuildSummary(row: Prisma.BuildGetPayload<{ select: typeof buildSumma
     // Total is derived from the frozen BOM (designators × target qty) so it is known before the
     // build is started and the per-designator assignment rows exist.
     unitsTotal += line.designatorCount * row.targetQuantity;
+    // Counted in designator rows, as the total is: an allocation of a fractional line covers its
+    // quantity ÷ the line's quantity per designator rows (#418).
     for (const allocation of line.allocations) {
-      unitsAllocated += allocation.quantity;
+      unitsAllocated += allocation.quantity.div(line.quantityPerDesignator).toNumber();
     }
     unitsAssembled += line._count.assignments;
   }
@@ -532,7 +539,7 @@ export async function getPartBuildAllocations({
       select: {
         ...partBuildAllocationSelect,
         lineItems: {
-          select: { assignments: { where: { partId, assembled: false }, select: { id: true } } }
+          select: { assignments: { where: { partId, assembled: false }, select: { quantity: true } } }
         }
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }]
@@ -547,10 +554,12 @@ export async function getPartBuildAllocations({
       revisionNumber: row.designRevision.revisionNumber,
       targetQuantity: row.targetQuantity,
       state: row.state as BuildState,
-      allocatedQty: row.lineItems.reduce(
-        (sum, line) => sum + line.allocations.reduce((s, a) => s + a.quantity, 0),
-        0
-      ),
+      allocatedQty: row.lineItems
+        .reduce(
+          (sum, line) => line.allocations.reduce((s, a) => s.plus(a.quantity), sum),
+          new Prisma.Decimal(0)
+        )
+        .toNumber(),
       reservedQty: 0
     } satisfies PartBuildAllocationItem
   }));
@@ -564,7 +573,12 @@ export async function getPartBuildAllocations({
       targetQuantity: row.targetQuantity,
       state: row.state as BuildState,
       allocatedQty: 0,
-      reservedQty: row.lineItems.reduce((sum, line) => sum + line.assignments.length, 0)
+      reservedQty: row.lineItems
+        .reduce(
+          (sum, line) => line.assignments.reduce((s, a) => s.plus(a.quantity), sum),
+          new Prisma.Decimal(0)
+        )
+        .toNumber()
     } satisfies PartBuildAllocationItem
   }));
 
@@ -669,6 +683,7 @@ export async function getBuildDetail({
           sourceBomLineItemId: true,
           designators: true,
           designatorCount: true,
+          quantityPerDesignator: true,
           categoryName: true,
           allocations: {
             orderBy: { createdAt: "asc" },
@@ -694,6 +709,7 @@ export async function getBuildDetail({
               id: true,
               designator: true,
               unitIndex: true,
+              quantity: true,
               assembled: true,
               part: { select: { id: true, catalogNumber: true } },
               sourceLocation: { select: { id: true, name: true } }
@@ -821,8 +837,9 @@ export async function getBuildDetail({
         sourceBomLineItemId: line.sourceBomLineItemId,
         designators: line.designators,
         designatorCount: line.designatorCount,
+        quantityPerDesignator: line.quantityPerDesignator.toString(),
         categoryName: line.categoryName,
-        requiredUnits: line.designatorCount * build.targetQuantity,
+        requiredUnits: lineRequirement(line, build.targetQuantity).toNumber(),
         allocations: line.allocations.map((a) => ({
           id: a.id,
           part: {
@@ -832,12 +849,13 @@ export async function getBuildDetail({
             incomingAvailableQuantity: a.part.onOrderQty.plus(a.part.inProductionQty).toString()
           },
           sourceLocation: withPath(a.sourceLocation),
-          quantity: a.quantity
+          quantity: a.quantity.toNumber()
         })),
         assignments: line.assignments.map((a) => ({
           id: a.id,
           designator: a.designator,
           unitIndex: a.unitIndex,
+          quantity: a.quantity.toNumber(),
           part: a.part,
           sourceLocation: withPath(a.sourceLocation),
           assembled: a.assembled
@@ -911,6 +929,7 @@ export async function getBuildPickList({
           assignments: {
             select: {
               assembled: true,
+              quantity: true,
               part: {
                 select: {
                   id: true,
@@ -946,8 +965,8 @@ export async function getBuildPickList({
         catalogNumber: string;
         manufacturerName: string;
         categoryName: string | null;
-        totalQuantity: number;
-        assembledQuantity: number;
+        totalQuantity: Prisma.Decimal;
+        assembledQuantity: Prisma.Decimal;
       }
     >;
   };
@@ -958,7 +977,7 @@ export async function getBuildPickList({
   const addEntry = (
     part: { id: string; catalogNumber: string; manufacturer: { name: string } },
     location: { id: string; name: string } | null,
-    quantity: number,
+    quantity: Prisma.Decimal,
     assembled: boolean,
     categoryName: string | null
   ) => {
@@ -974,8 +993,8 @@ export async function getBuildPickList({
     }
     const existing = bucket.entriesByPart.get(part.id);
     if (existing) {
-      existing.totalQuantity += quantity;
-      if (assembled) existing.assembledQuantity += quantity;
+      existing.totalQuantity = existing.totalQuantity.plus(quantity);
+      if (assembled) existing.assembledQuantity = existing.assembledQuantity.plus(quantity);
     } else {
       bucket.entriesByPart.set(part.id, {
         partId: part.id,
@@ -983,7 +1002,7 @@ export async function getBuildPickList({
         manufacturerName: part.manufacturer.name,
         categoryName,
         totalQuantity: quantity,
-        assembledQuantity: assembled ? quantity : 0
+        assembledQuantity: assembled ? quantity : new Prisma.Decimal(0)
       });
     }
   };
@@ -998,7 +1017,13 @@ export async function getBuildPickList({
     for (const line of build.lineItems) {
       for (const assignment of line.assignments) {
         if (!assignment.part) continue;
-        addEntry(assignment.part, assignment.sourceLocation, 1, assignment.assembled, line.categoryName);
+        addEntry(
+          assignment.part,
+          assignment.sourceLocation,
+          assignment.quantity,
+          assignment.assembled,
+          line.categoryName
+        );
       }
     }
   }
@@ -1008,9 +1033,13 @@ export async function getBuildPickList({
     .map((bucket) => ({
       locationId: bucket.locationId,
       locationPath: bucket.locationPath,
-      entries: [...bucket.entriesByPart.values()].sort((a, b) =>
-        a.catalogNumber.localeCompare(b.catalogNumber)
-      )
+      entries: [...bucket.entriesByPart.values()]
+        .sort((a, b) => a.catalogNumber.localeCompare(b.catalogNumber))
+        .map((entry) => ({
+          ...entry,
+          totalQuantity: entry.totalQuantity.toNumber(),
+          assembledQuantity: entry.assembledQuantity.toNumber()
+        }))
     }));
 
   return {
@@ -1153,7 +1182,7 @@ async function getAllocationWarnings(
   lineItems: {
     id: string;
     allocations: {
-      quantity: number;
+      quantity: Prisma.Decimal;
       part: { id: string; catalogNumber: string; currentStock: Prisma.Decimal; reservedQty: Prisma.Decimal };
       sourceLocation: { id: string; name: string } | null;
     }[];
@@ -1168,6 +1197,7 @@ async function getAllocationWarnings(
     id: line.id,
     designators: "",
     designatorCount: 0,
+    quantityPerDesignator: new Prisma.Decimal(1),
     allocations: line.allocations
       .filter((a) => a.sourceLocation)
       .map((a) => ({
@@ -1214,7 +1244,7 @@ async function getAllocationWarnings(
         partId: allocation.part.id,
         partCatalogNumber: allocation.part.catalogNumber,
         sourceLocation: withPath(allocation.sourceLocation),
-        requiredQuantity: allocation.quantity,
+        requiredQuantity: allocation.quantity.toNumber(),
         reason: insufficientPart ? "insufficient-available-stock" : "insufficient-location-stock"
       });
     }
@@ -1277,6 +1307,7 @@ async function loadLineSpecs(
       id: true,
       pinnedPartId: true,
       categoryId: true,
+      quantityPerDesignator: true,
       matchers: {
         select: {
           attributeId: true,
@@ -1296,6 +1327,8 @@ async function loadLineSpecs(
     result.set(line.id, {
       pinnedPartId: line.pinnedPartId,
       categoryId: line.categoryId,
+      // A line used in fractions matches only divisible parts (#418).
+      requiresDivisible: !line.quantityPerDesignator.isInteger(),
       matchers: line.matchers.map((m) => ({
         attributeId: m.attributeId,
         type: m.attribute.type,
@@ -1362,8 +1395,14 @@ async function getMatchCandidatesForLines(
   return result;
 }
 
-/** Running tally of stock a build's pre-fill has already claimed, so later lines don't double-book. */
-type SuggestionUsage = { byLocation: Map<string, number> };
+/**
+ * Running tally of stock a build's pre-fill has already claimed, so later lines don't double-book.
+ * In the parts' units (#418).
+ */
+type SuggestionUsage = { byLocation: Map<string, Prisma.Decimal> };
+
+/** A pre-filled allocation entry, in the part's unit (#418). */
+type SuggestedEntry = { partId: string; sourceLocationId: string | null; quantity: Prisma.Decimal };
 
 /** Sentinel "location" key for incoming stock (onOrderQty/inProductionQty, #185) in `SuggestionUsage`. */
 const INCOMING_USAGE_KEY = "__incoming__";
@@ -1413,8 +1452,8 @@ async function loadSuggestionInputs(
   // off that location's balance, one against incoming stock off the incoming pool, and whatever
   // other builds allocated beyond what a location holds off the incoming pool too.
   for (const row of otherAllocations) {
-    const quantity = row._sum.quantity ?? 0;
-    if (quantity <= 0) continue;
+    const quantity = row._sum.quantity ?? new Prisma.Decimal(0);
+    if (quantity.lessThanOrEqualTo(0)) continue;
     let fromIncoming = quantity;
     const balances = row.sourceLocationId ? availableByPart.get(row.partId) : undefined;
     const balance = row.sourceLocationId ? balances?.get(row.sourceLocationId) : undefined;
@@ -1422,9 +1461,9 @@ async function loadSuggestionInputs(
       const atLocation = Prisma.Decimal.max(balance, 0);
       const taken = Prisma.Decimal.min(atLocation, quantity);
       balances.set(row.sourceLocationId, atLocation.minus(taken));
-      fromIncoming = quantity - taken.toNumber();
+      fromIncoming = quantity.minus(taken);
     }
-    if (fromIncoming > 0) {
+    if (fromIncoming.greaterThan(0)) {
       const incoming = incomingByPart.get(row.partId);
       if (incoming) incomingByPart.set(row.partId, Prisma.Decimal.max(incoming.minus(fromIncoming), 0));
     }
@@ -1444,15 +1483,20 @@ async function loadSuggestionInputs(
  * caller.
  */
 function suggestLineAllocations(
-  required: number,
+  requiredRows: number,
+  quantityPerDesignator: Prisma.Decimal,
   matchIds: string[],
   stock: SuggestionStock,
   used: SuggestionUsage
-): AllocationEntry[] {
-  if (required <= 0) return [];
+): SuggestedEntry[] {
+  if (requiredRows <= 0) return [];
 
+  // The suggestion is made in designator rows, each the line's quantity per designator, so every
+  // entry covers whole rows (#418); a row is offered only where its whole amount is left.
+  const rowsIn = (amount: Prisma.Decimal) =>
+    amount.lessThanOrEqualTo(0) ? 0 : amount.div(quantityPerDesignator).floor().toNumber();
   const remainingAt = (partId: string, locationId: string, balance: Prisma.Decimal) =>
-    Math.floor(Number(balance)) - (used.byLocation.get(partLocationKey(partId, locationId)) ?? 0);
+    rowsIn(balance.minus(used.byLocation.get(partLocationKey(partId, locationId)) ?? 0));
 
   const candidates: AllocationCandidate[] = [];
   for (const partId of matchIds) {
@@ -1466,15 +1510,15 @@ function suggestLineAllocations(
     }
   }
 
-  const suggestion = suggestAllocation(required, candidates);
+  const suggestion: AllocationEntry[] = suggestAllocation(requiredRows, candidates);
 
-  const stillNeeded = required - sumEntries(suggestion);
+  const stillNeeded = requiredRows - suggestion.reduce((total, entry) => total + entry.quantity, 0);
   const incomingPartId = matchIds[0];
   if (stillNeeded > 0 && incomingPartId) {
     const incoming = stock.incomingByPart.get(incomingPartId);
     const incomingKey = partLocationKey(incomingPartId, INCOMING_USAGE_KEY);
     const incomingAvailable = incoming
-      ? Math.floor(Number(incoming)) - (used.byLocation.get(incomingKey) ?? 0)
+      ? rowsIn(incoming.minus(used.byLocation.get(incomingKey) ?? 0))
       : 0;
     if (incomingAvailable > 0) {
       suggestion.push({
@@ -1485,7 +1529,11 @@ function suggestLineAllocations(
     }
   }
 
-  return suggestion;
+  return suggestion.map((entry) => ({
+    partId: entry.partId,
+    sourceLocationId: entry.sourceLocationId,
+    quantity: quantityPerDesignator.mul(entry.quantity)
+  }));
 }
 
 // --- Create-dialog options ---
@@ -1582,6 +1630,7 @@ export async function createBuild({
         select: {
           id: true,
           designators: true,
+          quantityPerDesignator: true,
           category: { select: { id: true, name: true } }
         }
       }
@@ -1618,20 +1667,26 @@ export async function createBuild({
   const plan = [] as {
     line: (typeof revision.lineItems)[number];
     designatorCount: number;
-    suggestion: AllocationEntry[];
+    suggestion: SuggestedEntry[];
   }[];
   for (const line of revision.lineItems) {
     const parsed = parseDesignatorRange(line.designators);
-    const required = requiredUnits(parsed.quantity, targetQuantity);
+    const requiredRows = parsed.quantity * targetQuantity;
     const matchIds = matchIdsByLine.get(line.id);
     const suggestion = matchIds
-      ? suggestLineAllocations(required, matchIds, suggestionInputs.stock, usage)
+      ? suggestLineAllocations(
+          requiredRows,
+          line.quantityPerDesignator,
+          matchIds,
+          suggestionInputs.stock,
+          usage
+        )
       : [];
     for (const entry of suggestion) {
       const key = entry.sourceLocationId
         ? partLocationKey(entry.partId, entry.sourceLocationId)
         : partLocationKey(entry.partId, INCOMING_USAGE_KEY);
-      usage.byLocation.set(key, (usage.byLocation.get(key) ?? 0) + entry.quantity);
+      addAmount(usage.byLocation, key, entry.quantity);
     }
     plan.push({ line, designatorCount: parsed.quantity, suggestion });
   }
@@ -1639,10 +1694,10 @@ export async function createBuild({
   // The build is live from creation: the design's output part immediately counts the run toward
   // `plannedQty`, and any greedily pre-filled entries immediately count toward `Part.allocatedQty`
   // (ADR 0025) — there is no separate "allocate" step to defer this to anymore.
-  const allocatedByPart = new Map<string, number>();
+  const allocatedByPart = new Map<string, Prisma.Decimal>();
   for (const { suggestion } of plan) {
     for (const entry of suggestion) {
-      allocatedByPart.set(entry.partId, (allocatedByPart.get(entry.partId) ?? 0) + entry.quantity);
+      addAmount(allocatedByPart, entry.partId, entry.quantity);
     }
   }
 
@@ -1667,6 +1722,7 @@ export async function createBuild({
           sourceBomLineItemId: line.id,
           designators: line.designators,
           designatorCount,
+          quantityPerDesignator: line.quantityPerDesignator,
           categoryName: line.category ? (categoryPathById.get(line.category.id) ?? line.category.name) : null
         },
         select: { id: true }
@@ -1735,11 +1791,10 @@ export async function deleteBuild({
     // so deleting it must release those the same way cancelling would. A CANCELLED build already
     // released its holds when it was cancelled.
     if (build.state === "ALLOCATING") {
-      const requiredByPart = aggregateRequirementsByPart(
-        build.lineItems.flatMap((line) =>
-          line.allocations.map((a) => ({ partId: a.partId, required: a.quantity }))
-        )
-      );
+      const requiredByPart = new Map<string, Prisma.Decimal>();
+      for (const line of build.lineItems) {
+        for (const a of line.allocations) addAmount(requiredByPart, a.partId, a.quantity);
+      }
       if (requiredByPart.size > 0) {
         await lockParts(tx, workspaceId, [...requiredByPart.keys()]);
         for (const [partId, amount] of requiredByPart) {
@@ -1776,47 +1831,23 @@ export async function setBuildLineAllocations({
   userId: string;
   workspaceId: string;
   buildLineItemId: string;
-  entries: { partId: string; sourceLocationId: string | null; quantity: number }[];
+  entries: AllocationEntryInput[];
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
   const line = await prisma.buildLineItem.findFirst({
     where: { id: buildLineItemId, workspaceId },
-    select: { id: true, buildId: true, build: { select: { state: true } } }
+    select: { id: true, buildId: true, quantityPerDesignator: true, build: { select: { state: true } } }
   });
   if (!line) return { ok: false, error: "build-line-not-found" };
   // Fast refusal; the state is checked again under the build lock below.
   if (line.build.state !== "ALLOCATING") return { ok: false, error: "build-not-editable" };
 
-  for (const entry of entries) {
-    if (!Number.isInteger(entry.quantity) || entry.quantity < 1) {
-      return { ok: false, error: "invalid-allocation-quantity" };
-    }
-    const part = await prisma.part.findFirst({
-      where: { id: entry.partId, workspaceId },
-      select: { id: true }
-    });
-    if (!part) return { ok: false, error: "part-not-found" };
-    if (entry.sourceLocationId) {
-      const error = await assertUsableLocation(workspaceId, entry.sourceLocationId);
-      if (error) return { ok: false, error };
-    }
-  }
+  const validated = await validateAllocationEntries(workspaceId, entries, line.quantityPerDesignator);
+  if ("error" in validated) return { ok: false, error: validated.error };
+  const normalizedEntries = validated.entries;
 
-  const perPart = new Map<string, number>();
-  const perPartLocation = new Map<string, { partId: string; locationId: string; qty: number }>();
-  for (const entry of entries) {
-    perPart.set(entry.partId, (perPart.get(entry.partId) ?? 0) + entry.quantity);
-    if (entry.sourceLocationId) {
-      const key = partLocationKey(entry.partId, entry.sourceLocationId);
-      const existing = perPartLocation.get(key);
-      perPartLocation.set(key, {
-        partId: entry.partId,
-        locationId: entry.sourceLocationId,
-        qty: (existing?.qty ?? 0) + entry.quantity
-      });
-    }
-  }
+  const { perPart, perPartLocation } = sumAllocationEntries(normalizedEntries);
 
   // Everything that depends on the build's state or on its saved allocations is read after the
   // build row is locked, so a repeated or overlapping save sees the previous one's result (#371).
@@ -1834,13 +1865,12 @@ export async function setBuildLineAllocations({
       where: { workspaceId, buildLineItem: { buildId: line.buildId }, buildLineItemId: { not: buildLineItemId } },
       select: { partId: true, sourceLocationId: true, quantity: true }
     });
-    const otherByPart = new Map<string, number>();
-    const otherByPartLocation = new Map<string, number>();
+    const otherByPart = new Map<string, Prisma.Decimal>();
+    const otherByPartLocation = new Map<string, Prisma.Decimal>();
     for (const a of otherAllocations) {
-      otherByPart.set(a.partId, (otherByPart.get(a.partId) ?? 0) + a.quantity);
+      addAmount(otherByPart, a.partId, a.quantity);
       if (a.sourceLocationId) {
-        const key = partLocationKey(a.partId, a.sourceLocationId);
-        otherByPartLocation.set(key, (otherByPartLocation.get(key) ?? 0) + a.quantity);
+        addAmount(otherByPartLocation, partLocationKey(a.partId, a.sourceLocationId), a.quantity);
       }
     }
 
@@ -1850,8 +1880,8 @@ export async function setBuildLineAllocations({
       where: { buildLineItemId },
       select: { partId: true, quantity: true }
     });
-    const oldPerPart = new Map<string, number>();
-    for (const e of oldEntries) oldPerPart.set(e.partId, (oldPerPart.get(e.partId) ?? 0) + e.quantity);
+    const oldPerPart = new Map<string, Prisma.Decimal>();
+    for (const e of oldEntries) addAmount(oldPerPart, e.partId, e.quantity);
 
     await lockParts(tx, workspaceId, [...new Set([...perPart.keys(), ...oldPerPart.keys()])]);
 
@@ -1868,18 +1898,13 @@ export async function setBuildLineAllocations({
       otherByPartLocation
     });
 
-    const deltaByPart = new Map<string, number>();
-    for (const partId of new Set([...perPart.keys(), ...oldPerPart.keys()])) {
-      const delta = (perPart.get(partId) ?? 0) - (oldPerPart.get(partId) ?? 0);
-      if (delta !== 0) deltaByPart.set(partId, delta);
-    }
-    for (const [partId, delta] of deltaByPart) {
+    for (const [partId, delta] of allocationDeltas(perPart, oldPerPart)) {
       await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: delta } } });
     }
     await tx.buildLineAllocation.deleteMany({ where: { buildLineItemId } });
-    if (entries.length > 0) {
+    if (normalizedEntries.length > 0) {
       await tx.buildLineAllocation.createMany({
-        data: entries.map((entry) => ({
+        data: normalizedEntries.map((entry) => ({
           workspaceId,
           buildLineItemId,
           partId: entry.partId,
@@ -1911,54 +1936,34 @@ export async function setBuildAllocations({
   buildId: string;
   lines: {
     buildLineItemId: string;
-    entries: { partId: string; sourceLocationId: string | null; quantity: number }[];
+    entries: AllocationEntryInput[];
   }[];
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
   const build = await prisma.build.findFirst({
     where: { id: buildId, workspaceId },
-    select: { id: true, state: true, lineItems: { select: { id: true } } }
+    select: { id: true, state: true, lineItems: { select: { id: true, quantityPerDesignator: true } } }
   });
   if (!build) return { ok: false, error: "build-not-found" };
   // Fast refusal; the state is checked again under the build lock below.
   if (build.state !== "ALLOCATING") return { ok: false, error: "build-not-editable" };
 
-  const lineIds = new Set(build.lineItems.map((l) => l.id));
-  const allEntries: { partId: string; sourceLocationId: string | null; quantity: number }[] = [];
+  const quantityPerDesignatorByLine = new Map(
+    build.lineItems.map((l) => [l.id, l.quantityPerDesignator])
+  );
+  const normalizedLines: { buildLineItemId: string; entries: NormalizedAllocationEntry[] }[] = [];
   for (const line of lines) {
-    if (!lineIds.has(line.buildLineItemId)) return { ok: false, error: "build-line-not-found" };
-    for (const entry of line.entries) {
-      if (!Number.isInteger(entry.quantity) || entry.quantity < 1) {
-        return { ok: false, error: "invalid-allocation-quantity" };
-      }
-      const part = await prisma.part.findFirst({
-        where: { id: entry.partId, workspaceId },
-        select: { id: true }
-      });
-      if (!part) return { ok: false, error: "part-not-found" };
-      if (entry.sourceLocationId) {
-        const error = await assertUsableLocation(workspaceId, entry.sourceLocationId);
-        if (error) return { ok: false, error };
-      }
-      allEntries.push(entry);
-    }
+    const quantityPerDesignator = quantityPerDesignatorByLine.get(line.buildLineItemId);
+    if (!quantityPerDesignator) return { ok: false, error: "build-line-not-found" };
+    const validated = await validateAllocationEntries(workspaceId, line.entries, quantityPerDesignator);
+    if ("error" in validated) return { ok: false, error: validated.error };
+    normalizedLines.push({ buildLineItemId: line.buildLineItemId, entries: validated.entries });
   }
 
-  const perPart = new Map<string, number>();
-  const perPartLocation = new Map<string, { partId: string; locationId: string; qty: number }>();
-  for (const entry of allEntries) {
-    perPart.set(entry.partId, (perPart.get(entry.partId) ?? 0) + entry.quantity);
-    if (entry.sourceLocationId) {
-      const key = partLocationKey(entry.partId, entry.sourceLocationId);
-      const existing = perPartLocation.get(key);
-      perPartLocation.set(key, {
-        partId: entry.partId,
-        locationId: entry.sourceLocationId,
-        qty: (existing?.qty ?? 0) + entry.quantity
-      });
-    }
-  }
+  const { perPart, perPartLocation } = sumAllocationEntries(
+    normalizedLines.flatMap((line) => line.entries)
+  );
 
   // The state and the previously saved rows are read after the build row is locked, so a repeated
   // or overlapping save diffs against the previous one's result instead of applying twice (#371).
@@ -1975,9 +1980,9 @@ export async function setBuildAllocations({
 
     // Live allocatedQty maintenance (ADR 0025): diff the build's previously-persisted entries
     // (across all lines) against the new aggregate and apply the per-part delta.
-    const oldPerPart = new Map<string, number>();
+    const oldPerPart = new Map<string, Prisma.Decimal>();
     for (const l of locked.lineItems) {
-      for (const a of l.allocations) oldPerPart.set(a.partId, (oldPerPart.get(a.partId) ?? 0) + a.quantity);
+      for (const a of l.allocations) addAmount(oldPerPart, a.partId, a.quantity);
     }
 
     await lockParts(tx, workspaceId, [...new Set([...perPart.keys(), ...oldPerPart.keys()])]);
@@ -1985,16 +1990,11 @@ export async function setBuildAllocations({
     // Aggregate stock guard across the whole build at once — this is what makes per-line saves safe.
     await assertAllocationStock(tx, { workspaceId, perPart, perPartLocation });
 
-    const deltaByPart = new Map<string, number>();
-    for (const partId of new Set([...perPart.keys(), ...oldPerPart.keys()])) {
-      const delta = (perPart.get(partId) ?? 0) - (oldPerPart.get(partId) ?? 0);
-      if (delta !== 0) deltaByPart.set(partId, delta);
-    }
-    for (const [partId, delta] of deltaByPart) {
+    for (const [partId, delta] of allocationDeltas(perPart, oldPerPart)) {
       await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: delta } } });
     }
     await tx.buildLineAllocation.deleteMany({ where: { buildLineItem: { buildId } } });
-    const data = lines.flatMap((line) =>
+    const data = normalizedLines.flatMap((line) =>
       line.entries.map((entry) => ({
         workspaceId,
         buildLineItemId: line.buildLineItemId,
@@ -2025,10 +2025,10 @@ async function assertAllocationStock(
     otherByPartLocation = new Map()
   }: {
     workspaceId: string;
-    perPart: Map<string, number>;
-    perPartLocation: Map<string, { partId: string; locationId: string; qty: number }>;
-    otherByPart?: Map<string, number>;
-    otherByPartLocation?: Map<string, number>;
+    perPart: Map<string, Prisma.Decimal>;
+    perPartLocation: Map<string, { partId: string; locationId: string; qty: Prisma.Decimal }>;
+    otherByPart?: Map<string, Prisma.Decimal>;
+    otherByPartLocation?: Map<string, Prisma.Decimal>;
   }
 ): Promise<void> {
   const parts = await tx.part.findMany({
@@ -2106,7 +2106,7 @@ export async function startBuild({
         select: { id: true, currentStock: true, reservedQty: true }
       });
       for (const part of parts) {
-        const required = requiredByPart.get(part.id) ?? 0;
+        const required = requiredByPart.get(part.id) ?? new Prisma.Decimal(0);
         const available = new Prisma.Decimal(part.currentStock).minus(part.reservedQty);
         if (available.lessThan(required)) {
           throw new BuildActionError("insufficient-available-stock");
@@ -2166,7 +2166,8 @@ export async function startBuild({
       });
 
       // Distribute each line's allocation into per-designator, per-part assignment rows, written
-      // for the whole build at once (#379).
+      // for the whole build at once (#379). Each row takes the line's quantity per designator from
+      // one source, so an allocation covers a whole number of rows (#418).
       const assignmentRows = build.lines.flatMap((line) =>
         distributeAllocations(
           parseDesignatorRange(line.designators).designators,
@@ -2174,7 +2175,7 @@ export async function startBuild({
           line.allocations.map((a) => ({
             partId: a.partId,
             sourceLocationId: a.sourceLocationId,
-            quantity: a.quantity
+            quantity: a.quantity.div(line.quantityPerDesignator).toNumber()
           }))
         ).map((row) => ({
           workspaceId,
@@ -2182,7 +2183,8 @@ export async function startBuild({
           designator: row.designator,
           unitIndex: row.unitIndex,
           partId: row.partId,
-          sourceLocationId: row.sourceLocationId
+          sourceLocationId: row.sourceLocationId,
+          quantity: line.quantityPerDesignator
         }))
       );
       if (assignmentRows.length > 0) {
@@ -2203,6 +2205,7 @@ type AssignmentForAssembly = {
   id: string;
   designator: string;
   unitIndex: number;
+  quantity: Prisma.Decimal;
   assembled: boolean;
   partId: string | null;
   sourceLocationId: string | null;
@@ -2217,8 +2220,8 @@ type BuildForAssembly = {
 };
 
 /**
- * Assemble assignment rows: issue each row's single unit from its source location, release its
- * reservation and mark it assembled. Shared by {@link assembleDesignator} and
+ * Assemble assignment rows: issue each row's quantity (one piece, or the line's fraction, #418)
+ * from its source location, release its reservation and mark it assembled. Shared by {@link assembleDesignator} and
  * {@link assembleBuildUnit}; does not check build completion — callers run that once after.
  *
  * Every row is still its own `ISSUE` of one with its own note (ADR 0024), but the rows are written
@@ -2246,18 +2249,18 @@ async function assembleAssignmentsWithinTx(
   });
   if (marked.count !== assignments.length) throw new BuildActionError("designator-already-assembled");
 
-  const issuedByPart = new Map<string, number>();
+  const issuedByPart = new Map<string, Prisma.Decimal>();
   for (const assignment of assignments) {
-    const partId = assignment.partId as string;
-    issuedByPart.set(partId, (issuedByPart.get(partId) ?? 0) + 1);
+    addAmount(issuedByPart, assignment.partId as string, assignment.quantity);
   }
 
-  await issueSingleUnitsWithinTx(tx, {
+  await issueQuantitiesWithinTx(tx, {
     workspaceId,
     createdByUserId: userId,
     issues: assignments.map((assignment) => ({
       partId: assignment.partId as string,
       fromLocationId: assignment.sourceLocationId as string,
+      quantity: assignment.quantity,
       note: `Build ${build.id} — designator ${assignment.designator} (unit ${assignment.unitIndex})`
     }))
   });
@@ -2352,6 +2355,7 @@ export async function assembleDesignator({
           id: true,
           designator: true,
           unitIndex: true,
+          quantity: true,
           assembled: true,
           partId: true,
           sourceLocationId: true
@@ -2415,6 +2419,7 @@ export async function assembleBuildUnit({
           id: true,
           designator: true,
           unitIndex: true,
+          quantity: true,
           assembled: true,
           partId: true,
           sourceLocationId: true
@@ -2477,6 +2482,7 @@ export async function reassignDesignatorAssignment({
       id: true,
       assembled: true,
       partId: true,
+      quantity: true,
       buildLineItem: {
         select: {
           buildId: true,
@@ -2498,9 +2504,13 @@ export async function reassignDesignatorAssignment({
 
   const newPart = await prisma.part.findFirst({
     where: { id: partId, workspaceId },
-    select: { id: true }
+    select: { id: true, divisible: true }
   });
   if (!newPart) return { ok: false, error: "part-not-found" };
+  // A row that takes a fraction needs a divisible part (#418).
+  if (!newPart.divisible && !assignment.quantity.isInteger()) {
+    return { ok: false, error: "fractional-quantity-not-allowed" };
+  }
 
   // The replacement must satisfy the line's BOM spec (when its source line still exists).
   const bomLineItemId = assignment.buildLineItem.sourceBomLineItemId;
@@ -2520,7 +2530,8 @@ export async function reassignDesignatorAssignment({
     if (error) return { ok: false, error };
   }
 
-  const amount = 1; // each row is exactly one physical unit's designator.
+  // What the row takes: one piece, or the line's fraction (#418).
+  const amount = assignment.quantity;
   const buildId = assignment.buildLineItem.buildId;
 
   return runBuildTransaction(
@@ -2553,7 +2564,7 @@ export async function reassignDesignatorAssignment({
         select: { currentStock: true, reservedQty: true }
       });
       const available = new Prisma.Decimal(newPartRow.currentStock).minus(newPartRow.reservedQty);
-      const alreadyReservedHere = oldPartId === partId ? amount : 0;
+      const alreadyReservedHere = oldPartId === partId ? amount : new Prisma.Decimal(0);
       if (available.plus(alreadyReservedHere).lessThan(amount)) {
         throw new BuildActionError("insufficient-available-stock");
       }
@@ -2568,7 +2579,9 @@ export async function reassignDesignatorAssignment({
         // as free when it already reserves this part at this location.
         const available = await getPartLocationAvailableBalancesWithDb(tx, { workspaceId, partId });
         const ownHere =
-          oldPartId === partId && locked.sourceLocationId === sourceLocationId ? amount : 0;
+          oldPartId === partId && locked.sourceLocationId === sourceLocationId
+            ? amount
+            : new Prisma.Decimal(0);
         const free = (available.get(sourceLocationId) ?? new Prisma.Decimal(0)).plus(ownHere);
         if (free.lessThan(amount)) {
           throw await createStockReservedError(tx, {
@@ -2631,7 +2644,7 @@ export async function cancelBuild({
         lineItems: {
           select: {
             allocations: { select: { partId: true, quantity: true } },
-            assignments: { select: { partId: true, assembled: true } }
+            assignments: { select: { partId: true, assembled: true, quantity: true } }
           }
         }
       }
@@ -2648,20 +2661,16 @@ export async function cancelBuild({
     // on the un-assembled portion of the per-designator rows (`reservedQty`).
     const releaseField = releasesPlanned ? "allocatedQty" : "reservedQty";
 
-    const remainingByPart = releasesPlanned
-      ? aggregateRequirementsByPart(
-          build.lineItems.flatMap((line) =>
-            line.allocations.map((a) => ({ partId: a.partId, required: a.quantity }))
-          )
-        )
-      : aggregateRequirementsByPart(
-          build.lineItems.flatMap((line) =>
-            line.assignments.map((a) => ({
-              partId: a.partId,
-              required: a.assembled ? 0 : 1
-            }))
-          )
-        );
+    const remainingByPart = new Map<string, Prisma.Decimal>();
+    for (const line of build.lineItems) {
+      if (releasesPlanned) {
+        for (const a of line.allocations) addAmount(remainingByPart, a.partId, a.quantity);
+      } else {
+        for (const a of line.assignments) {
+          if (a.partId && !a.assembled) addAmount(remainingByPart, a.partId, a.quantity);
+        }
+      }
+    }
 
     await lockParts(tx, workspaceId, [...remainingByPart.keys()]);
     for (const { amount, keys } of groupByAmount(remainingByPart)) {
@@ -2739,13 +2748,23 @@ async function lockBuildOrThrow(
   if (rows.length === 0) throw new BuildActionError("build-not-found");
 }
 
-type TransitionAllocation = { partId: string; sourceLocationId: string | null; quantity: number };
+type TransitionAllocation = {
+  partId: string;
+  sourceLocationId: string | null;
+  quantity: Prisma.Decimal;
+};
 
 type BuildForTransition = {
   state: BuildState;
   targetQuantity: number;
   outputPartId: string;
-  lines: { id: string; designators: string; designatorCount: number; allocations: TransitionAllocation[] }[];
+  lines: {
+    id: string;
+    designators: string;
+    designatorCount: number;
+    quantityPerDesignator: Prisma.Decimal;
+    allocations: TransitionAllocation[];
+  }[];
 };
 
 async function loadBuildForTransition(
@@ -2764,6 +2783,7 @@ async function loadBuildForTransition(
           id: true,
           designators: true,
           designatorCount: true,
+          quantityPerDesignator: true,
           allocations: { select: { partId: true, sourceLocationId: true, quantity: true } }
         }
       }
@@ -2778,37 +2798,148 @@ async function loadBuildForTransition(
   };
 }
 
+/**
+ * What a line needs of its part (#418): designators × quantity per designator × target quantity,
+ * in the part's unit.
+ */
+function lineRequirement(
+  line: { designatorCount: number; quantityPerDesignator: Prisma.Decimal },
+  targetQuantity: number
+): Prisma.Decimal {
+  return line.quantityPerDesignator.mul(line.designatorCount).mul(targetQuantity);
+}
+
 /** A line is fully allocated when its entries cover the requirement and each has a source location. */
 function isFullyAllocated(build: Pick<BuildForTransition, "targetQuantity" | "lines">): boolean {
   return build.lines.every((line) => {
-    const required = requiredUnits(line.designatorCount, build.targetQuantity);
-    if (required === 0) return true;
+    const required = lineRequirement(line, build.targetQuantity);
+    if (required.isZero()) return true;
     if (line.allocations.length === 0) return false;
     if (line.allocations.some((a) => !a.sourceLocationId)) return false;
-    return sumEntries(line.allocations) === required;
+    const allocated = line.allocations.reduce(
+      (total, a) => total.plus(a.quantity),
+      new Prisma.Decimal(0)
+    );
+    return allocated.equals(required);
   });
 }
 
 /** Per-part required quantity across all allocation entries. */
-function buildRequirements(build: Pick<BuildForTransition, "lines">): Map<string, number> {
-  return aggregateRequirementsByPart(
-    build.lines.flatMap((line) =>
-      line.allocations.map((a) => ({ partId: a.partId, required: a.quantity }))
-    )
-  );
+function buildRequirements(build: Pick<BuildForTransition, "lines">): Map<string, Prisma.Decimal> {
+  const byPart = new Map<string, Prisma.Decimal>();
+  for (const line of build.lines) {
+    for (const allocation of line.allocations) addAmount(byPart, allocation.partId, allocation.quantity);
+  }
+  return byPart;
 }
 
 /** Per-(part, location) required quantity across all allocation entries with a source location. */
-function requirementsByPartLocation(build: Pick<BuildForTransition, "lines">): Map<string, number> {
-  const byKey = new Map<string, number>();
+function requirementsByPartLocation(
+  build: Pick<BuildForTransition, "lines">
+): Map<string, Prisma.Decimal> {
+  const byKey = new Map<string, Prisma.Decimal>();
   for (const line of build.lines) {
     for (const allocation of line.allocations) {
       if (!allocation.sourceLocationId) continue;
-      const key = partLocationKey(allocation.partId, allocation.sourceLocationId);
-      byKey.set(key, (byKey.get(key) ?? 0) + allocation.quantity);
+      addAmount(byKey, partLocationKey(allocation.partId, allocation.sourceLocationId), allocation.quantity);
     }
   }
   return byKey;
+}
+
+/** Adds `amount` to the decimal kept under `key`. */
+function addAmount<K>(map: Map<K, Prisma.Decimal>, key: K, amount: Prisma.Decimal | number): void {
+  map.set(key, (map.get(key) ?? new Prisma.Decimal(0)).plus(amount));
+}
+
+/** An allocation entry as an action or the API sends it: the quantity in the part's unit. */
+export type AllocationEntryInput = {
+  partId: string;
+  sourceLocationId: string | null;
+  quantity: number | string;
+};
+
+type NormalizedAllocationEntry = {
+  partId: string;
+  sourceLocationId: string | null;
+  quantity: Prisma.Decimal;
+};
+
+/**
+ * Checks a line's allocation entries (#418): each quantity is a whole number of the line's
+ * designator rows greater than zero (`invalid-allocation-quantity`) — so with a quantity per
+ * designator of 1, a whole number — and a part that is not divisible takes no fraction, neither in
+ * the quantity nor per designator (`fractional-quantity-not-allowed`); the part exists
+ * (`part-not-found`) and a source location is usable.
+ */
+async function validateAllocationEntries(
+  workspaceId: string,
+  entries: AllocationEntryInput[],
+  quantityPerDesignator: Prisma.Decimal
+): Promise<{ entries: NormalizedAllocationEntry[] } | { error: string }> {
+  const normalized: NormalizedAllocationEntry[] = [];
+  for (const entry of entries) {
+    let quantity: Prisma.Decimal;
+    try {
+      quantity = new Prisma.Decimal(entry.quantity);
+    } catch {
+      return { error: "invalid-allocation-quantity" };
+    }
+    if (!quantity.isFinite() || quantity.lessThanOrEqualTo(0)) {
+      return { error: "invalid-allocation-quantity" };
+    }
+    if (!quantity.div(quantityPerDesignator).isInteger()) {
+      return { error: "invalid-allocation-quantity" };
+    }
+    const part = await prisma.part.findFirst({
+      where: { id: entry.partId, workspaceId },
+      select: { id: true, divisible: true }
+    });
+    if (!part) return { error: "part-not-found" };
+    if (!part.divisible && (!quantity.isInteger() || !quantityPerDesignator.isInteger())) {
+      return { error: "fractional-quantity-not-allowed" };
+    }
+    if (entry.sourceLocationId) {
+      const error = await assertUsableLocation(workspaceId, entry.sourceLocationId);
+      if (error) return { error };
+    }
+    normalized.push({ partId: entry.partId, sourceLocationId: entry.sourceLocationId, quantity });
+  }
+  return { entries: normalized };
+}
+
+/** Allocation entries summed per part and per (part, source location). */
+function sumAllocationEntries(entries: NormalizedAllocationEntry[]) {
+  const perPart = new Map<string, Prisma.Decimal>();
+  const perPartLocation = new Map<string, { partId: string; locationId: string; qty: Prisma.Decimal }>();
+  for (const entry of entries) {
+    addAmount(perPart, entry.partId, entry.quantity);
+    if (entry.sourceLocationId) {
+      const key = partLocationKey(entry.partId, entry.sourceLocationId);
+      const existing = perPartLocation.get(key);
+      perPartLocation.set(key, {
+        partId: entry.partId,
+        locationId: entry.sourceLocationId,
+        qty: (existing?.qty ?? new Prisma.Decimal(0)).plus(entry.quantity)
+      });
+    }
+  }
+  return { perPart, perPartLocation };
+}
+
+/** The change in `allocatedQty` per part from the old entries to the new ones; zero changes left out. */
+function allocationDeltas(
+  perPart: Map<string, Prisma.Decimal>,
+  oldPerPart: Map<string, Prisma.Decimal>
+): Map<string, Prisma.Decimal> {
+  const deltas = new Map<string, Prisma.Decimal>();
+  for (const partId of new Set([...perPart.keys(), ...oldPerPart.keys()])) {
+    const delta = (perPart.get(partId) ?? new Prisma.Decimal(0)).minus(
+      oldPerPart.get(partId) ?? new Prisma.Decimal(0)
+    );
+    if (!delta.isZero()) deltas.set(partId, delta);
+  }
+  return deltas;
 }
 
 function partLocationKey(partId: string, locationId: string): string {

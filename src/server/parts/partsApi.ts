@@ -61,6 +61,7 @@ export const createPartImplementation = implementOperation(
       primaryCategoryId: emptyToNull(input.primaryCategoryId),
       secondaryCategoryId: emptyToNull(input.secondaryCategoryId),
       defaultLocationId: emptyToNull(input.defaultLocationId),
+      divisible: input.divisible,
       attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
       supplierMatching: input.supplierMatching
         ? await toSupplierMatchingPayload(actor, input.supplierMatching)
@@ -83,6 +84,7 @@ export const updatePartImplementation = implementOperation(
       primaryCategoryId: optionalEmptyToNull(input.primaryCategoryId),
       secondaryCategoryId: optionalEmptyToNull(input.secondaryCategoryId),
       defaultLocationId: optionalEmptyToNull(input.defaultLocationId),
+      divisible: input.divisible,
       attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
       isArchived: input.isArchived
     });

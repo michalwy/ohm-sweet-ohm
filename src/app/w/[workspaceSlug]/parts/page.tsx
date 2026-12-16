@@ -53,6 +53,11 @@ const copy = {
   unit: "Unit",
   unitPlaceholder: "Choose a unit",
   missingUnit: "Choose a unit.",
+  divisible: "Divisible",
+  divisibleHint:
+    "Takes fractional quantities in stock, BOMs and builds (e.g. 0.5 m of wire). New parts follow the unit's default.",
+  partHasFractionalStock:
+    "The part holds a fractional quantity (in stock, allocated or reserved): bring it to whole numbers before turning this off.",
   noMatchingManufacturers: "No matching manufacturers",
   searchParts: "Search parts",
   searchPartsPlaceholder: "Search catalog, manufacturer, category, value",
@@ -188,7 +193,7 @@ const copy = {
   stockInvalidQuantity: "Enter a quantity greater than zero.",
   stockInvalidAdjustmentQuantity:
     "Enter a non-zero quantity: positive raises the stock at the location, negative lowers it.",
-  stockFractionalQuantityNotAllowed: "This part's unit does not allow fractional quantities.",
+  stockFractionalQuantityNotAllowed: "This part is not divisible: enter a whole quantity.",
   stockLocationArchived: "The selected location is archived.",
   stockLocationNotAssignable: "The selected location cannot hold stock.",
   cancelDelete: "Cancel",

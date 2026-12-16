@@ -34,7 +34,8 @@ reads the whole history: it only moves the growth into the database.
    (`src/server/inventory/entryMutations.ts`), or its batch form `applyMovementsToLocationStock`
    (#379), which books the net change of many movements per part and location in a few statements.
    Today that is `createInventoryEntryWithinTx` (every receipt, issue, transfer, adjustment and
-   build output), `issueSingleUnitsWithinTx` (assembly, #379) and the demo preset. A new
+   build output), `issueQuantitiesWithinTx` (assembly, #379; named `issueSingleUnitsWithinTx` until
+   #418) and the demo preset. A new
    writer must call it too; `tests/integration/part-location-stock.test.ts` compares the stored rows
    with the sum of the movements.
 3. **Every stock read uses the rows**: a part's balances (`getPartLocationBalancesWithDb`), many parts'

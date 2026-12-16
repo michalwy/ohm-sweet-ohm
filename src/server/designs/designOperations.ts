@@ -93,13 +93,22 @@ const lineItemInputShape = {
     .min(1)
     .describe('The line\'s designators, comma-separated, ranges allowed: e.g. "R1, R2" or "R1-R4". Their count is the line\'s quantity per unit.'),
   ...matchSpecInputShape,
+  quantityPerDesignator: z
+    .string()
+    .nullish()
+    .describe(
+      'Decimal, default "1"; fractions: divisible parts only.'
+    ),
   notes: notesSchema.optional()
 };
 
 export const bomLineItemSchema = z.object({
   id: z.string().describe("The BOM line item's id."),
   designators: z.string().describe("The line's designators as entered."),
-  quantity: z.number().int().describe("Parts needed per built unit: the number of designators."),
+  quantity: z.number().int().describe("The number of designators."),
+  quantityPerDesignator: z
+    .string()
+    .describe("Per-designator amount, decimal string."),
   sortOrder: z.number().int().describe("The line's position in the BOM, ascending."),
   notes: z.string().nullable().describe("The line's notes; null when unset."),
   category: z
@@ -364,7 +373,10 @@ export const previewBomLineItemMatchesOperation = defineOperation({
   description:
     "Which parts would satisfy a BOM line with this category, pinned part and matchers, without saving anything: the count and the first 20 parts by catalog number.",
   permission: "designs:read",
-  input: z.object(matchSpecInputShape),
+  input: z.object({
+    ...matchSpecInputShape,
+    quantityPerDesignator: lineItemInputShape.quantityPerDesignator
+  }),
   output: z.object({
     count: z.number().int().describe("How many parts match."),
     parts: z.array(matchingPartSchema).describe("The first 20 matching parts, by catalog number.")

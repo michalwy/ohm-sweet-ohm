@@ -120,6 +120,8 @@ export type BuildsCopy = {
   assembledOfRequired: string;
   allocationTotalMismatch: string;
   invalidAllocationQuantity: string;
+  fractionalQuantityNotAllowed: string;
+  perDesignator: string;
   partDoesNotMatchSpec: string;
   changePart: string;
   confirm: string;
@@ -202,6 +204,7 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "output-location-required": return copy.outputLocationRequired;
     case "allocation-total-mismatch": return copy.allocationTotalMismatch;
     case "invalid-allocation-quantity": return copy.invalidAllocationQuantity;
+    case "fractional-quantity-not-allowed": return copy.fractionalQuantityNotAllowed;
     case "part-does-not-match-spec": return copy.partDoesNotMatchSpec;
     case "workspace-permission-denied": return copy.permissionDenied;
     case "database-unavailable": return copy.databaseUnavailable;
@@ -1209,9 +1212,9 @@ function BuildDetailContent({
   // ongoing ALLOCATING phase (ADR 0025), including entries left without a location (incoming stock,
   // #185) or partial lines; full-location completeness is a separate, stricter check for `Start`.
   const dirty = draftSignatureOf(build.lines, entriesFor) !== serverSignature;
-  const entriesComplete = build.lines
-    .flatMap((line) => entriesFor(line))
-    .every((e) => e.partId && Number.isInteger(Number(e.quantity)) && Number(e.quantity) >= 1);
+  const entriesComplete = build.lines.every((line) =>
+    entriesFor(line).every((e) => e.partId && isWholeRows(e.quantity, line.quantityPerDesignator))
+  );
   const applyStockOk = buildAllocationStockOk(build.lines, entriesFor);
   const applyEnabled = dirty && entriesComplete && applyStockOk;
   const fullyAllocated = build.lines.every((line) => isLineFullyAllocated(line));
@@ -1225,7 +1228,7 @@ function BuildDetailContent({
   const allocationTotals = build.lines.reduce(
     (sum, line) => {
       for (const e of entriesFor(line)) {
-        const qty = Number.parseInt(e.quantity, 10) || 0;
+        const qty = draftQty(e.quantity);
         if (e.sourceLocationId) sum.onHand += qty;
         else sum.incoming += qty;
       }
@@ -1245,7 +1248,7 @@ function BuildDetailContent({
           .map((e) => ({
             partId: e.partId,
             sourceLocationId: e.sourceLocationId,
-            quantity: Number.parseInt(e.quantity, 10)
+            quantity: draftQty(e.quantity)
           }))
       }))
     });
@@ -1488,6 +1491,36 @@ type BuildLine = NonNullable<BuildDetail["lines"]>[number];
 type BuildUnit = NonNullable<BuildDetail["units"]>[number];
 type BuildUnitDesignator = BuildUnit["designators"][number];
 
+/** A draft quantity as a number (fractions allowed for divisible parts, #418); 0 when blank or invalid. */
+function draftQty(value: string): number {
+  const quantity = Number(value);
+  return Number.isFinite(quantity) && quantity > 0 ? quantity : 0;
+}
+
+/** Drops binary floating-point noise from summed decimal quantities (e.g. 0.1 + 0.2). */
+function roundQty(value: number): number {
+  return Math.round(value * 1e9) / 1e9;
+}
+
+/**
+ * Whether a draft quantity covers a whole number of designator rows of its line: each row takes
+ * the line's quantity per designator from one source (#418), so an entry is a multiple of it.
+ */
+function isWholeRows(value: string, quantityPerDesignator: string): boolean {
+  const quantity = draftQty(value);
+  const perRow = Number(quantityPerDesignator);
+  if (quantity <= 0 || !(perRow > 0)) return false;
+  const rows = quantity / perRow;
+  return Math.abs(rows - Math.round(rows)) < 1e-9;
+}
+
+/** The largest whole number of rows' worth of quantity that fits in `amount`. */
+function floorToRows(amount: number, quantityPerDesignator: string): number {
+  const perRow = Number(quantityPerDesignator);
+  if (!(perRow > 0) || amount <= 0) return 0;
+  return roundQty(Math.floor(roundQty(amount / perRow)) * perRow);
+}
+
 /** A line's allocated quantities per part and per (part, location) — used for cross-line netting. */
 type LineUsage = { parts: Record<string, number>; locs: Record<string, number> };
 
@@ -1505,7 +1538,7 @@ function usageFromEntries(entries: AllocationDraft[]): LineUsage {
   const parts: Record<string, number> = {};
   const locs: Record<string, number> = {};
   for (const entry of entries) {
-    const qty = Number.parseInt(entry.quantity, 10) || 0;
+    const qty = draftQty(entry.quantity);
     if (entry.partId) parts[entry.partId] = (parts[entry.partId] ?? 0) + qty;
     if (entry.partId && entry.sourceLocationId) {
       const key = `${entry.partId}::${entry.sourceLocationId}`;
@@ -1533,7 +1566,7 @@ function draftSignatureOf(lines: BuildLine[], entriesFor: (line: BuildLine) => A
     .map(
       (line) =>
         `${line.id}#${entriesFor(line)
-          .map((e) => `${e.partId}:${e.sourceLocationId ?? ""}:${Number.parseInt(e.quantity, 10) || 0}`)
+          .map((e) => `${e.partId}:${e.sourceLocationId ?? ""}:${draftQty(e.quantity)}`)
           .join("|")}`
     )
     .join("~");
@@ -1566,7 +1599,7 @@ function buildAllocationStockOk(lines: BuildLine[], entriesFor: (line: BuildLine
   const totalByLocation = new Map<string, number>();
   for (const line of lines) {
     for (const entry of entriesFor(line)) {
-      const qty = Number.parseInt(entry.quantity, 10) || 0;
+      const qty = draftQty(entry.quantity);
       if (entry.partId) totalByPart.set(entry.partId, (totalByPart.get(entry.partId) ?? 0) + qty);
       if (entry.partId && entry.sourceLocationId) {
         const key = `${entry.partId}::${entry.sourceLocationId}`;
@@ -1574,8 +1607,8 @@ function buildAllocationStockOk(lines: BuildLine[], entriesFor: (line: BuildLine
       }
     }
   }
-  for (const [partId, qty] of totalByPart) if (qty > (availableByPart.get(partId) ?? 0)) return false;
-  for (const [key, qty] of totalByLocation) if (qty > (balanceByLocation.get(key) ?? 0)) return false;
+  for (const [partId, qty] of totalByPart) if (roundQty(qty) > (availableByPart.get(partId) ?? 0)) return false;
+  for (const [key, qty] of totalByLocation) if (roundQty(qty) > (balanceByLocation.get(key) ?? 0)) return false;
   return true;
 }
 
@@ -1596,7 +1629,7 @@ function isLineFullyAllocated(line: BuildLine): boolean {
   if (line.allocations.length === 0) return false;
   if (line.allocations.some((a) => !a.sourceLocation)) return false;
   const total = line.allocations.reduce((sum, a) => sum + a.quantity, 0);
-  return total === line.requiredUnits;
+  return roundQty(total) === roundQty(line.requiredUnits);
 }
 
 /** Narrow a location tree to those that hold the given part, annotating each with its balance. */
@@ -1647,16 +1680,21 @@ function BuildLineRow({
   const [specOpen, setSpecOpen] = useState(false);
   const hasSpec =
     Boolean(line.matchSpec?.pinnedPart) || (line.matchSpec?.matchers.length ?? 0) > 0;
-  const allocatedTotal = editing
-    ? entries.reduce((sum, e) => sum + (Number.parseInt(e.quantity, 10) || 0), 0)
-    : line.allocations.reduce((sum, a) => sum + a.quantity, 0);
-  const onHandTotal = editing
-    ? entries
-        .filter((e) => e.sourceLocationId)
-        .reduce((sum, e) => sum + (Number.parseInt(e.quantity, 10) || 0), 0)
-    : line.allocations.filter((a) => a.sourceLocation).reduce((sum, a) => sum + a.quantity, 0);
-  const incomingTotal = allocatedTotal - onHandTotal;
-  const assembledTotal = line.assignments.filter((a) => a.assembled).length;
+  const allocatedTotal = roundQty(
+    editing
+      ? entries.reduce((sum, e) => sum + draftQty(e.quantity), 0)
+      : line.allocations.reduce((sum, a) => sum + a.quantity, 0)
+  );
+  const onHandTotal = roundQty(
+    editing
+      ? entries.filter((e) => e.sourceLocationId).reduce((sum, e) => sum + draftQty(e.quantity), 0)
+      : line.allocations.filter((a) => a.sourceLocation).reduce((sum, a) => sum + a.quantity, 0)
+  );
+  const incomingTotal = roundQty(allocatedTotal - onHandTotal);
+  // Each assembled row consumed the line's quantity per designator (#418).
+  const assembledTotal = roundQty(
+    line.assignments.filter((a) => a.assembled).reduce((sum, a) => sum + a.quantity, 0)
+  );
   const started = line.assignments.length > 0;
   // Mirrors the progress bar's own ratio, so the header accent and the bar always agree.
   const completionRatio = line.requiredUnits === 0 ? 1 : (started ? assembledTotal : allocatedTotal) / line.requiredUnits;
@@ -1685,6 +1723,11 @@ function BuildLineRow({
           {line.matchSpec?.pinnedPart?.isArchived && (
             <span className="rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
               {copy.pinnedPartArchived}: {line.matchSpec.pinnedPart.catalogNumber}
+            </span>
+          )}
+          {line.quantityPerDesignator !== "1" && (
+            <span className="whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
+              {copy.perDesignator.replace("{quantity}", line.quantityPerDesignator)}
             </span>
           )}
           {hasSpec && (
@@ -1940,7 +1983,7 @@ function AllocationEditor({
   const qtyByPartLocation = new Map<string, number>();
   const incomingQtyByPart = new Map<string, number>();
   for (const entry of entries) {
-    const qty = Number.parseInt(entry.quantity, 10) || 0;
+    const qty = draftQty(entry.quantity);
     if (entry.partId) qtyByPart.set(entry.partId, (qtyByPart.get(entry.partId) ?? 0) + qty);
     if (entry.partId && entry.sourceLocationId) {
       const key = `${entry.partId}::${entry.sourceLocationId}`;
@@ -1963,13 +2006,14 @@ function AllocationEditor({
     }
   }
   const partOver = (partId: string) =>
-    Boolean(partId) && (qtyByPart.get(partId) ?? 0) > (availableByPart.get(partId) ?? 0);
+    Boolean(partId) && roundQty(qtyByPart.get(partId) ?? 0) > (availableByPart.get(partId) ?? 0);
   const locationOver = (partId: string, locationId: string | null) =>
     Boolean(partId && locationId) &&
-    (qtyByPartLocation.get(`${partId}::${locationId}`) ?? 0) >
+    roundQty(qtyByPartLocation.get(`${partId}::${locationId}`) ?? 0) >
       (balanceByPartLocation.get(`${partId}::${locationId}`) ?? 0);
   const incomingOver = (partId: string) =>
-    Boolean(partId) && (incomingQtyByPart.get(partId) ?? 0) > (incomingAvailableByPart.get(partId) ?? 0);
+    Boolean(partId) &&
+    roundQty(incomingQtyByPart.get(partId) ?? 0) > (incomingAvailableByPart.get(partId) ?? 0);
   // Which resource pool a specific row draws from decides whether *that row* is highlighted: an
   // on-hand row is only ever wrong if its own location can't cover it; an incoming row is only ever
   // wrong if incoming capacity itself can't cover it. The part-level combined check below still
@@ -1990,14 +2034,14 @@ function AllocationEditor({
   // what the current entries already use. Falls back to a blank row when nothing is left to draw.
   function suggestNextEntry(current: AllocationDraft[]): AllocationDraft {
     const blank: AllocationDraft = { partId: "", sourceLocationId: null, quantity: "0" };
-    const used = current.reduce((sum, e) => sum + (Number.parseInt(e.quantity, 10) || 0), 0);
-    const remaining = line.requiredUnits - used;
+    const used = current.reduce((sum, e) => sum + draftQty(e.quantity), 0);
+    const remaining = roundQty(line.requiredUnits - used);
     if (remaining <= 0) return blank;
 
     const usedByPart = new Map<string, number>();
     const usedByPartLocation = new Map<string, number>();
     for (const e of current) {
-      const qty = Number.parseInt(e.quantity, 10) || 0;
+      const qty = draftQty(e.quantity);
       if (e.partId) usedByPart.set(e.partId, (usedByPart.get(e.partId) ?? 0) + qty);
       if (e.partId && e.sourceLocationId) {
         const key = `${e.partId}::${e.sourceLocationId}`;
@@ -2021,21 +2065,27 @@ function AllocationEditor({
           };
         })
         .sort((a, b) => b.remaining - a.remaining);
+      // Whole designator rows only (#418): each row takes the line's quantity per designator.
       for (const location of locations) {
-        const capacity = Math.min(partCapacity, location.remaining);
+        const capacity = floorToRows(
+          Math.min(remaining, partCapacity, location.remaining),
+          line.quantityPerDesignator
+        );
         if (capacity <= 0) continue;
         return {
           partId: candidate.id,
           sourceLocationId: location.locationId,
-          quantity: String(Math.min(remaining, capacity))
+          quantity: String(capacity)
         };
       }
       // No on-hand location has spare capacity for this part, but its combined pool (on hand +
       // incoming, #185) still has room — suggest an incoming (location-less) entry for the rest.
+      const incoming = floorToRows(Math.min(remaining, partCapacity), line.quantityPerDesignator);
+      if (incoming <= 0) continue;
       return {
         partId: candidate.id,
         sourceLocationId: null,
-        quantity: String(Math.min(remaining, partCapacity))
+        quantity: String(incoming)
       };
     }
 
@@ -2049,7 +2099,7 @@ function AllocationEditor({
     const usedByPartLocation = new Map<string, number>();
     entries.forEach((e, i) => {
       if (i === index || e.partId !== partId || !e.sourceLocationId) return;
-      const qty = Number.parseInt(e.quantity, 10) || 0;
+      const qty = draftQty(e.quantity);
       const key = `${e.partId}::${e.sourceLocationId}`;
       usedByPartLocation.set(key, (usedByPartLocation.get(key) ?? 0) + qty);
     });
@@ -2130,8 +2180,8 @@ function AllocationEditor({
                 <input
                   className={`${smallSelectClass} w-20${overPart || overLocation ? ` ${stockErrorBorder}` : ""}`}
                   type="number"
-                  min={1}
-                  step={1}
+                  min={line.quantityPerDesignator}
+                  step={line.quantityPerDesignator}
                   value={entry.quantity}
                   onChange={(e) => update(index, { quantity: e.target.value })}
                 />

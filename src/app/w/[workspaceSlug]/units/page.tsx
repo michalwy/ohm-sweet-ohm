@@ -38,7 +38,7 @@ const copy = {
   editUnitTitle: "Edit unit",
   name: "Name",
   symbol: "Symbol",
-  allowsFraction: "Allows fractional quantities",
+  allowsFraction: "Fractional by default (new parts are divisible)",
   yes: "Yes",
   no: "No",
   actions: "Actions",

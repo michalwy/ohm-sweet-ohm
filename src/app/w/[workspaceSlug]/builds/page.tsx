@@ -63,7 +63,10 @@ const copy: BuildsCopy = {
   pinnedPartArchived: "BOM pins an archived part",
   assembledOfRequired: "Assembled",
   allocationTotalMismatch: "Allocated quantity must equal the required quantity.",
-  invalidAllocationQuantity: "Each entry needs a whole quantity of at least 1.",
+  invalidAllocationQuantity:
+    "Each entry needs a positive quantity that covers whole designators: a multiple of the line's quantity per designator.",
+  fractionalQuantityNotAllowed: "This part is not divisible: it cannot take a fractional quantity.",
+  perDesignator: "{quantity} per designator",
   partDoesNotMatchSpec: "That part does not match this line's spec.",
   changePart: "Change part",
   confirm: "Confirm",

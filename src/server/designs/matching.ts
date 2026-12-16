@@ -23,6 +23,11 @@ export type MatchSpec = {
   pinnedPartId?: string | null;
   categoryId?: string | null;
   matchers: MatchSpecMatcher[];
+  /**
+   * The line takes a fractional amount of its part per designator (#418): only divisible parts
+   * match it, a pinned part included.
+   */
+  requiresDivisible?: boolean;
 };
 
 export type MatchingPart = {
@@ -30,12 +35,14 @@ export type MatchingPart = {
   catalogNumber: string;
   description: string | null;
   manufacturerName: string;
+  divisible: boolean;
 };
 
 const matchingPartSelect = {
   id: true,
   catalogNumber: true,
   description: true,
+  divisible: true,
   manufacturer: { select: { name: true } }
 } satisfies Prisma.PartSelect;
 
@@ -43,13 +50,15 @@ function toMatchingPart(part: {
   id: string;
   catalogNumber: string;
   description: string | null;
+  divisible: boolean;
   manufacturer: { name: string };
 }): MatchingPart {
   return {
     id: part.id,
     catalogNumber: part.catalogNumber,
     description: part.description,
-    manufacturerName: part.manufacturer.name
+    manufacturerName: part.manufacturer.name,
+    divisible: part.divisible
   };
 }
 
@@ -110,11 +119,10 @@ export async function findMatchingPartsForSpecs({
   const pinnedById = new Map(pinnedParts.map((part) => [part.id, toMatchingPart(part)]));
 
   return specs.map((spec) => {
-    if (spec.pinnedPartId) {
-      const part = pinnedById.get(spec.pinnedPartId);
-      return part ? [part] : [];
-    }
-    return unpinnedMatches.get(specKey(spec)) ?? [];
+    const matches = spec.pinnedPartId
+      ? [pinnedById.get(spec.pinnedPartId)].filter((part): part is MatchingPart => Boolean(part))
+      : (unpinnedMatches.get(specKey(spec)) ?? []);
+    return spec.requiresDivisible ? matches.filter((part) => part.divisible) : matches;
   });
 }
 

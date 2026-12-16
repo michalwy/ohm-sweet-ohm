@@ -50,7 +50,12 @@ const allocationEntrySchema = z.object({
     .describe(
       "The storage location to take the parts from; null plans against incoming stock (on order or in production), which keeps the build from starting until it is replaced by on-hand stock."
     ),
-  quantity: z.number().int().min(1).describe("How many units of the part this entry covers.")
+  quantity: z
+    .number()
+    .positive()
+    .describe(
+      "A multiple of quantityPerDesignator."
+    )
 });
 
 const allocationEntriesSchema = z
@@ -98,7 +103,12 @@ const buildLineSchema = z.object({
   designators: z.string().describe('The line\'s designators, e.g. "R1, R2, R3".'),
   designatorCount: z.number().int().describe("How many designators the line has."),
   categoryName: z.string().nullable().describe("The line's frozen category path; null when none."),
-  requiredUnits: z.number().int().describe("Parts the line needs: designators × target quantity."),
+  quantityPerDesignator: z
+    .string()
+    .describe("Per-designator amount, decimal string."),
+  requiredUnits: z
+    .number()
+    .describe("Designators × quantityPerDesignator × target quantity."),
   allocations: z
     .array(
       z.object({
@@ -108,7 +118,7 @@ const buildLineSchema = z.object({
           incomingAvailableQuantity: z.string().describe("The part's incoming quantity.")
         }),
         sourceLocation: locationRefSchema.nullable().describe("Where the parts come from; null for incoming stock."),
-        quantity: z.number().int().describe("How many units this entry covers.")
+        quantity: z.number().describe("Amount this entry covers.")
       })
     )
     .describe("The line's allocation entries (while allocating, and kept after the start)."),
@@ -120,6 +130,7 @@ const buildLineSchema = z.object({
         unitIndex: z.number().int().describe("The physical unit, from 1."),
         part: partRefSchema.nullable().describe("The part placed at this designator."),
         sourceLocation: locationRefSchema.nullable().describe("Where it is taken from."),
+        quantity: z.number().describe("Amount reserved and consumed."),
         assembled: z.boolean().describe("Whether it is assembled.")
       })
     )
@@ -215,7 +226,7 @@ export const buildSchema = linkedRecord("build", z.object({
         partId: z.string().describe("The part's id."),
         partCatalogNumber: z.string().describe("The part's catalog number."),
         sourceLocation: locationRefSchema.nullable().describe("The entry's source location."),
-        requiredQuantity: z.number().int().describe("How many the entry needs."),
+        requiredQuantity: z.number().describe("How much the entry needs."),
         reason: z
           .enum(["insufficient-available-stock", "insufficient-location-stock"])
           .describe("Which check start_build would fail.")
@@ -445,8 +456,8 @@ export const getBuildPickListOperation = defineOperation({
                 catalogNumber: z.string().describe("The part's catalog number."),
                 manufacturerName: z.string().describe("The part's manufacturer."),
                 categoryName: z.string().nullable().describe("The line's category path."),
-                totalQuantity: z.number().int().describe("How many to pick from this location."),
-                assembledQuantity: z.number().int().describe("How many of them are already assembled.")
+                totalQuantity: z.number().describe("How much to pick from this location."),
+                assembledQuantity: z.number().describe("How much of it is already assembled.")
               })
             )
             .describe("The parts to pick there.")
@@ -513,8 +524,8 @@ export const getPartBuildAllocationsOperation = defineOperation({
       .array(
         z.object({
           ...partBuildReferenceShape,
-          allocatedQty: z.number().int().describe("Units of the part allocated by the build."),
-          reservedQty: z.number().int().describe("Units of the part reserved by the build.")
+          allocatedQty: z.number().describe("Amount allocated by the build."),
+          reservedQty: z.number().describe("Amount reserved by the build.")
         })
       )
       .describe("One entry per build.")

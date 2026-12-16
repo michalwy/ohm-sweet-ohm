@@ -39,6 +39,11 @@ export const partSchema = linkedRecord("part", z.object({
   isAssembled: z
     .boolean()
     .describe("Whether the part is the output of a design (assembled in-house)."),
+  divisible: z
+    .boolean()
+    .describe(
+      "Takes fractional quantities."
+    ),
   isArchived: z
     .boolean()
     .describe(
@@ -211,6 +216,11 @@ const partWriteFields = {
     .string()
     .nullable()
     .describe("The default storage location's id (not archived); null for none."),
+  divisible: z
+    .boolean()
+    .describe(
+      "Takes fractions (default: the unit's)."
+    ),
   attributeValues: z
     .record(z.string(), z.string().nullable())
     .describe(attributeValuesInputDescription)
@@ -229,6 +239,7 @@ export const createPartOperation = defineOperation({
     primaryCategoryId: partWriteFields.primaryCategoryId.optional(),
     secondaryCategoryId: partWriteFields.secondaryCategoryId.optional(),
     defaultLocationId: partWriteFields.defaultLocationId.optional(),
+    divisible: partWriteFields.divisible.optional(),
     attributeValues: partWriteFields.attributeValues.optional(),
     supplierMatching: supplierMatchingInputSchema.optional()
   }),
@@ -249,6 +260,7 @@ export const updatePartOperation = defineOperation({
     primaryCategoryId: partWriteFields.primaryCategoryId.optional(),
     secondaryCategoryId: partWriteFields.secondaryCategoryId.optional(),
     defaultLocationId: partWriteFields.defaultLocationId.optional(),
+    divisible: partWriteFields.divisible.optional(),
     attributeValues: partWriteFields.attributeValues.optional(),
     isArchived: z
       .boolean()

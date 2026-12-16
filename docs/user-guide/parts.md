@@ -27,6 +27,19 @@ All of these columns support sorting with cursor-based pagination so they work e
 
 The **Value** column and every column for a **Quantity** attribute (e.g. `10 kΩ`, `100 nF`) are centered, header and cells, so measured values are easy to scan down the column. The same holds in the part picker and in the **Value** column of the attribute table on the part details panel.
 
+### Divisible parts
+
+A part is **divisible** when it takes fractional quantities: 0.5 m of wire, 12.5 g of solder paste.
+Only a divisible part can be received, issued, moved or adjusted in fractions, used in a BOM line
+with a fractional quantity per designator, or allocated and reserved in fractions by a build; a part
+that is not divisible refuses a fraction everywhere, with a message saying so.
+
+The **Divisible** checkbox in the part dialog sets it. A new part takes its unit's default (on for
+metres, grams and litres, off for pieces) until you change the checkbox; after that the setting is
+the part's own, and changing the part's unit later does not change it. A part cannot stop being
+divisible while it holds a fractional quantity — in stock, allocated to a build or reserved by one;
+bring it to whole numbers first.
+
 Yes/no (boolean) attribute values are shown as icons rather than text: a green check mark for yes and a grey cross for no, in the parts list, the part picker and the part details panel. Hover an icon to see its value as text.
 
 ### Filtering The Parts List
@@ -240,7 +253,7 @@ For each unit, you can set:
 
 - name
 - symbol
-- whether fractional values are allowed (shown in the units list as a check mark or a cross)
+- whether it is fractional by default (shown in the units list as a check mark or a cross): new parts in a fractional unit start out **divisible** (see *Divisible parts* above). Each part keeps its own setting, so changing a unit does not change its existing parts.
 
 This helps keep part data consistent when recording quantities and stock operations.
 
