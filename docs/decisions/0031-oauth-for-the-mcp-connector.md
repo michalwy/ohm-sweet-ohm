@@ -2,6 +2,9 @@
 
 **Status:** Accepted
 **Date:** 2026-11-27
+**Amended by:** [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16: a grant reaches a
+chosen set of workspaces or all of them, and tools take a workspace). Each amended statement below
+says so.
 
 The owner asked for this on 2026-11-27 (#322): the MCP server works as a claude.ai custom connector
 over Streamable HTTP at `<public URL>/api/mcp`, with OAuth 2.1 — dynamic client registration, PKCE,
@@ -41,6 +44,10 @@ everything from the MCP URL alone.
   token presets (#273) — chosen at consent. MCP tools act in one workspace (ADR 0030), so the grant
   needs one; the preset ∩ the user's roles is re-checked on every call through `resolveMemberActor`,
   exactly as for an API token. `admin` is never granted.
+  *Amended 2026-12-16 by [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) § 3: at consent the user
+  chooses the workspaces the app reaches, or all of them, including workspaces created later; one
+  access preset still covers the whole grant, and every call still acts in exactly one workspace
+  (the owner, 2026-12-16; #348). Until #348 lands a grant is bound to one workspace, as above.*
 - **One grant per user and client**; approving again replaces it and ends the tokens issued under the
   earlier approval. **Disconnecting deletes the grant** with its codes and tokens.
 - **Codes are single use and live 5 minutes; access tokens live 1 hour; refresh tokens 30 days and
@@ -62,6 +69,10 @@ everything from the MCP URL alone.
   The flow here is small enough to own and test in full.
 - **Tools that take a workspace** (Darkroom's tools take a studio slug). That would change every
   tool of ADR 0030; binding the grant to one workspace keeps the tools as they are.
+  *Superseded 2026-12-16 by [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) § 3: this was #322's
+  reading, and the owner has since decided that one connection reaches several workspaces. Every
+  workspace tool gains an optional `workspace` argument, which keeps the tools as they are for a
+  connection that reaches one workspace (#348).*
 - **OpenID Connect** (ID tokens, userinfo). claude.ai's connector needs OAuth only.
 
 ## Consequences

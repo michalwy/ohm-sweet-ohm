@@ -45,6 +45,11 @@ own authorization server (`src/server/oauth/`, metadata under `/.well-known/`, c
 `/oauth/authorize`), and a grant binds one user's approval of one client to a workspace and a
 read-only or read-write preset. Users disconnect apps at **Settings → Connected apps**.
 
+[ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16) has decided, and not yet
+built, three changes to the above: the MCP server moves to the SDK's second generation (#345) and
+also serves protocol revision 2026-07-28 (#346), and a grant, then a token, reaches a chosen set of
+workspaces or all of them, with every call still acting in exactly one (#348, #349).
+
 The foundations (#274, #275) are in `src/server/api/` and `src/server/mcp/`. An operation (zod
 schemas plus permission, `*Operations.ts`) is bound to its service function by `implementOperation`;
 `executeOperation` checks the permission on the actor, validates the input, runs it and checks the
