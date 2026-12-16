@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { createInventoryEntry } from "@/server/inventory/entryMutations";
+import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
 import { prisma } from "@/server/db/prisma";
 import {
   convertToWorkspacePrimary,
@@ -677,6 +677,13 @@ export async function deletePurchaseOrder(input: {
   }
 
   await prisma.$transaction(async (tx) => {
+    // The status above may be stale: re-read it under the order's lock, so a delete that overlaps
+    // a receive, a transition or another delete takes the quantities back exactly once (#370).
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    if (locked.status === "RECEIVED") {
+      throw new Error("received-orders-cannot-be-deleted");
+    }
+
     const items = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId },
       select: { partId: true, quantity: true, sourceShoppingListItemId: true }
@@ -684,7 +691,7 @@ export async function deletePurchaseOrder(input: {
 
     await tx.purchaseOrder.delete({ where: { id: input.orderId } });
 
-    if (order.status === "DRAFT") {
+    if (locked.status === "DRAFT") {
       const deltaByPartId = sumQtyByPartId(
         items.filter((item) => item.partId !== null && item.sourceShoppingListItemId === null)
       );
@@ -723,14 +730,27 @@ export async function revertOrderToDraft(input: {
   }
 
   const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
-  const rate = await resolvePrimaryRate(order.currency, primaryCurrency, new Date(), true);
-
-  const items = await prisma.purchaseOrderItem.findMany({
-    where: { purchaseOrderId: input.orderId },
-    select: { partId: true, quantity: true }
-  });
+  const now = new Date();
+  // Resolved before the transaction: it may call the exchange rate service.
+  const rate = await resolvePrimaryRate(order.currency, primaryCurrency, now, true);
 
   await prisma.$transaction(async (tx) => {
+    // Re-check under the order's lock, so an overlapping revert, receive or delete is refused
+    // instead of moving the quantities twice (#370).
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    if (locked.status !== "ORDERED") {
+      throw new Error("order-not-ordered");
+    }
+    const lockedRate =
+      locked.currency === order.currency
+        ? rate
+        : await resolvePrimaryRate(locked.currency, primaryCurrency, now, true);
+
+    const items = await tx.purchaseOrderItem.findMany({
+      where: { purchaseOrderId: input.orderId },
+      select: { partId: true, quantity: true }
+    });
+
     await tx.purchaseOrder.update({
       where: { id: input.orderId },
       data: { status: "DRAFT", orderedAt: null }
@@ -744,7 +764,7 @@ export async function revertOrderToDraft(input: {
       });
     }
 
-    await applyRateToAllItems(tx, input.orderId, rate);
+    await applyRateToAllItems(tx, input.orderId, lockedRate);
   });
 }
 
@@ -841,6 +861,13 @@ export async function addOrderItem(input: {
   }
 
   return prisma.$transaction(async (tx) => {
+    // Under the order's lock, so the item change and the quantities it moves follow the order's
+    // status as it is now, not as it was before an overlapping transition or receive (#370).
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    if (locked.status === "RECEIVED") {
+      throw new Error("order-already-received");
+    }
+
     const item = await tx.purchaseOrderItem.create({
       data: {
         purchaseOrderId: input.orderId,
@@ -899,7 +926,7 @@ export async function updateOrderItem(input: {
 
   const oldItem = await prisma.purchaseOrderItem.findUniqueOrThrow({
     where: { id: input.itemId },
-    select: { partId: true, quantity: true, sourceShoppingListItemId: true, taxRate: true }
+    select: { taxRate: true }
   });
 
   const effectiveTaxRate = (newTaxRate !== undefined ? newTaxRate : oldItem.taxRate) ?? order.taxRate ?? new Prisma.Decimal(0);
@@ -931,6 +958,18 @@ export async function updateOrderItem(input: {
   }
 
   await prisma.$transaction(async (tx) => {
+    // Under the order's lock, so the item change and the quantities it moves follow the order's
+    // status as it is now, not as it was before an overlapping transition or receive (#370).
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    if (locked.status === "RECEIVED") {
+      throw new Error("order-already-received");
+    }
+
+    const currentItem = await tx.purchaseOrderItem.findUniqueOrThrow({
+      where: { id: input.itemId },
+      select: { partId: true, quantity: true, sourceShoppingListItemId: true }
+    });
+
     await tx.purchaseOrderItem.update({
       where: { id: input.itemId },
       data: {
@@ -948,11 +987,11 @@ export async function updateOrderItem(input: {
       }
     });
 
-    if (order.status === "DRAFT" && oldItem.partId !== null && oldItem.sourceShoppingListItemId === null) {
-      const delta = newQuantity.minus(oldItem.quantity);
+    if (locked.status === "DRAFT" && currentItem.partId !== null && currentItem.sourceShoppingListItemId === null) {
+      const delta = newQuantity.minus(currentItem.quantity);
       if (!delta.isZero()) {
         await tx.part.update({
-          where: { id: oldItem.partId },
+          where: { id: currentItem.partId },
           data: { plannedQty: { increment: delta } }
         });
       }
@@ -975,20 +1014,27 @@ export async function removeOrderItem(input: {
 
   await assertItemBelongsToOrder(input.orderId, input.itemId);
 
-  const item = await prisma.purchaseOrderItem.findUniqueOrThrow({
-    where: { id: input.itemId },
-    select: { partId: true, quantity: true, sourceShoppingListItemId: true }
-  });
-
   await prisma.$transaction(async (tx) => {
+    // Under the order's lock, so the item change and the quantities it moves follow the order's
+    // status as it is now, not as it was before an overlapping transition or receive (#370).
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    if (locked.status === "RECEIVED") {
+      throw new Error("order-already-received");
+    }
+
+    const item = await tx.purchaseOrderItem.findUniqueOrThrow({
+      where: { id: input.itemId },
+      select: { partId: true, quantity: true, sourceShoppingListItemId: true }
+    });
+
     await tx.purchaseOrderItem.delete({ where: { id: input.itemId } });
 
-    if (order.status === "DRAFT" && item.partId !== null && item.sourceShoppingListItemId === null) {
+    if (locked.status === "DRAFT" && item.partId !== null && item.sourceShoppingListItemId === null) {
       await tx.part.update({
         where: { id: item.partId },
         data: { plannedQty: { decrement: item.quantity } }
       });
-    } else if (order.status === "ORDERED" && item.partId !== null) {
+    } else if (locked.status === "ORDERED" && item.partId !== null) {
       await tx.part.update({
         where: { id: item.partId },
         data: {
@@ -1097,26 +1143,45 @@ export async function markOrdered(input: {
     throw new Error("order-not-in-draft");
   }
 
-  const items = await prisma.purchaseOrderItem.findMany({
-    where: { purchaseOrderId: input.orderId },
-    select: { partId: true, quantity: true }
+  const itemCount = await prisma.purchaseOrderItem.count({
+    where: { purchaseOrderId: input.orderId }
   });
 
-  if (items.length === 0) {
+  if (itemCount === 0) {
     throw new Error("order-has-no-items");
   }
 
   const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
   const now = new Date();
+  // Resolved before the transaction: it may call the exchange rate service.
   const rate = await resolvePrimaryRate(order.currency, primaryCurrency, now, false);
 
   await prisma.$transaction(async (tx) => {
+    // The checks above ran without a lock. Repeat them under the order's lock, so a second,
+    // overlapping "mark as ordered" is refused instead of moving planned to on-order twice (#370).
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    if (locked.status !== "DRAFT") {
+      throw new Error("order-not-in-draft");
+    }
+    const lockedRate =
+      locked.currency === order.currency
+        ? rate
+        : await resolvePrimaryRate(locked.currency, primaryCurrency, now, false);
+
+    const lockedItems = await tx.purchaseOrderItem.findMany({
+      where: { purchaseOrderId: input.orderId },
+      select: { partId: true, quantity: true }
+    });
+    if (lockedItems.length === 0) {
+      throw new Error("order-has-no-items");
+    }
+
     await tx.purchaseOrder.update({
       where: { id: input.orderId },
       data: { status: "ORDERED", orderedAt: now }
     });
 
-    const deltaByPartId = sumQtyByPartId(items.filter((i) => i.partId !== null));
+    const deltaByPartId = sumQtyByPartId(lockedItems.filter((i) => i.partId !== null));
     for (const [partId, delta] of deltaByPartId) {
       await tx.part.update({
         where: { id: partId },
@@ -1127,7 +1192,7 @@ export async function markOrdered(input: {
       });
     }
 
-    await applyRateToAllItems(tx, input.orderId, rate);
+    await applyRateToAllItems(tx, input.orderId, lockedRate);
   });
 }
 
@@ -1249,104 +1314,133 @@ export async function receiveItems(input: {
     throw new Error("no-items-to-receive");
   }
 
+  // A quick refusal without a lock; the same checks are repeated under the order's lock below.
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
+  assertOrderReceivable(order.status);
 
-  if (order.status === "DRAFT") {
-    throw new Error("order-not-ordered");
-  }
-  if (order.status === "RECEIVED") {
-    throw new Error("order-already-received");
-  }
+  const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
 
-  const [orderPricing, workspacePrimary, additionalCostRows, allOrderItemsForAllocation] = await Promise.all([
-    prisma.purchaseOrder.findUniqueOrThrow({
-      where: { id: input.orderId },
-      select: { currency: true, orderedAt: true }
-    }),
-    prisma.workspace.findUniqueOrThrow({
-      where: { id: input.workspaceId },
-      select: { primaryCurrency: true }
-    }),
-    prisma.purchaseOrderAdditionalCost.findMany({
+  // Exchange rates can come from an outside service, so they are looked up before the
+  // transaction, which then only reads them (#370). A rate the transaction needs but was not
+  // looked up here (the order changed in between) is still looked up there.
+  const rateCurrencies = await prisma.purchaseOrderItem.findMany({
+    where: { purchaseOrderId: input.orderId },
+    select: { currency: true }
+  });
+  const rates = new Map<string, Prisma.Decimal | null>();
+  if (order.orderedAt) {
+    const currencies = new Set(
+      [order.currency, ...rateCurrencies.map((item) => item.currency)].filter(
+        (currency): currency is string => Boolean(currency) && currency !== primaryCurrency
+      )
+    );
+    for (const currency of currencies) {
+      rates.set(
+        rateKey(currency, order.orderedAt),
+        await getExchangeRate(currency, primaryCurrency, order.orderedAt)
+      );
+    }
+  }
+  const toPrimary = async (amount: Prisma.Decimal, currency: string, date: Date) => {
+    if (currency === primaryCurrency) return amount;
+    const key = rateKey(currency, date);
+    if (!rates.has(key)) return convertToWorkspacePrimary(amount, currency, primaryCurrency, date);
+    const rate = rates.get(key);
+    return rate ? amount.mul(rate) : null;
+  };
+
+  // One transaction for the whole delivery: the order row is locked first, every item is
+  // validated against what is in the database now, and only then is anything written, so a
+  // refused item leaves no trace of the others and an overlapping receive of the same order
+  // sees what this one received (#370).
+  return prisma.$transaction(async (tx) => {
+    const orderPricing = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    assertOrderReceivable(orderPricing.status);
+
+    const additionalCostRows = await tx.purchaseOrderAdditionalCost.findMany({
       where: { purchaseOrderId: input.orderId },
       select: { amount: true, grossAmount: true }
-    }),
-    prisma.purchaseOrderItem.findMany({
+    });
+    const allOrderItems = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId },
-      select: { id: true, lineNetValue: true, quantity: true, currency: true }
-    })
-  ]);
-  const primaryCurrency = workspacePrimary.primaryCurrency;
+      select: {
+        id: true,
+        partId: true,
+        quantity: true,
+        receivedQuantity: true,
+        unitPrice: true,
+        currency: true,
+        lineNetValue: true,
+        lineGrossValuePrimary: true,
+        part: { select: { unit: { select: { allowsFraction: true } } } }
+      }
+    });
+    const orderItemsById = new Map(allOrderItems.map((item) => [item.id, item]));
 
-  const orderItems = await prisma.purchaseOrderItem.findMany({
-    where: {
-      purchaseOrderId: input.orderId,
-      id: { in: input.items.map((i) => i.itemId) }
-    },
-    select: {
-      id: true,
-      partId: true,
-      quantity: true,
-      receivedQuantity: true,
-      unitPrice: true,
-      currency: true,
-      lineGrossValuePrimary: true,
-      part: { select: { unit: { select: { allowsFraction: true } } } }
+    // Every requested item must be one of this order's, each named once.
+    const requestedIds = new Set<string>();
+    for (const receiveInput of input.items) {
+      if (requestedIds.has(receiveInput.itemId) || !orderItemsById.has(receiveInput.itemId)) {
+        throw new Error("items-not-found");
+      }
+      requestedIds.add(receiveInput.itemId);
     }
-  });
 
-  if (orderItems.length !== input.items.length) {
-    throw new Error("items-not-found");
-  }
-
-  // Additional costs (shipping, customs, etc.) are spread across the order's line
-  // items proportional to lineNetValue, computed from the full ordered quantity so
-  // the per-unit figure stays stable across partial receive sessions. Net and gross
-  // totals are allocated separately (using the same lineNetValue weights) so each
-  // cost row's own effective tax rate carries through to the gross unit cost. See
-  // docs/decisions/0015-po-pricing-and-costing.md.
-  const totalAdditionalCostsNet = additionalCostRows.reduce(
-    (acc, cost) => acc.plus(cost.amount),
-    new Prisma.Decimal(0)
-  );
-  const totalAdditionalCostsGross = additionalCostRows.reduce(
-    (acc, cost) => acc.plus(cost.grossAmount ?? cost.amount),
-    new Prisma.Decimal(0)
-  );
-  const allocationBase = allOrderItemsForAllocation
-    .filter((item) => item.lineNetValue !== null)
-    .map((item) => ({
-      itemId: item.id,
-      lineNetValue: item.lineNetValue!.toNumber(),
-      quantity: item.quantity.toNumber(),
-      eligible: (item.currency ?? orderPricing.currency) === orderPricing.currency
-    }));
-  const allocatedNetUnitCostByItemId = totalAdditionalCostsNet.isZero()
-    ? new Map<string, number>()
-    : computeAllocatedUnitCosts(allocationBase, totalAdditionalCostsNet.toNumber());
-  const allocatedGrossUnitCostByItemId = totalAdditionalCostsGross.isZero()
-    ? new Map<string, number>()
-    : computeAllocatedUnitCosts(allocationBase, totalAdditionalCostsGross.toNumber());
-
-  const receiveMap = new Map(input.items.map((i) => [i.itemId, i]));
-
-  return prisma.$transaction(async (tx) => {
-    for (const orderItem of orderItems) {
-      const receiveInput = receiveMap.get(orderItem.id)!;
+    // Validate every item before the first write.
+    const receipts = [];
+    for (const receiveInput of input.items) {
+      const orderItem = orderItemsById.get(receiveInput.itemId)!;
       const qty = parseQuantity(receiveInput.quantity);
 
       if (orderItem.partId && orderItem.part?.unit && !orderItem.part.unit.allowsFraction && !qty.isInteger()) {
         throw new Error("fractional-quantity-not-allowed");
       }
 
-      const alreadyReceived = new Prisma.Decimal(orderItem.receivedQuantity);
-      const ordered = new Prisma.Decimal(orderItem.quantity);
-      const remaining = ordered.minus(alreadyReceived);
-
+      const remaining = new Prisma.Decimal(orderItem.quantity).minus(orderItem.receivedQuantity);
       if (qty.greaterThan(remaining)) {
         throw new Error("receive-exceeds-ordered-quantity");
       }
 
+      if (orderItem.partId !== null) {
+        await assertReceiptLocation(tx, {
+          workspaceId: input.workspaceId,
+          locationId: receiveInput.locationId
+        });
+      }
+
+      receipts.push({ orderItem, qty, locationId: receiveInput.locationId });
+    }
+
+    // Additional costs (shipping, customs, etc.) are spread across the order's line
+    // items proportional to lineNetValue, computed from the full ordered quantity so
+    // the per-unit figure stays stable across partial receive sessions. Net and gross
+    // totals are allocated separately (using the same lineNetValue weights) so each
+    // cost row's own effective tax rate carries through to the gross unit cost. See
+    // docs/decisions/0015-po-pricing-and-costing.md.
+    const totalAdditionalCostsNet = additionalCostRows.reduce(
+      (acc, cost) => acc.plus(cost.amount),
+      new Prisma.Decimal(0)
+    );
+    const totalAdditionalCostsGross = additionalCostRows.reduce(
+      (acc, cost) => acc.plus(cost.grossAmount ?? cost.amount),
+      new Prisma.Decimal(0)
+    );
+    const allocationBase = allOrderItems
+      .filter((item) => item.lineNetValue !== null)
+      .map((item) => ({
+        itemId: item.id,
+        lineNetValue: item.lineNetValue!.toNumber(),
+        quantity: item.quantity.toNumber(),
+        eligible: (item.currency ?? orderPricing.currency) === orderPricing.currency
+      }));
+    const allocatedNetUnitCostByItemId = totalAdditionalCostsNet.isZero()
+      ? new Map<string, number>()
+      : computeAllocatedUnitCosts(allocationBase, totalAdditionalCostsNet.toNumber());
+    const allocatedGrossUnitCostByItemId = totalAdditionalCostsGross.isZero()
+      ? new Map<string, number>()
+      : computeAllocatedUnitCosts(allocationBase, totalAdditionalCostsGross.toNumber());
+
+    for (const { orderItem, qty, locationId } of receipts) {
       // Compute unit cost for inventory tracking, including this item's allocated
       // share of the order's additional costs.
       // toFixed(10) strips floating-point noise (e.g. 8.4/7 -> 1.2000000000000002)
@@ -1368,7 +1462,7 @@ export async function receiveItems(input: {
           if (costCurrency === primaryCurrency) {
             unitCostPrimary = unitCost;
           } else if (orderPricing.orderedAt) {
-            unitCostPrimary = await convertToWorkspacePrimary(unitCost, costCurrency, primaryCurrency, orderPricing.orderedAt);
+            unitCostPrimary = await toPrimary(unitCost, costCurrency, orderPricing.orderedAt);
           }
         }
       }
@@ -1378,7 +1472,7 @@ export async function receiveItems(input: {
           if (costCurrency === primaryCurrency) {
             allocatedPerUnitGrossPrimary = allocatedPerUnitGross;
           } else if (orderPricing.orderedAt) {
-            allocatedPerUnitGrossPrimary = await convertToWorkspacePrimary(allocatedPerUnitGross, costCurrency, primaryCurrency, orderPricing.orderedAt);
+            allocatedPerUnitGrossPrimary = await toPrimary(allocatedPerUnitGross, costCurrency, orderPricing.orderedAt);
           }
         }
       }
@@ -1395,14 +1489,14 @@ export async function receiveItems(input: {
       }
 
       if (orderItem.partId !== null) {
-        // createInventoryEntry runs in its own nested transaction; call it BEFORE
-        // tx.part.update so both don't compete for a lock on the same Part row.
-        await createInventoryEntry({
+        // In this transaction, so the receipt, the new average cost and the stock change
+        // commit together with the order's own counters, or not at all (#370).
+        await createInventoryEntryWithinTx(tx, {
           workspaceId: input.workspaceId,
           partId: orderItem.partId,
           entryType: "RECEIPT",
           quantity: qty.toString(),
-          toLocationId: receiveInput.locationId,
+          toLocationId: locationId,
           createdByUserId: input.createdByUserId,
           unitCost,
           costCurrency,
@@ -1440,6 +1534,19 @@ export async function receiveItems(input: {
       });
     }
   });
+}
+
+function assertOrderReceivable(status: string) {
+  if (status === "DRAFT") {
+    throw new Error("order-not-ordered");
+  }
+  if (status === "RECEIVED") {
+    throw new Error("order-already-received");
+  }
+}
+
+function rateKey(currency: string, date: Date) {
+  return `${currency}@${date.toISOString()}`;
 }
 
 export type SupplierLookupResult =
@@ -1682,6 +1789,28 @@ async function assertOrderBelongsToWorkspace(workspaceId: string, orderId: strin
   });
   if (!order) throw new Error("purchase-order-not-found");
   return order;
+}
+
+/**
+ * Locks the order's row until the transaction ends and returns its current state. Every status
+ * transition and every receive takes this lock first and decides from what it returns, never from
+ * a read made before the transaction, so overlapping requests on one order run one after the other
+ * and each sees what the previous one did (#370).
+ */
+async function lockPurchaseOrder(tx: Prisma.TransactionClient, workspaceId: string, orderId: string) {
+  const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id
+    FROM "PurchaseOrder"
+    WHERE id = ${orderId}
+      AND "workspaceId" = ${workspaceId}
+    FOR UPDATE
+  `;
+  if (locked.length === 0) throw new Error("purchase-order-not-found");
+
+  return tx.purchaseOrder.findUniqueOrThrow({
+    where: { id: orderId },
+    select: { status: true, currency: true, orderedAt: true }
+  });
 }
 
 async function assertItemBelongsToOrder(orderId: string, itemId: string) {
