@@ -4,6 +4,11 @@ import { Prisma } from "@/generated/prisma/client";
 import { groupByAmount } from "@/server/db/groupByAmount";
 import { prisma } from "@/server/db/prisma";
 import {
+  DEFAULT_ADJUSTMENT_REASON,
+  isInventoryAdjustmentReason,
+  type InventoryAdjustmentReason
+} from "@/lib/adjustmentReasons";
+import {
   formatBuildLabel,
   StockReservedByBuildError
 } from "@/server/inventory/stockReservedError";
@@ -24,6 +29,11 @@ export type CreateInventoryEntryInput = {
   fromLocationId?: string | null;
   toLocationId?: string | null;
   note?: string | null;
+  /**
+   * Why an adjustment changed the stock (#416); `OTHER` when an adjustment gives none. Any other
+   * movement refuses one (`invalid-adjustment-reason`).
+   */
+  adjustmentReason?: InventoryAdjustmentReason | null;
   createdByUserId?: string | null;
   unitCost?: Prisma.Decimal | null;
   costCurrency?: string | null;
@@ -46,6 +56,7 @@ export async function createInventoryEntryWithinTx(
   input: CreateInventoryEntryInput
 ) {
   const quantity = parseQuantity(input.quantity, input.entryType);
+  const adjustmentReason = parseAdjustmentReason(input.entryType, input.adjustmentReason);
   const nextEntryShape = {
     fromLocationId: input.fromLocationId ?? null,
     toLocationId: input.toLocationId ?? null
@@ -119,6 +130,7 @@ export async function createInventoryEntryWithinTx(
         fromLocationId: locations.fromLocationId,
         toLocationId: locations.toLocationId,
         note: normalizeOptionalText(input.note ?? null),
+        adjustmentReason,
         createdByUserId: input.createdByUserId ?? null,
         unitCost: input.unitCost ?? null,
         costCurrency: input.costCurrency ?? null,
@@ -226,6 +238,28 @@ function parseQuantity(rawValue: string, entryType: InventoryEntryType) {
   }
 
   return quantity;
+}
+
+/**
+ * An adjustment always records a reason, `OTHER` when none is given (#416); any other movement
+ * carries none, and giving one is `invalid-adjustment-reason`, as is a value that is not a reason.
+ */
+function parseAdjustmentReason(
+  entryType: InventoryEntryType,
+  rawValue: InventoryAdjustmentReason | null | undefined
+): InventoryAdjustmentReason | null {
+  if (rawValue !== null && rawValue !== undefined && !isInventoryAdjustmentReason(rawValue)) {
+    throw new Error("invalid-adjustment-reason");
+  }
+
+  if (entryType !== "ADJUSTMENT") {
+    if (rawValue) {
+      throw new Error("invalid-adjustment-reason");
+    }
+    return null;
+  }
+
+  return rawValue ?? DEFAULT_ADJUSTMENT_REASON;
 }
 
 function validateEntryShape(
@@ -1063,19 +1097,27 @@ export type InventoryHistoryItem = {
   quantity: string;
   fromLocationName: string | null;
   toLocationName: string | null;
+  /** Set on adjustments only (#416). */
+  adjustmentReason: InventoryAdjustmentReason | null;
   note: string | null;
   createdAt: string;
   authorName: string | null;
 };
 
+/**
+ * A part's latest 50 movements, newest first — what the movement-history dialog shows. With
+ * `adjustmentReason`, only the adjustments made for that reason (#416).
+ */
 export async function getPartInventoryHistory(input: {
   workspaceId: string;
   partId: string;
+  adjustmentReason?: InventoryAdjustmentReason | null;
 }): Promise<InventoryHistoryItem[]> {
   const entries = await prisma.inventoryEntry.findMany({
     where: {
       workspaceId: input.workspaceId,
-      partId: input.partId
+      partId: input.partId,
+      ...getAdjustmentReasonFilter(input.adjustmentReason)
     },
     orderBy: { createdAt: "desc" },
     take: 50,
@@ -1083,6 +1125,7 @@ export async function getPartInventoryHistory(input: {
       id: true,
       entryType: true,
       quantity: true,
+      adjustmentReason: true,
       note: true,
       createdAt: true,
       fromLocation: { select: { name: true } },
@@ -1097,10 +1140,24 @@ export async function getPartInventoryHistory(input: {
     quantity: entry.quantity.toString(),
     fromLocationName: entry.fromLocation?.name ?? null,
     toLocationName: entry.toLocation?.name ?? null,
+    adjustmentReason: entry.adjustmentReason,
     note: entry.note,
     createdAt: entry.createdAt.toISOString(),
     authorName: entry.createdByUser?.name ?? null
   }));
+}
+
+/** The history filter for one adjustment reason; none when no reason is asked for. */
+function getAdjustmentReasonFilter(
+  reason: InventoryAdjustmentReason | null | undefined
+): Prisma.InventoryEntryWhereInput {
+  if (!reason) {
+    return {};
+  }
+  if (!isInventoryAdjustmentReason(reason)) {
+    throw new Error("invalid-adjustment-reason");
+  }
+  return { entryType: "ADJUSTMENT", adjustmentReason: reason };
 }
 
 async function lockPartRow(
@@ -1170,6 +1227,7 @@ export type InventoryEntryDetail = {
   fromLocationName: string | null;
   toLocationId: string | null;
   toLocationName: string | null;
+  adjustmentReason: InventoryAdjustmentReason | null;
   note: string | null;
   createdAt: string;
   authorName: string | null;
@@ -1182,6 +1240,7 @@ const inventoryEntryDetailSelect = {
   quantity: true,
   fromLocationId: true,
   toLocationId: true,
+  adjustmentReason: true,
   note: true,
   createdAt: true,
   fromLocation: { select: { name: true } },
@@ -1201,6 +1260,7 @@ function toInventoryEntryDetail(
     fromLocationName: entry.fromLocation?.name ?? null,
     toLocationId: entry.toLocationId,
     toLocationName: entry.toLocation?.name ?? null,
+    adjustmentReason: entry.adjustmentReason,
     note: entry.note,
     createdAt: entry.createdAt.toISOString(),
     authorName: entry.createdByUser?.name ?? null
@@ -1225,7 +1285,9 @@ type InventoryEntryCursor = { createdAt: string; id: string };
 
 /**
  * A part's movement history one page at a time (#280), newest first by default — the paged form
- * of `getPartInventoryHistory`, which the movement-history dialog reads as its latest 50.
+ * of `getPartInventoryHistory`, which the movement-history dialog reads as its latest 50. With
+ * `adjustmentReason`, only the adjustments made for that reason (#416); `totalCount` still counts
+ * every movement of the part.
  */
 export async function getPartInventoryHistoryPage(input: {
   workspaceId: string;
@@ -1233,20 +1295,27 @@ export async function getPartInventoryHistoryPage(input: {
   cursor?: string | null;
   pageSize?: number | null;
   sortDir?: "asc" | "desc";
+  adjustmentReason?: InventoryAdjustmentReason | null;
 }): Promise<ListPage<InventoryEntryDetail>> {
   await assertPartInWorkspace(input);
 
   const limit = getListPageSize(input.pageSize);
   const dir = input.sortDir === "asc" ? "asc" : "desc";
-  const baseWhere: Prisma.InventoryEntryWhereInput = {
+  const partWhere: Prisma.InventoryEntryWhereInput = {
     workspaceId: input.workspaceId,
     partId: input.partId
+  };
+  const baseWhere: Prisma.InventoryEntryWhereInput = {
+    ...partWhere,
+    ...getAdjustmentReasonFilter(input.adjustmentReason)
   };
   const decoded = parseInventoryEntryCursor(input.cursor);
   const after = dir === "asc" ? "gt" : "lt";
 
-  const [totalCount, rows] = await Promise.all([
-    prisma.inventoryEntry.count({ where: baseWhere }),
+  const filtered = Boolean(input.adjustmentReason);
+  const [totalCount, filteredCount, rows] = await Promise.all([
+    prisma.inventoryEntry.count({ where: partWhere }),
+    filtered ? prisma.inventoryEntry.count({ where: baseWhere }) : null,
     prisma.inventoryEntry.findMany({
       where: decoded
         ? {
@@ -1275,7 +1344,7 @@ export async function getPartInventoryHistoryPage(input: {
       ? encodeListCursor<InventoryEntryCursor>({ createdAt: last.createdAt, id: last.id })
       : null;
 
-  return { items, nextCursor, totalCount, filteredCount: totalCount };
+  return { items, nextCursor, totalCount, filteredCount: filteredCount ?? totalCount };
 }
 
 /** A cursor this module encoded, or null for none or for one that is not (it restarts the list). */

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createColumnHelper,
   flexRender,
@@ -29,6 +29,10 @@ import {
   openDialog
 } from "@/app/dialog-shell";
 import { DateDisplay } from "@/app/date-display";
+import {
+  INVENTORY_ADJUSTMENT_REASONS,
+  type InventoryAdjustmentReason
+} from "@/lib/adjustmentReasons";
 
 type Copy = {
   close: string;
@@ -41,6 +45,11 @@ type Copy = {
   historyColFrom: string;
   historyColTo: string;
   historyColNote: string;
+  historyColReason: string;
+  historyReasonFilter: string;
+  historyAllMovements: string;
+  noHistoryForReason: string;
+  adjustmentReasonLabels: Record<InventoryAdjustmentReason, string>;
   historyColDate: string;
   historyColAuthor: string;
   configureList: string;
@@ -65,6 +74,15 @@ export function PartMovementHistoryDialog({
   copy: Copy;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // Only the adjustments made for this reason (#416); "" shows every movement.
+  const [reasonFilter, setReasonFilter] = useState<InventoryAdjustmentReason | "">("");
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    setReasonFilter("");
+  }, [open, partId]);
 
   useEffect(() => {
     if (open) {
@@ -75,12 +93,13 @@ export function PartMovementHistoryDialog({
   }, [open]);
 
   const historyQuery = useQuery({
-    queryKey: ["part-inventory-history", workspaceSlug, partId],
+    queryKey: ["part-inventory-history", workspaceSlug, partId, reasonFilter],
     enabled: open && Boolean(partId),
     queryFn: async () => {
       const result = await getPartInventoryHistoryForWorkspace({
         workspaceSlug,
-        partId: partId as string
+        partId: partId as string,
+        adjustmentReason: reasonFilter || null
       });
       if (!result.ok) throw new Error(result.error);
       return result.data;
@@ -93,6 +112,7 @@ export function PartMovementHistoryDialog({
       { id: "quantity", label: copy.historyColQuantity, defaultWidth: 80, minWidth: 60, sortable: true, align: "right" },
       { id: "from", label: copy.historyColFrom, defaultWidth: 150, minWidth: 100, sortable: true },
       { id: "to", label: copy.historyColTo, defaultWidth: 150, minWidth: 100, sortable: true },
+      { id: "reason", label: copy.historyColReason, defaultWidth: 120, minWidth: 80, sortable: true },
       { id: "note", label: copy.historyColNote, defaultWidth: 200, minWidth: 120, sortable: true },
       { id: "date", label: copy.historyColDate, defaultWidth: 130, minWidth: 90, sortable: true },
       { id: "author", label: copy.historyColAuthor, defaultWidth: 140, minWidth: 100, sortable: true }
@@ -102,6 +122,7 @@ export function PartMovementHistoryDialog({
       copy.historyColQuantity,
       copy.historyColFrom,
       copy.historyColTo,
+      copy.historyColReason,
       copy.historyColNote,
       copy.historyColDate,
       copy.historyColAuthor
@@ -161,6 +182,18 @@ export function PartMovementHistoryDialog({
             <span className="text-[var(--color-text-secondary)]">{info.getValue() || null}</span>
           )
         }),
+        columnHelper.accessor(
+          (row) => (row.adjustmentReason ? copy.adjustmentReasonLabels[row.adjustmentReason] : ""),
+          {
+            id: "reason",
+            header: () => copy.historyColReason,
+            enableSorting: true,
+            sortingFn: "alphanumeric",
+            cell: (info) => (
+              <span className="text-[var(--color-text-secondary)]">{info.getValue() || null}</span>
+            )
+          }
+        ),
         columnHelper.accessor((row) => row.note ?? "", {
           id: "note",
           header: () => copy.historyColNote,
@@ -196,6 +229,8 @@ export function PartMovementHistoryDialog({
         copy.historyColQuantity,
         copy.historyColFrom,
         copy.historyColTo,
+        copy.historyColReason,
+        copy.adjustmentReasonLabels,
         copy.historyColNote,
         copy.historyColDate,
         copy.historyColAuthor
@@ -246,6 +281,27 @@ export function PartMovementHistoryDialog({
             configureListLabel={copy.configureList}
             visibleColumnsLabel={copy.visibleColumns}
             setColumnVisible={tableConfig.setColumnVisible}
+            filterContent={
+              <label className="inline-flex items-center gap-2 text-sm">
+                <span className="font-medium text-[var(--color-text-secondary)]">
+                  {copy.historyReasonFilter}
+                </span>
+                <select
+                  className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none"
+                  onChange={(event) =>
+                    setReasonFilter(event.currentTarget.value as InventoryAdjustmentReason | "")
+                  }
+                  value={reasonFilter}
+                >
+                  <option value="">{copy.historyAllMovements}</option>
+                  {INVENTORY_ADJUSTMENT_REASONS.map((reason) => (
+                    <option key={reason} value={reason}>
+                      {copy.adjustmentReasonLabels[reason]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            }
             primaryAction={null}
           />
           <div className={`flex-1 overflow-auto ${containerClassName}`}>
@@ -254,7 +310,9 @@ export function PartMovementHistoryDialog({
             ) : historyQuery.isError ? (
               <p className="px-4 py-6 text-sm text-[var(--color-text-muted)]">{copy.databaseUnavailable}</p>
             ) : historyData.length === 0 ? (
-              <p className="px-4 py-6 text-sm text-[var(--color-text-muted)]">{copy.noHistory}</p>
+              <p className="px-4 py-6 text-sm text-[var(--color-text-muted)]">
+                {reasonFilter ? copy.noHistoryForReason : copy.noHistory}
+              </p>
             ) : (
               <table
                 className="table-fixed border-separate border-spacing-0 text-left text-sm"

@@ -11,6 +11,10 @@ import { getLocationsForWorkspace } from "@/server/inventory/locationActions";
 import type { PartsListItem } from "@/server/parts/getParts";
 import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 import {
+  INVENTORY_ADJUSTMENT_REASONS,
+  type InventoryAdjustmentReason
+} from "@/lib/adjustmentReasons";
+import {
   DialogActions,
   DialogBody,
   DialogShell,
@@ -40,6 +44,10 @@ type Copy = {
   issue: string;
   transfer: string;
   adjustment: string;
+  adjustmentReason: string;
+  chooseAdjustmentReason: string;
+  adjustmentReasonLabels: Record<InventoryAdjustmentReason, string>;
+  stockAdjustmentReasonRequired: string;
   noLocations: string;
   stockSaved: string;
   stockActionInvalid: string;
@@ -114,6 +122,9 @@ function getStockActionErrorMessage(
   if (error === "location-not-assignable") {
     return copy.stockLocationNotAssignable;
   }
+  if (error === "invalid-adjustment-reason") {
+    return copy.stockAdjustmentReasonRequired;
+  }
   return copy.stockActionInvalid;
 }
 
@@ -145,6 +156,7 @@ export function PartStockDialog({
   const [fromLocationId, setFromLocationId] = useState("");
   const [toLocationId, setToLocationId] = useState("");
   const [note, setNote] = useState("");
+  const [adjustmentReason, setAdjustmentReason] = useState<InventoryAdjustmentReason | "">("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitErrorDetails, setSubmitErrorDetails] = useState<Record<string, string> | undefined>();
 
@@ -158,6 +170,7 @@ export function PartStockDialog({
     setFromLocationId("");
     setToLocationId("");
     setNote("");
+    setAdjustmentReason("");
     setSubmitError(null);
   }, [open, part?.id]);
 
@@ -227,6 +240,7 @@ export function PartStockDialog({
       setFromLocationId("");
       setToLocationId("");
       setNote("");
+      setAdjustmentReason("");
       setSubmitError(null);
       await Promise.all([
         queryClient.invalidateQueries({
@@ -256,6 +270,13 @@ export function PartStockDialog({
       return;
     }
 
+    // An adjustment in the dialog always says why (#416): the reason is chosen, never assumed.
+    if (entryType === "ADJUSTMENT" && !adjustmentReason) {
+      setSubmitError("invalid-adjustment-reason");
+      setSubmitErrorDetails(undefined);
+      return;
+    }
+
     movementMutation.mutate({
       workspaceSlug,
       partId: part.id,
@@ -263,6 +284,7 @@ export function PartStockDialog({
       quantity,
       fromLocationId: fromLocationId || null,
       toLocationId: toLocationId || null,
+      adjustmentReason: entryType === "ADJUSTMENT" && adjustmentReason ? adjustmentReason : null,
       note: note || null
     });
   }
@@ -358,6 +380,27 @@ export function PartStockDialog({
                   className="w-full"
                 />
               </div>
+            ) : null}
+
+            {entryType === "ADJUSTMENT" ? (
+              <label className="grid gap-1 text-sm">
+                <span className="font-medium text-[var(--color-text-secondary)]">{copy.adjustmentReason}</span>
+                <select
+                  className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none"
+                  disabled={!canWriteInventory}
+                  onChange={(event) =>
+                    setAdjustmentReason(event.currentTarget.value as InventoryAdjustmentReason | "")
+                  }
+                  value={adjustmentReason}
+                >
+                  <option value="">{copy.chooseAdjustmentReason}</option>
+                  {INVENTORY_ADJUSTMENT_REASONS.map((reason) => (
+                    <option key={reason} value={reason}>
+                      {copy.adjustmentReasonLabels[reason]}
+                    </option>
+                  ))}
+                </select>
+              </label>
             ) : null}
 
             <label className="grid gap-1 text-sm">

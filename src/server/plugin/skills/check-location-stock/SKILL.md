@@ -22,7 +22,7 @@ transfers and adjustments. To correct a count, record a movement; stock is never
    - parts that are really in another location: a `TRANSFER` from where OSO has them to where
      they are;
    - a count that is simply different: an `ADJUSTMENT` at this location by the difference
-     (negative to lower the stock), with a note such as "stock count".
+     (negative to lower the stock), with `adjustmentReason` `STOCK_TAKE`.
    Stock at a location never goes below zero, the location must be assignable and not archived,
    and a part whose unit does not allow fractions takes whole quantities only.
 6. Report the corrections recorded and the location's stock afterwards.
