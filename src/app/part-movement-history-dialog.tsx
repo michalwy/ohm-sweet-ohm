@@ -46,6 +46,8 @@ type Copy = {
   historyColTo: string;
   historyColNote: string;
   historyColReason: string;
+  historyColUnitCost: string;
+  historyCostFromAverage: string;
   historyReasonFilter: string;
   historyAllMovements: string;
   noHistoryForReason: string;
@@ -115,6 +117,7 @@ export function PartMovementHistoryDialog({
       { id: "from", label: copy.historyColFrom, defaultWidth: 150, minWidth: 100, sortable: true },
       { id: "to", label: copy.historyColTo, defaultWidth: 150, minWidth: 100, sortable: true },
       { id: "reason", label: copy.historyColReason, defaultWidth: 120, minWidth: 80, sortable: true },
+      { id: "unitCost", label: copy.historyColUnitCost, defaultWidth: 130, minWidth: 90, sortable: true, align: "right" },
       { id: "note", label: copy.historyColNote, defaultWidth: 200, minWidth: 120, sortable: true },
       { id: "date", label: copy.historyColDate, defaultWidth: 130, minWidth: 90, sortable: true },
       { id: "author", label: copy.historyColAuthor, defaultWidth: 140, minWidth: 100, sortable: true },
@@ -126,6 +129,7 @@ export function PartMovementHistoryDialog({
       copy.historyColFrom,
       copy.historyColTo,
       copy.historyColReason,
+      copy.historyColUnitCost,
       copy.historyColNote,
       copy.historyColDate,
       copy.historyColAuthor,
@@ -198,6 +202,25 @@ export function PartMovementHistoryDialog({
             )
           }
         ),
+        // The cost recorded with the movement; one taken from the average says so (#412).
+        columnHelper.accessor("unitCost", {
+          id: "unitCost",
+          header: () => copy.historyColUnitCost,
+          enableSorting: true,
+          sortingFn: (rowA, rowB) =>
+            Number(rowA.original.unitCost ?? -1) - Number(rowB.original.unitCost ?? -1),
+          cell: (info) =>
+            info.row.original.unitCost === null ? null : (
+              <span className="tabular-nums text-[var(--color-text-secondary)]">
+                {info.row.original.unitCost}
+                {info.row.original.costFromAverage ? (
+                  <span className="ml-1 text-xs text-[var(--color-text-placeholder)]">
+                    ({copy.historyCostFromAverage})
+                  </span>
+                ) : null}
+              </span>
+            )
+        }),
         columnHelper.accessor((row) => row.note ?? "", {
           id: "note",
           header: () => copy.historyColNote,
@@ -251,6 +274,8 @@ export function PartMovementHistoryDialog({
         copy.historyColTo,
         copy.historyColReason,
         copy.adjustmentReasonLabels,
+        copy.historyColUnitCost,
+        copy.historyCostFromAverage,
         copy.historyColNote,
         copy.historyColDate,
         copy.historyColAuthor,

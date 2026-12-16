@@ -4,6 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
 import { toActionErrorCode } from "@/server/actionErrors";
 import { groupByAmount } from "@/server/db/groupByAmount";
+import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { parseDesignatorRange } from "@/lib/designators";
@@ -189,6 +190,11 @@ export type BuildDetail = {
   units: BuildUnitDetail[];
   /** Only populated while `state === "ALLOCATING"`; see {@link getAllocationWarnings}. */
   allocationWarnings: BuildAllocationWarning[];
+  /**
+   * What one unit of the output went into stock at (#412): net, in the primary currency, with 2 to 4
+   * decimals (#414). Null before the build completes, or when its output brought no cost.
+   */
+  outputUnitCost: string | null;
 };
 
 /** One part entry to pick from a single source location, aggregated across the build's lines. */
@@ -808,6 +814,24 @@ export async function getBuildDetail({
       ? await getAllocationWarnings(workspaceId, build.lineItems, withPath)
       : [];
 
+  // The output's receipt is the one carrying the note the completion wrote (#412).
+  const outputEntry =
+    build.state === "COMPLETED"
+      ? await prisma.inventoryEntry.findFirst({
+          where: {
+            workspaceId,
+            partId: build.designRevision.design.outputPart.id,
+            entryType: "RECEIPT",
+            note: `Build ${build.id} — output`
+          },
+          select: { unitCost: true, unitCostPrimary: true }
+        })
+      : null;
+  const outputUnitCost =
+    outputEntry?.unitCost != null && outputEntry.unitCostPrimary !== null
+      ? trimUnitAmount(new Prisma.Decimal(outputEntry.unitCostPrimary).toFixed(UNIT_AMOUNT_DECIMALS))
+      : null;
+
   return {
     id: build.id,
     designName: build.designRevision.design.name,
@@ -823,6 +847,7 @@ export async function getBuildDetail({
     createdAt: build.createdAt,
     locations,
     units,
+    outputUnitCost,
     lines: build.lineItems.map((line) => {
       const candidates = line.sourceBomLineItemId
         ? (candidatesByLine.get(line.sourceBomLineItemId) ?? [])
@@ -2275,6 +2300,54 @@ async function assembleAssignmentsWithinTx(
 }
 
 /**
+ * What one unit of a build's output costs (#412, the owner's decision Q6): the cost of the parts
+ * consumed for the build, divided by the units it makes. Each consumed row is valued at its part's
+ * average cost when the output is received; issuing stock never changes an average, so that is the
+ * cost the row left stock at unless a costed receipt of the same part came in between. A part
+ * without an average cost adds nothing; when no consumed part has one, the output brings no cost
+ * and is valued like any cost-less receipt. The cost is recorded in the primary currency, both as
+ * the entry's own cost and as its primary cost, so the history does not show it as taken from the
+ * average. One statement, whatever the size of the build.
+ */
+async function getBuildOutputUnitCostWithinTx(
+  tx: Prisma.TransactionClient,
+  { workspaceId, buildId, units }: { workspaceId: string; buildId: string; units: number }
+): Promise<{
+  unitCost: Prisma.Decimal | null;
+  costCurrency: string | null;
+  unitCostPrimary: Prisma.Decimal | null;
+  unitGrossCostPrimary: Prisma.Decimal | null;
+}> {
+  const [row] = await tx.$queryRaw<
+    Array<{ net: Prisma.Decimal | null; gross: Prisma.Decimal | null; currency: string }>
+  >`
+    SELECT
+      SUM(a."quantity" * p."avgNetCostPrimary") AS "net",
+      SUM(a."quantity" * p."avgGrossCostPrimary") AS "gross",
+      (SELECT w."primaryCurrency" FROM "Workspace" w WHERE w.id = ${workspaceId}) AS "currency"
+    FROM "BuildDesignatorAssignment" a
+    JOIN "BuildLineItem" l ON l.id = a."buildLineItemId"
+    JOIN "Part" p ON p.id = a."partId"
+    WHERE a."workspaceId" = ${workspaceId}
+      AND l."buildId" = ${buildId}
+  `;
+  const perUnit = (total: Prisma.Decimal | null | undefined) =>
+    total == null ? null : new Prisma.Decimal(total).div(units).toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
+  const net = perUnit(row?.net);
+
+  if (net === null) {
+    return { unitCost: null, costCurrency: null, unitCostPrimary: null, unitGrossCostPrimary: null };
+  }
+
+  return {
+    unitCost: net,
+    costCurrency: row?.currency ?? null,
+    unitCostPrimary: net,
+    unitGrossCostPrimary: perUnit(row?.gross)
+  };
+}
+
+/**
  * Check whether every assignment row of a build is assembled and, if so, produce the output part
  * and complete the build; otherwise move `STARTED` to `IN_PROGRESS`. Returns whether the build
  * completed as a result of this call.
@@ -2297,7 +2370,13 @@ async function checkBuildCompletionWithinTx(
     return false;
   }
 
-  // Last unit assembled: produce the output part and complete the build.
+  // Last unit assembled: produce the output part, at the cost of what it consumed, and complete
+  // the build.
+  const cost = await getBuildOutputUnitCostWithinTx(tx, {
+    workspaceId,
+    buildId: build.id,
+    units: build.targetQuantity
+  });
   await createInventoryEntryWithinTx(tx, {
     workspaceId,
     partId: build.designRevision.design.outputPartId,
@@ -2305,7 +2384,8 @@ async function checkBuildCompletionWithinTx(
     quantity: String(build.targetQuantity),
     toLocationId: build.outputLocationId as string,
     note: `Build ${build.id} — output`,
-    createdByUserId: userId
+    createdByUserId: userId,
+    ...cost
   });
   // Output part row is already locked by createInventoryEntryWithinTx above; this build no longer
   // counts toward "in production" now that its full targetQuantity has been received.

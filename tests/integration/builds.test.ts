@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
+import { Prisma } from "../../src/generated/prisma/client";
 import { prisma } from "../../src/server/db/prisma";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
 import {
@@ -13,6 +14,7 @@ import { createBomLineItem } from "../../src/server/designs/bomLineItems";
 import { createPartCategory } from "../../src/server/parts/categories";
 import {
   createInventoryEntry,
+  getPartInventoryHistory,
   getPartLocationAvailableBalances,
   getPartLocationBalances
 } from "../../src/server/inventory/entryMutations";
@@ -1585,5 +1587,110 @@ describe("build actions apply exactly once when repeated (#371)", () => {
     const output = await partStock(scenario.workspaceId, scenario.outputPartId);
     assert.equal(output.plannedQty, "0");
     await assertNoNegativeQuantities(scenario.workspaceId, [scenario.buildLinePartId, scenario.outputPartId]);
+  });
+});
+
+describe("the output of a build carries the cost of what it consumed (#412)", () => {
+  async function receiveAt(
+    workspaceId: string,
+    partId: string,
+    quantity: string,
+    toLocationId: string,
+    net: string,
+    gross: string
+  ) {
+    await createInventoryEntry({
+      workspaceId,
+      partId,
+      entryType: "RECEIPT",
+      quantity,
+      toLocationId,
+      unitCost: new Prisma.Decimal(net),
+      costCurrency: "EUR",
+      unitCostPrimary: new Prisma.Decimal(net),
+      unitGrossCostPrimary: new Prisma.Decimal(gross)
+    });
+  }
+
+  async function assembleAll(scenario: Scenario, buildId: string, units: number) {
+    for (let unitIndex = 1; unitIndex <= units; unitIndex += 1) {
+      const result = await assembleBuildUnit({
+        userId: scenario.userId,
+        workspaceId: scenario.workspaceId,
+        buildId,
+        unitIndex
+      });
+      assert.ok(result.ok, JSON.stringify(result));
+    }
+  }
+
+  test("parts costing 1.20 per unit put the output into stock at 1.20 and into its average", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "0" });
+    // Three designators of a part at 0.40 net (0.50 gross): 1.20 (1.50) of parts per unit.
+    await receiveAt(scenario.workspaceId, scenario.buildLinePartId, "6", scenario.sourceLocationId, "0.40", "0.50");
+    // Two units of the output already in stock at 3.00 net (3.60 gross).
+    await receiveAt(scenario.workspaceId, scenario.outputPartId, "2", scenario.outputLocationId, "3.00", "3.60");
+
+    const { buildId } = await createAndAllocateBuild(scenario, 2);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+    await assembleAll(scenario, buildId, 2);
+
+    const output = await prisma.inventoryEntry.findFirstOrThrow({
+      where: { workspaceId: scenario.workspaceId, partId: scenario.outputPartId, note: `Build ${buildId} — output` },
+      select: { quantity: true, unitCost: true, costCurrency: true, unitCostPrimary: true, unitGrossCostPrimary: true }
+    });
+    assert.equal(output.quantity.toString(), "2");
+    assert.equal(output.unitCost?.toString(), "1.2");
+    assert.equal(output.costCurrency, "EUR");
+    assert.equal(output.unitCostPrimary?.toString(), "1.2");
+    assert.equal(output.unitGrossCostPrimary?.toString(), "1.5");
+
+    // (2 × 3.00 + 2 × 1.20) / 4 = 2.10 net; (2 × 3.60 + 2 × 1.50) / 4 = 2.55 gross.
+    const outputPart = await prisma.part.findFirstOrThrow({
+      where: { id: scenario.outputPartId },
+      select: { avgNetCostPrimary: true, avgGrossCostPrimary: true }
+    });
+    assert.equal(outputPart.avgNetCostPrimary?.toString(), "2.1");
+    assert.equal(outputPart.avgGrossCostPrimary?.toString(), "2.55");
+
+    const detail = await getBuildDetail({
+      userId: scenario.userId,
+      workspaceId: scenario.workspaceId,
+      buildId
+    });
+    assert.equal(detail?.outputUnitCost, "1.20");
+
+    const [latest] = await getPartInventoryHistory({
+      workspaceId: scenario.workspaceId,
+      partId: scenario.outputPartId
+    });
+    assert.equal(latest?.unitCost, "1.20");
+    assert.equal(latest?.costFromAverage, false, "a build's cost is its own, not the average");
+  });
+
+  test("an output whose parts have no cost brings none and keeps the output's average", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "3" });
+    await receiveAt(scenario.workspaceId, scenario.outputPartId, "1", scenario.outputLocationId, "5.00", "6.00");
+
+    const { buildId } = await createAndAllocateBuild(scenario, 1);
+    await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    await assembleAll(scenario, buildId, 1);
+
+    const output = await prisma.inventoryEntry.findFirstOrThrow({
+      where: { workspaceId: scenario.workspaceId, partId: scenario.outputPartId, note: `Build ${buildId} — output` },
+      select: { unitCost: true, unitCostPrimary: true }
+    });
+    assert.equal(output.unitCost, null);
+    assert.equal(output.unitCostPrimary?.toString(), "5", "valued at the output's average, like any cost-less receipt");
+
+    const outputPart = await prisma.part.findFirstOrThrow({
+      where: { id: scenario.outputPartId },
+      select: { avgNetCostPrimary: true }
+    });
+    assert.equal(outputPart.avgNetCostPrimary?.toString(), "5");
+
+    const detail = await getBuildDetail({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.equal(detail?.outputUnitCost, null);
   });
 });

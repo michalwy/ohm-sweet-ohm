@@ -128,9 +128,24 @@ The note stays optional for any reason. The reason is shown in the **Reason** co
 adjustments made for one reason. Receipts, issues and transfers carry no reason. Adjustments recorded
 before reasons existed show **Other**.
 
+### What a movement costs
+
+A movement that brings stock in records its cost per unit, net, in the workspace's primary currency:
+
+- A purchase order receipt records the price it was bought at (see [Purchasing](purchasing.md)).
+- A build's output records the cost of the parts the build consumed (see [Builds](builds.md#assembling-and-completing)).
+- A receipt or a positive adjustment that brings no cost of its own — one recorded by hand, or an
+  order item without a price — is valued at the part's current **average cost**. It records that
+  cost, and the movement history shows it marked **(average)**. The average itself does not move.
+  A part with no average cost yet records no cost.
+
+Issues, transfers and negative adjustments record no cost. The cost is shown in the **Unit cost**
+column of the part's [movement history](parts.md), with 2 to 4 decimals as it needs.
+
 Through the API and MCP, an adjustment takes `adjustmentReason` (`LOST`, `DAMAGED`, `FOUND`,
 `STOCK_TAKE` or `OTHER`); when it is left out the adjustment records `OTHER`. A reason on any other
-movement is refused with `invalid-adjustment-reason`.
+movement is refused with `invalid-adjustment-reason`. Every movement they return carries `unitCost`
+(the cost above, or null) and `costFromAverage` (true when it was taken from the average).
 
 ## Reserved and Available Stock
 

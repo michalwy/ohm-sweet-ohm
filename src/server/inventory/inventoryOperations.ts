@@ -42,6 +42,8 @@ export const inventoryEntrySchema = z.object({
   adjustmentReason: adjustmentReasonSchema
     .nullable()
     .describe("Why an adjustment changed the stock (LOST, DAMAGED, FOUND, STOCK_TAKE, OTHER); null for any other movement."),
+  unitCost: z.string().nullable().describe("Net cost per unit, primary currency; null when unknown."),
+  costFromAverage: z.boolean().describe("unitCost is the part's average: the movement had no cost."),
   note: z.string().nullable().describe("The note recorded with the movement; null when none."),
   createdAt: z.iso.datetime().describe("When the movement was recorded (ISO 8601, UTC)."),
   authorName: z
@@ -62,7 +64,7 @@ export const inventoryEntrySchema = z.object({
 export const createInventoryEntryOperation = defineOperation({
   name: "create_inventory_entry",
   description:
-    "Record a stock movement of a part: a receipt, issue, transfer or adjustment. Locations must be assignable and not archived; stock at a location never goes below zero (insufficient-stock); an issue or a negative adjustment cannot take stock a started build has reserved there (stock-reserved-by-build, whose details give the free quantity and the builds holding the rest), while a transfer carries those reservations along; fractions only for divisible parts. Receipts recorded this way carry no cost.",
+    "Record a stock movement of a part: a receipt, issue, transfer or adjustment. Locations must be assignable and not archived; stock at a location never goes below zero (insufficient-stock); an issue or a negative adjustment cannot take stock a started build has reserved there (stock-reserved-by-build, whose details give the free quantity and the builds holding the rest), while a transfer carries those reservations along; fractions only for divisible parts. A receipt or positive adjustment is valued at the part's average cost.",
   permission: "inventory:write",
   input: z.object({
     partId: partIdSchema,

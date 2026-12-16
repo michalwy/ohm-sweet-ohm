@@ -297,6 +297,8 @@ type Copy = {
   historyColTo: string;
   historyColNote: string;
   historyColReason: string;
+  historyColUnitCost: string;
+  historyCostFromAverage: string;
   historyReasonFilter: string;
   historyAllMovements: string;
   noHistoryForReason: string;

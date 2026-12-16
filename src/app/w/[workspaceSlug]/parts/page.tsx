@@ -231,6 +231,8 @@ const copy = {
   historyColTo: "To",
   historyColNote: "Note",
   historyColReason: "Reason",
+  historyColUnitCost: "Unit cost",
+  historyCostFromAverage: "average",
   historyReasonFilter: "Adjustment reason",
   historyAllMovements: "All movements",
   noHistoryForReason: "No adjustments with this reason.",
