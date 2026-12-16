@@ -1,0 +1,16 @@
+{
+  "result": {
+    "protocolVersion": "2025-11-25",
+    "capabilities": {
+      "tools": {}
+    },
+    "serverInfo": {
+      "name": "ohm-sweet-ohm",
+      "title": "OhmSweetOhm",
+      "version": "1"
+    },
+    "instructions": "OhmSweetOhm manages a home electronics workshop: parts, stock in storage locations, suppliers, purchase orders, designs and builds. You act as the token's user, in the one workspace the token is bound to; call whoami to see which, and which permissions you hold. A tool needing a permission you lack returns a permission-denied error."
+  },
+  "jsonrpc": "2.0",
+  "id": 1
+}
