@@ -133,3 +133,87 @@ export const getLocationStockOperation = defineOperation({
       .describe("Stock held directly first, then by path, manufacturer and catalog number.")
   })
 });
+
+const stockValuePartSchema = z.object({
+  partId: z.string().describe("The part's id."),
+  catalogNumber: z.string().describe("The part's catalog number."),
+  manufacturerName: z.string().describe("The part's manufacturer."),
+  description: z.string().nullable().describe("The part's description; null when none."),
+  quantity: z.string().describe("The on-hand quantity counted in this group, a decimal string."),
+  unitCost: z
+    .string()
+    .describe("The part's average net cost per unit in the primary currency, 4 decimal places."),
+  value: z
+    .string()
+    .describe("quantity × unitCost in the primary currency, rounded to 2 decimal places.")
+});
+
+const stockValueGroupShape = {
+  value: z
+    .string()
+    .describe("The group's total value in the primary currency, rounded to 2 decimal places."),
+  partCount: z.number().int().describe("How many costed parts make up the value."),
+  parts: z
+    .array(stockValuePartSchema)
+    .optional()
+    .describe("The parts that make up the value, highest value first; present only with includeParts.")
+};
+
+export const getStockValueReportOperation = defineOperation({
+  name: "get_stock_value_report",
+  description:
+    "What the stock is worth: the total net value of on-hand stock, and the value per part category (the part's primary category) and per storage location (where the stock sits), in the workspace's primary currency. Value = on-hand quantity × the part's average net cost. Parts that have stock but no average cost are not counted; they are listed in partsWithoutCost.",
+  permission: "inventory:read",
+  input: z.object({
+    includeParts: z
+      .boolean()
+      .optional()
+      .describe(
+        "Also list, in every category and location, the parts that make up its value; false when omitted (the totals and the parts without cost are always returned)."
+      )
+  }),
+  output: z.object({
+    currency: z.string().describe("The workspace's primary currency (ISO 4217) all values are in."),
+    totalValue: z
+      .string()
+      .describe("The value of all costed on-hand stock, rounded to 2 decimal places."),
+    partCount: z.number().int().describe("How many parts with stock and an average cost are counted."),
+    categories: z
+      .array(
+        z.object({
+          categoryId: z
+            .string()
+            .nullable()
+            .describe("The primary category's id; null for parts without a primary category."),
+          categoryPath: z
+            .string()
+            .nullable()
+            .describe("The category's full path from the top level; null for parts without one."),
+          ...stockValueGroupShape
+        })
+      )
+      .describe("One row per primary category holding costed stock, highest value first."),
+    locations: z
+      .array(
+        z.object({
+          locationId: z.string().describe("The storage location holding the stock."),
+          locationPath: z.string().describe("The location's full path from the top level."),
+          ...stockValueGroupShape
+        })
+      )
+      .describe(
+        "One row per storage location directly holding costed stock (not rolled up into parent locations), highest value first."
+      ),
+    partsWithoutCost: z
+      .array(
+        z.object({
+          partId: z.string().describe("The part's id."),
+          catalogNumber: z.string().describe("The part's catalog number."),
+          manufacturerName: z.string().describe("The part's manufacturer."),
+          description: z.string().nullable().describe("The part's description; null when none."),
+          quantity: z.string().describe("The part's on-hand quantity, a decimal string.")
+        })
+      )
+      .describe("Parts that have stock but no average cost, so are left out of every value; by manufacturer and catalog number.")
+  })
+});
