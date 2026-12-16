@@ -116,10 +116,11 @@ workspace deletion, sign-up/in/out and DigiKey/TME credentials are never exposed
 [ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (the owner, 2026-12-16) amends ADR
 0030 and ADR 0031. **It is decided, not yet built**: the rest of this section describes the code as
 it is, and each row below stops being true when its issue merges — that issue updates this file.
+Built so far: the SDK's second generation, `@modelcontextprotocol/server`
+(`@modelcontextprotocol/client` in the tests), with nothing a client sees changed (#345).
 
 | Today | Decided | Built by |
 | --- | --- | --- |
-| The SDK's first generation, `@modelcontextprotocol/sdk` | Its second, `@modelcontextprotocol/server` (`@modelcontextprotocol/client` in tests), with nothing a client sees changed | #345 |
 | Protocol revisions up to 2025-11-25, one hand-wired transport per POST | 2026-07-28 **and** the 2025-era revisions on the same address, through the SDK's `createMcpHandler`; still stateless | #346 |
 | A connected app's grant reaches one workspace; no tool takes a workspace | A grant reaches a chosen set of workspaces or all of them; every call acts in exactly one, named by an optional `workspace` argument | #348 |
 | A personal API token reaches one workspace | The same scope as a grant; REST names the workspace in a request header | #349 |
@@ -328,9 +329,10 @@ unknown, revoked or expired token, or archived workspace), 403 `permission-denie
 returns the same object as a tool error (`isError`, JSON text). Both authenticate **only** a
 `Authorization: Bearer` token (`bearer.ts`) through `resolveWorkspaceActor`; cookies are never read.
 The MCP endpoint is stateless (ADR 0030): one SDK `Server` and transport per POST, bound to that
-request's actor. It stays stateless under ADR 0032; what changes is the SDK generation (#345) and
-that the SDK's own HTTP entry builds the per-request server, for two generations of the protocol
-(#346) — see *What ADR 0032 changes, and when* above.
+request's actor, from the SDK's second generation, `@modelcontextprotocol/server` (#345). It stays
+stateless under ADR 0032; what changes next is that the SDK's own HTTP entry builds the per-request
+server, for two generations of the protocol (#346) — see *What ADR 0032 changes, and when* above.
+What a client sees on the wire is recorded (`tests/integration/records/`, `testing.md`).
 
 ## Parts, organizations, categories, locations
 

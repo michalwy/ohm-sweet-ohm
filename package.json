@@ -20,7 +20,6 @@
     "worker": "tsx --tsconfig scripts/tsconfig.json scripts/workspace-deletion-worker.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
     "@modelcontextprotocol/server": "2.5.0",
     "@prisma/adapter-pg": "7.8.0",
     "@prisma/client": "7.8.0",
