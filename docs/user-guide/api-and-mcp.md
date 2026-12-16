@@ -197,6 +197,24 @@ members who use it sign in to OSO with their own account.
 
 Claude Desktop's **Settings → Connectors** adds the same kind of connector, the same way.
 
+#### The parts table in the conversation
+
+When Claude lists your parts through the connector (for example *"Show me my resistors in OSO"*),
+claude.ai and Claude Desktop can show the answer as an **interactive table** in the conversation
+instead of as text: each part's manufacturer, catalog number, description, value, category, default
+location, and its stock — **In stock**, **Available** (in stock minus reserved) and **On order**
+(on open purchase orders, never counted as available).
+
+- **Filter** the parts shown by text, or to the parts in stock or out of stock, and **sort** by any
+  column. Both work on the parts already loaded; ask Claude to search or sort in OSO for a different
+  set.
+- **Load more** fetches the next page of the same list.
+- Select a **catalog number** to open the part in OSO.
+
+The table only shows: it changes nothing in OSO, and it sees exactly what the connector may see.
+Claude may ask once whether to show it. Claude Code and other clients that do not show such views
+get the same list as text, as before.
+
 ### Claude plugin
 
 A **plugin** bundles the same connection with **skills**: short instructions that teach Claude

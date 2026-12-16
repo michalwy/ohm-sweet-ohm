@@ -42,6 +42,7 @@ import {
 } from "@/server/parts/partsApi";
 import * as connectedAppApi from "@/server/oauth/connectedAppApi";
 import * as workspaceApi from "@/server/workspaces/workspaceApi";
+import type { McpAppViewName } from "@/server/mcp/apps/views";
 
 /**
  * How a tool behaves, as MCP annotations tell clients (#275). Every tool says whether it only
@@ -64,6 +65,11 @@ export type McpTool = {
   title: string;
   implementation: OperationImplementation;
   behavior: McpToolBehavior;
+  /**
+   * The MCP App view a host that supports MCP Apps shows for this tool's result (#355,
+   * `apps/views.ts`). The tool's result is the same with or without it.
+   */
+  view?: McpAppViewName;
 };
 
 /**
@@ -73,9 +79,10 @@ export type McpTool = {
 export function defineMcpTool(
   title: string,
   implementation: OperationImplementation,
-  behavior: McpToolBehavior
+  behavior: McpToolBehavior,
+  options: { view?: McpAppViewName } = {}
 ): McpTool {
-  return { title, implementation, behavior };
+  return { title, implementation, behavior, ...(options.view ? { view: options.view } : {}) };
 }
 
 /**
@@ -144,7 +151,8 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Update unit", unitApi.updateUnitImplementation, { readOnly: false, destructive: false, idempotent: true }),
   defineMcpTool("Delete unit", unitApi.deleteUnitImplementation, { readOnly: false, destructive: true }),
   // Parts (#277)
-  defineMcpTool("List parts", listPartsImplementation, { readOnly: true }),
+  // Shown as the parts and stock table where the host supports MCP Apps (#355)
+  defineMcpTool("List parts", listPartsImplementation, { readOnly: true }, { view: "parts-table" }),
   defineMcpTool("Get a part", getPartImplementation, { readOnly: true }),
   defineMcpTool("Create a part", createPartImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("Change a part", updatePartImplementation, {

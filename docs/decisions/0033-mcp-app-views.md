@@ -1,0 +1,131 @@
+# ADR 0033 — MCP App views: interactive views in the conversation
+
+**Status:** Accepted
+**Date:** 2026-12-16
+**Amends:** [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) (§ 6, "MCP Apps start with one pilot")
+
+Built by #355, the pilot the owner chose on 2026-12-16 ("MCP App: a pilot on the table of parts and
+stock, read-only": "Ok"). A statement marked **(reading)** is this ADR's own: the most reasonable
+way to carry the decision out where the owner did not speak. The owner has since decided that three
+more views follow on the same plumbing (#356, #359, #360), so it is built to be reused.
+
+## Context
+
+An MCP tool returns text and structured data. For many rows — a parts list with its stock — that is
+awkward in a conversation. **MCP Apps** (the MCP Apps extension, specification 2026-01-26, SDK
+`@modelcontextprotocol/ext-apps` 2.x for the SDK's second generation) let a server ship an HTML view
+as a `ui://` resource that a tool points at; a host that supports the extension renders it in a
+sandboxed frame, hands it the tool's input and result, and lets it call the server's tools and open
+links through the host. A host without the extension ignores the pointer.
+
+The app is desktop-only, and a view is a second user interface to maintain, so the pilot must stay
+small and the plumbing must not add a build step, a public endpoint or an instance address.
+
+## Decision
+
+### 1. Where views live and how a tool points at one
+
+- A view is an entry in `src/server/mcp/apps/views.ts` (`McpAppView`: name, `ui://ohm-sweet-ohm/<name>`
+  address, title, description, script) and a script file next to it. Its address is stable once
+  released, like a tool name.
+- A tool names its view as `defineMcpTool(…, { view })` (`tools.ts`). Its `tools/list` entry then
+  carries `_meta.ui.resourceUri` and the same address under the flat key `ui/resourceUri` that
+  earlier hosts read — exactly what the SDK's `registerAppTool` writes. The server keeps its own
+  low-level `Server` and dispatch (ADR 0032 § 4), so it writes the field itself.
+- The server declares the `resources` capability and answers `resources/list` (the views of the
+  offered tools), `resources/templates/list` (none) and `resources/read` (the view's page, MIME type
+  `text/html;profile=mcp-app`). An unknown address is the SDK's resource-not-found error.
+- **A tool's result never changes for a view** (#355: "a client without MCP Apps keeps getting the
+  tool's ordinary result, unchanged"). The view reads the same `structuredContent` every client gets.
+- **The pointer is sent to every client (reading).** A 2025-era client declares its capabilities only
+  in `initialize`, which a stateless server never sees again, so the server cannot tell later which
+  client supports the extension; the SDK's own helper sends it unconditionally too, and hosts without
+  the extension ignore `_meta`.
+
+### 2. The page: one self-contained document
+
+`renderMcpAppView` (`viewDocument.ts`) builds one HTML page with everything inline:
+
+1. the shared styles, `runtime.css`: the host's style variables with fallbacks, a transparent
+   background, desktop layout;
+2. the SDK's browser client: ext-apps' prebuilt `app-with-deps` bundle, read from the installed
+   package so it is always the pinned version. Its single trailing `export { … }` is replaced by
+   `globalThis.OsoMcpApps = { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables }`,
+   because one inline module cannot import from another. A bundle without that shape, or without one
+   of those names, fails the unit tests (`tests/unit/mcpAppViews.test.ts`), not the view in a
+   conversation;
+3. the shared runtime, `runtime.js` (`globalThis.OsoMcpView`): the host connection with the theme,
+   colours and fonts applied, the call's arguments, tool calls that keep the call's `workspace`
+   argument, links, a sortable table, sorting and filtering helpers;
+4. the view's own script.
+
+Scripts are inline module scripts, which run in document order. Script text is escaped so it cannot
+close its element. No build step and no bundler: the files are read at request time from
+`src/server/mcp/apps/` and `node_modules` under the working directory, as the plugin's skills are,
+and the container image ships both.
+
+**Size (reading).** The page is about 535 KB, almost all of it the SDK bundle (about 130 KB
+gzipped). Accepted for the pilot: it is fetched once per rendered view and holds nothing per caller.
+If it ever matters, a bundler step that tree-shakes the SDK is the remedy, not a CDN.
+
+### 3. What the page asks of the host
+
+The resource's `_meta.ui` is `{ prefersBorder: false, csp: { resourceDomains: ["https://assets.claude.ai"] } }`:
+no border of the host's own, and the host's font origin so its `@font-face` rules can load. Nothing
+else is loaded from anywhere, so no instance address is needed.
+
+**No `ui.domain` (reading).** The field opts a view into a stable sandbox origin, which only a view
+running its own sign-in or calling its own server directly needs. In Claude its value must match a
+hash of the connector's exact address or the view does not render at all, so setting it would add a
+way to fail and no benefit. A later view that needs it computes it from the public URL setting
+(`getOAuthBaseUrl()`), never from a committed address (#355's decision).
+
+### 4. Read-only by construction
+
+A view shows a tool's result. Anything more it loads comes from calling the server's tools through
+the host, as the connection's caller, in the call's own workspace, with that caller's permissions and
+the connection's scope — the same checks as any tool call. A view adds no operation the tools lack
+(#355). The pilot calls only `list_parts` again, with the call's arguments and the next page's cursor.
+
+### 5. The pilot: parts and stock
+
+`list_parts` → `ui://ohm-sweet-ohm/parts-table`: manufacturer, catalog number (opens the part in the
+app through the host, from the record's `url`, #354), description, value, category, default location,
+in stock, available, on order. Filter the loaded parts by text and by stock (all, in stock, out of
+stock), sort by any column, load the call's next page. "Available" is the tool's: in stock minus
+reserved; incoming stock is shown apart, as "On order", never as available.
+
+## Rejected
+
+- **Loading the SDK from a CDN** (Claude's quickstart does): a third party in the view's supply chain
+  and a CSP entry, for a pilot that can inline it.
+- **Serving the SDK from the instance's own address**: the CSP would need the instance's public
+  origin, and the view would depend on the tunnel answering the sandbox.
+- **Hand-writing the host protocol in the view** instead of the SDK: smaller, but a second
+  implementation of a protocol that still moves (Claude's display modes and app tools).
+- **A bundler (Vite single-file, esbuild) build step**: the right answer once there are several large
+  views; not for one table.
+- **Sending the pointer only to clients that declare the extension**: impossible for 2025-era
+  stateless clients (§ 1), and a host may well connect as one.
+
+## Consequences
+
+- Adding a view (#356, #359, #360) is a `views.ts` entry, a script using `OsoMcpView`, and `view` on
+  its tool. Views that change data need their own decision: the pilot's "read-only" is the pilot's.
+- A host that supports MCP Apps shows the table; every other client sees no change, except the
+  `resources` capability and the tool's `_meta` in `tools/list` (`tests/integration/records/`).
+- An ext-apps update that changes the bundle's shape fails the unit tests.
+- The owner checks after a release that the view renders in Claude for his connector, and decides
+  whether the further views are worth their maintenance.
+
+## External facts, checked on 2026-12-16
+
+- npm: `@modelcontextprotocol/ext-apps` 2.1.0 (2026-10-27), peer `@modelcontextprotocol/server` and
+  `client` `^2.0.0`; its README: wire protocol unchanged between 1.x and 2.x; specification 2026-01-26
+  stable.
+- Claude's documentation: <https://claude.com/docs/connectors/building/mcp-apps/getting-started.md>,
+  `quickstart.md`, `troubleshooting.md` (`ui.domain` validation; results over about 150,000 characters
+  are not handed to the view), `design-guidelines.md`, `transparent-theming.md`, `display-modes.md`
+  (without `availableDisplayModes`, Claude offers inline and full screen).
+- Differences from what #355's report expected: Claude's quickstart now pairs a 1.x SDK with the 1.x
+  MCP SDK; this server is on the 2.x line, so it uses ext-apps 2.x.
