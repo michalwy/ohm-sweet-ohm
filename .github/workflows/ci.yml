@@ -99,7 +99,8 @@ jobs:
     services:
       postgres:
         image: postgres:18-alpine
-        # Pulled as the Docker Hub user (#398); with the secrets absent the runner pulls anonymously.
+        # Pulled as the Docker Hub user (#398). GitHub rejects empty credentials here, so this job needs
+        # both secrets: a pull request from a fork (which gets no secrets) fails at this point.
         credentials:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}

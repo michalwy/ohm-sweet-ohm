@@ -77,8 +77,9 @@ Nothing to set up: run `pnpm test:integration` from any worktree. Also:
   `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a read-only personal access token, owned by the
   owner) give the Postgres service container its `credentials`, and every job that sets up Docker
   Buildx runs `docker/login-action` first, so BuildKit's own image and the Dockerfile's base image
-  are pulled authenticated. Without the secrets (a fork) the login is skipped and pulls stay
-  anonymous. Any new job that pulls from Docker Hub gets the same login.
+  are pulled authenticated. Without the secrets (a pull request from a fork) the login steps are
+  skipped, but `Integration tests` cannot start: GitHub rejects empty service `credentials`. This
+  repository takes no fork pull requests. Any new job that pulls from Docker Hub gets the same login.
 
 ## Migrations
 
