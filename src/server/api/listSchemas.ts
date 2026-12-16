@@ -2,6 +2,11 @@ import { z } from "zod";
 
 import { DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE } from "@/server/paginationLimits";
 
+/** How the `pageSize` input is described, for the default page size a caller gets. */
+export function listPageSizeDescription(defaultPageSize: number) {
+  return `Items per page, 1–${MAX_LIST_PAGE_SIZE}; ${defaultPageSize} when omitted.`;
+}
+
 /** The cursor-paging input every list operation shares (see `src/server/pagination.ts`). */
 export const listPageInputShape = {
   cursor: z
@@ -14,7 +19,7 @@ export const listPageInputShape = {
     .min(1)
     .max(MAX_LIST_PAGE_SIZE)
     .nullish()
-    .describe(`Items per page, 1–${MAX_LIST_PAGE_SIZE}; ${DEFAULT_LIST_PAGE_SIZE} when omitted.`),
+    .describe(listPageSizeDescription(DEFAULT_LIST_PAGE_SIZE)),
   sortDir: z.enum(["asc", "desc"]).optional().describe("Sort direction; ascending when omitted.")
 };
 

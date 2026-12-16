@@ -39,6 +39,12 @@ import { getAppVersion } from "@/lib/version";
 import { adminMcpTools, mcpTools, type McpTool, type McpToolBehavior } from "@/server/mcp/tools";
 import { getMcpAppView, type McpAppView } from "@/server/mcp/apps/views";
 import {
+  takesListPage,
+  withMcpDefaultPageSize,
+  withMcpPageSizeDescription
+} from "@/server/mcp/listPageSize";
+import { compactOutputSchema } from "@/server/mcp/sharedShapes";
+import {
   MCP_APP_MIME_TYPE,
   MCP_APP_RESOURCE_META,
   renderMcpAppView
@@ -298,7 +304,10 @@ export function createMcpServer(connection: McpConnection, tools: readonly McpTo
       );
     }
 
-    const args = request.params.arguments ?? {};
+    // A list tool's page is smaller by default over MCP than over REST (#347, `listPageSize.ts`).
+    const args = takesListPage(tool.implementation.operation.input)
+      ? withMcpDefaultPageSize(request.params.arguments ?? {})
+      : (request.params.arguments ?? {});
     let result: Awaited<ReturnType<typeof executeOperation>>;
 
     if (tool.implementation.actsIn === "user") {
@@ -341,13 +350,34 @@ function toolError(error: OperationError): CallToolResult {
   return { isError: true, content: [{ type: "text", text: JSON.stringify({ error }) }] };
 }
 
+/**
+ * A tool's entry in `tools/list`. The same for every caller, so each is built once per process: the
+ * schemas come from zod, and the output schema refers to another tool for a shape that tool
+ * describes in full (#347, `sharedShapes.ts`).
+ */
+const toolDescriptions = new WeakMap<McpTool, Tool>();
+
 function describeTool(tool: McpTool): Tool {
+  let described = toolDescriptions.get(tool);
+
+  if (!described) {
+    described = buildToolDescription(tool);
+    toolDescriptions.set(tool, described);
+  }
+
+  return described;
+}
+
+function buildToolDescription(tool: McpTool): Tool {
   const { operation } = tool.implementation;
   const schemas = getOperationJsonSchemas(operation);
   const description = operation.permission
     ? `${operation.description} Requires the ${operation.permission} permission.`
     : operation.description;
-  const inputSchema = withoutDialect(schemas.input);
+  const operationInput = withoutDialect(schemas.input);
+  const inputSchema = takesListPage(operation.input)
+    ? withMcpPageSizeDescription(operationInput)
+    : operationInput;
 
   return {
     name: operation.name,
@@ -356,7 +386,8 @@ function describeTool(tool: McpTool): Tool {
     inputSchema: (tool.implementation.actsIn === "workspace"
       ? withWorkspaceArgument(inputSchema)
       : inputSchema) as Tool["inputSchema"],
-    outputSchema: withoutDialect(schemas.output) as Tool["outputSchema"],
+    outputSchema: compactOutputSchema(operation.name, withoutDialect(schemas.output))
+      .schema as Tool["outputSchema"],
     annotations: toAnnotations(tool.title, tool.behavior),
     ...(tool.view ? { _meta: viewToolMeta(getMcpAppView(tool.view)) } : {})
   };
