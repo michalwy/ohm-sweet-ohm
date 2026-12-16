@@ -146,6 +146,9 @@ stock. An archived part:
   purchase order, a shopping list, a BOM line or a build);
 - keeps its stock, its movement history, and everything that refers to it (orders, shopping lists,
   designs, builds) exactly as they were, and links to it still open it;
+- no longer matches any BOM line: its stock does not count in shortage analysis, and builds do not
+  offer it or pre-fill from it. A BOM line pinned to it matches nothing and shows a warning (see
+  [Designs](designs.md#archived-parts));
 - can be shown again with the **Archived parts** filter: **Hide archived** (the default), **Only
   archived** or **Show all**. An archived part carries an **Archived** badge beside its catalog
   number;

@@ -144,7 +144,14 @@ const buildLineSchema = z.object({
     .describe("Where the line's candidate and allocated parts are stored."),
   matchSpec: z
     .object({
-      pinnedPart: partRefSchema.nullable().describe("The part the BOM line is pinned to, if any."),
+      pinnedPart: partRefSchema
+        .extend({
+          isArchived: z
+            .boolean()
+            .describe("True when the pinned part is archived: archived parts never match, so the line has no candidates.")
+        })
+        .nullable()
+        .describe("The part the BOM line is pinned to, if any."),
       matchers: z
         .array(
           z.object({

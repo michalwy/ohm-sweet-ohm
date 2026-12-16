@@ -97,6 +97,14 @@ For components that must be a specific part (for example a particular IC), use t
 **pinned part** field to select that part directly. When a part is pinned, the attribute
 matchers are ignored and the line item resolves to exactly that part.
 
+### Archived Parts
+
+Archived parts never match a line item: a line that matches by category and attributes leaves
+them out, and a line pinned to an archived part matches nothing. Such a pinned line carries a
+warning in the BOM table, in the shortage analysis and on the build's allocation line, so you can
+pin a current part instead (or unarchive the part). Through the API and MCP the pinned part
+carries `isArchived`, and a shortage line carries `pinnedPartArchived`.
+
 ### Live Match Preview
 
 While editing a line item, a preview lists the inventory parts that satisfy the current

@@ -206,6 +206,64 @@ describe("BOM matching", () => {
     assert.equal(matches[0]?.catalogNumber, "IC-555");
   });
 
+  test("archived parts never match, pinned or by matchers (#431)", async () => {
+    const suffix = uniqueSuffix();
+    const { workspaceId, unitId, manufacturerId } = await createTestWorkspace(suffix);
+
+    const resistance = await prisma.attribute.create({
+      data: {
+        workspaceId,
+        name: "Resistance",
+        normalizedName: "resistance",
+        type: "QUANTITY",
+        baseUnitSymbol: "Ω"
+      },
+      select: { id: true }
+    });
+    const active = await createPartWithResistance({
+      workspaceId,
+      unitId,
+      manufacturerId,
+      categoryId: null,
+      attributeId: resistance.id,
+      catalogNumber: "R-ACTIVE",
+      quantityBaseValue: "1000"
+    });
+    const archived = await createPartWithResistance({
+      workspaceId,
+      unitId,
+      manufacturerId,
+      categoryId: null,
+      attributeId: resistance.id,
+      catalogNumber: "R-ARCHIVED",
+      quantityBaseValue: "1000"
+    });
+    await prisma.part.update({ where: { id: archived.id }, data: { isArchived: true } });
+
+    const bySpec: MatchSpec = {
+      matchers: [
+        { attributeId: resistance.id, type: "QUANTITY", operator: "EQ", quantityBaseValue: "1000" }
+      ]
+    };
+    const [matched, pinnedArchived, pinnedActive] = await findMatchingPartsForSpecs({
+      workspaceId,
+      specs: [
+        bySpec,
+        { pinnedPartId: archived.id, matchers: [] },
+        { pinnedPartId: active.id, matchers: [] }
+      ]
+    });
+    assert.deepEqual(
+      matched?.map((part) => part.id),
+      [active.id]
+    );
+    assert.deepEqual(pinnedArchived, []);
+    assert.deepEqual(
+      pinnedActive?.map((part) => part.id),
+      [active.id]
+    );
+  });
+
   test("narrowing in the database keeps every matcher's meaning, one spec or many at once (#380)", async () => {
     const suffix = uniqueSuffix();
     const { workspaceId, unitId, manufacturerId } = await createTestWorkspace(suffix);

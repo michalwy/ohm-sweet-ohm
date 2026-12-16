@@ -50,7 +50,8 @@ export type BomLineItemSummary = {
   sortOrder: number;
   notes: string | null;
   category: { id: string; name: string } | null;
-  pinnedPart: { id: string; catalogNumber: string } | null;
+  /** `isArchived`: the pinned part is archived, so the line matches nothing (#431). */
+  pinnedPart: { id: string; catalogNumber: string; isArchived: boolean } | null;
   matchers: BomMatcherSummary[];
   matchCount: number;
 };
@@ -267,7 +268,7 @@ export async function getBomLineItems({
       notes: true,
       pinnedPartId: true,
       category: { select: { id: true, name: true } },
-      pinnedPart: { select: { id: true, catalogNumber: true } },
+      pinnedPart: { select: { id: true, catalogNumber: true, isArchived: true } },
       matchers: {
         select: {
           id: true,

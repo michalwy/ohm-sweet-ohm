@@ -28,6 +28,8 @@ import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
  * - When a matched part is itself the output part of another Design, its own stock is netted
  *   first and the still-unmet remainder explodes into that Design's LATEST revision.
  * - Cycles (a design that transitively requires itself) are reported, never looped.
+ * - Archived parts never match a line (#431), so their stock is not counted and they are never
+ *   procurement candidates; a line pinned to one is flagged `pinnedPartArchived`.
  */
 
 export type LineShortageMatcherFilter = {
@@ -78,6 +80,8 @@ export type LineShortage = {
   sourcingLatestRevisionId: string | null;
   /** Pinned part id, if this line is pinned to a specific part. Used to navigate to that part's detail directly. */
   pinnedPartId: string | null;
+  /** True when the pinned part is archived: archived parts never match, so the line matches nothing (#431). */
+  pinnedPartArchived: boolean;
   /** Category id for building a categoryId filter URL param. Null if the line has no category scope. */
   categoryId: string | null;
   /** Serialized matcher data for building attr_<id>=<value> filter URL params. */
@@ -416,6 +420,7 @@ export async function analyzeShortage({
         designators: true,
         quantity: true,
         pinnedPartId: true,
+        pinnedPart: { select: { isArchived: true } },
         category: { select: { id: true, name: true } },
         matchers: {
           select: {
@@ -494,6 +499,7 @@ export async function analyzeShortage({
           sourcingDesignId: sourcingDesign?.designId ?? null,
           sourcingLatestRevisionId: sourcingDesign?.latestRevisionId ?? null,
           pinnedPartId: row.pinnedPartId,
+          pinnedPartArchived: row.pinnedPart?.isArchived ?? false,
           categoryId: row.category?.id ?? null,
           matchers: row.matchers.map((m) => ({
             attributeId: m.attributeId,

@@ -101,6 +101,7 @@ export type ShortagePanelCopy = {
   gap: string;
   gapAfterIncoming: string;
   noMatches: string;
+  pinnedPartArchived: string;
   procurementHeading: string;
   catalogNumber: string;
   manufacturer: string;
@@ -143,6 +144,7 @@ export const DEFAULT_SHORTAGE_COPY: ShortagePanelCopy = {
   gap: "Short now",
   gapAfterIncoming: "Short after delivery",
   noMatches: "No matching part",
+  pinnedPartArchived: "Pinned part is archived",
   procurementHeading: "To acquire",
   catalogNumber: "Catalog #",
   manufacturer: "Manufacturer",
@@ -297,11 +299,15 @@ function ShortageResults({
                         </Tooltip>
                       )}
                     </span>
-                    {unmatched && (
+                    {line.pinnedPartArchived ? (
+                      <span className="ml-2 rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
+                        {copy.pinnedPartArchived}
+                      </span>
+                    ) : unmatched ? (
                       <span className="ml-2 rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
                         {copy.noMatches}
                       </span>
-                    )}
+                    ) : null}
                     {line.heldByOtherBuilds.length > 0 && (
                       <p className="mt-0.5 font-sans text-xs text-[var(--color-text-muted)]">
                         {copy.heldByOtherBuilds}{" "}
