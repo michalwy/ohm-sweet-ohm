@@ -129,6 +129,7 @@ export async function updateStorageLocation(input: {
     },
     select: {
       id: true,
+      isAssignable: true,
       isArchived: true
     }
   });
@@ -162,8 +163,19 @@ export async function updateStorageLocation(input: {
     throw new Error("duplicate-location-name");
   }
 
-  if (!current.isArchived && input.isArchived) {
+  // An organizational location never holds stock itself (#376): stock left in it could no longer be
+  // issued, transferred or adjusted, because only assignable locations take movements.
+  const becomesOrganizational = current.isAssignable && !input.isAssignable;
+  const becomesArchived = !current.isArchived && input.isArchived;
+
+  if (becomesOrganizational || becomesArchived) {
     await assertLocationHasZeroStock(input.workspaceId, input.locationId);
+  }
+
+  // Archived locations take no new movements (ADR 0013), so a build that will still issue from or
+  // assemble into this location could not finish (#376).
+  if (becomesArchived) {
+    await assertLocationNotUsedByActiveBuild(input.workspaceId, input.locationId);
   }
 
   return prisma.storageLocation.update({
@@ -240,6 +252,28 @@ async function assertLocationHasZeroStock(workspaceId: string, locationId: strin
 
   if (nonZeroRows.length > 0) {
     throw new Error("location-has-stock");
+  }
+}
+
+/** Build states in which a build will still move stock from or into its locations. */
+const ACTIVE_BUILD_STATES = ["ALLOCATING", "STARTED", "IN_PROGRESS"] as const;
+
+async function assertLocationNotUsedByActiveBuild(workspaceId: string, locationId: string) {
+  const activeBuild = { workspaceId, state: { in: [...ACTIVE_BUILD_STATES] } };
+  const [asOutput, asAllocationSource, asAssignmentSource] = await Promise.all([
+    prisma.build.count({
+      where: { ...activeBuild, outputLocationId: locationId }
+    }),
+    prisma.buildLineAllocation.count({
+      where: { workspaceId, sourceLocationId: locationId, buildLineItem: { build: activeBuild } }
+    }),
+    prisma.buildDesignatorAssignment.count({
+      where: { workspaceId, sourceLocationId: locationId, buildLineItem: { build: activeBuild } }
+    })
+  ]);
+
+  if (asOutput + asAllocationSource + asAssignmentSource > 0) {
+    throw new Error("location-used-by-active-build");
   }
 }
 
