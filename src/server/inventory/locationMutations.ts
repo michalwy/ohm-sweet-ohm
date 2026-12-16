@@ -231,26 +231,13 @@ export async function patchStorageLocation(input: {
 }
 
 async function assertLocationHasZeroStock(workspaceId: string, locationId: string) {
-  const nonZeroRows = await prisma.$queryRaw<Array<{ partId: string }>>`
-    SELECT "partId"
-    FROM "InventoryEntry"
-    WHERE "workspaceId" = ${workspaceId}
-      AND ("fromLocationId" = ${locationId} OR "toLocationId" = ${locationId})
-    GROUP BY "partId"
-    HAVING SUM(
-      CASE
-        WHEN "entryType" = 'RECEIPT' AND "toLocationId" = ${locationId} THEN "quantity"
-        WHEN "entryType" = 'ADJUSTMENT' AND "toLocationId" = ${locationId} THEN "quantity"
-        WHEN "entryType" = 'TRANSFER' AND "toLocationId" = ${locationId} THEN "quantity"
-        WHEN "entryType" = 'ISSUE' AND "fromLocationId" = ${locationId} THEN -"quantity"
-        WHEN "entryType" = 'TRANSFER' AND "fromLocationId" = ${locationId} THEN -"quantity"
-        ELSE 0
-      END
-    ) <> 0
-    LIMIT 1
-  `;
+  // The stored per-location balances (#378), not the movement history.
+  const nonZero = await prisma.partLocationStock.findFirst({
+    where: { workspaceId, locationId, quantity: { not: 0 } },
+    select: { partId: true }
+  });
 
-  if (nonZeroRows.length > 0) {
+  if (nonZero) {
     throw new Error("location-has-stock");
   }
 }

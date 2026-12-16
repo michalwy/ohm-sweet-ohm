@@ -494,9 +494,9 @@ export async function applyMovementToLocationStock(
 }
 
 /**
- * `getPartLocationBalancesWithDb` for many parts in one grouped query (refs #380): per part, its
- * balance at every location its movements touched, with the same movement semantics. Each part's
- * locations are listed in the order stock first reached them. A part with no movements is absent.
+ * `getPartLocationBalancesWithDb` for many parts in one query (refs #380), from the stored balances
+ * (#378): per part, its balance at every location its movements touched. Each part's locations are
+ * listed in the order stock first reached them. A part with no movements is absent.
  */
 export async function getLocationBalancesForParts(
   db: Prisma.TransactionClient | typeof prisma,
@@ -506,30 +506,11 @@ export async function getLocationBalancesForParts(
   const partIds = [...new Set(input.partIds)];
   if (partIds.length === 0) return byPart;
 
-  const rows = await db.$queryRaw<
-    Array<{ partId: string; locationId: string; quantity: Prisma.Decimal }>
-  >`
-    SELECT "partId", "locationId", SUM("delta") AS "quantity"
-    FROM (
-      SELECT "partId", "toLocationId" AS "locationId", "quantity" AS "delta", "createdAt"
-      FROM "InventoryEntry"
-      WHERE "workspaceId" = ${input.workspaceId}
-        AND "partId" = ANY(${partIds}::text[])
-        AND "toLocationId" IS NOT NULL
-        AND ("entryType" IN ('RECEIPT', 'ADJUSTMENT')
-          OR ("entryType" = 'TRANSFER' AND "fromLocationId" IS NOT NULL))
-      UNION ALL
-      SELECT "partId", "fromLocationId" AS "locationId", -"quantity" AS "delta", "createdAt"
-      FROM "InventoryEntry"
-      WHERE "workspaceId" = ${input.workspaceId}
-        AND "partId" = ANY(${partIds}::text[])
-        AND "fromLocationId" IS NOT NULL
-        AND ("entryType" = 'ISSUE'
-          OR ("entryType" = 'TRANSFER' AND "toLocationId" IS NOT NULL))
-    ) AS movements
-    GROUP BY "partId", "locationId"
-    ORDER BY "partId", MIN("createdAt"), "locationId"
-  `;
+  const rows = await db.partLocationStock.findMany({
+    where: { workspaceId: input.workspaceId, partId: { in: partIds } },
+    orderBy: [{ partId: "asc" }, { createdAt: "asc" }, { locationId: "asc" }],
+    select: { partId: true, locationId: true, quantity: true }
+  });
 
   for (const row of rows) {
     const balances = byPart.get(row.partId) ?? new Map<string, Prisma.Decimal>();

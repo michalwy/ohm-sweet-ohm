@@ -35,18 +35,22 @@ reads the whole history: it only moves the growth into the database.
    receipt, issue, transfer, adjustment, assembly and build output) and the demo preset. A new
    writer must call it too; `tests/integration/part-location-stock.test.ts` compares the stored rows
    with the sum of the movements.
-3. **Concurrency is unchanged**: a movement still locks the part row (`SELECT … FOR UPDATE`) before
+3. **Every stock read uses the rows**: a part's balances (`getPartLocationBalancesWithDb`), many parts'
+   at once (`getLocationBalancesForParts`, #380), what a location holds (`getLocationStock`) and the
+   check that a location holds nothing before it is archived. Only the movement-history pages read
+   `InventoryEntry`.
+4. **Concurrency is unchanged**: a movement still locks the part row (`SELECT … FOR UPDATE`) before
    it reads the balance, so the check and the update of one part never interleave.
-4. **A row exists for every location a movement of the part touched, even at zero** (reading): the
+5. **A row exists for every location a movement of the part touched, even at zero** (reading): the
    part stock breakdown always listed every such location, so the row is kept rather than deleted
    when the balance reaches zero. `getLocationStock` leaves zero rows out, as it did.
-5. **Rows go with what they describe**: they cascade with the part and the workspace, and restrict
+6. **Rows go with what they describe**: they cascade with the part and the workspace, and restrict
    deleting a location, as the movements do. Workspace deletion and reset delete them beside the
    movements.
-6. **Reservations are not stored** (reading): the available quantity per location still subtracts the
+7. **Reservations are not stored** (reading): the available quantity per location still subtracts the
    hard reservations counted from `BuildDesignatorAssignment`, which grow with running builds, not
    with history. Storing them belongs to the issues about builds, not this one.
-7. **The migration fills the table from the existing movements** with one `INSERT … SELECT … GROUP
+8. **The migration fills the table from the existing movements** with one `INSERT … SELECT … GROUP
    BY`, so a development or demo database stays consistent. It changes no existing row. There is no
    production data (the owner, 2026-12-16).
 
