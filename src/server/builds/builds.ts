@@ -19,12 +19,16 @@ import {
   getListPageSize,
   type ListPage
 } from "@/server/pagination";
-import { findMatchingParts, type MatchSpec } from "@/server/designs/matching";
+import {
+  findMatchingParts,
+  findMatchingPartsForSpecs,
+  type MatchSpec
+} from "@/server/designs/matching";
 import { type MatcherOperator } from "@/server/designs/bomMatcherEvaluation";
 import {
   createInventoryEntryWithinTx,
-  getPartLocationAvailableBalances,
-  getPartLocationBalances,
+  getLocationAvailableBalancesForParts,
+  getLocationBalancesForParts,
   getPartLocationBalancesWithDb
 } from "@/server/inventory/entryMutations";
 import {
@@ -256,8 +260,9 @@ const buildSummarySelect = {
   lineItems: {
     select: {
       designatorCount: true,
-      assignments: { select: { assembled: true } },
-      allocations: { select: { quantity: true } }
+      allocations: { select: { quantity: true } },
+      // Counted in the database: a build has one assignment row per designator per unit (#380).
+      _count: { select: { assignments: { where: { assembled: true } } } }
     }
   }
 } satisfies Prisma.BuildSelect;
@@ -273,9 +278,7 @@ function mapBuildSummary(row: Prisma.BuildGetPayload<{ select: typeof buildSumma
     for (const allocation of line.allocations) {
       unitsAllocated += allocation.quantity;
     }
-    for (const assignment of line.assignments) {
-      if (assignment.assembled) unitsAssembled += 1;
-    }
+    unitsAssembled += line._count.assignments;
   }
   return {
     id: row.id,
@@ -718,8 +721,12 @@ export async function getBuildDetail({
         partIds.add(candidate.id);
       }
     }
+    const availableByPart = await getLocationAvailableBalancesForParts(prisma, {
+      workspaceId,
+      partIds: [...partIds]
+    });
     for (const partId of partIds) {
-      const balances = await getPartLocationAvailableBalances({ workspaceId, partId });
+      const balances = availableByPart.get(partId) ?? new Map<string, Prisma.Decimal>();
       balancesByPart.set(
         partId,
         [...balances.entries()]
@@ -1170,15 +1177,13 @@ async function getAllocationWarnings(
   }
 
   const shortLocationKeys = new Set<string>();
-  const balancesByPart = new Map<string, Awaited<ReturnType<typeof getPartLocationBalances>>>();
+  const balancesByPart = await getLocationBalancesForParts(prisma, {
+    workspaceId,
+    partIds: [...requiredByPartLocation.keys()].map((key) => splitPartLocationKey(key).partId)
+  });
   for (const [key, required] of requiredByPartLocation) {
     const { partId, locationId } = splitPartLocationKey(key);
-    let balances = balancesByPart.get(partId);
-    if (!balances) {
-      balances = await getPartLocationBalances({ workspaceId, partId });
-      balancesByPart.set(partId, balances);
-    }
-    const balance = balances.get(locationId) ?? new Prisma.Decimal(0);
+    const balance = balancesByPart.get(partId)?.get(locationId) ?? new Prisma.Decimal(0);
     if (balance.lessThan(required)) shortLocationKeys.add(key);
   }
 
@@ -1302,28 +1307,31 @@ async function getMatchCandidatesForLines(
   bomLineItemIds: string[]
 ): Promise<Map<string, BuildMatchCandidate[]>> {
   const result = new Map<string, BuildMatchCandidate[]>();
-  const specs = await loadLineSpecs(workspaceId, bomLineItemIds);
+  const specs = [...(await loadLineSpecs(workspaceId, bomLineItemIds)).entries()];
+  const matchesBySpec = await findMatchingPartsForSpecs({
+    workspaceId,
+    specs: specs.map(([, spec]) => spec)
+  });
 
-  for (const [lineId, spec] of specs) {
-    const matches = await findMatchingParts({ workspaceId, spec });
+  const availability = await prisma.part.findMany({
+    where: { id: { in: [...new Set(matchesBySpec.flat().map((m) => m.id))] }, workspaceId },
+    select: {
+      id: true,
+      currentStock: true,
+      reservedQty: true,
+      onOrderQty: true,
+      inProductionQty: true
+    }
+  });
+  const onHandById = new Map(
+    availability.map((p) => [p.id, p.currentStock.minus(p.reservedQty).toString()])
+  );
+  const incomingById = new Map(
+    availability.map((p) => [p.id, p.onOrderQty.plus(p.inProductionQty).toString()])
+  );
 
-    const availability = await prisma.part.findMany({
-      where: { id: { in: matches.map((m) => m.id) }, workspaceId },
-      select: {
-        id: true,
-        currentStock: true,
-        reservedQty: true,
-        onOrderQty: true,
-        inProductionQty: true
-      }
-    });
-    const onHandById = new Map(
-      availability.map((p) => [p.id, p.currentStock.minus(p.reservedQty).toString()])
-    );
-    const incomingById = new Map(
-      availability.map((p) => [p.id, p.onOrderQty.plus(p.inProductionQty).toString()])
-    );
-
+  for (const [index, [lineId]] of specs.entries()) {
+    const matches = matchesBySpec[index] ?? [];
     result.set(
       lineId,
       matches.map((m) => ({
@@ -1346,6 +1354,45 @@ type SuggestionUsage = { byLocation: Map<string, number> };
 /** Sentinel "location" key for incoming stock (onOrderQty/inProductionQty, #185) in `SuggestionUsage`. */
 const INCOMING_USAGE_KEY = "__incoming__";
 
+/** Stock every line's pre-fill may draw from, loaded once for the whole build (#380). */
+type SuggestionStock = {
+  /** Per part, the available (reservation-aware) balance at each location. */
+  availableByPart: Map<string, Map<string, Prisma.Decimal>>;
+  /** Per part in the workspace, incoming stock: onOrderQty + inProductionQty (#185). */
+  incomingByPart: Map<string, Prisma.Decimal>;
+};
+
+/**
+ * The parts each spec's pre-fill draws from — a pinned line its pinned part, an unpinned line its
+ * matching parts, in order — and their stock, in a fixed number of queries for all lines.
+ */
+async function loadSuggestionInputs(
+  workspaceId: string,
+  specs: MatchSpec[]
+): Promise<{ matchIds: string[][]; stock: SuggestionStock }> {
+  const unpinned = specs.filter((spec) => !spec.pinnedPartId);
+  const unpinnedMatches = await findMatchingPartsForSpecs({ workspaceId, specs: unpinned });
+  let unpinnedIndex = 0;
+  const matchIds = specs.map((spec) =>
+    spec.pinnedPartId
+      ? [spec.pinnedPartId]
+      : (unpinnedMatches[unpinnedIndex++] ?? []).map((match) => match.id)
+  );
+
+  const partIds = [...new Set(matchIds.flat())];
+  const [availableByPart, incomingParts] = await Promise.all([
+    getLocationAvailableBalancesForParts(prisma, { workspaceId, partIds }),
+    prisma.part.findMany({
+      where: { workspaceId, id: { in: partIds } },
+      select: { id: true, onOrderQty: true, inProductionQty: true }
+    })
+  ]);
+  const incomingByPart = new Map(
+    incomingParts.map((part) => [part.id, part.onOrderQty.plus(part.inProductionQty)])
+  );
+  return { matchIds, stock: { availableByPart, incomingByPart } };
+}
+
 /**
  * Greedily pre-fill a line's allocation from stock, **net of what the build's earlier lines already
  * claimed** (`used`). A pinned line draws only from its pinned part; an unpinned line draws from its
@@ -1357,24 +1404,20 @@ const INCOMING_USAGE_KEY = "__incoming__";
  * suggestion only if even that isn't enough. The returned entries are folded back into `used` by the
  * caller.
  */
-async function suggestLineAllocations(
-  workspaceId: string,
+function suggestLineAllocations(
   required: number,
-  spec: MatchSpec,
+  matchIds: string[],
+  stock: SuggestionStock,
   used: SuggestionUsage
-): Promise<AllocationEntry[]> {
+): AllocationEntry[] {
   if (required <= 0) return [];
 
   const remainingAt = (partId: string, locationId: string, balance: Prisma.Decimal) =>
     Math.floor(Number(balance)) - (used.byLocation.get(partLocationKey(partId, locationId)) ?? 0);
 
-  const matchIds = spec.pinnedPartId
-    ? [spec.pinnedPartId]
-    : (await findMatchingParts({ workspaceId, spec })).map((m) => m.id);
-
   const candidates: AllocationCandidate[] = [];
   for (const partId of matchIds) {
-    const balances = await getPartLocationAvailableBalances({ workspaceId, partId });
+    const balances = stock.availableByPart.get(partId) ?? new Map<string, Prisma.Decimal>();
     const locations = [...balances.entries()]
       .map(([locationId, balance]) => ({ locationId, remaining: remainingAt(partId, locationId, balance) }))
       .filter((l) => l.remaining > 0)
@@ -1389,13 +1432,10 @@ async function suggestLineAllocations(
   const stillNeeded = required - sumEntries(suggestion);
   const incomingPartId = matchIds[0];
   if (stillNeeded > 0 && incomingPartId) {
-    const part = await prisma.part.findFirst({
-      where: { id: incomingPartId, workspaceId },
-      select: { onOrderQty: true, inProductionQty: true }
-    });
+    const incoming = stock.incomingByPart.get(incomingPartId);
     const incomingKey = partLocationKey(incomingPartId, INCOMING_USAGE_KEY);
-    const incomingAvailable = part
-      ? Math.floor(Number(part.onOrderQty.plus(part.inProductionQty))) - (used.byLocation.get(incomingKey) ?? 0)
+    const incomingAvailable = incoming
+      ? Math.floor(Number(incoming)) - (used.byLocation.get(incomingKey) ?? 0)
       : 0;
     if (incomingAvailable > 0) {
       suggestion.push({
@@ -1527,6 +1567,14 @@ export async function createBuild({
     workspaceId,
     revision.lineItems.map((line) => line.id)
   );
+  const linesWithSpec = revision.lineItems.filter((line) => specs.has(line.id));
+  const suggestionInputs = await loadSuggestionInputs(
+    workspaceId,
+    linesWithSpec.map((line) => specs.get(line.id) as MatchSpec)
+  );
+  const matchIdsByLine = new Map(
+    linesWithSpec.map((line, index) => [line.id, suggestionInputs.matchIds[index] ?? []])
+  );
   const usage: SuggestionUsage = { byLocation: new Map() };
   const plan = [] as {
     line: (typeof revision.lineItems)[number];
@@ -1536,8 +1584,10 @@ export async function createBuild({
   for (const line of revision.lineItems) {
     const parsed = parseDesignatorRange(line.designators);
     const required = requiredUnits(parsed.quantity, targetQuantity);
-    const spec = specs.get(line.id);
-    const suggestion = spec ? await suggestLineAllocations(workspaceId, required, spec, usage) : [];
+    const matchIds = matchIdsByLine.get(line.id);
+    const suggestion = matchIds
+      ? suggestLineAllocations(required, matchIds, suggestionInputs.stock, usage)
+      : [];
     for (const entry of suggestion) {
       const key = entry.sourceLocationId
         ? partLocationKey(entry.partId, entry.sourceLocationId)

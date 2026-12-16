@@ -40,6 +40,10 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   change not meant to alter it leaves them alone and must pass. One tool sits on one line, so the
   diff names the tools touched. Two pull requests that both change the record conflict there: the
   second rebases and regenerates.
+- **Performance is asserted by counting queries, never by timing** (#380). A test file that imports
+  `tests/integration/queryCounter.ts` **first** runs the app's Prisma client with query events and
+  gets `countQueries(fn)`; `build-query-counts.test.ts` checks that opening a build, creating one
+  and analysing a shortage send as many statements with 12 candidate parts as with 2.
 
 ### Parallel worktrees
 

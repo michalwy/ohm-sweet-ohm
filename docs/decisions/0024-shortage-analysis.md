@@ -82,6 +82,9 @@ revision and target quantity). It never blocks build creation — it only inform
 - The analysis is computed on demand in application code (like match counts), re-running
   `findMatchingParts()` per line. At workshop scale this is acceptable; if BOMs/inventory
   grow, the pool walk and matching can be pushed toward the query layer later.
+  *Update 2026-12-16 (#380):* matching now runs for all lines of a revision at once
+  (`findMatchingPartsForSpecs()`, ADR 0020) and the pool is seeded in one query per revision;
+  the pool walk itself is unchanged.
 - Sourcing the remainder from the first candidate is a deterministic simplification: it does
   not optimize which specific parts to buy when several could satisfy a spec. A future
   revision could add a smarter sourcing/optimization policy without changing the semantics

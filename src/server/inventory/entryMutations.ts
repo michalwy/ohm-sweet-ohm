@@ -447,6 +447,98 @@ export async function getPartLocationBalancesWithDb(
   return balances;
 }
 
+/**
+ * `getPartLocationBalancesWithDb` for many parts in one grouped query (refs #380): per part, its
+ * balance at every location its movements touched, with the same movement semantics. Each part's
+ * locations are listed in the order stock first reached them. A part with no movements is absent.
+ */
+export async function getLocationBalancesForParts(
+  db: Prisma.TransactionClient | typeof prisma,
+  input: { workspaceId: string; partIds: string[] }
+) {
+  const byPart = new Map<string, Map<string, Prisma.Decimal>>();
+  const partIds = [...new Set(input.partIds)];
+  if (partIds.length === 0) return byPart;
+
+  const rows = await db.$queryRaw<
+    Array<{ partId: string; locationId: string; quantity: Prisma.Decimal }>
+  >`
+    SELECT "partId", "locationId", SUM("delta") AS "quantity"
+    FROM (
+      SELECT "partId", "toLocationId" AS "locationId", "quantity" AS "delta", "createdAt"
+      FROM "InventoryEntry"
+      WHERE "workspaceId" = ${input.workspaceId}
+        AND "partId" = ANY(${partIds}::text[])
+        AND "toLocationId" IS NOT NULL
+        AND ("entryType" IN ('RECEIPT', 'ADJUSTMENT')
+          OR ("entryType" = 'TRANSFER' AND "fromLocationId" IS NOT NULL))
+      UNION ALL
+      SELECT "partId", "fromLocationId" AS "locationId", -"quantity" AS "delta", "createdAt"
+      FROM "InventoryEntry"
+      WHERE "workspaceId" = ${input.workspaceId}
+        AND "partId" = ANY(${partIds}::text[])
+        AND "fromLocationId" IS NOT NULL
+        AND ("entryType" = 'ISSUE'
+          OR ("entryType" = 'TRANSFER' AND "toLocationId" IS NOT NULL))
+    ) AS movements
+    GROUP BY "partId", "locationId"
+    ORDER BY "partId", MIN("createdAt"), "locationId"
+  `;
+
+  for (const row of rows) {
+    const balances = byPart.get(row.partId) ?? new Map<string, Prisma.Decimal>();
+    balances.set(row.locationId, new Prisma.Decimal(row.quantity));
+    byPart.set(row.partId, balances);
+  }
+  return byPart;
+}
+
+/**
+ * `getPartLocationAvailableBalancesWithDb` for many parts in two queries (refs #380): per part,
+ * each location's balance minus the hard reservations held there.
+ */
+export async function getLocationAvailableBalancesForParts(
+  db: Prisma.TransactionClient | typeof prisma,
+  input: { workspaceId: string; partIds: string[] }
+) {
+  const partIds = [...new Set(input.partIds)];
+  const [balancesByPart, reservedRows] = await Promise.all([
+    getLocationBalancesForParts(db, { workspaceId: input.workspaceId, partIds }),
+    partIds.length === 0
+      ? []
+      : db.buildDesignatorAssignment.groupBy({
+          by: ["partId", "sourceLocationId"],
+          where: {
+            workspaceId: input.workspaceId,
+            partId: { in: partIds },
+            sourceLocationId: { not: null },
+            ...heldReservationWhere
+          },
+          _count: { _all: true }
+        })
+  ]);
+
+  const reserved = new Map<string, number>();
+  for (const row of reservedRows) {
+    if (row.partId && row.sourceLocationId) {
+      reserved.set(getPartLocationKey(row.partId, row.sourceLocationId), row._count._all);
+    }
+  }
+
+  const availableByPart = new Map<string, Map<string, Prisma.Decimal>>();
+  for (const [partId, balances] of balancesByPart) {
+    const available = new Map<string, Prisma.Decimal>();
+    for (const [locationId, balance] of balances) {
+      available.set(
+        locationId,
+        balance.minus(reserved.get(getPartLocationKey(partId, locationId)) ?? 0)
+      );
+    }
+    availableByPart.set(partId, available);
+  }
+  return availableByPart;
+}
+
 export async function getPartLocationAvailableBalances(input: {
   workspaceId: string;
   partId: string;

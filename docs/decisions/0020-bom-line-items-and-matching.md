@@ -115,6 +115,12 @@ not also need `part-categories:read` / `attributes:read`.
 - Match counts/previews are computed on demand by re-running `findMatchingParts`; at
   workshop scale this is evaluated in application code rather than pushed into SQL. If BOMs
   or inventories grow large, matcher evaluation can be moved into the query layer later.
+  *Update 2026-12-16 (#380):* it was — thousands of parts made opening a build take seconds.
+  `findMatchingPartsForSpecs()` resolves many specs in a fixed number of queries and narrows
+  the candidates in SQL by the matchers the database can evaluate exactly (number and quantity
+  comparisons as float8, the IEEE double `evaluateMatcher` uses; text through the stored
+  values that normalize to the matcher's text; choice and boolean equality). `evaluateMatcher()`
+  still decides every candidate, so the results are unchanged.
 - Build flow and allocation of concrete parts to individual designators (and split
   allocation across multiple matching parts) are explicitly out of scope and tracked
   separately (refs #9).
