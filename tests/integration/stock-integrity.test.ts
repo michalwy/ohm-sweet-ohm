@@ -1,0 +1,334 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { describe, test } from "node:test";
+
+import { adminGetStockIntegrityImplementation } from "../../src/server/admin/adminApi";
+import { getStockIntegrityReport, type StockIntegrityReport } from "../../src/server/admin/stockIntegrity";
+import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
+import { executeOperation } from "../../src/server/api/execute";
+import {
+  assembleBuildUnit,
+  createBuild,
+  setBuildLineAllocations,
+  startBuild
+} from "../../src/server/builds/builds";
+import { prisma } from "../../src/server/db/prisma";
+import { createBomLineItem } from "../../src/server/designs/bomLineItems";
+import { createDesign } from "../../src/server/designs/designs";
+import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
+import {
+  addOrderItem,
+  createPurchaseOrder,
+  markOrdered,
+  receiveItems
+} from "../../src/server/purchase-orders/purchaseOrderMutations";
+import {
+  addShoppingListItem,
+  convertShoppingListToOrder,
+  createShoppingList
+} from "../../src/server/shopping-lists/shoppingListMutations";
+import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "../../src/server/units/defaultUnits";
+import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
+import { createTestToken } from "./apiFixtures";
+
+/** The admin stock integrity report (#422): read-only, empty when consistent, lists each drift. */
+
+function uniqueSuffix() {
+  return randomBytes(4).toString("hex");
+}
+
+async function createWorkspace(suffix: string) {
+  await ensurePermissions();
+  const { workspaceId, userId } = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.create({
+      data: { email: `integrity-${suffix}@ohmsweetohm.local`, emailVerified: true, name: "Integrity" }
+    });
+    const workspace = await tx.workspace.create({
+      data: { name: `Integrity ${suffix}`, slug: `integrity-${suffix}` }
+    });
+    const ownerRole = await tx.role.create({
+      data: {
+        workspaceId: workspace.id,
+        name: "owner",
+        isSystem: true,
+        permissions: { create: [{ permissionKey: "admin" }] }
+      }
+    });
+    const member = await tx.workspaceMember.create({
+      data: { userId: user.id, workspaceId: workspace.id },
+      select: { id: true }
+    });
+    await tx.workspaceMemberRole.create({ data: { workspaceMemberId: member.id, roleId: ownerRole.id } });
+    return { workspaceId: workspace.id, userId: user.id };
+  });
+
+  await ensureDefaultUnitsForWorkspace(prisma, workspaceId);
+  const unitId = (await getDefaultPartUnitId(prisma, workspaceId)) as string;
+  assert.ok(unitId);
+
+  return { workspaceId, userId, unitId };
+}
+
+/**
+ * A workspace that went through every flow that keeps a stored quantity: movements of each kind,
+ * a shopping list (one item left on it, one put on an order), a draft order, an ordered and partly
+ * received order, an allocating build and a started, partly assembled one.
+ */
+async function createBusyWorkspace() {
+  const suffix = uniqueSuffix();
+  const { workspaceId, userId, unitId } = await createWorkspace(suffix);
+
+  const maker = await prisma.organization.create({
+    data: { workspaceId, name: `Maker ${suffix}`, normalizedName: `maker-${suffix}` }
+  });
+  const supplier = await prisma.organization.create({
+    data: {
+      workspaceId,
+      name: `Supplier ${suffix}`,
+      normalizedName: `supplier-${suffix}`,
+      roles: { create: [{ role: "supplier" }] }
+    }
+  });
+  const part = await prisma.part.create({
+    data: { workspaceId, unitId, manufacturerId: maker.id, catalogNumber: `INT-${suffix}` }
+  });
+  const shelfA = await prisma.storageLocation.create({
+    data: { workspaceId, name: `Shelf A ${suffix}`, normalizedName: `shelf-a-${suffix}` }
+  });
+  const shelfB = await prisma.storageLocation.create({
+    data: { workspaceId, name: `Shelf B ${suffix}`, normalizedName: `shelf-b-${suffix}` }
+  });
+
+  // Movements: stock 30 at A, 5 moved to B, 1 issued from B, an adjustment of −2 at A.
+  await createInventoryEntry({ workspaceId, partId: part.id, entryType: "RECEIPT", quantity: "30", toLocationId: shelfA.id });
+  await createInventoryEntry({
+    workspaceId,
+    partId: part.id,
+    entryType: "TRANSFER",
+    quantity: "5",
+    fromLocationId: shelfA.id,
+    toLocationId: shelfB.id
+  });
+  await createInventoryEntry({ workspaceId, partId: part.id, entryType: "ISSUE", quantity: "1", fromLocationId: shelfB.id });
+  await createInventoryEntry({ workspaceId, partId: part.id, entryType: "ADJUSTMENT", quantity: "-2", toLocationId: shelfA.id });
+
+  // Shopping list: 5 stay planned, 4 go on an order that is ordered and 3 of them received.
+  const list = await createShoppingList({ workspaceId, name: `List ${suffix}` });
+  await addShoppingListItem({ workspaceId, listId: list.id, partId: part.id, quantity: "5" });
+  const toOrder = await addShoppingListItem({ workspaceId, listId: list.id, partId: part.id, quantity: "4" });
+  const ordered = await convertShoppingListToOrder({
+    workspaceId,
+    listId: list.id,
+    selectedItemIds: [toOrder.id],
+    supplierId: supplier.id,
+    createdByUserId: userId
+  });
+  await markOrdered({ workspaceId, orderId: ordered.id });
+  const orderedItem = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: ordered.id } });
+  await receiveItems({
+    workspaceId,
+    orderId: ordered.id,
+    createdByUserId: userId,
+    items: [{ itemId: orderedItem.id, quantity: "3", locationId: shelfA.id }]
+  });
+
+  // A draft order with an item of its own: 7 planned.
+  const draft = await createPurchaseOrder({ workspaceId, supplierId: supplier.id, createdByUserId: userId });
+  await addOrderItem({ workspaceId, orderId: draft.id, partId: part.id, quantity: "7" });
+
+  // A fully received order, closed as received.
+  const done = await createPurchaseOrder({ workspaceId, supplierId: supplier.id, createdByUserId: userId });
+  const doneItem = await addOrderItem({ workspaceId, orderId: done.id, partId: part.id, quantity: "2" });
+  await markOrdered({ workspaceId, orderId: done.id });
+  await receiveItems({
+    workspaceId,
+    orderId: done.id,
+    createdByUserId: userId,
+    items: [{ itemId: doneItem.id, quantity: "2", locationId: shelfB.id }]
+  });
+
+  // A design using the part at R1–R3, built twice: one build allocating, one started and partly assembled.
+  const design = await createDesign({
+    userId,
+    workspaceId,
+    workspaceName: `Integrity ${suffix}`,
+    name: "Board",
+    catalogNumber: `BOARD-${suffix}`,
+    unitId
+  });
+  assert.ok(design.ok, JSON.stringify(design));
+  const revision = await prisma.designRevision.findFirstOrThrow({ where: { workspaceId, designId: design.id } });
+  const { outputPartId } = await prisma.design.findUniqueOrThrow({ where: { id: design.id } });
+  const line = await createBomLineItem({
+    userId,
+    workspaceId,
+    revisionId: revision.id,
+    input: { designators: "R1, R2, R3", pinnedPartId: part.id, categoryId: null, matchers: [] }
+  });
+  assert.ok(line.ok, JSON.stringify(line));
+
+  async function buildAllocated(targetQuantity: number) {
+    const build = await createBuild({
+      userId,
+      workspaceId,
+      designRevisionId: revision.id,
+      targetQuantity,
+      outputLocationId: shelfB.id
+    });
+    assert.ok(build.ok, JSON.stringify(build));
+    const buildLine = await prisma.buildLineItem.findFirstOrThrow({ where: { buildId: build.data.id } });
+    const allocated = await setBuildLineAllocations({
+      userId,
+      workspaceId,
+      buildLineItemId: buildLine.id,
+      entries: [{ partId: part.id, sourceLocationId: shelfA.id, quantity: buildLine.designatorCount * targetQuantity }]
+    });
+    assert.ok(allocated.ok, JSON.stringify(allocated));
+    return build.data.id;
+  }
+
+  await buildAllocated(1);
+  const started = await buildAllocated(2);
+  const start = await startBuild({ userId, workspaceId, buildId: started });
+  assert.ok(start.ok, JSON.stringify(start));
+  const assembled = await assembleBuildUnit({ userId, workspaceId, buildId: started, unitIndex: 1 });
+  assert.ok(assembled.ok, JSON.stringify(assembled));
+
+  return { workspaceId, part, outputPartId, shelfA, shelfB, draft, ordered, done };
+}
+
+function partDrift(report: StockIntegrityReport) {
+  return report.partQuantities.rows.map((row) => `${row.field}:${row.stored}->${row.expected}`).sort();
+}
+
+describe("stock integrity report (#422)", () => {
+  test("is empty for a workspace whose stored quantities match their sources", async () => {
+    const { workspaceId, part, outputPartId } = await createBusyWorkspace();
+
+    // The flows above really did move every quantity the report checks.
+    const stored = await prisma.part.findUniqueOrThrow({ where: { id: part.id } });
+    assert.equal(stored.currentStock.toString(), "29", "30 − 1 − 2, + 3 received, − 3 assembled, + 2 received");
+    assert.equal(stored.onOrderQty.toString(), "1");
+    assert.equal(stored.plannedQty.toString(), "12", "5 on the list + 7 on the draft order");
+    assert.equal(stored.allocatedQty.toString(), "3");
+    assert.equal(stored.reservedQty.toString(), "3");
+    const output = await prisma.part.findUniqueOrThrow({ where: { id: outputPartId } });
+    assert.equal(output.plannedQty.toString(), "1");
+    assert.equal(output.inProductionQty.toString(), "2");
+
+    const report = await getStockIntegrityReport({ workspaceId });
+
+    assert.deepEqual(report.partQuantities.rows, []);
+    assert.deepEqual(report.locationStock.rows, []);
+    assert.deepEqual(report.negativeLocationBalances.rows, []);
+    assert.deepEqual(report.unclosedReceivedOrders.rows, []);
+    assert.equal(report.consistent, true);
+  });
+
+  test("lists a seeded drift of each kind and changes nothing", async () => {
+    const { workspaceId, part, outputPartId, shelfA, shelfB, ordered } = await createBusyWorkspace();
+
+    await prisma.part.update({
+      where: { id: part.id },
+      data: {
+        currentStock: { increment: 10 },
+        onOrderQty: { decrement: 2 },
+        plannedQty: { increment: 1 },
+        allocatedQty: { increment: 4 },
+        reservedQty: { decrement: 1 }
+      }
+    });
+    await prisma.part.update({ where: { id: outputPartId }, data: { inProductionQty: { increment: 5 } } });
+    // Shelf A's stored balance drifts upwards; shelf B's is pushed below zero.
+    await prisma.partLocationStock.update({
+      where: { partId_locationId: { partId: part.id, locationId: shelfA.id } },
+      data: { quantity: { increment: "0.5" } }
+    });
+    await prisma.partLocationStock.update({
+      where: { partId_locationId: { partId: part.id, locationId: shelfB.id } },
+      data: { quantity: -4 }
+    });
+    // Every item of the ordered order received by hand, while the order still says ordered.
+    await prisma.purchaseOrderItem.updateMany({
+      where: { purchaseOrderId: ordered.id },
+      data: { receivedQuantity: 4 }
+    });
+
+    const before = await prisma.part.findMany({ where: { workspaceId }, orderBy: { id: "asc" } });
+    const report = await getStockIntegrityReport({ workspaceId });
+
+    assert.deepEqual(partDrift(report), [
+      "allocatedQty:7->3",
+      "currentStock:39->29",
+      "inProductionQty:7->2",
+      // The order's remainder is now 0, and the stored value was lowered by 2 from 1.
+      "onOrderQty:-1->0",
+      "plannedQty:13->12",
+      "reservedQty:2->3"
+    ]);
+    assert.equal(report.partQuantities.total, 6);
+    assert.ok(report.partQuantities.rows.every((row) => row.partId === part.id || row.partId === outputPartId));
+
+    // Sorted by location name: shelf A, then shelf B.
+    assert.deepEqual(
+      report.locationStock.rows.map((row) => [row.locationId, row.stored, row.expected]),
+      [
+        [shelfA.id, "23.5", "23"],
+        [shelfB.id, "-4", "6"]
+      ]
+    );
+
+    assert.deepEqual(
+      report.negativeLocationBalances.rows.map((row) => [row.locationId, row.quantity]),
+      [[shelfB.id, "-4"]]
+    );
+    assert.deepEqual(
+      report.unclosedReceivedOrders.rows.map((row) => [row.orderId, row.status, row.itemCount]),
+      [[ordered.id, "ORDERED", 1]]
+    );
+    assert.equal(report.consistent, false);
+
+    // Read-only: nothing it looked at changed.
+    const after = await prisma.part.findMany({ where: { workspaceId }, orderBy: { id: "asc" } });
+    assert.deepEqual(after, before);
+  });
+
+  test("a report for the whole instance includes every workspace's drift", async () => {
+    const { workspaceId, part } = await createBusyWorkspace();
+    await prisma.part.update({ where: { id: part.id }, data: { currentStock: { increment: 1 } } });
+
+    const report = await getStockIntegrityReport();
+
+    assert.ok(
+      report.partQuantities.rows.some(
+        (row) => row.workspaceId === workspaceId && row.partId === part.id && row.field === "currentStock"
+      ) || report.partQuantities.total > report.partQuantities.rows.length
+    );
+  });
+
+  test("admin_get_stock_integrity: an administrator gets the report, anyone else is refused", async () => {
+    const { workspaceId, part } = await createBusyWorkspace();
+    await prisma.part.update({ where: { id: part.id }, data: { onOrderQty: { increment: 3 } } });
+    const { userId: adminId, workspaceId: adminWorkspaceId } = await createWorkspace(uniqueSuffix());
+    await prisma.user.update({ where: { id: adminId }, data: { isInstanceAdmin: true } });
+    const owner = await prisma.workspaceMember.findFirstOrThrow({ where: { workspaceId } });
+
+    const adminToken = await createTestToken(adminId, adminWorkspaceId, { access: "read-only" });
+    const adminActor = await resolveTokenActor(adminToken.value);
+    assert.ok(adminActor);
+    const result = await executeOperation(adminActor, adminGetStockIntegrityImplementation, { workspaceId });
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.equal(result.data.consistent, false);
+    assert.deepEqual(
+      result.data.partQuantities.rows.map((row) => [row.partId, row.field, row.stored, row.expected]),
+      [[part.id, "onOrderQty", "4", "1"]]
+    );
+
+    const ownerToken = await createTestToken(owner.userId, workspaceId, { access: "read-write" });
+    const ownerActor = await resolveTokenActor(ownerToken.value);
+    assert.ok(ownerActor);
+    const refused = await executeOperation(ownerActor, adminGetStockIntegrityImplementation, { workspaceId });
+    assert.equal(refused.ok, false);
+    assert.equal(!refused.ok && refused.error.code, "permission-denied");
+  });
+});
