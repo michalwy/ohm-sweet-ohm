@@ -13,7 +13,8 @@
 //
 // A view reads the result it is given and calls only the tools a host lets it call, as the
 // connection's caller, in the call's workspace (`views.ts`). Views are read-only unless their issue
-// records otherwise (the design shortage view adds to a shopping list, #359).
+// records otherwise (the design shortage view adds to a shopping list, #359; the build pick list
+// view assembles the designators the user ticks, #360).
 
 {
   const ascending = "asc";

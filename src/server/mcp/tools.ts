@@ -190,7 +190,7 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Assemble a build designator", buildApi.assembleBuildDesignatorImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("Assemble a build unit", buildApi.assembleBuildUnitImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("Cancel a build", buildApi.cancelBuildImplementation, { readOnly: false, destructive: true }),
-  defineMcpTool("Build pick list", buildApi.getBuildPickListImplementation, { readOnly: true }),
+  defineMcpTool("Build pick list", buildApi.getBuildPickListImplementation, { readOnly: true }, { view: "build-pick-list" }),
   defineMcpTool("Build assembly list", buildApi.getBuildAssemblyListImplementation, { readOnly: true }),
   defineMcpTool("Build allocations of a part", buildApi.getPartBuildAllocationsImplementation, { readOnly: true }),
   defineMcpTool("Production builds of a part", buildApi.getPartProductionBuildsImplementation, { readOnly: true }),

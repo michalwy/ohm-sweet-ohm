@@ -54,9 +54,10 @@ instance on each download, it bundles the connector entry (this instance's MCP a
 `BETTER_AUTH_URL`) with skills kept in the repository as Markdown files.
 A tool can also point at an **MCP App view** (#355, [ADR 0033](../decisions/0033-mcp-app-views.md),
 `src/server/mcp/apps/`): an interactive page served as a `ui://` resource that hosts supporting MCP
-Apps render in the conversation — a read-only parts and stock table for `list_parts`, and the design
+Apps render in the conversation — a read-only parts and stock table for `list_parts`, the design
 shortage for `analyze_shortage` (#359), which can add what is missing to a shopping list through
-`add_shopping_list_items`. Tool results are unchanged by them.
+`add_shopping_list_items`, and a build's pick list for `get_build_pick_list` (#360), whose ticks
+assemble designators through `assemble_build_designator`. Tool results are unchanged by them.
 
 [ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16) moved the MCP server to the
 SDK's second generation, `@modelcontextprotocol/server` (#345), which serves protocol revision

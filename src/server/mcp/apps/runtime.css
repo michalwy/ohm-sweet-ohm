@@ -210,3 +210,83 @@ ul {
   margin: 4px 0 0;
   padding-left: 20px;
 }
+
+/* Progress, ticks and segmented filters (the build pick list view, #360). */
+.progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.progress progress {
+  width: 80px;
+  height: 6px;
+  accent-color: var(--color-text-success, #2f855a);
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 0;
+}
+
+.segmented button.action {
+  border-radius: 0;
+}
+
+.segmented button.action:first-child {
+  border-radius: var(--border-radius-sm, 6px) 0 0 var(--border-radius-sm, 6px);
+}
+
+.segmented button.action:last-child {
+  border-radius: 0 var(--border-radius-sm, 6px) var(--border-radius-sm, 6px) 0;
+}
+
+button.action.selected {
+  background: var(--color-background-inverse, ButtonText);
+  color: var(--color-text-inverse, ButtonFace);
+}
+
+.badge.success {
+  color: var(--color-text-success, #2f855a);
+}
+
+tr.part-head > th,
+tr.part-head > td {
+  padding-top: 10px;
+  font-weight: var(--font-weight-normal, 400);
+  vertical-align: middle;
+}
+
+.units {
+  display: grid;
+  gap: 4px;
+}
+
+.unit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.unit-label {
+  min-width: 4.5em;
+  color: var(--color-text-secondary, GrayText);
+}
+
+label.tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  cursor: pointer;
+}
+
+label.tick.done {
+  color: var(--color-text-success, #2f855a);
+}
+
+label.tick input:disabled {
+  cursor: default;
+}

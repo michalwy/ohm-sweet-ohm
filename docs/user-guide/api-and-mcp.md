@@ -286,6 +286,30 @@ create lists: when the workspace has none, create one in OSO (or ask Claude to),
 lists**. Claude Code and other clients that do not show such views get the same analysis as text, as
 before.
 
+#### A build's pick list in the conversation
+
+When Claude gets a build's pick list through the connector (for example *"Give me the pick list for
+the amplifier build"*), claude.ai and Claude Desktop can show it as an **interactive checklist** to
+work through while assembling:
+
+- **Grouped by part**: each part's catalog number, manufacturer and category, and below it every
+  storage location it is taken from, with the quantity to **Pick** there and the **Designators** it
+  goes to — per unit when the build makes more than one.
+- **Progress**: placed of total for each part and for the whole build. **To place** hides the parts
+  already placed; **All parts** shows every part. **Refresh** reloads the build, for example after
+  assembling in OSO meanwhile.
+- **Ticks**: once the build is **Started** or **In progress**, tick a designator when it is placed.
+  A tick **assembles** that designator in OSO, exactly as the build's **Assemble** does: its part is
+  taken from that location's stock and its reservation released, and the last one completes the
+  build and receives the output part. A tick cannot be taken back, as an assembled designator
+  cannot in OSO.
+- While the build is still **Allocating**, the view shows what to gather and the designators of the
+  lines it is for, with nothing to tick yet: start the build in OSO (or ask Claude to) first.
+
+Assembling is the only change the view makes. It needs a connection that may write builds, and your
+role must allow it; otherwise the view shows the refusal. Claude Code and other clients that do not
+show such views get the same pick list as text, as before.
+
 ### Claude plugin
 
 A **plugin** bundles the same connection with **skills**: short instructions that teach Claude

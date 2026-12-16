@@ -120,6 +120,35 @@ data — by the owner's decision recorded in #359: it adds to a shopping list, a
 - The view's pure part (`OsoDesignShortage`: the rows, the add call's arguments, the verdict) runs
   without a page, so the unit and integration suites run the view's own code for what it sends.
 
+### 7. The build pick list view (#360)
+
+`get_build_pick_list` → `ui://ohm-sweet-ohm/build-pick-list`, a checklist to work through while
+assembling, by the owner's decision recorded in #360.
+
+- **What it shows** is the tool's pick list regrouped **by part** (#360: "grouped by part"): per
+  part its locations, the quantity to pick at each and the designators it goes to, per physical
+  unit when the build makes more than one; placed of total per part and for the build.
+- **Designators** are not in the pick list's result, which the view does not extend (§ 1). It reads
+  them through the host: `get_build_assembly_list` for a started build (one entry per designator and
+  unit, with the assignment id), `get_build`'s lines for a build being allocated (the designators of
+  the lines allocating that part from that location — text only, nothing to tick).
+- **A tick is recorded** through `assemble_build_designator`, the tool behind the app's own
+  **Assemble** on a build's designator — #360's "the existing build tools … have a place for it".
+  It has that tool's effects and no other: the part is issued from its source location, the
+  reservation released, the last one completes the build. **(reading)** Placing a designator is
+  assembling it: the app has no other per-designator record, and a session-only tick would be lost
+  when the view loads again (Claude's design guidelines: "store on your server anything that you
+  need to keep"). The view adds no build state and no confirmation of its own; it says before the
+  first tick that a tick takes stock and cannot be undone, as an assembled designator cannot.
+- **(reading)** A tick answered `designator-already-assembled` (assembled meanwhile in the app or by
+  another call) is shown as placed: that is what the tick asserts, and nothing was issued twice.
+- **(reading)** Only `get_build_pick_list` points at the view. `get_build_assembly_list` lists the
+  same designators per unit, but #360 names the pick-list tool, and a second pointer would mean a
+  second result shape for one view.
+- **(reading)** No **Assemble whole unit** in the view: #360 asks for a tick per designator.
+- The view's pure part (`OsoBuildPickList`: grouping, progress, the assemble call's arguments) runs
+  without a page; the integration suite runs it against a real started build.
+
 ## Rejected
 
 - **Loading the SDK from a CDN** (Claude's quickstart does): a third party in the view's supply chain
@@ -137,7 +166,8 @@ data — by the owner's decision recorded in #359: it adds to a shopping list, a
 
 - Adding a view (#356, #359, #360) is a `views.ts` entry, a script using `OsoMcpView`, and `view` on
   its tool. Views that change data need their own decision: the pilot's "read-only" is the pilot's
-  (#359's decision: the shortage view adds to a shopping list, § 6).
+  (#359's decision: the shortage view adds to a shopping list, § 6; #360's: the pick list view
+  assembles ticked designators, § 7).
 - A host that supports MCP Apps shows the table; every other client sees no change, except the
   `resources` capability and the tool's `_meta` in `tools/list` (`tests/integration/records/`).
 - An ext-apps update that changes the bundle's shape fails the unit tests.
@@ -159,3 +189,8 @@ data — by the owner's decision recorded in #359: it adds to a shopping list, a
   tag still names 2.0.4); Claude's quickstart still uses ext-apps 1.7.5 and `callServerTool`; its
   design guidelines list "confirming or executing a prepared action, such as … Save" among what a
   view does itself, which is what the shortage view's **Add** is. No difference that changes § 1–5.
+- Re-checked for #360 the same day: ext-apps 2.1.0 is still the newest release. The design
+  guidelines name **"Mark complete"** among the prepared actions a view executes itself, and say a
+  view starts again from its HTML when it loads again, so anything to keep is stored on the server —
+  why a tick is recorded by a tool (§ 7). They advise visible controls over menus, so the pick list
+  view's filter is a pair of buttons, not a select. No difference that changes § 1–6.

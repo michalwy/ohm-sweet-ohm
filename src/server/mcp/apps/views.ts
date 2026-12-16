@@ -10,15 +10,15 @@
  * A view shows a tool's result, and anything more it loads or changes goes through the server's
  * tools, called through the host as the connection's caller, with the permissions that caller has.
  * A view adds no operation the tools lack. Views are read-only unless their issue records the
- * owner's decision otherwise: the design shortage view (#359) adds to a shopping list, and nothing
- * else.
+ * owner's decision otherwise: the design shortage view (#359) adds to a shopping list, and the build
+ * pick list view (#360) assembles the designators the user ticks, and nothing else.
  *
  * To add a view: write its script next to this file (`<name>.js`, in the shape `parts-table.js`
  * has), add an entry here, and name it as `view` in the tool's `defineMcpTool` (`tools.ts`).
  * Pure, so the unit tests can load it.
  */
 
-export type McpAppViewName = "parts-table" | "design-shortage";
+export type McpAppViewName = "parts-table" | "design-shortage" | "build-pick-list";
 
 export type McpAppView = {
   name: McpAppViewName;
@@ -33,6 +33,7 @@ export type McpAppView = {
 
 const URI_PREFIX = "ui://ohm-sweet-ohm/";
 
+/** In the order their tools come in `tools.ts`, which is the order `resources/list` answers them in. */
 export const mcpAppViews: readonly McpAppView[] = [
   {
     name: "parts-table",
@@ -41,6 +42,14 @@ export const mcpAppViews: readonly McpAppView[] = [
     description:
       "An interactive, read-only table of the parts list_parts returned, with their stock: filter, sort, load more and open a part in OhmSweetOhm.",
     script: "parts-table.js"
+  },
+  {
+    name: "build-pick-list",
+    uri: `${URI_PREFIX}build-pick-list`,
+    title: "Build pick list",
+    description:
+      "What get_build_pick_list returned for a build, grouped by part: per storage location the quantity to pick and the designators it goes to, with placed-of-total progress per part and for the build. Ticking a designator of a started build assembles it, as assemble_build_designator does.",
+    script: "build-pick-list.js"
   },
   {
     name: "design-shortage",
