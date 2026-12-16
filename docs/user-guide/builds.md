@@ -45,7 +45,8 @@ sub-build. This is informational and does not block creating the build. See
 [Shortage Analysis](designs.md#shortage-analysis) for how it is calculated.
 
 While a build is **Allocating**, the shortage analysis is also accessible from the build detail
-panel. For any shortage line sourced by a sub-assembly, a **Create build** button appears next to
+panel. There the build's own allocations count as available to it, while what other builds hold
+(allocated or reserved) does not, and the analysis names those builds. For any shortage line sourced by a sub-assembly, a **Create build** button appears next to
 the sub-design name in the shortage modal. Clicking it closes the modal and opens the build
 creation dialog pre-filled with the sub-design's latest revision and the unmet quantity as the
 target quantity; the output location is pre-filled as above, otherwise you still need to choose
@@ -56,7 +57,8 @@ When the build is created, the chosen revision's bill of materials is **frozen**
 each BOM line becomes a build line. Each designator needs `target quantity` parts, so a line with
 designators `R1, R2, R3` and a target quantity of 2 requires 6 parts in total. The build also
 pre-fills a suggested allocation for each line from stock that is currently available, which you
-can adjust.
+can adjust. Stock that other builds have already allocated or reserved is left out of the
+suggestion, so a second build planned on the same parts starts without them.
 
 ## Build states
 

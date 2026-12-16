@@ -146,6 +146,9 @@ const start = async () => {
 
   // --- Lines ---
 
+  const formatHolder = (holder) =>
+    `${holder.designName} rev ${holder.revisionNumber} (${formatQty(holder.heldQty)} ${holder.state === "ALLOCATING" ? "allocated" : "reserved"})`;
+
   const lineColumns = [
     {
       key: "designators",
@@ -158,6 +161,10 @@ const start = async () => {
           line.matchCount === 0 ? el("span", { className: "badge warning" }, "No matching part") : null,
           line.matchCount > 0 && line.sourcingDesignName
             ? el("span", { className: "badge" }, `via ${line.sourcingDesignName}`)
+            : null,
+          // Other builds holding the line's parts (#420); absent from an older server's answer.
+          line.heldByOtherBuilds?.length
+            ? el("div", { className: "empty" }, `Held by other builds: ${line.heldByOtherBuilds.map(formatHolder).join(", ")}`)
             : null
         ])
     },
