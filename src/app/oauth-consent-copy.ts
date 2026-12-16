@@ -7,23 +7,29 @@ export const oauthConsentCopy = {
   redirectNote: "After you answer, you go back to {host}.",
   warning:
     "Only approve an app you are adding yourself, for example a custom connector you just added in claude.ai.",
-  workspaceLabel: "Workspace",
-  workspaceHelp: "The app acts in this workspace only.",
+  workspaceLabel: "Workspaces",
+  scopeSelected: "Chosen workspaces",
+  scopeSelectedHelp: "The app acts only in the workspaces you tick.",
+  scopeAll: "All workspaces",
+  scopeAllHelp:
+    "Every workspace you are a member of, including workspaces you create or join later, until you disconnect the app.",
   accessLabel: "Access",
   accessReadOnly: "Read-only",
-  accessReadOnlyHelp: "Read everything you can read in the workspace.",
+  accessReadOnlyHelp: "Read everything you can read in those workspaces.",
   accessReadWrite: "Read-write",
-  accessReadWriteHelp: "Read and change everything you can in the workspace.",
+  accessReadWriteHelp:
+    "Read and change everything you can in those workspaces. Where your role only lets you read, the app only reads too.",
   approve: "Approve",
   deny: "Deny",
-  settingsNote: "You can disconnect it at any time in Settings → Connected apps.",
+  settingsNote:
+    "You can disconnect it at any time in Settings → Connected apps. To change its workspaces or access, connect it again.",
   noWorkspaces: "You have no active workspace to connect. Create one first, then add the app again.",
   goToWorkspaces: "Go to workspaces",
   errorTitle: "This request cannot be completed",
   errors: {
     "unknown-client": "The app is not registered here. Remove it in the app and add it again.",
     "invalid-redirect-uri": "The app sent a return address it did not register.",
-    "workspace-not-found": "Choose one of your active workspaces.",
+    "workspace-not-found": "Choose at least one of your active workspaces, or all of them.",
     "invalid-access": "Choose an access level.",
     "signed-out": "Your session ended. Sign in and try again.",
     generic: "Something went wrong. Please try again."

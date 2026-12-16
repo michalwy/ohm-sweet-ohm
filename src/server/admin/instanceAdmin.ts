@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { User } from "@/generated/prisma/client";
-import type { WorkspaceActor } from "@/server/access-control/actor";
+import type { UserActor } from "@/server/access-control/actor";
 import { actorHasPermission } from "@/server/access-control/actor";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { prisma } from "@/server/db/prisma";
@@ -48,7 +48,7 @@ export async function getSessionInstanceAdmin(): Promise<Pick<User, "id" | "emai
  * `permission-denied`.
  */
 export async function requireInstanceAdminActor(
-  actor: WorkspaceActor,
+  actor: Pick<UserActor, "user" | "permissions">,
   { write }: { write: boolean }
 ): Promise<void> {
   if (!(await isInstanceAdmin(actor.user.id))) {

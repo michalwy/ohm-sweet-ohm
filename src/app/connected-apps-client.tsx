@@ -77,7 +77,11 @@ export function ConnectedAppsClient({ copy, initialApps }: ConnectedAppsClientPr
                       <span className="block text-xs text-[var(--color-text-muted)]">{app.redirectHost}</span>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2">{app.workspace.name}</td>
+                  <td className="px-3 py-2">
+                    {app.allWorkspaces
+                      ? copy.allWorkspaces
+                      : app.workspaces.map((workspace) => workspace.name).join(", ") || copy.noWorkspaces}
+                  </td>
                   <td className="px-3 py-2">
                     {app.access === "read-write" ? copy.accessReadWrite : copy.accessReadOnly}
                   </td>

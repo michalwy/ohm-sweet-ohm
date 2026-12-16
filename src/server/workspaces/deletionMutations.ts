@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
+import { moveOAuthGrantsOffWorkspace } from "@/server/oauth/oauthServer";
 
 export async function executeWorkspaceDeletion(
   workspaceId: string,
@@ -84,6 +85,10 @@ export async function deleteWorkspaceRows(
   await tx.unit.deleteMany({ where: { workspaceId } });
   // Organization cascades to OrganizationRole and SupplierManufacturerMappingStat
   await tx.organization.deleteMany({ where: { workspaceId } });
+
+  // A connected app that reaches other workspaces too must survive (#348): its pre-#348 column
+  // cascades with the workspace it names, so it is moved to another workspace of its scope first.
+  await moveOAuthGrantsOffWorkspace(tx, workspaceId);
 
   // Delete the workspace; remaining workspace-scoped tables (WorkspaceMember, Role,
   // ExchangeRate, integrations, etc.) are cleaned up by their CASCADE relations.

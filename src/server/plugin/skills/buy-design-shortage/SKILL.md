@@ -9,9 +9,10 @@ OSO's shortage analysis tells what is missing to build a design revision a numbe
 which purchasable parts to acquire. The parts go on a shopping list, and from there onto a
 purchase order for a supplier.
 
-1. Call `whoami` to see the workspace and your permissions. The analysis needs read access to
-   designs; adding to a shopping list needs write access to shopping lists, and making an order
-   write access to purchase orders.
+1. Call `whoami` to see the workspaces you can act in and your permissions in each. When there are
+   several, agree with the user which one, and pass its slug as `workspace` in every call. The
+   analysis needs read access to designs; adding to a shopping list needs write access to shopping
+   lists, and making an order write access to purchase orders.
 2. Find the design with `list_designs` and its revisions with `get_design`. Use the revision the
    user names, else ask which one; agree on the target quantity (how many units).
 3. Call `analyze_shortage`. Show the user the short lines (required, available on hand, incoming,

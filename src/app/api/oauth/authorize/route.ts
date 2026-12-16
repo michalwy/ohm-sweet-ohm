@@ -32,15 +32,16 @@ export async function POST(request: Request) {
 
   const approve = field("decision") === "approve";
   const access = field("access");
+  // "all" reaches every workspace of the user, later ones too; otherwise the ticked ones (#348).
+  const workspaces =
+    field("scope") === "all"
+      ? ("all" as const)
+      : form.getAll("workspaceId").filter((value): value is string => typeof value === "string");
   const result = await decideAuthorization(
     session.user.id,
     params,
     approve
-      ? {
-          approve: true,
-          workspaceId: field("workspaceId") ?? "",
-          access: access === "read-write" ? "read-write" : "read-only"
-        }
+      ? { approve: true, workspaces, access: access === "read-write" ? "read-write" : "read-only" }
       : { approve: false }
   );
 

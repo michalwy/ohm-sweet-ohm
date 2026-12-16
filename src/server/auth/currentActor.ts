@@ -11,20 +11,19 @@ import {
 } from "@/server/access-control/actor";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { auth } from "@/server/auth/auth";
-import { resolveOAuthActor } from "@/server/oauth/oauthServer";
 
 export type ActorRequest =
   /** A browser request: the Better Auth session cookie plus the workspace slug from the URL. */
   | { kind: "session"; workspaceSlug: string }
   /** An API or MCP request: a bearer token, which is bound to its own workspace. */
-  | { kind: "token"; token: string }
-  /** An MCP request from a connected app (#322): an OAuth access token, bound to its grant's workspace. */
-  | { kind: "oauth"; token: string };
+  | { kind: "token"; token: string };
 
 /**
  * The one server-side entry point that says who is acting, in which workspace, with which
  * permissions (ADR 0030, #271). `null` when the request is unauthenticated, the user is not a
- * member of the workspace, or the workspace is archived (unless `allowArchived`).
+ * member of the workspace, or the workspace is archived (unless `allowArchived`). A connected app's
+ * OAuth token may reach several workspaces, so the MCP server resolves it per call instead
+ * (`connectedAppAccess.ts`, #348).
  */
 export async function resolveWorkspaceActor(
   request: ActorRequest,
@@ -32,10 +31,6 @@ export async function resolveWorkspaceActor(
 ): Promise<WorkspaceActor | null> {
   if (request.kind === "token") {
     return resolveTokenActor(request.token, options);
-  }
-
-  if (request.kind === "oauth") {
-    return resolveOAuthActor(request.token);
   }
 
   const session = await auth.api.getSession({ headers: await headers() });

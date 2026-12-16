@@ -1,7 +1,7 @@
 import "server-only";
 
-import type { WorkspaceActor } from "@/server/access-control/actor";
-import { resolveMemberActor } from "@/server/access-control/actor";
+import type { Prisma, User } from "@/generated/prisma/client";
+import type { PermissionKey } from "@/server/access-control/permissions";
 import { resolveApiTokenPermissions } from "@/server/api-tokens/apiTokenPermissions";
 import { prisma } from "@/server/db/prisma";
 import {
@@ -37,10 +37,11 @@ import {
  * registration, the authorization code flow with PKCE (S256, always), refresh token rotation and
  * revocation, tied to the app's existing user accounts.
  *
- * A **grant** (a "connected app") is one user's approval of one client, bound to one of the user's
- * workspaces and an access preset. An access token acts exactly as a personal API token with that
- * preset would: as its user, in that workspace, with the preset ∩ the user's roles, re-checked on
- * every request through `resolveMemberActor`.
+ * A **grant** (a "connected app") is one user's approval of one client, with an access preset and
+ * a workspace scope: chosen workspaces or all of them (#348, ADR 0032 § 3). An access token acts as
+ * its user, in the one workspace each call names (or the only one it reaches), with the preset ∩ the
+ * user's roles there, re-checked on every request through `resolveMemberActor`
+ * (`connectedAppAccess.ts`).
  */
 
 export function getOAuthBaseUrl() {
@@ -261,16 +262,24 @@ export async function validateAuthorizationRequest(
   };
 }
 
+/** The most workspaces one approval may name; "all" has no limit. */
+export const MAX_GRANT_WORKSPACES = 100;
+
 export type AuthorizationDecision =
   | { approve: false }
-  | { approve: true; workspaceId: string; access: OAuthGrantAccess };
+  | {
+      approve: true;
+      /** "all": every workspace the user is a member of when a call is made, later ones too (#348). */
+      workspaces: "all" | readonly string[];
+      access: OAuthGrantAccess;
+    };
 
 /**
  * The signed-in user's answer on the consent screen. Approving creates (or replaces) the user's
- * grant for this client — the workspace and access of the latest approval win, and tokens issued
+ * grant for this client — the workspaces and access of the latest approval win, and tokens issued
  * under an earlier approval stop working — and returns the redirect carrying a single-use code.
  * Denying returns the `access_denied` redirect. The request is re-validated here: the consent
- * form's fields are never trusted.
+ * form's fields are never trusted, so every chosen workspace must be an active one of the user's.
  */
 export async function decideAuthorization(
   userId: string,
@@ -303,15 +312,30 @@ export async function decideAuthorization(
     return { ok: false, show: "invalid-access" };
   }
 
-  const membership = await prisma.workspaceMember.findFirst({
-    where: { userId, workspaceId: decision.workspaceId, workspace: { archivedAt: null } },
-    select: { id: true }
-  });
+  const allWorkspaces = decision.workspaces === "all";
+  const chosen = allWorkspaces ? [] : [...new Set(decision.workspaces)];
 
-  if (!membership) {
+  if (!allWorkspaces && (chosen.length === 0 || chosen.length > MAX_GRANT_WORKSPACES)) {
     return { ok: false, show: "workspace-not-found" };
   }
 
+  // The user's active workspaces, oldest membership first: every chosen one must be among them.
+  const memberships = await prisma.workspaceMember.findMany({
+    where: {
+      userId,
+      workspace: { archivedAt: null },
+      ...(allWorkspaces ? {} : { workspaceId: { in: chosen } })
+    },
+    orderBy: { createdAt: "asc" },
+    select: { workspaceId: true }
+  });
+
+  if (memberships.length === 0 || (!allWorkspaces && memberships.length !== chosen.length)) {
+    return { ok: false, show: "workspace-not-found" };
+  }
+
+  // The column a grant had before #348 keeps one workspace of the scope (see the schema).
+  const anchorWorkspaceId = memberships[0].workspaceId;
   const code = generateOAuthValue(OAUTH_CODE_PREFIX);
 
   await prisma.$transaction(async (tx) => {
@@ -319,26 +343,25 @@ export async function decideAuthorization(
       where: { clientId_userId: { clientId: request.client.id, userId } },
       select: { id: true }
     });
+    const scope = { workspaceId: anchorWorkspaceId, allWorkspaces, access: decision.access };
 
     const grant = existing
-      ? await tx.oAuthGrant.update({
-          where: { id: existing.id },
-          data: { workspaceId: decision.workspaceId, access: decision.access },
-          select: { id: true }
-        })
+      ? await tx.oAuthGrant.update({ where: { id: existing.id }, data: scope, select: { id: true } })
       : await tx.oAuthGrant.create({
-          data: {
-            clientId: request.client.id,
-            userId,
-            workspaceId: decision.workspaceId,
-            access: decision.access
-          },
+          data: { clientId: request.client.id, userId, ...scope },
           select: { id: true }
         });
 
     if (existing) {
       await tx.oAuthToken.deleteMany({ where: { grantId: grant.id } });
       await tx.oAuthAuthorizationCode.deleteMany({ where: { grantId: grant.id } });
+      await tx.oAuthGrantWorkspace.deleteMany({ where: { grantId: grant.id } });
+    }
+
+    if (!allWorkspaces) {
+      await tx.oAuthGrantWorkspace.createMany({
+        data: memberships.map(({ workspaceId }) => ({ grantId: grant.id, workspaceId }))
+      });
     }
 
     await tx.oAuthAuthorizationCode.create({
@@ -594,15 +617,30 @@ export function isOAuthAccessToken(value: string) {
 }
 
 /**
- * The actor for an OAuth access token: the grant's user, in the grant's workspace, with the
- * grant's preset intersected with the user's roles — the same `resolveMemberActor` sessions and
- * API tokens use. `null` for a malformed, unknown, expired or revoked token, a workspace the user
- * left, or an archived workspace.
+ * A connected app's access, as one valid OAuth access token presents it (#348, ADR 0032 § 3): the
+ * grant's user, its access preset as permission keys, and its scope. Which of the scope's
+ * workspaces it can act in — those the user is still a member of and that are not archived — is
+ * decided by `connectedAppAccess.ts` on every request.
  */
-export async function resolveOAuthActor(
+export type OAuthConnection = {
+  grantId: string;
+  user: User;
+  /** The grant's access preset as permission keys, before any role is intersected. */
+  permissions: PermissionKey[];
+  /** True: every workspace the user is a member of when a call is made. */
+  allWorkspaces: boolean;
+  /** The chosen workspaces, when not `allWorkspaces`. */
+  workspaceIds: string[];
+};
+
+/**
+ * The connection an OAuth access token belongs to; `null` for a malformed, unknown, expired or
+ * revoked token. Nothing here says the connection can act anywhere: see `connectedAppAccess.ts`.
+ */
+export async function resolveOAuthConnection(
   value: string,
   now: Date = new Date()
-): Promise<WorkspaceActor | null> {
+): Promise<OAuthConnection | null> {
   if (!isWellFormedOAuthValue(value, OAUTH_ACCESS_TOKEN_PREFIX)) {
     return null;
   }
@@ -611,7 +649,15 @@ export async function resolveOAuthActor(
     where: { accessTokenHash: hashOAuthValue(value) },
     select: {
       accessTokenExpiresAt: true,
-      grant: { select: { id: true, userId: true, workspaceId: true, access: true } }
+      grant: {
+        select: {
+          id: true,
+          access: true,
+          allWorkspaces: true,
+          user: true,
+          workspaces: { select: { workspaceId: true } }
+        }
+      }
     }
   });
 
@@ -619,31 +665,59 @@ export async function resolveOAuthActor(
     return null;
   }
 
-  const actor = await resolveMemberActor(
-    {
-      userId: token.grant.userId,
-      workspace: { id: token.grant.workspaceId },
-      tokenPermissions: isOAuthGrantAccess(token.grant.access)
-        ? resolveApiTokenPermissions(token.grant.access, [])
-        : []
+  const { grant } = token;
+
+  return {
+    grantId: grant.id,
+    user: grant.user,
+    permissions: isOAuthGrantAccess(grant.access) ? resolveApiTokenPermissions(grant.access, []) : [],
+    allWorkspaces: grant.allWorkspaces,
+    workspaceIds: grant.workspaces.map(({ workspaceId }) => workspaceId)
+  };
+}
+
+/** Records that a connected app was used, to the minute (Settings → Connected apps). */
+export async function recordOAuthGrantUse(grantId: string, now: Date = new Date()) {
+  await prisma.oAuthGrant.updateMany({
+    where: {
+      id: grantId,
+      OR: [
+        { lastUsedAt: null },
+        { lastUsedAt: { lt: new Date(now.getTime() - LAST_USED_RESOLUTION_MS) } }
+      ]
     },
-    { allowArchived: false }
-  );
+    data: { lastUsedAt: now }
+  });
+}
 
-  if (actor) {
-    await prisma.oAuthGrant.updateMany({
-      where: {
-        id: token.grant.id,
-        OR: [
-          { lastUsedAt: null },
-          { lastUsedAt: { lt: new Date(now.getTime() - LAST_USED_RESOLUTION_MS) } }
-        ]
-      },
-      data: { lastUsedAt: now }
-    });
+/**
+ * Before a workspace is deleted: a grant whose pre-#348 column names it, but whose scope reaches
+ * other workspaces too, is moved to one of them, so that the column's cascade does not delete the
+ * whole connection. A grant left with no other workspace is deleted with the workspace, as before.
+ */
+export async function moveOAuthGrantsOffWorkspace(tx: Prisma.TransactionClient, workspaceId: string) {
+  const grants = await tx.oAuthGrant.findMany({
+    where: { workspaceId },
+    select: { id: true, userId: true, allWorkspaces: true }
+  });
+
+  for (const grant of grants) {
+    const next = grant.allWorkspaces
+      ? await tx.workspaceMember.findFirst({
+          where: { userId: grant.userId, workspaceId: { not: workspaceId } },
+          orderBy: { createdAt: "asc" },
+          select: { workspaceId: true }
+        })
+      : await tx.oAuthGrantWorkspace.findFirst({
+          where: { grantId: grant.id, workspaceId: { not: workspaceId } },
+          orderBy: { createdAt: "asc" },
+          select: { workspaceId: true }
+        });
+
+    if (next) {
+      await tx.oAuthGrant.update({ where: { id: grant.id }, data: { workspaceId: next.workspaceId } });
+    }
   }
-
-  return actor;
 }
 
 // --- Connected apps (Settings) ------------------------------------------------------------------
@@ -652,7 +726,10 @@ export type ConnectedApp = {
   id: string;
   name: string;
   redirectHost: string;
-  workspace: { id: string; name: string; slug: string };
+  /** True: the app reaches every workspace of the user, later ones too (#348). */
+  allWorkspaces: boolean;
+  /** The chosen workspaces the user is still a member of, oldest membership first; empty for "all". */
+  workspaces: { id: string; name: string; slug: string }[];
   access: OAuthGrantAccess;
   connectedAt: Date;
   lastUsedAt: Date | null;
@@ -676,20 +753,33 @@ export async function listConnectedApps(userId: string): Promise<ConnectedApp[]>
       access: true,
       createdAt: true,
       lastUsedAt: true,
+      allWorkspaces: true,
       client: { select: { name: true, redirectUris: true } },
-      workspace: { select: { id: true, name: true, slug: true } }
+      workspaces: { select: { workspaceId: true } }
     }
   });
+  const memberships = await prisma.workspaceMember.findMany({
+    where: { userId },
+    orderBy: { createdAt: "asc" },
+    select: { workspace: { select: { id: true, name: true, slug: true } } }
+  });
 
-  return grants.map((grant) => ({
-    id: grant.id,
-    name: grant.client.name,
-    redirectHost: hostOf(grant.client.redirectUris[0]),
-    workspace: grant.workspace,
-    access: isOAuthGrantAccess(grant.access) ? grant.access : "read-only",
-    connectedAt: grant.createdAt,
-    lastUsedAt: grant.lastUsedAt
-  }));
+  return grants.map((grant) => {
+    const chosen = new Set(grant.workspaces.map(({ workspaceId }) => workspaceId));
+
+    return {
+      id: grant.id,
+      name: grant.client.name,
+      redirectHost: hostOf(grant.client.redirectUris[0]),
+      allWorkspaces: grant.allWorkspaces,
+      workspaces: grant.allWorkspaces
+        ? []
+        : memberships.map(({ workspace }) => workspace).filter(({ id }) => chosen.has(id)),
+      access: isOAuthGrantAccess(grant.access) ? grant.access : "read-only",
+      connectedAt: grant.createdAt,
+      lastUsedAt: grant.lastUsedAt
+    };
+  });
 }
 
 /**

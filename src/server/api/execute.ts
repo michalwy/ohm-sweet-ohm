@@ -2,7 +2,13 @@ import "server-only";
 
 import type { z } from "zod";
 
-import { actorHasPermission, type WorkspaceActor } from "@/server/access-control/actor";
+import {
+  actorHasPermission,
+  isWorkspaceActor,
+  userActorFromWorkspaceActor,
+  type UserActor,
+  type WorkspaceActor
+} from "@/server/access-control/actor";
 import {
   parseOperationInput,
   type Operation,
@@ -29,19 +35,39 @@ export type WithoutRecordUrl<T> = T extends readonly (infer U)[]
     ? { [K in keyof T as K extends "url" ? never : K]: WithoutRecordUrl<T[K]> }
     : T;
 
+/**
+ * An operation acts either **in a workspace** (`implementOperation`: almost every one) or **for the
+ * user** (`implementUserOperation`: `whoami`, the user's workspaces, preferences, feedback, the token
+ * and connected-app lists, the administrator's tools — ADR 0032 § 3). The adapters choose the
+ * workspace of a workspace operation before it runs (#348); a user operation has none.
+ */
 export type OperationImplementation<
   TInput extends z.ZodType = z.ZodType,
   TOutput extends z.ZodType = z.ZodType
-> = {
-  operation: Operation<TInput, TOutput>;
-  run: (actor: WorkspaceActor, input: z.output<TInput>) => Promise<WithoutRecordUrl<z.input<TOutput>>>;
-};
+> =
+  | {
+      actsIn: "workspace";
+      operation: Operation<TInput, TOutput>;
+      run(actor: WorkspaceActor, input: z.output<TInput>): Promise<WithoutRecordUrl<z.input<TOutput>>>;
+    }
+  | {
+      actsIn: "user";
+      operation: Operation<TInput, TOutput>;
+      run(actor: UserActor, input: z.output<TInput>): Promise<WithoutRecordUrl<z.input<TOutput>>>;
+    };
 
 export function implementOperation<TInput extends z.ZodType, TOutput extends z.ZodType>(
   operation: Operation<TInput, TOutput>,
   run: (actor: WorkspaceActor, input: z.output<TInput>) => Promise<WithoutRecordUrl<z.input<TOutput>>>
 ): OperationImplementation<TInput, TOutput> {
-  return { operation, run };
+  return { actsIn: "workspace", operation, run };
+}
+
+export function implementUserOperation<TInput extends z.ZodType, TOutput extends z.ZodType>(
+  operation: Operation<TInput, TOutput>,
+  run: (actor: UserActor, input: z.output<TInput>) => Promise<WithoutRecordUrl<z.input<TOutput>>>
+): OperationImplementation<TInput, TOutput> {
+  return { actsIn: "user", operation, run };
 }
 
 /** An operation's failure: the shared error shape plus the HTTP status REST answers with. */
@@ -65,11 +91,29 @@ export function permissionDeniedFailure(permission: string): OperationFailure {
  * that does not match its own schema is a server defect (500), never sent half-checked.
  */
 export async function executeOperation<TInput extends z.ZodType, TOutput extends z.ZodType>(
-  actor: WorkspaceActor,
+  actor: WorkspaceActor | UserActor,
   implementation: OperationImplementation<TInput, TOutput>,
   rawInput: unknown
 ): Promise<OperationResult<z.output<TOutput>>> {
   const { operation } = implementation;
+  let run: (input: z.output<TInput>) => Promise<WithoutRecordUrl<z.input<TOutput>>>;
+  let workspaceSlug: string;
+
+  if (implementation.actsIn === "workspace") {
+    if (!isWorkspaceActor(actor)) {
+      // An adapter must choose the workspace before a workspace operation runs.
+      console.error(`Operation ${operation.name} was called without a workspace`);
+      return { ok: false, ...internalErrorFailure() };
+    }
+
+    run = (input) => implementation.run(actor, input);
+    workspaceSlug = actor.workspace.slug;
+  } else {
+    const userActor = isWorkspaceActor(actor) ? userActorFromWorkspaceActor(actor) : actor;
+
+    run = (input) => implementation.run(userActor, input);
+    workspaceSlug = userActor.defaultWorkspace?.slug ?? "";
+  }
 
   if (operation.permission !== null && !actorHasPermission(actor, operation.permission)) {
     return { ok: false, ...permissionDeniedFailure(operation.permission) };
@@ -84,14 +128,12 @@ export async function executeOperation<TInput extends z.ZodType, TOutput extends
   let result: WithoutRecordUrl<z.input<TOutput>>;
 
   try {
-    result = await implementation.run(actor, input.data);
+    result = await run(input.data);
   } catch (error) {
     return { ok: false, ...toOperationFailure(error) };
   }
 
-  const output = operation.output.safeParse(
-    addRecordUrls(operation.output, result, actor.workspace.slug)
-  );
+  const output = operation.output.safeParse(addRecordUrls(operation.output, result, workspaceSlug));
 
   if (!output.success) {
     console.error(`Operation ${operation.name} returned output outside its schema`, output.error);

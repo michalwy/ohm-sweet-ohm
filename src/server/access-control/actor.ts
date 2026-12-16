@@ -154,7 +154,64 @@ export async function resolveTokenActor(
   return actor;
 }
 
-export function actorHasPermission(actor: WorkspaceActor, permission: PermissionKey) {
+/** A workspace's id, name and slug: how a caller is told which workspace it acts in. */
+export type WorkspaceSummary = Pick<ActorWorkspace, "id" | "name" | "slug">;
+
+/**
+ * Who is acting for operations that act for the user rather than in a workspace (ADR 0032 § 3):
+ * `whoami`, the user's workspace list and lifecycle, display preferences, feedback, the token and
+ * connected-app lists, the administrator's tools. There is no workspace of the call, so there is no
+ * role to intersect with.
+ *
+ * - A connected app's (#348) actor holds its grant's own access preset, and sees only the
+ *   workspaces of its scope.
+ * - A workspace-bound actor (a session, or a personal API token until #349) is turned into one by
+ *   `userActorFromWorkspaceActor`: its permissions are those it holds in its workspace, and it sees
+ *   every workspace of its user, as before #348.
+ */
+export type UserActor = {
+  source: "session" | "token";
+  user: User;
+  permissions: EffectivePermissions;
+  /** Whether the caller reaches every workspace of its user, including ones created or joined later. */
+  reachesAllWorkspaces: boolean;
+  /** The active workspaces a workspace operation of the caller may act in, oldest membership first. */
+  reachableWorkspaces: readonly WorkspaceSummary[];
+  /** The workspace a call that names none acts in; `null` when the caller reaches several or none. */
+  defaultWorkspace: WorkspaceSummary | null;
+  /**
+   * The workspaces the user's workspace list, archiving and restoring may see (#348: a connected
+   * app's scope is a hard boundary); `null` for every workspace of the user.
+   */
+  visibleWorkspaceIds: readonly string[] | null;
+  /** The permissions the caller holds when it acts in one of its user's workspaces; empty where it cannot. */
+  permissionsIn: (workspaceId: string) => Promise<EffectivePermissions>;
+};
+
+export function isWorkspaceActor(actor: WorkspaceActor | UserActor): actor is WorkspaceActor {
+  return "workspace" in actor;
+}
+
+export function userActorFromWorkspaceActor(actor: WorkspaceActor): UserActor {
+  const workspace = { id: actor.workspace.id, name: actor.workspace.name, slug: actor.workspace.slug };
+
+  return {
+    source: actor.source,
+    user: actor.user,
+    permissions: actor.permissions,
+    reachesAllWorkspaces: false,
+    reachableWorkspaces: [workspace],
+    defaultWorkspace: workspace,
+    visibleWorkspaceIds: null,
+    permissionsIn: async (workspaceId) =>
+      workspaceId === actor.workspace.id ? actor.permissions : new Set<PermissionKey>()
+  };
+}
+
+export function actorHasPermission(
+  actor: Pick<WorkspaceActor | UserActor, "permissions">,
+  permission: PermissionKey
+) {
   return permissionSetGrants(actor.permissions, permission);
 }
 

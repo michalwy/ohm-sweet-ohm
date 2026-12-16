@@ -1,6 +1,6 @@
 import "server-only";
 
-import { implementOperation } from "@/server/api/execute";
+import { implementUserOperation } from "@/server/api/execute";
 import { getRegistrationState, setRegistrationOpen, type RegistrationState } from "@/server/auth/registration";
 
 import {
@@ -26,19 +26,19 @@ export function toRegistrationOutput(state: RegistrationState) {
   return { ...state, updatedAt: state.updatedAt?.toISOString() ?? null };
 }
 
-export const adminListUsersImplementation = implementOperation(adminListUsersOperation, async (actor) => {
+export const adminListUsersImplementation = implementUserOperation(adminListUsersOperation, async (actor) => {
   await requireInstanceAdminActor(actor, { write: false });
 
   return { users: (await listAdminUsers()).map(toAdminUserOutput) };
 });
 
-export const adminGetUserImplementation = implementOperation(adminGetUserOperation, async (actor, input) => {
+export const adminGetUserImplementation = implementUserOperation(adminGetUserOperation, async (actor, input) => {
   await requireInstanceAdminActor(actor, { write: false });
 
   return toAdminUserOutput(await getAdminUser(input.userId));
 });
 
-export const adminDeleteUserImplementation = implementOperation(
+export const adminDeleteUserImplementation = implementUserOperation(
   adminDeleteUserOperation,
   async (actor, input) => {
     await requireInstanceAdminActor(actor, { write: true });
@@ -47,7 +47,7 @@ export const adminDeleteUserImplementation = implementOperation(
   }
 );
 
-export const adminDeleteUserDataImplementation = implementOperation(
+export const adminDeleteUserDataImplementation = implementUserOperation(
   adminDeleteUserDataOperation,
   async (actor, input) => {
     await requireInstanceAdminActor(actor, { write: true });
@@ -56,7 +56,7 @@ export const adminDeleteUserDataImplementation = implementOperation(
   }
 );
 
-export const adminGetStorageUsageImplementation = implementOperation(
+export const adminGetStorageUsageImplementation = implementUserOperation(
   adminGetStorageUsageOperation,
   async (actor) => {
     await requireInstanceAdminActor(actor, { write: false });
@@ -65,7 +65,7 @@ export const adminGetStorageUsageImplementation = implementOperation(
   }
 );
 
-export const adminGetRegistrationImplementation = implementOperation(
+export const adminGetRegistrationImplementation = implementUserOperation(
   adminGetRegistrationOperation,
   async (actor) => {
     await requireInstanceAdminActor(actor, { write: false });
@@ -74,7 +74,7 @@ export const adminGetRegistrationImplementation = implementOperation(
   }
 );
 
-export const adminSetRegistrationOpenImplementation = implementOperation(
+export const adminSetRegistrationOpenImplementation = implementUserOperation(
   adminSetRegistrationOpenOperation,
   async (actor, input) => {
     await requireInstanceAdminActor(actor, { write: true });

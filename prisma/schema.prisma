@@ -13,8 +13,8 @@ model Part {
   unitId              String
   defaultLocationId   String?
   currentStock        Decimal  @default(0)
-  plannedQty          Decimal  @db.Decimal @default(0)
-  onOrderQty          Decimal  @db.Decimal @default(0)
+  plannedQty          Decimal  @default(0) @db.Decimal
+  onOrderQty          Decimal  @default(0) @db.Decimal
   reservedQty         Decimal  @default(0)
   allocatedQty        Decimal  @default(0)
   inProductionQty     Decimal  @default(0)
@@ -31,18 +31,18 @@ model Part {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  unit              Unit                 @relation(fields: [unitId], references: [id], onDelete: Restrict)
-  defaultLocation   StorageLocation?     @relation("PartDefaultLocation", fields: [defaultLocationId], references: [id], onDelete: SetNull)
-  manufacturer      Organization         @relation("PartManufacturer", fields: [manufacturerId], references: [id], onDelete: Restrict)
-  primaryCategory   PartCategory?        @relation("PartPrimaryCategory", fields: [primaryCategoryId], references: [id], onDelete: SetNull)
-  secondaryCategory PartCategory?        @relation("PartSecondaryCategory", fields: [secondaryCategoryId], references: [id], onDelete: SetNull)
-  attributeValues    PartAttributeValue[]
-  inventoryEntries   InventoryEntry[]
-  shoppingListItems  ShoppingListItem[]
-  purchaseOrderItems PurchaseOrderItem[]
-  assembledByDesign  Design?             @relation("DesignOutputPart")
-  pinnedByBomLineItems BomLineItem[]     @relation("BomLineItemPinnedPart")
+  workspace                  Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  unit                       Unit                        @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  defaultLocation            StorageLocation?            @relation("PartDefaultLocation", fields: [defaultLocationId], references: [id], onDelete: SetNull)
+  manufacturer               Organization                @relation("PartManufacturer", fields: [manufacturerId], references: [id], onDelete: Restrict)
+  primaryCategory            PartCategory?               @relation("PartPrimaryCategory", fields: [primaryCategoryId], references: [id], onDelete: SetNull)
+  secondaryCategory          PartCategory?               @relation("PartSecondaryCategory", fields: [secondaryCategoryId], references: [id], onDelete: SetNull)
+  attributeValues            PartAttributeValue[]
+  inventoryEntries           InventoryEntry[]
+  shoppingListItems          ShoppingListItem[]
+  purchaseOrderItems         PurchaseOrderItem[]
+  assembledByDesign          Design?                     @relation("DesignOutputPart")
+  pinnedByBomLineItems       BomLineItem[]               @relation("BomLineItemPinnedPart")
   buildLineAllocations       BuildLineAllocation[]
   buildDesignatorAssignments BuildDesignatorAssignment[]
 
@@ -75,8 +75,8 @@ model Design {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  workspace  Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  outputPart Part           @relation("DesignOutputPart", fields: [outputPartId], references: [id], onDelete: Restrict)
+  workspace  Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  outputPart Part             @relation("DesignOutputPart", fields: [outputPartId], references: [id], onDelete: Restrict)
   revisions  DesignRevision[]
 
   @@index([workspaceId, name])
@@ -92,8 +92,8 @@ model DesignRevision {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  design    Design    @relation(fields: [designId], references: [id], onDelete: Cascade)
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  design    Design        @relation(fields: [designId], references: [id], onDelete: Cascade)
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   lineItems BomLineItem[]
   builds    Build[]
 
@@ -124,11 +124,11 @@ model BomLineItem {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  workspace  Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  revision   DesignRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
-  category   PartCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  pinnedPart Part?          @relation("BomLineItemPinnedPart", fields: [pinnedPartId], references: [id], onDelete: SetNull)
-  matchers   BomMatcher[]
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  revision       DesignRevision  @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  category       PartCategory?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  pinnedPart     Part?           @relation("BomLineItemPinnedPart", fields: [pinnedPartId], references: [id], onDelete: SetNull)
+  matchers       BomMatcher[]
   buildLineItems BuildLineItem[]
 
   @@index([workspaceId])
@@ -147,8 +147,8 @@ model BomMatcher {
   booleanValue      Boolean?
   choiceOptionId    String?
   displayValue      String?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
   workspace    Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   lineItem     BomLineItem            @relation(fields: [lineItemId], references: [id], onDelete: Cascade)
@@ -194,7 +194,7 @@ model Build {
 }
 
 model BuildLineItem {
-  id                  String  @id @default(cuid())
+  id                  String   @id @default(cuid())
   workspaceId         String
   buildId             String
   sourceBomLineItemId String?
@@ -204,11 +204,11 @@ model BuildLineItem {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  build            Build            @relation(fields: [buildId], references: [id], onDelete: Cascade)
-  sourceBomLineItem BomLineItem?    @relation(fields: [sourceBomLineItemId], references: [id], onDelete: SetNull)
-  allocations      BuildLineAllocation[]
-  assignments      BuildDesignatorAssignment[]
+  workspace         Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  build             Build                       @relation(fields: [buildId], references: [id], onDelete: Cascade)
+  sourceBomLineItem BomLineItem?                @relation(fields: [sourceBomLineItemId], references: [id], onDelete: SetNull)
+  allocations       BuildLineAllocation[]
+  assignments       BuildDesignatorAssignment[]
 
   @@index([workspaceId])
   @@index([buildId])
@@ -241,17 +241,17 @@ model BuildLineAllocation {
 /// used at that designator for that specific unit of the build's targetQuantity run. Generated by
 /// distribution at STARTED; one row per (designator, unitIndex).
 model BuildDesignatorAssignment {
-  id                String    @id @default(cuid())
-  workspaceId       String
-  buildLineItemId   String
-  designator        String
-  unitIndex         Int
-  partId            String?
-  sourceLocationId  String?
-  assembled         Boolean   @default(false)
-  assembledAt       DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id               String    @id @default(cuid())
+  workspaceId      String
+  buildLineItemId  String
+  designator       String
+  unitIndex        Int
+  partId           String?
+  sourceLocationId String?
+  assembled        Boolean   @default(false)
+  assembledAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   buildLineItem  BuildLineItem    @relation(fields: [buildLineItemId], references: [id], onDelete: Cascade)
@@ -292,13 +292,13 @@ model StorageLocation {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  workspace             Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  parent                StorageLocation?  @relation("StorageLocationTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children              StorageLocation[] @relation("StorageLocationTree")
-  defaultForParts       Part[]            @relation("PartDefaultLocation")
-  defaultForWorkspaces  Workspace[]       @relation("WorkspaceDefaultLocation")
-  inventoryEntriesFrom  InventoryEntry[]  @relation("InventoryEntryFromLocation")
-  inventoryEntriesTo    InventoryEntry[]  @relation("InventoryEntryToLocation")
+  workspace              Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent                 StorageLocation?            @relation("StorageLocationTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children               StorageLocation[]           @relation("StorageLocationTree")
+  defaultForParts        Part[]                      @relation("PartDefaultLocation")
+  defaultForWorkspaces   Workspace[]                 @relation("WorkspaceDefaultLocation")
+  inventoryEntriesFrom   InventoryEntry[]            @relation("InventoryEntryFromLocation")
+  inventoryEntriesTo     InventoryEntry[]            @relation("InventoryEntryToLocation")
   buildAllocationSources BuildLineAllocation[]       @relation("BuildAllocationSourceLocation")
   buildDesignatorSources BuildDesignatorAssignment[] @relation("BuildDesignatorSourceLocation")
   buildOutputs           Build[]                     @relation("BuildOutputLocation")
@@ -318,26 +318,26 @@ enum InventoryEntryType {
 }
 
 model InventoryEntry {
-  id                  String             @id @default(cuid())
-  workspaceId         String
-  partId              String
-  entryType           InventoryEntryType
-  quantity            Decimal
-  fromLocationId      String?
-  toLocationId        String?
-  note                String?
+  id                   String             @id @default(cuid())
+  workspaceId          String
+  partId               String
+  entryType            InventoryEntryType
+  quantity             Decimal
+  fromLocationId       String?
+  toLocationId         String?
+  note                 String?
   unitCost             Decimal?
   costCurrency         String?
   unitCostPrimary      Decimal?
-  unitGrossCostPrimary Decimal? @db.Decimal
+  unitGrossCostPrimary Decimal?           @db.Decimal
   createdByUserId      String?
-  createdAt           DateTime           @default(now())
+  createdAt            DateTime           @default(now())
 
-  workspace           Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  part                Part               @relation(fields: [partId], references: [id], onDelete: Cascade)
-  fromLocation        StorageLocation?   @relation("InventoryEntryFromLocation", fields: [fromLocationId], references: [id], onDelete: Restrict)
-  toLocation          StorageLocation?   @relation("InventoryEntryToLocation", fields: [toLocationId], references: [id], onDelete: Restrict)
-  createdByUser       User?              @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  part          Part             @relation(fields: [partId], references: [id], onDelete: Cascade)
+  fromLocation  StorageLocation? @relation("InventoryEntryFromLocation", fields: [fromLocationId], references: [id], onDelete: Restrict)
+  toLocation    StorageLocation? @relation("InventoryEntryToLocation", fields: [toLocationId], references: [id], onDelete: Restrict)
+  createdByUser User?            @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, partId, createdAt])
   @@index([workspaceId, fromLocationId])
@@ -364,14 +364,14 @@ model Attribute {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
-  workspace            Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  choiceOptions        AttributeChoiceOption[]
-  categoryAttributes   CategoryAttribute[]
-  workspaceAttributes  WorkspaceAttribute[]
-  partValues           PartAttributeValue[]
-  valueForCategories   PartCategory[]          @relation("PartCategoryValueAttribute")
+  workspace                     Workspace                      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  choiceOptions                 AttributeChoiceOption[]
+  categoryAttributes            CategoryAttribute[]
+  workspaceAttributes           WorkspaceAttribute[]
+  partValues                    PartAttributeValue[]
+  valueForCategories            PartCategory[]                 @relation("PartCategoryValueAttribute")
   supplierAttributeMappingStats SupplierAttributeMappingStat[]
-  bomMatchers          BomMatcher[]
+  bomMatchers                   BomMatcher[]
 
   @@unique([workspaceId, normalizedName])
   @@index([workspaceId, name])
@@ -387,11 +387,11 @@ model AttributeChoiceOption {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  attribute                      Attribute            @relation(fields: [attributeId], references: [id], onDelete: Cascade)
-  categoryAttributeDefaultValues CategoryAttribute[]  @relation("CategoryAttributeDefaultChoiceOption")
+  attribute                       Attribute            @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+  categoryAttributeDefaultValues  CategoryAttribute[]  @relation("CategoryAttributeDefaultChoiceOption")
   workspaceAttributeDefaultValues WorkspaceAttribute[] @relation("WorkspaceAttributeDefaultChoiceOption")
-  partAttributeValues            PartAttributeValue[] @relation("PartAttributeValueChoiceOption")
-  bomMatchers                    BomMatcher[]         @relation("BomMatcherChoiceOption")
+  partAttributeValues             PartAttributeValue[] @relation("PartAttributeValueChoiceOption")
+  bomMatchers                     BomMatcher[]         @relation("BomMatcherChoiceOption")
 
   @@unique([attributeId, normalizedLabel])
   @@index([attributeId, sortOrder])
@@ -399,21 +399,21 @@ model AttributeChoiceOption {
 }
 
 model Organization {
-  id             String   @id @default(cuid())
-  workspaceId    String
-  name           String
-  normalizedName String
+  id                    String   @id @default(cuid())
+  workspaceId           String
+  name                  String
+  normalizedName        String
   isInternal            Boolean  @default(false)
   currency              String?
   defaultPriceEntryMode String?
   defaultTaxRate        Decimal?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
-  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  roles             OrganizationRole[]
-  manufacturedParts Part[]             @relation("PartManufacturer")
-  purchaseOrders    PurchaseOrder[]    @relation("PurchaseOrderSupplier")
+  workspace                        Workspace                         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  roles                            OrganizationRole[]
+  manufacturedParts                Part[]                            @relation("PartManufacturer")
+  purchaseOrders                   PurchaseOrder[]                   @relation("PurchaseOrderSupplier")
   supplierManufacturerMappingStats SupplierManufacturerMappingStat[]
 
   @@unique([workspaceId, normalizedName])
@@ -432,14 +432,14 @@ model OrganizationRole {
 }
 
 model PartCategory {
-  id                 String   @id @default(cuid())
-  workspaceId        String
-  parentId           String?
-  valueAttributeId   String?
-  name               String
-  isAssignable       Boolean  @default(true)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  id               String   @id @default(cuid())
+  workspaceId      String
+  parentId         String?
+  valueAttributeId String?
+  name             String
+  isAssignable     Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   workspace          Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   parent             PartCategory?         @relation("PartCategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
@@ -452,7 +452,7 @@ model PartCategory {
   descendantClosures PartCategoryClosure[] @relation("PartCategoryClosureDescendant")
   bomLineItems       BomLineItem[]
 
-  sortPath           String?
+  sortPath String?
 
   @@index([workspaceId])
   @@index([workspaceId, parentId])
@@ -557,13 +557,13 @@ model PartCategoryClosure {
 }
 
 model User {
-  id            String   @id @default(cuid())
-  email         String   @unique
-  name          String?
-  emailVerified Boolean  @default(false)
-  image         String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id              String   @id @default(cuid())
+  email           String   @unique
+  name            String?
+  emailVerified   Boolean  @default(false)
+  image           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
   dateFormat      String   @default("locale")
   timeFormat      String   @default("locale")
   relativeFormat  Boolean  @default(false)
@@ -654,52 +654,53 @@ model Verification {
 }
 
 model Workspace {
-  id              String   @id @default(cuid())
-  name            String
-  slug            String   @unique
-  primaryCurrency       String   @default("EUR")
-  defaultPriceEntryMode String   @default("net")
-  defaultTaxRate        Decimal?
+  id                     String            @id @default(cuid())
+  name                   String
+  slug                   String            @unique
+  primaryCurrency        String            @default("EUR")
+  defaultPriceEntryMode  String            @default("net")
+  defaultTaxRate         Decimal?
   activeSupplierProvider SupplierProvider?
-  defaultLocationId   String?
-  archivedAt          DateTime?
-  deletionScheduledAt DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  defaultLocationId      String?
+  archivedAt             DateTime?
+  deletionScheduledAt    DateTime?
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
 
-  members              WorkspaceMember[]
-  apiTokens            ApiToken[]
-  oauthGrants          OAuthGrant[]
-  parts                Part[]
-  organizations        Organization[]
-  partCategories       PartCategory[]
-  partCategoryClosures PartCategoryClosure[]
-  attributes           Attribute[]
-  units                Unit[]
-  storageLocations     StorageLocation[]
-  inventoryEntries     InventoryEntry[]
-  categoryAttributes   CategoryAttribute[]
-  workspaceAttributes  WorkspaceAttribute[]
-  partAttributeValues  PartAttributeValue[]
-  roles                Role[]
-  digiKeyIntegration   WorkspaceDigiKeyIntegration?
-  tmeIntegration       WorkspaceTmeIntegration?
-  tmeCategoryCaches    WorkspaceTmeCategoryCache[]
-  supplierCategoryMappingStats SupplierCategoryMappingStat[]
-  supplierAttributeMappingStats SupplierAttributeMappingStat[]
+  members                          WorkspaceMember[]
+  apiTokens                        ApiToken[]
+  oauthGrants                      OAuthGrant[]
+  oauthGrantWorkspaces             OAuthGrantWorkspace[]
+  parts                            Part[]
+  organizations                    Organization[]
+  partCategories                   PartCategory[]
+  partCategoryClosures             PartCategoryClosure[]
+  attributes                       Attribute[]
+  units                            Unit[]
+  storageLocations                 StorageLocation[]
+  inventoryEntries                 InventoryEntry[]
+  categoryAttributes               CategoryAttribute[]
+  workspaceAttributes              WorkspaceAttribute[]
+  partAttributeValues              PartAttributeValue[]
+  roles                            Role[]
+  digiKeyIntegration               WorkspaceDigiKeyIntegration?
+  tmeIntegration                   WorkspaceTmeIntegration?
+  tmeCategoryCaches                WorkspaceTmeCategoryCache[]
+  supplierCategoryMappingStats     SupplierCategoryMappingStat[]
+  supplierAttributeMappingStats    SupplierAttributeMappingStat[]
   supplierManufacturerMappingStats SupplierManufacturerMappingStat[]
-  shoppingLists    ShoppingList[]
-  purchaseOrders   PurchaseOrder[]
-  designs          Design[]
-  designRevisions  DesignRevision[]
-  bomLineItems     BomLineItem[]
-  bomMatchers      BomMatcher[]
-  feedbackReports  FeedbackReport[]
-  builds                     Build[]
-  buildLineItems             BuildLineItem[]
-  buildLineAllocations       BuildLineAllocation[]
-  buildDesignatorAssignments BuildDesignatorAssignment[]
-  defaultLocation            StorageLocation?            @relation("WorkspaceDefaultLocation", fields: [defaultLocationId], references: [id], onDelete: SetNull)
+  shoppingLists                    ShoppingList[]
+  purchaseOrders                   PurchaseOrder[]
+  designs                          Design[]
+  designRevisions                  DesignRevision[]
+  bomLineItems                     BomLineItem[]
+  bomMatchers                      BomMatcher[]
+  feedbackReports                  FeedbackReport[]
+  builds                           Build[]
+  buildLineItems                   BuildLineItem[]
+  buildLineAllocations             BuildLineAllocation[]
+  buildDesignatorAssignments       BuildDesignatorAssignment[]
+  defaultLocation                  StorageLocation?                  @relation("WorkspaceDefaultLocation", fields: [defaultLocationId], references: [id], onDelete: SetNull)
 
   @@index([archivedAt])
 }
@@ -780,33 +781,33 @@ model SupplierManufacturerMappingStat {
 }
 
 model WorkspaceDigiKeyIntegration {
-  workspaceId   String   @id
-  clientId      String
-  clientSecret  String
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  workspaceId  String   @id
+  clientId     String
+  clientSecret String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
 
 model WorkspaceTmeIntegration {
-  workspaceId   String   @id
-  clientId      String
-  clientSecret  String
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  workspaceId  String   @id
+  clientId     String
+  clientSecret String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
 
 model WorkspaceTmeCategoryCache {
-  id              String   @id @default(cuid())
-  workspaceId     String
-  country         String
-  categoriesJson  Json
-  fetchedAt       DateTime
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id             String   @id @default(cuid())
+  workspaceId    String
+  country        String
+  categoriesJson Json
+  fetchedAt      DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
@@ -878,13 +879,13 @@ model WorkspaceMemberRole {
 }
 
 model ShoppingList {
-  id              String             @id @default(cuid())
+  id              String   @id @default(cuid())
   workspaceId     String
   name            String
   description     String?
   createdByUserId String?
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   workspace      Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   createdByUser  User?              @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
@@ -919,31 +920,31 @@ enum PurchaseOrderStatus {
 }
 
 model PurchaseOrder {
-  id                   String              @id @default(cuid())
-  workspaceId          String
-  supplierId           String
-  sourceShoppingListId String?
-  createdByUserId      String?
-  status               PurchaseOrderStatus @default(DRAFT)
-  orderNumber          String?
-  supplierOrderNumber  String?
-  currency             String?
-  taxRate              Decimal?
-  priceEntryMode       String    @default("net")
-  orderedAt            DateTime?
-  receivedAt           DateTime?
-  totalNetValue        Decimal? @db.Decimal
-  totalGrossValue      Decimal? @db.Decimal
-  totalNetValuePrimary    Decimal? @db.Decimal
-  totalGrossValuePrimary  Decimal? @db.Decimal
-  notes                String?
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  id                     String              @id @default(cuid())
+  workspaceId            String
+  supplierId             String
+  sourceShoppingListId   String?
+  createdByUserId        String?
+  status                 PurchaseOrderStatus @default(DRAFT)
+  orderNumber            String?
+  supplierOrderNumber    String?
+  currency               String?
+  taxRate                Decimal?
+  priceEntryMode         String              @default("net")
+  orderedAt              DateTime?
+  receivedAt             DateTime?
+  totalNetValue          Decimal?            @db.Decimal
+  totalGrossValue        Decimal?            @db.Decimal
+  totalNetValuePrimary   Decimal?            @db.Decimal
+  totalGrossValuePrimary Decimal?            @db.Decimal
+  notes                  String?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
 
-  workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  supplier           Organization        @relation("PurchaseOrderSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
-  sourceShoppingList ShoppingList?       @relation(fields: [sourceShoppingListId], references: [id], onDelete: SetNull)
-  createdByUser      User?               @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  workspace          Workspace                     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  supplier           Organization                  @relation("PurchaseOrderSupplier", fields: [supplierId], references: [id], onDelete: Restrict)
+  sourceShoppingList ShoppingList?                 @relation(fields: [sourceShoppingListId], references: [id], onDelete: SetNull)
+  createdByUser      User?                         @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
   items              PurchaseOrderItem[]
   additionalCosts    PurchaseOrderAdditionalCost[]
 
@@ -1021,27 +1022,49 @@ model OAuthClient {
   grants OAuthGrant[]
 }
 
-/// A connected app (#322): one user's approval of one OAuth client, bound to one of the user's
-/// workspaces and an access preset ("read-only" or "read-write", as an API token's). Disconnecting
-/// deletes it, and with it every code and token issued under it.
+/// A connected app (#322): one user's approval of one OAuth client, with an access preset
+/// ("read-only" or "read-write", as an API token's) and a workspace scope (#348, ADR 0032 § 3): all
+/// of the user's workspaces (`allWorkspaces`, including later ones) or the ones in `workspaces`.
+/// Disconnecting deletes it, and with it every code and token issued under it.
 model OAuthGrant {
-  id          String    @id @default(cuid())
-  clientId    String
-  userId      String
-  workspaceId String
-  access      String
-  lastUsedAt  DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id            String    @id @default(cuid())
+  clientId      String
+  userId        String
+  /// The one workspace a grant reached before #348, kept by the owner's decision (#348: the
+  /// migration drops nothing). The scope is `allWorkspaces` and `workspaces`; this column only holds
+  /// one workspace of it — the first chosen, or for "all" one the user belonged to when approving —
+  /// and is moved to another before that workspace is deleted (`deleteWorkspaceRows`).
+  workspaceId   String
+  access        String
+  /// True: the app reaches every workspace the user is a member of when a call is made (#348).
+  allWorkspaces Boolean   @default(false)
+  lastUsedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  client    OAuthClient              @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  user      User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  workspace Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  codes     OAuthAuthorizationCode[]
-  tokens    OAuthToken[]
+  client     OAuthClient              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user       User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace  Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspaces OAuthGrantWorkspace[]
+  codes      OAuthAuthorizationCode[]
+  tokens     OAuthToken[]
 
   @@unique([clientId, userId])
   @@index([userId])
+  @@index([workspaceId])
+}
+
+/// A workspace a connected app was given access to (#348), when its grant does not reach all of
+/// the user's workspaces. The migration that added it filled it from each grant's `workspaceId`.
+model OAuthGrantWorkspace {
+  grantId     String
+  workspaceId String
+  createdAt   DateTime @default(now())
+
+  grant     OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([grantId, workspaceId])
   @@index([workspaceId])
 }
 

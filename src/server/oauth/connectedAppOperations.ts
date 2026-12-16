@@ -12,17 +12,27 @@ import { OAUTH_GRANT_ACCESS_LEVELS } from "./oauthValues";
  * `workspace:write`, which a read-only token or connection does not hold.
  */
 
+const connectedAppWorkspaceSchema = z.object({
+  id: z.string().describe("The workspace's id."),
+  name: z.string().describe("The workspace's name."),
+  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>.")
+});
+
 export const connectedAppSchema = z.object({
   id: z.string().describe("The connection's id, for disconnect_connected_app."),
   name: z.string().describe("The app's name, as it registered itself."),
   redirectHost: z.string().describe("The host the app signs in through; empty when unknown."),
-  workspace: z
-    .object({
-      id: z.string().describe("The workspace's id."),
-      name: z.string().describe("The workspace's name."),
-      slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>.")
-    })
-    .describe("The workspace the app was given access to."),
+  workspace: connectedAppWorkspaceSchema
+    .nullable()
+    .describe(
+      "The workspace the app was given access to, when it was given exactly one; null when it reaches several or all (see workspaces and allWorkspaces)."
+    ),
+  allWorkspaces: z
+    .boolean()
+    .describe("Whether the app reaches every workspace of the user, including ones created or joined later."),
+  workspaces: z
+    .array(connectedAppWorkspaceSchema)
+    .describe("The workspaces the app was given access to, oldest membership first; empty when it reaches all of them."),
   access: z.enum(OAUTH_GRANT_ACCESS_LEVELS).describe("read-only or read-write."),
   connectedAt: z.iso.datetime().describe("When the user approved the app (ISO 8601, UTC)."),
   lastUsedAt: z.iso.datetime().nullable().describe("When the app last used OSO (to the minute); null when never.")
@@ -31,7 +41,7 @@ export const connectedAppSchema = z.object({
 export const listConnectedAppsOperation = defineOperation({
   name: "list_connected_apps",
   description:
-    "The apps the user has connected to OSO (such as a claude.ai connector), newest first — what Settings → Connected apps lists: name, workspace, access, when connected and last used.",
+    "The apps the user has connected to OSO (such as a claude.ai connector), newest first — what Settings → Connected apps lists: name, the workspaces it reaches, access, when connected and last used.",
   permission: "workspace:read",
   input: z.object({}),
   output: z.object({ apps: z.array(connectedAppSchema).describe("The connected apps, newest first.") })

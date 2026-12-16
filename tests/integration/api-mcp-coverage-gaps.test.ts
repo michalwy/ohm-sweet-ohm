@@ -109,7 +109,7 @@ async function connectApp(userId: string, workspaceId: string, access: "read-onl
       scope: "mcp",
       resource: urls.resource
     },
-    { approve: true, workspaceId, access }
+    { approve: true, workspaces: [workspaceId], access }
   );
 
   assert.ok(decided.ok, JSON.stringify(decided));

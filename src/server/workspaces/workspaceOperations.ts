@@ -16,10 +16,10 @@ import {
  * the user's display preferences (#286). Pure, so unit tests and the OpenAPI document can load it;
  * the implementations are in `workspaceApi.ts`.
  *
- * A token is bound to one workspace and never holds `admin`, while the UI lets only a workspace's
- * administrators change its settings, archive or restore it (#286): those operations need the
- * token's `workspace:write` **and** the user's administrative role in the workspace they act on
- * (`workspace-requires-admin` otherwise).
+ * A token never holds `admin`, while the UI lets only a workspace's administrators change its
+ * settings, archive or restore it (#286): those operations need the token's `workspace:write`
+ * **and** the user's administrative role in the workspace they act on (`workspace-requires-admin`
+ * otherwise). `whoami` and the workspace list describe what a connection reaches (#348).
  */
 
 export const actorUserSchema = z.object({
@@ -34,20 +34,36 @@ export const actorWorkspaceSummarySchema = z.object({
   slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>.")
 });
 
+const permissionKeysSchema = z.array(z.enum(API_TOKEN_PERMISSION_KEYS));
+
 export const whoamiOperation = defineOperation({
   name: "whoami",
   description:
-    "Who the caller is: the user the token acts as, the one workspace it is bound to, and the permissions it holds there (the token's set intersected with the user's roles).",
+    "Who the caller is: the user it acts as, the workspaces this connection reaches and the permissions it holds in each (its own set intersected with the user's roles there). Every other call acts in one of these workspaces.",
   permission: null,
   input: z.object({}),
   output: z.object({
     user: actorUserSchema.describe("The user the token acts as."),
-    workspace: actorWorkspaceSummarySchema.describe("The workspace every call acts in."),
-    permissions: z
-      .array(z.enum(API_TOKEN_PERMISSION_KEYS))
+    workspace: actorWorkspaceSummarySchema
+      .nullable()
       .describe(
-        "Permission keys the caller holds in the workspace, sorted. An operation needing a key not listed here is refused."
+        "The workspace a call without the workspace argument acts in: set when the connection reaches exactly one workspace, null when it reaches several."
+      ),
+    permissions: permissionKeysSchema.describe(
+      "Permission keys the caller holds in that workspace, sorted; when workspace is null, the connection's own set before any role is applied. An operation needing a key the caller does not hold in the workspace of the call is refused."
+    ),
+    allWorkspaces: z
+      .boolean()
+      .describe(
+        "Whether the connection reaches every workspace of the user, including ones created or joined later; false when it reaches chosen workspaces."
+      ),
+    workspaces: z
+      .array(
+        actorWorkspaceSummarySchema.extend({
+          permissions: permissionKeysSchema.describe("Permission keys the caller holds in this workspace, sorted.")
+        })
       )
+      .describe("The active workspaces the connection reaches now, oldest membership first; name one in a call's workspace argument.")
   })
 });
 
@@ -82,7 +98,7 @@ export const workspaceDetailsSchema = z.object({
 
 export const getWorkspaceOperation = defineOperation({
   name: "get_workspace",
-  description: "The workspace the token is bound to, with its general and ordering settings.",
+  description: "The workspace of the call, with its general and ordering settings.",
   permission: "workspace:read",
   input: z.object({}),
   output: workspaceDetailsSchema
@@ -111,13 +127,18 @@ export const userWorkspaceSchema = z.object({
   createdAt: z.iso.datetime().describe("When the workspace was created (ISO 8601, UTC)."),
   isTokenWorkspace: z
     .boolean()
-    .describe("Whether this is the workspace the token is bound to — the one every other call acts in.")
+    .describe(
+      "Whether a call without the workspace argument acts in this workspace: true only when the connection reaches this one workspace and no other."
+    ),
+  permissions: permissionKeysSchema.describe(
+    "Permission keys the caller holds in this workspace, sorted; empty where it cannot act (an archived workspace, or one the connection does not reach)."
+  )
 });
 
 export const listWorkspacesOperation = defineOperation({
   name: "list_workspaces",
   description:
-    "List the workspaces the user is a member of, oldest membership first. A token acts only in its own workspace (isTokenWorkspace); working in another one needs a token created for it.",
+    "List the user's workspaces, oldest membership first: for a connected app, the ones it was given access to; for a personal API token, every workspace of the user, though it acts only in its own (isTokenWorkspace). permissions says what the caller may do in each.",
   permission: "workspace:read",
   input: z.object({
     includeArchived: z
@@ -133,7 +154,7 @@ export const listWorkspacesOperation = defineOperation({
 export const createWorkspaceOperation = defineOperation({
   name: "create_workspace",
   description:
-    "Create a new workspace owned by the user. The token stays bound to its own workspace: acting in the new one needs a token created for it.",
+    "Create a new workspace owned by the user. A connection given access to all workspaces reaches it at once; one given chosen workspaces, or a personal API token, does not (the result's permissions are then empty).",
   permission: "workspace:write",
   input: z.object({
     name: z.string().min(1).describe("The workspace's name; its URL slug is derived from it."),
@@ -153,7 +174,7 @@ export const createWorkspaceOperation = defineOperation({
 export const archiveWorkspaceOperation = defineOperation({
   name: "archive_workspace",
   description:
-    "Archive a workspace the user administers: it leaves the active list and nobody can work in it until it is restored; all its data is kept. Every token bound to it stops working. Needs the user's administrative role there (workspace-requires-admin).",
+    "Archive a workspace the user administers, among those list_workspaces returns: it leaves the active list and nobody can work in it until it is restored; all its data is kept. Connections stop acting in it. Needs the user's administrative role there (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({ id: workspaceIdInput }),
   output: userWorkspaceSchema
@@ -162,7 +183,7 @@ export const archiveWorkspaceOperation = defineOperation({
 export const restoreWorkspaceOperation = defineOperation({
   name: "restore_workspace",
   description:
-    "Restore an archived workspace the user administers, so it is active again. A workspace whose deletion is scheduled cannot be restored (workspace-deletion-scheduled). Needs the user's administrative role there (workspace-requires-admin).",
+    "Restore an archived workspace the user administers, among those list_workspaces returns, so it is active again. A workspace whose deletion is scheduled cannot be restored (workspace-deletion-scheduled). Needs the user's administrative role there (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({ id: workspaceIdInput }),
   output: userWorkspaceSchema
@@ -171,7 +192,7 @@ export const restoreWorkspaceOperation = defineOperation({
 export const updateWorkspaceSettingsOperation = defineOperation({
   name: "update_workspace_settings",
   description:
-    "Change the token's workspace settings: the ordering defaults, the default storage location and the supplier catalogue used for part lookups. Fields left out keep their value. Needs the user's administrative role in the workspace (workspace-requires-admin).",
+    "Change the settings of the workspace of the call: the ordering defaults, the default storage location and the supplier catalogue used for part lookups. Fields left out keep their value. Needs the user's administrative role in the workspace (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({
     defaultPriceEntryMode: z
@@ -203,7 +224,7 @@ export const updateWorkspaceSettingsOperation = defineOperation({
 export const loadStarterDictionariesOperation = defineOperation({
   name: "load_starter_dictionaries",
   description:
-    "Add the starter dictionaries to the token's workspace: categories, attributes, common manufacturers and suppliers, and extra units. Safe to repeat: nothing existing is duplicated or overwritten, and no parts or stock are added. Needs the user's administrative role in the workspace (workspace-requires-admin).",
+    "Add the starter dictionaries to the workspace of the call: categories, attributes, common manufacturers and suppliers, and extra units. Safe to repeat: nothing existing is duplicated or overwritten, and no parts or stock are added. Needs the user's administrative role in the workspace (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({}),
   output: z.object({

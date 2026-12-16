@@ -10,8 +10,9 @@ A build is a production run of one design revision for a target quantity. It mov
 are hard-*reserved*), **In progress** and **Completed** (the output part is received into the
 build's output location). It can be **Cancelled**, which releases what it holds.
 
-1. Call `whoami` to see the workspace and your permissions. Creating and advancing builds needs
-   write access to builds.
+1. Call `whoami` to see the workspaces you can act in and your permissions in each. When there are
+   several, agree with the user which one, and pass its slug as `workspace` in every call. Creating
+   and advancing builds needs write access to builds.
 2. Call `get_build_create_options`: every design with its revisions (newest first), the output
    part's default location and the workspace's locations. Agree with the user on the design,
    the revision, the target quantity and the output location (the output part's default location,
