@@ -10,6 +10,7 @@ import {
   adminTdClass,
   adminThClass
 } from "@/app/admin/admin-header";
+import { InvitationsPanel } from "@/app/admin/invitations-panel";
 import { RegistrationToggle } from "@/app/admin/registration-toggle";
 import { formatBytes } from "@/lib/formatBytes";
 import { getStorageUsage } from "@/server/admin/adminStorage";
@@ -19,6 +20,7 @@ import { countNewFeedbackReports } from "@/server/feedback/feedbackReports";
 import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getRegistrationState } from "@/server/auth/registration";
+import { listUsableSignUpInvitations } from "@/server/auth/signUpInvitations";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +28,7 @@ function isoDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-/** The instance admin panel (#324): accounts, workspaces (#437), storage, registration, feedback (#325) and the stock integrity report (#422). Administrators only. */
+/** The instance admin panel (#324): accounts, workspaces (#437), storage, registration and invitations (#439), feedback (#325) and the stock integrity report (#422). Administrators only. */
 export default async function AdminPage() {
   if (!(await getCurrentSession())) {
     redirect("/sign-in");
@@ -36,12 +38,13 @@ export default async function AdminPage() {
     notFound();
   }
 
-  const [users, storage, registration, newFeedback, workspaces] = await Promise.all([
+  const [users, storage, registration, newFeedback, workspaces, invitations] = await Promise.all([
     listAdminUsers(),
     getStorageUsage(),
     getRegistrationState(),
     countNewFeedbackReports(),
-    countAdminWorkspaces()
+    countAdminWorkspaces(),
+    listUsableSignUpInvitations()
   ]);
   const userBytes = new Map(storage.users.map((user) => [user.id, user.bytes]));
 
@@ -82,6 +85,22 @@ export default async function AdminPage() {
             <p className="mt-1 text-xs leading-5 text-[var(--color-text-muted)]">{copy.storageNote}</p>
           </section>
         </div>
+
+        <section aria-labelledby="admin-invitations-heading" className={`${adminCardClass} mt-6`}>
+          <h2 id="admin-invitations-heading" className="text-lg font-semibold">
+            {copy.invitationsTitle}
+          </h2>
+          <p className="mt-1 mb-4 text-sm text-[var(--color-text-secondary)]">{copy.invitationsIntro}</p>
+          <InvitationsPanel
+            invitations={invitations.map((invitation) => ({
+              id: invitation.id,
+              note: invitation.note,
+              createdByEmail: invitation.createdByEmail,
+              createdAt: invitation.createdAt.toISOString(),
+              expiresAt: invitation.expiresAt.toISOString()
+            }))}
+          />
+        </section>
 
         <section
           aria-labelledby="admin-workspaces-heading"

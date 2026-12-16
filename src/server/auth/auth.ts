@@ -6,6 +6,7 @@ import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 
 import { canCreateAccount } from "@/server/auth/registration";
+import { hasClaimedInvitation } from "@/server/auth/signUpInvitations";
 import { prisma } from "@/server/db/prisma";
 
 export const auth = betterAuth({
@@ -33,8 +34,9 @@ export const auth = betterAuth({
     user: {
       create: {
         // Registration is closed by default (#323); this guards the sign-up API as well as the page.
+        // A sign-up the page runs for a claimed invitation (#439) is let through.
         before: async () => {
-          if (!(await canCreateAccount())) {
+          if (!hasClaimedInvitation() && !(await canCreateAccount())) {
             throw new APIError("FORBIDDEN", { message: "Registration is closed." });
           }
         }

@@ -5,7 +5,8 @@ title: Instance administration
 # Instance administration
 
 The **instance administration** panel lets the person who runs an OSO instance see who uses it and
-how much, clean up accounts and workspaces, put people into workspaces, open or close registration, read the feedback people send, and check that stored stock quantities match their sources — without touching the database. It is
+how much, clean up accounts and workspaces, put people into workspaces, open or close registration or
+invite one person, read the feedback people send, and check that stored stock quantities match their sources — without touching the database. It is
 for the whole instance, not for one workspace.
 
 ## Who is the administrator
@@ -99,6 +100,20 @@ setting made in this panel. **Open registration** / **Close registration** chang
 it stays that way — whatever the configuration says — until you change it again. An instance with no
 accounts always lets the first account be created.
 
+### Invitations
+
+To let **one** person in while registration stays closed, create an invitation under
+**Invitations**: optionally note who it is for (only administrators see it) and click **New
+invitation**. The link appears once, under the button — **copy it then**, it is not shown again —
+and send it to the person yourself; nothing is emailed.
+
+The link opens the sign-up page with the form, even while registration is closed. An invitation
+works **once** and **expires after 7 days**. The list shows the invitations that can still be used,
+who created them and when they expire; **Revoke** withdraws one. Used, revoked and expired
+invitations drop out of the list. If a link is lost, revoke it and create another. Someone who opens
+a used, revoked or expired link is told it can no longer be used. The invited person gets an account
+only; give them a workspace with **Attach an account** (above), or they create their own.
+
 ## Feedback
 
 Reports people send with **Send feedback** (see [Sending feedback](feedback.md)) are listed under
@@ -149,7 +164,8 @@ solely owned workspaces too), `admin_delete_user_data`, for workspaces `admin_li
 `admin_restore_workspace`, `admin_delete_workspace` (`confirmSlug` repeats the slug), for members
 `admin_attach_user` (by `userId` or `email`, with `roleNames`), `admin_set_member_roles`,
 `admin_detach_user`, `admin_get_storage_usage`,
-`admin_get_stock_integrity` (`workspaceId` for one workspace), `admin_get_registration`, `admin_set_registration_open`, and for feedback `admin_list_feedback`
+`admin_get_stock_integrity` (`workspaceId` for one workspace), `admin_get_registration`, `admin_set_registration_open`,
+`admin_list_invitations`, `admin_create_invitation` (returns the link once), `admin_revoke_invitation`, and for feedback `admin_list_feedback`
 (`status` to show only new or triaged reports), `admin_get_feedback` and `admin_update_feedback`
 (status and issue URL). The tools that change something need a
 **read-write** token or connection; a read-only one can only look. There are no REST endpoints for
