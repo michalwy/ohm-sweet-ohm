@@ -94,6 +94,12 @@ A purchase order can carry one or more named additional costs — shipping, cust
 3. Adjust any fields as needed and save.
 4. The order starts in **Draft** status.
 
+**Order numbers.** The order number is pre-filled with the next free `PO-<year>-<nnn>`: one above
+the highest number of that form used this year, so deleting an order never makes a new one repeat a
+number that is still in use. An order number is unique within the workspace: creating or renaming
+an order to a number another order already has is refused with *This order number is already used
+by another order.* An order may also have no number at all.
+
 > **Note:** The supplier dropdown only shows organizations with the **Supplier** role. If the list is empty, open **Organizations** from the sidebar and assign the Supplier role to the relevant organization.
 
 ### Adding Items

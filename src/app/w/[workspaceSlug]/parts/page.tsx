@@ -253,6 +253,7 @@ const copy = {
   addedToPoToast: "Part added to purchase order",
   addedToSlToast: "Part added to shopping list",
   quickAddError: "Something went wrong. Please try again.",
+  orderNumberTaken: "This order number is already used by another order.",
   missingQuantity: "Enter a quantity.",
   missingList: "Choose a purchase order or shopping list.",
   missingSLName: "Enter a list name.",

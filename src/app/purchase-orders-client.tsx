@@ -461,6 +461,7 @@ type Copy = {
   partRequired: string;
   locationRequired: string;
   invalidInput: string;
+  orderNumberTaken: string;
   permissionDenied: string;
   databaseUnavailable: string;
   orderedAt: string;
@@ -2263,6 +2264,7 @@ export function PurchaseOrdersClient({
           permissionDenied: copy.permissionDenied,
           databaseUnavailable: copy.databaseUnavailable,
           invalidInput: copy.invalidInput,
+          orderNumberTaken: copy.orderNumberTaken,
         }}
         onClose={closeCreateOrderDialog}
         onSuccess={(orderId) => {
@@ -2936,5 +2938,6 @@ function getErrorMsg(copy: Copy, error: string) {
   if (error === "workspace-permission-denied") return copy.permissionDenied;
   if (error === "database-unavailable") return copy.databaseUnavailable;
   if (error === "additional-costs-locked-after-receive") return copy.additionalCostsLockedNotice;
+  if (error === "duplicate-order-number") return copy.orderNumberTaken;
   return copy.invalidInput;
 }

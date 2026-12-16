@@ -321,6 +321,7 @@ type Copy = {
   addedToPoToast: string;
   addedToSlToast: string;
   quickAddError: string;
+  orderNumberTaken: string;
   missingQuantity: string;
   missingList: string;
   missingSLName: string;

@@ -35,6 +35,7 @@ type Copy = {
   addToPurchaseOrder: string;
   addedToPoToast: string;
   quickAddError: string;
+  orderNumberTaken: string;
   missingQuantity: string;
   missingSupplier: string;
 };
@@ -146,7 +147,7 @@ export function QuickAddToPODialog({
     onSuccess: (result) => {
       if (result === null) return;
       if (!result.ok) {
-        setSubmitError(copy.quickAddError);
+        setSubmitError(result.error === "duplicate-order-number" ? copy.orderNumberTaken : copy.quickAddError);
         return;
       }
       onSuccess(copy.addedToPoToast);

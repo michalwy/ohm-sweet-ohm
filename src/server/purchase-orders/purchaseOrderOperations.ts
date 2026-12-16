@@ -243,7 +243,9 @@ export const createPurchaseOrderOperation = defineOperation({
   permission: "purchase-orders:write",
   input: z.object({
     supplierId: z.string().min(1).describe("The supplier organization's id."),
-    orderNumber: optionalText("The order number; the next free PO-<year>-<n> when empty.").optional(),
+    orderNumber: optionalText(
+      "The order number, unique in the workspace (duplicate-order-number otherwise); the next free PO-<year>-<n> when empty."
+    ).optional(),
     currency: currencySchema
       .nullable()
       .optional()
@@ -267,7 +269,9 @@ export const updatePurchaseOrderOperation = defineOperation({
   input: z.object({
     orderId: orderIdSchema,
     supplierId: z.string().min(1).optional().describe("Another supplier organization."),
-    orderNumber: optionalText("The order number.").optional(),
+    orderNumber: optionalText(
+      "The order number, unique in the workspace (duplicate-order-number otherwise)."
+    ).optional(),
     supplierOrderNumber: optionalText("The supplier's number for this order.").optional(),
     taxRate: taxRateSchema.nullable().optional().describe("The order's default tax rate, in percent."),
     orderedAt: z.iso
