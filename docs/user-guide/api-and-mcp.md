@@ -75,6 +75,9 @@ client for your language. It always describes the version of OSO you are running
 - **`PATCH` changes only what you send.** Fields you leave out keep their values.
 - **Lists come in pages.** A list answers with up to `pageSize` items and a `nextCursor`; pass it
   back as `?cursor=<nextCursor>` to get the next page. There are no more pages when it is `null`.
+- **Records link to the app.** A part, purchase order, shopping list, build or location in a result
+  (REST and MCP alike) carries a `url`: open it to see the record in the app. It is built from the
+  instance's public URL; other record types have no screen to open by address, so they carry none.
 - **Errors** have one shape, `{ "error": { "code": …, "message": …, "issues": …, "details": … } }`,
   with the HTTP status telling what kind of problem it is. `details` is there when you need facts to
   recover: `exchange-rate-unavailable`, for example, names the `from` and `to` currencies and the

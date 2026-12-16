@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
+import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
 
 /**
@@ -71,7 +72,7 @@ const totalsShape = {
     .describe("Gross total in the workspace's primary currency; null when no exchange rate is known.")
 };
 
-export const purchaseOrderSummarySchema = z.object({
+export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.object({
   id: z.string().describe("The purchase order's id."),
   supplierId: z.string().describe("The supplier organization's id."),
   supplierName: z.string().describe("The supplier's name."),
@@ -89,7 +90,7 @@ export const purchaseOrderSummarySchema = z.object({
   ...totalsShape,
   createdAt: z.iso.datetime().describe("When it was created (ISO 8601, UTC)."),
   updatedAt: z.iso.datetime().describe("When it last changed (ISO 8601, UTC).")
-});
+}));
 
 export const purchaseOrderItemSchema = z.object({
   id: z.string().describe("The item's id."),
@@ -131,7 +132,7 @@ export const additionalCostSchema = z.object({
   grossAmountPrimary: z.string().nullable().describe("Gross amount in the workspace's primary currency.")
 });
 
-export const purchaseOrderSchema = z.object({
+export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   id: z.string().describe("The purchase order's id."),
   supplierId: z.string().describe("The supplier organization's id."),
   supplierName: z.string().describe("The supplier's name."),
@@ -157,7 +158,7 @@ export const purchaseOrderSchema = z.object({
     .boolean()
     .describe("True once anything was received: additional costs can no longer change."),
   items: z.array(purchaseOrderItemSchema).describe("The order's items, oldest first.")
-});
+}));
 
 const itemPriceFields = {
   supplierSku: optionalText("The supplier's catalog number.").optional(),
@@ -441,13 +442,16 @@ export const listDraftPurchaseOrdersOperation = defineOperation({
   input: z.object({}),
   output: z.object({
     items: z.array(
-      z.object({
-        id: z.string().describe("The purchase order's id."),
-        orderNumber: z.string().nullable().describe("Its order number."),
-        supplierId: z.string().describe("The supplier organization's id."),
-        supplierName: z.string().describe("The supplier's name."),
-        itemCount: z.number().int().describe("How many items it has.")
-      })
+      linkedRecord(
+        "purchase-order",
+        z.object({
+          id: z.string().describe("The purchase order's id."),
+          orderNumber: z.string().nullable().describe("Its order number."),
+          supplierId: z.string().describe("The supplier organization's id."),
+          supplierName: z.string().describe("The supplier's name."),
+          itemCount: z.number().int().describe("How many items it has.")
+        })
+      )
     )
   })
 });

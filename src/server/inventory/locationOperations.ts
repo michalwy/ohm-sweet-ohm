@@ -5,6 +5,7 @@ import {
   LOCATION_GENERATOR_MAX_PAD_DIGITS,
   LOCATION_GENERATOR_MAX_PLANNED
 } from "@/lib/locationGenerator";
+import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
 
 /**
@@ -33,7 +34,7 @@ const isAssignableSchema = z
     "true for a location that holds stock (a drawer, a bin); false for an organizational one (a room, a cabinet) that only groups other locations and cannot be used in stock movements."
   );
 
-export const locationSchema = z.object({
+export const locationSchema = linkedRecord("location", z.object({
   id: z.string().describe("The location's id."),
   parentId: z.string().nullable().describe("The parent location's id; null at the top level."),
   name: z.string().describe("The location's own name."),
@@ -46,7 +47,7 @@ export const locationSchema = z.object({
   isArchived: z
     .boolean()
     .describe("Archived locations keep showing their stock history but cannot be used in new stock movements.")
-});
+}));
 
 export const listLocationsOperation = defineOperation({
   name: "list_locations",

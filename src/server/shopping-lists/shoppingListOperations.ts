@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
+import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
 
 /**
@@ -29,7 +30,7 @@ const descriptionSchema = z
   .nullable()
   .describe("Free-text note; surrounding spaces are trimmed, and empty or null clears it.");
 
-export const shoppingListSummarySchema = z.object({
+export const shoppingListSummarySchema = linkedRecord("shopping-list", z.object({
   id: z.string().describe("The shopping list's id."),
   name: z.string().describe("The list's name."),
   description: z.string().nullable().describe("The list's description; null when unset."),
@@ -40,7 +41,7 @@ export const shoppingListSummarySchema = z.object({
     .string()
     .nullable()
     .describe("Name of the user who created the list; null when unknown.")
-});
+}));
 
 export const shoppingListItemSchema = z.object({
   id: z.string().describe("The item's id."),
@@ -66,14 +67,14 @@ export const shoppingListItemSchema = z.object({
     .describe("That purchase order's supplier.")
 });
 
-export const shoppingListSchema = z.object({
+export const shoppingListSchema = linkedRecord("shopping-list", z.object({
   id: z.string().describe("The shopping list's id."),
   name: z.string().describe("The list's name."),
   description: z.string().nullable().describe("The list's description; null when unset."),
   createdAt: z.iso.datetime().describe("When the list was created (ISO 8601, UTC)."),
   updatedAt: z.iso.datetime().describe("When the list last changed (ISO 8601, UTC)."),
   items: z.array(shoppingListItemSchema).describe("The list's items, oldest first.")
-});
+}));
 
 export const listShoppingListsOperation = defineOperation({
   name: "list_shopping_lists",

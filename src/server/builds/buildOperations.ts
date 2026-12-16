@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
+import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
 
 /**
@@ -58,7 +59,7 @@ const allocationEntriesSchema = z
     "The line's whole allocation, replacing what it had; an empty array clears it. Partial totals are allowed while allocating; start_build requires every line to be fully allocated from on-hand stock."
   );
 
-export const buildSummarySchema = z.object({
+export const buildSummarySchema = linkedRecord("build", z.object({
   id: z.string().describe("The build's id."),
   designName: z.string().describe("The built design's name."),
   revisionNumber: z.number().int().describe("The built design revision's number."),
@@ -73,7 +74,7 @@ export const buildSummarySchema = z.object({
   unitsAssembled: z.number().int().describe("Designator-units already assembled."),
   createdAt: z.iso.datetime().describe("When the build was created (ISO 8601, UTC)."),
   updatedAt: z.iso.datetime().describe("When the build last changed (ISO 8601, UTC).")
-});
+}));
 
 const matchCandidateSchema = z.object({
   id: z.string().describe("The candidate part's id."),
@@ -159,7 +160,7 @@ const buildLineSchema = z.object({
     .describe("What a part must be to fit the line; null once the build is finished.")
 });
 
-export const buildSchema = z.object({
+export const buildSchema = linkedRecord("build", z.object({
   id: z.string().describe("The build's id."),
   designName: z.string().describe("The built design's name."),
   revisionId: z.string().describe("The built design revision's id."),
@@ -214,7 +215,7 @@ export const buildSchema = z.object({
       })
     )
     .describe("While allocating: entries that stock moved under since they were saved, so start_build would refuse them.")
-});
+}));
 
 const buildStateResultSchema = z.object({
   buildId: z.string().describe("The build's id."),
