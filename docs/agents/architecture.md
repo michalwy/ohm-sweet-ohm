@@ -187,6 +187,25 @@ sign-in instead of a pasted token. Rules:
 - Connected apps are managed by the session's user only (`connectedAppActions.ts`, excluded from MCP
   coverage like API tokens) until #352 exposes the list and disconnecting (ADR 0032).
 
+### Claude plugin (#350)
+
+`src/server/plugin/`, downloaded from `GET /api/plugin` (signed-in users) on **Settings → Connected
+apps**. Each instance generates its own plugin; there is no public directory. Rules:
+
+- **Nothing instance-specific is committed.** The connector entry (`.mcp.json`) and the README take
+  the address from `getOAuthBaseUrl()` at download time; `tests/unit/pluginArchive.test.ts` fails on
+  any address in the plugin's sources.
+- **No secret in the plugin**: everyone who installs it receives its files; signing in is the OAuth
+  flow above.
+- **Skills** are `src/server/plugin/skills/<name>/SKILL.md` (front matter `name` = folder,
+  `description` = when to use it). They **restate the user guide** and define no rule of their own;
+  where the guide does not settle a step, leave it out. A skill names MCP tools as snake_case in
+  backticks, and only tools: `tests/integration/plugin.test.ts` checks every such name against the
+  registry, so renaming a tool means updating the skills that name it.
+- The plugin's `name` (`ohm-sweet-ohm`) is its permanent identity; its version is the app's release
+  version (`0.0.0-dev` for a dev build). The archive is written by a small ZIP writer
+  (`zip.ts`, `node:zlib`), not a dependency.
+
 ### Operation schemas
 
 Every operation the API and MCP expose is defined **once**, with zod (#272), in a pure module next to

@@ -86,3 +86,7 @@ the app renews it by itself.
 Select **Disconnect** on its row and confirm to take its access away at once: its next call is
 refused, and to use it again you connect it again. Approving the same app again (for example to
 pick another workspace) replaces the earlier approval.
+
+Below the list, **Download plugin** gives you a **Claude plugin** for this OSO instance: the same
+connection plus skills that teach Claude OSO's everyday workflows. See
+[API and MCP](api-and-mcp.md#claude-plugin) for what it adds and how to install it.

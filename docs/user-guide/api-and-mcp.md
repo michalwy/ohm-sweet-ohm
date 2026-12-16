@@ -180,6 +180,41 @@ with their own account.
 
 Claude Desktop's **Settings → Connectors** adds the same kind of connector, the same way.
 
+### Claude plugin
+
+A **plugin** bundles the same connection with **skills**: short instructions that teach Claude
+OSO's everyday workflows, so that it does not have to work them out from more than a hundred tool
+names. Each OSO instance makes its own plugin, pointing at its own address; there is no public
+plugin directory. The plugin holds no password or token: you sign in to OSO when you connect it, as
+with the custom connector.
+
+The skills, each used when you ask for something it covers:
+
+- **receive-purchase-order** — receive an ordered purchase order into storage locations;
+- **add-part-from-supplier** — add a part from a DigiKey or TME search;
+- **plan-and-start-build** — create a build, allocate its parts and start it;
+- **buy-design-shortage** — put what a design is short of on a shopping list and an order;
+- **check-location-stock** — compare a location's stock with a count and correct it.
+
+The skills only describe how OSO is used, as this guide does; every rule stays in OSO itself. They
+have Claude show you what it is about to change and wait for your answer.
+
+Download the plugin from **Settings → Connected apps → Download plugin**. It is a `.zip` holding
+one folder, `ohm-sweet-ohm`.
+
+- **claude.ai**: open **Customize → Plugins**, choose **Add → Upload plugin**
+  and select the `.zip`. Then open the plugin, find the **oso** connector under **Connectors** and
+  connect it: sign in to OSO and approve the workspace and access, as in
+  [the custom connector](#claudeai-custom-connector). The same condition applies: your OSO address
+  must be reachable from the internet over HTTPS.
+- **Claude Code**: unpack the `.zip`. For one session, start `claude --plugin-dir ./ohm-sweet-ohm`;
+  to keep it, move the `ohm-sweet-ohm` folder into `~/.claude/skills/`. The skills appear as
+  `/ohm-sweet-ohm:receive-purchase-order` and so on, and `/mcp` shows the **oso** server; sign in
+  to OSO from there the first time.
+
+Download the plugin again after an OSO release to get the new skills: its version is the OSO
+version it came from.
+
 ## What is available
 
 The API and MCP server grow area by area. Each row below lists what is available today, with REST
