@@ -4,6 +4,10 @@ import { Prisma } from "@/generated/prisma/client";
 import { groupByAmount } from "@/server/db/groupByAmount";
 import { prisma } from "@/server/db/prisma";
 import {
+  formatBuildLabel,
+  StockReservedByBuildError
+} from "@/server/inventory/stockReservedError";
+import {
   decodeListCursor,
   encodeListCursor,
   getListPageSize,
@@ -319,6 +323,13 @@ async function assertMovementLocations(
   }
 }
 
+/**
+ * Stock never goes below zero at a location (#409, the owner's decision Q11), and an issue or a
+ * negative adjustment takes only stock no build has reserved there (Q4): more than the location
+ * holds is `insufficient-stock`; more than is free once started builds' reservations there are set
+ * aside is `stock-reserved-by-build`, naming the free quantity and the builds. A transfer may take
+ * reserved stock, because it carries those reservations along to its destination.
+ */
 async function assertLocationBalanceRules(
   db: Prisma.TransactionClient,
   input: {
@@ -331,11 +342,11 @@ async function assertLocationBalanceRules(
 }
 ) {
   if (input.entryType === "ISSUE" && input.fromLocationId) {
-    await assertNonNegativeAfterDelta(db, {
+    await assertTakesOnlyFreeStock(db, {
       workspaceId: input.workspaceId,
       partId: input.partId,
       locationId: input.fromLocationId,
-      delta: input.quantity.negated()
+      quantity: input.quantity
     });
     return;
   }
@@ -355,13 +366,138 @@ async function assertLocationBalanceRules(
     input.toLocationId &&
     input.quantity.lessThan(0)
   ) {
-    await assertNonNegativeAfterDelta(db, {
+    await assertTakesOnlyFreeStock(db, {
       workspaceId: input.workspaceId,
       partId: input.partId,
       locationId: input.toLocationId,
-      delta: input.quantity
+      quantity: input.quantity.negated()
     });
   }
+}
+
+async function assertTakesOnlyFreeStock(
+  db: Prisma.TransactionClient,
+  input: {
+    workspaceId: string;
+    partId: string;
+    locationId: string;
+    quantity: Prisma.Decimal;
+  }
+) {
+  const [balances, reservedByLocation] = await Promise.all([
+    getPartLocationBalancesWithDb(db, input),
+    getReservedQuantitiesByLocationWithDb(db, input)
+  ]);
+  const balance = balances.get(input.locationId) ?? new Prisma.Decimal(0);
+
+  if (balance.lessThan(input.quantity)) {
+    throw new Error("insufficient-stock");
+  }
+
+  const free = balance.minus(reservedByLocation.get(input.locationId) ?? 0);
+  if (free.lessThan(input.quantity)) {
+    throw await createStockReservedError(db, {
+      workspaceId: input.workspaceId,
+      partId: input.partId,
+      locationId: input.locationId,
+      requestedQuantity: input.quantity,
+      freeQuantity: free
+    });
+  }
+}
+
+/**
+ * The `stock-reserved-by-build` refusal for taking `requestedQuantity` of a part from a location
+ * where only `freeQuantity` is not held by started builds: loads the builds that hold the rest
+ * (oldest first, with how many units each holds there) and the names to show. Only called on the
+ * refusal path.
+ */
+export async function createStockReservedError(
+  db: Prisma.TransactionClient | typeof prisma,
+  input: {
+    workspaceId: string;
+    partId: string;
+    locationId: string;
+    requestedQuantity: Prisma.Decimal | number;
+    freeQuantity: Prisma.Decimal;
+  }
+) {
+  const held = {
+    partId: input.partId,
+    sourceLocationId: input.locationId,
+    ...heldReservationWhere
+  } satisfies Prisma.BuildDesignatorAssignmentWhereInput;
+
+  const [part, location, assignmentCounts] = await Promise.all([
+    db.part.findFirst({
+      where: { id: input.partId, workspaceId: input.workspaceId },
+      select: { catalogNumber: true }
+    }),
+    db.storageLocation.findFirst({
+      where: { id: input.locationId, workspaceId: input.workspaceId },
+      select: { name: true }
+    }),
+    db.buildDesignatorAssignment.groupBy({
+      by: ["buildLineItemId"],
+      where: { workspaceId: input.workspaceId, ...held },
+      _count: { _all: true }
+    })
+  ]);
+
+  const lineItems = await db.buildLineItem.findMany({
+    where: { id: { in: assignmentCounts.map((row) => row.buildLineItemId) } },
+    select: {
+      id: true,
+      build: {
+        select: {
+          id: true,
+          createdAt: true,
+          targetQuantity: true,
+          designRevision: { select: { revisionNumber: true, design: { select: { name: true } } } }
+        }
+      }
+    }
+  });
+  const countByLineItem = new Map(
+    assignmentCounts.map((row) => [row.buildLineItemId, row._count._all])
+  );
+
+  const builds = new Map<
+    string,
+    { buildId: string; createdAt: Date; label: string; quantity: number }
+  >();
+  for (const line of lineItems) {
+    const build = builds.get(line.build.id) ?? {
+      buildId: line.build.id,
+      createdAt: line.build.createdAt,
+      label: formatBuildLabel({
+        designName: line.build.designRevision.design.name,
+        revisionNumber: line.build.designRevision.revisionNumber,
+        targetQuantity: line.build.targetQuantity
+      }),
+      quantity: 0
+    };
+    build.quantity += countByLineItem.get(line.id) ?? 0;
+    builds.set(build.buildId, build);
+  }
+
+  const freeQuantity = Prisma.Decimal.max(input.freeQuantity, 0);
+
+  return new StockReservedByBuildError({
+    partId: input.partId,
+    catalogNumber: part?.catalogNumber ?? "",
+    locationId: input.locationId,
+    locationName: location?.name ?? "",
+    requestedQuantity: new Prisma.Decimal(input.requestedQuantity).toString(),
+    freeQuantity: freeQuantity.toString(),
+    builds: [...builds.values()]
+      .sort(
+        (left, right) =>
+          left.createdAt.getTime() - right.createdAt.getTime() ||
+          left.buildId.localeCompare(right.buildId)
+      )
+      .map(({ buildId, label, quantity }) => ({ buildId, label, quantity: String(quantity) }))
+  });
 }
 
 async function assertNonNegativeAfterDelta(

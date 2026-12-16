@@ -159,6 +159,8 @@ const copy = {
   stockSaved: "Stock movement saved",
   stockActionInvalid: "Check stock movement fields and try again.",
   stockInsufficientStock: "Not enough stock at the source location for this quantity.",
+  stockReservedByBuild:
+    "Only {free} free at {location}; the rest is reserved by {builds}.",
   stockInvalidQuantity: "Enter a quantity greater than zero.",
   stockInvalidAdjustmentQuantity:
     "Enter a non-zero quantity: positive raises the stock at the location, negative lowers it.",

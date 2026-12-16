@@ -81,6 +81,8 @@ const copy: BuildsCopy = {
   notFullyAllocated: "Every line needs a part and a source location.",
   insufficientAvailableStock: "Not enough available stock to reserve for this build.",
   insufficientLocationStock: "The chosen source location does not hold enough stock.",
+  stockReservedByBuild:
+    "{location} has only {free} of {part} free; the rest is reserved by {builds}. This build needs {requested} there.",
   allocationWarningHeading: "This allocation may no longer be valid — stock has changed since it was applied.",
   partsArrivedSuggestion: "Parts have arrived — assign a location.",
   assignLocation: "Assign location",

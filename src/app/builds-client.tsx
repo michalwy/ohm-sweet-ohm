@@ -65,6 +65,7 @@ import {
   type LocationTreeSelectCopy
 } from "@/app/location-tree-select";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
+import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 
 export type BuildsCopy = {
   title: string;
@@ -136,6 +137,8 @@ export type BuildsCopy = {
   notFullyAllocated: string;
   insufficientAvailableStock: string;
   insufficientLocationStock: string;
+  /** `{free}`, `{requested}`, `{part}`, `{location}` and `{builds}` are filled in (#409). */
+  stockReservedByBuild: string;
   allocationWarningHeading: string;
   allocationWarningPart: string;
   allocationWarningPartLocation: string;
@@ -179,6 +182,16 @@ export const BUILD_STATE_BADGE_CLASS: Record<string, string> = {
   COMPLETED: "bg-[var(--color-success-soft)] text-[var(--color-success)]",
   CANCELLED: "bg-[var(--color-error-soft)] text-[var(--color-error)]"
 };
+
+/** A refused build action, with the refusal's details when it has them (#409). */
+class BuildRefusal extends Error {
+  constructor(
+    code: string,
+    readonly details?: Record<string, string>
+  ) {
+    super(code);
+  }
+}
 
 function getErrorMsg(copy: BuildsCopy, error: string): string {
   switch (error) {
@@ -369,8 +382,15 @@ export function BuildsClient({
     setToastMessages((prev) => [...prev, { id: getNextToastId(nextToastIdRef), message, variant }]);
   }
 
-  function showError(error: string) {
-    pushToast(getErrorMsg(copy, error), "error");
+  function showRefusal(error: unknown) {
+    const code = (error as Error).message.replaceAll("_", "-");
+    const details = error instanceof BuildRefusal ? error.details : undefined;
+    pushToast(
+      code === "stock-reserved-by-build"
+        ? formatStockReservedMessage(copy.stockReservedByBuild, details)
+        : getErrorMsg(copy, code),
+      "error"
+    );
   }
 
   // --- Column configuration ---
@@ -523,7 +543,7 @@ export function BuildsClient({
       outputLocationId: string | null;
     }) => {
       const result = await createBuildAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
       return result.data;
     },
     onSuccess: (data) => {
@@ -532,7 +552,7 @@ export function BuildsClient({
       pushToast(copy.createdToast);
       setSelectedBuildId(data.id);
     },
-    onError: (error) => showError((error as Error).message.replaceAll("_", "-"))
+    onError: (error) => showRefusal(error)
   });
 
   const setAllocationsMutation = useMutation({
@@ -544,10 +564,10 @@ export function BuildsClient({
       }[];
     }) => {
       const result = await setBuildAllocationsAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
     },
     onSuccess: invalidateBuilds,
-    onError: (error) => showError((error as Error).message.replaceAll("_", "-"))
+    onError: (error) => showRefusal(error)
   });
 
   const reassignMutation = useMutation({
@@ -557,20 +577,24 @@ export function BuildsClient({
       sourceLocationId: string | null;
     }) => {
       const result = await reassignDesignatorAssignmentAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
     },
     onSuccess: invalidateBuilds,
-    onError: (error) => showError((error as Error).message.replaceAll("_", "-"))
+    onError: (error) => showRefusal(error)
   });
 
-  function buildTransitionMutation(action: (buildId: string) => Promise<{ ok: boolean; error?: string }>) {
+  function buildTransitionMutation(
+    action: (
+      buildId: string
+    ) => Promise<{ ok: boolean; error?: string; errorDetails?: Record<string, string> }>
+  ) {
     return {
       mutationFn: async (buildId: string) => {
         const result = await action(buildId);
-        if (!result.ok) throw new Error(result.error ?? "invalid-input");
+        if (!result.ok) throw new BuildRefusal(result.error ?? "invalid-input", result.errorDetails);
       },
       onSuccess: invalidateBuilds,
-      onError: (error: unknown) => showError((error as Error).message.replaceAll("_", "-"))
+      onError: (error: unknown) => showRefusal(error)
     };
   }
 
@@ -584,7 +608,7 @@ export function BuildsClient({
   const deleteMutation = useMutation({
     mutationFn: async (buildId: string) => {
       const result = await deleteBuildAction({ workspaceSlug, buildId });
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
     },
     onSuccess: () => {
       invalidateBuilds();
@@ -593,7 +617,7 @@ export function BuildsClient({
     },
     onError: (error) => {
       setBuildPendingDeleteId(null);
-      showError((error as Error).message.replaceAll("_", "-"));
+      showRefusal(error);
     }
   });
 
@@ -607,19 +631,19 @@ export function BuildsClient({
   const assembleMutation = useMutation({
     mutationFn: async (input: { assignmentId: string }) => {
       const result = await assembleDesignatorAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
     },
     onSuccess: invalidateBuilds,
-    onError: (error) => showError((error as Error).message.replaceAll("_", "-"))
+    onError: (error) => showRefusal(error)
   });
 
   const assembleUnitMutation = useMutation({
     mutationFn: async (input: { buildId: string; unitIndex: number }) => {
       const result = await assembleBuildUnitAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
     },
     onSuccess: invalidateBuilds,
-    onError: (error) => showError((error as Error).message.replaceAll("_", "-"))
+    onError: (error) => showRefusal(error)
   });
 
   // While any build action is running its buttons stay disabled, so a double click cannot send the

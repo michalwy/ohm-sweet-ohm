@@ -116,7 +116,9 @@ client for your language. It always describes the version of OSO you are running
 - **Errors** have one shape, `{ "error": { "code": …, "message": …, "issues": …, "details": … } }`,
   with the HTTP status telling what kind of problem it is. `details` is there when you need facts to
   recover: `exchange-rate-unavailable`, for example, names the `from` and `to` currencies and the
-  `date` of the rate to save.
+  `date` of the rate to save, and `stock-reserved-by-build` (an issue, a negative adjustment or a
+  build start that would take stock a started build holds) gives the `freeQuantity` at the
+  location and the `builds` holding the rest.
 
   | Status | Meaning |
   | --- | --- |

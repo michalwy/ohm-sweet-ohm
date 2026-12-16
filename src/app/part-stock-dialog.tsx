@@ -9,6 +9,7 @@ import {
 } from "@/server/inventory/entryActions";
 import { getLocationsForWorkspace } from "@/server/inventory/locationActions";
 import type { PartsListItem } from "@/server/parts/getParts";
+import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 import {
   DialogActions,
   DialogBody,
@@ -43,6 +44,8 @@ type Copy = {
   stockSaved: string;
   stockActionInvalid: string;
   stockInsufficientStock: string;
+  /** `{free}`, `{requested}`, `{part}`, `{location}` and `{builds}` are filled in (#409). */
+  stockReservedByBuild: string;
   stockInvalidQuantity: string;
   stockInvalidAdjustmentQuantity: string;
   stockFractionalQuantityNotAllowed: string;
@@ -86,9 +89,17 @@ function collectLocationIdsWithStock(
   return anyKept;
 }
 
-function getStockActionErrorMessage(copy: Copy, error: string, entryType: EntryType) {
+function getStockActionErrorMessage(
+  copy: Copy,
+  error: string,
+  entryType: EntryType,
+  details: Record<string, string> | undefined
+) {
   if (error === "insufficient-stock") {
     return copy.stockInsufficientStock;
+  }
+  if (error === "stock-reserved-by-build") {
+    return formatStockReservedMessage(copy.stockReservedByBuild, details);
   }
   if (error === "invalid-quantity") {
     // Only an adjustment may be negative; every other movement needs a quantity above zero.
@@ -135,6 +146,7 @@ export function PartStockDialog({
   const [toLocationId, setToLocationId] = useState("");
   const [note, setNote] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitErrorDetails, setSubmitErrorDetails] = useState<Record<string, string> | undefined>();
 
   useEffect(() => {
     if (!open) {
@@ -208,6 +220,7 @@ export function PartStockDialog({
     onSuccess: async (result) => {
       if (!result.ok) {
         setSubmitError(result.error);
+        setSubmitErrorDetails(result.errorDetails);
         return;
       }
       setQuantity("");
@@ -361,7 +374,7 @@ export function PartStockDialog({
         <DialogActions
           actionLabel={copy.addMovement}
           disabled={!canWriteInventory || movementMutation.isPending || !part}
-          error={submitError ? getStockActionErrorMessage(copy, submitError, entryType) : undefined}
+          error={submitError ? getStockActionErrorMessage(copy, submitError, entryType, submitErrorDetails) : undefined}
           errorAlign="end"
           onAction={submit}
         />

@@ -53,11 +53,16 @@ import { assertPartBelongsToWorkspace } from "@/server/shopping-lists/shoppingLi
  * one of another build is not found, as one of another workspace is.
  */
 
-type DomainResult<T> = { ok: true; data: T } | { ok: false; error: string };
+type DomainResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; details?: Record<string, string> };
 
+/** A refusal's code and, when it has them, its `details` (#409), passed on as the API error's. */
 function unwrap<T>(result: DomainResult<T>): T {
   if (!result.ok) {
-    throw new Error(result.error.replaceAll("_", "-"));
+    const error = new Error(result.error.replaceAll("_", "-"));
+    if (result.details) Object.assign(error, { details: result.details });
+    throw error;
   }
 
   return result.data;

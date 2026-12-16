@@ -357,7 +357,7 @@ export const setBuildAllocationsOperation = defineOperation({
 export const reassignBuildDesignatorOperation = defineOperation({
   name: "reassign_build_designator",
   description:
-    "Change the part or source location of one not yet assembled designator of a started build, moving its reservation; the part must fit the line. Answers the build.",
+    "Change the part or source location of one not yet assembled designator of a started build, moving its reservation; the part must fit the line, and the new source must have a unit no other build reserves (stock-reserved-by-build otherwise). Answers the build.",
   permission: "builds:write",
   input: z.object({
     buildId: buildIdSchema,
@@ -371,7 +371,7 @@ export const reassignBuildDesignatorOperation = defineOperation({
 export const startBuildOperation = defineOperation({
   name: "start_build",
   description:
-    "Start a fully allocated build (every line covered from on-hand stock): allocations become per-designator, per-unit reservations, and the output part counts as in production.",
+    "Start a fully allocated build (every line covered from on-hand stock): allocations become per-designator, per-unit reservations, and the output part counts as in production. Each source location must hold the allocated quantity net of what other started builds reserve there; otherwise stock-reserved-by-build, whose details give the free quantity and the builds holding the rest.",
   permission: "builds:write",
   input: z.object({ buildId: buildIdSchema }),
   output: buildStateResultSchema

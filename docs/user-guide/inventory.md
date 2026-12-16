@@ -114,7 +114,9 @@ never take that location below zero. A zero quantity is never a movement.
 In addition to on-hand stock, OSO tracks two build-related quantities per part:
 
 - **Reserved** — a hard reservation held by started [builds](builds.md). Reserved stock reduces what is available to commit elsewhere.
-- **Available** — on-hand stock minus reserved stock. Builds and the build allocation editor honor it. Manual issues, transfers and negative adjustments do **not**: they check only the stock at the location, so a movement can take stock that a started build has reserved, and the build then cannot be completed until stock is back.
+- **Available** — on-hand stock minus reserved stock. Builds, the build allocation editor and manual movements honor it: an **issue** or a negative **adjustment** may take only stock that no started build has reserved at that location. Asking for more is refused with a message saying how much is free there and which build (or builds) hold the rest; to use that stock anyway, cancel the build or change its designators to another source first. A **transfer** may move reserved stock, because the reservation moves with it (below).
+
+Stock is never negative, at any location or in total: no movement may take more than the location holds.
 
 The parts list has optional **Reserved**, **Allocated**, and **Available** columns (enable them from *Configure list*); **Allocated** is a soft, informational reservation that does not reduce Available. All three columns support sorting with cursor-based pagination so they work efficiently across large datasets. When a build is **started**, its parts are reserved; assembling a designator consumes the reserved parts via an issue movement; cancelling a started build releases the remaining reservation. See [Builds](builds.md) for the full flow.
 

@@ -14,6 +14,7 @@ import {
   getLocationStockOperation
 } from "@/server/inventory/inventoryOperations";
 import { getLocationStock, type LocationStockItem } from "@/server/inventory/locationStock";
+import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
 
 export type InventoryActionResult<T> =
   | {
@@ -24,6 +25,8 @@ export type InventoryActionResult<T> =
   | {
       ok: false;
       error: string;
+      /** With `stock-reserved-by-build` (#409): the free quantity and the builds holding the rest. */
+      errorDetails?: Record<string, string>;
       submittedAt: number;
     };
 
@@ -50,6 +53,9 @@ export async function createInventoryEntryForWorkspace(input: {
     });
     return getSuccessState(null);
   } catch (error) {
+    if (error instanceof StockReservedByBuildError) {
+      return { ok: false, error: error.code, errorDetails: error.details, submittedAt: Date.now() };
+    }
     return getErrorState(getInventoryActionError(error));
   }
 }
