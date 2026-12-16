@@ -5,7 +5,10 @@ import {
   ProtocolErrorCode,
   Server,
   WebStandardStreamableHTTPServerTransport,
+  createMcpHandler,
+  isLegacyRequest,
   type CallToolResult,
+  type McpRequestContext,
   type Tool,
   type ToolAnnotations
 } from "@modelcontextprotocol/server";
@@ -19,18 +22,26 @@ import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import { getOAuthBaseUrl, isOAuthAccessToken } from "@/server/oauth/oauthServer";
 import { oauthUrls } from "@/server/oauth/oauthValues";
 import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
+import { getAppVersion } from "@/lib/version";
 import { adminMcpTools, mcpTools, type McpTool, type McpToolBehavior } from "@/server/mcp/tools";
 
 /**
- * The MCP server at `/api/mcp` (#275): Streamable HTTP, inside the app (ADR 0030).
+ * The MCP server at `/api/mcp` (#275): Streamable HTTP, inside the app (ADR 0030, ADR 0032).
  *
- * **Stateless**: every HTTP request is authenticated by its own bearer token and served by a fresh
- * server and transport bound to that token's actor, answering with plain JSON (no SSE stream, no
- * MCP session id). Nothing outlives a request, so a revoked token or a lost role takes effect on the
- * next call, and the app needs no session store.
+ * **Two generations of the protocol, one address** (#346): a client of revision 2026-07-28 (the
+ * per-request `_meta` envelope, `server/discover`) is served through the SDK's HTTP entry,
+ * `createMcpHandler`; a client of the 2025-era revisions (the `initialize` handshake) is served as
+ * before, by a stateless Streamable HTTP transport answering with plain JSON. Which leg a request
+ * takes is the SDK's own classification, `isLegacyRequest`, so the two never disagree. One factory,
+ * `createMcpServer`, builds the server for both, so they cannot offer different tools.
+ *
+ * **Stateless** in both: every HTTP request is authenticated by its own bearer token, *before* the
+ * SDK sees it, and served by a fresh server bound to that token's actor. No MCP session id and no
+ * stream that outlives a request. Nothing outlives a request, so a revoked token or a lost role
+ * takes effect on the next call, and the app needs no session store.
  */
 
-const SERVER_INFO = { name: "ohm-sweet-ohm", title: "OhmSweetOhm", version: "1" };
+const SERVER_INFO = { name: "ohm-sweet-ohm", title: "OhmSweetOhm" };
 
 const INSTRUCTIONS =
   "OhmSweetOhm manages a home electronics workshop: parts, stock in storage locations, suppliers, purchase orders, designs and builds. You act as the token's user, in the one workspace the token is bound to; call whoami to see which, and which permissions you hold. A tool needing a permission you lack returns a permission-denied error.";
@@ -64,7 +75,48 @@ export async function handleMcpRequest(
 
   // The admin tools (#324) are offered to an instance administrator only; each checks it again.
   const offered = (await isInstanceAdmin(actor.user.id)) ? [...tools, ...adminTools] : tools;
-  const server = createMcpServer(actor, offered);
+  const caller: McpCaller = { actor, tools: offered };
+
+  if (await isLegacyRequest(request)) {
+    return serveLegacyRequest(request, caller);
+  }
+
+  // `authInfo` only carries the caller to the factory; no handler reads its token fields.
+  return modernHandler.fetch(request, {
+    authInfo: { token: "", clientId: "", scopes: [], extra: { [CALLER]: caller } }
+  });
+}
+
+/** Who a request was authenticated as, and the tools offered to them: what the factory needs. */
+type McpCaller = { actor: WorkspaceActor; tools: readonly McpTool[] };
+
+const CALLER = "ohmSweetOhmCaller";
+
+/**
+ * Revision 2026-07-28, through the SDK's HTTP entry. It verifies no token itself, so the app hands
+ * it the caller it has already authenticated, in `authInfo` — never derived from the request by the
+ * SDK. Its 2025-era leg is switched off (`legacy: 'reject'`): those requests never reach it.
+ */
+const modernHandler = createMcpHandler(
+  ({ authInfo }: McpRequestContext) => {
+    const caller = authInfo?.extra?.[CALLER] as McpCaller | undefined;
+
+    if (!caller) {
+      throw new Error("An MCP request reached the server without an authenticated caller.");
+    }
+
+    return createMcpServer(caller.actor, caller.tools);
+  },
+  { legacy: "reject" }
+);
+
+/**
+ * The 2025-era revisions, exactly as before #346: a stateless transport that answers each POST
+ * with one plain JSON body. Kept in place of the SDK entry's own stateless fallback, which would
+ * answer the same request as an event stream (ADR 0032 § 2 allows either).
+ */
+async function serveLegacyRequest(request: Request, { actor, tools }: McpCaller) {
+  const server = createMcpServer(actor, tools);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true
@@ -114,10 +166,17 @@ export function mcpUnauthorizedResponse(tokenPresented: boolean) {
 
 /** An MCP server whose tools all run as `actor`. */
 export function createMcpServer(actor: WorkspaceActor, tools: readonly McpTool[]) {
-  const server = new Server(SERVER_INFO, {
-    capabilities: { tools: {} },
-    instructions: INSTRUCTIONS
-  });
+  const server = new Server(
+    // The app's real version (#346): "dev" outside a release.
+    { ...SERVER_INFO, version: getAppVersion() },
+    {
+      capabilities: { tools: {} },
+      instructions: INSTRUCTIONS,
+      // The tool list differs per caller (an instance administrator is offered more tools), so on
+      // revision 2026-07-28 it is declared private: no shared cache may store it (ADR 0032 § 2).
+      cacheHints: { "tools/list": { ttlMs: 0, cacheScope: "private" } }
+    }
+  );
   const toolsByName = new Map(tools.map((tool) => [tool.implementation.operation.name, tool]));
 
   server.setRequestHandler("tools/list", async () => ({

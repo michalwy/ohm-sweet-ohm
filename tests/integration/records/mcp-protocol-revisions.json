@@ -11,10 +11,17 @@
     "body": {
       "jsonrpc": "2.0",
       "error": {
-        "code": -32000,
-        "message": "Bad Request: Unsupported protocol version: 2026-07-28 (supported versions: 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07)"
+        "code": -32602,
+        "message": "Invalid params: the MCP-Protocol-Version header names protocol revision 2026-07-28, but the request is missing the required per-request envelope key(s): _meta",
+        "data": {
+          "envelope": {
+            "missing": [
+              "_meta"
+            ]
+          }
+        }
       },
-      "id": null
+      "id": 2
     }
   },
   "initialize offering 2025-11-25": {

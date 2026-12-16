@@ -114,14 +114,26 @@ workspace deletion, sign-up/in/out and DigiKey/TME credentials are never exposed
 ### What ADR 0032 changes, and when
 
 [ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (the owner, 2026-12-16) amends ADR
-0030 and ADR 0031. **It is decided, not yet built**: the rest of this section describes the code as
-it is, and each row below stops being true when its issue merges — that issue updates this file.
+0030 and ADR 0031. **It is decided, not all built yet**: the rest of this section describes the code
+as it is, and each row below stops being true when its issue merges — that issue updates this file.
 Built so far: the SDK's second generation, `@modelcontextprotocol/server`
-(`@modelcontextprotocol/client` in the tests), with nothing a client sees changed (#345).
+(`@modelcontextprotocol/client` in the tests), with nothing a client sees changed (#345); and
+revision 2026-07-28 beside the 2025-era revisions on the same address (#346).
+
+**How `/api/mcp` serves two generations** (#346, `src/server/mcp/server.ts`): the method check (405)
+and authentication (401) come first, in the app. Then the SDK's own predicate, `isLegacyRequest`,
+routes the request: a 2026-07-28 request (the `_meta` envelope) goes to a module-level
+`createMcpHandler(factory, { legacy: 'reject' })`, which receives the authenticated actor and the
+offered tools in `authInfo.extra`; a 2025-era request goes to the stateless
+`WebStandardStreamableHTTPServerTransport` with `enableJsonResponse`, exactly as before, so 2025
+clients still get one plain JSON body (the SDK's own fallback would answer them as an event stream).
+Both legs build their server with `createMcpServer`. `tools/list` carries `cacheScope: 'private'`
+on 2026-07-28 (`cacheHints`); `server/discover` gets the SDK's default, which is also private. A
+`subscriptions/listen` is acknowledged and closed at once, because the server declares no
+`listChanged`.
 
 | Today | Decided | Built by |
 | --- | --- | --- |
-| Protocol revisions up to 2025-11-25, one hand-wired transport per POST | 2026-07-28 **and** the 2025-era revisions on the same address, through the SDK's `createMcpHandler`; still stateless | #346 |
 | A connected app's grant reaches one workspace; no tool takes a workspace | A grant reaches a chosen set of workspaces or all of them; every call acts in exactly one, named by an optional `workspace` argument | #348 |
 | A personal API token reaches one workspace | The same scope as a grant; REST names the workspace in a request header | #349 |
 

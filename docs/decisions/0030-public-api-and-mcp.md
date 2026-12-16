@@ -42,7 +42,9 @@ and MCP endpoints themselves.
   *Amended 2026-12-16 by [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) § 2: the endpoint also
   serves protocol revision 2026-07-28, through the SDK's HTTP entry; it stays stateless, with no
   session and no stream that outlives a request, but how a response is framed is the SDK's choice,
-  no longer always plain JSON (#346).*
+  no longer always plain JSON (#346). As built by #346, every answer is still plain JSON in both
+  generations, except a 2026-07-28 `subscriptions/listen`, acknowledged and closed at once in one
+  short event stream (ADR 0032 § 2).*
 - **Both are served on the app's public HTTPS URL**, behind the operator's existing reverse proxy,
   and protected by tokens (the owner, 2026-11-24).
 
