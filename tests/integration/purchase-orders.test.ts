@@ -676,6 +676,56 @@ describe("purchase orders — additional costs", () => {
   });
 });
 
+describe("purchase orders — changing the order's tax rate (#374)", () => {
+  test("gross amounts that take the order's rate follow it; rows with their own rate do not", async () => {
+    const suffix = uniqueSuffix("tax-change");
+    const { workspaceId, supplierId, partId, locationId, userId } = await createFixture(suffix);
+    const part = await prisma.part.findUniqueOrThrow({ where: { id: partId }, select: { manufacturerId: true, unitId: true } });
+    const partBId = await createSecondPart(workspaceId, part.manufacturerId, part.unitId, suffix);
+
+    const order = await createPurchaseOrder({ workspaceId, supplierId, currency: "EUR", taxRate: "23" });
+    const item = await addOrderItem({
+      workspaceId, orderId: order.id, partId, quantity: "1", unitPrice: "100.00", currency: "EUR"
+    });
+    await addOrderItem({
+      workspaceId, orderId: order.id, partId: partBId, quantity: "1", unitPrice: "50.00", currency: "EUR", taxRate: "5"
+    });
+    await addAdditionalCost({ workspaceId, orderId: order.id, label: "Shipping", amount: "10.00" });
+    await addAdditionalCost({ workspaceId, orderId: order.id, label: "Own", amount: "10.00", taxRate: "0" });
+
+    const before = await getPurchaseOrderDetail(workspaceId, order.id);
+    // 123 + 52.50 + 12.30 + 10 = 197.80
+    assert.equal(before?.totalGrossValue, "197.80");
+
+    await updatePurchaseOrder({ workspaceId, orderId: order.id, currency: "EUR", taxRate: "8" });
+
+    const after = await getPurchaseOrderDetail(workspaceId, order.id);
+    assert.ok(after);
+    const byPart = new Map(after.items.map((i) => [i.partId, i]));
+    assert.equal(byPart.get(partId)?.lineGrossValue, "108.00");
+    assert.equal(byPart.get(partId)?.lineGrossValuePrimary, "108.00");
+    assert.equal(byPart.get(partBId)?.lineGrossValue, "52.50");
+    const costs = new Map(after.additionalCosts.map((c) => [c.label, c]));
+    assert.equal(costs.get("Shipping")?.grossAmount, "10.80");
+    assert.equal(costs.get("Shipping")?.grossAmountPrimary, "10.80");
+    assert.equal(costs.get("Own")?.grossAmount, "10.00");
+    // 108 + 52.50 + 10.80 + 10 = 181.30
+    assert.equal(after.totalGrossValue, "181.30");
+    assert.equal(after.totalGrossValuePrimary, "181.30");
+
+    await markOrdered({ workspaceId, orderId: order.id });
+    await receiveItems({
+      workspaceId, orderId: order.id, createdByUserId: userId,
+      items: [{ itemId: item.id, quantity: "1", locationId }]
+    });
+    const entries = await prisma.inventoryEntry.findMany({ where: { workspaceId, partId } });
+    // 108 (line) + 10.80 (shipping share, 8 %) + 10 * 100/150 share of the 0 % cost... shipping and own
+    // costs are allocated by net value: item 100 of 150.
+    const expected = 108 + (10.8 + 10) * (100 / 150);
+    assert.ok(Math.abs(Number(entries[0].unitGrossCostPrimary) - expected) < 0.01);
+  });
+});
+
 async function getPartQtys(partId: string) {
   const part = await prisma.part.findUniqueOrThrow({
     where: { id: partId },
