@@ -8,6 +8,7 @@ import {
   createInventoryEntryImplementation,
   getLocationStockImplementation,
   getPartStockBalancesImplementation,
+  getStockValueReportImplementation,
   listInventoryEntriesImplementation
 } from "@/server/inventory/inventoryApi";
 import {
@@ -230,6 +231,7 @@ export const mcpTools: McpTool[] = [
     idempotent: true
   }),
   defineMcpTool("Stock stored at a location", getLocationStockImplementation, { readOnly: true }),
+  defineMcpTool("Stock value report", getStockValueReportImplementation, { readOnly: true }),
   defineMcpTool("Record a stock movement", createInventoryEntryImplementation, {
     readOnly: false,
     destructive: false

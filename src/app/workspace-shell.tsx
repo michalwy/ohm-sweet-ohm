@@ -12,6 +12,7 @@ type WorkspaceNavItem =
   | "designs"
   | "builds"
   | "locations"
+  | "stock-value"
   | "organizations"
   | "shopping-lists"
   | "purchase-orders"
@@ -47,6 +48,7 @@ const copy = {
   designs: "Designs",
   builds: "Builds",
   locations: "Storage Locations",
+  stockValue: "Stock Value",
   purchasesSection: "Purchases",
   shoppingLists: "Shopping Lists",
   purchaseOrders: "Purchase Orders",
@@ -132,6 +134,13 @@ export function WorkspaceShell({
               aria-current={activeNavItem === "locations" ? "page" : undefined}
             >
               {copy.locations}
+            </Link>
+            <Link
+              className={getNavLinkClass(activeNavItem === "stock-value")}
+              href={`/w/${workspaceSlug}/stock-value`}
+              aria-current={activeNavItem === "stock-value" ? "page" : undefined}
+            >
+              {copy.stockValue}
             </Link>
             <div className="my-2 border-t border-[var(--color-border)]" />
             <p className="px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">

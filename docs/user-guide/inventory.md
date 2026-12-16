@@ -124,9 +124,30 @@ The part detail panel's **Locations and stock** table shows both figures per loc
 
 If a **transfer** moves stock that a started build has reserved at the source location, OSO moves just enough of that reservation to the destination location along with it, so the source location's **Available** never goes negative and the reservation still points at real stock.
 
+## Stock Value
+
+**Stock Value** (under **Inventory** in the navigation) shows what the stock on hand is worth:
+
+- **Total value** — every part's on-hand quantity × its average net cost, added up.
+- **By category** — the value per part category. A part counts in its primary category only, and
+  each category shows the stock filed directly in it (a parent category does not include its
+  subcategories). Parts without a primary category are grouped under **No category**.
+- **By location** — the value per storage location, from the stock held directly in that location.
+
+Open a category or location to see the parts that make up its value, each with its quantity there,
+its average net cost and its value. Groups are sorted by value, highest first.
+
+Values are **net** (without tax), in the workspace's **primary currency**, and use the part's
+moving average cost as purchases and builds keep it. Unit costs are shown with 4 decimal places and
+values with 2. A part that has stock but no average cost — for example one received without a price
+— is not counted as zero: it is listed under **Parts with stock but no cost**, and left out of every
+value until it has a cost.
+
+The report is read-only and needs permission to read inventory.
+
 ## From An Assistant Or Script
 
 Locations — reading the tree, creating, changing, archiving, deleting and generating them — and
-stock movements, a part's stock per location and its movement history, and what a location holds
-are also available through the API and the MCP server, with the same rules as these screens. See
+stock movements, a part's stock per location and its movement history, what a location holds and
+the stock value report are also available through the API and the MCP server, with the same rules as these screens. See
 [API & MCP](api-and-mcp.md#what-is-available).

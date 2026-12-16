@@ -311,6 +311,7 @@ export const pageCoverage: PageCoverageMap = {
   "src/app/w/[workspaceSlug]/attributes/page.tsx": { tools: ["list_attributes"] },
   "src/app/w/[workspaceSlug]/units/page.tsx": { tools: ["list_units"] },
   "src/app/w/[workspaceSlug]/locations/page.tsx": { tools: ["list_locations", "get_location", "get_location_stock"] },
+  "src/app/w/[workspaceSlug]/stock-value/page.tsx": { tools: ["get_stock_value_report"] },
   "src/app/w/[workspaceSlug]/organizations/page.tsx": { tools: ["list_organizations", "get_organization"] },
   "src/app/w/[workspaceSlug]/shopping-lists/page.tsx": { tools: ["list_shopping_lists", "get_shopping_list"] },
   "src/app/w/[workspaceSlug]/purchase-orders/page.tsx": {
