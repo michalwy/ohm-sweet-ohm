@@ -262,6 +262,14 @@ apps**. Each instance generates its own plugin; there is no public directory. Ru
 - The plugin's `name` (`ohm-sweet-ohm`) is its permanent identity; its version is the app's release
   version (`0.0.0-dev` for a dev build). The archive is written by a small ZIP writer
   (`zip.ts`, `node:zlib`), not a dependency.
+- **The same skills are served over MCP** (#351, `src/server/mcp/skills.ts`): the server declares
+  the Skills extension (`io.modelcontextprotocol/skills`, beta) and the SDK's `SkillCatalog` serves
+  the same folder as `skill://<name>/SKILL.md` (`skills/list`, `skills/get`, `resources/read`), loaded
+  once per process with `strict`, so a skill that breaks the extension's frontmatter rules fails the
+  tests. Keep front matter to plain `name` and `description` (no YAML that retypes a value, no
+  `---` inside a value). The extension attaches to an SDK `McpServer`, which is why
+  `createMcpServer` builds one while still answering `tools/*` with its own low-level handlers.
+  If clients drop the extension, the plugin stays the supported way and this module can go.
 
 ### MCP App views (#355, #359, #360)
 

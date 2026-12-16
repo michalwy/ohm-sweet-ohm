@@ -349,6 +349,22 @@ one folder, `ohm-sweet-ohm`.
 Download the plugin again after an OSO release to get the new skills: its version is the OSO
 version it came from.
 
+#### Skills without the plugin
+
+The OSO connector also offers the same skills itself, through MCP's **Skills** extension (in beta),
+so a Claude app that loads skills from a connector gets them with no plugin:
+
+- **Claude Code** (version 2.1.331 or later): add the server with
+  `claude mcp add --transport http oso <your OSO address>/api/mcp`. `/mcp` lists the skills under
+  the **oso** server, and you start one as `/oso:receive-purchase-order` and so on.
+- **Chats in Claude** with the custom connector: on the plans and models where Claude loads skills
+  from connectors, it uses them as it would the plugin's. It may ask you before it loads one, and a
+  new or changed skill can take up to a day to show.
+
+Where skills are not loaded from a connector, use the plugin: it is the supported way, and it works
+everywhere a plugin does. Either way the tools are the same, and a client that loads no skills still
+gets every tool. You need only one of the two ways.
+
 ## What is available
 
 The API and MCP server grow area by area. Each row below lists what is available today, with REST

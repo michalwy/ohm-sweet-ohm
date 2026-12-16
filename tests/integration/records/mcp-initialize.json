@@ -2,8 +2,15 @@
   "result": {
     "protocolVersion": "2025-11-25",
     "capabilities": {
+      "resources": {
+        "listChanged": false
+      },
       "tools": {},
-      "resources": {}
+      "extensions": {
+        "io.modelcontextprotocol/skills": {
+          "directoryRead": true
+        }
+      }
     },
     "serverInfo": {
       "name": "ohm-sweet-ohm",

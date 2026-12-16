@@ -172,16 +172,21 @@ describe("MCP App views (#355, #359, #360)", () => {
 
     const discover = await modernRpc(value, "server/discover");
 
+    // Resources declared without list-change notices, and the Skills extension (#351).
     assert.deepEqual((discover.result as { capabilities: unknown }).capabilities, {
       tools: {},
-      resources: {}
+      resources: { listChanged: false },
+      extensions: { "io.modelcontextprotocol/skills": { directoryRead: true } }
     });
 
     for (const rpc of [legacyRpc, modernRpc]) {
       const listed = await rpc(value, "resources/list");
 
+      // The skills' files are resources too (#351, `mcp-skills.test.ts`); the views are the rest.
       assert.deepEqual(
-        (listed.result as { resources: unknown[] }).resources,
+        (listed.result as { resources: Array<{ uri: string }> }).resources.filter(
+          (resource) => !resource.uri.startsWith("skill://")
+        ),
         mcpAppViews.map((view) => ({
           uri: view.uri,
           name: view.name,
@@ -227,7 +232,13 @@ describe("MCP App views (#355, #359, #360)", () => {
 
     const templates = await legacyRpc(value, "resources/templates/list");
 
-    assert.deepEqual((templates.result as { resourceTemplates: unknown[] }).resourceTemplates, []);
+    // The one template is the skills' files (#351).
+    assert.deepEqual(
+      (templates.result as { resourceTemplates: Array<{ uriTemplate: string }> }).resourceTemplates.map(
+        (template) => template.uriTemplate
+      ),
+      ["skill://{+path}"]
+    );
   });
 
   test("an unknown resource is not found", async () => {
