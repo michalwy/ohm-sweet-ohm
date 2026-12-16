@@ -206,7 +206,7 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Replace a BOM line item", designApi.updateBomLineItemImplementation, { readOnly: false, destructive: true, idempotent: true }),
   defineMcpTool("Delete a BOM line item", designApi.deleteBomLineItemImplementation, { readOnly: false, destructive: true }),
   defineMcpTool("Preview BOM line matches", designApi.previewBomLineItemMatchesImplementation, { readOnly: true }),
-  defineMcpTool("Analyze a design's shortage", designApi.analyzeShortageImplementation, { readOnly: true }),
+  defineMcpTool("Analyze a design's shortage", designApi.analyzeShortageImplementation, { readOnly: true }, { view: "design-shortage" }),
   defineMcpTool("Add a shortage to a shopping list", designApi.addShortageToShoppingListImplementation, { readOnly: false, destructive: false }),
   // Locations and inventory (#280)
   defineMcpTool("List storage locations", listLocationsImplementation, { readOnly: true }),

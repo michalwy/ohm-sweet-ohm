@@ -132,3 +132,81 @@ a {
   gap: 8px;
   margin-top: 8px;
 }
+
+/* Sections, badges, tones and inline controls (the design shortage view, #359). */
+section + section {
+  margin-top: 16px;
+}
+
+h2 {
+  margin: 0;
+  font-size: var(--font-text-md-size, 14px);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--border-radius-sm, 6px);
+  border: var(--border-width-regular, 1px) solid var(--color-border-tertiary, var(--color-border-primary, GrayText));
+  color: var(--color-text-secondary, GrayText);
+  font-size: var(--font-text-xs-size, 12px);
+  white-space: nowrap;
+}
+
+.badge.warning,
+.tone-warning {
+  color: var(--color-text-warning, #b7791f);
+}
+
+.tone-danger {
+  color: var(--color-text-danger, #c0392b);
+}
+
+.tone-success {
+  color: var(--color-text-success, #2f855a);
+}
+
+input.quantity {
+  width: 6em;
+  text-align: right;
+}
+
+button.action.small {
+  padding: 2px 8px;
+}
+
+button.link {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-text-info, LinkText);
+  cursor: pointer;
+}
+
+tr.detail > td {
+  padding: 0 0 8px 24px;
+}
+
+table.inner th,
+table.inner td {
+  border-bottom: 0;
+}
+
+ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}

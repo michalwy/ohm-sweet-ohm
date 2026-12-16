@@ -251,6 +251,31 @@ The table only shows: it changes nothing in OSO, and it sees exactly what the co
 Claude may ask once whether to show it. Claude Code and other clients that do not show such views
 get the same list as text, as before.
 
+#### A design's shortage in the conversation
+
+When Claude checks what is missing to build a design through the connector (for example *"What do I
+need to buy to build 5 amplifiers?"*), claude.ai and Claude Desktop can show the answer as an
+**interactive view**, as the design's **Shortage analysis** panel shows it in OSO:
+
+- **BOM lines**: per line, **Required**, **Available** (stock on hand only), **Incoming** (on order
+  or in production, not available yet), **Short now** and **Short after delivery**. It shows the
+  short lines first; choose **All lines** to see every line, and sort by any column.
+- **To buy**: what to buy so the build can be made once incoming stock arrives — stock already on
+  order is not bought again. For each part you can:
+  - change the **Quantity**;
+  - choose a **substitute**: another part that also fits the lines behind it. **Stock** shows each
+    of these parts' stock (in stock, available, on order), and **Buy this** picks one;
+  - **Add** it to the shopping list chosen in **Add to**. A part already on that list gets the
+    quantity added to its line, as the app's **Create shopping list** dialog does.
+- **Added to shopping lists** lists what you added from the view, with a link to open the list in
+  OSO.
+
+Adding to a shopping list is the only change the view makes. It needs a connection that may write
+shopping lists, and your role must allow it; otherwise the view shows the refusal. The view does not
+create lists: when the workspace has none, create one in OSO (or ask Claude to), then select **Reload
+lists**. Claude Code and other clients that do not show such views get the same analysis as text, as
+before.
+
 ### Claude plugin
 
 A **plugin** bundles the same connection with **skills**: short instructions that teach Claude

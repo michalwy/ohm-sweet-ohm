@@ -104,6 +104,114 @@ describe("MCP App page", () => {
   });
 });
 
+type ShortageLine = { gapQty: number; gapAfterIncomingQty: number; matchCount: number };
+type ProcurementItem = {
+  partId: string;
+  catalogNumber: string;
+  manufacturerName: string;
+  shortageQty: number;
+  candidates: Array<{ partId: string; catalogNumber: string; manufacturerName: string }>;
+};
+type DesignShortage = {
+  formatQty: (value: unknown) => string;
+  isShortLine: (line: ShortageLine) => boolean;
+  verdict: (analysis: {
+    lines: ShortageLine[];
+    procurement: ProcurementItem[];
+    cycles: unknown[];
+    requiresIncoming: boolean;
+  }) => { tone: string; text: string };
+  addItemsArguments: (choice: { listId: string; partId: string; quantity: unknown }) =>
+    | { ok: true; arguments: { listId: string; items: Array<{ partId: string; quantity: string }> } }
+    | { ok: false; error: string };
+  procurementRows: (
+    procurement: ProcurementItem[],
+    choices?: Map<string, { partId: string; quantity: string }>
+  ) => Array<{ item: ProcurementItem; chosen: { partId: string }; isSubstitute: boolean; quantity: string }>;
+};
+
+/** The design shortage view's pure part, run as the page runs it, after the runtime, with no page. */
+function loadDesignShortage(): DesignShortage {
+  const context = vm.createContext({});
+
+  vm.runInContext(readFileSync(path.join(APPS_DIRECTORY, "runtime.js"), "utf8"), context);
+  vm.runInContext(readFileSync(path.join(APPS_DIRECTORY, "design-shortage.js"), "utf8"), context);
+
+  return (context as { OsoDesignShortage: DesignShortage }).OsoDesignShortage;
+}
+
+describe("MCP App design shortage view (#359)", () => {
+  const view = loadDesignShortage();
+  const item: ProcurementItem = {
+    partId: "a",
+    catalogNumber: "RES-A",
+    manufacturerName: "Maker",
+    shortageQty: 7,
+    candidates: [
+      { partId: "a", catalogNumber: "RES-A", manufacturerName: "Maker" },
+      { partId: "b", catalogNumber: "RES-B", manufacturerName: "Maker" }
+    ]
+  };
+
+  test("the page is one self-contained document with the view's script last", () => {
+    const html = renderMcpAppView(getMcpAppView("design-shortage"));
+
+    assert.match(html, /<title>Design shortage<\/title>/);
+    assert.equal(html.match(/<script type="module">/g)?.length, 3);
+    assert.ok(html.indexOf("globalThis.OsoMcpView =") < html.indexOf("globalThis.OsoDesignShortage ="));
+    assert.match(html, /"add_shopping_list_items"/);
+  });
+
+  test("an untouched item buys its own part at the tool's quantity", () => {
+    const [row] = view.procurementRows([item]);
+
+    assert.equal(row.chosen.partId, "a");
+    assert.equal(row.isSubstitute, false);
+    assert.equal(row.quantity, "7");
+  });
+
+  test("a chosen substitute and quantity are what is added, and nothing else", () => {
+    const [row] = view.procurementRows([item], new Map([["a", { partId: "b", quantity: " 12.5 " }]]));
+
+    assert.equal(row.chosen.partId, "b");
+    assert.equal(row.isSubstitute, true);
+
+    const request = view.addItemsArguments({ listId: "list", partId: row.chosen.partId, quantity: row.quantity });
+
+    assert.deepEqual(JSON.parse(JSON.stringify(request)), {
+      ok: true,
+      arguments: { listId: "list", items: [{ partId: "b", quantity: "12.5" }] }
+    });
+  });
+
+  test("a part that is not one of the item's candidates falls back to the item's own part", () => {
+    const [row] = view.procurementRows([item], new Map([["a", { partId: "elsewhere", quantity: "1" }]]));
+
+    assert.equal(row.chosen.partId, "a");
+  });
+
+  test("nothing is sent without a list, a part or a quantity", () => {
+    assert.equal(view.addItemsArguments({ listId: "", partId: "a", quantity: "1" }).ok, false);
+    assert.equal(view.addItemsArguments({ listId: "l", partId: "", quantity: "1" }).ok, false);
+    assert.equal(view.addItemsArguments({ listId: "l", partId: "a", quantity: "  " }).ok, false);
+  });
+
+  test("quantities, short lines and the verdict follow the app's shortage panel", () => {
+    assert.equal(view.formatQty(3), "3");
+    assert.equal(view.formatQty(0.1 + 0.2), "0.3");
+    assert.equal(view.formatQty(null), "");
+    assert.equal(view.isShortLine({ gapQty: 0, gapAfterIncomingQty: 0, matchCount: 2 }), false);
+    assert.equal(view.isShortLine({ gapQty: 2, gapAfterIncomingQty: 0, matchCount: 2 }), true);
+    assert.equal(view.isShortLine({ gapQty: 0, gapAfterIncomingQty: 0, matchCount: 0 }), true);
+
+    const covered = { gapQty: 0, gapAfterIncomingQty: 0, matchCount: 1 };
+
+    assert.equal(view.verdict({ lines: [covered], procurement: [], cycles: [], requiresIncoming: false }).tone, "success");
+    assert.equal(view.verdict({ lines: [covered], procurement: [], cycles: [], requiresIncoming: true }).tone, "warning");
+    assert.equal(view.verdict({ lines: [covered], procurement: [item], cycles: [], requiresIncoming: false }).tone, "danger");
+  });
+});
+
 describe("MCP App runtime", () => {
   const runtime = loadRuntime();
 
