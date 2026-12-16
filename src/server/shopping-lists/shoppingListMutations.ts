@@ -373,21 +373,23 @@ export async function addShoppingListItem(input: {
 
   await assertPartBelongsToWorkspace(input.workspaceId, input.partId);
 
-  const item = await prisma.shoppingListItem.create({
-    data: {
-      shoppingListId: input.listId,
-      partId: input.partId,
-      quantity,
-      description: normalizeOptionalText(input.description)
-    }
-  });
+  return prisma.$transaction(async (tx) => {
+    const item = await tx.shoppingListItem.create({
+      data: {
+        shoppingListId: input.listId,
+        partId: input.partId,
+        quantity,
+        description: normalizeOptionalText(input.description)
+      }
+    });
 
-  await prisma.part.update({
-    where: { id: input.partId },
-    data: { plannedQty: { increment: quantity } }
-  });
+    await tx.part.update({
+      where: { id: input.partId },
+      data: { plannedQty: { increment: quantity } }
+    });
 
-  return item;
+    return item;
+  });
 }
 
 /**
@@ -408,7 +410,7 @@ export async function addShoppingListItems(input: {
   for (const item of input.items) {
     const existing = existingByPartId.get(item.partId);
     if (existing) {
-      const mergedQty = (parseFloat(existing.quantity) + parseFloat(item.quantity)).toString();
+      const mergedQty = parseQuantity(item.quantity).plus(existing.quantity).toString();
       await updateShoppingListItem({
         workspaceId: input.workspaceId,
         listId: input.listId,
@@ -440,30 +442,32 @@ export async function updateShoppingListItem(input: {
 
   const newQuantity = parseQuantity(input.quantity);
 
-  const oldItem = await prisma.shoppingListItem.findUniqueOrThrow({
-    where: { id: input.itemId },
-    select: { partId: true, quantity: true, purchaseOrderItems: { select: { id: true }, take: 1 } }
-  });
+  return prisma.$transaction(async (tx) => {
+    const oldItem = await tx.shoppingListItem.findUniqueOrThrow({
+      where: { id: input.itemId },
+      select: { partId: true, quantity: true, purchaseOrderItems: { select: { id: true }, take: 1 } }
+    });
 
-  const updated = await prisma.shoppingListItem.update({
-    where: { id: input.itemId },
-    data: {
-      quantity: newQuantity,
-      description: normalizeOptionalText(input.description)
+    const updated = await tx.shoppingListItem.update({
+      where: { id: input.itemId },
+      data: {
+        quantity: newQuantity,
+        description: normalizeOptionalText(input.description)
+      }
+    });
+
+    if (oldItem.purchaseOrderItems.length === 0) {
+      const delta = newQuantity.minus(oldItem.quantity);
+      if (!delta.isZero()) {
+        await tx.part.update({
+          where: { id: oldItem.partId },
+          data: { plannedQty: { increment: delta } }
+        });
+      }
     }
+
+    return updated;
   });
-
-  if (oldItem.purchaseOrderItems.length === 0) {
-    const delta = newQuantity.minus(oldItem.quantity);
-    if (!delta.isZero()) {
-      await prisma.part.update({
-        where: { id: oldItem.partId },
-        data: { plannedQty: { increment: delta } }
-      });
-    }
-  }
-
-  return updated;
 }
 
 export async function removeShoppingListItem(input: {
@@ -473,19 +477,21 @@ export async function removeShoppingListItem(input: {
 }) {
   await assertItemBelongsToList(input.workspaceId, input.listId, input.itemId);
 
-  const item = await prisma.shoppingListItem.findUniqueOrThrow({
-    where: { id: input.itemId },
-    select: { partId: true, quantity: true, purchaseOrderItems: { select: { id: true }, take: 1 } }
-  });
-
-  await prisma.shoppingListItem.delete({ where: { id: input.itemId } });
-
-  if (item.purchaseOrderItems.length === 0) {
-    await prisma.part.update({
-      where: { id: item.partId },
-      data: { plannedQty: { decrement: item.quantity } }
+  await prisma.$transaction(async (tx) => {
+    const item = await tx.shoppingListItem.findUniqueOrThrow({
+      where: { id: input.itemId },
+      select: { partId: true, quantity: true, purchaseOrderItems: { select: { id: true }, take: 1 } }
     });
-  }
+
+    await tx.shoppingListItem.delete({ where: { id: input.itemId } });
+
+    if (item.purchaseOrderItems.length === 0) {
+      await tx.part.update({
+        where: { id: item.partId },
+        data: { plannedQty: { decrement: item.quantity } }
+      });
+    }
+  });
 }
 
 export async function convertShoppingListToOrder(input: {
