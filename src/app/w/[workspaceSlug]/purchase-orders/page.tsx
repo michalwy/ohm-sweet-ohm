@@ -127,8 +127,8 @@ const copy = {
   additionalCostsEmpty: "No additional costs",
   additionalCostsLockedNotice: "Additional costs are locked once any item on this order has been received.",
   orderLockedNotice:
-    "Part of this order has been received, so its items, quantities and prices can no longer change, and it can no longer be reverted to draft or deleted. Only the notes can still be edited.",
-  orderLockedFieldsNotice: "Part of this order has been received: only the notes can still be edited.",
+    "Part of this order has been received, so its items, quantities and prices can no longer change, and it can no longer be reverted to draft or deleted. Only the notes and the supplier order number can still be edited.",
+  orderLockedFieldsNotice: "Part of this order has been received: only the supplier order number and the notes can still be edited.",
   addAdditionalCost: "Add cost",
   addAdditionalCostTitle: "Add cost",
   editAdditionalCost: "Edit cost",

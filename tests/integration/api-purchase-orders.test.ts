@@ -463,7 +463,7 @@ describe("REST /api/v1/purchase-orders", () => {
     assert.equal(await errorCode(lockedDelete), "order-locked-after-receipt");
 
     const lockedNumber = await updateOrder(
-      jsonRequest(`${base}/purchase-orders/${created.id}`, "PATCH", readWrite, { supplierOrderNumber: "R-78" }),
+      jsonRequest(`${base}/purchase-orders/${created.id}`, "PATCH", readWrite, { orderNumber: "PO-RENAMED" }),
       params({ orderId: created.id })
     );
     assert.equal(lockedNumber.status, 409);
@@ -471,12 +471,15 @@ describe("REST /api/v1/purchase-orders", () => {
 
     const renoted = await json<Order>(
       await updateOrder(
-        jsonRequest(`${base}/purchase-orders/${created.id}`, "PATCH", readWrite, { notes: "Rest next week" }),
+        jsonRequest(`${base}/purchase-orders/${created.id}`, "PATCH", readWrite, {
+          notes: "Rest next week",
+          supplierOrderNumber: "R-78"
+        }),
         params({ orderId: created.id })
       )
     );
     assert.equal(renoted.notes, "Rest next week");
-    assert.equal(renoted.supplierOrderNumber, "R-77");
+    assert.equal(renoted.supplierOrderNumber, "R-78");
 
     const full = await json<Order>(
       await receive(

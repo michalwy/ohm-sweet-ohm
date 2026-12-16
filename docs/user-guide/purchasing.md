@@ -132,10 +132,10 @@ Until anything on it is received, you can still add, edit, or remove items on an
 As soon as the first item of an order is received (in full or in part), the order is fixed, so that **On order**, **Planned** and the costs booked into stock always agree with it:
 
 - item quantities and prices can no longer change, and items can no longer be added or removed;
-- the additional costs, the supplier, the order numbers, the tax rate and the order date can no longer change;
+- the additional costs, the supplier, the order number, the tax rate and the order date can no longer change;
 - the order can no longer be reverted to draft or deleted.
 
-Only the order's **notes** can still be edited. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only the notes as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`.
+Only the order's **notes** and the **supplier order number** can still be edited. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only those two as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`.
 
 ### Reverting An Order To Draft
 

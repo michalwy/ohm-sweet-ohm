@@ -73,7 +73,10 @@ export type PurchaseOrderDetail = {
   totalGrossValuePrimary: string | null;
   additionalCosts: PurchaseOrderAdditionalCost[];
   additionalCostsLocked: boolean;
-  /** True once anything on the order was received: only its notes can change any more (#407). */
+  /**
+   * True once anything on the order was received: only its notes and the supplier's order number
+   * can change any more (#407).
+   */
   lockedAfterReceipt: boolean;
   items: PurchaseOrderItem[];
 };
@@ -93,7 +96,10 @@ export type PurchaseOrderSummary = {
   notes: string | null;
   createdByName: string | null;
   itemCount: number;
-  /** True once anything on the order was received: only its notes can change any more (#407). */
+  /**
+   * True once anything on the order was received: only its notes and the supplier's order number
+   * can change any more (#407).
+   */
   lockedAfterReceipt: boolean;
   totalNetValue: string | null;
   totalGrossValue: string | null;
@@ -721,9 +727,10 @@ export async function updatePurchaseOrder(input: {
     if (locked.status === "RECEIVED") {
       throw new Error("order-already-received");
     }
-    // Once anything is received only the notes may change; a field sent with the value it already
-    // has is not a change, so a caller that sends the whole order back with new notes still works.
-    if (changesMoreThanNotes(input, newTaxRate, locked) && (await hasReceivedAnything(tx, input.orderId))) {
+    // Once anything is received only the notes and the supplier's order number may change; a field
+    // sent with the value it already has is not a change, so a caller that sends the whole order
+    // back with new notes still works.
+    if (changesLockedFields(input, newTaxRate, locked) && (await hasReceivedAnything(tx, input.orderId))) {
       throw new Error("order-locked-after-receipt");
     }
 
@@ -752,11 +759,14 @@ export async function updatePurchaseOrder(input: {
   }));
 }
 
-function changesMoreThanNotes(
+/**
+ * Whether an update changes a field that is fixed once anything on the order is received: anything
+ * but the notes and the supplier's order number (the owner, 2026-12-16, #407).
+ */
+function changesLockedFields(
   input: {
     supplierId?: string;
     orderNumber?: string | null;
-    supplierOrderNumber?: string | null;
     currency?: string | null;
     orderedAt?: Date | null;
   },
@@ -764,7 +774,6 @@ function changesMoreThanNotes(
   current: {
     supplierId: string;
     orderNumber: string | null;
-    supplierOrderNumber: string | null;
     currency: string | null;
     taxRate: Prisma.Decimal | null;
     orderedAt: Date | null;
@@ -772,12 +781,6 @@ function changesMoreThanNotes(
 ): boolean {
   if (input.supplierId && input.supplierId !== current.supplierId) return true;
   if (input.orderNumber !== undefined && normalizeOptionalText(input.orderNumber) !== current.orderNumber) return true;
-  if (
-    input.supplierOrderNumber !== undefined &&
-    normalizeOptionalText(input.supplierOrderNumber) !== current.supplierOrderNumber
-  ) {
-    return true;
-  }
   if (input.currency !== undefined && normalizeOptionalText(input.currency) !== current.currency) return true;
   if (newTaxRate !== undefined) {
     const same =
@@ -2024,7 +2027,7 @@ async function hasReceivedAnything(tx: Prisma.TransactionClient, orderId: string
 
 /**
  * Once anything on an order is received, its items, prices and order details are fixed: only the
- * notes can change (and the order can be closed). Reverting it to draft, deleting it and adding,
+ * notes and the supplier's order number can change (and the order can be closed). Reverting it to draft, deleting it and adding,
  * changing or removing items are refused, so On order, Planned and the additional costs spread over
  * the received items always agree with what was received (the owner, 2026-12-16, #407).
  */

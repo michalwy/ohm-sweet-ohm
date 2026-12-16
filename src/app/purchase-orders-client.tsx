@@ -1313,10 +1313,12 @@ export function PurchaseOrdersClient({
     if (!supplierId && !editingOrder?.lockedAfterReceipt) { setOrderFormErrors({ supplier: copy.nameRequired }); return; }
 
     if (editingOrder?.lockedAfterReceipt) {
-      // Only the notes can change once anything is received (#407); the other fields stay as they are.
+      // Only the notes and the supplier's order number can change once anything is received (#407);
+      // the other fields stay as they are.
       updateOrderMutation.mutate({
         workspaceSlug,
         orderId: editingOrder.id,
+        supplierOrderNumber: getString(formData, "supplierOrderNumber") || null,
         notes: getString(formData, "notes") || null
       });
     } else if (editingOrder) {
@@ -2184,7 +2186,6 @@ export function PurchaseOrdersClient({
                   name="supplierOrderNumber"
                   placeholder={copy.supplierOrderNumberPlaceholder}
                   defaultValue={editingOrder?.supplierOrderNumber ?? ""}
-                  disabled={editingLocked}
                   className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                 />
               </div>
