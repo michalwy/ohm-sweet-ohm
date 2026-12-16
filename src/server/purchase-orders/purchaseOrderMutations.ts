@@ -73,6 +73,8 @@ export type PurchaseOrderDetail = {
   totalGrossValuePrimary: string | null;
   additionalCosts: PurchaseOrderAdditionalCost[];
   additionalCostsLocked: boolean;
+  /** True once anything on the order was received: only its notes can change any more (#407). */
+  lockedAfterReceipt: boolean;
   items: PurchaseOrderItem[];
 };
 
@@ -91,6 +93,8 @@ export type PurchaseOrderSummary = {
   notes: string | null;
   createdByName: string | null;
   itemCount: number;
+  /** True once anything on the order was received: only its notes can change any more (#407). */
+  lockedAfterReceipt: boolean;
   totalNetValue: string | null;
   totalGrossValue: string | null;
   totalNetValuePrimary: string | null;
@@ -184,7 +188,9 @@ const orderSelectShape = {
   totalGrossValuePrimary: true,
   supplier: { select: { name: true, id: true } },
   createdByUser: { select: { name: true } },
-  _count: { select: { items: true } }
+  _count: { select: { items: true } },
+  // One received item is enough to tell whether the order is locked (#407).
+  items: { where: { receivedQuantity: { gt: 0 } }, select: { id: true }, take: 1 }
 } as const;
 
 function toOrderSummary(order: {
@@ -207,6 +213,7 @@ function toOrderSummary(order: {
   supplier: { id: string; name: string };
   createdByUser: { name: string | null } | null;
   _count: { items: number };
+  items: Array<{ id: string }>;
 }): PurchaseOrderSummary {
   return {
     id: order.id,
@@ -223,6 +230,7 @@ function toOrderSummary(order: {
     notes: order.notes,
     createdByName: order.createdByUser?.name ?? null,
     itemCount: order._count.items,
+    lockedAfterReceipt: order.items.length > 0,
     totalNetValue: order.totalNetValue?.toFixed(2) ?? null,
     totalGrossValue: order.totalGrossValue?.toFixed(2) ?? null,
     totalNetValuePrimary: order.totalNetValuePrimary?.toFixed(2) ?? null,
@@ -544,6 +552,9 @@ export async function getPurchaseOrderDetail(
     additionalCostsLocked: order.items.some((item) =>
       new Prisma.Decimal(item.receivedQuantity).greaterThan(0)
     ),
+    lockedAfterReceipt: order.items.some((item) =>
+      new Prisma.Decimal(item.receivedQuantity).greaterThan(0)
+    ),
     items: order.items.map((item) => ({
       id: item.id,
       partId: item.partId,
@@ -710,6 +721,11 @@ export async function updatePurchaseOrder(input: {
     if (locked.status === "RECEIVED") {
       throw new Error("order-already-received");
     }
+    // Once anything is received only the notes may change; a field sent with the value it already
+    // has is not a change, so a caller that sends the whole order back with new notes still works.
+    if (changesMoreThanNotes(input, newTaxRate, locked) && (await hasReceivedAnything(tx, input.orderId))) {
+      throw new Error("order-locked-after-receipt");
+    }
 
     const updated = await tx.purchaseOrder.update({
       where: { id: input.orderId },
@@ -736,6 +752,49 @@ export async function updatePurchaseOrder(input: {
   }));
 }
 
+function changesMoreThanNotes(
+  input: {
+    supplierId?: string;
+    orderNumber?: string | null;
+    supplierOrderNumber?: string | null;
+    currency?: string | null;
+    orderedAt?: Date | null;
+  },
+  newTaxRate: Prisma.Decimal | null | undefined,
+  current: {
+    supplierId: string;
+    orderNumber: string | null;
+    supplierOrderNumber: string | null;
+    currency: string | null;
+    taxRate: Prisma.Decimal | null;
+    orderedAt: Date | null;
+  }
+): boolean {
+  if (input.supplierId && input.supplierId !== current.supplierId) return true;
+  if (input.orderNumber !== undefined && normalizeOptionalText(input.orderNumber) !== current.orderNumber) return true;
+  if (
+    input.supplierOrderNumber !== undefined &&
+    normalizeOptionalText(input.supplierOrderNumber) !== current.supplierOrderNumber
+  ) {
+    return true;
+  }
+  if (input.currency !== undefined && normalizeOptionalText(input.currency) !== current.currency) return true;
+  if (newTaxRate !== undefined) {
+    const same =
+      newTaxRate === null || current.taxRate === null
+        ? newTaxRate === current.taxRate
+        : newTaxRate.equals(current.taxRate);
+    if (!same) return true;
+  }
+  if (
+    input.orderedAt !== undefined &&
+    (input.orderedAt?.getTime() ?? null) !== (current.orderedAt?.getTime() ?? null)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function deletePurchaseOrder(input: {
   workspaceId: string;
   orderId: string;
@@ -753,6 +812,7 @@ export async function deletePurchaseOrder(input: {
     if (locked.status === "RECEIVED") {
       throw new Error("received-orders-cannot-be-deleted");
     }
+    await assertNothingReceived(tx, input.orderId);
 
     const items = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId },
@@ -761,31 +821,18 @@ export async function deletePurchaseOrder(input: {
 
     await tx.purchaseOrder.delete({ where: { id: input.orderId } });
 
-    if (locked.status === "DRAFT") {
-      const deltaByPartId = sumQtyByPartId(
-        items.filter((item) => item.partId !== null && item.sourceShoppingListItemId === null)
-      );
-      for (const [partId, delta] of deltaByPartId) {
-        await tx.part.update({
-          where: { id: partId },
-          data: { plannedQty: { decrement: delta } }
-        });
-      }
-    } else {
-      // ORDERED: decrement onOrderQty for all inventory items; restore plannedQty for SL-sourced ones
-      for (const item of items) {
-        if (!item.partId) continue;
-        await tx.part.update({
-          where: { id: item.partId },
-          data: {
-            onOrderQty: { decrement: item.quantity },
-            ...(item.sourceShoppingListItemId !== null
-              ? { plannedQty: { increment: item.quantity } }
-              : {})
-          }
-        });
-      }
+    // A draft order's items count as planned, an ordered one's as on order (nothing of it was
+    // received, see above). Items made from a shopping list hand their part back to the list item.
+    for (const [partId, delta] of sumQtyByPartId(items)) {
+      await tx.part.update({
+        where: { id: partId },
+        data: locked.status === "DRAFT" ? { plannedQty: { decrement: delta } } : { onOrderQty: { decrement: delta } }
+      });
     }
+    await restorePlannedForShoppingListItems(
+      tx,
+      items.map((item) => item.sourceShoppingListItemId)
+    );
   });
 }
 
@@ -811,6 +858,9 @@ export async function revertOrderToDraft(input: {
     if (locked.status !== "ORDERED") {
       throw new Error("order-not-ordered");
     }
+    // What was received stays received: only an order with nothing received goes back to draft,
+    // so its whole quantity moves from on order back to planned (#407).
+    await assertNothingReceived(tx, input.orderId);
     const lockedRate =
       locked.currency === order.currency
         ? rate
@@ -937,6 +987,19 @@ export async function addOrderItem(input: {
     if (locked.status === "RECEIVED") {
       throw new Error("order-already-received");
     }
+    await assertNothingReceived(tx, input.orderId);
+
+    // The list item it is made from stops counting as planned, unless something was made from it
+    // already (then it no longer counted).
+    const sourceListItem = input.sourceShoppingListItemId
+      ? await tx.shoppingListItem.findFirst({
+          where: { id: input.sourceShoppingListItemId, shoppingList: { workspaceId: input.workspaceId } },
+          select: { partId: true, quantity: true, _count: { select: { purchaseOrderItems: true } } }
+        })
+      : null;
+    if (input.sourceShoppingListItemId && !sourceListItem) {
+      throw new Error("shopping-list-item-not-found");
+    }
 
     const item = await tx.purchaseOrderItem.create({
       data: {
@@ -957,10 +1020,17 @@ export async function addOrderItem(input: {
       }
     });
 
-    if (input.partId && !input.sourceShoppingListItemId) {
+    // A draft order's items count as planned, an ordered one's as on order (#407).
+    if (input.partId) {
       await tx.part.update({
         where: { id: input.partId },
-        data: { plannedQty: { increment: quantity } }
+        data: locked.status === "DRAFT" ? { plannedQty: { increment: quantity } } : { onOrderQty: { increment: quantity } }
+      });
+    }
+    if (sourceListItem && sourceListItem._count.purchaseOrderItems === 0) {
+      await tx.part.update({
+        where: { id: sourceListItem.partId },
+        data: { plannedQty: { decrement: sourceListItem.quantity } }
       });
     }
 
@@ -1034,6 +1104,7 @@ export async function updateOrderItem(input: {
     if (locked.status === "RECEIVED") {
       throw new Error("order-already-received");
     }
+    await assertNothingReceived(tx, input.orderId);
 
     const currentItem = await tx.purchaseOrderItem.findUniqueOrThrow({
       where: { id: input.itemId },
@@ -1057,14 +1128,14 @@ export async function updateOrderItem(input: {
       }
     });
 
-    if (locked.status === "DRAFT" && currentItem.partId !== null && currentItem.sourceShoppingListItemId === null) {
-      const delta = newQuantity.minus(currentItem.quantity);
-      if (!delta.isZero()) {
-        await tx.part.update({
-          where: { id: currentItem.partId },
-          data: { plannedQty: { increment: delta } }
-        });
-      }
+    // The item counts with its own quantity, as planned on a draft order and as on order on an
+    // ordered one, also when it was made from a shopping list item (#407).
+    const delta = newQuantity.minus(currentItem.quantity);
+    if (currentItem.partId !== null && !delta.isZero()) {
+      await tx.part.update({
+        where: { id: currentItem.partId },
+        data: locked.status === "DRAFT" ? { plannedQty: { increment: delta } } : { onOrderQty: { increment: delta } }
+      });
     }
 
     await recomputeOrderTotalsFromItems(tx, input.orderId);
@@ -1091,6 +1162,7 @@ export async function removeOrderItem(input: {
     if (locked.status === "RECEIVED") {
       throw new Error("order-already-received");
     }
+    await assertNothingReceived(tx, input.orderId);
 
     const item = await tx.purchaseOrderItem.findUniqueOrThrow({
       where: { id: input.itemId },
@@ -1099,22 +1171,16 @@ export async function removeOrderItem(input: {
 
     await tx.purchaseOrderItem.delete({ where: { id: input.itemId } });
 
-    if (locked.status === "DRAFT" && item.partId !== null && item.sourceShoppingListItemId === null) {
+    if (item.partId !== null) {
       await tx.part.update({
         where: { id: item.partId },
-        data: { plannedQty: { decrement: item.quantity } }
-      });
-    } else if (locked.status === "ORDERED" && item.partId !== null) {
-      await tx.part.update({
-        where: { id: item.partId },
-        data: {
-          onOrderQty: { decrement: item.quantity },
-          ...(item.sourceShoppingListItemId !== null
-            ? { plannedQty: { increment: item.quantity } }
-            : {})
-        }
+        data:
+          locked.status === "DRAFT"
+            ? { plannedQty: { decrement: item.quantity } }
+            : { onOrderQty: { decrement: item.quantity } }
       });
     }
+    await restorePlannedForShoppingListItems(tx, [item.sourceShoppingListItemId]);
 
     await recomputeOrderTotalsFromItems(tx, input.orderId);
   });
@@ -1931,8 +1997,63 @@ async function lockPurchaseOrder(tx: Prisma.TransactionClient, workspaceId: stri
 
   return tx.purchaseOrder.findUniqueOrThrow({
     where: { id: orderId },
-    select: { status: true, currency: true, orderedAt: true }
+    select: {
+      status: true,
+      supplierId: true,
+      orderNumber: true,
+      supplierOrderNumber: true,
+      currency: true,
+      taxRate: true,
+      orderedAt: true
+    }
   });
+}
+
+/**
+ * Whether anything on the order has been received. Read under the order's lock
+ * (`lockPurchaseOrder`), which every receive also takes, so the answer cannot change before the
+ * transaction ends (#370).
+ */
+async function hasReceivedAnything(tx: Prisma.TransactionClient, orderId: string): Promise<boolean> {
+  const received = await tx.purchaseOrderItem.findFirst({
+    where: { purchaseOrderId: orderId, receivedQuantity: { gt: 0 } },
+    select: { id: true }
+  });
+  return received !== null;
+}
+
+/**
+ * Once anything on an order is received, its items, prices and order details are fixed: only the
+ * notes can change (and the order can be closed). Reverting it to draft, deleting it and adding,
+ * changing or removing items are refused, so On order, Planned and the additional costs spread over
+ * the received items always agree with what was received (the owner, 2026-12-16, #407).
+ */
+async function assertNothingReceived(tx: Prisma.TransactionClient, orderId: string) {
+  if (await hasReceivedAnything(tx, orderId)) {
+    throw new Error("order-locked-after-receipt");
+  }
+}
+
+/**
+ * A shopping list item counts towards its part's planned quantity only while no purchase order
+ * item was made from it; from then on the order item counts instead, with its own quantity (#407).
+ * When an order item made from it goes away (removed, or its order deleted), this puts the list
+ * item's quantity back into planned, if the list item still exists and nothing else was made from it.
+ */
+async function restorePlannedForShoppingListItems(
+  tx: Prisma.TransactionClient,
+  shoppingListItemIds: Array<string | null>
+) {
+  const ids = [...new Set(shoppingListItemIds.filter((id): id is string => id !== null))];
+  if (ids.length === 0) return;
+
+  const unconverted = await tx.shoppingListItem.findMany({
+    where: { id: { in: ids }, purchaseOrderItems: { none: {} } },
+    select: { partId: true, quantity: true }
+  });
+  for (const [partId, delta] of sumQtyByPartId(unconverted)) {
+    await tx.part.update({ where: { id: partId }, data: { plannedQty: { increment: delta } } });
+  }
 }
 
 async function assertItemBelongsToOrder(orderId: string, itemId: string) {

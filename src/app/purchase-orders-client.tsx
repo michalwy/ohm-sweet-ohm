@@ -479,6 +479,8 @@ type Copy = {
   additionalCosts: string;
   additionalCostsEmpty: string;
   additionalCostsLockedNotice: string;
+  orderLockedNotice: string;
+  orderLockedFieldsNotice: string;
   addAdditionalCost: string;
   addAdditionalCostTitle: string;
   editAdditionalCost: string;
@@ -1308,9 +1310,16 @@ export function PurchaseOrdersClient({
 
   function handleOrderSubmit(formData: FormData) {
     const supplierId = getString(formData, "supplierId");
-    if (!supplierId) { setOrderFormErrors({ supplier: copy.nameRequired }); return; }
+    if (!supplierId && !editingOrder?.lockedAfterReceipt) { setOrderFormErrors({ supplier: copy.nameRequired }); return; }
 
-    if (editingOrder) {
+    if (editingOrder?.lockedAfterReceipt) {
+      // Only the notes can change once anything is received (#407); the other fields stay as they are.
+      updateOrderMutation.mutate({
+        workspaceSlug,
+        orderId: editingOrder.id,
+        notes: getString(formData, "notes") || null
+      });
+    } else if (editingOrder) {
       updateOrderMutation.mutate({
         workspaceSlug,
         orderId: editingOrder.id,
@@ -1417,6 +1426,9 @@ export function PurchaseOrdersClient({
 
   const detail = orderDetail as PurchaseOrderDetail | null | undefined;
   const detailItems = useMemo(() => detail?.items ?? [], [detail]);
+  // Once anything is received, items, prices and order details are fixed; only notes change (#407).
+  const detailLocked = detail?.lockedAfterReceipt ?? false;
+  const editingLocked = editingOrder?.lockedAfterReceipt ?? false;
   const existingParts = useMemo(
     () => new Map(
       detailItems
@@ -1676,7 +1688,12 @@ export function PurchaseOrdersClient({
               <button
                 aria-label={copy.delete}
                 className="min-h-8 rounded-md border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)] focus:outline-none focus:ring-2 focus:ring-[var(--color-error-border)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
-                disabled={!canWrite || row.original.status === "RECEIVED" || deleteOrderMutation.isPending}
+                disabled={
+                  !canWrite ||
+                  row.original.status === "RECEIVED" ||
+                  row.original.lockedAfterReceipt ||
+                  deleteOrderMutation.isPending
+                }
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1842,7 +1859,7 @@ export function PurchaseOrdersClient({
                   {copy.receiveItems}
                 </button>
               ) : null}
-              {detail?.status === "ORDERED" ? (
+              {detail?.status === "ORDERED" && !detailLocked ? (
                 <button
                   className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
                   type="button"
@@ -1861,7 +1878,7 @@ export function PurchaseOrdersClient({
             <section className="grid gap-2">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{copy.items}</h3>
-                {detail?.status !== "RECEIVED" ? (
+                {detail?.status !== "RECEIVED" && !detailLocked ? (
                   <div className="flex items-center gap-2">
                     <button
                       className="inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -1902,7 +1919,7 @@ export function PurchaseOrdersClient({
                         </th>
                         <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">{copy.quantity}</th>
                         <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">{copy.received}</th>
-                        {detail?.status !== "RECEIVED" ? (
+                        {detail?.status !== "RECEIVED" && !detailLocked ? (
                           <th className="px-3 py-2" />
                         ) : null}
                       </tr>
@@ -1936,7 +1953,7 @@ export function PurchaseOrdersClient({
                               orderId={detail?.id ?? ""}
                               workspaceSlug={workspaceSlug}
                               canWrite={canWrite}
-                              isReceived={detail?.status === "RECEIVED"}
+                              isReceived={detail?.status === "RECEIVED" || detailLocked}
                               isPending={updateItemPriceMutation.isPending}
                               onSave={updateItemPriceMutation.mutate}
                               noAttributeLabel={copy.noAttribute}
@@ -1964,7 +1981,7 @@ export function PurchaseOrdersClient({
                               orderId={detail?.id ?? ""}
                               workspaceSlug={workspaceSlug}
                               canWrite={canWrite}
-                              isReceived={detail?.status === "RECEIVED"}
+                              isReceived={detail?.status === "RECEIVED" || detailLocked}
                               isPending={updateItemPriceMutation.isPending}
                               onSave={updateItemPriceMutation.mutate}
                               noAttributeLabel={copy.noAttribute}
@@ -1976,7 +1993,7 @@ export function PurchaseOrdersClient({
                                 <span className="ml-1 text-xs text-[var(--color-success)]">✓</span>
                               ) : null}
                             </td>
-                            {detail?.status !== "RECEIVED" ? (
+                            {detail?.status !== "RECEIVED" && !detailLocked ? (
                               <td className="px-3 py-2">
                                 <div className="flex justify-end gap-1">
                                   <Tooltip label={copy.editItem}>
@@ -2015,6 +2032,10 @@ export function PurchaseOrdersClient({
                   </table>
                 </div>
               )}
+
+              {detail?.status === "ORDERED" && detailLocked ? (
+                <p className="text-xs text-[var(--color-text-placeholder)]">{copy.orderLockedNotice}</p>
+              ) : null}
 
               {detail ? (
                 <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-1.5 text-sm">
@@ -2124,6 +2145,9 @@ export function PurchaseOrdersClient({
         {orderDialogMode ? (
           <form key={dialogFormKey} action={handleOrderSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <DialogBody className="grid gap-4">
+              {editingLocked ? (
+                <p className="text-sm text-[var(--color-text-secondary)]">{copy.orderLockedFieldsNotice}</p>
+              ) : null}
               <div className="grid gap-2">
                 <LabelWithError error={orderFormErrors.supplier} htmlFor="order-supplier">
                   {copy.supplier}
@@ -2135,6 +2159,7 @@ export function PurchaseOrdersClient({
                   noItemsLabel={copy.noSuppliers}
                   loadingLabel={copy.loadingSuppliers}
                   initialValue={editingOrder ? { id: editingOrder.supplierId, name: editingOrder.supplierName } : null}
+                  disabled={editingLocked}
                 />
               </div>
               <div className="grid gap-2">
@@ -2146,6 +2171,7 @@ export function PurchaseOrdersClient({
                   name="orderNumber"
                   placeholder={copy.orderNumberPlaceholder}
                   defaultValue={editingOrder?.orderNumber ?? ""}
+                  disabled={editingLocked}
                   className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                 />
               </div>
@@ -2158,6 +2184,7 @@ export function PurchaseOrdersClient({
                   name="supplierOrderNumber"
                   placeholder={copy.supplierOrderNumberPlaceholder}
                   defaultValue={editingOrder?.supplierOrderNumber ?? ""}
+                  disabled={editingLocked}
                   className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                 />
               </div>
@@ -2182,6 +2209,7 @@ export function PurchaseOrdersClient({
                     inputMode="decimal"
                     placeholder={copy.taxRatePlaceholder}
                     defaultValue={editingOrder?.taxRate ?? ""}
+                    disabled={editingLocked}
                     className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                   />
                 </div>
@@ -2204,6 +2232,7 @@ export function PurchaseOrdersClient({
                     id="order-ordered-at"
                     name="orderedAt"
                     defaultValue={editingOrder.orderedAt ? new Date(editingOrder.orderedAt).toISOString().slice(0, 16) : ""}
+                    disabled={editingLocked}
                     className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                   />
                 </div>
@@ -2938,6 +2967,7 @@ function getErrorMsg(copy: Copy, error: string) {
   if (error === "workspace-permission-denied") return copy.permissionDenied;
   if (error === "database-unavailable") return copy.databaseUnavailable;
   if (error === "additional-costs-locked-after-receive") return copy.additionalCostsLockedNotice;
+  if (error === "order-locked-after-receipt") return copy.orderLockedNotice;
   if (error === "duplicate-order-number") return copy.orderNumberTaken;
   return copy.invalidInput;
 }

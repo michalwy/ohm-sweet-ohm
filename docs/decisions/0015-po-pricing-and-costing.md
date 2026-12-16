@@ -138,5 +138,8 @@ The decisions above stand, but these statements no longer describe the code. The
   reads it, but neither the UI nor the REST/MCP operations set it: an item is priced in its order's
   currency. An order without a currency is priced in the primary currency, and a receipt records its
   cost in it (#373).
-- **Additional costs** are locked once an item has been received, but item edits on a partly received
-  order still change the share the remaining receipts carry; the allocation is not a snapshot.
+- **Additional costs** are locked once an item has been received, and since #407 (the owner,
+  2026-12-16) so are the items, their prices and the order's other fields: only the notes change
+  after the first receipt, and the order can no longer be reverted to draft or deleted. The
+  allocation is still not a snapshot, but nothing it is computed from can change once a receipt has
+  used it, so every receipt of an order carries the same share.

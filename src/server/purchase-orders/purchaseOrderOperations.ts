@@ -22,6 +22,12 @@ const DATE_RANGE_FILTER_PATTERN =
   /^(after:\d{4}-\d{2}-\d{2}|before:\d{4}-\d{2}-\d{2}|between:\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2})$/;
 const NUMERIC_FILTER_PATTERN = /^(eq|neq|gt|gte|lt|lte):[^:]+$|^(between|not-between):[^:]+:[^:]+$/;
 
+const lockedAfterReceiptSchema = z
+  .boolean()
+  .describe(
+    "True once anything on the order was received: from then on only its notes can change. Items, prices, additional costs and the other order fields are fixed, and it can no longer be reverted to draft or deleted (order-locked-after-receipt)."
+  );
+
 const statusSchema = z
   .enum(["DRAFT", "ORDERED", "RECEIVED"])
   .describe(
@@ -87,6 +93,7 @@ export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.objec
   notes: z.string().nullable().describe("Free-text notes."),
   createdByName: z.string().nullable().describe("Name of the user who created it; null when unknown."),
   itemCount: z.number().int().describe("How many items (lines) the order has."),
+  lockedAfterReceipt: lockedAfterReceiptSchema,
   ...totalsShape,
   createdAt: z.iso.datetime().describe("When it was created (ISO 8601, UTC)."),
   updatedAt: z.iso.datetime().describe("When it last changed (ISO 8601, UTC).")
@@ -157,6 +164,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   additionalCostsLocked: z
     .boolean()
     .describe("True once anything was received: additional costs can no longer change."),
+  lockedAfterReceipt: lockedAfterReceiptSchema,
   items: z.array(purchaseOrderItemSchema).describe("The order's items, oldest first.")
 }));
 
@@ -264,7 +272,7 @@ export const createPurchaseOrderOperation = defineOperation({
 export const updatePurchaseOrderOperation = defineOperation({
   name: "update_purchase_order",
   description:
-    "Change a purchase order that is not received yet. Only the fields sent change; null clears a field. The currency is fixed once the order exists. orderedAt can be changed only on an ordered order, and re-converts its prices at that day's exchange rate.",
+    "Change a purchase order that is not received yet. Only the fields sent change; null clears a field. The currency is fixed once the order exists. orderedAt can be changed only on an ordered order, and re-converts its prices at that day's exchange rate. Once anything on the order is received (lockedAfterReceipt), only notes can change; any other field sent with a new value fails with order-locked-after-receipt.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -287,7 +295,7 @@ export const updatePurchaseOrderOperation = defineOperation({
 export const deletePurchaseOrderOperation = defineOperation({
   name: "delete_purchase_order",
   description:
-    "Delete a purchase order that is not received yet, with its items. The parts' planned and on-order quantities are put back; items converted from a shopping list count as planned again.",
+    "Delete a purchase order with nothing received yet, with its items (order-locked-after-receipt once anything is received). The parts' planned and on-order quantities are put back; shopping list items its items were converted from count as planned again.",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema }),
   output: z.object({ orderId: z.string().describe("The deleted order's id.") })
@@ -296,7 +304,7 @@ export const deletePurchaseOrderOperation = defineOperation({
 export const addPurchaseOrderItemOperation = defineOperation({
   name: "add_purchase_order_item",
   description:
-    "Add one item to a purchase order that is not received yet: a part (partId), or a free-text item (description). The part's planned quantity rises by it on a draft order, and its on-order quantity on an ordered one. To add several parts, merging into the lines already there, use add_purchase_order_items.",
+    "Add one item to a draft purchase order, or to an ordered one with nothing received yet (order-locked-after-receipt otherwise): a part (partId), or a free-text item (description). The part's planned quantity rises by it on a draft order, and its on-order quantity on an ordered one. To add several parts, merging into the lines already there, use add_purchase_order_items.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -314,7 +322,7 @@ export const addPurchaseOrderItemOperation = defineOperation({
 export const addPurchaseOrderItemsOperation = defineOperation({
   name: "add_purchase_order_items",
   description:
-    "Add several parts to a purchase order at once, as the UI's bulk add does: a part already on the order gets its quantity added to that item; any other part becomes a new item, unpriced.",
+    "Add several parts to a purchase order at once, as the UI's bulk add does: a part already on the order gets its quantity added to that item; any other part becomes a new item, unpriced. Not once anything on the order is received (order-locked-after-receipt).",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -332,7 +340,7 @@ export const addPurchaseOrderItemsOperation = defineOperation({
 export const updatePurchaseOrderItemOperation = defineOperation({
   name: "update_purchase_order_item",
   description:
-    "Change an item of a purchase order that is not received yet. Only the fields sent change; null clears a field. When neither quantity nor a price is sent, the line total stays as it is; otherwise it becomes unit price × quantity unless lineNetTotal is sent. On a draft order, the part's planned quantity follows the new quantity.",
+    "Change an item of a draft purchase order, or of an ordered one with nothing received yet (order-locked-after-receipt otherwise). Only the fields sent change; null clears a field. When neither quantity nor a price is sent, the line total stays as it is; otherwise it becomes unit price × quantity unless lineNetTotal is sent. The part's planned quantity (draft order) or on-order quantity (ordered order) follows the new quantity.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -347,7 +355,7 @@ export const updatePurchaseOrderItemOperation = defineOperation({
 export const removePurchaseOrderItemOperation = defineOperation({
   name: "remove_purchase_order_item",
   description:
-    "Remove an item from a purchase order that is not received yet; the part's planned or on-order quantity drops by it.",
+    "Remove an item from a draft purchase order, or from an ordered one with nothing received yet (order-locked-after-receipt otherwise); the part's planned or on-order quantity drops by it, and a shopping list item it was converted from counts as planned again.",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, itemId: itemIdSchema }),
   output: purchaseOrderSchema
@@ -406,7 +414,7 @@ export const markPurchaseOrderOrderedOperation = defineOperation({
 export const receivePurchaseOrderItemsOperation = defineOperation({
   name: "receive_purchase_order_items",
   description:
-    "Receive items of an ordered purchase order, in full or in part, into storage locations: each part item becomes a stock receipt at that location, with its unit cost (including its share of the additional costs). Once every item is received in full, the order becomes RECEIVED.",
+    "Receive items of an ordered purchase order, in full or in part, into storage locations: each part item becomes a stock receipt at that location, with its unit cost (including its share of the additional costs). From the first receipt on, only the order's notes can change (lockedAfterReceipt). Once every item is received in full, the order becomes RECEIVED.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -432,7 +440,7 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
 export const revertPurchaseOrderToDraftOperation = defineOperation({
   name: "revert_purchase_order_to_draft",
   description:
-    "Put an ordered purchase order back to draft: its order date is cleared and its parts move from on order back to planned.",
+    "Put an ordered purchase order with nothing received yet back to draft (order-locked-after-receipt once anything is received): its order date is cleared and its parts move from on order back to planned.",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema }),
   output: purchaseOrderSchema

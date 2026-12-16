@@ -784,7 +784,7 @@ describe("plannedQty / onOrderQty maintenance — purchase orders", () => {
     assert.equal(plannedQty, 7);
   });
 
-  test("updateOrderItem (DRAFT, from SL) does not change plannedQty", async () => {
+  test("updateOrderItem (DRAFT, from SL) moves plannedQty to the order item's own quantity (#407)", async () => {
     const suffix = uniqueSuffix("poq-upd-src");
     const { workspaceId, partId, supplierId } = await createFixture(suffix);
 
@@ -805,8 +805,15 @@ describe("plannedQty / onOrderQty maintenance — purchase orders", () => {
 
     await updateOrderItem({ workspaceId, orderId: poOrder.id, itemId: poItemId, quantity: "10" });
 
+    // Once an order item is made from the list item, the order item counts with its own quantity
+    // (the audit's E3f: counting the list's 5 made planned go to -5 when the order was marked ordered).
     const { plannedQty } = await getPartQtys(partId);
-    assert.equal(plannedQty, 5);
+    assert.equal(plannedQty, 10);
+
+    await markOrdered({ workspaceId, orderId: poOrder.id });
+    const afterOrdered = await getPartQtys(partId);
+    assert.equal(afterOrdered.plannedQty, 0);
+    assert.equal(afterOrdered.onOrderQty, 10);
   });
 
   test("removeOrderItem (DRAFT, no source) decrements plannedQty", async () => {
