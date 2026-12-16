@@ -107,6 +107,7 @@ import { BuildLink, PoLink, SlLink } from "@/app/entity-links";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { DateDisplay } from "@/app/date-display";
 import { BooleanIndicator } from "@/app/boolean-indicator";
+import type { InventoryAdjustmentReason } from "@/lib/adjustmentReasons";
 
 type Copy = {
   title: string;
@@ -239,6 +240,10 @@ type Copy = {
   issue: string;
   transfer: string;
   adjustment: string;
+  adjustmentReason: string;
+  chooseAdjustmentReason: string;
+  adjustmentReasonLabels: Record<InventoryAdjustmentReason, string>;
+  stockAdjustmentReasonRequired: string;
   noLocations: string;
   noStock: string;
   noBalances: string;
@@ -288,6 +293,10 @@ type Copy = {
   historyColFrom: string;
   historyColTo: string;
   historyColNote: string;
+  historyColReason: string;
+  historyReasonFilter: string;
+  historyAllMovements: string;
+  noHistoryForReason: string;
   historyColDate: string;
   historyColAuthor: string;
   poHistory: string;

@@ -109,6 +109,26 @@ A receipt, an issue and a transfer always move a quantity greater than zero. Onl
 negative: a positive adjustment raises the stock at its location, a negative one lowers it, and it can
 never take that location below zero. A zero quantity is never a movement.
 
+### Adjustment reasons
+
+Every adjustment records **why** the stock changed. In the stock dialog, choosing **Adjustment** shows
+a **Reason** field, and the movement is saved only once a reason is chosen:
+
+- **Lost** — the parts are gone.
+- **Damaged** — the parts are no longer usable.
+- **Found** — parts turned up that were not on record.
+- **Stock-take** — a correction after counting what is really there.
+- **Other** — anything else.
+
+The note stays optional for any reason. The reason is shown in the **Reason** column of the part's
+[movement history](parts.md), which can be filtered by **Adjustment reason** to list only the
+adjustments made for one reason. Receipts, issues and transfers carry no reason. Adjustments recorded
+before reasons existed show **Other**.
+
+Through the API and MCP, an adjustment takes `adjustmentReason` (`LOST`, `DAMAGED`, `FOUND`,
+`STOCK_TAKE` or `OTHER`); when it is left out the adjustment records `OTHER`. A reason on any other
+movement is refused with `invalid-adjustment-reason`.
+
 ## Reserved and Available Stock
 
 In addition to on-hand stock, OSO tracks two build-related quantities per part:

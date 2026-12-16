@@ -15,6 +15,10 @@ import {
 } from "@/server/inventory/inventoryOperations";
 import { getLocationStock, type LocationStockItem } from "@/server/inventory/locationStock";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
+import {
+  isInventoryAdjustmentReason,
+  type InventoryAdjustmentReason
+} from "@/lib/adjustmentReasons";
 
 export type InventoryActionResult<T> =
   | {
@@ -37,6 +41,7 @@ export async function createInventoryEntryForWorkspace(input: {
   quantity: string;
   fromLocationId?: string | null;
   toLocationId?: string | null;
+  adjustmentReason?: InventoryAdjustmentReason | null;
   note?: string | null;
 }): Promise<InventoryActionResult<null>> {
   try {
@@ -86,6 +91,8 @@ export async function getPartBalancesForWorkspace(input: {
 export async function getPartInventoryHistoryForWorkspace(input: {
   workspaceSlug: string;
   partId: string;
+  /** Only the adjustments made for this reason (#416); every movement when absent. */
+  adjustmentReason?: InventoryAdjustmentReason | null;
 }): Promise<InventoryActionResult<InventoryHistoryItem[]>> {
   try {
     const context = await getAuthorizedInventoryContext({
@@ -93,9 +100,14 @@ export async function getPartInventoryHistoryForWorkspace(input: {
       permission: "inventory:read"
     });
 
+    if (input.adjustmentReason && !isInventoryAdjustmentReason(input.adjustmentReason)) {
+      return getErrorState("invalid-adjustment-reason");
+    }
+
     const history = await getPartInventoryHistory({
       workspaceId: context.workspace.id,
-      partId: input.partId
+      partId: input.partId,
+      adjustmentReason: input.adjustmentReason ?? null
     });
 
     return getSuccessState(history);

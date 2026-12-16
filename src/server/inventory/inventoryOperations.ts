@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { INVENTORY_ADJUSTMENT_REASONS } from "@/lib/adjustmentReasons";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { defineOperation } from "@/server/api/operations";
 
@@ -23,6 +24,10 @@ const entryTypeSchema = z
     "RECEIPT: stock arrives at toLocationId. ISSUE: stock leaves fromLocationId. TRANSFER: stock moves from fromLocationId to toLocationId. ADJUSTMENT: a correction at toLocationId; a negative quantity lowers the stock there."
   );
 
+const adjustmentReasonSchema = z
+  .enum(INVENTORY_ADJUSTMENT_REASONS)
+  .describe("Why an adjustment changed the stock: LOST, DAMAGED, FOUND, STOCK_TAKE or OTHER.");
+
 export const inventoryEntrySchema = z.object({
   id: z.string().describe("The entry's id."),
   partId: z.string().describe("The part moved."),
@@ -34,6 +39,9 @@ export const inventoryEntrySchema = z.object({
   fromLocationName: z.string().nullable().describe("That location's own name; null when none."),
   toLocationId: z.string().nullable().describe("Where the stock arrived; null for an issue."),
   toLocationName: z.string().nullable().describe("That location's own name; null when none."),
+  adjustmentReason: adjustmentReasonSchema
+    .nullable()
+    .describe("Why an adjustment changed the stock (LOST, DAMAGED, FOUND, STOCK_TAKE, OTHER); null for any other movement."),
   note: z.string().nullable().describe("The note recorded with the movement; null when none."),
   createdAt: z.iso.datetime().describe("When the movement was recorded (ISO 8601, UTC)."),
   authorName: z
@@ -63,7 +71,12 @@ export const createInventoryEntryOperation = defineOperation({
       .min(1)
       .nullish()
       .describe("The destination location: required for RECEIPT, TRANSFER and ADJUSTMENT, absent for ISSUE."),
-    note: z.string().nullish().describe("An optional note recorded with the movement.")
+    adjustmentReason: adjustmentReasonSchema
+      .nullish()
+      .describe(
+        "Why an ADJUSTMENT changes the stock: LOST, DAMAGED, FOUND, STOCK_TAKE or OTHER; OTHER when omitted. Only an adjustment takes one (invalid-adjustment-reason otherwise)."
+      ),
+    note: z.string().nullish().describe("An optional note recorded with the movement, for any reason.")
   }),
   output: inventoryEntrySchema
 });
@@ -71,7 +84,7 @@ export const createInventoryEntryOperation = defineOperation({
 export const listInventoryEntriesOperation = defineOperation({
   name: "list_inventory_entries",
   description:
-    "A part's stock movement history, newest first unless sortDir is \"asc\", one page at a time.",
+    "A part's stock movement history, newest first unless sortDir is \"asc\", one page at a time; adjustmentReason lists only the adjustments made for that reason.",
   permission: "inventory:read",
   input: z.object({
     ...listPageInputShape,
@@ -79,7 +92,10 @@ export const listInventoryEntriesOperation = defineOperation({
       .enum(["asc", "desc"])
       .optional()
       .describe("\"desc\" (newest first) when omitted; \"asc\" for oldest first."),
-    partId: partIdSchema
+    partId: partIdSchema,
+    adjustmentReason: adjustmentReasonSchema
+      .optional()
+      .describe("Only the adjustments made for this reason; every movement when omitted.")
   }),
   output: listPageOutputSchema(inventoryEntrySchema)
 });
