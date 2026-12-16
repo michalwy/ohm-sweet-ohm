@@ -396,11 +396,12 @@ function buildToolDescription(tool: McpTool): Tool {
     name: operation.name,
     title: tool.title,
     description,
-    inputSchema: (tool.implementation.actsIn === "workspace"
-      ? withWorkspaceArgument(inputSchema)
-      : inputSchema) as Tool["inputSchema"],
-    outputSchema: compactOutputSchema(operation.name, withoutDialect(schemas.output))
-      .schema as Tool["outputSchema"],
+    inputSchema: withoutRedundantKeywords(
+      tool.implementation.actsIn === "workspace" ? withWorkspaceArgument(inputSchema) : inputSchema
+    ) as Tool["inputSchema"],
+    outputSchema: withoutRedundantKeywords(
+      compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema
+    ) as Tool["outputSchema"],
     annotations: toAnnotations(tool.title, tool.behavior),
     ...(tool.view ? { _meta: viewToolMeta(getMcpAppView(tool.view)) } : {})
   };
@@ -432,6 +433,42 @@ export function toAnnotations(title: string, behavior: McpToolBehavior): ToolAnn
     idempotentHint: behavior.idempotent ?? false,
     openWorldHint: behavior.openWorld ?? false
   };
+}
+
+const SAFE_INTEGER_BOUNDS = { minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER };
+
+/**
+ * Drops what a JSON Schema repeats without telling a client anything (#437): the regular
+ * expression zod writes beside `"format": "date-time"` (the format already says it, and the
+ * expression is ~300 characters a field), and the ±(2^53 − 1) bounds it writes on every integer.
+ * The service still validates every input and result with the full zod schema; only what
+ * `tools/list` describes is shorter. Applied after `compactOutputSchema`, whose shape matching
+ * reads the full schema.
+ */
+export function withoutRedundantKeywords(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(withoutRedundantKeywords);
+  }
+
+  if (typeof node !== "object" || node === null) {
+    return node;
+  }
+
+  const entries = Object.entries(node as Record<string, unknown>).filter(([key, value]) => {
+    const record = node as Record<string, unknown>;
+
+    if (key === "pattern" && record.format === "date-time") {
+      return false;
+    }
+
+    if (record.type === "integer" && key in SAFE_INTEGER_BOUNDS) {
+      return value !== SAFE_INTEGER_BOUNDS[key as keyof typeof SAFE_INTEGER_BOUNDS];
+    }
+
+    return true;
+  });
+
+  return Object.fromEntries(entries.map(([key, value]) => [key, withoutRedundantKeywords(value)]));
 }
 
 function withoutDialect(schema: object) {
