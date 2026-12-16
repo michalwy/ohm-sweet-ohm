@@ -73,6 +73,7 @@ type Order = {
   totalNetValuePrimary: string | null;
   additionalCosts: Cost[];
   additionalCostsLocked: boolean;
+  lockedAfterReceipt: boolean;
   items: Item[];
 };
 
@@ -436,6 +437,46 @@ describe("REST /api/v1/purchase-orders", () => {
 
     assert.equal(locked.status, 409);
     assert.equal(await errorCode(locked), "additional-costs-locked-after-receive");
+
+    // Once anything is received, only the notes change (#407).
+    assert.equal(partial.lockedAfterReceipt, true);
+
+    const lockedItem = await updateItem(
+      jsonRequest(`${base}/purchase-orders/${created.id}/items/${item.id}`, "PATCH", readWrite, { quantity: "9" }),
+      params({ orderId: created.id, itemId: item.id })
+    );
+    assert.equal(lockedItem.status, 409);
+    assert.equal(await errorCode(lockedItem), "order-locked-after-receipt");
+
+    const lockedRevert = await revertToDraft(
+      jsonRequest(`${base}/purchase-orders/${created.id}/revert-to-draft`, "POST", readWrite),
+      params({ orderId: created.id })
+    );
+    assert.equal(lockedRevert.status, 409);
+    assert.equal(await errorCode(lockedRevert), "order-locked-after-receipt");
+
+    const lockedDelete = await deleteOrder(
+      jsonRequest(`${base}/purchase-orders/${created.id}`, "DELETE", readWrite),
+      params({ orderId: created.id })
+    );
+    assert.equal(lockedDelete.status, 409);
+    assert.equal(await errorCode(lockedDelete), "order-locked-after-receipt");
+
+    const lockedNumber = await updateOrder(
+      jsonRequest(`${base}/purchase-orders/${created.id}`, "PATCH", readWrite, { supplierOrderNumber: "R-78" }),
+      params({ orderId: created.id })
+    );
+    assert.equal(lockedNumber.status, 409);
+    assert.equal(await errorCode(lockedNumber), "order-locked-after-receipt");
+
+    const renoted = await json<Order>(
+      await updateOrder(
+        jsonRequest(`${base}/purchase-orders/${created.id}`, "PATCH", readWrite, { notes: "Rest next week" }),
+        params({ orderId: created.id })
+      )
+    );
+    assert.equal(renoted.notes, "Rest next week");
+    assert.equal(renoted.supplierOrderNumber, "R-77");
 
     const full = await json<Order>(
       await receive(

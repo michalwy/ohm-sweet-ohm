@@ -57,7 +57,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 **Tax rate cascade** — tax rate defaults follow this hierarchy: per-item override → PO default → supplier default → workspace ordering default → 0. Set workspace-level defaults under **Settings → Ordering**.
 
-**Changing the order tax rate** — editing a draft or ordered order's tax rate recomputes the gross amount of every line and additional cost that takes its rate from the order, and the order totals, in the order currency and in the primary currency. Lines and costs with a rate of their own are not touched. A received order cannot be edited.
+**Changing the order tax rate** — editing a draft or ordered order's tax rate recomputes the gross amount of every line and additional cost that takes its rate from the order, and the order totals, in the order currency and in the primary currency. Lines and costs with a rate of their own are not touched. Once anything on the order is received, its tax rate can no longer change.
 
 **Price entry mode** — each PO has a price entry mode: **Net** (you enter net prices, gross is computed) or **Gross** (you enter gross prices, net is back-calculated and stored). Set at PO creation; cannot be changed afterwards.
 
@@ -85,7 +85,7 @@ A purchase order can carry one or more named additional costs — shipping, cust
 - Additional costs are folded into the **Order totals** footer as regular priced lines (their own tax rate contributes to the gross total, same as an item).
 - At receive time, each additional cost is spread across the order's line items **proportionally to each line's net value**, using the full ordered quantity. The allocated net share is added to that item's unit cost, and the allocated gross share (reflecting that cost line's own tax rate) is added to its gross unit cost, before being recorded on the **Receipt** inventory movement — so it flows into the part's **Avg. cost** column just like the line price itself.
 - The allocation is computed from the order's current items and costs, not from what has been received so far, so the per-unit figure stays the same across multiple partial receive sessions.
-- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed — so the costs of later receipts are not changed by editing them. Editing, adding or removing an *item* of a partly received order is still allowed, and it changes the share of the additional costs that the receipts still to come carry; receipts already booked are never recalculated.
+- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed — and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). Nothing the costs are spread over can change any more, so every receipt of the order carries the same share, and the costs booked add up to what the order says.
 
 ### Creating An Order
 
@@ -125,17 +125,27 @@ Click **Add multiple items** (next to **Add item** in the detail panel, visible 
 
 When you have submitted the order to the supplier, click **Mark as ordered** in the detail panel. This records the order date and advances the status to **Ordered**.
 
-You can still add, edit, or remove items on an ordered order. Removing an item from an ordered order immediately decrements the on-order quantity shown in the parts list by the item's full ordered quantity, even when part of it has already been received (the received part has left the on-order quantity at receipt, so on-order can come out too low). Receive an item completely, or leave it on the order, rather than removing a partly received one.
+Until anything on it is received, you can still add, edit, or remove items on an ordered order, and change its prices. Each change moves the **On order** column in the parts list by exactly that much: adding an item raises it, a lower quantity lowers it, and removing an item takes its quantity out. An item that came from a shopping list goes back to counting as **Planned** when you remove it, since the shopping list item still exists.
+
+### Once Anything Is Received
+
+As soon as the first item of an order is received (in full or in part), the order is fixed, so that **On order**, **Planned** and the costs booked into stock always agree with it:
+
+- item quantities and prices can no longer change, and items can no longer be added or removed;
+- the additional costs, the supplier, the order numbers, the tax rate and the order date can no longer change;
+- the order can no longer be reverted to draft or deleted.
+
+Only the order's **notes** can still be edited. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only the notes as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`.
 
 ### Reverting An Order To Draft
 
-If you need to make changes after marking an order as ordered, click **Revert to draft** in the detail panel. This moves the order back to **Draft** status, clears the recorded order date, and returns the on-order quantities to planned.
+If you need to make changes after marking an order as ordered, click **Revert to draft** in the detail panel. This moves the order back to **Draft** status, clears the recorded order date, and returns the on-order quantities to planned. An order with anything received cannot be reverted, and the button is not shown.
 
 ### Deleting An Order
 
-Draft and ordered orders can be deleted using the delete icon in the order list. Received orders cannot be deleted.
+Draft orders, and ordered orders with nothing received yet, can be deleted using the delete icon in the order list. An order with anything received cannot be deleted.
 
-Deleting a draft order returns any quantities it contributed to the **Planned** column in the parts list. Deleting an ordered order, or reverting it to draft, moves the full ordered quantity of each item out of the **On order** column, including any part that has already been received; for items that originated from a shopping list, the quantity returns to **Planned** since those shopping list items still exist.
+Deleting a draft order takes its items out of the **Planned** column in the parts list; deleting an ordered order takes them out of **On order**. Shopping list items that the order's items came from count as **Planned** again, with the shopping list item's quantity, since those shopping list items still exist.
 
 ### Receiving Items
 
