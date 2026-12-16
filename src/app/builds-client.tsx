@@ -77,6 +77,8 @@ export type BuildsCopy = {
   design: string;
   revision: string;
   targetQuantity: string;
+  /** Beside the target quantity of a completed build: what one unit went into stock at (#412). */
+  outputUnitCost: string;
   state: string;
   allocated: string;
   progress: string;
@@ -1280,6 +1282,11 @@ function BuildDetailContent({
           <p className="text-sm font-medium text-[var(--color-text-primary)]">
             {detail.targetQuantity}
           </p>
+          {detail.outputUnitCost !== null ? (
+            <p className="text-xs text-[var(--color-text-secondary)]">
+              {copy.outputUnitCost}: <span className="tabular-nums">{detail.outputUnitCost}</span>
+            </p>
+          ) : null}
         </div>
         <div className="grid gap-1 px-3 py-2.5">
           <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">

@@ -195,3 +195,22 @@ These replace the "Exchange Rates" section and the `orderedAt` rule for `unitCos
   rounded to 4.
 - The migration rounds existing values to the new precision; the owner confirmed there is no
   production data (2026-12-16).
+
+### 2026-12-16 (#412): receipts without a cost, and a build's output
+
+The owner, 2026-12-16 (audit question Q6): the moving average stays the costing method.
+
+- **A receipt or positive adjustment without a cost is valued at the part's average.** It brings
+  neither `unitCost` nor `unitCostPrimary`, so it records the part's current net and gross averages
+  in `unitCostPrimary` and `unitGrossCostPrimary`. Under the moving average that changes nothing, as
+  before; what changes is that the movement now says what it was valued at. A part without an
+  average records no cost.
+- **Such a cost is recognised without a column of its own**: `unitCostPrimary` set and `unitCost`
+  null. A purchase-order receipt with a cost and a build's output always record `unitCost` too.
+  REST and MCP return it as `costFromAverage`; the movement history marks it.
+- **A completed build's output carries the cost of what it consumed**: every designator row's
+  quantity × its part's average, summed and divided by the target quantity, recorded as `unitCost`
+  and `unitCostPrimary` in the primary currency, so it enters the output part's average. The
+  averages are read when the output is received; issuing never changes an average, so that is what
+  the rows left stock at unless a costed receipt of the same part came in between. A part without an
+  average adds nothing; if none has one, the output is a receipt without a cost (above).

@@ -3,7 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { groupByAmount } from "@/server/db/groupByAmount";
 import { prisma } from "@/server/db/prisma";
-import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
+import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import {
   DEFAULT_ADJUSTMENT_REASON,
   isInventoryAdjustmentReason,
@@ -123,8 +123,16 @@ export async function createInventoryEntryWithinTx(
 
     // Unit costs keep 4 decimals, as does the average they feed (#414).
     const unitCost = toUnitAmount(input.unitCost);
-    const unitCostPrimary = toUnitAmount(input.unitCostPrimary);
-    const unitGrossCostPrimary = toUnitAmount(input.unitGrossCostPrimary);
+    const cost = getMovementCost(
+      {
+        entryType: input.entryType,
+        unitCost,
+        unitCostPrimary: toUnitAmount(input.unitCostPrimary),
+        unitGrossCostPrimary: toUnitAmount(input.unitGrossCostPrimary)
+      },
+      quantity,
+      part
+    );
 
     const entry = await tx.inventoryEntry.create({
       data: {
@@ -139,8 +147,8 @@ export async function createInventoryEntryWithinTx(
         createdByUserId: input.createdByUserId ?? null,
         unitCost,
         costCurrency: input.costCurrency ?? null,
-        unitCostPrimary,
-        unitGrossCostPrimary,
+        unitCostPrimary: cost.unitCostPrimary,
+        unitGrossCostPrimary: cost.unitGrossCostPrimary,
         exchangeRate: input.exchangeRate?.rate ?? null,
         exchangeRateSource: input.exchangeRate?.source ?? null,
         exchangeRateDate: input.exchangeRate?.date ?? null
@@ -169,10 +177,10 @@ export async function createInventoryEntryWithinTx(
     const isReceipt = input.entryType === "RECEIPT";
     const stockBefore = new Prisma.Decimal(part.currentStock);
     const newAvgNet = isReceipt
-      ? computeMovingAverage(part.avgNetCostPrimary, stockBefore, unitCostPrimary, quantity)
+      ? computeMovingAverage(part.avgNetCostPrimary, stockBefore, cost.unitCostPrimary, quantity)
       : undefined;
     const newAvgGross = isReceipt
-      ? computeMovingAverage(part.avgGrossCostPrimary, stockBefore, unitGrossCostPrimary, quantity)
+      ? computeMovingAverage(part.avgGrossCostPrimary, stockBefore, cost.unitGrossCostPrimary, quantity)
       : undefined;
 
     await tx.part.update({
@@ -567,6 +575,43 @@ async function assertNonNegativeAfterDelta(
 /** A unit cost rounded to the 4 decimals it is kept with (#414); null stays null. */
 function toUnitAmount(value: Prisma.Decimal | null | undefined): Prisma.Decimal | null {
   return value == null ? null : value.toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
+}
+
+/**
+ * The cost a movement records (#412, the owner's decision Q6). A receipt or a positive adjustment
+ * that brings no cost of its own (neither `unitCost` nor `unitCostPrimary`) is valued at the part's
+ * current average cost, net and gross, and records it; under the moving average that leaves the
+ * average as it was. Such an entry is recognised by a primary cost without a `unitCost`
+ * ({@link isCostFromAverage}). Every other movement records what it was given.
+ */
+function getMovementCost(
+  input: Pick<CreateInventoryEntryInput, "entryType" | "unitCost" | "unitCostPrimary" | "unitGrossCostPrimary">,
+  quantity: Prisma.Decimal,
+  part: { avgNetCostPrimary: Prisma.Decimal | null; avgGrossCostPrimary: Prisma.Decimal | null }
+) {
+  const unitCostPrimary = input.unitCostPrimary ?? null;
+  const unitGrossCostPrimary = input.unitGrossCostPrimary ?? null;
+  const bringsStock =
+    input.entryType === "RECEIPT" || (input.entryType === "ADJUSTMENT" && quantity.greaterThan(0));
+  const costless = input.unitCost == null && unitCostPrimary === null && unitGrossCostPrimary === null;
+
+  if (bringsStock && costless) {
+    return { unitCostPrimary: part.avgNetCostPrimary, unitGrossCostPrimary: part.avgGrossCostPrimary };
+  }
+
+  return { unitCostPrimary, unitGrossCostPrimary };
+}
+
+/**
+ * Whether an entry's cost was taken from the part's average cost (#412): it has a primary cost but
+ * no cost of its own. A purchase-order receipt and a build's output always record `unitCost` beside
+ * the primary one.
+ */
+export function isCostFromAverage(entry: {
+  unitCost: Prisma.Decimal | null;
+  unitCostPrimary: Prisma.Decimal | null;
+}) {
+  return entry.unitCost === null && entry.unitCostPrimary !== null;
 }
 
 function computeMovingAverage(
@@ -1146,6 +1191,10 @@ export type InventoryHistoryItem = {
   toLocationName: string | null;
   /** Set on adjustments only (#416). */
   adjustmentReason: InventoryAdjustmentReason | null;
+  /** The net cost per unit in the primary currency, as recorded with the movement (#412). */
+  unitCost: string | null;
+  /** The cost was taken from the part's average cost: the movement brought none (#412). */
+  costFromAverage: boolean;
   note: string | null;
   createdAt: string;
   authorName: string | null;
@@ -1198,6 +1247,8 @@ export async function getPartInventoryHistory(input: {
       entryType: true,
       quantity: true,
       adjustmentReason: true,
+      unitCost: true,
+      unitCostPrimary: true,
       note: true,
       createdAt: true,
       costCurrency: true,
@@ -1217,6 +1268,8 @@ export async function getPartInventoryHistory(input: {
     fromLocationName: entry.fromLocation?.name ?? null,
     toLocationName: entry.toLocation?.name ?? null,
     adjustmentReason: entry.adjustmentReason,
+    unitCost: formatUnitCost(entry.unitCostPrimary),
+    costFromAverage: isCostFromAverage(entry),
     note: entry.note,
     createdAt: entry.createdAt.toISOString(),
     authorName: entry.createdByUser?.name ?? null,
@@ -1305,11 +1358,18 @@ export type InventoryEntryDetail = {
   toLocationId: string | null;
   toLocationName: string | null;
   adjustmentReason: InventoryAdjustmentReason | null;
+  unitCost: string | null;
+  costFromAverage: boolean;
   note: string | null;
   createdAt: string;
   authorName: string | null;
   exchangeRate: ReceiptExchangeRate | null;
 };
+
+/** A recorded unit cost as the history shows it: 2 to 4 decimals (Q17, #414), or null for none. */
+function formatUnitCost(value: Prisma.Decimal | null) {
+  return value === null ? null : trimUnitAmount(new Prisma.Decimal(value).toFixed(UNIT_AMOUNT_DECIMALS));
+}
 
 const inventoryEntryDetailSelect = {
   id: true,
@@ -1319,6 +1379,8 @@ const inventoryEntryDetailSelect = {
   fromLocationId: true,
   toLocationId: true,
   adjustmentReason: true,
+  unitCost: true,
+  unitCostPrimary: true,
   note: true,
   createdAt: true,
   costCurrency: true,
@@ -1343,6 +1405,8 @@ function toInventoryEntryDetail(
     toLocationId: entry.toLocationId,
     toLocationName: entry.toLocation?.name ?? null,
     adjustmentReason: entry.adjustmentReason,
+    unitCost: formatUnitCost(entry.unitCostPrimary),
+    costFromAverage: isCostFromAverage(entry),
     note: entry.note,
     createdAt: entry.createdAt.toISOString(),
     authorName: entry.createdByUser?.name ?? null,

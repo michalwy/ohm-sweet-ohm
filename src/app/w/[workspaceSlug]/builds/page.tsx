@@ -21,6 +21,7 @@ const copy: BuildsCopy = {
   design: "Design",
   revision: "Revision",
   targetQuantity: "Target quantity",
+  outputUnitCost: "Cost per unit",
   state: "State",
   allocated: "Allocated",
   progress: "Assembled",

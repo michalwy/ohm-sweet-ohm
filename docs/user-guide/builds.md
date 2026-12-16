@@ -173,6 +173,13 @@ other build has reserved there. A unit is complete once every one of its designa
 the build completes automatically once every unit is complete, and the target quantity of the
 output part is received into the output location.
 
+The output is received at the **cost of what the build consumed**: every assembled designator's part
+at that part's average cost, added up and divided by the target quantity. That cost per unit enters
+the output part's average cost, and a completed build shows it as **Cost per unit** under its target
+quantity. A part without an average cost adds nothing; if none of the consumed parts has one, the
+output is valued like any receipt without a cost, at the output part's own average
+([what a movement costs](inventory.md#what-a-movement-costs)).
+
 ## Printing a pick list
 
 From **Allocating**, **Started**, or **In progress**, choose **Print pick list** to open a
