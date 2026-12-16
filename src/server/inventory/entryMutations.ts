@@ -40,7 +40,7 @@ export async function createInventoryEntryWithinTx(
   tx: Prisma.TransactionClient,
   input: CreateInventoryEntryInput
 ) {
-  const quantity = parseQuantity(input.quantity);
+  const quantity = parseQuantity(input.quantity, input.entryType);
   const nextEntryShape = {
     fromLocationId: input.fromLocationId ?? null,
     toLocationId: input.toLocationId ?? null
@@ -168,7 +168,12 @@ export async function getPartLocationBalances(input: {
   return getPartLocationBalancesWithDb(prisma, input);
 }
 
-function parseQuantity(rawValue: string) {
+/**
+ * Parses a movement quantity. Only an adjustment may be negative (a correction that lowers the stock
+ * at its location); a receipt, an issue or a transfer must move a quantity greater than zero, and
+ * zero is never a movement.
+ */
+function parseQuantity(rawValue: string, entryType: InventoryEntryType) {
   const normalized = rawValue.trim();
   if (!normalized) {
     throw new Error("missing-required-fields");
@@ -182,6 +187,10 @@ function parseQuantity(rawValue: string) {
   }
 
   if (quantity.equals(0)) {
+    throw new Error("invalid-quantity");
+  }
+
+  if (entryType !== "ADJUSTMENT" && quantity.lessThan(0)) {
     throw new Error("invalid-quantity");
   }
 

@@ -159,7 +159,9 @@ const copy = {
   stockSaved: "Stock movement saved",
   stockActionInvalid: "Check stock movement fields and try again.",
   stockInsufficientStock: "Not enough stock at the source location for this quantity.",
-  stockInvalidQuantity: "Enter a valid, non-zero quantity.",
+  stockInvalidQuantity: "Enter a quantity greater than zero.",
+  stockInvalidAdjustmentQuantity:
+    "Enter a non-zero quantity: positive raises the stock at the location, negative lowers it.",
   stockFractionalQuantityNotAllowed: "This part's unit does not allow fractional quantities.",
   stockLocationArchived: "The selected location is archived.",
   stockLocationNotAssignable: "The selected location cannot hold stock.",

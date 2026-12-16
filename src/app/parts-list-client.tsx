@@ -233,6 +233,7 @@ type Copy = {
   stockActionInvalid: string;
   stockInsufficientStock: string;
   stockInvalidQuantity: string;
+  stockInvalidAdjustmentQuantity: string;
   stockFractionalQuantityNotAllowed: string;
   stockLocationArchived: string;
   stockLocationNotAssignable: string;
