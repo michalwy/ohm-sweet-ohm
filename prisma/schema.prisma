@@ -39,6 +39,7 @@ model Part {
   secondaryCategory          PartCategory?               @relation("PartSecondaryCategory", fields: [secondaryCategoryId], references: [id], onDelete: SetNull)
   attributeValues            PartAttributeValue[]
   inventoryEntries           InventoryEntry[]
+  locationStock              PartLocationStock[]
   shoppingListItems          ShoppingListItem[]
   purchaseOrderItems         PurchaseOrderItem[]
   assembledByDesign          Design?                     @relation("DesignOutputPart")
@@ -299,6 +300,7 @@ model StorageLocation {
   defaultForWorkspaces   Workspace[]                 @relation("WorkspaceDefaultLocation")
   inventoryEntriesFrom   InventoryEntry[]            @relation("InventoryEntryFromLocation")
   inventoryEntriesTo     InventoryEntry[]            @relation("InventoryEntryToLocation")
+  partStock              PartLocationStock[]
   buildAllocationSources BuildLineAllocation[]       @relation("BuildAllocationSourceLocation")
   buildDesignatorSources BuildDesignatorAssignment[] @relation("BuildDesignatorSourceLocation")
   buildOutputs           Build[]                     @relation("BuildOutputLocation")
@@ -343,6 +345,27 @@ model InventoryEntry {
   @@index([workspaceId, fromLocationId])
   @@index([workspaceId, toLocationId])
   @@index([workspaceId, entryType, createdAt])
+}
+
+/// A part's stock at one location: the sum of its movements there (receipts, adjustments and
+/// incoming transfers add; issues and outgoing transfers subtract), kept in the same transaction as
+/// each movement so a stock check never reads the history (#378, ADR 0034). The movement history
+/// stays the record; a row exists for every location a movement of the part touched, so its
+/// quantity may be zero.
+model PartLocationStock {
+  workspaceId String
+  partId      String
+  locationId  String
+  quantity    Decimal
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  part      Part            @relation(fields: [partId], references: [id], onDelete: Cascade)
+  location  StorageLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
+
+  @@id([partId, locationId])
+  @@index([workspaceId, locationId])
 }
 
 enum AttributeType {
@@ -701,6 +724,7 @@ model Workspace {
   units                            Unit[]
   storageLocations                 StorageLocation[]
   inventoryEntries                 InventoryEntry[]
+  partLocationStock                PartLocationStock[]
   categoryAttributes               CategoryAttribute[]
   workspaceAttributes              WorkspaceAttribute[]
   partAttributeValues              PartAttributeValue[]

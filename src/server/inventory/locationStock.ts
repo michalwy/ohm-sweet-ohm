@@ -23,7 +23,7 @@ export type LocationStockItem = {
 
 /**
  * Parts with non-zero stock at a location — and, with `includeSublocations`, anywhere below it —
- * one row per part and location. Stock is the movement-history balance used by the part stock
+ * one row per part and location. Stock is the stored per-location balance used by the part stock
  * breakdown; available is that balance minus hard reservations held at the same location.
  */
 export async function getLocationStock(input: {
@@ -96,32 +96,16 @@ export async function getLocationStock(input: {
   );
 }
 
-/**
- * Per part and location balance, with the same movement semantics as
- * `getPartLocationBalancesWithDb`: receipts, adjustments and incoming transfers add at the
- * destination; issues and outgoing transfers subtract at the source.
- */
+/** Per part and location balance from the stored balances (#378), leaving out zero balances. */
 async function getBalancesAtLocations(workspaceId: string, locationIds: string[]) {
-  return prisma.$queryRaw<
-    Array<{ partId: string; locationId: string; quantity: Prisma.Decimal }>
-  >`
-    SELECT "partId", "locationId", SUM("delta") AS "quantity"
-    FROM (
-      SELECT "partId", "toLocationId" AS "locationId", "quantity" AS "delta"
-      FROM "InventoryEntry"
-      WHERE "workspaceId" = ${workspaceId}
-        AND "toLocationId" IN (${Prisma.join(locationIds)})
-        AND "entryType" IN ('RECEIPT', 'ADJUSTMENT', 'TRANSFER')
-      UNION ALL
-      SELECT "partId", "fromLocationId" AS "locationId", -"quantity" AS "delta"
-      FROM "InventoryEntry"
-      WHERE "workspaceId" = ${workspaceId}
-        AND "fromLocationId" IN (${Prisma.join(locationIds)})
-        AND "entryType" IN ('ISSUE', 'TRANSFER')
-    ) AS "movements"
-    GROUP BY "partId", "locationId"
-    HAVING SUM("delta") <> 0
-  `;
+  return prisma.partLocationStock.findMany({
+    where: {
+      workspaceId,
+      locationId: { in: locationIds },
+      quantity: { not: 0 }
+    },
+    select: { partId: true, locationId: true, quantity: true }
+  });
 }
 
 function compareText(left: string, right: string) {
