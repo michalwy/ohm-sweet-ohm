@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-06-08
+- Amended: 2026-12-16 (#382), see *Amendments* at the end
 
 ## Context
 
@@ -116,3 +117,26 @@ Only `RECEIPT` inventory entries with a non-null `unitCostPrimary` are included.
 - Gross amounts are never stored — they are always computed from stored net prices. This means historical gross values reflect the tax rate configuration *at query time*, not at order time. This also means back-calculating net from gross at item save time uses the tax rate at the moment of saving, not at order time — so editing the tax rate of an item after creation will change the stored net.
 - Parts received before this migration have `unitCostPrimary = null` and are excluded from the average cost calculation.
 - See ADR-0014 for the foundational purchases workflow this builds on.
+
+## Amendments
+
+### 2026-12-16 (#382): what the code does now
+
+The decisions above stand, but these statements no longer describe the code. The user guide
+(`docs/user-guide/purchasing.md`) is the current description.
+
+- **Gross amounts are stored.** Every line and additional cost keeps its gross amount (and the
+  primary-currency twins) beside the net one. A change of the order's tax rate recomputes them for
+  the lines and costs that take their rate from the order (#374). The paragraph above, "Gross amounts
+  are never stored", and the "always computed" wording, no longer hold.
+- **The average cost is a moving average**, kept on the part and updated at every receipt that carries a
+  cost: `new = (old × stockBefore + unitCostPrimary × qty) / (stockBefore + qty)`, with a negative
+  stock before counted as zero. It is not the `Σ(quantity × unitCostPrimary) / Σ(quantity)` formula
+  above. A receipt without a cost leaves the average unchanged, so its stock is valued at the old
+  average. Issues, transfers and adjustments never change it. The gross average is kept the same way.
+- **Currency per item is not offered.** The `currency` column of an item exists and the cost logic
+  reads it, but neither the UI nor the REST/MCP operations set it: an item is priced in its order's
+  currency. An order without a currency is priced in the primary currency, and a receipt records its
+  cost in it (#373).
+- **Additional costs** are locked once an item has been received, but item edits on a partly received
+  order still change the share the remaining receipts carry; the allocation is not a snapshot.
