@@ -57,7 +57,7 @@ recorded decision ([`merge-checklist.md`](merge-checklist.md)).
 
 The same decision set the other usage rules: a thread waits for CI with one call
 (`scripts/ci/wait-for-checks.sh`) instead of a model turn per poll; a final reply is at most five
-lines; small related issues share a thread; at most three threads run at once.
+lines; small related issues share a thread; threads are not capped (the owner lifted the limit of three on 2026-12-16).
 
 Until #247 merged, the bootstrap rule held: a pull request merged only on the owner's word in the
 project conversation.
