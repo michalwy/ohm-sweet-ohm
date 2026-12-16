@@ -37,7 +37,21 @@ export default async function ConnectedAppsSettingsPage({ params }: ConnectedApp
       workspaceName={context.workspace.name}
       workspaceSlug={workspaceSlug}
     >
-      <ConnectedAppsClient copy={copy} initialApps={apps} />
+      <div className="space-y-6">
+        <ConnectedAppsClient copy={copy} initialApps={apps} />
+        <section className="space-y-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-4 py-4">
+          <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">{copy.pluginTitle}</h2>
+          <p className="text-sm text-[var(--color-text-secondary)]">{copy.pluginBody}</p>
+          <p className="text-sm text-[var(--color-text-muted)]">{copy.pluginInstall}</p>
+          <a
+            href="/api/plugin"
+            download
+            className="inline-flex rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
+          >
+            {copy.pluginDownload}
+          </a>
+        </section>
+      </div>
     </WorkspaceShell>
   );
 }

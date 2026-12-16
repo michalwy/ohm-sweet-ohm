@@ -20,7 +20,13 @@ export const connectedAppsCopy = {
   close: "Close",
   errorGeneric: "Something went wrong. Please try again.",
   errorUnauthenticated: "You must be signed in to manage connected apps.",
-  errorNotFound: "This app is no longer connected."
+  errorNotFound: "This app is no longer connected.",
+  pluginTitle: "Claude plugin",
+  pluginBody:
+    "The plugin connects Claude to this OhmSweetOhm instance, as a custom connector does, and adds skills that teach Claude everyday workflows: receiving an order, adding a part from a supplier search, running a build, buying a design's shortage and checking a location's stock.",
+  pluginInstall:
+    "Upload the archive in claude.ai under Customize, Plugins, or unpack it and load the folder in Claude Code. The user guide's API and MCP page has the steps.",
+  pluginDownload: "Download plugin"
 };
 
 export type ConnectedAppsCopy = typeof connectedAppsCopy;

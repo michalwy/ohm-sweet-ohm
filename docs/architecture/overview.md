@@ -44,6 +44,9 @@ custom connector (#322, [ADR 0031](../decisions/0031-oauth-for-the-mcp-connector
 own authorization server (`src/server/oauth/`, metadata under `/.well-known/`, consent at
 `/oauth/authorize`), and a grant binds one user's approval of one client to a workspace and a
 read-only or read-write preset. Users disconnect apps at **Settings → Connected apps**.
+The same page offers a **Claude plugin** for download (#350, `src/server/plugin/`): generated per
+instance on each download, it bundles the connector entry (this instance's MCP address, from
+`BETTER_AUTH_URL`) with skills kept in the repository as Markdown files.
 
 The foundations (#274, #275) are in `src/server/api/` and `src/server/mcp/`. An operation (zod
 schemas plus permission, `*Operations.ts`) is bound to its service function by `implementOperation`;
