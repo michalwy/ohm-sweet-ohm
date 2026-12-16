@@ -612,6 +612,17 @@ export function BuildsClient({
     onError: (error) => showError((error as Error).message.replaceAll("_", "-"))
   });
 
+  // While any build action is running its buttons stay disabled, so a double click cannot send the
+  // same action twice (#371); the server refuses a repeat as well.
+  const buildActionPending =
+    setAllocationsMutation.isPending ||
+    reassignMutation.isPending ||
+    startMutation.isPending ||
+    cancelMutation.isPending ||
+    deleteMutation.isPending ||
+    assembleMutation.isPending ||
+    assembleUnitMutation.isPending;
+
   // --- Create dialog ---
 
   const openCreateDialog = useCallback(() => {
@@ -906,6 +917,7 @@ export function BuildsClient({
           onStartResize={startResizingDetailsPanel}
         >
           <BuildDetailContent
+            actionPending={buildActionPending}
             canWrite={canWrite}
             canWriteShoppingLists={canWriteShoppingLists}
             copy={copy}
@@ -1071,6 +1083,8 @@ type BuildAllocationsInput = {
 };
 
 type BuildDetailContentProps = {
+  /** A build action's request is running: its buttons are disabled until it settles. */
+  actionPending: boolean;
   canWrite: boolean;
   canWriteShoppingLists: boolean;
   copy: BuildsCopy;
@@ -1095,6 +1109,7 @@ const primaryActionClass =
   "inline-flex min-h-8 items-center rounded-md bg-[var(--color-accent)] px-3 py-1 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50";
 
 function BuildDetailContent({
+  actionPending,
   canWrite,
   canWriteShoppingLists,
   copy,
@@ -1298,7 +1313,7 @@ function BuildDetailContent({
                 <button
                   className={primaryActionClass}
                   type="button"
-                  disabled={!applyEnabled}
+                  disabled={!applyEnabled || actionPending}
                   onClick={handleApply}
                 >
                   {copy.applyAllocation}
@@ -1306,18 +1321,28 @@ function BuildDetailContent({
                 <button
                   className={primaryActionClass}
                   type="button"
-                  disabled={!readyToStart}
+                  disabled={!readyToStart || actionPending}
                   onClick={() => onStart(detail.id)}
                 >
                   {copy.start}
                 </button>
-                <button className={actionButtonClass} type="button" onClick={() => onDelete(detail.id)}>
+                <button
+                  className={actionButtonClass}
+                  type="button"
+                  disabled={actionPending}
+                  onClick={() => onDelete(detail.id)}
+                >
                   {copy.deleteBuild}
                 </button>
               </>
             )}
             {canWrite && (detail.state === "STARTED" || detail.state === "IN_PROGRESS") && (
-            <button className={actionButtonClass} type="button" onClick={() => onCancel(detail.id)}>
+            <button
+              className={actionButtonClass}
+              type="button"
+              disabled={actionPending}
+              onClick={() => onCancel(detail.id)}
+            >
               {copy.cancelBuild}
             </button>
           )}
@@ -1357,6 +1382,7 @@ function BuildDetailContent({
 
       {detail.units.length > 0 && (
         <BuildUnitGrid
+          actionPending={actionPending}
           canWrite={canWrite}
           copy={copy}
           detail={detail}
@@ -2229,6 +2255,7 @@ function BomLineBreakdown({
  * or reassign one at a time, plus an "assemble whole unit" convenience.
  */
 function BuildUnitGrid({
+  actionPending,
   canWrite,
   copy,
   detail,
@@ -2236,6 +2263,7 @@ function BuildUnitGrid({
   onAssembleUnit,
   onReassign
 }: {
+  actionPending: boolean;
   canWrite: boolean;
   copy: BuildsCopy;
   detail: BuildDetail;
@@ -2288,6 +2316,7 @@ function BuildUnitGrid({
 
       {selectedUnit && (
         <UnitDesignatorList
+          actionPending={actionPending}
           canWrite={canWrite}
           copy={copy}
           buildId={detail.id}
@@ -2304,6 +2333,7 @@ function BuildUnitGrid({
 }
 
 function UnitDesignatorList({
+  actionPending,
   canWrite,
   copy,
   buildId,
@@ -2314,6 +2344,7 @@ function UnitDesignatorList({
   onAssembleUnit,
   onReassign
 }: {
+  actionPending: boolean;
   canWrite: boolean;
   copy: BuildsCopy;
   buildId: string;
@@ -2334,6 +2365,7 @@ function UnitDesignatorList({
           <button
             type="button"
             className={actionButtonClass}
+            disabled={actionPending}
             onClick={() => onAssembleUnit({ buildId, unitIndex: unit.unitIndex })}
           >
             {copy.assembleUnit}
@@ -2344,6 +2376,7 @@ function UnitDesignatorList({
         {unit.designators.map((designator) => (
           <UnitDesignatorRow
             key={designator.assignmentId}
+            actionPending={actionPending}
             canWrite={canWrite}
             copy={copy}
             designator={designator}
@@ -2365,6 +2398,7 @@ function UnitDesignatorList({
 }
 
 function UnitDesignatorRow({
+  actionPending,
   canWrite,
   copy,
   designator,
@@ -2377,6 +2411,7 @@ function UnitDesignatorRow({
   onToggleReassign,
   onHoverChange
 }: {
+  actionPending: boolean;
   canWrite: boolean;
   copy: BuildsCopy;
   designator: BuildUnitDesignator;
@@ -2431,7 +2466,7 @@ function UnitDesignatorRow({
         <button
           className={`px-2 text-xs text-[var(--color-accent)] disabled:opacity-50 ${cellClass}`}
           type="button"
-          disabled={!canWrite}
+          disabled={!canWrite || actionPending}
           onClick={() => onAssemble({ assignmentId: designator.assignmentId })}
           {...hoverProps}
         >

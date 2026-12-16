@@ -63,6 +63,13 @@ mirroring the existing `plannedQty`/`onOrderQty` pattern, with matching descendi
 indexes. They are maintained transactionally by build transitions under the existing
 `SELECT … FOR UPDATE` part-row lock.
 
+> **Extended by #371.** Every build mutation (save allocations, start, assemble a designator or a
+> unit, reassign, cancel, delete) first locks the `Build` row (`SELECT … FOR UPDATE`) and only then
+> reads the build's state, allocations and assignment rows, inside the same transaction. Overlapping
+> requests on one build therefore run one after the other, and the second sees the first's result:
+> it is refused (already assembled, invalid transition, not editable, not found) or, for a save,
+> diffs against the rows the first one wrote. The build lock is always taken before any part lock.
+
 ### Planned and in-production quantity (output part)
 
 > **Extended by #184.** A Design's output part carries its own denormalized `inProductionQty`,
