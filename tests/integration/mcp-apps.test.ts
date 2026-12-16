@@ -15,6 +15,7 @@ import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "../../src/
 import { prisma } from "../../src/server/db/prisma";
 import { getOAuthBaseUrl } from "../../src/server/oauth/oauthServer";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
+import { readPluginSkills } from "../../src/server/plugin/pluginArchive";
 
 /**
  * MCP App views (#355, #359, #360, ADR 0033): the parts list, shortage and pick list tools point at
@@ -183,10 +184,14 @@ describe("MCP App views (#355, #359, #360)", () => {
       const listed = await rpc(value, "resources/list");
 
       // The skills' files are resources too (#351, `mcp-skills.test.ts`); the views are the rest.
+      const resources = (listed.result as { resources: Array<{ uri: string }> }).resources;
+
       assert.deepEqual(
-        (listed.result as { resources: Array<{ uri: string }> }).resources.filter(
-          (resource) => !resource.uri.startsWith("skill://")
-        ),
+        resources.filter((resource) => resource.uri.startsWith("skill://")).map((resource) => resource.uri),
+        readPluginSkills().map((skill) => `skill://${skill.name}/SKILL.md`)
+      );
+      assert.deepEqual(
+        resources.filter((resource) => !resource.uri.startsWith("skill://")),
         mcpAppViews.map((view) => ({
           uri: view.uri,
           name: view.name,
