@@ -428,3 +428,11 @@ What a client sees on the wire is recorded (`tests/integration/records/`, `testi
 Large workspace lists are expected to outgrow client-side full loading. Prefer cursor-backed endless
 scrolling for parts and future large lists, built on shared list primitives rather than per-screen
 endless-scroll code (see `ui.md`).
+
+Work done per request must not grow with the number of parts a line could use (#380). BOM matching
+resolves every line of a request at once (`findMatchingPartsForSpecs`): identical specs once, the
+candidates narrowed in SQL by every matcher the database can evaluate exactly as `evaluateMatcher`
+does, and `evaluateMatcher` still deciding. Per-location balances for many parts come from one
+grouped query (`getLocationBalancesForParts`, `getLocationAvailableBalancesForParts`). Opening a
+build, creating one and the shortage analysis use them; a new caller in a loop over parts or lines
+should too.

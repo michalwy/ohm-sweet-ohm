@@ -3,7 +3,7 @@ import "server-only";
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
 import { prisma } from "@/server/db/prisma";
 
-import { findMatchingParts, type MatchSpec } from "./matching";
+import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
 
 /**
  * Shortage analysis explodes a Design revision's BOM against current stock for a target
@@ -191,7 +191,7 @@ export async function analyzeShortage({
   const onHandPool = new Map<string, number>();
   const incomingPool = new Map<string, number>();
   async function ensurePool(partIds: string[]): Promise<void> {
-    const missing = partIds.filter((id) => !onHandPool.has(id));
+    const missing = [...new Set(partIds)].filter((id) => !onHandPool.has(id));
     if (missing.length === 0) return;
     const parts = await prisma.part.findMany({
       where: { workspaceId, id: { in: missing } },
@@ -250,18 +250,22 @@ export async function analyzeShortage({
       }
     });
 
-    for (const row of rows) {
-      const required = row.quantity * multiplier;
-      const candidates = await findMatchingParts({
-        workspaceId,
-        spec: toMatchSpec({
+    // Every line's candidates and their stock, in a fixed number of queries per revision (#380).
+    const candidatesByRow = await findMatchingPartsForSpecs({
+      workspaceId,
+      specs: rows.map((row) =>
+        toMatchSpec({
           pinnedPartId: row.pinnedPartId,
           categoryId: row.category?.id ?? null,
           matchers: row.matchers
         })
-      });
+      )
+    });
+    await ensurePool(candidatesByRow.flat().map((candidate) => candidate.id));
 
-      await ensurePool(candidates.map((candidate) => candidate.id));
+    for (const [rowIndex, row] of rows.entries()) {
+      const required = row.quantity * multiplier;
+      const candidates = candidatesByRow[rowIndex] ?? [];
 
       // Consume shared stock across all matching parts in a deterministic order
       // (findMatchingParts returns candidates by catalogNumber asc), netting each part's
