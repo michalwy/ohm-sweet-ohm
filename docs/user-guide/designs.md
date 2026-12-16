@@ -112,12 +112,18 @@ Below the bill of materials, the details panel shows a **Shortage analysis** for
 selected revision. Enter a **target quantity** (how many units you intend to build) and the
 analysis reports what cannot be fulfilled from current stock.
 
-- **Availability** of a part is its current stock minus reserved quantity. Quantities that
-  are only allocated or on order do not count as available.
-- **Line shortages** lists each BOM line with its required, available, and gap quantities.
-  The required quantity is `designators × target quantity`. Available stock is **combined
-  across all parts that match the line's spec**, so a line is short only when the matching
-  parts together cannot cover it. Lines with no matching part are flagged. Lines whose
+- **Available** means only what is physically on hand: a part's current stock minus its
+  reserved quantity. Allocated quantities do not reduce it.
+- **Incoming** is stock on its way: on order from a supplier, or being produced by another
+  active build. It is shown separately and never counts as available, so you do not start a
+  build on parts that have not arrived.
+- **Line shortages** lists each BOM line with its **Required**, **Available**, **Incoming**,
+  **Short now** and **Short after delivery** quantities. The required quantity is
+  `designators × target quantity`. **Short now** is what on-hand stock cannot cover;
+  **Short after delivery** is what is still missing once incoming stock arrives. Stock is
+  **combined across all parts that match the line's spec**: on-hand stock of every matching
+  part is used before any incoming stock, so a line is short only when the matching parts
+  together cannot cover it. Lines with no matching part are flagged. Lines whose
   shortage will be resolved by building a sub-assembly show a **"via [Design name]"** badge,
   indicating the shortfall is covered by exploding into that Design's BOM rather than
   purchasing the part. Hover a line row to reveal a navigation icon — click it to open the
@@ -125,7 +131,11 @@ analysis reports what cannot be fulfilled from current stock.
   matchers). If the line is pinned to a specific part, the icon navigates directly to that
   part's detail.
 - **To acquire** is the exploded list of purchasable parts you need to obtain, with the
-  total shortage quantity for each.
+  total shortage quantity for each. It is based on the shortage **after delivery**, so parts
+  already on order are not bought a second time.
+
+When every line is covered only once incoming stock arrives, the analysis says so in a warning
+and still lists the lines that are short now.
 
 If a matching part is itself the output of another Design, the analysis nets that
 sub-assembly's own stock first and then recurses into that Design's latest revision, so the

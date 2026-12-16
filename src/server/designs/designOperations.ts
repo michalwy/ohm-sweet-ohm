@@ -148,8 +148,14 @@ export const shortageAnalysisSchema = z.object({
         categoryId: z.string().nullable().describe("The line's category id; null when none."),
         pinnedPartId: z.string().nullable().describe("The part the line is pinned to; null when none."),
         requiredQty: z.number().describe("Parts the line needs for the target quantity."),
-        availableQty: z.number().describe("How many of them available stock covers."),
-        gapQty: z.number().describe("How many are missing (required − available); 0 when covered."),
+        availableQty: z.number().describe("How many of them available stock covers: only what is physically on hand."),
+        incomingQty: z
+          .number()
+          .describe("How many more incoming stock (on order or in production) covers once it arrives; not available yet."),
+        gapQty: z.number().describe("Shortage now: how many are missing from on-hand stock (required − available); 0 when covered."),
+        gapAfterIncomingQty: z
+          .number()
+          .describe("Shortage after delivery: how many are still missing once incoming stock arrives (required − available − incoming)."),
         matchCount: z.number().int().describe("How many parts satisfy the line."),
         sourcingDesignId: z
           .string()
@@ -182,7 +188,9 @@ export const shortageAnalysisSchema = z.object({
         partId: z.string().describe("The part to buy (the first matching part, by catalog number)."),
         catalogNumber: z.string().describe("Its catalog number."),
         manufacturerName: z.string().describe("Its manufacturer."),
-        shortageQty: z.number().describe("How many to buy, summed over every line and sub-assembly needing it."),
+        shortageQty: z
+          .number()
+          .describe("How many to buy, summed over every line and sub-assembly needing it: the shortage after delivery, so stock already on order is not bought again."),
         candidates: z
           .array(procurementCandidateSchema)
           .describe("Purchasable parts that also satisfy the lines behind this shortage (including partId itself): the substitutes add_shortage_to_shopping_list accepts.")
@@ -194,7 +202,7 @@ export const shortageAnalysisSchema = z.object({
     .describe("Designs that transitively require themselves; reported, not followed."),
   requiresIncoming: z
     .boolean()
-    .describe("True when every line is covered but some only by incoming stock (on order or in production), not on hand.")
+    .describe("True when every line is covered after delivery but some only by incoming stock (on order or in production), not on hand.")
 });
 
 export const listDesignsOperation = defineOperation({
@@ -333,7 +341,7 @@ export const previewBomLineItemMatchesOperation = defineOperation({
 export const analyzeShortageOperation = defineOperation({
   name: "analyze_shortage",
   description:
-    "What is missing to build a design revision a number of times, as the UI's shortage panel shows it: per BOM line, required, available and missing; and what to buy. Available stock is current − reserved plus incoming (on order, in production), pooled over every part matching a line and shared between lines; a matching part that is another design's output is netted from stock and its remainder exploded into that design's newest revision.",
+    "What is missing to build a design revision a number of times, as the UI's shortage panel shows it: per BOM line, required, available (on hand), incoming (on order or in production) and missing — now and after delivery; and what to buy, after delivery, so stock already on order is not bought again. Available stock is current − reserved only; stock is pooled over every part matching a line and shared between lines; a matching part that is another design's output is netted from stock and its remainder exploded into that design's newest revision.",
   permission: "designs:read",
   input: z.object({ revisionId: revisionIdSchema, targetQuantity: targetQuantitySchema }),
   output: shortageAnalysisSchema

@@ -92,7 +92,9 @@ export type ShortagePanelCopy = {
   designators: string;
   required: string;
   available: string;
+  incoming: string;
   gap: string;
+  gapAfterIncoming: string;
   noMatches: string;
   procurementHeading: string;
   catalogNumber: string;
@@ -121,12 +123,14 @@ export const DEFAULT_SHORTAGE_COPY: ShortagePanelCopy = {
   loading: "Analyzing…",
   error: "Failed to analyze shortages.",
   allInStock: "All components can be fulfilled from available stock.",
-  allInStockViaProduction: "All components can be fulfilled, but some rely on incoming stock (on order or in production).",
+  allInStockViaProduction: "All components can be fulfilled once incoming stock (on order or in production) arrives, but not from stock on hand yet.",
   lineShortagesHeading: "Line shortages",
   designators: "Designators",
   required: "Required",
   available: "Available",
-  gap: "Gap",
+  incoming: "Incoming",
+  gap: "Short now",
+  gapAfterIncoming: "Short after delivery",
   noMatches: "No matching part",
   procurementHeading: "To acquire",
   catalogNumber: "Catalog #",
@@ -151,10 +155,13 @@ function formatQty(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, "");
 }
 
-/** A revision is fully fulfillable when nothing is short, unmatched, missing, or cyclic. */
+/**
+ * A revision is fully fulfillable when nothing is short after delivery, unmatched, missing, or
+ * cyclic; `requiresIncoming` then says whether it waits for incoming stock.
+ */
 export function isFulfillable(data: ShortageAnalysis): boolean {
   return (
-    !data.lines.some((line) => line.gapQty > 0 || line.matchCount === 0) &&
+    !data.lines.some((line) => line.gapAfterIncomingQty > 0 || line.matchCount === 0) &&
     data.procurement.length === 0 &&
     data.cycles.length === 0
   );
@@ -226,12 +233,15 @@ function ShortageResults({
               <th className="px-3 py-2 text-left">{copy.designators}</th>
               <th className="px-3 py-2 text-right">{copy.required}</th>
               <th className="px-3 py-2 text-right">{copy.available}</th>
+              <th className="px-3 py-2 text-right">{copy.incoming}</th>
               <th className="px-3 py-2 text-right">{copy.gap}</th>
+              <th className="px-3 py-2 text-right">{copy.gapAfterIncoming}</th>
             </tr>
           </thead>
           <tbody>
             {data.lines.map((line) => {
-              const short = line.gapQty > 0;
+              const shortNow = line.gapQty > 0;
+              const shortAfterIncoming = line.gapAfterIncomingQty > 0;
               const unmatched = line.matchCount === 0;
               const hasPartsLink = Boolean(line.pinnedPartId ?? line.categoryId) || line.matchers.length > 0;
               return (
@@ -270,7 +280,7 @@ function ShortageResults({
                         <span className="rounded bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-xs text-[var(--color-accent)]">
                           {copy.viaSubDesign} {line.sourcingDesignName}
                         </span>
-                        {onCreateSubBuild && line.sourcingDesignId && line.sourcingLatestRevisionId && line.gapQty > 0 && (
+                        {onCreateSubBuild && line.sourcingDesignId && line.sourcingLatestRevisionId && line.gapAfterIncomingQty > 0 && (
                           <button
                             type="button"
                             className="rounded border border-[var(--color-accent)] px-1.5 py-0.5 text-xs text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
@@ -278,7 +288,7 @@ function ShortageResults({
                               onCreateSubBuild({
                                 designId: line.sourcingDesignId!,
                                 revisionId: line.sourcingLatestRevisionId!,
-                                targetQuantity: line.gapQty
+                                targetQuantity: line.gapAfterIncomingQty
                               })
                             }
                           >
@@ -294,12 +304,26 @@ function ShortageResults({
                   <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
                     {formatQty(line.availableQty)}
                   </td>
+                  <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
+                    {formatQty(line.incomingQty)}
+                  </td>
                   <td
                     className={`px-3 py-2 text-right font-medium ${
-                      short ? "text-[var(--color-error)]" : "text-[var(--color-text-secondary)]"
+                      shortNow
+                        ? shortAfterIncoming
+                          ? "text-[var(--color-error)]"
+                          : "text-[var(--color-warning)]"
+                        : "text-[var(--color-text-secondary)]"
                     }`}
                   >
                     {formatQty(line.gapQty)}
+                  </td>
+                  <td
+                    className={`px-3 py-2 text-right font-medium ${
+                      shortAfterIncoming ? "text-[var(--color-error)]" : "text-[var(--color-text-secondary)]"
+                    }`}
+                  >
+                    {formatQty(line.gapAfterIncomingQty)}
                   </td>
                 </tr>
               );
@@ -388,21 +412,24 @@ function ShortageBody({
     return <p className="text-sm text-[var(--color-text-muted)]">{copy.loading}</p>;
   }
   if (!data) return null;
-  if (isFulfillable(data)) {
-    if (data.requiresIncoming) {
-      return <p className="text-sm text-[var(--color-warning)]">{copy.allInStockViaProduction}</p>;
-    }
+  if (isFulfillable(data) && !data.requiresIncoming) {
     return <p className="text-sm text-[var(--color-success)]">{copy.allInStock}</p>;
   }
+  // Covered only once incoming stock arrives: say so, and still show which lines are short now.
   return (
-    <ShortageResults
-      data={data}
-      copy={copy}
-      workspaceSlug={workspaceSlug}
-      canWriteShoppingLists={canWriteShoppingLists}
-      onToast={onToast}
-      onCreateSubBuild={onCreateSubBuild}
-    />
+    <div className="grid gap-3">
+      {isFulfillable(data) && (
+        <p className="text-sm text-[var(--color-warning)]">{copy.allInStockViaProduction}</p>
+      )}
+      <ShortageResults
+        data={data}
+        copy={copy}
+        workspaceSlug={workspaceSlug}
+        canWriteShoppingLists={canWriteShoppingLists}
+        onToast={onToast}
+        onCreateSubBuild={onCreateSubBuild}
+      />
+    </div>
   );
 }
 
@@ -515,7 +542,8 @@ export function ShortageStatus({
     }
   }
 
-  const hasShortage = Boolean(revisionId) && data != null && !isError && !isFulfillable(data);
+  const hasShortage =
+    Boolean(revisionId) && data != null && !isError && (!isFulfillable(data) || data.requiresIncoming);
 
   return (
     <div className="flex h-9 items-center gap-3">

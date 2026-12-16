@@ -59,8 +59,9 @@ not restate that reasoning here; add it to the topic file instead.
   project conversation instead. After the merge it reads `main`'s run and closes the issue.
   → [`merge-checklist.md`](docs/agents/merge-checklist.md)
 - **A thread's final reply to the project conversation is at most 5 lines** — the result, the link,
-  a question if there is one; details go in the pull request. **At most 3 threads run at once**, and
-  small related issues from one area share a thread (the owner, 2026-11-23, #247).
+  a question if there is one; details go in the pull request. There is no limit on how many threads
+  run at once (the owner, 2026-12-16, #342); small related issues from one area share a thread (the
+  owner, 2026-11-23, #247).
 - **A release is a deploy to the owner's instance on the Pi**, so it is cut **only on the owner's
   explicit word** in the project conversation. **No thread ever deploys**, and no thread can reach
   the Pi. → [`release-versioning.md`](docs/agents/release-versioning.md)

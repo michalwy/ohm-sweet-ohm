@@ -14,8 +14,10 @@ purchase order for a supplier.
    write access to purchase orders.
 2. Find the design with `list_designs` and its revisions with `get_design`. Use the revision the
    user names, else ask which one; agree on the target quantity (how many units).
-3. Call `analyze_shortage`. Show the user the short lines (required, available, missing) and the
-   list of parts to acquire. Do not work the numbers out yourself: the analysis already pools
+3. Call `analyze_shortage`. Show the user the short lines (required, available on hand, incoming,
+   missing now and missing after delivery) and the list of parts to acquire. Available means only
+   what is physically on hand; stock on order or in production is incoming. The parts to acquire
+   are what is still missing after delivery, so stock already on order is not bought again. Do not work the numbers out yourself: the analysis already pools
    every part that matches a line and explodes sub-assemblies into their own designs.
 4. Choose a shopping list: an existing one (`list_shopping_lists`) or a new one
    (`create_shopping_list`). Call `add_shortage_to_shopping_list`. Where a line could be filled
