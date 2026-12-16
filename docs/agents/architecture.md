@@ -108,6 +108,39 @@ the token's set ∩ the user's roles). Each area issue delivers its REST endpoin
 together. Read the ADR's *What is exposed* list before exposing an operation: demo reset, scheduled
 workspace deletion, sign-up/in/out and DigiKey/TME credentials are never exposed.
 
+### What ADR 0032 changes, and when
+
+[ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (the owner, 2026-12-16) amends ADR
+0030 and ADR 0031. **It is decided, not yet built**: the rest of this section describes the code as
+it is, and each row below stops being true when its issue merges — that issue updates this file.
+
+| Today | Decided | Built by |
+| --- | --- | --- |
+| The SDK's first generation, `@modelcontextprotocol/sdk` | Its second, `@modelcontextprotocol/server` (`@modelcontextprotocol/client` in tests), with nothing a client sees changed | #345 |
+| Protocol revisions up to 2025-11-25, one hand-wired transport per POST | 2026-07-28 **and** the 2025-era revisions on the same address, through the SDK's `createMcpHandler`; still stateless | #346 |
+| A connected app's grant reaches one workspace; no tool takes a workspace | A grant reaches a chosen set of workspaces or all of them; every call acts in exactly one, named by an optional `workspace` argument | #348 |
+| A personal API token reaches one workspace | The same scope as a grant; REST names the workspace in a request header | #349 |
+| Token and connected-app management, feedback and supplier set-up status have no tool | Listing, revoking and disconnecting, sending feedback and a set-up flag per supplier are exposed; **creating a token never is** | #352 |
+
+Rules of ADR 0032 that bind any change to this area from now on:
+
+- **Authentication stays in front of the SDK.** The bearer token is read and the actor resolved by
+  the app, and a request without a valid token gets the 401 and its challenge before the SDK sees
+  it. Never rely on an SDK entry point, transport or option to authenticate.
+- **No `Host` or `Origin` allow-list on `/api/mcp`, on one condition**: the endpoint authenticates
+  only an explicit bearer token, reads no cookie, serves nothing without a token and sends no CORS
+  headers. A change that breaks any of these adds `Origin` validation in the same change (ADR 0032
+  § 5).
+- **Tool dispatch, the error shape and the OAuth authorization server stay the app's own code**
+  (ADR 0032 § 4): tools run through `executeOperation`, not through the SDK's own validation.
+- **The workspace never becomes part of an operation's input**, also once a connection reaches
+  several: the adapter picks the workspace — MCP from the `workspace` argument it adds to a tool,
+  REST from the header — and resolves the actor before the operation runs.
+- **A connection's scope is a boundary** (the ADR's reading): no new operation reads or changes a
+  workspace the connection does not reach, and an unreachable workspace is *not found*, like one
+  that does not exist. The three workspace tools of #286 that still cross it are named under
+  *Personal API tokens*; #348 ends that.
+
 ### Personal API tokens
 
 `src/server/api-tokens/` (#273). `verifyApiToken` checks only the token — shape, SHA-256 hash,
@@ -124,11 +157,15 @@ says what a member may do. Rules:
   `workspace:write` **and** the user's `admin` role in the workspace acted on, read from the roles
   by `requireUserWorkspaceAdmin` (`src/server/workspaces/workspaceLifecycle.ts`); archive and
   restore act on any workspace of the user, by id, while the token stays bound to its own.
+  ADR 0032 § 3 narrows that when #348 lands: archive, restore and the workspace list then reach
+  only the workspaces the connection reaches (the ADR's reading, which the owner may overrule).
 - **Presets are stored by name** (`read-only`, `read-write`) and resolved on use
   (`apiTokenPermissions.ts`), so a permission key added for a new area reaches existing tokens of
   that preset; a custom set is stored as keys.
 - **Token management is session-only**: the actions in `apiTokenActions.ts` act for the signed-in
-  user and are never exposed to token callers.
+  user and are not exposed to token callers. ADR 0032 opens the list and revoking (#352);
+  **creating a token stays session-only for good** — a token can never create a token (the owner,
+  2026-12-16).
 
 ### Connected apps (OAuth, #322)
 
@@ -136,8 +173,9 @@ says what a member may do. Rules:
 OAuth 2.1 authorization server for its MCP server, so a claude.ai custom connector connects with a
 sign-in instead of a pasted token. Rules:
 
-- **A grant is an API token the user never sees**: bound to one workspace and the `read-only` or
-  `read-write` preset, chosen on the consent screen; `resolveOAuthActor` resolves it through the same
+- **A grant is an API token the user never sees**: bound to one workspace (until #348, ADR 0032)
+  and the `read-only` or `read-write` preset, chosen on the consent screen; `resolveOAuthActor`
+  resolves it through the same
   `resolveMemberActor`, reached from `resolveWorkspaceActor({ kind: "oauth" })`. MCP picks the kind
   by the token's prefix (`osoat_`); **REST never accepts an OAuth token**.
 - **Consent is always asked**, and its answer (`POST /api/oauth/authorize`) must come from the app's
@@ -147,7 +185,7 @@ sign-in instead of a pasted token. Rules:
 - **The public URL is `BETTER_AUTH_URL`** (`getOAuthBaseUrl`); metadata and redirects are built from
   it, never from the request's `Host`.
 - Connected apps are managed by the session's user only (`connectedAppActions.ts`, excluded from MCP
-  coverage like API tokens).
+  coverage like API tokens) until #352 exposes the list and disconnecting (ADR 0032).
 
 ### Operation schemas
 
@@ -159,7 +197,8 @@ can load it). `defineOperation` (`src/server/api/operations.ts`) takes:
   stable once released (ADR 0030), so a replacement is a new name;
 - `description` — one sentence an agent can act on;
 - `permission` — the permission key the operation needs, checked on the actor;
-- `input` — a `z.object` of what the caller sends, **never the workspace** (it comes from the actor);
+- `input` — a `z.object` of what the caller sends, **never the workspace** (it comes from the actor,
+  and still will when a connection reaches several workspaces: ADR 0032);
   list operations spread `listPageInputShape` and return `listPageOutputSchema(item)`
   (`src/server/api/listSchemas.ts`);
 - `output` — what the operation returns.
@@ -256,7 +295,9 @@ unknown, revoked or expired token, or archived workspace), 403 `permission-denie
 returns the same object as a tool error (`isError`, JSON text). Both authenticate **only** a
 `Authorization: Bearer` token (`bearer.ts`) through `resolveWorkspaceActor`; cookies are never read.
 The MCP endpoint is stateless (ADR 0030): one SDK `Server` and transport per POST, bound to that
-request's actor.
+request's actor. It stays stateless under ADR 0032; what changes is the SDK generation (#345) and
+that the SDK's own HTTP entry builds the per-request server, for two generations of the protocol
+(#346) — see *What ADR 0032 changes, and when* above.
 
 ## Parts, organizations, categories, locations
 

@@ -2,6 +2,10 @@
 
 **Status:** Accepted
 **Date:** 2026-11-24
+**Amended by:** [ADR 0031](0031-oauth-for-the-mcp-connector.md) (2026-11-27: OAuth for connected
+apps) and [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16: the SDK generation, the
+protocol revisions served, workspace scope, and what is exposed). Each amended statement below says
+so.
 
 Decided by the owner on 2026-11-24 in the project conversation, recorded in the *Public API and
 MCP* milestone (tracking #79, issues #270–#287) and written down here by #270. Every decision below
@@ -35,6 +39,10 @@ and MCP endpoints themselves.
   server-to-client SSE stream (`GET` and `DELETE` answer 405, as the Streamable HTTP specification
   allows). Every call therefore re-checks the token, and the single app process keeps no session
   state. Server-initiated messages (progress, sampling) would need sessions and are a later issue's.
+  *Amended 2026-12-16 by [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) § 2: the endpoint also
+  serves protocol revision 2026-07-28, through the SDK's HTTP entry; it stays stateless, with no
+  session and no stream that outlives a request, but how a response is framed is the SDK's choice,
+  no longer always plain JSON (#346).*
 - **Both are served on the app's public HTTPS URL**, behind the operator's existing reverse proxy,
   and protected by tokens (the owner, 2026-11-24).
 
@@ -61,6 +69,10 @@ and MCP endpoints themselves.
   owner, 2026-11-24).
 - Tokens are **hashed at rest** and **revocable** (the owner, 2026-11-24). A token records its
   last-used time.
+- *Amended 2026-12-16 by [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) § 3: a token, like a
+  connected app's grant, will reach a chosen set of the user's workspaces or all of them, and every
+  call still acts in exactly one (the owner, 2026-12-16; #348 for connected apps, #349 for tokens).
+  Until those land a token is bound to one workspace, as above.*
 - **OAuth is out of scope** for this milestone (the owner, 2026-11-24). *Amended 2026-11-27 by
   [ADR 0031](0031-oauth-for-the-mcp-connector.md): the MCP server also accepts OAuth 2.1 access
   tokens from connected apps such as a claude.ai custom connector (#322).*
@@ -75,6 +87,10 @@ and MCP endpoints themselves.
   - DigiKey and TME credential changes.
 - **DigiKey and TME credentials are never readable or settable** through the API or MCP (the owner,
   2026-11-24).
+- *Amended 2026-12-16 by [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) § 6: the four exclusions
+  above stand (the owner, 2026-12-16), and these are added — sending feedback, the lists of API
+  tokens and of connected apps with revoking and disconnecting, and whether a supplier integration
+  is set up (#352). A token can never create a token.*
 - **Supplier search through the API and MCP is allowed, with the same payloads the UI sends** (the
   owner, 2026-11-24; the guardrail decision is recorded in #285).
 - **MCP tools are per resource and per domain verb**: list / get / create / update / delete, plus
@@ -101,7 +117,9 @@ webhooks (the owner, 2026-11-24).
   and MCP tool definitions, so no separate schema-conversion library is adopted.
 - **The official MCP TypeScript SDK** (`@modelcontextprotocol/sdk`, latest stable at adoption) for
   the MCP server and its Streamable HTTP transport. It accepts zod schemas for tool definitions
-  directly.
+  directly. *Amended 2026-12-16 by [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) § 1: the
+  server moves to the SDK's second generation, `@modelcontextprotocol/server`, with
+  `@modelcontextprotocol/client` for the tests (#345).*
 - **`@seriousme/openapi-schema-validator`**, a development dependency only, validates the generated
   document against the OpenAPI 3.1 schema in a unit test (#274's reading: the *Done when* asks for
   that validation, and a hand-written check would test only what it thought of).
