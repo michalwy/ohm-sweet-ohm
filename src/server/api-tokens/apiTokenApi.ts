@@ -15,6 +15,8 @@ function toTokenOutput(token: ApiTokenSummary) {
     id: token.id,
     name: token.name,
     workspace: token.workspace,
+    allWorkspaces: token.allWorkspaces,
+    workspaces: token.workspaces,
     access: token.access,
     permissions: token.permissions,
     createdAt: token.createdAt.toISOString(),

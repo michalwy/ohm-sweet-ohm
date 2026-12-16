@@ -7,7 +7,6 @@ import {
   type EffectivePermissions
 } from "@/server/access-control/effectivePermissions";
 import { PERMISSIONS, type PermissionKey } from "@/server/access-control/permissions";
-import { recordApiTokenUse, verifyApiToken } from "@/server/api-tokens/apiTokens";
 import { prisma } from "@/server/db/prisma";
 
 const actorWorkspaceSelect = {
@@ -121,39 +120,6 @@ export async function resolveMemberActor(
   };
 }
 
-/**
- * The actor for a raw API token (#273): the token's user, in the token's workspace, with the
- * token's set intersected with the user's roles there. `null` for a malformed, unknown, revoked or
- * expired token, a workspace the user is no longer a member of, or an archived workspace — always,
- * whatever `allowArchived` says: workspace lifecycle actions are not exposed to tokens (ADR 0030).
- * A token that resolves has its last-used time recorded.
- */
-export async function resolveTokenActor(
-  token: string,
-  options: ActorResolveOptions = {}
-): Promise<WorkspaceActor | null> {
-  const verified = await verifyApiToken(token);
-
-  if (!verified) {
-    return null;
-  }
-
-  const actor = await resolveMemberActor(
-    {
-      userId: verified.userId,
-      workspace: { id: verified.workspaceId },
-      tokenPermissions: verified.permissions
-    },
-    { ...options, allowArchived: false }
-  );
-
-  if (actor) {
-    await recordApiTokenUse(verified.tokenId);
-  }
-
-  return actor;
-}
-
 /** A workspace's id, name and slug: how a caller is told which workspace it acts in. */
 export type WorkspaceSummary = Pick<ActorWorkspace, "id" | "name" | "slug">;
 
@@ -165,9 +131,11 @@ export type WorkspaceSummary = Pick<ActorWorkspace, "id" | "name" | "slug">;
  *
  * - A connected app's (#348) actor holds its grant's own access preset, and sees only the
  *   workspaces of its scope.
- * - A workspace-bound actor (a session, or a personal API token until #349) is turned into one by
- *   `userActorFromWorkspaceActor`: its permissions are those it holds in its workspace, and it sees
- *   every workspace of its user, as before #348.
+ * - A personal API token's (#349) actor is built the same way, from the token's own permission set
+ *   and scope (`workspaceScope.ts`).
+ * - A session actor, bound to the workspace of its URL, is turned into one by
+ *   `userActorFromWorkspaceActor`: its permissions are those it holds in that workspace, and it sees
+ *   every workspace of its user.
  */
 export type UserActor = {
   source: "session" | "token";

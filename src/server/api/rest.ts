@@ -2,8 +2,11 @@ import "server-only";
 
 import type { z } from "zod";
 
-import type { WorkspaceActor } from "@/server/access-control/actor";
+import type { UserActor, WorkspaceActor } from "@/server/access-control/actor";
+import type { ScopedConnection } from "@/server/access-control/workspaceScope";
+import { resolveApiTokenConnection } from "@/server/api-tokens/apiTokenAccess";
 import { readBearerToken } from "@/server/api/bearer";
+import { errorStatusForCode } from "@/server/api/errorStatus";
 import {
   executeOperation,
   type OperationFailure,
@@ -11,7 +14,11 @@ import {
 } from "@/server/api/execute";
 import { getOperationJsonSchemas } from "@/server/api/operations";
 import { readQueryInput } from "@/server/api/queryInput";
-import { resolveWorkspaceActor } from "@/server/auth/currentActor";
+import {
+  WORKSPACE_HEADER,
+  chooseCallWorkspace,
+  workspaceNotFoundError
+} from "@/server/mcp/workspaceArgument";
 
 /**
  * The REST adapter (#274): turns an operation implementation into a route handler under
@@ -42,17 +49,50 @@ export const unauthorizedFailure: OperationFailure = {
 };
 
 /**
- * The actor for an API request: the bearer token's user in the token's workspace, through the one
- * actor entry point (`resolveWorkspaceActor`). Cookies are never read.
+ * The caller of an API request: a personal API token and the workspaces it reaches (#349). Cookies
+ * are never read, and a connected app's OAuth access token is not accepted here (ADR 0031).
  */
-export async function authenticateApiRequest(request: Request): Promise<WorkspaceActor | null> {
+export async function authenticateApiRequest(request: Request): Promise<ScopedConnection | null> {
   const token = readBearerToken(request.headers);
 
   if (!token) {
     return null;
   }
 
-  return resolveWorkspaceActor({ kind: "token", token });
+  return resolveApiTokenConnection(token);
+}
+
+/**
+ * Who runs an operation (#349, ADR 0032 § 3). An operation that acts for the user runs as the
+ * token's user and ignores the workspace header. Any other acts in the workspace the
+ * `OSO-Workspace` header names — or, without the header, the only one the token reaches; with
+ * several, `workspace-required` lists them — and a workspace outside the token's scope is the
+ * same `workspace-not-found` as one that does not exist.
+ */
+async function chooseRequestActor(
+  request: Request,
+  connection: ScopedConnection,
+  implementation: OperationImplementation<z.ZodType, z.ZodType>
+): Promise<{ ok: true; actor: WorkspaceActor | UserActor } | { ok: false; failure: OperationFailure }> {
+  if (implementation.actsIn === "user") {
+    return { ok: true, actor: connection.userActor };
+  }
+
+  const chosen = chooseCallWorkspace(
+    connection.reachable,
+    request.headers.get(WORKSPACE_HEADER) ?? undefined,
+    "header"
+  );
+
+  if (!chosen.ok) {
+    return { ok: false, failure: { status: errorStatusForCode(chosen.error.code), error: chosen.error } };
+  }
+
+  const actor = await connection.actorIn(chosen.workspace.id);
+
+  return actor
+    ? { ok: true, actor }
+    : { ok: false, failure: { status: 404, error: workspaceNotFoundError("header") } };
 }
 
 /**
@@ -73,10 +113,16 @@ export function restOperation<TInput extends z.ZodType, TOutput extends z.ZodTyp
   const inputJsonSchema = getOperationJsonSchemas(implementation.operation).input;
 
   return async function handle(request: Request, context?: RestRouteContext): Promise<Response> {
-    const actor = await authenticateApiRequest(request);
+    const connection = await authenticateApiRequest(request);
 
-    if (!actor) {
+    if (!connection) {
       return errorResponse(unauthorizedFailure);
+    }
+
+    const caller = await chooseRequestActor(request, connection, implementation);
+
+    if (!caller.ok) {
+      return errorResponse(caller.failure);
     }
 
     const rawInput = await readRequestInput(request, inputJsonSchema);
@@ -90,7 +136,7 @@ export function restOperation<TInput extends z.ZodType, TOutput extends z.ZodTyp
       ? { ...rawInput.input, ...pathParams }
       : rawInput.input;
 
-    const result = await executeOperation(actor, implementation, input);
+    const result = await executeOperation(caller.actor, implementation, input);
 
     return result.ok ? jsonResponse(result.data) : errorResponse(result);
   };

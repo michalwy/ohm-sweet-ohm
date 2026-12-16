@@ -2,11 +2,12 @@
 export const apiTokensCopy = {
   title: "API tokens",
   intro:
-    "Personal tokens that let scripts, the REST API and MCP clients act as you in one workspace.",
+    "Personal tokens that let scripts, the REST API and MCP clients act as you, in the workspaces you choose.",
   createToken: "Create token",
   empty: "You have no API tokens.",
   nameColumn: "Name",
-  workspaceColumn: "Workspace",
+  workspaceColumn: "Workspaces",
+  allWorkspaces: "All workspaces",
   permissionsColumn: "Permissions",
   createdColumn: "Created",
   expiresColumn: "Expires",
@@ -25,13 +26,20 @@ export const apiTokensCopy = {
   statusNoAccess: "No longer a member",
   dialogTitle: "Create API token",
   dialogDescription:
-    "A token acts as you, in the workspace you choose, with at most the permissions you pick and never more than your roles allow.",
+    "A token acts as you, in the workspaces you choose, with at most the permissions you pick and never more than your roles allow in each.",
   nameLabel: "Name",
   namePlaceholder: "e.g. Claude on my laptop",
-  workspaceLabel: "Workspace",
+  workspaceLabel: "Workspaces",
+  scopeSelected: "Chosen workspaces",
+  scopeSelectedHelp: "The token acts only in the workspaces you tick.",
+  scopeAll: "All workspaces",
+  scopeAllHelp:
+    "Every workspace you are a member of, including workspaces you create or join later, until you revoke the token.",
+  scopeNote:
+    "A token that reaches several workspaces names one in every call: the workspace argument in MCP, the OSO-Workspace header in the REST API.",
   accessLabel: "Permissions",
-  accessReadOnlyHelp: "Read everything you can read in the workspace.",
-  accessReadWriteHelp: "Read and change everything you can in the workspace.",
+  accessReadOnlyHelp: "Read everything you can read in those workspaces.",
+  accessReadWriteHelp: "Read and change everything you can in those workspaces.",
   accessCustomHelp: "Only the permissions you select.",
   expiryLabel: "Expires",
   expiryNever: "Never",
@@ -53,7 +61,7 @@ export const apiTokensCopy = {
   errorPermissionsRequired: "Select at least one permission.",
   errorGeneric: "Something went wrong. Please try again.",
   errorUnauthenticated: "You must be signed in to manage API tokens.",
-  errorWorkspace: "You cannot create a token for this workspace.",
+  errorWorkspace: "Choose at least one of your active workspaces, or all of them.",
   errorExpiry: "The expiry must be in the future.",
   errorNotFound: "This token no longer exists."
 };

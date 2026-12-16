@@ -74,7 +74,8 @@ describe("OpenAPI document", () => {
         ["cursor", "query", false],
         ["pageSize", "query", false],
         ["sortDir", "query", false],
-        ["sortBy", "query", false]
+        ["sortBy", "query", false],
+        ["OSO-Workspace", "header", false]
       ]
     );
   });
@@ -88,7 +89,10 @@ describe("OpenAPI document", () => {
 
     assert.deepEqual(
       patch.parameters.map(({ name, in: location, required }) => [name, location, required]),
-      [["unitId", "path", true]]
+      [
+        ["unitId", "path", true],
+        ["OSO-Workspace", "header", false]
+      ]
     );
     assert.deepEqual(
       Object.keys(patch.requestBody.content["application/json"].schema.properties),
@@ -105,7 +109,28 @@ describe("OpenAPI document", () => {
 
     assert.deepEqual(
       attach.parameters.map(({ name }) => name),
-      ["categoryId", "attributeId"]
+      ["categoryId", "attributeId", "OSO-Workspace"]
+    );
+  });
+
+  test("the workspace header is described on workspace endpoints only (#349)", () => {
+    const document = buildOpenApiDocument(restEndpoints) as unknown as OpenApiDocument;
+    const headerOf = (path: string, method: string) =>
+      (
+        ((document.paths[path] as Record<string, { parameters?: Array<{ name: string; in: string }> }>)[method]
+          .parameters ?? []) as Array<{ name: string; in: string }>
+      ).filter((parameter) => parameter.in === "header");
+
+    assert.deepEqual(headerOf("/workspace", "get").map(({ name }) => name), ["OSO-Workspace"]);
+    assert.deepEqual(headerOf("/parts", "get").map(({ name }) => name), ["OSO-Workspace"]);
+
+    for (const endpoint of restEndpoints.filter(({ actsFor }) => actsFor === "user")) {
+      assert.deepEqual(headerOf(endpoint.path, endpoint.method), [], `${endpoint.method} ${endpoint.path}`);
+    }
+
+    assert.ok(
+      restEndpoints.some(({ path, actsFor }) => path === "/me" && actsFor === "user"),
+      "GET /me acts for the user"
     );
   });
 

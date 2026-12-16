@@ -146,7 +146,11 @@ export function ApiTokensClient({
               {tokens.map((token) => (
                 <tr key={token.id} className="border-t border-[var(--color-border)] text-[var(--color-text-secondary)]">
                   <td className="px-3 py-2 font-medium text-[var(--color-text-primary)]">{token.name}</td>
-                  <td className="px-3 py-2">{token.workspace.name}</td>
+                  <td className="px-3 py-2">
+                    {token.allWorkspaces
+                      ? copy.allWorkspaces
+                      : token.workspaces.map((workspace) => workspace.name).join(", ")}
+                  </td>
                   <td
                     className="px-3 py-2"
                     title={token.access === "custom" ? token.permissions.join(", ") : undefined}
@@ -234,9 +238,14 @@ function CreateApiTokenDialog({
 }: CreateApiTokenDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [name, setName] = useState("");
-  const [workspaceId, setWorkspaceId] = useState(
-    workspaces.some((w) => w.id === currentWorkspaceId) ? currentWorkspaceId : (workspaces[0]?.id ?? "")
-  );
+  const [allWorkspaces, setAllWorkspaces] = useState(false);
+  const [workspaceIds, setWorkspaceIds] = useState<string[]>(() => {
+    const initial = workspaces.some((w) => w.id === currentWorkspaceId)
+      ? currentWorkspaceId
+      : workspaces[0]?.id;
+
+    return initial ? [initial] : [];
+  });
   const [access, setAccess] = useState<ApiTokenAccess>("read-only");
   const [customPermissions, setCustomPermissions] = useState<PermissionKey[]>([]);
   const [expiry, setExpiry] = useState<ExpiryOption>(90);
@@ -278,15 +287,28 @@ function CreateApiTokenDialog({
       return;
     }
 
+    if (!allWorkspaces && workspaceIds.length === 0) {
+      setError(copy.errorWorkspace);
+      return;
+    }
+
     setError(null);
     mutation.mutate({
       name,
-      workspaceId,
+      allWorkspaces,
+      // In the order the workspaces are listed, which is the order the token shows them in.
+      workspaceIds: allWorkspaces ? [] : workspaces.map((w) => w.id).filter((id) => workspaceIds.includes(id)),
       access,
       permissions: access === "custom" ? customPermissions : [],
       expiresAt:
         expiry === null ? null : new Date(Date.now() + expiry * 24 * 60 * 60 * 1000).toISOString()
     });
+  }
+
+  function toggleWorkspace(id: string) {
+    setWorkspaceIds((current) =>
+      current.includes(id) ? current.filter((w) => w !== id) : [...current, id]
+    );
   }
 
   function togglePermission(key: PermissionKey) {
@@ -368,21 +390,43 @@ function CreateApiTokenDialog({
             />
           </div>
 
-          <div className="grid gap-1.5">
-            <LabelWithError htmlFor="api-token-workspace">{copy.workspaceLabel}</LabelWithError>
-            <select
-              id="api-token-workspace"
-              value={workspaceId}
-              onChange={(event) => setWorkspaceId(event.target.value)}
-              className={inputClassName}
-            >
+          <fieldset className="grid gap-2">
+            <legend className="mb-1 text-sm font-medium text-[var(--color-text-secondary)]">
+              {copy.workspaceLabel}
+            </legend>
+            <ScopeOption
+              checked={!allWorkspaces}
+              help={copy.scopeSelectedHelp}
+              label={copy.scopeSelected}
+              value="selected"
+              onSelect={() => setAllWorkspaces(false)}
+            />
+            <div className="ml-6 grid max-h-40 gap-1 overflow-auto">
               {workspaces.map((workspace) => (
-                <option key={workspace.id} value={workspace.id}>
+                <label
+                  key={workspace.id}
+                  className="flex cursor-pointer items-center gap-2 text-sm text-[var(--color-text-primary)]"
+                >
+                  <input
+                    type="checkbox"
+                    checked={!allWorkspaces && workspaceIds.includes(workspace.id)}
+                    disabled={allWorkspaces}
+                    onChange={() => toggleWorkspace(workspace.id)}
+                    className="accent-[var(--color-accent)]"
+                  />
                   {workspace.name}
-                </option>
+                </label>
               ))}
-            </select>
-          </div>
+            </div>
+            <ScopeOption
+              checked={allWorkspaces}
+              help={copy.scopeAllHelp}
+              label={copy.scopeAll}
+              value="all"
+              onSelect={() => setAllWorkspaces(true)}
+            />
+            <p className="text-xs text-[var(--color-text-muted)]">{copy.scopeNote}</p>
+          </fieldset>
 
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-sm font-medium text-[var(--color-text-secondary)]">
@@ -449,10 +493,41 @@ function CreateApiTokenDialog({
         <DialogActions
           cancelLabel={copy.cancel}
           actionLabel={copy.create}
-          disabled={mutation.isPending || !workspaceId}
+          disabled={mutation.isPending || (!allWorkspaces && workspaceIds.length === 0)}
           error={error}
         />
       </form>
     </DialogShell>
+  );
+}
+
+function ScopeOption({
+  checked,
+  help,
+  label,
+  value,
+  onSelect
+}: {
+  checked: boolean;
+  help: string;
+  label: string;
+  value: string;
+  onSelect: () => void;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-2 text-sm text-[var(--color-text-secondary)]">
+      <input
+        type="radio"
+        name="api-token-scope"
+        value={value}
+        checked={checked}
+        onChange={onSelect}
+        className="mt-1 accent-[var(--color-accent)]"
+      />
+      <span>
+        <span className="font-medium text-[var(--color-text-primary)]">{label}</span>
+        <span className="ml-1.5 text-[var(--color-text-muted)]">— {help}</span>
+      </span>
+    </label>
   );
 }

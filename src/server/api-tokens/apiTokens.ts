@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 
+import type { Prisma } from "@/generated/prisma/client";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import {
   API_TOKEN_ACCESS_LEVELS,
@@ -17,13 +18,15 @@ import {
 import { prisma } from "@/server/db/prisma";
 
 /**
- * Personal API tokens (ADR 0030, #273). A token belongs to one user, is bound to one of that
- * user's workspaces and to a permission set, and may expire. Its value is returned once, by
- * `createApiToken`; only its SHA-256 hash is stored. Revoking deletes it.
+ * Personal API tokens (ADR 0030, #273). A token belongs to one user, reaches a chosen set of that
+ * user's workspaces or all of them (#349, ADR 0032 § 3), holds one permission set, and may expire.
+ * Its value is returned once, by `createApiToken`; only its SHA-256 hash is stored. Revoking
+ * deletes it.
  *
- * Verification (`verifyApiToken`) checks only the token itself — shape, hash, expiry. The
- * workspace side (membership, archived workspace, the intersection with the user's roles) is
- * `resolveTokenActor`'s, through the same `resolveMemberActor` a session uses.
+ * Verification (`verifyApiToken`) checks only the token itself — shape, hash, expiry — and says
+ * what its scope is. The workspace side (membership, archived workspaces, the intersection with
+ * the user's roles in the workspace of a call) is `apiTokenAccess.ts`'s, through the same
+ * `resolveMemberActor` a session uses.
  */
 
 export const API_TOKEN_NAME_MAX_LENGTH = 100;
@@ -32,7 +35,19 @@ export const API_TOKEN_NAME_MAX_LENGTH = 100;
 const LAST_USED_RESOLUTION_MS = 60_000;
 
 export const createApiTokenInputSchema = z.object({
-  workspaceId: z.string().min(1).describe("The workspace the token acts in."),
+  workspaceIds: z
+    .array(z.string().min(1))
+    .default([])
+    .describe("The workspaces the token reaches; ignored when allWorkspaces is true."),
+  workspaceId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("Shorthand for a token that reaches one workspace, added to workspaceIds."),
+  allWorkspaces: z
+    .boolean()
+    .default(false)
+    .describe("True: every workspace the user is a member of when a call is made, later ones too."),
   name: z
     .string()
     .trim()
@@ -71,10 +86,17 @@ export class ApiTokenDomainError extends Error {
 
 export type ApiTokenStatus = "active" | "expired" | "workspace-archived" | "no-access";
 
+type WorkspaceRef = { id: string; name: string; slug: string };
+
 export type ApiTokenSummary = {
   id: string;
   name: string;
-  workspace: { id: string; name: string; slug: string };
+  /** The token's one workspace when it was given exactly one; `null` for several or all (#349). */
+  workspace: WorkspaceRef | null;
+  /** True: the token reaches every workspace of its user, later ones too (#349). */
+  allWorkspaces: boolean;
+  /** The chosen workspaces, in the order they were chosen; empty for "all". */
+  workspaces: WorkspaceRef[];
   access: ApiTokenAccess;
   /** The token's own set, before the intersection with its user's roles. */
   permissions: PermissionKey[];
@@ -88,8 +110,13 @@ export type ApiTokenSummary = {
 export type VerifiedApiToken = {
   tokenId: string;
   userId: string;
+  /** The pre-#349 column: one workspace of the scope. The scope is the two fields below. */
   workspaceId: string;
   permissions: PermissionKey[];
+  /** True: every workspace the user is a member of when a call is made (#349). */
+  allWorkspaces: boolean;
+  /** The chosen workspaces, when not `allWorkspaces`. */
+  workspaceIds: string[];
 };
 
 const summarySelect = {
@@ -97,11 +124,17 @@ const summarySelect = {
   name: true,
   access: true,
   permissions: true,
+  allWorkspaces: true,
   createdAt: true,
   expiresAt: true,
   lastUsedAt: true,
-  workspace: { select: { id: true, name: true, slug: true, archivedAt: true } }
-} as const;
+  workspaces: {
+    orderBy: [{ createdAt: "asc" }, { workspaceId: "asc" }],
+    select: { workspace: { select: { id: true, name: true, slug: true, archivedAt: true } } }
+  }
+} satisfies Prisma.ApiTokenSelect;
+
+type TokenRow = Prisma.ApiTokenGetPayload<{ select: typeof summarySelect }>;
 
 function parseCreateInput(raw: CreateApiTokenInput) {
   const parsed = createApiTokenInputSchema.safeParse(raw);
@@ -126,11 +159,14 @@ function toAccess(value: string): ApiTokenAccess {
 }
 
 /**
- * Creates a token for `userId`, who must be a member of the (active) workspace. Returns the token's
- * summary and its value — the only time the value exists outside the caller's hands.
+ * Creates a token for `userId`. Its scope is the chosen workspaces, each an active one the user is
+ * a member of, or all of them (#349); a token needs at least one active workspace either way.
+ * Returns the token's summary and its value — the only time the value exists outside the caller's
+ * hands.
  *
  * The permission set is not limited to what the user holds today: the intersection with the user's
- * roles is taken on every request, so a role granted later widens the token up to its own set.
+ * roles is taken on every request, in the workspace of the call, so a role granted later widens the
+ * token up to its own set.
  */
 export async function createApiToken(
   userId: string,
@@ -159,12 +195,25 @@ export async function createApiToken(
     throw new ApiTokenDomainError("api-token-expiry-in-past");
   }
 
-  const membership = await prisma.workspaceMember.findFirst({
-    where: { userId, workspaceId: input.workspaceId, workspace: { archivedAt: null } },
-    select: { id: true }
+  const chosen = input.allWorkspaces
+    ? []
+    : [...new Set([...(input.workspaceId ? [input.workspaceId] : []), ...input.workspaceIds])];
+  const memberships = await prisma.workspaceMember.findMany({
+    where: {
+      userId,
+      workspace: { archivedAt: null },
+      ...(input.allWorkspaces ? {} : { workspaceId: { in: chosen } })
+    },
+    orderBy: { createdAt: "asc" },
+    select: { workspaceId: true }
   });
+  const active = new Set(memberships.map(({ workspaceId }) => workspaceId));
 
-  if (!membership) {
+  // "All" needs one active workspace for the pre-#349 column; a chosen list needs every one active.
+  if (
+    memberships.length === 0 ||
+    (!input.allWorkspaces && (chosen.length === 0 || chosen.some((id) => !active.has(id))))
+  ) {
     throw new ApiTokenDomainError("workspace-not-found");
   }
 
@@ -172,7 +221,19 @@ export async function createApiToken(
   const created = await prisma.apiToken.create({
     data: {
       userId,
-      workspaceId: input.workspaceId,
+      // One workspace of the scope (the column a token had before #349): the first chosen, or for
+      // "all" the user's oldest active membership.
+      workspaceId: input.allWorkspaces ? memberships[0].workspaceId : chosen[0],
+      allWorkspaces: input.allWorkspaces,
+      workspaces: input.allWorkspaces
+        ? undefined
+        : {
+            create: chosen.map((workspaceId, index) => ({
+              workspaceId,
+              // Distinct times keep the chosen order when listed.
+              createdAt: new Date(now.getTime() + index)
+            }))
+          },
       name: input.name,
       tokenHash: hashApiTokenValue(value),
       access: input.access,
@@ -182,24 +243,7 @@ export async function createApiToken(
     select: summarySelect
   });
 
-  return {
-    token: {
-      id: created.id,
-      name: created.name,
-      workspace: {
-        id: created.workspace.id,
-        name: created.workspace.name,
-        slug: created.workspace.slug
-      },
-      access: toAccess(created.access),
-      permissions: resolveApiTokenPermissions(created.access, created.permissions),
-      createdAt: created.createdAt,
-      expiresAt: created.expiresAt,
-      lastUsedAt: created.lastUsedAt,
-      status: "active"
-    },
-    value
-  };
+  return { token: (await summarizeTokens(userId, [created], now))[0], value };
 }
 
 /** Every token of `userId`, newest first, with whether it would be accepted now. */
@@ -213,18 +257,40 @@ export async function listApiTokensForUser(
     select: summarySelect
   });
 
+  return summarizeTokens(userId, tokens, now);
+}
+
+/**
+ * A token's status: `active` when it reaches an active workspace and has not expired. A token that
+ * reaches none is `workspace-archived` when the user is still a member of a workspace of its scope
+ * (all of them archived), and `no-access` when they are a member of none.
+ */
+async function summarizeTokens(
+  userId: string,
+  tokens: TokenRow[],
+  now: Date
+): Promise<ApiTokenSummary[]> {
   const memberships = await prisma.workspaceMember.findMany({
-    where: { userId, workspaceId: { in: [...new Set(tokens.map((t) => t.workspace.id))] } },
-    select: { workspaceId: true }
+    where: { userId },
+    select: { workspaceId: true, workspace: { select: { archivedAt: true } } }
   });
-  const memberOf = new Set(memberships.map((m) => m.workspaceId));
+  const archivedByMembership = new Map(
+    memberships.map(({ workspaceId, workspace }) => [workspaceId, workspace.archivedAt !== null])
+  );
 
   return tokens.map((token) => {
+    const workspaces = token.workspaces.map(({ workspace }) => ({
+      id: workspace.id,
+      name: workspace.name,
+      slug: workspace.slug
+    }));
+    const scope = token.allWorkspaces ? [...archivedByMembership.keys()] : workspaces.map(({ id }) => id);
+    const memberOf = scope.filter((id) => archivedByMembership.has(id));
     let status: ApiTokenStatus = "active";
 
-    if (!memberOf.has(token.workspace.id)) {
+    if (memberOf.length === 0) {
       status = "no-access";
-    } else if (token.workspace.archivedAt) {
+    } else if (memberOf.every((id) => archivedByMembership.get(id))) {
       status = "workspace-archived";
     } else if (token.expiresAt && token.expiresAt.getTime() <= now.getTime()) {
       status = "expired";
@@ -233,7 +299,9 @@ export async function listApiTokensForUser(
     return {
       id: token.id,
       name: token.name,
-      workspace: { id: token.workspace.id, name: token.workspace.name, slug: token.workspace.slug },
+      workspace: !token.allWorkspaces && workspaces.length === 1 ? workspaces[0] : null,
+      allWorkspaces: token.allWorkspaces,
+      workspaces: token.allWorkspaces ? [] : workspaces,
       access: toAccess(token.access),
       permissions: resolveApiTokenPermissions(token.access, token.permissions),
       createdAt: token.createdAt,
@@ -254,8 +322,9 @@ export async function revokeApiToken(userId: string, tokenId: string) {
 }
 
 /**
- * Checks a raw token value: well formed, known by its hash, not expired. `null` otherwise. The
- * workspace checks happen in `resolveTokenActor`.
+ * Checks a raw token value: well formed, known by its hash, not expired. `null` otherwise. It also
+ * says what the token's scope is; which workspaces that reaches now, and with which permissions, is
+ * `apiTokenAccess.ts`'s.
  */
 export async function verifyApiToken(
   value: string,
@@ -267,7 +336,16 @@ export async function verifyApiToken(
 
   const token = await prisma.apiToken.findUnique({
     where: { tokenHash: hashApiTokenValue(value) },
-    select: { id: true, userId: true, workspaceId: true, access: true, permissions: true, expiresAt: true }
+    select: {
+      id: true,
+      userId: true,
+      workspaceId: true,
+      access: true,
+      permissions: true,
+      expiresAt: true,
+      allWorkspaces: true,
+      workspaces: { select: { workspaceId: true } }
+    }
   });
 
   if (!token) {
@@ -282,7 +360,9 @@ export async function verifyApiToken(
     tokenId: token.id,
     userId: token.userId,
     workspaceId: token.workspaceId,
-    permissions: resolveApiTokenPermissions(token.access, token.permissions)
+    permissions: resolveApiTokenPermissions(token.access, token.permissions),
+    allWorkspaces: token.allWorkspaces,
+    workspaceIds: token.allWorkspaces ? [] : token.workspaces.map(({ workspaceId }) => workspaceId)
   };
 }
 
@@ -295,4 +375,34 @@ export async function recordApiTokenUse(tokenId: string, now: Date = new Date())
     },
     data: { lastUsedAt: now }
   });
+}
+
+/**
+ * Before a workspace is deleted: a token whose pre-#349 column names it, but whose scope reaches
+ * other workspaces too, is moved to one of them, so that the column's cascade does not delete the
+ * token. A token left with no other workspace is deleted with the workspace, as before.
+ */
+export async function moveApiTokensOffWorkspace(tx: Prisma.TransactionClient, workspaceId: string) {
+  const tokens = await tx.apiToken.findMany({
+    where: { workspaceId },
+    select: { id: true, userId: true, allWorkspaces: true }
+  });
+
+  for (const token of tokens) {
+    const next = token.allWorkspaces
+      ? await tx.workspaceMember.findFirst({
+          where: { userId: token.userId, workspaceId: { not: workspaceId } },
+          orderBy: { createdAt: "asc" },
+          select: { workspaceId: true }
+        })
+      : await tx.apiTokenWorkspace.findFirst({
+          where: { tokenId: token.id, workspaceId: { not: workspaceId } },
+          orderBy: { createdAt: "asc" },
+          select: { workspaceId: true }
+        });
+
+    if (next) {
+      await tx.apiToken.update({ where: { id: token.id }, data: { workspaceId: next.workspaceId } });
+    }
+  }
 }

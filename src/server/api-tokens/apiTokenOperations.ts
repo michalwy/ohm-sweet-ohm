@@ -26,7 +26,15 @@ const workspaceRefSchema = z.object({
 export const apiTokenSummarySchema = z.object({
   id: z.string().describe("The token's id (not its value, which is never shown again)."),
   name: z.string().describe("The name the user gave the token."),
-  workspace: workspaceRefSchema.describe("The workspace the token works in."),
+  workspace: workspaceRefSchema
+    .nullable()
+    .describe("The workspace the token works in when it was given exactly one; null when it reaches several or all."),
+  allWorkspaces: z
+    .boolean()
+    .describe("True: the token reaches every workspace of the user, including ones created or joined later."),
+  workspaces: z
+    .array(workspaceRefSchema)
+    .describe("The workspaces the token was given, in the order chosen; empty when allWorkspaces is true."),
   access: z.enum(API_TOKEN_ACCESS_LEVELS).describe("read-only, read-write or custom."),
   permissions: z
     .array(z.enum(PERMISSIONS))
@@ -36,13 +44,13 @@ export const apiTokenSummarySchema = z.object({
   lastUsedAt: z.iso.datetime().nullable().describe("When the token was last used (to the minute); null when never."),
   status: z
     .enum(["active", "expired", "workspace-archived", "no-access"])
-    .describe("Whether the token is accepted now: active, expired, workspace-archived, or no-access when the user left the workspace.")
+    .describe("Whether the token is accepted now: active, expired, workspace-archived when every workspace it reaches is archived, or no-access when the user is a member of none of them.")
 });
 
 export const listApiTokensOperation = defineOperation({
   name: "list_api_tokens",
   description:
-    "The user's personal API tokens, in every workspace, newest first — what Settings → API tokens lists: name, workspace, access, expiry, last use and status. Never a token's value. Tokens are created only by the user in the app.",
+    "The user's personal API tokens, in every workspace, newest first — what Settings → API tokens lists: name, workspaces, access, expiry, last use and status. Never a token's value. Tokens are created only by the user in the app.",
   permission: "workspace:read",
   input: z.object({}),
   output: z.object({ tokens: z.array(apiTokenSummarySchema).describe("The tokens, newest first.") })

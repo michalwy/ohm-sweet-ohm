@@ -35,7 +35,7 @@ the decision — fix this file.
 - **Authorize against the workspace actor** (ADR 0030, #271). `resolveWorkspaceActor`
   (`src/server/auth/currentActor.ts`) is the one entry point that says who is acting, in which
   workspace, with which permissions — from a Better Auth session plus a workspace slug, or from an
-  API token bound to its workspace — and returns a `WorkspaceActor`
+  API token that reaches one workspace — and returns a `WorkspaceActor`
   (`src/server/access-control/actor.ts`). Its permissions are the user's roles for a session, and the
   token's set intersected with those roles for a token (`effectivePermissions.ts`). Every server
   action, and every REST endpoint and MCP tool after it, resolves the actor and checks the permission
@@ -135,7 +135,7 @@ on 2026-07-28 (`cacheHints`); `server/discover` gets the SDK's default, which is
 | Today | Decided | Built by |
 | --- | --- | --- |
 | ~~A connected app's grant reaches one workspace; no tool takes a workspace~~ *Built* | A grant reaches a chosen set of workspaces or all of them; every call acts in exactly one, named by an optional `workspace` argument | #348 (done) |
-| A personal API token reaches one workspace | The same scope as a grant; REST names the workspace in a request header | #349 |
+| ~~A personal API token reaches one workspace~~ *Built* | The same scope as a grant; REST names the workspace in the `OSO-Workspace` request header | #349 (done) |
 
 Rules of ADR 0032 that bind any change to this area from now on:
 
@@ -153,33 +153,45 @@ Rules of ADR 0032 that bind any change to this area from now on:
   REST from the header — and resolves the actor before the operation runs.
 - **A connection's scope is a boundary** (the ADR's reading): no new operation reads or changes a
   workspace the connection does not reach, and an unreachable workspace is *not found*, like one
-  that does not exist. For connected apps #348 built it; the three workspace tools of #286 still
-  cross it for personal API tokens until #349 (*Personal API tokens*).
+  that does not exist. #348 built it for connected apps and #349 for personal API tokens, with one
+  set of rules for both (`src/server/access-control/workspaceScope.ts`).
 - **An operation acts in a workspace or for the user** (#348): `implementOperation` for the first,
   `implementUserOperation` (a `UserActor`, `actor.ts`) for `whoami`, the user's workspaces,
   display preferences, feedback, the token and connected-app lists and the `admin_…` tools. The
   MCP adapter adds the `workspace` argument to the first kind only (`workspaceArgument.ts`), takes it
-  out before `executeOperation`, and resolves the caller there per call; a new operation picks its
-  kind by whether it has a workspace to act in.
+  out before `executeOperation`, and resolves the caller there per call; the REST adapter reads the
+  `OSO-Workspace` header for the first kind only (`rest.ts`, #349). A new operation picks its kind by
+  whether it has a workspace to act in; a new REST endpoint for the second kind is marked
+  `actsFor: "user"` in `restEndpoints.ts` (the OpenAPI document then describes no header, and an
+  integration test checks the mark against the implementation).
 
 ### Personal API tokens
 
 `src/server/api-tokens/` (#273). `verifyApiToken` checks only the token — shape, SHA-256 hash,
-expiry; the workspace checks (membership, archived workspace, intersection with the roles) are
-`resolveTokenActor`'s, through the same `resolveMemberActor` sessions use, so there is one place that
-says what a member may do. Rules:
+expiry — and reads its scope; the workspace checks (scope, membership, archived workspace,
+intersection with the roles in the workspace of the call) are `apiTokenAccess.ts`'s
+(`resolveApiTokenConnection`), through the rules shared with connected apps (`workspaceScope.ts`)
+and the same `resolveMemberActor` sessions use, so there is one place that says what a member may
+do. Rules:
+
+- **A token's scope** (#349, ADR 0032 § 3): chosen workspaces (`ApiTokenWorkspace`) or all of them
+  (`allWorkspaces`, read at each call). The pre-#349 column `ApiToken.workspaceId` stays and holds
+  one workspace of the scope; `moveApiTokensOffWorkspace` moves it before a workspace is deleted, as
+  for grants. A token whose scope reaches no active workspace is refused (401). Operations that act
+  for the user are checked against the token's own permission set, as a grant's preset is.
+  `resolveTokenActor` resolves only a token that reaches exactly one workspace.
 
 - **The value exists once**, in `createApiToken`'s answer; nothing reads it back, and no listing or
   log carries it or its hash.
 - **`admin` is never a token permission**: presets and custom sets hold named keys only;
-  `resolveTokenActor` also ignores `allowArchived`, so a token of an archived workspace is refused.
+  a token never reaches an archived workspace, whatever `allowArchived` says.
   The `admin`-gated workspace operations the owner opened to the API (#286: settings, starter
   dictionaries, create, archive, restore — never demo reset or deletion) take the token's
   `workspace:write` **and** the user's `admin` role in the workspace acted on, read from the roles
   by `requireUserWorkspaceAdmin` (`src/server/workspaces/workspaceLifecycle.ts`); archive and
-  restore act on any workspace of the user, by id, while the token stays bound to its own.
-  For connected apps #348 narrowed that (the owner, 2026-12-16): archive, restore and the workspace
-  list reach only the workspaces the app reaches. Tokens keep the old reach until #349.
+  restore act on a workspace of the user by id — only one the token reaches: #348 narrowed that
+  for connected apps (the owner, 2026-12-16) and #349 for tokens, so archive, restore and the
+  workspace list reach only the scope.
 - **Presets are stored by name** (`read-only`, `read-write`) and resolved on use
   (`apiTokenPermissions.ts`), so a permission key added for a new area reaches existing tokens of
   that preset; a custom set is stored as keys.

@@ -20,11 +20,14 @@ name. The page lists all your tokens, from every workspace.
 Select **Create token** and fill in:
 
 - **Name** — what the token is for, for example "Claude on my laptop".
-- **Workspace** — the one workspace the token works in. It defaults to the workspace you are in; you
-  can pick any active workspace you are a member of. A token never reaches another workspace.
-- **Permissions**:
-  - **Read-only** — read everything you can read in the workspace;
-  - **Read-write** — read and change everything you can in the workspace;
+- **Workspaces** — the workspaces the token may reach:
+  - **Chosen workspaces** — tick one or more of your active workspaces (the one you are in is ticked
+    to begin with). A token never reaches a workspace you did not tick.
+  - **All workspaces** — every workspace you are a member of when the token is used, including ones
+    you create or join later; one you leave is no longer reached.
+- **Permissions**, the same in every workspace the token reaches:
+  - **Read-only** — read everything you can read in those workspaces;
+  - **Read-write** — read and change everything you can in those workspaces;
   - **Custom** — only the permissions you tick.
 - **Expires** — never, or in 7, 30, 90 or 365 days (90 by default).
 
@@ -34,30 +37,36 @@ and create a new one.
 
 ### What a token can do
 
-A token can never do more than you can. What it may do is the permissions you gave it **and** what
-your roles in its workspace allow, both at once — so a read-write token of a reader can only read,
-and if your roles change, your tokens follow on their next use.
+A token can never do more than you can. What it may do in a workspace is the permissions you gave
+it **and** what your roles in that workspace allow, both at once — so a read-write token of a reader
+can only read there, and if your roles change, your tokens follow on their next use.
+
+Every request acts in **one** workspace. A token that reaches several names it each time — the
+`OSO-Workspace` header in the REST API, the `workspace` argument in MCP; a token that reaches one
+needs neither. A token's workspaces cannot be changed later: create a new token instead.
 
 A few things in the app are for a workspace's **administrators** only: its ordering, inventory and supplier
 settings, loading the starter dictionaries, and archiving or restoring it. A token reaches them only
 when it has the `workspace:write` permission ("Update workspace settings") **and** you are an
 administrator of the workspace it acts on. A token with `workspace:write` can also create a new
-workspace (you become its owner), and archive or restore any workspace you administer, not only its
-own — archiving its own workspace ends the token. Resetting a workspace to demo data and deleting a
-workspace stay in the app. A token stays bound to its own workspace: to work in a workspace you
-created or restored, create a token for it.
+workspace (you become its owner), and archive or restore a workspace you administer — only one it
+reaches: its workspaces are a boundary, and the others do not exist for it. Archiving a workspace
+stops the token reaching it. Resetting a workspace to demo data and deleting a workspace stay in the
+app. A token for **All workspaces** reaches a workspace it created at once; a token with chosen
+workspaces does not — create a token for it.
 
-A token stops working when you revoke it, when it expires, when its workspace is archived, or when
-you leave its workspace. The **Status** column shows which of these applies; **Last used** shows
-when the token was last accepted (updated at most once a minute).
+A token stops working when you revoke it, when it expires, or when every workspace it reaches is
+archived or left. The **Workspaces** column shows what it reaches and the **Status** column which
+of these applies; **Last used** shows when the token was last accepted (updated at most once a
+minute).
 
 ### Using a token
 
 Send the token in every request's `Authorization` header as `Bearer <token>`; the API and the MCP
 server accept nothing else — being signed in to OSO in your browser does not open them.
 
-- **REST API** — `<your OSO address>/api/v1`. `GET /api/v1/me` tells you who the token acts as, in
-  which workspace and with which permissions. The full description of the API, in OpenAPI 3.1, is
+- **REST API** — `<your OSO address>/api/v1`. `GET /api/v1/me` tells you who the token acts as,
+  which workspaces it reaches and its permissions in each. The full description of the API, in OpenAPI 3.1, is
   at `/api/v1/openapi.json` (no token needed to read it).
 - **MCP** — `<your OSO address>/api/mcp`, over Streamable HTTP: add it to an MCP client such as
   Claude Code or Claude Desktop as a remote server, with the token as its bearer header. The

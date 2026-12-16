@@ -367,7 +367,10 @@ describe("REST /api/v1/organizations", () => {
 
     assert.deepEqual(
       parameters.map(({ name, in: location, required }) => [name, location, required]),
-      [["id", "path", true]]
+      [
+        ["id", "path", true],
+        ["OSO-Workspace", "header", false]
+      ]
     );
     assert.ok(!("id" in body.properties));
     assert.ok(!("requestBody" in document.paths["/organizations/{id}"].delete));

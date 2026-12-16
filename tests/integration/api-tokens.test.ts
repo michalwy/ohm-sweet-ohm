@@ -3,10 +3,8 @@ import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
 import { prisma } from "../../src/server/db/prisma";
-import {
-  actorHasPermission,
-  resolveTokenActor
-} from "../../src/server/access-control/actor";
+import { actorHasPermission } from "../../src/server/access-control/actor";
+import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { defaultWorkspaceRoles } from "../../src/server/access-control/permissions";
 import {
   ApiTokenDomainError,
@@ -88,7 +86,7 @@ describe("personal API tokens", () => {
 
     assert.match(value, /^oso_[A-Za-z0-9_-]{43}$/);
     assert.equal(token.name, "Claude");
-    assert.equal(token.workspace.id, workspace.id);
+    assert.equal(token.workspace?.id, workspace.id);
     assert.equal(token.status, "active");
 
     const stored = await prisma.apiToken.findUniqueOrThrow({ where: { id: token.id } });

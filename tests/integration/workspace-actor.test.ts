@@ -6,9 +6,9 @@ import { prisma } from "../../src/server/db/prisma";
 import {
   actorHasPermission,
   requireActorPermission,
-  resolveMemberActor,
-  resolveTokenActor
+  resolveMemberActor
 } from "../../src/server/access-control/actor";
+import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { hasWorkspacePermission } from "../../src/server/access-control/authorize";
 import { defaultWorkspaceRoles } from "../../src/server/access-control/permissions";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";

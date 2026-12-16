@@ -8,9 +8,9 @@ OSO can be used from outside the browser in two ways:
 - the **MCP server** at `/api/mcp`, for AI assistants such as Claude, which can then look things up
   and make changes in your workshop on your behalf.
 
-Both work in the same way: they act as **you**, in **one workspace**, with a **personal API token**
-you create in OSO — or, for the MCP server, through an app you connect by signing in, such as a
-claude.ai custom connector ([below](#claudeai-custom-connector)). They offer the same things — every MCP tool has a matching REST endpoint — and
+Both work in the same way: they act as **you**, in the **workspaces you choose** — every call in
+exactly one of them — with a **personal API token** you create in OSO, or, for the MCP server,
+through an app you connect by signing in, such as a claude.ai custom connector ([below](#claudeai-custom-connector)). They offer the same things — every MCP tool has a matching REST endpoint — and
 they grow area by area (see [What is available](#what-is-available)).
 
 In the examples below, `https://oso.example.com` stands for your OSO address — the public HTTPS
@@ -20,17 +20,22 @@ address of your instance (see [Deployment](deployment.md#https-with-a-reverse-pr
 ## 1. Create a token
 
 Open **Settings → API tokens** and select **Create token**. Give it a name that says where it will
-be used (for example "Claude Code on my laptop"), pick the **workspace** it should work in, its
-**permissions** and when it **expires**. Copy the token's value when it is shown — it starts with
-`oso_` and is shown only once.
+be used (for example "Claude Code on my laptop"), pick the **workspaces** it may reach — tick one or
+more, or choose **All workspaces** — its **permissions** and when it **expires**. Copy the token's
+value when it is shown — it starts with `oso_` and is shown only once.
+
+**All workspaces** means every workspace you are a member of when the token is used: one you create
+or join later is reached at once, and one you leave is not. A token that reaches one workspace
+needs nothing more; one that reaches several names the workspace of each call (see
+[Choosing the workspace](#choosing-the-workspace)).
 
 Some advice:
 
 - **One token per program or computer.** If one leaks, you revoke only that one.
 - **Read-only first.** Give an assistant a read-only token until you want it to make changes.
-- A token never does more than you can do yourself, and never reaches another workspace. If you
-  work in several workspaces, create a token for each.
-- Treat the token like a password: anyone who has it can act as you in that workspace.
+- **Only the workspaces it needs.** A token never does more than you can do yourself, and never
+  reaches a workspace you did not give it.
+- Treat the token like a password: anyone who has it can act as you in its workspaces.
 
 [Settings & Permissions](settings.md#api-tokens) explains the token's options, what it can do, and
 how to revoke it.
@@ -40,8 +45,8 @@ how to revoke it.
 Send the token in the `Authorization` header of every request, as `Bearer <token>`. Being signed in
 to OSO in your browser does not open the API; only the token does.
 
-Check that it works with `GET /api/v1/me`, which tells you who the token acts as, in which workspace
-and with which permissions:
+Check that it works with `GET /api/v1/me`, which tells you who the token acts as, which workspaces
+it reaches and its permissions in each:
 
 ```bash
 curl -H "Authorization: Bearer oso_…" https://oso.example.com/api/v1/me
@@ -51,9 +56,37 @@ curl -H "Authorization: Bearer oso_…" https://oso.example.com/api/v1/me
 {
   "user": { "id": "…", "name": "Ada", "email": "ada@example.com" },
   "workspace": { "id": "…", "name": "Home lab", "slug": "home-lab" },
-  "permissions": ["inventory:read", "parts:read", "…"]
+  "permissions": ["inventory:read", "parts:read", "…"],
+  "allWorkspaces": false,
+  "workspaces": [
+    { "id": "…", "name": "Home lab", "slug": "home-lab", "permissions": ["inventory:read", "…"] }
+  ]
 }
 ```
+
+`workspace` and `permissions` describe the workspace a request acts in when it names none; when the
+token reaches several workspaces, `workspace` is `null`.
+
+### Choosing the workspace
+
+Every request acts in **one** workspace. The **`OSO-Workspace`** header names it, by the
+workspace's slug (as in its address, `/w/<slug>`) or id:
+
+```bash
+curl -H "Authorization: Bearer oso_…" -H "OSO-Workspace: home-lab" \
+  https://oso.example.com/api/v1/parts
+```
+
+- A token that reaches **one** workspace needs no header — tokens created before workspaces could
+  be chosen are such tokens and keep working unchanged. If you send the header anyway, it must name
+  that workspace.
+- A token that reaches **several** must send it: a request without it is refused with
+  `400 workspace-required`, whose message lists the workspaces the token reaches.
+- A workspace the token does not reach — not chosen, archived, left, or not existing — is
+  `404 workspace-not-found`, all alike.
+- The endpoints that act for you rather than in a workspace — `/me`, `/workspaces` and your display
+  preferences — take no header. `GET /workspaces` lists only the workspaces the token reaches, and
+  it can archive or restore only those.
 
 ### The API description
 
@@ -85,10 +118,10 @@ client for your language. It always describes the version of OSO you are running
 
   | Status | Meaning |
   | --- | --- |
-  | 400 | The input is not valid (`invalid-input`, with `issues` naming each field) or not acceptable. |
-  | 401 | No valid token: it is missing, mistyped, revoked or expired, or its workspace is archived. |
-  | 403 | The token, or your role, lacks the permission this needs (`permission-denied`). |
-  | 404 | No such record **in the token's workspace**. |
+  | 400 | The input is not valid (`invalid-input`, with `issues` naming each field) or not acceptable, or the token reaches several workspaces and the request named none (`workspace-required`). |
+  | 401 | No valid token: it is missing, mistyped, revoked or expired, or every workspace it reaches is archived or left. |
+  | 403 | The token, or your role in the workspace of the request, lacks the permission this needs (`permission-denied`). |
+  | 404 | No such record **in the workspace of the request**, or no such workspace for the token (`workspace-not-found`). |
   | 409 | The request is valid, but the record's current state does not allow it. |
   | 502 | DigiKey or TME did not answer a supplier search made for you (`token-request-failed`, `search-request-failed`). |
 
@@ -105,9 +138,12 @@ revisions up to **2025-11-25**, on the same address: your client picks, and ther
 up. Once connected, ask the assistant something like *"Who am I in OSO?"* — its `whoami` tool tells it the
 user, the workspace and the permissions it has.
 
-With a personal API token, the assistant acts in the token's workspace only, with the token's
-permissions; a [connected app](#claudeai-custom-connector) can reach several workspaces, one per
-call. Tools that only
+The assistant acts in the workspaces of the token (or of the [connected
+app](#claudeai-custom-connector)), one per call, with the token's permissions limited by your role in
+each. When it reaches several, every tool that acts in a workspace takes a `workspace` argument —
+the workspace's slug or id — and a call that names none is refused with the list; ask *"Which OSO
+workspaces can you reach?"* and it lists them (`whoami`). A token that reaches one workspace needs
+no argument. Tools that only
 read are marked as such; tools that change or delete data are marked too, so your MCP client can
 ask you before it runs them.
 
@@ -240,7 +276,7 @@ complete, exact reference for the version you run.
 
 | Area | REST endpoints | MCP tools |
 | --- | --- | --- |
-| Workspace | `GET /me`, `GET /workspace`, `PATCH /workspace` (ordering defaults, the default storage location and the supplier catalogue; only the fields you send change), `POST /workspace/starter-dictionaries`, `GET` / `PATCH /me/display-preferences` (yours, in every workspace); your workspaces: `GET /workspaces` (`includeArchived`), `POST /workspaces`, `POST /workspaces/{id}/archive`, `POST /workspaces/{id}/restore` — changing settings, loading the starter dictionaries, archiving and restoring need you to be an administrator of the workspace, and a token stays bound to its own workspace (create a token for a new or restored one) | `whoami`, `get_workspace`, `update_workspace_settings`, `load_starter_dictionaries`, `get_display_preferences`, `update_display_preferences`, `list_workspaces`, `create_workspace`, `archive_workspace`, `restore_workspace` |
+| Workspace | `GET /me`, `GET /workspace`, `PATCH /workspace` (ordering defaults, the default storage location and the supplier catalogue; only the fields you send change), `POST /workspace/starter-dictionaries`, `GET` / `PATCH /me/display-preferences` (yours, in every workspace); your workspaces: `GET /workspaces` (`includeArchived`), `POST /workspaces`, `POST /workspaces/{id}/archive`, `POST /workspaces/{id}/restore` — changing settings, loading the starter dictionaries, archiving and restoring need you to be an administrator of the workspace, and a workspace you create is reached by a token for **All workspaces**, not by one with chosen workspaces (create a token for it) | `whoami`, `get_workspace`, `update_workspace_settings`, `load_starter_dictionaries`, `get_display_preferences`, `update_display_preferences`, `list_workspaces`, `create_workspace`, `archive_workspace`, `restore_workspace` |
 | Your API tokens and connected apps | MCP only | `list_api_tokens` and `revoke_api_token`, `list_connected_apps` and `disconnect_connected_app` — yours, from every workspace, as **Settings → API tokens** and **Settings → Connected apps** list them. A token's value is never shown, and **no tool creates a token**: you create tokens in the app. Revoking and disconnecting work at once and need a connection that may write; revoking the token, or disconnecting the app, that the assistant itself uses ends its connection |
 | Feedback | MCP only | `send_feedback` — what **Send feedback** does in the app: a problem, an idea or a question, sent as you, from the connection's workspace (none, when it reaches several). An assistant has no page or browser to describe, so the report carries none of that context and is marked as sent through MCP ([Sending feedback](feedback.md)) |
 | Organizations (manufacturers and suppliers) | `GET /organizations` (`searchQuery`, `roleFilter`), `POST /organizations`, `GET /organizations/{id}`, `PATCH /organizations/{id}` (only the fields you send change), `DELETE /organizations/{id}` | `list_organizations`, `get_organization`, `create_organization`, `update_organization`, `delete_organization` |
@@ -289,11 +325,13 @@ token was **last used**.
   **Settings → API tokens** that the token's status is *Active*.
 - **403 `permission-denied`** — the token or your role lacks a permission. `GET /api/v1/me` (or the
   `whoami` tool) lists the permissions the token really has.
-- **404 on a record you can see in the app** — the record is in another workspace than the token's.
-- **`workspace-required` from a connector** — the connector reaches several workspaces and the call
-  named none: ask the assistant to say which workspace it means. **`workspace-not-found`** — the
-  workspace named is not one the connector was given (or it is archived, or you left it); connect it
-  again to change its workspaces.
+- **404 on a record you can see in the app** — the record is in another workspace than the one the
+  request acts in: check the `OSO-Workspace` header (or the `workspace` argument).
+- **`workspace-required`** — the token or connector reaches several workspaces and the call named
+  none: send the `OSO-Workspace` header, or ask the assistant to say which workspace it means.
+  **`workspace-not-found`** — the workspace named is not one the token or connector was given (or
+  it is archived, or you left it). A token's workspaces cannot be changed: create a new token. A
+  connector's change when you connect it again.
 - **400 `missing-credentials` on a supplier search** — the workspace has no active supplier, or its
   credentials are not set: an owner sets them in **Settings → Integrations** (never through the API).
 - **The claude.ai connector does not connect** — claude.ai must reach your OSO address from the
