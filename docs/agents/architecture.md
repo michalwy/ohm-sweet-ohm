@@ -359,6 +359,18 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    `{ readOnly: false, destructive, idempotent? }` — and becomes the tool's annotations; a delete or
    overwrite is `destructive: true`. A tool that reaches outside the app (the supplier lookup, #285)
    adds `openWorld: true`.
+   **A tool's output schema is not always written out in full** (#347,
+   `src/server/mcp/sharedShapes.ts`): a shape several tools return (a purchase order, a build, a
+   part, …) is described in full by one tool, `describedBy`, and in every other tool's output schema
+   it is an object whose description names that tool. MCP allows a schema to `$ref` only its own
+   `$defs` and forbids fetching any other `$ref`, so no schema can point at another tool's; local
+   `$defs` were measured and made the list larger. Nothing a tool returns changes: the service
+   still checks its result against the full zod schema, and REST's OpenAPI is untouched. A new tool
+   that returns such a shape gets the reference by itself; a new large shape returned by two tools
+   is added to the list when `mcpToolListBudget.test.ts` reports it. **A list tool's page is 15
+   items over MCP when the call names no `pageSize`** (`listPageSize.ts`), 50 over REST and in the
+   app: a page is read by a model, and Claude Code moves a text result over 50,000 characters to a
+   file.
 4. **Integration tests** for the area's endpoints and tools.
 5. **User guide**: add the area's row — or its endpoints and tools to an existing row — to the
    table under *What is available* in `docs/user-guide/api-and-mcp.md` (#287), with REST paths

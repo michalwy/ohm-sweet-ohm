@@ -108,6 +108,8 @@ client for your language. It always describes the version of OSO you are running
 - **`PATCH` changes only what you send.** Fields you leave out keep their values.
 - **Lists come in pages.** A list answers with up to `pageSize` items and a `nextCursor`; pass it
   back as `?cursor=<nextCursor>` to get the next page. There are no more pages when it is `null`.
+  Without a `pageSize`, a REST list gives 50 items and an MCP list tool 15, so that a page fits
+  what an assistant reads at once; either may ask for up to 100.
 - **Records link to the app.** A part, purchase order, shopping list, build or location in a result
   (REST and MCP alike) carries a `url`: open it to see the record in the app. It is built from the
   instance's public URL; other record types have no screen to open by address, so they carry none.

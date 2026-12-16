@@ -1,0 +1,209 @@
+import { z } from "zod";
+
+import { adminUserSchema, registrationStateSchema } from "@/server/admin/adminOperations";
+import { buildSchema } from "@/server/builds/buildOperations";
+import {
+  bomLineItemSchema,
+  designRevisionSchema,
+  designSchema
+} from "@/server/designs/designOperations";
+import { feedbackDetailSchema } from "@/server/feedback/feedbackOperations";
+import { inventoryEntrySchema } from "@/server/inventory/inventoryOperations";
+import { locationSchema } from "@/server/inventory/locationOperations";
+import { organizationSchema } from "@/server/organizations/organizationOperations";
+import { attributeSchema, effectiveAttributeSchema } from "@/server/parts/attributeOperations";
+import { partCategorySchema } from "@/server/parts/categoryOperations";
+import { partSchema } from "@/server/parts/partOperations";
+import { purchaseOrderSchema } from "@/server/purchase-orders/purchaseOrderOperations";
+import {
+  shoppingListItemSchema,
+  shoppingListSchema
+} from "@/server/shopping-lists/shoppingListOperations";
+import { userWorkspaceSchema, workspaceDetailsSchema } from "@/server/workspaces/workspaceOperations";
+
+/**
+ * Shapes that several MCP tools return, described in full by one tool only (#347).
+ *
+ * Every tool that changes a purchase order returns the whole order, every tool that changes a build
+ * the whole build, and so on. Written out in each tool's output schema, those shapes were most of
+ * the `tools/list` answer. A tool's schema must stand alone: MCP lets a schema `$ref` only its own
+ * `$defs`, and forbids a client to fetch a `$ref` that points elsewhere (revision 2026-07-28,
+ * "`$ref` Resolution"). So a shape listed here is written in full in the output schema of the
+ * tool that names it, `describedBy`; any other tool's output schema has, in its place, an object
+ * whose description points to that tool. What a tool returns does not change: the service still
+ * checks its result against the full zod schema (`executeOperation`), and REST's OpenAPI document
+ * is untouched.
+ *
+ * A shape is recognised by its JSON Schema, wherever it sits (the whole result, a field, an array's
+ * items, one branch of a nullable), ignoring the description, which each place writes for itself
+ * and keeps. A shape that a tool changes (picks or extends) is a different schema and stays inline.
+ *
+ * Add a shape here when the size budget test (`tests/unit/mcpToolListBudget.test.ts`) reports it
+ * repeated across tools.
+ */
+export type SharedShape = {
+  /** What the shape is, as the reference's description names it: "A purchase order". */
+  noun: string;
+  /** The tool whose output schema describes it in full. */
+  describedBy: string;
+  /** Where in that tool's result it is, when not the whole result: "each of its items". */
+  at?: string;
+  schema: z.ZodType;
+};
+
+export const sharedShapes: readonly SharedShape[] = [
+  { noun: "A purchase order", describedBy: "get_purchase_order", schema: purchaseOrderSchema },
+  { noun: "A build", describedBy: "get_build", schema: buildSchema },
+  { noun: "A part", describedBy: "get_part", schema: partSchema },
+  {
+    noun: "An effective attribute",
+    describedBy: "get_category_attributes",
+    at: "each of its attributes",
+    schema: effectiveAttributeSchema
+  },
+  {
+    noun: "An attribute",
+    describedBy: "list_attributes",
+    at: "each of its items",
+    schema: attributeSchema
+  },
+  { noun: "A shopping list", describedBy: "get_shopping_list", schema: shoppingListSchema },
+  {
+    noun: "A shopping list item",
+    describedBy: "get_shopping_list",
+    at: "each of the list's items",
+    schema: shoppingListItemSchema
+  },
+  { noun: "A design", describedBy: "get_design", schema: designSchema },
+  {
+    noun: "A design revision",
+    describedBy: "get_design",
+    at: "each of the design's revisions",
+    schema: designRevisionSchema
+  },
+  {
+    noun: "A BOM line item",
+    describedBy: "list_bom_line_items",
+    at: "each of its items",
+    schema: bomLineItemSchema
+  },
+  {
+    noun: "A workspace",
+    describedBy: "list_workspaces",
+    at: "each of its items",
+    schema: userWorkspaceSchema
+  },
+  { noun: "The workspace's settings", describedBy: "get_workspace", schema: workspaceDetailsSchema },
+  { noun: "An organization", describedBy: "get_organization", schema: organizationSchema },
+  { noun: "A storage location", describedBy: "get_location", schema: locationSchema },
+  {
+    noun: "A part category",
+    describedBy: "get_part_category_tree",
+    at: "each of its categories",
+    schema: partCategorySchema
+  },
+  {
+    noun: "A feedback report",
+    describedBy: "admin_get_feedback",
+    schema: feedbackDetailSchema
+  },
+  { noun: "An account", describedBy: "admin_get_user", schema: adminUserSchema },
+  {
+    noun: "The registration state",
+    describedBy: "admin_get_registration",
+    schema: registrationStateSchema
+  },
+  {
+    noun: "An inventory entry",
+    describedBy: "list_inventory_entries",
+    at: "each of its items",
+    schema: inventoryEntrySchema
+  }
+];
+
+type JsonObject = Record<string, unknown>;
+
+/** Where a shared shape was replaced by a reference, as a JSON Pointer into the output schema. */
+export type ShapeReference = { pointer: string; shape: SharedShape };
+
+/** The text of a reference to a shared shape. */
+export function referenceDescription(shape: SharedShape, ownDescription?: string) {
+  const where = shape.at ? `${shape.at} in the result of ${shape.describedBy}` : `the result of ${shape.describedBy}`;
+  const reference = `${shape.noun}: the same object as ${where}, whose output schema describes every field.`;
+
+  return ownDescription ? `${ownDescription} ${reference}` : reference;
+}
+
+/**
+ * What identifies a shape: its JSON Schema without the keys each place writes for itself (its
+ * description) or that only a whole document carries (`$schema`).
+ */
+export function shapeKey(schema: JsonObject) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { description, $schema, ...rest } = schema;
+  return JSON.stringify(rest);
+}
+
+let shapesByKey: Map<string, SharedShape> | undefined;
+
+/** The JSON Schema of each shared shape, as it appears in an output schema. */
+function getShapesByKey() {
+  shapesByKey ??= new Map(
+    sharedShapes.map((shape) => [
+      shapeKey(z.toJSONSchema(shape.schema, { target: "draft-2020-12", io: "output" }) as JsonObject),
+      shape
+    ])
+  );
+
+  return shapesByKey;
+}
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function escapePointer(segment: string) {
+  return segment.replaceAll("~", "~0").replaceAll("/", "~1");
+}
+
+/**
+ * A tool's output schema with every shared shape that another tool describes replaced by a
+ * reference to that tool, and where each one was. The schema passed in is not changed.
+ */
+export function compactOutputSchema(
+  toolName: string,
+  outputSchema: JsonObject
+): { schema: JsonObject; references: ShapeReference[] } {
+  const shapes = getShapesByKey();
+  const references: ShapeReference[] = [];
+
+  function visit(node: unknown, pointer: string): unknown {
+    if (Array.isArray(node)) {
+      return node.map((item, index) => visit(item, `${pointer}/${index}`));
+    }
+
+    if (!isObject(node)) {
+      return node;
+    }
+
+    const shape = shapes.get(shapeKey(node));
+
+    if (shape && shape.describedBy !== toolName) {
+      references.push({ pointer, shape });
+
+      return {
+        type: "object",
+        description: referenceDescription(
+          shape,
+          typeof node.description === "string" ? node.description : undefined
+        )
+      };
+    }
+
+    return Object.fromEntries(
+      Object.entries(node).map(([key, value]) => [key, visit(value, `${pointer}/${escapePointer(key)}`)])
+    );
+  }
+
+  return { schema: visit(outputSchema, "") as JsonObject, references };
+}

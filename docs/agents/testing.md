@@ -40,6 +40,12 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   change not meant to alter it leaves them alone and must pass. One tool sits on one line, so the
   diff names the tools touched. Two pull requests that both change the record conflict there: the
   second rebases and regenerates.
+- **The MCP tool list has a size budget** (#347): `tests/unit/mcpToolListBudget.test.ts` reads that
+  record and fails when the whole list (member and administrator tools) passes its budget, or when
+  a schema of 1,000 characters or more is written out by two tools. The fix is to describe the
+  shape once, in `src/server/mcp/sharedShapes.ts` (`mcpSharedShapes.test.ts` checks that a
+  reference changes nothing else), not to raise the budget. `mcp-result-size.test.ts` checks that
+  the page `list_parts` gives an MCP call by default fits Claude's tool result limits.
 - **Performance is asserted by counting queries, never by timing** (#380). A test file that imports
   `tests/integration/queryCounter.ts` **first** runs the app's Prisma client with query events and
   gets `countQueries(fn)`; `build-query-counts.test.ts` checks that opening a build, creating one
