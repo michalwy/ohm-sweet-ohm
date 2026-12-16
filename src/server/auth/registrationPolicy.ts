@@ -15,3 +15,14 @@ export function isRegistrationOpenByDefault(env: Record<string, string | undefin
 export function canCreateAccountNow(input: { registrationOpen: boolean; userCount: number }): boolean {
   return input.registrationOpen || input.userCount === 0;
 }
+
+/** How long a sign-up invitation (#439) can be used after it is created. */
+export const INVITATION_LIFETIME_DAYS = 7;
+
+/** Whether a sign-up invitation (#439) can still be used: not used, not revoked, not expired. */
+export function isInvitationUsable(
+  invitation: { usedAt: Date | null; revokedAt: Date | null; expiresAt: Date },
+  now: Date
+): boolean {
+  return invitation.usedAt === null && invitation.revokedAt === null && invitation.expiresAt > now;
+}

@@ -633,6 +633,8 @@ model User {
   apiTokens               ApiToken[]
   oauthGrants             OAuthGrant[]
   feedbackReports         FeedbackReport[]
+  invitationsCreated      SignUpInvitation[] @relation("SignUpInvitationCreatedBy")
+  invitationsUsed         SignUpInvitation[] @relation("SignUpInvitationUsedBy")
 }
 
 /// A personal API token (ADR 0030, #273): it belongs to one user and is bound to one workspace and
@@ -1186,6 +1188,27 @@ model InstanceSettings {
   registrationUpdatedByUserId String?
   createdAt                   DateTime  @default(now())
   updatedAt                   DateTime  @updatedAt
+}
+
+/// A one-time sign-up invitation (#439): lets one person create an account while registration is
+/// closed. Only the SHA-256 hash of its token is stored; it works once, until `expiresAt`, unless
+/// revoked.
+model SignUpInvitation {
+  id              String    @id @default(cuid())
+  tokenHash       String    @unique
+  /// Who it is for, seen only by administrators.
+  note            String?
+  createdByUserId String?
+  createdBy       User?     @relation("SignUpInvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  expiresAt       DateTime
+  usedAt          DateTime?
+  usedByUserId    String?
+  usedBy          User?     @relation("SignUpInvitationUsedBy", fields: [usedByUserId], references: [id], onDelete: SetNull)
+  revokedAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([createdByUserId])
+  @@index([usedByUserId])
 }
 
 enum FeedbackKind {

@@ -1,6 +1,11 @@
 import "server-only";
 
 import { setRegistrationOpen } from "@/server/auth/registration";
+import {
+  createSignUpInvitation,
+  revokeSignUpInvitation,
+  type SignUpInvitationSummary
+} from "@/server/auth/signUpInvitations";
 
 import type { FeedbackStatus } from "@/server/feedback/feedbackPolicy";
 import { updateFeedbackReport } from "@/server/feedback/feedbackReports";
@@ -43,6 +48,7 @@ export type AdminActionError =
   | "member-requires-role"
   | "role-not-in-workspace"
   | "workspace-requires-admin"
+  | "invitation-not-found"
   | "unavailable";
 
 export type AdminActionResult<T> = { ok: true; data: T } | { ok: false; error: AdminActionError };
@@ -63,7 +69,8 @@ const knownErrors = new Set<string>([
   "not-member",
   "member-requires-role",
   "role-not-in-workspace",
-  "workspace-requires-admin"
+  "workspace-requires-admin",
+  "invitation-not-found"
 ]);
 
 async function asInstanceAdmin<T>(
@@ -184,4 +191,28 @@ export function detachUserAs(
   input: { workspaceId: string; userId: string }
 ): Promise<AdminActionResult<AdminWorkspace>> {
   return asInstanceAdmin(actingUserId, (adminId) => adminDetachUser(adminId, input));
+}
+
+/** Create a sign-up invitation (#439); its link is returned only here. */
+export function createInvitationAs(
+  actingUserId: string | null,
+  note: string | null
+): Promise<AdminActionResult<{ invitation: SignUpInvitationSummary; url: string }>> {
+  return asInstanceAdmin(actingUserId, async (adminId) => {
+    const { invitation, url } = await createSignUpInvitation(adminId, note);
+
+    return { invitation, url };
+  });
+}
+
+/** Withdraw a usable sign-up invitation (#439). */
+export function revokeInvitationAs(
+  actingUserId: string | null,
+  invitationId: string
+): Promise<AdminActionResult<{ id: string }>> {
+  return asInstanceAdmin(actingUserId, async (adminId) => {
+    await revokeSignUpInvitation(adminId, invitationId);
+
+    return { id: invitationId };
+  });
 }

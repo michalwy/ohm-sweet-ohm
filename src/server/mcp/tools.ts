@@ -293,6 +293,18 @@ export const adminMcpTools: readonly McpTool[] = [
     destructive: false,
     idempotent: true
   }),
+  defineMcpTool("List sign-up invitations (admin)", adminApi.adminListInvitationsImplementation, {
+    readOnly: true
+  }),
+  defineMcpTool("Create a sign-up invitation (admin)", adminApi.adminCreateInvitationImplementation, {
+    readOnly: false,
+    destructive: false
+  }),
+  defineMcpTool("Revoke a sign-up invitation (admin)", adminApi.adminRevokeInvitationImplementation, {
+    readOnly: false,
+    destructive: true,
+    idempotent: true
+  }),
   defineMcpTool("List workspaces (admin)", adminApi.adminListWorkspacesImplementation, { readOnly: true }),
   defineMcpTool("Get a workspace (admin)", adminApi.adminGetWorkspaceImplementation, { readOnly: true }),
   defineMcpTool("Archive a workspace (admin)", adminApi.adminArchiveWorkspaceImplementation, {

@@ -60,6 +60,10 @@ the decision — fix this file.
   instance is always allowed; the admin panel's runtime setting, `InstanceSettings.registrationOpen`
   (#324), overrides the default when set). Enforced in a Better Auth
   `databaseHooks.user.create.before` hook, so the sign-up API refuses too, not only the page.
+  **Sign-up invitations (#439)** (`signUpInvitations.ts`, `SignUpInvitation`, token stored as
+  SHA-256 only) are the one exception: the sign-up server action claims the invitation atomically
+  and runs `signUpEmail` inside `runWithInvitation` (an `AsyncLocalStorage`), which the hook lets
+  through; a failed sign-up releases the claim. The HTTP sign-up API never runs inside it.
 - **Instance administration (#324)** lives in `src/server/admin/`. The instance administrator is
   not a workspace role: `isInstanceAdmin` (`instanceAdmin.ts`) answers it — a user with
   `User.isInstanceAdmin`, or, while no account carries the flag, the oldest account

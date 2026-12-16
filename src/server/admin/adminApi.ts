@@ -16,6 +16,17 @@ import {
 import { getStorageUsage } from "./adminStorage";
 import { assertSlugConfirmed } from "./adminActionCore";
 import {
+  adminCreateInvitationOperation,
+  adminListInvitationsOperation,
+  adminRevokeInvitationOperation
+} from "./adminInvitationOperations";
+import {
+  createSignUpInvitation,
+  listUsableSignUpInvitations,
+  revokeSignUpInvitation,
+  type SignUpInvitationSummary
+} from "@/server/auth/signUpInvitations";
+import {
   adminArchiveWorkspaceOperation,
   adminAttachUserOperation,
   adminDeleteWorkspaceOperation,
@@ -214,5 +225,39 @@ export const adminDetachUserImplementation = implementUserOperation(
     await requireInstanceAdminActor(actor, { write: true });
 
     return toAdminWorkspaceOutput(await adminDetachUser(actor.user.id, input));
+  }
+);
+
+function toInvitationOutput(invitation: SignUpInvitationSummary) {
+  return { ...invitation, createdAt: invitation.createdAt.toISOString(), expiresAt: invitation.expiresAt.toISOString() };
+}
+
+export const adminListInvitationsImplementation = implementUserOperation(
+  adminListInvitationsOperation,
+  async (actor) => {
+    await requireInstanceAdminActor(actor, { write: false });
+
+    return { invitations: (await listUsableSignUpInvitations()).map(toInvitationOutput) };
+  }
+);
+
+export const adminCreateInvitationImplementation = implementUserOperation(
+  adminCreateInvitationOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: true });
+
+    const { invitation, url } = await createSignUpInvitation(actor.user.id, input.note ?? null);
+
+    return { ...toInvitationOutput(invitation), url };
+  }
+);
+
+export const adminRevokeInvitationImplementation = implementUserOperation(
+  adminRevokeInvitationOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: true });
+    await revokeSignUpInvitation(actor.user.id, input.invitationId);
+
+    return { id: input.invitationId };
   }
 );

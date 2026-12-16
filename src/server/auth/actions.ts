@@ -5,6 +5,12 @@ import { redirect } from "next/navigation";
 
 import { auth } from "@/server/auth/auth";
 import { canCreateAccount } from "@/server/auth/registration";
+import {
+  claimSignUpInvitation,
+  recordSignUpInvitationUse,
+  releaseSignUpInvitation,
+  runWithInvitation
+} from "@/server/auth/signUpInvitations";
 import { safeOAuthNextPath } from "@/server/oauth/oauthValues";
 import {
   clearLastWorkspaceSlug,
@@ -16,7 +22,8 @@ const signInCopy = {
   invalid: "invalid-credentials",
   missingFields: "missing-fields",
   passwordTooShort: "password-too-short",
-  registrationClosed: "registration-closed"
+  registrationClosed: "registration-closed",
+  invitationInvalid: "invitation-invalid"
 };
 
 export async function signInWithPassword(formData: FormData) {
@@ -64,7 +71,11 @@ export async function signInWithPassword(formData: FormData) {
 }
 
 export async function signUpWithPassword(formData: FormData) {
-  if (!(await canCreateAccount())) {
+  // An invitation link (#439) lets one person register while registration is closed.
+  const invitation = getRequiredFormValue(formData, "invitation");
+  const invitationQuery = invitation ? `&invitation=${encodeURIComponent(invitation)}` : "";
+
+  if (!invitation && !(await canCreateAccount())) {
     redirect(`/sign-up?error=${signInCopy.registrationClosed}`);
   }
 
@@ -73,15 +84,21 @@ export async function signUpWithPassword(formData: FormData) {
   const password = getRequiredFormValue(formData, "password");
 
   if (!name || !email || !password) {
-    redirect(`/sign-up?error=${signInCopy.missingFields}`);
+    redirect(`/sign-up?error=${signInCopy.missingFields}${invitationQuery}`);
   }
 
   if (password.length < 8) {
-    redirect(`/sign-up?error=${signInCopy.passwordTooShort}`);
+    redirect(`/sign-up?error=${signInCopy.passwordTooShort}${invitationQuery}`);
   }
 
-  try {
-    await auth.api.signUpEmail({
+  const invitationId = invitation ? await claimSignUpInvitation(invitation) : null;
+
+  if (invitation && !invitationId) {
+    redirect(`/sign-up?error=${signInCopy.invitationInvalid}${invitationQuery}`);
+  }
+
+  const signUp = async () =>
+    auth.api.signUpEmail({
       body: {
         name,
         email,
@@ -89,8 +106,23 @@ export async function signUpWithPassword(formData: FormData) {
       },
       headers: await headers()
     });
+  let created = false;
+
+  try {
+    await (invitationId ? runWithInvitation(invitationId, signUp) : signUp());
+    created = true;
   } catch {
-    redirect(`/sign-up?error=${signInCopy.emailTaken}`);
+    if (invitationId) {
+      await releaseSignUpInvitation(invitationId);
+    }
+  }
+
+  if (!created) {
+    redirect(`/sign-up?error=${signInCopy.emailTaken}${invitationQuery}`);
+  }
+
+  if (invitationId) {
+    await recordSignUpInvitationUse(invitationId, email);
   }
 
   redirect("/workspaces");

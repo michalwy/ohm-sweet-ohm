@@ -56,7 +56,9 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     deleteWorkspaceAction: { tool: "admin_delete_workspace" },
     attachUserAction: { tool: "admin_attach_user" },
     setMemberRolesAction: { tool: "admin_set_member_roles" },
-    detachUserAction: { tool: "admin_detach_user" }
+    detachUserAction: { tool: "admin_detach_user" },
+    createInvitationAction: { tool: "admin_create_invitation" },
+    revokeInvitationAction: { tool: "admin_revoke_invitation" }
   },
   "src/server/feedback/feedbackActions.ts": {
     submitFeedbackAction: { tool: "send_feedback" }
@@ -291,6 +293,7 @@ export const pageCoverage: PageCoverageMap = {
       "admin_list_workspaces",
       "admin_get_storage_usage",
       "admin_get_registration",
+      "admin_list_invitations",
       "admin_list_feedback"
     ]
   },

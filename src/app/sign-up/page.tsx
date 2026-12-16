@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { FeedbackButton } from "@/app/feedback/feedback-dialog";
 import { signUpWithPassword } from "@/server/auth/actions";
 import { canCreateAccount } from "@/server/auth/registration";
+import { isSignUpInvitationUsable } from "@/server/auth/signUpInvitations";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getLastWorkspaceRedirectPath } from "@/server/workspaces/lastWorkspace";
 
@@ -27,11 +28,15 @@ const copy = {
   emailTaken: "An account with this email already exists.",
   registrationClosed:
     "Registration is closed on this instance. Ask the administrator for an account.",
+  invitationAccepted: "You were invited: create your account below. The invitation works once.",
+  invitationInvalid:
+    "This invitation can no longer be used: it was used, withdrawn or has expired. Ask the administrator for a new one.",
 };
 
 type SignUpPageProps = {
   searchParams?: Promise<{
     error?: string;
+    invitation?: string;
   }>;
 };
 
@@ -44,7 +49,10 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
 
   const resolvedSearchParams = await searchParams;
   const error = resolvedSearchParams?.error;
-  const registrationOpen = await canCreateAccount();
+  // An invitation link (#439) opens the form for one person while registration is closed.
+  const invitation = resolvedSearchParams?.invitation?.trim().slice(0, 200) || null;
+  const invitationUsable = invitation ? await isSignUpInvitationUsable(invitation) : false;
+  const registrationOpen = invitation ? invitationUsable : await canCreateAccount();
 
   return (
     <main className="grid min-h-screen place-items-center bg-[var(--color-bg-page)] px-4 py-8 text-[var(--color-text-primary)]">
@@ -75,8 +83,12 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
 
         {!registrationOpen ? (
           <p className="mt-4 rounded-md border border-[var(--color-error-border)] bg-[var(--color-error-soft)] px-3 py-2 text-sm text-[var(--color-error)]">
-            {copy.registrationClosed}
+            {invitation ? copy.invitationInvalid : copy.registrationClosed}
           </p>
+        ) : null}
+
+        {registrationOpen && invitation ? (
+          <p className="mt-4 text-sm text-[var(--color-text-secondary)]">{copy.invitationAccepted}</p>
         ) : null}
 
         {registrationOpen && error ? (
@@ -87,6 +99,7 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
 
         {registrationOpen ? (
           <form action={signUpWithPassword} className="mt-6 grid gap-4">
+            {invitation ? <input name="invitation" type="hidden" value={invitation} /> : null}
             <label className="grid gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
               {copy.name}
               <input
@@ -150,6 +163,10 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
 }
 
 function getErrorMessage(error: string) {
+  if (error === "invitation-invalid") {
+    return copy.invitationInvalid;
+  }
+
   if (error === "missing-fields") {
     return copy.missingFields;
   }

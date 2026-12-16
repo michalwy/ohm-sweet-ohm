@@ -8,6 +8,8 @@ import { getCurrentSession } from "@/server/auth/currentContext";
 import { FEEDBACK_STATUSES, type FeedbackStatus } from "@/server/feedback/feedbackPolicy";
 
 import {
+  createInvitationAs,
+  revokeInvitationAs,
   archiveWorkspaceAs,
   attachUserAs,
   deleteWorkspaceAs,
@@ -22,6 +24,7 @@ import {
 } from "./adminActionCore";
 import type { AdminDeletionResult } from "./adminUsers";
 import type { AdminWorkspace } from "./adminWorkspaces";
+import type { SignUpInvitationSummary } from "@/server/auth/signUpInvitations";
 
 /**
  * The admin panel's server actions (#324, feedback triage #325). Each acts for the signed-in user, and refuses anyone who
@@ -131,4 +134,16 @@ export async function detachUserAction(input: {
       userId: String(input?.userId ?? "")
     })
   );
+}
+
+export async function createInvitationAction(
+  note: string
+): Promise<AdminActionResult<{ invitation: SignUpInvitationSummary; url: string }>> {
+  return revalidateOnSuccess(
+    await createInvitationAs(await sessionUserId(), typeof note === "string" && note.trim() ? note : null)
+  );
+}
+
+export async function revokeInvitationAction(invitationId: string): Promise<AdminActionResult<{ id: string }>> {
+  return revalidateOnSuccess(await revokeInvitationAs(await sessionUserId(), String(invitationId)));
 }
