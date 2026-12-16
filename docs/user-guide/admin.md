@@ -5,7 +5,7 @@ title: Instance administration
 # Instance administration
 
 The **instance administration** panel lets the person who runs an OSO instance see who uses it and
-how much, clean up accounts, open or close registration, and read the feedback people send — without touching the database. It is
+how much, clean up accounts, open or close registration, read the feedback people send, and check that stored stock quantities match their sources — without touching the database. It is
 for the whole instance, not for one workspace.
 
 ## Who is the administrator
@@ -66,12 +66,41 @@ diagnostic context sent with it (a report an assistant sent with the `send_feedb
 
 Deleting the reporter's account or the workspace keeps the report, without the link to them.
 
+## Stock integrity
+
+OSO stores a part's stock and its other quantities (on order, planned, allocated, reserved, in
+production, and the stock at each location) and updates them with every change. **Stock integrity**
+in the panel (`/admin/stock-integrity`) recomputes each of them from what it comes from and lists
+only where the stored value differs — a sign that something went wrong and the figures in the app
+can mislead. It only reads; it changes nothing, and there is no repair from here. Filter it by
+workspace, or look at all of them at once. Each section shows at most its first 500 rows and says how
+many there are.
+
+- **Part quantities** — per part, the stored and the recomputed value of:
+  - **Stock**: the sum of the part's movements (receipts and adjustments add, issues subtract,
+    transfers do not change it);
+  - **On order**: what ordered purchase orders still await (ordered quantity minus received, per
+    item);
+  - **Planned**: shopping list items not yet put on an order, items of draft orders, and the target
+    quantity of allocating builds that produce the part;
+  - **Allocated**: allocations of builds that are still allocating;
+  - **Reserved**: designator units not yet assembled in started builds;
+  - **In production**: the target quantity of started builds that produce the part.
+- **Stock per location** — the stored balance at each location against the movements into and out
+  of it.
+- **Negative balances** — stored balances below zero at a location.
+- **Orders received but not closed** — purchase orders whose items are all received while the order
+  is not marked received.
+
+The report says *No differences found* when every section is empty. Workspace members do not see
+it; the administrator also gets it from Claude as `admin_get_stock_integrity` (below).
+
 ## From Claude (MCP)
 
 The same operations are MCP tools, offered only when the token's or connected app's user is the
 administrator: `admin_list_users`, `admin_get_user`, `admin_delete_user` (`deleteData` to delete the
 solely owned workspaces too), `admin_delete_user_data`, `admin_get_storage_usage`,
-`admin_get_registration`, `admin_set_registration_open`, and for feedback `admin_list_feedback`
+`admin_get_stock_integrity` (`workspaceId` for one workspace), `admin_get_registration`, `admin_set_registration_open`, and for feedback `admin_list_feedback`
 (`status` to show only new or triaged reports), `admin_get_feedback` and `admin_update_feedback`
 (status and issue URL). The tools that change something need a
 **read-write** token or connection; a read-only one can only look. There are no REST endpoints for

@@ -280,6 +280,9 @@ export const adminMcpTools: readonly McpTool[] = [
     destructive: true
   }),
   defineMcpTool("Storage used (admin)", adminApi.adminGetStorageUsageImplementation, { readOnly: true }),
+  defineMcpTool("Stock integrity report (admin)", adminApi.adminGetStockIntegrityImplementation, {
+    readOnly: true
+  }),
   defineMcpTool("Registration setting (admin)", adminApi.adminGetRegistrationImplementation, {
     readOnly: true
   }),

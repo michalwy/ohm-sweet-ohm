@@ -75,6 +75,16 @@ the decision — fix this file.
   measured in PostgreSQL (`adminStorage.ts`): row bytes per workspace across every table with
   `workspaceId` plus the listed child tables — a new child table without `workspaceId` must be added
   to `CHILD_TABLES` to be counted.
+- **Stock integrity report (#422)** — `getStockIntegrityReport` (`src/server/admin/stockIntegrity.ts`,
+  page `/admin/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
+  only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,
+  `reservedQty`, `inProductionQty`, `PartLocationStock.quantity`, plus negative stored location
+  balances and draft/ordered orders whose items are all received. Its file comment holds the
+  definition of each quantity; **a change to what a mutation adds to or takes from one of these
+  quantities (a new order status, partial build receipts, fractional reservations…) changes that
+  definition too, in the same task**, or the report lists every row of the new kind as drift.
+  Read-only and for the instance administrator only: the panel page and the read-only admin MCP tool
+  `admin_get_stock_integrity` (no REST); a repair would rewrite data and needs the owner's decision.
 - **In-app feedback (#325)** lives in `src/server/feedback/`. `FeedbackReport` is instance-wide, not
   a workspace resource (it carries an optional `workspaceId` for context, `SetNull`, and is counted
   in that workspace's storage figure): anyone may create one through `submitFeedbackAction`, signed

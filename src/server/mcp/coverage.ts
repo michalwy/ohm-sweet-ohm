@@ -283,6 +283,7 @@ export const pageCoverage: PageCoverageMap = {
   },
   "src/app/admin/users/[userId]/page.tsx": { tools: ["admin_get_user", "admin_get_storage_usage"] },
   "src/app/admin/feedback/page.tsx": { tools: ["admin_list_feedback"] },
+  "src/app/admin/stock-integrity/page.tsx": { tools: ["admin_get_stock_integrity"] },
   "src/app/admin/feedback/[feedbackId]/page.tsx": { tools: ["admin_get_feedback"] },
   "src/app/w/[workspaceSlug]/parts/page.tsx": {
     tools: [

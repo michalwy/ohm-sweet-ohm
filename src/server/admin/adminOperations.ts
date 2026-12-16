@@ -137,3 +137,78 @@ export const adminSetRegistrationOpenOperation = defineOperation({
   input: z.object({ open: z.boolean().describe("true opens registration, false closes it.") }),
   output: registrationStateSchema
 });
+
+const integrityPartSchema = {
+  workspaceId: z.string().describe("The workspace's id."),
+  workspaceName: z.string().describe("The workspace's name."),
+  workspaceSlug: z.string().describe("The workspace's slug."),
+  partId: z.string().describe("The part's id."),
+  catalogNumber: z.string().describe("The part's catalog number."),
+  manufacturerName: z.string().describe("The part's manufacturer.")
+};
+
+const integrityLocationSchema = {
+  ...integrityPartSchema,
+  locationId: z.string().describe("The storage location's id."),
+  locationName: z.string().describe("The storage location's name.")
+};
+
+function integritySection<T extends z.ZodType>(row: T, what: string) {
+  return z.object({
+    rows: z.array(row).describe(`${what}, at most 500.`),
+    total: z.number().int().describe("How many rows there are in all.")
+  });
+}
+
+export const adminGetStockIntegrityOperation = defineOperation({
+  name: "admin_get_stock_integrity",
+  description: `${ADMIN_ONLY} Read-only stock integrity report: each stored quantity (part stock, on order, planned, allocated, reserved, in production; stock per location) against the value recomputed from movements, orders, shopping lists and builds, only where they differ; plus negative location balances and orders fully received but not marked received.`,
+  permission: null,
+  input: z.object({
+    workspaceId: z
+      .string()
+      .min(1)
+      .max(64)
+      .optional()
+      .describe("Only this workspace (an id from admin_list_users). Omit for the whole instance.")
+  }),
+  output: z.object({
+    consistent: z.boolean().describe("True when every section is empty."),
+    partQuantities: integritySection(
+      z.object({
+        ...integrityPartSchema,
+        field: z
+          .enum(["currentStock", "onOrderQty", "plannedQty", "allocatedQty", "reservedQty", "inProductionQty"])
+          .describe("The stored quantity that differs."),
+        stored: z.string().describe("The stored value, as a decimal string."),
+        expected: z.string().describe("The value recomputed from its source, as a decimal string.")
+      }),
+      "Part quantities whose stored value differs from the recomputed one"
+    ),
+    locationStock: integritySection(
+      z.object({
+        ...integrityLocationSchema,
+        stored: z.string().describe("The stored balance at the location."),
+        expected: z.string().describe("The sum of the movements into and out of the location.")
+      }),
+      "Per-location balances that differ from their movements"
+    ),
+    negativeLocationBalances: integritySection(
+      z.object({ ...integrityLocationSchema, quantity: z.string().describe("The stored, negative balance.") }),
+      "Stored per-location balances below zero"
+    ),
+    unclosedReceivedOrders: integritySection(
+      z.object({
+        workspaceId: z.string().describe("The workspace's id."),
+        workspaceName: z.string().describe("The workspace's name."),
+        workspaceSlug: z.string().describe("The workspace's slug."),
+        orderId: z.string().describe("The purchase order's id."),
+        orderNumber: z.string().nullable().describe("The order number; null when it has none."),
+        supplierName: z.string().describe("The supplier."),
+        status: z.string().describe("The order's status (DRAFT or ORDERED)."),
+        itemCount: z.number().int().describe("How many items the order has.")
+      }),
+      "Orders whose items are all received but that are not marked received"
+    )
+  })
+});

@@ -39,7 +39,7 @@ describe("admin operations (#324)", () => {
   );
 
   test("every admin operation is named admin_… and has JSON Schemas", () => {
-    assert.equal(operations.length, 7);
+    assert.equal(operations.length, 8);
 
     for (const operation of operations) {
       assert.match(operation.name, /^admin_[a-z_]+$/);
