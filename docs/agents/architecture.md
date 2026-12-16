@@ -218,8 +218,16 @@ sign-in instead of a pasted token. Rules:
   the token kind by its prefix (`osoat_`); **REST never accepts an OAuth token**.
 - **Consent is always asked**, and its answer (`POST /api/oauth/authorize`) must come from the app's
   own origin; `decideAuthorization` re-validates the whole request — never trust the form.
-- **PKCE S256 always; exact redirect URIs; single-use codes; rotating refresh tokens**; every
-  credential stored as a SHA-256 hash. Do not relax one of these to fit a client without an ADR.
+- **PKCE S256 always; exact redirect URIs (an `http` loopback one on any port, #358); single-use
+  codes; rotating refresh tokens**; every credential stored as a SHA-256 hash. Do not relax one of
+  these to fit a client without an ADR.
+- **Client ID Metadata Documents** (#358, ADR 0031 § *Client ID Metadata Documents*): a URL-shaped
+  `client_id` is fetched (`clientMetadataFetch.ts`; the rules are pure in `clientMetadataValues.ts`)
+  only for a signed-in user on the consent screen and stored as an `OAuthClient` (`clientId` = the
+  URL, `none`) only when approved. **Every fetch of an address a client supplies goes through
+  `loadClientMetadata`** — resolve, refuse any special-use address, connect to the checked address,
+  no redirects, 5 KB, 5 s. Tests stand in for `clientMetadataNetwork`; never add a loopback
+  exception to reach a local test server.
 - **The public URL is `BETTER_AUTH_URL`** (`getOAuthBaseUrl`); metadata and redirects are built from
   it, never from the request's `Host`.
 - Connected apps are managed by their user: in Settings (`connectedAppActions.ts`), and since #352

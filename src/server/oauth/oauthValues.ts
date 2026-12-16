@@ -114,6 +114,53 @@ export function isAllowedRedirectUri(value: string) {
   return url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
 }
 
+/**
+ * Whether an authorization request's `redirect_uri` matches a registered one (#358): exactly, or —
+ * for `http` on a loopback address — with the port ignored, because a native client such as Claude
+ * Code listens on a port it only picks at run time (RFC 8252 § 7.3, RFC 9700 § 4.1.3). The scheme,
+ * the loopback host (`localhost`, `127.0.0.1` and `[::1]` are not interchangeable), the path and
+ * the query must still be the same. Every other address must match exactly.
+ */
+export function redirectUriMatches(registered: string, requested: string) {
+  if (registered === requested) {
+    return true;
+  }
+
+  if (!isAllowedRedirectUri(requested)) {
+    return false;
+  }
+
+  let left: URL;
+  let right: URL;
+
+  try {
+    left = new URL(registered);
+    right = new URL(requested);
+  } catch {
+    return false;
+  }
+
+  const portless = (url: URL) => `${url.protocol}//${url.hostname}${url.pathname}${url.search}`;
+
+  return (
+    left.protocol === "http:" &&
+    right.protocol === "http:" &&
+    LOOPBACK_HOSTS.has(left.hostname) &&
+    portless(left) === portless(right)
+  );
+}
+
+/** Whether a redirect URI returns to a program on the user's own computer (http on loopback). */
+export function isLoopbackRedirectUri(value: string) {
+  try {
+    const url = new URL(value);
+
+    return url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** The app's public origin, from `BETTER_AUTH_URL` (the one public URL setting), without a trailing slash. */
 export function normalizeBaseUrl(raw: string) {
   const url = new URL(raw);
@@ -152,7 +199,10 @@ export function authorizationServerMetadata(baseUrl: string) {
     token_endpoint_auth_methods_supported: [...OAUTH_TOKEN_ENDPOINT_AUTH_METHODS],
     revocation_endpoint_auth_methods_supported: [...OAUTH_TOKEN_ENDPOINT_AUTH_METHODS],
     code_challenge_methods_supported: ["S256"],
-    authorization_response_iss_parameter_supported: true
+    authorization_response_iss_parameter_supported: true,
+    // A client may identify itself by the URL of its metadata document instead of registering
+    // (#358); with "none" above, Claude then uses one.
+    client_id_metadata_document_supported: true
   };
 }
 

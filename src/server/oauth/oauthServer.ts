@@ -4,6 +4,8 @@ import type { Prisma, User } from "@/generated/prisma/client";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { resolveApiTokenPermissions } from "@/server/api-tokens/apiTokenPermissions";
 import { prisma } from "@/server/db/prisma";
+import { loadClientMetadata } from "@/server/oauth/clientMetadataFetch";
+import { isClientIdUrlForm } from "@/server/oauth/clientMetadataValues";
 import {
   MAX_REDIRECT_URIS,
   OAUTH_ACCESS_TOKEN_PREFIX,
@@ -27,6 +29,7 @@ import {
   isWellFormedOAuthValue,
   normalizeBaseUrl,
   oauthUrls,
+  redirectUriMatches,
   verifyPkce,
   type OAuthGrantAccess,
   type OAuthTokenEndpointAuthMethod
@@ -34,8 +37,8 @@ import {
 
 /**
  * The OAuth 2.1 authorization server for the remote MCP connector (#322, ADR 0031): dynamic client
- * registration, the authorization code flow with PKCE (S256, always), refresh token rotation and
- * revocation, tied to the app's existing user accounts.
+ * registration or a Client ID Metadata Document (#358), the authorization code flow with PKCE (S256,
+ * always), refresh token rotation and revocation, tied to the app's existing user accounts.
  *
  * A **grant** (a "connected app") is one user's approval of one client, with an access preset and
  * a workspace scope: chosen workspaces or all of them (#348, ADR 0032 § 3). An access token acts as
@@ -189,16 +192,65 @@ export function readAuthorizationParams(
 }
 
 export type ValidatedAuthorization = {
-  client: { id: string; clientId: string; name: string };
+  client: {
+    /** The stored client; `null` for a metadata-document client nobody has approved yet. */
+    id: string | null;
+    clientId: string;
+    name: string;
+    /**
+     * Set for a client identified by a Client ID Metadata Document (#358): the host of its URL,
+     * shown on the consent screen, and the return addresses its document lists, stored when a user
+     * approves it.
+     */
+    metadataDocument: { host: string; redirectUris: string[] } | null;
+  };
   redirectUri: string;
   codeChallenge: string;
   state: string | null;
 };
 
+/** The client an authorization request names: registered (`osoci_…`) or a metadata document's URL. */
+async function findAuthorizationClient(
+  clientId: string | undefined
+): Promise<{ ok: true; client: ValidatedAuthorization["client"] & { redirectUris: string[] } } | { ok: false; show: string }> {
+  if (isClientIdUrlForm(clientId)) {
+    // Fetched, never stored here: nothing is written for such a client before a user approves it.
+    const loaded = await loadClientMetadata(clientId, getOAuthBaseUrl());
+
+    if (!loaded.ok) {
+      return { ok: false, show: loaded.error };
+    }
+
+    const { metadata } = loaded;
+
+    return {
+      ok: true,
+      client: {
+        id: null,
+        clientId,
+        name: metadata.name,
+        redirectUris: metadata.redirectUris,
+        metadataDocument: { host: metadata.host, redirectUris: metadata.redirectUris }
+      }
+    };
+  }
+
+  const client = clientId
+    ? await prisma.oAuthClient.findUnique({
+        where: { clientId },
+        select: { id: true, clientId: true, name: true, redirectUris: true }
+      })
+    : null;
+
+  return client ? { ok: true, client: { ...client, metadataDocument: null } } : { ok: false, show: "unknown-client" };
+}
+
 /**
  * Checks an authorization request. A request whose client or redirect URI cannot be trusted is
  * shown as an error page (`show`) — never redirected; any other fault is sent back to the client's
- * registered redirect URI (`redirect`), as OAuth requires.
+ * registered redirect URI (`redirect`), as OAuth requires. A client identified by a metadata
+ * document has its document fetched (or taken from the cache) here; one that cannot be fetched or
+ * used is shown as an error too.
  */
 export async function validateAuthorizationRequest(
   params: AuthorizationParams
@@ -207,20 +259,17 @@ export async function validateAuthorizationRequest(
   | { ok: false; show: string }
   | { ok: false; redirect: string }
 > {
-  const client = params.client_id
-    ? await prisma.oAuthClient.findUnique({
-        where: { clientId: params.client_id },
-        select: { id: true, clientId: true, name: true, redirectUris: true }
-      })
-    : null;
+  const found = await findAuthorizationClient(params.client_id);
 
-  if (!client) {
-    return { ok: false, show: "unknown-client" };
+  if (!found.ok) {
+    return found;
   }
 
+  const { redirectUris, ...client } = found.client;
   const redirectUri = params.redirect_uri;
 
-  if (!redirectUri || !client.redirectUris.includes(redirectUri)) {
+  // Exact, except that a loopback address may come back on another port (#358).
+  if (!redirectUri || !redirectUris.some((registered) => redirectUriMatches(registered, redirectUri))) {
     return { ok: false, show: "invalid-redirect-uri" };
   }
 
@@ -254,7 +303,7 @@ export async function validateAuthorizationRequest(
   return {
     ok: true,
     request: {
-      client: { id: client.id, clientId: client.clientId, name: client.name },
+      client,
       redirectUri,
       codeChallenge: params.code_challenge,
       state
@@ -339,8 +388,9 @@ export async function decideAuthorization(
   const code = generateOAuthValue(OAUTH_CODE_PREFIX);
 
   await prisma.$transaction(async (tx) => {
+    const clientId = await storedClientId(tx, request.client);
     const existing = await tx.oAuthGrant.findUnique({
-      where: { clientId_userId: { clientId: request.client.id, userId } },
+      where: { clientId_userId: { clientId, userId } },
       select: { id: true }
     });
     const scope = { workspaceId: anchorWorkspaceId, allWorkspaces, access: decision.access };
@@ -348,7 +398,7 @@ export async function decideAuthorization(
     const grant = existing
       ? await tx.oAuthGrant.update({ where: { id: existing.id }, data: scope, select: { id: true } })
       : await tx.oAuthGrant.create({
-          data: { clientId: request.client.id, userId, ...scope },
+          data: { clientId, userId, ...scope },
           select: { id: true }
         });
 
@@ -383,6 +433,37 @@ export async function decideAuthorization(
       iss: issuer
     })
   };
+}
+
+/**
+ * The stored client of an approved request. A metadata-document client (#358) is stored when a user
+ * first approves it, under its URL as `client_id`, as a public client (`none`, PKCE); each later
+ * approval refreshes its name and return addresses from the document just fetched. Its row then
+ * serves the token and revocation endpoints exactly as a registered client's does.
+ */
+async function storedClientId(tx: Prisma.TransactionClient, client: ValidatedAuthorization["client"]) {
+  if (!client.metadataDocument) {
+    if (!client.id) {
+      throw new Error("A registered client has an id.");
+    }
+
+    return client.id;
+  }
+
+  const data = {
+    name: client.name,
+    redirectUris: client.metadataDocument.redirectUris,
+    tokenEndpointAuthMethod: "none",
+    clientSecretHash: null
+  };
+  const stored = await tx.oAuthClient.upsert({
+    where: { clientId: client.clientId },
+    create: { clientId: client.clientId, ...data },
+    update: data,
+    select: { id: true }
+  });
+
+  return stored.id;
 }
 
 // --- Token endpoint ---------------------------------------------------------------------------

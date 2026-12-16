@@ -159,6 +159,13 @@ claude mcp add --transport http oso https://oso.example.com/api/mcp \
 Add `--scope user` to make it available in every project on this computer, not only the current
 one. Run `/mcp` inside Claude Code to check that **oso** is connected.
 
+Claude Code can also **sign in** instead of using a token: add the server without the `--header`
+part, run `/mcp`, choose **oso** and authenticate. Your browser opens OSO's approval screen, as for
+[the custom connector](#claudeai-custom-connector); it says that the answer goes back to a program on
+your own computer — approve only when you started this yourself. Claude Code identifies itself by a
+description it publishes on claude.ai, so your OSO instance must be able to reach claude.ai over the
+internet; your OSO address itself only needs to be reachable from your computer.
+
 ### Claude Desktop
 
 Claude Desktop starts its local MCP servers from a configuration file. Use the small
@@ -206,8 +213,11 @@ Code or Claude Desktop with a token instead.
 
 1. In claude.ai open **Settings → Connectors** and add a **custom connector**.
 2. Give it a name (for example "OSO") and, as its URL, enter `https://oso.example.com/api/mcp`.
-   Leave the advanced OAuth fields empty: claude.ai registers itself with OSO.
-3. Select **Connect**. A window opens on OSO: sign in if you are not, then choose the
+   Leave the advanced OAuth fields empty: claude.ai identifies itself to OSO by itself, either by
+   registering or by the address of a description it publishes.
+3. Select **Connect**. A window opens on OSO: sign in if you are not. The screen names the app, the
+   address it identifies itself by when it uses a published description, and where you go back
+   after answering. Then choose the
    **workspaces** the connector may reach — tick one or more, or choose **All workspaces** — and its
    **access** — **read-only** or **read-write** — and select **Approve**.
 4. You are back in claude.ai and the connector is connected. Ask *"Who am I in OSO?"* to check.

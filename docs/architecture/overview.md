@@ -45,7 +45,8 @@ argument or the REST `OSO-Workspace` header. Users manage their tokens at **Sett
 The MCP server also accepts OAuth 2.1 access tokens from **connected apps** such as a claude.ai
 custom connector (#322, [ADR 0031](../decisions/0031-oauth-for-the-mcp-connector.md)): the app is its
 own authorization server (`src/server/oauth/`, metadata under `/.well-known/`, consent at
-`/oauth/authorize`), and a grant binds one user's approval of one client to a read-only or
+`/oauth/authorize`; clients register dynamically or identify themselves by a Client ID Metadata
+Document, fetched behind an SSRF guard, #358), and a grant binds one user's approval of one client to a read-only or
 read-write preset and a workspace scope — chosen workspaces or all of them (#348, ADR 0032); every
 MCP call acts in one, named by the tool's optional `workspace` argument. Users disconnect apps at **Settings → Connected apps**.
 The same page offers a **Claude plugin** for download (#350, `src/server/plugin/`): generated per

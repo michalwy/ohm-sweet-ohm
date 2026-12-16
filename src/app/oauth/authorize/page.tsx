@@ -4,11 +4,14 @@ import type { ReactNode } from "react";
 
 import { oauthConsentCopy as copy } from "@/app/oauth-consent-copy";
 import { getCurrentSession, getCurrentUserWorkspaces } from "@/server/auth/currentContext";
+import { isClientIdUrlForm } from "@/server/oauth/clientMetadataValues";
 import {
   AUTHORIZATION_PARAM_NAMES,
   readAuthorizationParams,
-  validateAuthorizationRequest
+  validateAuthorizationRequest,
+  type AuthorizationParams
 } from "@/server/oauth/oauthServer";
+import { isLoopbackRedirectUri } from "@/server/oauth/oauthValues";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +20,9 @@ export const dynamic = "force-dynamic";
  * app or return address cannot be trusted is shown as an error; any other fault goes back to the
  * app. A signed-out user signs in first and comes back here. The answer is posted to
  * `/api/oauth/authorize`.
+ *
+ * An app identified by a Client ID Metadata Document (#358) has its document fetched only once the
+ * user is signed in, so a visitor who is not cannot make the app fetch addresses.
  */
 
 type AuthorizePageProps = {
@@ -31,6 +37,11 @@ export default async function OAuthAuthorizePage({ searchParams }: AuthorizePage
   };
   const params = readAuthorizationParams(single);
   const notice = single("notice");
+
+  if (isClientIdUrlForm(params.client_id) && !(await getCurrentSession())) {
+    redirectToSignIn(params);
+  }
+
   const validated = await validateAuthorizationRequest(params);
 
   if (!validated.ok) {
@@ -51,19 +62,13 @@ export default async function OAuthAuthorizePage({ searchParams }: AuthorizePage
   const session = await getCurrentSession();
 
   if (!session) {
-    const query = new URLSearchParams();
-
-    for (const name of AUTHORIZATION_PARAM_NAMES) {
-      const value = params[name];
-      if (value !== undefined) query.set(name, value);
-    }
-
-    redirect(`/sign-in?next=${encodeURIComponent(`/oauth/authorize?${query.toString()}`)}`);
+    redirectToSignIn(params);
   }
 
   const { request } = validated;
   const workspaces = (await getCurrentUserWorkspaces()) ?? [];
   const host = new URL(request.redirectUri).host;
+  const loopback = isLoopbackRedirectUri(request.redirectUri);
 
   return (
     <ConsentCard>
@@ -73,9 +78,19 @@ export default async function OAuthAuthorizePage({ searchParams }: AuthorizePage
         <strong>{request.client.name}</strong>
         {copy.intro.split("{app}")[1]}
       </p>
+      {request.client.metadataDocument ? (
+        <p className="mt-2 text-xs text-[var(--color-text-muted)]">
+          {copy.identityNote.replace("{host}", request.client.metadataDocument.host)}
+        </p>
+      ) : null}
       <p className="mt-2 text-xs text-[var(--color-text-muted)]">
         {copy.redirectNote.replace("{host}", host)}
       </p>
+      {loopback ? (
+        <p className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
+          {copy.loopbackWarning.replace("{host}", host)}
+        </p>
+      ) : null}
       <p className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
         {copy.warning}
       </p>
@@ -161,6 +176,17 @@ export default async function OAuthAuthorizePage({ searchParams }: AuthorizePage
       )}
     </ConsentCard>
   );
+}
+
+function redirectToSignIn(params: AuthorizationParams): never {
+  const query = new URLSearchParams();
+
+  for (const name of AUTHORIZATION_PARAM_NAMES) {
+    const value = params[name];
+    if (value !== undefined) query.set(name, value);
+  }
+
+  redirect(`/sign-in?next=${encodeURIComponent(`/oauth/authorize?${query.toString()}`)}`);
 }
 
 function ChoiceOption({
