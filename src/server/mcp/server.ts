@@ -16,13 +16,8 @@ import {
   type ToolAnnotations
 } from "@modelcontextprotocol/server";
 
-import {
-  resolveTokenActor,
-  userActorFromWorkspaceActor,
-  type UserActor,
-  type WorkspaceActor,
-  type WorkspaceSummary
-} from "@/server/access-control/actor";
+import type { UserActor, WorkspaceActor, WorkspaceSummary } from "@/server/access-control/actor";
+import { resolveApiTokenConnection } from "@/server/api-tokens/apiTokenAccess";
 import { executeOperation } from "@/server/api/execute";
 import { getOperationJsonSchemas, type OperationError } from "@/server/api/operations";
 import { readBearerToken } from "@/server/api/bearer";
@@ -70,8 +65,8 @@ import {
  * stream that outlives a request. Nothing outlives a request, so a revoked token, a changed scope
  * or a lost role takes effect on the next call, and the app needs no session store.
  *
- * **One workspace per call** (#348, ADR 0032 § 3): a connected app may reach several workspaces,
- * so every tool that acts in a workspace takes an optional `workspace` argument, and the caller is
+ * **One workspace per call** (#348, #349, ADR 0032 § 3): a connected app or a personal API token
+ * may reach several workspaces, so every tool that acts in a workspace takes an optional `workspace` argument, and the caller is
  * resolved in that workspace for that call only (`workspaceArgument.ts`).
  *
  * **MCP App views** (#355, ADR 0033): a tool declared with a `view` names its `ui://` resource in
@@ -186,11 +181,12 @@ async function serveLegacyRequest(request: Request, caller: McpCaller) {
 /**
  * The caller of an MCP request. Cookies are never read.
  *
- * - A personal API token (#273) is bound to one workspace until #349: its actor resolves there or
- *   the request is refused, exactly as before #348.
+ * - A personal API token (#273) reaches the workspaces of its own scope (#349).
  * - A connected app's OAuth access token (#322) reaches the workspaces of its grant's scope
- *   (#348). A token whose scope reaches no active workspace of its user is refused like an invalid
- *   one, as a grant whose one workspace was archived or left always was.
+ *   (#348).
+ *
+ * Either is refused like an invalid token when its scope reaches no active workspace of its user,
+ * as a credential whose one workspace was archived or left always was.
  */
 async function authenticateMcpRequest(request: Request): Promise<McpConnection | null> {
   const token = readBearerToken(request.headers);
@@ -200,19 +196,7 @@ async function authenticateMcpRequest(request: Request): Promise<McpConnection |
   }
 
   if (!isOAuthAccessToken(token)) {
-    const actor = await resolveTokenActor(token);
-
-    if (!actor) {
-      return null;
-    }
-
-    const userActor = userActorFromWorkspaceActor(actor);
-
-    return {
-      userActor,
-      reachable: userActor.reachableWorkspaces,
-      actorIn: async (workspaceId) => (workspaceId === actor.workspace.id ? actor : null)
-    };
+    return resolveApiTokenConnection(token);
   }
 
   const connection = await resolveOAuthConnection(token);

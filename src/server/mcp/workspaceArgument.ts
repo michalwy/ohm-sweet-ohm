@@ -1,15 +1,41 @@
 import type { OperationError } from "@/server/api/operations";
 
 /**
- * The `workspace` argument of every MCP tool that acts in a workspace (#348, ADR 0032 § 3). Pure, so
- * unit tests can load it.
+ * The `workspace` argument of every MCP tool that acts in a workspace (#348, ADR 0032 § 3), and its
+ * REST counterpart, the workspace header (#349). Pure, so unit tests can load it.
  *
- * It is the MCP adapter's, never an operation's: the adapter takes it out of the arguments, chooses
- * the workspace of the call from it, and runs the operation as the caller in that workspace. A tool
- * that acts for the user (`whoami`, `list_workspaces`, …) takes none.
+ * It is the adapter's, never an operation's: the adapter takes it out of the arguments (or reads
+ * the header), chooses the workspace of the call from it, and runs the operation as the caller in
+ * that workspace. A tool or endpoint that acts for the user (`whoami`, `list_workspaces`, …) takes
+ * none.
  */
 
 export const WORKSPACE_ARGUMENT = "workspace";
+
+/**
+ * The REST request header that names the workspace of a request (#349): a workspace's slug or id.
+ * Optional when the token reaches exactly one workspace.
+ */
+export const WORKSPACE_HEADER = "OSO-Workspace";
+
+export const WORKSPACE_HEADER_DESCRIPTION =
+  "The workspace the request acts in: its slug or id, as GET /me lists them. May be left out when the token reaches only one workspace; required when it reaches several.";
+
+/** How a caller names the workspace: in the MCP argument (the default) or the REST header. */
+export type WorkspaceChoiceSource = "argument" | "header";
+
+const sourceWording: Record<WorkspaceChoiceSource, { caller: string; where: string; path: string }> = {
+  argument: {
+    caller: "This connection reaches",
+    where: "a call must name one in the workspace argument",
+    path: WORKSPACE_ARGUMENT
+  },
+  header: {
+    caller: "This token reaches",
+    where: `a request must name one in the ${WORKSPACE_HEADER} header`,
+    path: WORKSPACE_HEADER
+  }
+};
 
 export const WORKSPACE_ARGUMENT_DESCRIPTION =
   "The workspace to act in: its slug or id, as whoami lists them. May be left out when the connection reaches only one workspace.";
@@ -58,15 +84,18 @@ export type WorkspaceArgumentResult =
  */
 export function chooseCallWorkspace(
   reachable: readonly WorkspaceChoice[],
-  argument: unknown
+  argument: unknown,
+  source: WorkspaceChoiceSource = "argument"
 ): WorkspaceArgumentResult {
+  const wording = sourceWording[source];
+
   if (argument === undefined) {
     if (reachable.length === 1) {
       return { ok: true, workspace: reachable[0] };
     }
 
     if (reachable.length === 0) {
-      return { ok: false, error: workspaceNotFoundError() };
+      return { ok: false, error: workspaceNotFoundError(source) };
     }
 
     const list = reachable.map((workspace) => `${workspace.slug} (${workspace.name})`).join(", ");
@@ -75,7 +104,7 @@ export function chooseCallWorkspace(
       ok: false,
       error: {
         code: "workspace-required",
-        message: `This connection reaches several workspaces, so a call must name one in the workspace argument, by its slug or id: ${list}.`,
+        message: `${wording.caller} several workspaces, so ${wording.where}, by its slug or id: ${list}.`,
         details: { workspaces: reachable.map((workspace) => workspace.slug).join(", ") }
       }
     };
@@ -89,7 +118,7 @@ export function chooseCallWorkspace(
         message: "The input does not match the operation's schema.",
         issues: [
           {
-            path: WORKSPACE_ARGUMENT,
+            path: wording.path,
             code: "invalid_type",
             message: "The workspace must be a workspace's slug or id."
           }
@@ -100,12 +129,12 @@ export function chooseCallWorkspace(
 
   const workspace = reachable.find(({ id, slug }) => id === argument || slug === argument);
 
-  return workspace ? { ok: true, workspace } : { ok: false, error: workspaceNotFoundError() };
+  return workspace ? { ok: true, workspace } : { ok: false, error: workspaceNotFoundError(source) };
 }
 
-export function workspaceNotFoundError(): OperationError {
+export function workspaceNotFoundError(source: WorkspaceChoiceSource = "argument"): OperationError {
   return {
     code: "workspace-not-found",
-    message: "This connection reaches no workspace with that slug or id."
+    message: `${sourceWording[source].caller} no workspace with that slug or id.`
   };
 }

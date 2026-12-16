@@ -170,28 +170,35 @@ export type RestEndpoint = {
   summary: string;
   tag: string;
   operation: Operation<z.ZodType, z.ZodType>;
+  /**
+   * `"user"` for an endpoint whose operation acts for the token's user rather than in a workspace
+   * (`implementUserOperation`, ADR 0032 § 3); it takes no workspace header. Every other endpoint
+   * acts in the workspace the header names (#349). An integration test checks this against the
+   * implementations.
+   */
+  actsFor?: "user";
 };
 
 export const REST_API_BASE_PATH = "/api/v1";
 
 export const restEndpoints: RestEndpoint[] = [
-  { method: "get", path: "/me", summary: "The caller", tag: "Workspace", operation: whoamiOperation },
+  { method: "get", path: "/me", summary: "The caller", tag: "Workspace", operation: whoamiOperation, actsFor: "user" },
   {
     method: "get",
     path: "/workspace",
-    summary: "The token's workspace",
+    summary: "The workspace of the request",
     tag: "Workspace",
     operation: getWorkspaceOperation
   },
   // Workspaces, settings and display preferences (#286)
-  { method: "patch", path: "/workspace", summary: "Update the token's workspace settings", tag: "Workspace", operation: updateWorkspaceSettingsOperation },
+  { method: "patch", path: "/workspace", summary: "Update the settings of the workspace of the request", tag: "Workspace", operation: updateWorkspaceSettingsOperation },
   { method: "post", path: "/workspace/starter-dictionaries", summary: "Load the starter dictionaries", tag: "Workspace", operation: loadStarterDictionariesOperation },
-  { method: "get", path: "/workspaces", summary: "List the user's workspaces", tag: "Workspace", operation: listWorkspacesOperation },
-  { method: "post", path: "/workspaces", summary: "Create a workspace", tag: "Workspace", operation: createWorkspaceOperation },
-  { method: "post", path: "/workspaces/{id}/archive", summary: "Archive a workspace", tag: "Workspace", operation: archiveWorkspaceOperation },
-  { method: "post", path: "/workspaces/{id}/restore", summary: "Restore an archived workspace", tag: "Workspace", operation: restoreWorkspaceOperation },
-  { method: "get", path: "/me/display-preferences", summary: "The user's display preferences", tag: "Workspace", operation: getDisplayPreferencesOperation },
-  { method: "patch", path: "/me/display-preferences", summary: "Update the user's display preferences", tag: "Workspace", operation: updateDisplayPreferencesOperation },
+  { method: "get", path: "/workspaces", summary: "List the user's workspaces", tag: "Workspace", operation: listWorkspacesOperation, actsFor: "user" },
+  { method: "post", path: "/workspaces", summary: "Create a workspace", tag: "Workspace", operation: createWorkspaceOperation, actsFor: "user" },
+  { method: "post", path: "/workspaces/{id}/archive", summary: "Archive a workspace", tag: "Workspace", operation: archiveWorkspaceOperation, actsFor: "user" },
+  { method: "post", path: "/workspaces/{id}/restore", summary: "Restore an archived workspace", tag: "Workspace", operation: restoreWorkspaceOperation, actsFor: "user" },
+  { method: "get", path: "/me/display-preferences", summary: "The user's display preferences", tag: "Workspace", operation: getDisplayPreferencesOperation, actsFor: "user" },
+  { method: "patch", path: "/me/display-preferences", summary: "Update the user's display preferences", tag: "Workspace", operation: updateDisplayPreferencesOperation, actsFor: "user" },
   {
     method: "get",
     path: "/organizations",

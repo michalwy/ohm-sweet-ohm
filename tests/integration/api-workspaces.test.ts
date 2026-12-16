@@ -24,6 +24,7 @@ import { POST as archiveWorkspace } from "../../src/app/api/v1/workspaces/[id]/a
 import { POST as restoreWorkspace } from "../../src/app/api/v1/workspaces/[id]/restore/route";
 import { getBuildCreateOptions } from "../../src/server/builds/builds";
 import { deleteStorageLocation } from "../../src/server/inventory/locationMutations";
+import { createApiToken } from "../../src/server/api-tokens/apiTokens";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 /** Workspaces, workspace settings and display preferences in the REST API and MCP (#286). */
@@ -69,6 +70,21 @@ function jsonRequest(url: string, method: string, token: string, body?: unknown)
 
 async function errorCode(response: Response) {
   return ((await response.json()) as ErrorBody).error.code;
+}
+
+/**
+ * A read-write token of `userId` for every workspace they are a member of, later ones included
+ * (#349): the token that reaches a workspace it creates. A token with chosen workspaces does not
+ * (ADR 0032 § 3: the scope is a boundary).
+ */
+async function createAllWorkspacesToken(userId: string) {
+  const { value } = await createApiToken(userId, {
+    name: "all workspaces",
+    access: "read-write",
+    allWorkspaces: true
+  });
+
+  return value;
 }
 
 async function setup(label: string) {
@@ -360,34 +376,51 @@ describe("REST /api/v1/workspaces", () => {
       "the starter-dictionaries preset was applied"
     );
 
-    const active = await list(readWrite);
+    // The token's scope is a boundary (#349): a token with chosen workspaces does not reach the
+    // workspace it created, neither in the list nor to archive it.
+    assert.deepEqual(
+      (await list(readWrite)).map((item) => [item.id, item.isTokenWorkspace]),
+      [[workspace.id, true]]
+    );
+
+    const outsideScope = await archiveWorkspace(
+      jsonRequest(`${base}/workspaces/${newWorkspace.id}/archive`, "POST", readWrite, {}),
+      params(newWorkspace.id)
+    );
+
+    assert.equal(outsideScope.status, 404);
+    assert.equal(await errorCode(outsideScope), "workspace-not-found");
+
+    // A token for all workspaces reaches it at once, and manages its lifecycle.
+    const allWorkspaces = await createAllWorkspacesToken(owner.id);
+    const active = await list(allWorkspaces);
 
     assert.deepEqual(
       active.map((item) => [item.id, item.isTokenWorkspace]),
       [
-        [workspace.id, true],
+        [workspace.id, false],
         [newWorkspace.id, false]
       ]
     );
 
     const archived = await archiveWorkspace(
-      jsonRequest(`${base}/workspaces/${newWorkspace.id}/archive`, "POST", readWrite, {}),
+      jsonRequest(`${base}/workspaces/${newWorkspace.id}/archive`, "POST", allWorkspaces, {}),
       params(newWorkspace.id)
     );
 
     assert.equal(archived.status, 200);
     assert.notEqual(((await archived.json()) as UserWorkspace).archivedAt, null);
     assert.deepEqual(
-      (await list(readWrite)).map((item) => item.id),
+      (await list(allWorkspaces)).map((item) => item.id),
       [workspace.id]
     );
     assert.deepEqual(
-      (await list(readWrite, "?includeArchived=true")).map((item) => item.id),
+      (await list(allWorkspaces, "?includeArchived=true")).map((item) => item.id),
       [workspace.id, newWorkspace.id]
     );
 
     const twice = await archiveWorkspace(
-      jsonRequest(`${base}/workspaces/${newWorkspace.id}/archive`, "POST", readWrite, {}),
+      jsonRequest(`${base}/workspaces/${newWorkspace.id}/archive`, "POST", allWorkspaces, {}),
       params(newWorkspace.id)
     );
 
@@ -395,7 +428,7 @@ describe("REST /api/v1/workspaces", () => {
     assert.equal(await errorCode(twice), "workspace-already-archived");
 
     const restored = await restoreWorkspace(
-      jsonRequest(`${base}/workspaces/${newWorkspace.id}/restore`, "POST", readWrite, {}),
+      jsonRequest(`${base}/workspaces/${newWorkspace.id}/restore`, "POST", allWorkspaces, {}),
       params(newWorkspace.id)
     );
 
@@ -403,7 +436,7 @@ describe("REST /api/v1/workspaces", () => {
     assert.equal(((await restored.json()) as UserWorkspace).archivedAt, null);
 
     const notArchived = await restoreWorkspace(
-      jsonRequest(`${base}/workspaces/${newWorkspace.id}/restore`, "POST", readWrite, {}),
+      jsonRequest(`${base}/workspaces/${newWorkspace.id}/restore`, "POST", allWorkspaces, {}),
       params(newWorkspace.id)
     );
 
@@ -448,10 +481,14 @@ describe("REST /api/v1/workspaces", () => {
   });
 
   test("a workspace whose deletion is scheduled cannot be restored", async () => {
-    const { owner, readWrite } = await setup("ws-deletion");
+    const { owner } = await setup("ws-deletion");
     const other = await createApiTestWorkspace("ws-deletion-other");
 
     await addMember(other.workspace.id, "owner", owner.id);
+
+    // A token that reaches the workspace (#349: the scope is a boundary for restoring too).
+    const readWrite = await createAllWorkspacesToken(owner.id);
+
     await prisma.workspace.update({
       where: { id: other.workspace.id },
       data: { archivedAt: new Date(), deletionScheduledAt: new Date() }
@@ -576,8 +613,9 @@ describe("REST /api/v1/me/display-preferences", () => {
 
 describe("MCP workspace tools", () => {
   test("annotations, settings, display preferences and the workspace lifecycle through the tools", async () => {
-    const { workspace, readWrite } = await setup("ws-mcp");
-    const client = await connect(readWrite);
+    const { workspace, owner } = await setup("ws-mcp");
+    // A token for all workspaces, so that it reaches the workspace it creates below (#349).
+    const client = await connect(await createAllWorkspacesToken(owner.id));
     const { tools } = await client.listTools();
     const annotations = Object.fromEntries(tools.map((tool) => [tool.name, tool.annotations]));
 

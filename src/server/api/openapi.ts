@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { getOperationJsonSchemas } from "@/server/api/operations";
 import { REST_API_BASE_PATH, type RestEndpoint } from "@/server/api/restEndpoints";
+import { WORKSPACE_HEADER, WORKSPACE_HEADER_DESCRIPTION } from "@/server/mcp/workspaceArgument";
 
 type JsonObject = Record<string, unknown>;
 
@@ -37,13 +38,22 @@ const errorSchema = z.object({
 });
 
 const errorResponses: Record<string, { description: string; when: (endpoint: RestEndpoint) => boolean }> = {
-  "400": { description: "The input is invalid (`invalid-input`, with `issues`) or not acceptable.", when: () => true },
-  "401": { description: "The bearer token is missing, malformed, unknown, revoked or expired.", when: () => true },
+  "400": {
+    description: `The input is invalid (\`invalid-input\`, with \`issues\`) or not acceptable, or the token reaches several workspaces and the \`${WORKSPACE_HEADER}\` header names none (\`workspace-required\`, listing them).`,
+    when: () => true
+  },
+  "401": {
+    description: "The bearer token is missing, malformed, unknown, revoked or expired, or none of its workspaces is active.",
+    when: () => true
+  },
   "403": {
     description: "The token does not grant the permission this endpoint needs (`permission-denied`).",
     when: (endpoint) => endpoint.operation.permission !== null
   },
-  "404": { description: "Nothing with that id exists in the token's workspace.", when: () => true },
+  "404": {
+    description: `Nothing with that id exists in the workspace of the request, or the \`${WORKSPACE_HEADER}\` header names no workspace the token reaches (\`workspace-not-found\`).`,
+    when: () => true
+  },
   "409": { description: "The current state of the workspace forbids the operation.", when: (endpoint) => endpoint.method !== "get" }
 };
 
@@ -68,7 +78,7 @@ export function buildOpenApiDocument(
       // The API's major version, as in its path; additive changes keep it (ADR 0030).
       version: "1",
       description:
-        "The REST API of an OhmSweetOhm workspace. Every request carries a personal API token as `Authorization: Bearer <token>`; the token is bound to one workspace, and every call acts there as the token's user, with the token's permissions intersected with the user's roles. List endpoints page with `cursor` and `pageSize`: pass the previous page's `nextCursor` as `cursor` until it is null."
+        `The REST API of OhmSweetOhm. Every request carries a personal API token as \`Authorization: Bearer <token>\`. A token reaches the workspaces chosen when it was created, or all of the user's workspaces; every request acts in exactly one of them, as the token's user, with the token's permissions intersected with the user's roles there. The \`${WORKSPACE_HEADER}\` header names that workspace by its slug or id (GET /me lists them); it may be left out when the token reaches only one. Endpoints that act for the user rather than in a workspace (/me, /workspaces, display preferences) take no header. List endpoints page with \`cursor\` and \`pageSize\`: pass the previous page's \`nextCursor\` as \`cursor\` until it is null.`
     },
     servers: [{ url: REST_API_BASE_PATH }],
     security: [{ bearerAuth: [] }],
@@ -130,6 +140,17 @@ function describeEndpoint(endpoint: RestEndpoint): JsonObject {
       required: true,
       content: { "application/json": { schema: otherInput } }
     };
+  }
+
+  // The workspace of the request (#349); an endpoint that acts for the user takes none.
+  if (endpoint.actsFor !== "user") {
+    parameters.push({
+      name: WORKSPACE_HEADER,
+      in: "header",
+      required: false,
+      description: WORKSPACE_HEADER_DESCRIPTION,
+      schema: { type: "string", minLength: 1 }
+    });
   }
 
   if (parameters.length > 0) {

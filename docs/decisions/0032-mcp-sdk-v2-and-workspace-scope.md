@@ -241,6 +241,34 @@ to a call.
   `list_connected_apps` adds `allWorkspaces` and `workspaces`; its `workspace` is null unless the app
   was given exactly one.
 
+*Built 2026-12-16 by #349*, for personal API tokens, with the rules of #348 now shared by both
+credentials (`src/server/access-control/workspaceScope.ts`):
+
+- **Storage.** A token carries `allWorkspaces` and, when that is false, a row per chosen workspace
+  (`ApiTokenWorkspace`). The migration adds both and fills the rows from each token's own workspace
+  column, which stays — one workspace of the scope, moved to another before that workspace is
+  deleted, as a grant's is. It drops and rewrites nothing, and no token value or hash changes.
+- **Settings → API tokens** offers *Chosen workspaces* (the current one ticked) or *All
+  workspaces*, and shows each token's scope. A token's scope is never changed: a new token is made.
+- **REST: the `OSO-Workspace` header** names the workspace of a request, by slug or id (the
+  thread's choice of name, which the issue left to it). It may be left out when the token reaches
+  exactly one workspace; with several, the request is refused with `400 workspace-required`
+  listing them; a workspace outside the scope is `404 workspace-not-found`, like one that does not
+  exist; an empty header is `400 invalid-input`. Endpoints that act for the user (`/me`,
+  `/workspaces`, display preferences) take no header; they are marked `actsFor: "user"` and the
+  OpenAPI document describes the header on every other endpoint.
+- **MCP** takes the `workspace` argument exactly as for a connected app.
+- **The scope is a boundary for tokens too**: `list_workspaces` (and `GET /workspaces`) lists only
+  the scope, and archiving and restoring reach only it. For a token made before #349 this narrows
+  those three operations to its one workspace, as § 3 *Readings* foresaw; every other operation
+  behaves as before.
+- **Operations that act for the user** are checked against the token's own permission set, as a
+  grant's are against its preset, no longer against the set intersected with the roles of the
+  token's one workspace. Each is something the app lets every signed-in user do, or checks the
+  instance administrator itself.
+- **A token whose scope reaches no active workspace** is refused with 401, as a token whose one
+  workspace was archived or left always was.
+
 ### 4. What stays the app's own code
 
 The SDK is used for what it is for: JSON-RPC, protocol negotiation and the Streamable HTTP

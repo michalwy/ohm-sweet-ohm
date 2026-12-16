@@ -9,7 +9,7 @@ import { deleteUserAs, deleteUserDataAs, setRegistrationOpenAs } from "../../src
 import { getStorageUsage } from "../../src/server/admin/adminStorage";
 import { getAdminUser } from "../../src/server/admin/adminUsers";
 import { isInstanceAdmin } from "../../src/server/admin/instanceAdmin";
-import { resolveTokenActor } from "../../src/server/access-control/actor";
+import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { executeOperation } from "../../src/server/api/execute";
 import { prisma } from "../../src/server/db/prisma";
 import { adminMcpTools } from "../../src/server/mcp/tools";

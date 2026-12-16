@@ -69,4 +69,25 @@ describe("the MCP workspace argument (#348)", () => {
     });
     assert.deepEqual(splitWorkspaceArgument({ name: "x" }), { workspace: undefined, input: { name: "x" } });
   });
+
+  test("the REST header (#349) chooses the same way and names itself in its errors", () => {
+    assert.deepEqual(chooseCallWorkspace([lab, home], "home", "header"), { ok: true, workspace: home });
+
+    const several = chooseCallWorkspace([lab, home], undefined, "header");
+
+    assert.ok(!several.ok);
+    assert.equal(several.error.code, "workspace-required");
+    assert.match(several.error.message, /OSO-Workspace header/);
+    assert.deepEqual(several.error.details, { workspaces: "lab, home" });
+
+    const outside = chooseCallWorkspace([lab], "home", "header");
+
+    assert.ok(!outside.ok);
+    assert.equal(outside.error.code, "workspace-not-found");
+
+    const empty = chooseCallWorkspace([lab], "", "header");
+
+    assert.ok(!empty.ok);
+    assert.equal(empty.error.issues?.[0].path, "OSO-Workspace");
+  });
 });

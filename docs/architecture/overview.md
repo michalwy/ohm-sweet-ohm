@@ -28,16 +28,18 @@ The project is no longer only a scaffold. Core architecture now includes:
 
 A public REST API under `/api/v1` (OpenAPI 3.1, generated from zod schemas) and an MCP server over
 Streamable HTTP at `/api/mcp` are being added as two adapters over the same service layer the server
-actions use, authenticated by per-user personal access tokens bound to one workspace and a permission
+actions use, authenticated by per-user personal access tokens with a workspace scope and a permission
 set. The design, what is exposed and what is not, is in
 [ADR 0030](../decisions/0030-public-api-and-mcp.md) (milestone tracked in #79).
 
-Personal API tokens (#273) are the `ApiToken` model: one user, one workspace, an access level
+Personal API tokens (#273) are the `ApiToken` model: one user, a workspace scope — chosen workspaces
+or all of them (#349, ADR 0032) — an access level
 (`read-only`, `read-write` — resolved to permission keys when used — or `custom` with its own keys;
 never `admin`), an optional expiry and a last-used time. Only the SHA-256 hash of a token value
 (`oso_` + 32 random bytes, base64url) is stored, and revoking deletes the row. The domain code is
-`src/server/api-tokens/`; `resolveTokenActor` turns a token into a `WorkspaceActor` and always
-denies an archived workspace. Users manage their tokens at **Settings → API tokens**.
+`src/server/api-tokens/`; `resolveApiTokenConnection` turns a token into the workspaces it reaches
+now (never an archived one) and resolves it per call in one of them, named by the MCP `workspace`
+argument or the REST `OSO-Workspace` header. Users manage their tokens at **Settings → API tokens**.
 
 The MCP server also accepts OAuth 2.1 access tokens from **connected apps** such as a claude.ai
 custom connector (#322, [ADR 0031](../decisions/0031-oauth-for-the-mcp-connector.md)): the app is its
@@ -55,10 +57,9 @@ Tool results are unchanged by it.
 
 [ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16) moved the MCP server to the
 SDK's second generation, `@modelcontextprotocol/server` (#345), which serves protocol revision
-2026-07-28 beside the 2025-era revisions on the same address, still statelessly (#346). It has
-decided, not yet built, one more change to the above: a grant,
-then a token, reaches a chosen set of workspaces or all of them, with every call still acting in
-exactly one (#348, #349).
+2026-07-28 beside the 2025-era revisions on the same address, still statelessly (#346), and gave
+grants (#348) and tokens (#349) a scope of chosen workspaces or all of them, with every call still
+acting in exactly one.
 
 The foundations (#274, #275) are in `src/server/api/` and `src/server/mcp/`. An operation (zod
 schemas plus permission, `*Operations.ts`) is bound to its service function by `implementOperation`;

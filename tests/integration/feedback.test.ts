@@ -5,7 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { updateFeedbackAs } from "../../src/server/admin/adminActionCore";
-import { resolveTokenActor } from "../../src/server/access-control/actor";
+import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { executeOperation } from "../../src/server/api/execute";
 import { prisma } from "../../src/server/db/prisma";
 import { adminListFeedbackImplementation } from "../../src/server/feedback/feedbackApi";

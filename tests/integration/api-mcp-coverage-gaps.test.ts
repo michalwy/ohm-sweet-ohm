@@ -8,7 +8,7 @@ import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { POST as registerPost } from "../../src/app/api/oauth/register/route";
 import { POST as tokenPost } from "../../src/app/api/oauth/token/route";
 import { GET as getSupplierIntegrations } from "../../src/app/api/v1/workspace/supplier-integrations/route";
-import { resolveTokenActor } from "../../src/server/access-control/actor";
+import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { executeOperation } from "../../src/server/api/execute";
 import { prisma } from "../../src/server/db/prisma";
 import {

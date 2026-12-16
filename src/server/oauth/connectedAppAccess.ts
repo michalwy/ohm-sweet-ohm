@@ -1,45 +1,27 @@
 import "server-only";
 
+import type { UserActor, WorkspaceActor, WorkspaceSummary } from "@/server/access-control/actor";
 import {
-  resolveMemberActor,
-  type UserActor,
-  type WorkspaceActor,
-  type WorkspaceSummary
-} from "@/server/access-control/actor";
-import type { EffectivePermissions } from "@/server/access-control/effectivePermissions";
-import type { PermissionKey } from "@/server/access-control/permissions";
-import { prisma } from "@/server/db/prisma";
+  listScopeWorkspaces,
+  resolveScopedWorkspaceActor,
+  scopedUserActor
+} from "@/server/access-control/workspaceScope";
 import type { OAuthConnection } from "@/server/oauth/oauthServer";
 
 /**
  * Where a connected app may act (#348, ADR 0032 § 3). Its grant's scope is a set of the user's
  * workspaces or all of them; "all" is read when the call is made, so a workspace created or joined
  * later is reached at once and one the user has left is not. The scope is a boundary: a workspace
- * outside it does not exist for the app, whichever tool names it.
+ * outside it does not exist for the app, whichever tool names it. The rules are shared with
+ * personal API tokens (#349) in `workspaceScope.ts`; the grant's preset is its permission set.
  */
-
-function inScope(connection: OAuthConnection, workspaceId: string) {
-  return connection.allWorkspaces || connection.workspaceIds.includes(workspaceId);
-}
 
 /**
  * The active workspaces of the scope the user is still a member of, oldest membership first: the
  * workspaces a call of the app can act in now.
  */
-export async function listConnectedAppWorkspaces(
-  connection: OAuthConnection
-): Promise<WorkspaceSummary[]> {
-  const memberships = await prisma.workspaceMember.findMany({
-    where: {
-      userId: connection.user.id,
-      workspace: { archivedAt: null },
-      ...(connection.allWorkspaces ? {} : { workspaceId: { in: connection.workspaceIds } })
-    },
-    orderBy: { createdAt: "asc" },
-    select: { workspace: { select: { id: true, name: true, slug: true } } }
-  });
-
-  return memberships.map(({ workspace }) => workspace);
+export function listConnectedAppWorkspaces(connection: OAuthConnection): Promise<WorkspaceSummary[]> {
+  return listScopeWorkspaces(connection);
 }
 
 /**
@@ -51,18 +33,7 @@ export function resolveConnectedAppWorkspaceActor(
   connection: OAuthConnection,
   workspaceId: string
 ): Promise<WorkspaceActor | null> {
-  if (!inScope(connection, workspaceId)) {
-    return Promise.resolve(null);
-  }
-
-  return resolveMemberActor(
-    {
-      userId: connection.user.id,
-      workspace: { id: workspaceId },
-      tokenPermissions: connection.permissions
-    },
-    { allowArchived: false }
-  );
+  return resolveScopedWorkspaceActor(connection, workspaceId);
 }
 
 /**
@@ -73,16 +44,5 @@ export function connectedAppUserActor(
   connection: OAuthConnection,
   reachable: readonly WorkspaceSummary[]
 ): UserActor {
-  return {
-    source: "token",
-    user: connection.user,
-    permissions: new Set<PermissionKey>(connection.permissions),
-    reachesAllWorkspaces: connection.allWorkspaces,
-    reachableWorkspaces: reachable,
-    defaultWorkspace: reachable.length === 1 ? reachable[0] : null,
-    visibleWorkspaceIds: connection.allWorkspaces ? null : connection.workspaceIds,
-    permissionsIn: async (workspaceId): Promise<EffectivePermissions> =>
-      (await resolveConnectedAppWorkspaceActor(connection, workspaceId))?.permissions ??
-      new Set<PermissionKey>()
-  };
+  return scopedUserActor(connection, reachable);
 }
