@@ -700,6 +700,31 @@ describe("REST /api/v1/purchase-orders", () => {
     assert.equal(unknownItem.status, 404);
     assert.equal(await errorCode(unknownItem), "purchase-order-item-not-found");
 
+    // An order number is unique within the workspace (#375).
+    const taken = await createOrder(
+      jsonRequest(`${base}/purchase-orders`, "POST", readWrite, {
+        supplierId: supplier.id,
+        orderNumber: order.orderNumber
+      })
+    );
+
+    assert.equal(taken.status, 409);
+    assert.equal(await errorCode(taken), "duplicate-order-number");
+
+    const second = await json<Order>(
+      await createOrder(jsonRequest(`${base}/purchase-orders`, "POST", readWrite, { supplierId: supplier.id }))
+    );
+
+    assert.notEqual(second.orderNumber, order.orderNumber);
+
+    const renamed = await updateOrder(
+      jsonRequest(`${base}/purchase-orders/${second.id}`, "PATCH", readWrite, { orderNumber: order.orderNumber }),
+      params({ orderId: second.id })
+    );
+
+    assert.equal(renamed.status, 409);
+    assert.equal(await errorCode(renamed), "duplicate-order-number");
+
     const badStatus = await listOrders(getRequest(`${base}/purchase-orders?status=LOST`, readWrite));
 
     assert.equal(badStatus.status, 400);
@@ -941,6 +966,14 @@ describe("MCP purchase-order tools", () => {
     assert.ok(!created.isError, JSON.stringify(created));
 
     const order = created.structuredContent as Order;
+    const duplicate = await client.callTool({
+      name: "create_purchase_order",
+      arguments: { supplierId: supplier.id, orderNumber: order.orderNumber }
+    });
+
+    assert.equal(duplicate.isError, true, "an order number is unique within the workspace (#375)");
+    assert.match(JSON.stringify(duplicate.content), /duplicate-order-number/);
+
     const added = await client.callTool({
       name: "add_purchase_order_items",
       arguments: { orderId: order.id, items: [{ partId: part.id, quantity: "7" }] }

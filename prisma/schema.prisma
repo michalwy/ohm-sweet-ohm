@@ -994,6 +994,8 @@ model PurchaseOrder {
   items              PurchaseOrderItem[]
   additionalCosts    PurchaseOrderAdditionalCost[]
 
+  // An order number is unique within a workspace; orders without one are not limited (#375).
+  @@unique([workspaceId, orderNumber])
   @@index([workspaceId])
   @@index([workspaceId, supplierId])
   @@index([workspaceId, status])

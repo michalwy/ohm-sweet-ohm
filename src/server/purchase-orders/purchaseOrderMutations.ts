@@ -568,10 +568,64 @@ export async function getPurchaseOrderDetail(
   };
 }
 
+/**
+ * The next free `PO-<year>-<nnn>` of the workspace: one above the highest sequence number of this
+ * year's generated numbers, so a deleted order never makes the next one repeat a number still in use
+ * (#375). Two orders created at the same moment can read the same highest number; the unique index
+ * on (workspaceId, orderNumber) refuses the second, and `withGeneratedOrderNumber` retries it.
+ */
 export async function generateOrderNumber(workspaceId: string): Promise<string> {
   const year = new Date().getFullYear();
-  const count = await prisma.purchaseOrder.count({ where: { workspaceId } });
-  return `PO-${year}-${String(count + 1).padStart(3, "0")}`;
+  const prefix = `PO-${year}-`;
+  const pattern = `^PO-${year}-[0-9]{1,18}$`;
+  const rows = await prisma.$queryRaw<{ max: bigint | null }[]>`
+    SELECT MAX(CAST(substring("orderNumber" FROM '([0-9]+)$') AS BIGINT)) AS max
+    FROM "PurchaseOrder"
+    WHERE "workspaceId" = ${workspaceId} AND "orderNumber" ~ ${pattern}
+  `;
+  const next = (rows[0]?.max ?? BigInt(0)) + BigInt(1);
+  return `${prefix}${String(next).padStart(3, "0")}`;
+}
+
+const GENERATED_ORDER_NUMBER_ATTEMPTS = 5;
+
+/** True when a write was refused because the workspace already has an order with that number. */
+export function isOrderNumberConflict(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
+    return false;
+  }
+  const target = JSON.stringify(error.meta ?? {});
+  return target.includes("orderNumber");
+}
+
+/**
+ * Creates an order whose number is generated: on a clash with an order created at the same moment,
+ * generates the next number and tries again (#375).
+ */
+export async function withGeneratedOrderNumber<T>(
+  workspaceId: string,
+  create: (orderNumber: string) => Promise<T>
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    const orderNumber = await generateOrderNumber(workspaceId);
+    try {
+      return await create(orderNumber);
+    } catch (error) {
+      if (isOrderNumberConflict(error) && attempt < GENERATED_ORDER_NUMBER_ATTEMPTS) continue;
+      if (isOrderNumberConflict(error)) throw new Error("duplicate-order-number");
+      throw error;
+    }
+  }
+}
+
+/** A typed number that another order of the workspace already has is refused (#375). */
+async function rethrowOrderNumberConflict<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (isOrderNumberConflict(error)) throw new Error("duplicate-order-number");
+    throw error;
+  }
 }
 
 export async function createPurchaseOrder(input: {
@@ -586,21 +640,26 @@ export async function createPurchaseOrder(input: {
 }) {
   await assertSupplierBelongsToWorkspace(input.workspaceId, input.supplierId);
 
-  const orderNumber =
-    normalizeOptionalText(input.orderNumber) ?? (await generateOrderNumber(input.workspaceId));
+  const taxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
+  const create = (orderNumber: string) =>
+    prisma.purchaseOrder.create({
+      data: {
+        workspaceId: input.workspaceId,
+        supplierId: input.supplierId,
+        createdByUserId: input.createdByUserId ?? null,
+        orderNumber,
+        currency: normalizeOptionalText(input.currency),
+        taxRate,
+        priceEntryMode: input.priceEntryMode ?? "net",
+        notes: normalizeOptionalText(input.notes)
+      }
+    });
 
-  return prisma.purchaseOrder.create({
-    data: {
-      workspaceId: input.workspaceId,
-      supplierId: input.supplierId,
-      createdByUserId: input.createdByUserId ?? null,
-      orderNumber,
-      currency: normalizeOptionalText(input.currency),
-      taxRate: input.taxRate ? parseTaxRate(input.taxRate) : null,
-      priceEntryMode: input.priceEntryMode ?? "net",
-      notes: normalizeOptionalText(input.notes)
-    }
-  });
+  const typedOrderNumber = normalizeOptionalText(input.orderNumber);
+  if (typedOrderNumber) {
+    return rethrowOrderNumberConflict(() => create(typedOrderNumber));
+  }
+  return withGeneratedOrderNumber(input.workspaceId, create);
 }
 
 export async function updatePurchaseOrder(input: {
@@ -644,7 +703,7 @@ export async function updatePurchaseOrder(input: {
     rate = await resolvePrimaryRate(order.currency, primaryCurrency, rateDate, !needsRateRecompute);
   }
 
-  return prisma.$transaction(async (tx) => {
+  return rethrowOrderNumberConflict(() => prisma.$transaction(async (tx) => {
     // Under the order's lock, so a tax-rate change cannot overlap a receive that reads the gross
     // values it changes (#370, #374).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -674,7 +733,7 @@ export async function updatePurchaseOrder(input: {
       await applyOrderTaxRate(tx, input.orderId, newTaxRate ?? new Prisma.Decimal(0), rate);
     }
     return updated;
-  });
+  }));
 }
 
 export async function deletePurchaseOrder(input: {

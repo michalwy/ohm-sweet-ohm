@@ -148,6 +148,7 @@ type Copy = {
   partRequired: string;
   supplierRequired: string;
   invalidInput: string;
+  orderNumberTaken: string;
   permissionDenied: string;
   databaseUnavailable: string;
   configureList: string;
@@ -1258,6 +1259,7 @@ export function ShoppingListsClient({
           permissionDenied: copy.permissionDenied,
           databaseUnavailable: copy.databaseUnavailable,
           invalidInput: copy.invalidInput,
+          orderNumberTaken: copy.orderNumberTaken,
           currency: "Currency",
           chooseCurrency: "— none —",
           taxRate: "Tax rate (%)",
