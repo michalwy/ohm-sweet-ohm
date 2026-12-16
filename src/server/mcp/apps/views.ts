@@ -7,16 +7,18 @@
  * frame and hands it the tool's input and result. A host without MCP Apps ignores the `_meta` and
  * gets the tool's ordinary result, which a view never changes.
  *
- * Every view is **read-only by construction**: it shows a tool's result, and anything more it loads
- * comes from calling the server's tools through the host, as the connection's caller, with the
- * permissions that caller has. A view adds no operation the tools lack.
+ * A view shows a tool's result, and anything more it loads or changes goes through the server's
+ * tools, called through the host as the connection's caller, with the permissions that caller has.
+ * A view adds no operation the tools lack. Views are read-only unless their issue records the
+ * owner's decision otherwise: the design shortage view (#359) adds to a shopping list, and nothing
+ * else.
  *
  * To add a view: write its script next to this file (`<name>.js`, in the shape `parts-table.js`
  * has), add an entry here, and name it as `view` in the tool's `defineMcpTool` (`tools.ts`).
  * Pure, so the unit tests can load it.
  */
 
-export type McpAppViewName = "parts-table";
+export type McpAppViewName = "parts-table" | "design-shortage";
 
 export type McpAppView = {
   name: McpAppViewName;
@@ -39,6 +41,14 @@ export const mcpAppViews: readonly McpAppView[] = [
     description:
       "An interactive, read-only table of the parts list_parts returned, with their stock: filter, sort, load more and open a part in OhmSweetOhm.",
     script: "parts-table.js"
+  },
+  {
+    name: "design-shortage",
+    uri: `${URI_PREFIX}design-shortage`,
+    title: "Design shortage",
+    description:
+      "What analyze_shortage found missing to build a design revision: per BOM line required, available, incoming and short quantities, and what to buy, with each item's substitutes and their stock. Each item can be added to a shopping list, at a chosen quantity and as a chosen substitute.",
+    script: "design-shortage.js"
   }
 ];
 

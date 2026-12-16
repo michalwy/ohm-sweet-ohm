@@ -245,7 +245,7 @@ apps**. Each instance generates its own plugin; there is no public directory. Ru
   version (`0.0.0-dev` for a dev build). The archive is written by a small ZIP writer
   (`zip.ts`, `node:zlib`), not a dependency.
 
-### MCP App views (#355)
+### MCP App views (#355, #359)
 
 [ADR 0033](../decisions/0033-mcp-app-views.md); `src/server/mcp/apps/`. A view is an interactive page
 a host that supports MCP Apps renders in the conversation for a tool's result. Rules:
@@ -253,7 +253,7 @@ a host that supports MCP Apps renders in the conversation for a tool's result. R
 - **To add one**: an entry in `views.ts` (its `ui://ohm-sweet-ohm/<name>` address is stable once
   released), a script next to it built on the shared runtime `runtime.js` (`OsoMcpView`: `connect`,
   `renderTable`, `sortRows`, `filterRows`, `resultError`), and `defineMcpTool(…, { view })` on its
-  tool. `parts-table.js` is the example. The server writes the tool's `_meta.ui` and serves the page
+  tool. `parts-table.js` is the read-only example, `design-shortage.js` (#359) the one that writes. The server writes the tool's `_meta.ui` and serves the page
   through `resources/list` and `resources/read` (`server.ts`).
 - **A view never changes its tool's result**, and every client gets the `_meta` pointer (a
   stateless 2025-era server cannot tell which client renders views).
@@ -262,11 +262,14 @@ a host that supports MCP Apps renders in the conversation for a tool's result. R
   runtime and the view's script, all inline. No CDN, no build step, no instance address, no
   `ui.domain`; the only CSP entry is the host's font origin. `tests/unit/mcpAppViews.test.ts`
   fails when an `@modelcontextprotocol/ext-apps` update changes the bundle's shape.
-- **Read-only by construction**: a view loads more only by calling tools through the host, as the
-  caller and in the call's `workspace` (`connect().callTool` keeps it). A view that changes data
-  needs its own decision in its issue.
+- **Read-only unless the issue decides otherwise**: a view loads more only by calling tools through
+  the host, as the caller and in the call's `workspace` (`connect().callTool` keeps it). A view that
+  changes data needs its own decision in its issue, and changes it only through an existing tool:
+  the shortage view (#359) adds to a shopping list with `add_shopping_list_items`, nothing else.
 - View scripts are plain browser JavaScript (module scripts, no imports), linted but not
-  type-checked; keep pure logic in `runtime.js`, where the unit tests run it in a `vm` context.
+  type-checked; keep pure logic in `runtime.js`, or in a frozen `globalThis.Oso<View>` object the
+  view defines before its page part, which starts only `if (globalThis.document)` — the unit and
+  integration tests run both in a `vm` context (`design-shortage.js` does this).
 
 ### Operation schemas
 

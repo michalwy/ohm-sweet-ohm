@@ -11,8 +11,9 @@
 //   strings sorted as numbers;
 // - `resultError`: the message of a tool's error result.
 //
-// A view is read-only by construction: it reads the result it is given and calls only the tools a
-// host lets it call, as the connection's caller (`views.ts`).
+// A view reads the result it is given and calls only the tools a host lets it call, as the
+// connection's caller, in the call's workspace (`views.ts`). Views are read-only unless their issue
+// records otherwise (the design shortage view adds to a shopping list, #359).
 
 {
   const ascending = "asc";

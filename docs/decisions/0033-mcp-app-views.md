@@ -80,7 +80,7 @@ hash of the connector's exact address or the view does not render at all, so set
 way to fail and no benefit. A later view that needs it computes it from the public URL setting
 (`getOAuthBaseUrl()`), never from a committed address (#355's decision).
 
-### 4. Read-only by construction
+### 4. Read-only by construction (the pilot; see § 6 for the view that writes)
 
 A view shows a tool's result. Anything more it loads comes from calling the server's tools through
 the host, as the connection's caller, in the call's own workspace, with that caller's permissions and
@@ -94,6 +94,31 @@ app through the host, from the record's `url`, #354), description, value, catego
 in stock, available, on order. Filter the loaded parts by text and by stock (all, in stock, out of
 stock), sort by any column, load the call's next page. "Available" is the tool's: in stock minus
 reserved; incoming stock is shown apart, as "On order", never as available.
+
+### 6. The design shortage view (#359)
+
+`analyze_shortage` → `ui://ohm-sweet-ohm/design-shortage`, the second view and the first that changes
+data — by the owner's decision recorded in #359: it adds to a shopping list, and nothing else.
+
+- **What it shows** is the tool's result, as the app's shortage panel shows it: the panel's verdict;
+  per BOM line required, available (on hand only), incoming, short now and short after delivery (the
+  owner, 2026-12-16, #364); the procurement items ("To buy") at the tool's quantity, after delivery.
+- **Substitutes and their stock**: an item's substitutes are the tool's `candidates`; their stock
+  comes from `get_part`, called through the host when the user opens an item's **Stock**. The
+  analysis' output is not extended for the view (§ 1).
+- **Adding** calls `add_shopping_list_items` — the tool behind the app's own "Create shopping list"
+  dialog — with exactly one item: the part chosen (the suggested one or one of its candidates) and
+  the quantity typed. The tool's rules apply (merge into an existing line, quantity format,
+  permissions, the connection's scope and access); the view checks only that a list, a part and a
+  quantity are given. The lists to add to come from `list_shopping_lists`.
+- **(reading)** Not `add_shortage_to_shopping_list`, although it validates substitutes: it re-runs
+  the analysis and adds every item not overridden, so adding one line means zeroing all others by
+  part id — an item that appears between the view's analysis and the click would be added unasked.
+  The view offers only the analysis' own candidates, so no substitute outside them can be sent.
+- **(reading)** The view creates no shopping list: creating one is a change the issue does not name.
+  With no list, it says to create one and offers **Reload lists**.
+- The view's pure part (`OsoDesignShortage`: the rows, the add call's arguments, the verdict) runs
+  without a page, so the unit and integration suites run the view's own code for what it sends.
 
 ## Rejected
 
@@ -111,7 +136,8 @@ reserved; incoming stock is shown apart, as "On order", never as available.
 ## Consequences
 
 - Adding a view (#356, #359, #360) is a `views.ts` entry, a script using `OsoMcpView`, and `view` on
-  its tool. Views that change data need their own decision: the pilot's "read-only" is the pilot's.
+  its tool. Views that change data need their own decision: the pilot's "read-only" is the pilot's
+  (#359's decision: the shortage view adds to a shopping list, § 6).
 - A host that supports MCP Apps shows the table; every other client sees no change, except the
   `resources` capability and the tool's `_meta` in `tools/list` (`tests/integration/records/`).
 - An ext-apps update that changes the bundle's shape fails the unit tests.
@@ -129,3 +155,7 @@ reserved; incoming stock is shown apart, as "On order", never as available.
   (without `availableDisplayModes`, Claude offers inline and full screen).
 - Differences from what #355's report expected: Claude's quickstart now pairs a 1.x SDK with the 1.x
   MCP SDK; this server is on the 2.x line, so it uses ext-apps 2.x.
+- Re-checked for #359 the same day: ext-apps 2.1.0 is still the newest release (npm's `latest`
+  tag still names 2.0.4); Claude's quickstart still uses ext-apps 1.7.5 and `callServerTool`; its
+  design guidelines list "confirming or executing a prepared action, such as … Save" among what a
+  view does itself, which is what the shortage view's **Add** is. No difference that changes § 1–5.
