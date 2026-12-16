@@ -412,6 +412,9 @@ What a client sees on the wire is recorded (`tests/integration/records/`, `testi
 - When a local category attribute attachment overrides an inherited one, detaching the local
   attachment reveals the inherited effective attribute instead of removing that attribute from the
   category.
+- Per-location stock (ADR 0034, #378): `PartLocationStock` is derived from `InventoryEntry` and never
+  edited on its own. Whatever writes an `InventoryEntry` calls `applyMovementToLocationStock` in the
+  same transaction; read balances with `getPartLocationBalancesWithDb`, never by summing the history.
 - Archived locations (ADR 0013): a location can be archived only when stock is zero for every part;
   archived locations stay visible in stock read views and cannot be used in new stock movements.
 - Default locations (#37, #39): a part's own `defaultLocationId` wins; a part with none falls back to

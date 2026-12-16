@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 
+import { applyMovementToLocationStock } from "@/server/inventory/entryMutations";
 import { ensureInternalOrganizationForWorkspace } from "@/server/organizations/organizations";
 import { parseDesignatorRange } from "@/lib/designators";
 import { parseAttributeValue, type ParsedAttributeValue } from "@/server/parts/attributeValues";
@@ -410,19 +411,30 @@ export async function applyDemoPreset(
       const locationId = locationIdByKey.get(se.locationKey);
       if (!locationId) continue;
 
-      await prisma.inventoryEntry.create({
-        data: {
+      await prisma.$transaction(async (tx) => {
+        await tx.inventoryEntry.create({
+          data: {
+            workspaceId,
+            partId,
+            entryType: "RECEIPT",
+            quantity: se.quantity,
+            toLocationId: locationId
+          }
+        });
+
+        await applyMovementToLocationStock(tx, {
           workspaceId,
           partId,
           entryType: "RECEIPT",
-          quantity: se.quantity,
+          quantity: new Prisma.Decimal(se.quantity),
+          fromLocationId: null,
           toLocationId: locationId
-        }
-      });
+        });
 
-      await prisma.part.update({
-        where: { id: partId },
-        data: { currentStock: { increment: se.quantity } }
+        await tx.part.update({
+          where: { id: partId },
+          data: { currentStock: { increment: se.quantity } }
+        });
       });
 
       result.inventoryEntriesCreated++;
@@ -546,28 +558,38 @@ export async function applyDemoPreset(
               where: { workspaceId, partId }
             });
             if (entryCount === 0) {
-              await prisma.inventoryEntry.create({
-                data: {
+              await prisma.$transaction(async (tx) => {
+                await tx.inventoryEntry.create({
+                  data: {
+                    workspaceId,
+                    partId,
+                    entryType: "RECEIPT",
+                    quantity: item.quantity,
+                    toLocationId: locationId,
+                    unitCost: unitCostPrimary,
+                    costCurrency: primaryCurrency ?? null,
+                    unitCostPrimary,
+                    unitGrossCostPrimary: unitCostPrimary
+                  }
+                });
+                await applyMovementToLocationStock(tx, {
                   workspaceId,
                   partId,
                   entryType: "RECEIPT",
-                  quantity: item.quantity,
-                  toLocationId: locationId,
-                  unitCost: unitCostPrimary,
-                  costCurrency: primaryCurrency ?? null,
-                  unitCostPrimary,
-                  unitGrossCostPrimary: unitCostPrimary
-                }
-              });
-              await prisma.part.update({
-                where: { id: partId },
-                data: {
-                  currentStock: { increment: item.quantity },
-                  ...(unitCostPrimary != null && {
-                    avgNetCostPrimary: unitCostPrimary,
-                    avgGrossCostPrimary: unitCostPrimary
-                  })
-                }
+                  quantity: new Prisma.Decimal(item.quantity),
+                  fromLocationId: null,
+                  toLocationId: locationId
+                });
+                await tx.part.update({
+                  where: { id: partId },
+                  data: {
+                    currentStock: { increment: item.quantity },
+                    ...(unitCostPrimary != null && {
+                      avgNetCostPrimary: unitCostPrimary,
+                      avgGrossCostPrimary: unitCostPrimary
+                    })
+                  }
+                });
               });
               result.inventoryEntriesCreated++;
             } else if (unitCostPrimary != null) {

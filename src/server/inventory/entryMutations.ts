@@ -9,7 +9,7 @@ import {
   type ListPage
 } from "@/server/pagination";
 
-type InventoryEntryType = "RECEIPT" | "ISSUE" | "TRANSFER" | "ADJUSTMENT";
+export type InventoryEntryType = "RECEIPT" | "ISSUE" | "TRANSFER" | "ADJUSTMENT";
 
 export type CreateInventoryEntryInput = {
   workspaceId: string;
@@ -120,6 +120,15 @@ export async function createInventoryEntryWithinTx(
         unitCostPrimary: input.unitCostPrimary ?? null,
         unitGrossCostPrimary: input.unitGrossCostPrimary ?? null
       }
+    });
+
+    await applyMovementToLocationStock(tx, {
+      workspaceId: input.workspaceId,
+      partId: input.partId,
+      entryType: input.entryType,
+      quantity,
+      fromLocationId: locations.fromLocationId,
+      toLocationId: locations.toLocationId
     });
 
     if (reservationUnitsToRelocate > 0 && locations.fromLocationId && locations.toLocationId) {
@@ -398,6 +407,12 @@ function getPartStockDelta(input: {
   return input.quantity;
 }
 
+/**
+ * A part's balance per location, from the stored balances (`PartLocationStock`, #378): one indexed
+ * read whatever the length of the part's movement history. Every location a movement of the part
+ * touched is present, so a balance may be zero; the order is the order the part first reached each
+ * location.
+ */
 export async function getPartLocationBalancesWithDb(
   db: Prisma.TransactionClient | typeof prisma,
   input: {
@@ -405,46 +420,77 @@ export async function getPartLocationBalancesWithDb(
     partId: string;
   }
 ) {
-  const entries = await db.inventoryEntry.findMany({
+  const rows = await db.partLocationStock.findMany({
     where: {
       workspaceId: input.workspaceId,
       partId: input.partId
     },
+    orderBy: [{ createdAt: "asc" }, { locationId: "asc" }],
     select: {
-      entryType: true,
-      quantity: true,
-      fromLocationId: true,
-      toLocationId: true
+      locationId: true,
+      quantity: true
     }
   });
 
-  const balances = new Map<string, Prisma.Decimal>();
+  return new Map(rows.map((row) => [row.locationId, new Prisma.Decimal(row.quantity)]));
+}
 
-  for (const entry of entries) {
-    const quantity = new Prisma.Decimal(entry.quantity);
+/**
+ * The change a movement makes to the stock at each location: receipts, adjustments and incoming
+ * transfers add at the destination; issues and outgoing transfers subtract at the source.
+ */
+export function getLocationStockDeltas(input: {
+  entryType: InventoryEntryType;
+  quantity: Prisma.Decimal;
+  fromLocationId: string | null;
+  toLocationId: string | null;
+}) {
+  const deltas: Array<{ locationId: string; delta: Prisma.Decimal }> = [];
 
-    if (entry.entryType === "RECEIPT" && entry.toLocationId) {
-      addBalance(balances, entry.toLocationId, quantity);
-      continue;
+  if (input.entryType === "RECEIPT" || input.entryType === "ADJUSTMENT") {
+    if (input.toLocationId) {
+      deltas.push({ locationId: input.toLocationId, delta: input.quantity });
     }
-
-    if (entry.entryType === "ISSUE" && entry.fromLocationId) {
-      addBalance(balances, entry.fromLocationId, quantity.negated());
-      continue;
+  } else if (input.entryType === "ISSUE") {
+    if (input.fromLocationId) {
+      deltas.push({ locationId: input.fromLocationId, delta: input.quantity.negated() });
     }
-
-    if (entry.entryType === "TRANSFER" && entry.fromLocationId && entry.toLocationId) {
-      addBalance(balances, entry.fromLocationId, quantity.negated());
-      addBalance(balances, entry.toLocationId, quantity);
-      continue;
-    }
-
-    if (entry.entryType === "ADJUSTMENT" && entry.toLocationId) {
-      addBalance(balances, entry.toLocationId, quantity);
-    }
+  } else if (input.fromLocationId && input.toLocationId) {
+    deltas.push({ locationId: input.fromLocationId, delta: input.quantity.negated() });
+    deltas.push({ locationId: input.toLocationId, delta: input.quantity });
   }
 
-  return balances;
+  return deltas;
+}
+
+/**
+ * Books a movement into the stored per-location balances, inside the transaction that writes the
+ * movement, so the two never disagree (#378, ADR 0034). Every writer of an `InventoryEntry` calls
+ * this with the same movement.
+ */
+export async function applyMovementToLocationStock(
+  tx: Prisma.TransactionClient | typeof prisma,
+  input: {
+    workspaceId: string;
+    partId: string;
+    entryType: InventoryEntryType;
+    quantity: Prisma.Decimal;
+    fromLocationId: string | null;
+    toLocationId: string | null;
+  }
+) {
+  for (const { locationId, delta } of getLocationStockDeltas(input)) {
+    await tx.partLocationStock.upsert({
+      where: { partId_locationId: { partId: input.partId, locationId } },
+      create: {
+        workspaceId: input.workspaceId,
+        partId: input.partId,
+        locationId,
+        quantity: delta
+      },
+      update: { quantity: { increment: delta } }
+    });
+  }
 }
 
 /**
@@ -710,15 +756,6 @@ async function relocateReservationsForTransfer(
     where: { id: { in: assignments.map((assignment) => assignment.id) } },
     data: { sourceLocationId: input.toLocationId }
   });
-}
-
-function addBalance(
-  balances: Map<string, Prisma.Decimal>,
-  locationId: string,
-  delta: Prisma.Decimal
-) {
-  const current = balances.get(locationId) ?? new Prisma.Decimal(0);
-  balances.set(locationId, current.plus(delta));
 }
 
 function normalizeOptionalText(value: string | null) {
