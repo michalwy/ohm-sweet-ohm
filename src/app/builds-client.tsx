@@ -101,6 +101,7 @@ export type BuildsCopy = {
   permissionDenied: string;
   databaseUnavailable: string;
   invalidInput: string;
+  actionFailed: string;
   createdToast: string;
   bom: string;
   designators: string;
@@ -190,6 +191,15 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "part-does-not-match-spec": return copy.partDoesNotMatchSpec;
     case "workspace-permission-denied": return copy.permissionDenied;
     case "database-unavailable": return copy.databaseUnavailable;
+    // A failure the server could not complete, with its detail kept in the server log (#379).
+    case "internal-error":
+    case "start-failed":
+    case "assemble-failed":
+    case "reassign-failed":
+    case "cancel-failed":
+    case "delete-failed":
+    case "allocation-failed":
+      return copy.actionFailed;
     default: return copy.invalidInput;
   }
 }

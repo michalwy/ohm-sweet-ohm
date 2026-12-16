@@ -1,6 +1,6 @@
 "use server";
 
-
+import { toActionErrorCode } from "@/server/actionErrors";
 import { parseActionInput } from "@/server/api/actionInput";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
@@ -151,10 +151,7 @@ function getErrorState(error: string): InventoryActionResult<never> {
   };
 }
 
+/** A domain code is passed on; anything else is logged and reported as `internal-error` (#379). */
 function getInventoryActionError(error: unknown) {
-  if (!(error instanceof Error)) {
-    return "database-unavailable";
-  }
-
-  return error.message.replaceAll("_", "-");
+  return toActionErrorCode(error, "internal-error");
 }

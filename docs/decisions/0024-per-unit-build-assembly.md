@@ -68,6 +68,13 @@ plan) and its per-line editing semantics are unchanged.
 - A new `assembleBuildUnit` assembles every not-yet-assembled row for one
   `unitIndex` across all of the build's lines in a single transaction — the
   "assemble this whole board" convenience the per-unit UI needs.
+- *(Amended 2026-12-16, #379.)* Assembly still writes **one `ISSUE` movement of
+  one per assembled designator**, with the designator and unit in its note, but
+  writes a whole unit's rows together (`issueSingleUnitsWithinTx`): the number
+  of statements no longer grows with the designators or the parts, so a unit of
+  600 designators assembles in about 0.3 s instead of failing at the
+  transaction's 5 s limit. The totals per part and location and the
+  per-designator assembled record are unchanged.
 - `reassignDesignatorAssignment` is unchanged in shape: it already overrides a
   single not-yet-assembled row by id. The row now happens to represent one
   physical unit instead of a batch, so overriding a designator's part now

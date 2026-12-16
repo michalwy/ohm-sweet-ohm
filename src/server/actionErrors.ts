@@ -1,0 +1,20 @@
+/**
+ * The error code an action hands back for something it threw (#379). Domain code throws
+ * `new Error("<code>")`, a fixed kebab-case code (some older ones carry an underscore, passed on in
+ * kebab case as the actions always did); that code is returned. Anything else — a database error,
+ * an expired transaction, a bug — carries text that can name source files, queries or data, so it
+ * is logged on the server and the caller gets `fallback` instead.
+ *
+ * Pure apart from the log, so unit tests can load it. The REST and MCP adapters do the same in
+ * `toOperationFailure` (`src/server/api/execute.ts`).
+ */
+export function toActionErrorCode(error: unknown, fallback: string): string {
+  if (error instanceof Error && actionErrorCode.test(error.message)) {
+    return error.message.replaceAll("_", "-");
+  }
+
+  console.error("Unexpected error in an action", error);
+  return fallback;
+}
+
+const actionErrorCode = /^[a-z0-9]+([_-][a-z0-9]+)*$/;

@@ -1,6 +1,6 @@
 "use server";
 
-
+import { toActionErrorCode } from "@/server/actionErrors";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import type { LocationGeneratorLevel } from "@/lib/locationGenerator";
 import { parseActionInput } from "@/server/api/actionInput";
@@ -174,10 +174,7 @@ function getErrorState(error: string): LocationActionResult<never> {
   };
 }
 
+/** A domain code is passed on; anything else is logged and reported as `internal-error` (#379). */
 function getLocationActionError(error: unknown) {
-  if (!(error instanceof Error)) {
-    return "database-unavailable";
-  }
-
-  return error.message.replaceAll("_", "-");
+  return toActionErrorCode(error, "internal-error");
 }

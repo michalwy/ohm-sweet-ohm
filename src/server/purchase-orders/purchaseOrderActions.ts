@@ -1,5 +1,6 @@
 "use server";
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
   addAdditionalCost,
@@ -473,7 +474,8 @@ function failure(error: unknown): PurchaseOrderActionResult<never> {
       submittedAt: Date.now()
     };
   }
-  return { ok: false, error: error.message.replaceAll("_", "-"), submittedAt: Date.now() };
+  // A domain code is passed on; anything else is logged and reported as `internal-error` (#379).
+  return { ok: false, error: toActionErrorCode(error, "internal-error"), submittedAt: Date.now() };
 }
 
 export async function saveManualExchangeRateForWorkspace(input: {

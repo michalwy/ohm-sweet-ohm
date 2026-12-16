@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import { groupByAmount } from "@/server/db/groupByAmount";
 import { prisma } from "@/server/db/prisma";
 import {
   decodeListCursor,
@@ -267,15 +268,30 @@ async function getValidatedLocations(
   toLocationId: string | null;
 }
 ) {
-  const ids = [input.fromLocationId, input.toLocationId].filter(
-    (id): id is string => Boolean(id)
-  );
+  await assertMovementLocations(db, {
+    workspaceId: input.workspaceId,
+    locationIds: [input.fromLocationId, input.toLocationId].filter((id): id is string => Boolean(id))
+  });
+
+  return {
+    fromLocationId: input.fromLocationId,
+    toLocationId: input.toLocationId
+  };
+}
+
+/**
+ * Every location a movement books into or out of must exist in the workspace, not be archived and
+ * be assignable: `location-not-found`, `location-archived`, `location-not-assignable` otherwise.
+ * One query for any number of locations.
+ */
+async function assertMovementLocations(
+  db: Prisma.TransactionClient,
+  input: { workspaceId: string; locationIds: string[] }
+) {
+  const ids = [...new Set(input.locationIds)];
 
   if (ids.length === 0) {
-    return {
-      fromLocationId: input.fromLocationId,
-      toLocationId: input.toLocationId
-    };
+    return;
   }
 
   const locations = await db.storageLocation.findMany({
@@ -290,7 +306,7 @@ async function getValidatedLocations(
     }
   });
 
-  if (locations.length !== new Set(ids).size) {
+  if (locations.length !== ids.length) {
     throw new Error("location-not-found");
   }
 
@@ -301,11 +317,6 @@ async function getValidatedLocations(
   if (locations.some((location) => !location.isAssignable)) {
     throw new Error("location-not-assignable");
   }
-
-  return {
-    fromLocationId: input.fromLocationId,
-    toLocationId: input.toLocationId
-  };
 }
 
 async function assertLocationBalanceRules(
@@ -489,6 +500,172 @@ export async function applyMovementToLocationStock(
         quantity: delta
       },
       update: { quantity: { increment: delta } }
+    });
+  }
+}
+
+/**
+ * `applyMovementToLocationStock` for many movements at once (#379): the same rows end up with the
+ * same balances, in a number of statements that does not grow with the number of movements — one
+ * read, one insert for the rows that do not exist yet, and one update per distinct net change.
+ * A location a movement touched gets its row even when the net change is zero (ADR 0034).
+ */
+export async function applyMovementsToLocationStock(
+  tx: Prisma.TransactionClient,
+  input: {
+    workspaceId: string;
+    movements: Array<{
+      partId: string;
+      entryType: InventoryEntryType;
+      quantity: Prisma.Decimal;
+      fromLocationId: string | null;
+      toLocationId: string | null;
+    }>;
+  }
+) {
+  const changes = new Map<string, { partId: string; locationId: string; delta: Prisma.Decimal }>();
+  for (const movement of input.movements) {
+    for (const { locationId, delta } of getLocationStockDeltas(movement)) {
+      const key = getPartLocationKey(movement.partId, locationId);
+      const change = changes.get(key);
+      if (change) {
+        change.delta = change.delta.plus(delta);
+      } else {
+        changes.set(key, { partId: movement.partId, locationId, delta });
+      }
+    }
+  }
+  if (changes.size === 0) return;
+
+  const pairs = [...changes.values()];
+  const existing = await tx.partLocationStock.findMany({
+    where: {
+      workspaceId: input.workspaceId,
+      partId: { in: [...new Set(pairs.map((pair) => pair.partId))] },
+      locationId: { in: [...new Set(pairs.map((pair) => pair.locationId))] }
+    },
+    select: { partId: true, locationId: true }
+  });
+  const existingKeys = new Set(existing.map((row) => getPartLocationKey(row.partId, row.locationId)));
+
+  const missing = pairs.filter((pair) => !existingKeys.has(getPartLocationKey(pair.partId, pair.locationId)));
+  if (missing.length > 0) {
+    await tx.partLocationStock.createMany({
+      data: missing.map((pair) => ({
+        workspaceId: input.workspaceId,
+        partId: pair.partId,
+        locationId: pair.locationId,
+        quantity: pair.delta
+      }))
+    });
+  }
+
+  const byDelta = groupByAmount(
+    new Map(
+      pairs
+        .filter((pair) => existingKeys.has(getPartLocationKey(pair.partId, pair.locationId)))
+        .map((pair) => [pair, pair.delta] as const)
+    )
+  );
+  for (const { amount, keys } of byDelta) {
+    await tx.partLocationStock.updateMany({
+      where: {
+        workspaceId: input.workspaceId,
+        OR: keys.map((pair) => ({ partId: pair.partId, locationId: pair.locationId }))
+      },
+      data: { quantity: { increment: amount } }
+    });
+  }
+}
+
+/**
+ * Many issues of one unit each, inside the caller's transaction (#379): what
+ * `createInventoryEntryWithinTx` does for one `ISSUE` of quantity 1, for any number of them, in a
+ * number of statements that grows with neither the number of issues nor the number of parts. Each
+ * issue is still its own movement with its own note (assembly keeps one per designator, ADR 0024).
+ *
+ * The parts are locked (in id order) before any balance is read, as a single movement does. The
+ * whole batch is refused, with the codes a single issue has, when a part or a location is not
+ * usable or a location holds fewer units of a part than the batch takes from it
+ * (`insufficient-stock`).
+ */
+export async function issueSingleUnitsWithinTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    workspaceId: string;
+    createdByUserId: string | null;
+    issues: Array<{ partId: string; fromLocationId: string; note: string | null }>;
+  }
+) {
+  if (input.issues.length === 0) return;
+
+  const perPart = new Map<string, number>();
+  const perPartLocation = new Map<string, { partId: string; locationId: string; count: number }>();
+  for (const issue of input.issues) {
+    perPart.set(issue.partId, (perPart.get(issue.partId) ?? 0) + 1);
+    const key = getPartLocationKey(issue.partId, issue.fromLocationId);
+    const pair = perPartLocation.get(key);
+    if (pair) {
+      pair.count += 1;
+    } else {
+      perPartLocation.set(key, { partId: issue.partId, locationId: issue.fromLocationId, count: 1 });
+    }
+  }
+  const partIds = [...perPart.keys()];
+
+  const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id
+    FROM "Part"
+    WHERE "workspaceId" = ${input.workspaceId}
+      AND id IN (${Prisma.join(partIds)})
+    ORDER BY id
+    FOR UPDATE
+  `;
+  if (locked.length !== partIds.length) {
+    throw new Error("part-not-found");
+  }
+
+  await assertMovementLocations(tx, {
+    workspaceId: input.workspaceId,
+    locationIds: [...perPartLocation.values()].map((pair) => pair.locationId)
+  });
+
+  const balances = await getLocationBalancesForParts(tx, { workspaceId: input.workspaceId, partIds });
+  for (const { partId, locationId, count } of perPartLocation.values()) {
+    const balance = balances.get(partId)?.get(locationId) ?? new Prisma.Decimal(0);
+    if (balance.lessThan(count)) {
+      throw new Error("insufficient-stock");
+    }
+  }
+
+  await tx.inventoryEntry.createMany({
+    data: input.issues.map((issue) => ({
+      workspaceId: input.workspaceId,
+      partId: issue.partId,
+      entryType: "ISSUE" as const,
+      quantity: new Prisma.Decimal(1),
+      fromLocationId: issue.fromLocationId,
+      toLocationId: null,
+      note: normalizeOptionalText(issue.note),
+      createdByUserId: input.createdByUserId
+    }))
+  });
+
+  await applyMovementsToLocationStock(tx, {
+    workspaceId: input.workspaceId,
+    movements: [...perPartLocation.values()].map((pair) => ({
+      partId: pair.partId,
+      entryType: "ISSUE" as const,
+      quantity: new Prisma.Decimal(pair.count),
+      fromLocationId: pair.locationId,
+      toLocationId: null
+    }))
+  });
+
+  for (const { amount, keys } of groupByAmount(perPart)) {
+    await tx.part.updateMany({
+      where: { workspaceId: input.workspaceId, id: { in: keys } },
+      data: { currentStock: { decrement: amount } }
     });
   }
 }

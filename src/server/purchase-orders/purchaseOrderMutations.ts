@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
-import { prisma } from "@/server/db/prisma";
+import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
 import {
   convertToWorkspacePrimary,
   getExchangeRate,
@@ -1363,7 +1363,8 @@ export async function receiveItems(input: {
   // One transaction for the whole delivery: the order row is locked first, every item is
   // validated against what is in the database now, and only then is anything written, so a
   // refused item leaves no trace of the others and an overlapping receive of the same order
-  // sees what this one received (#370).
+  // sees what this one received (#370). Its work grows with the delivery, so it has the longer
+  // limit (#379).
   return prisma.$transaction(async (tx) => {
     const orderPricing = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderReceivable(orderPricing.status);
@@ -1545,7 +1546,7 @@ export async function receiveItems(input: {
         data: { status: "RECEIVED", receivedAt: new Date() }
       });
     }
-  });
+  }, LARGE_TRANSACTION_OPTIONS);
 }
 
 function assertOrderReceivable(status: string) {
