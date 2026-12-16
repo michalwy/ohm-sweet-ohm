@@ -51,9 +51,10 @@ parallel disagree on order and on the schema they start from.
 
 ## Starting threads
 
-**At most 3 threads at once** (the owner, 2026-11-23, #247). Count the threads still working in the
-Project's own list before starting another; when three are running, the next ready issue waits for
-one to finish.
+**There is no limit on concurrent threads** (the owner, 2026-12-16; it was three from 2026-11-23, #247).
+Start every ready issue. Choose each thread's model and effort yourself, best fit for the task; when
+handing a new task to a running thread, first check its model and effort fit, else start a new thread.
+Never start two issues that each add a database migration at once.
 
 Highest priority first (`priority: high`, then `priority: low`, then unlabelled — there is no
 `priority: medium`); **product first** — process and documentation work
@@ -144,7 +145,6 @@ A review does not merge, close or rebase a Renovate pull request itself, and doe
 
 **Every Monday after Renovate's window (after 6:00 Europe/Warsaw), start one *dependency review*
 thread** for the Renovate pull requests awaiting human review, without asking the owner (the owner,
-2026-11-24, #255). Its brief is [`dependency-review.md`](dependency-review.md); there is no issue. It
-counts toward the three threads at once; when none is waiting, start none. It merges what is safe and
+2026-11-24, #255). Its brief is [`dependency-review.md`](dependency-review.md); there is no issue. when none is waiting, start none. It merges what is safe and
 replies with what it escalates — majors and risky updates (authentication, DigiKey and TME) — which
 you take to the owner one at a time.

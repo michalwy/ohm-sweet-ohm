@@ -30,7 +30,7 @@ whole CI. That filled the CI queue, and the pull requests it kept fresh still wa
 conversation starts one *dependency review* thread** for the Renovate pull requests awaiting human
 review — every open pull request by `renovate[bot]` that does not automerge, plus any automerging one
 that is stuck (red, or green and unmerged). It starts it without asking the owner, as part of backlog
-review ([`backlog-review.md`](backlog-review.md)), and it counts toward the three threads at once.
+review ([`backlog-review.md`](backlog-review.md)).
 If no Renovate pull request is waiting, no thread is started. There is no issue for a dependency
 review: the thread's brief is this page, and its role is *dependency review*.
 

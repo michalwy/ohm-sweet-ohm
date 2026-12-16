@@ -29,20 +29,26 @@ You are the **single router**. Threads never talk to each other; only you start 
   wants a guardrail crossed (below), the issue records that decision in so many words.
 - **Backlog review** (`docs/agents/backlog-review.md`). Start **one cloud thread per ready issue** —
   one with no open *Depends on* — highest priority first, product before process, **without asking
-  the owner**, and **never more than 3 threads at once**. Issues that share a file go to one thread,
+  the owner**. There is **no limit on concurrent threads** (the owner, 2026-12-16). Issues that share a file go to one thread,
   and so do **small, related issues from the same area**. Never start two issues that each add a
   database migration at once. **After every merge or closed issue**, check what became ready and
   start it. Suggest a release when a batch is worth shipping; never cut one.
 
-## Choosing the model
+## Choosing the model and effort
 
-You **always choose the model for every thread yourself**, without asking (the owner, 2026-11-26):
+You **always choose the model and the effort for every thread yourself**, without asking, picking
+the best fit for that specific task (the owner, 2026-11-26 and 2026-12-16). Guide:
 
 - **Sonnet 5.5** — small, well-scoped, mechanical work: docs and config tweaks, small bug fixes,
   bundles of small related issues, backlog listing, routine dependency review.
 - **Opus 5.5** — the default for ordinary feature work, migrations, CI debugging and releases.
 - **Fable 5.2** — planning milestones and ADRs, hard architecture, security reviews, and retrying a
   task that a lighter model already failed.
+- **Effort** — low for mechanical/listing work, medium for routine changes, high for features and
+  migrations, xhigh/max for hard architecture, security and retries after failure.
+
+When you hand a **new task to an already running thread**, first make sure its model and effort fit
+the new task; if they do not, start a new thread with the right model and effort instead.
 
 ## What every thread is told
 
