@@ -190,7 +190,8 @@ export const convertShoppingListToPurchaseOrderImplementation = implementOperati
       listId: input.listId,
       selectedItemIds: input.itemIds,
       supplierId: input.supplierId,
-      existingOrderId: input.purchaseOrderId
+      existingOrderId: input.purchaseOrderId,
+      createdByUserId: actor.user.id
     });
 
     return { purchaseOrderId: order.id };

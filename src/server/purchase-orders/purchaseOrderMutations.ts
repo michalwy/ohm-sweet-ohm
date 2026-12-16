@@ -655,13 +655,16 @@ export async function updatePurchaseOrder(input: {
     const updated = await tx.purchaseOrder.update({
       where: { id: input.orderId },
       data: {
+        // A field left out stays as it is; null clears it.
         ...(input.supplierId ? { supplierId: input.supplierId } : {}),
-        orderNumber: normalizeOptionalText(input.orderNumber),
-        supplierOrderNumber: normalizeOptionalText(input.supplierOrderNumber),
-        currency: normalizeOptionalText(input.currency),
+        ...(input.orderNumber !== undefined ? { orderNumber: normalizeOptionalText(input.orderNumber) } : {}),
+        ...(input.supplierOrderNumber !== undefined
+          ? { supplierOrderNumber: normalizeOptionalText(input.supplierOrderNumber) }
+          : {}),
+        ...(input.currency !== undefined ? { currency: normalizeOptionalText(input.currency) } : {}),
         ...(newTaxRate !== undefined ? { taxRate: newTaxRate } : {}),
         ...(input.orderedAt !== undefined ? { orderedAt: input.orderedAt } : {}),
-        notes: normalizeOptionalText(input.notes)
+        ...(input.notes !== undefined ? { notes: normalizeOptionalText(input.notes) } : {})
       }
     });
     if (needsRateRecompute) {
@@ -1465,7 +1468,8 @@ export async function receiveItems(input: {
       let allocatedPerUnitGrossPrimary: Prisma.Decimal | null = null;
       if (orderItem.unitPrice != null || allocatedPerUnit) {
         unitCost = (orderItem.unitPrice ?? new Prisma.Decimal(0)).plus(allocatedPerUnit ?? new Prisma.Decimal(0));
-        costCurrency = orderItem.currency ?? orderPricing.currency ?? null;
+        // An order without a currency is priced in the primary currency, as its totals are (#373).
+        costCurrency = orderItem.currency ?? orderPricing.currency ?? primaryCurrency;
         if (costCurrency) {
           if (costCurrency === primaryCurrency) {
             unitCostPrimary = unitCost;
@@ -1475,7 +1479,7 @@ export async function receiveItems(input: {
         }
       }
       if (allocatedPerUnitGross) {
-        costCurrency = costCurrency ?? orderItem.currency ?? orderPricing.currency ?? null;
+        costCurrency = costCurrency ?? orderItem.currency ?? orderPricing.currency ?? primaryCurrency;
         if (costCurrency) {
           if (costCurrency === primaryCurrency) {
             allocatedPerUnitGrossPrimary = allocatedPerUnitGross;

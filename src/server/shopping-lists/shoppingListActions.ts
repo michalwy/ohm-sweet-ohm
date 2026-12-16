@@ -220,7 +220,8 @@ export async function convertShoppingListToOrderForWorkspace(input: {
       listId: input.listId,
       selectedItemIds: input.selectedItemIds,
       supplierId: input.supplierId,
-      existingOrderId: input.existingOrderId
+      existingOrderId: input.existingOrderId,
+      createdByUserId: context.user.id
     });
     return success({ purchaseOrderId: order.id });
   } catch (error) {
