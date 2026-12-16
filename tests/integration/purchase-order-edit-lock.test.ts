@@ -355,7 +355,7 @@ describe("purchase orders — locked once anything is received (#407)", () => {
     assert.deepEqual(await counters(partAId), { planned: 0, onOrder: 4 });
   });
 
-  test("only the notes of a partly received order can still change", async () => {
+  test("only the notes and the supplier's order number of a partly received order can still change", async () => {
     const fixture = await createFixture("order-fields");
     const { workspaceId, otherSupplierId } = fixture;
     const { orderId } = await createPartlyReceivedOrder(fixture);
@@ -371,10 +371,11 @@ describe("purchase orders — locked once anything is received (#407)", () => {
       currency: before.currency,
       notes: "Second parcel on Monday"
     });
+    // The supplier's order number stays editable (the owner, 2026-12-16, #407).
+    await updatePurchaseOrder({ workspaceId, orderId, supplierOrderNumber: "S-1" });
 
     await assert.rejects(() => updatePurchaseOrder({ workspaceId, orderId, supplierId: otherSupplierId }), LOCKED);
     await assert.rejects(() => updatePurchaseOrder({ workspaceId, orderId, orderNumber: "PO-OTHER" }), LOCKED);
-    await assert.rejects(() => updatePurchaseOrder({ workspaceId, orderId, supplierOrderNumber: "S-1" }), LOCKED);
     await assert.rejects(() => updatePurchaseOrder({ workspaceId, orderId, taxRate: "23" }), LOCKED);
     await assert.rejects(
       () => updatePurchaseOrder({ workspaceId, orderId, orderedAt: new Date("2026-01-02T00:00:00Z") }),
@@ -385,7 +386,7 @@ describe("purchase orders — locked once anything is received (#407)", () => {
     assert.equal(after.notes, "Second parcel on Monday");
     assert.equal(after.supplierId, before.supplierId);
     assert.equal(after.orderNumber, before.orderNumber);
-    assert.equal(after.supplierOrderNumber, before.supplierOrderNumber);
+    assert.equal(after.supplierOrderNumber, "S-1");
     assert.equal(after.taxRate, before.taxRate);
     assert.equal(after.orderedAt?.getTime(), before.orderedAt?.getTime());
   });

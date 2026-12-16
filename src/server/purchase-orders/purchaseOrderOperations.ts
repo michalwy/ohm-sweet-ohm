@@ -25,7 +25,7 @@ const NUMERIC_FILTER_PATTERN = /^(eq|neq|gt|gte|lt|lte):[^:]+$|^(between|not-bet
 const lockedAfterReceiptSchema = z
   .boolean()
   .describe(
-    "True once anything on the order was received: from then on only its notes can change. Items, prices, additional costs and the other order fields are fixed, and it can no longer be reverted to draft or deleted (order-locked-after-receipt)."
+    "True once anything on the order was received: from then on only its notes and supplierOrderNumber can change. Items, prices, additional costs and the other order fields are fixed, and it can no longer be reverted to draft or deleted (order-locked-after-receipt)."
   );
 
 const statusSchema = z
@@ -272,7 +272,7 @@ export const createPurchaseOrderOperation = defineOperation({
 export const updatePurchaseOrderOperation = defineOperation({
   name: "update_purchase_order",
   description:
-    "Change a purchase order that is not received yet. Only the fields sent change; null clears a field. The currency is fixed once the order exists. orderedAt can be changed only on an ordered order, and re-converts its prices at that day's exchange rate. Once anything on the order is received (lockedAfterReceipt), only notes can change; any other field sent with a new value fails with order-locked-after-receipt.",
+    "Change a purchase order that is not received yet. Only the fields sent change; null clears a field. The currency is fixed once the order exists. orderedAt can be changed only on an ordered order, and re-converts its prices at that day's exchange rate. Once anything on the order is received (lockedAfterReceipt), only notes and supplierOrderNumber can change; any other field sent with a new value fails with order-locked-after-receipt.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -414,7 +414,7 @@ export const markPurchaseOrderOrderedOperation = defineOperation({
 export const receivePurchaseOrderItemsOperation = defineOperation({
   name: "receive_purchase_order_items",
   description:
-    "Receive items of an ordered purchase order, in full or in part, into storage locations: each part item becomes a stock receipt at that location, with its unit cost (including its share of the additional costs). From the first receipt on, only the order's notes can change (lockedAfterReceipt). Once every item is received in full, the order becomes RECEIVED.",
+    "Receive items of an ordered purchase order, in full or in part, into storage locations: each part item becomes a stock receipt at that location, with its unit cost (including its share of the additional costs). From the first receipt on, only the order's notes and supplierOrderNumber can change (lockedAfterReceipt). Once every item is received in full, the order becomes RECEIVED.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
