@@ -1,17 +1,15 @@
 import "server-only";
 
 import {
+  McpServer,
   ProtocolError,
   ProtocolErrorCode,
-  ResourceNotFoundError,
-  Server,
   WebStandardStreamableHTTPServerTransport,
   createMcpHandler,
   isLegacyRequest,
   type CallToolResult,
   type McpRequestContext,
   type ReadResourceResult,
-  type Resource,
   type Tool,
   type ToolAnnotations
 } from "@modelcontextprotocol/server";
@@ -49,6 +47,7 @@ import {
   MCP_APP_RESOURCE_META,
   renderMcpAppView
 } from "@/server/mcp/apps/viewDocument";
+import { getMcpSkills, type McpSkills } from "@/server/mcp/skills";
 import {
   chooseCallWorkspace,
   splitWorkspaceArgument,
@@ -78,6 +77,10 @@ import {
  * **MCP App views** (#355, ADR 0033): a tool declared with a `view` names its `ui://` resource in
  * `_meta.ui` of its `tools/list` entry, and the server offers those views as resources. A host
  * without MCP Apps ignores both; no tool's result changes.
+ *
+ * **Skills** (#351): the server declares MCP's Skills extension and serves the plugin's skills
+ * (#350) from the same folder (`skills.ts`). A client that does not load skills still gets every
+ * tool; the skills only describe workflows over them.
  */
 
 const SERVER_INFO = { name: "ohm-sweet-ohm", title: "OhmSweetOhm" };
@@ -116,7 +119,7 @@ export async function handleMcpRequest(
   const offered = (await isInstanceAdmin(connection.userActor.user.id))
     ? [...tools, ...adminTools]
     : tools;
-  const caller: McpCaller = { ...connection, tools: offered };
+  const caller: McpCaller = { ...connection, tools: offered, skills: await getMcpSkills() };
 
   if (await isLegacyRequest(request)) {
     return serveLegacyRequest(request, caller);
@@ -141,7 +144,7 @@ type McpConnection = {
 };
 
 /** A connection and the tools offered to it: what the factory needs. */
-type McpCaller = McpConnection & { tools: readonly McpTool[] };
+type McpCaller = McpConnection & { tools: readonly McpTool[]; skills: McpSkills };
 
 const CALLER = "ohmSweetOhmCaller";
 
@@ -158,7 +161,7 @@ const modernHandler = createMcpHandler(
       throw new Error("An MCP request reached the server without an authenticated caller.");
     }
 
-    return createMcpServer(caller, caller.tools);
+    return createMcpServer(caller, caller.tools, caller.skills);
   },
   { legacy: "reject" }
 );
@@ -169,7 +172,7 @@ const modernHandler = createMcpHandler(
  * answer the same request as an event stream (ADR 0032 § 2 allows either).
  */
 async function serveLegacyRequest(request: Request, caller: McpCaller) {
-  const server = createMcpServer(caller, caller.tools);
+  const server = createMcpServer(caller, caller.tools, caller.skills);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true
@@ -244,19 +247,35 @@ export function mcpUnauthorizedResponse(tokenPresented: boolean) {
   });
 }
 
-/** An MCP server whose tools all run as the connection's caller. */
-export function createMcpServer(connection: McpConnection, tools: readonly McpTool[]) {
-  const server = new Server(
+/**
+ * An MCP server whose tools all run as the connection's caller.
+ *
+ * Built on the SDK's `McpServer` (#351), because the Skills extension attaches to one; the tools are
+ * still answered by the low-level handlers below, so their wire shape is unchanged. The views and
+ * the skills' files are its resources.
+ */
+export function createMcpServer(
+  connection: McpConnection,
+  tools: readonly McpTool[],
+  skills: McpSkills
+) {
+  const mcp = new McpServer(
     // The app's real version (#346): "dev" outside a release.
     { ...SERVER_INFO, version: getAppVersion() },
     {
-      capabilities: { tools: {}, resources: {} },
+      // Tools are declared below, not here: declared here, `McpServer` would install its own tool
+      // handlers (and `listChanged`). A stateless server never tells a client that a list changed.
+      capabilities: { resources: { listChanged: false } },
       instructions: INSTRUCTIONS,
       // The tool list differs per caller (an instance administrator is offered more tools), so on
       // revision 2026-07-28 it is declared private: no shared cache may store it (ADR 0032 § 2).
       cacheHints: { "tools/list": { ttlMs: 0, cacheScope: "private" } }
     }
   );
+  const server = mcp.server;
+
+  server.registerCapabilities({ tools: {} });
+
   const toolsByName = new Map(tools.map((tool) => [tool.implementation.operation.name, tool]));
 
   server.setRequestHandler("tools/list", async () => ({
@@ -265,32 +284,26 @@ export function createMcpServer(connection: McpConnection, tools: readonly McpTo
 
   // The MCP App views of the offered tools (#355): static pages, the same for every caller. A view
   // holds no data; what it shows comes from tool calls, which are checked as any other call.
-  const views = offeredViews(tools);
+  for (const view of offeredViews(tools)) {
+    mcp.registerResource(
+      view.name,
+      view.uri,
+      { title: view.title, description: view.description, mimeType: MCP_APP_MIME_TYPE },
+      async (): Promise<ReadResourceResult> => ({
+        contents: [
+          {
+            uri: view.uri,
+            mimeType: MCP_APP_MIME_TYPE,
+            text: renderMcpAppView(view),
+            _meta: MCP_APP_RESOURCE_META
+          }
+        ]
+      })
+    );
+  }
 
-  server.setRequestHandler("resources/list", async () => ({
-    resources: views.map(describeView)
-  }));
-
-  server.setRequestHandler("resources/templates/list", async () => ({ resourceTemplates: [] }));
-
-  server.setRequestHandler("resources/read", async (request): Promise<ReadResourceResult> => {
-    const view = views.find((candidate) => candidate.uri === request.params.uri);
-
-    if (!view) {
-      throw new ResourceNotFoundError(request.params.uri, `Resource not found: ${request.params.uri}`);
-    }
-
-    return {
-      contents: [
-        {
-          uri: view.uri,
-          mimeType: MCP_APP_MIME_TYPE,
-          text: renderMcpAppView(view),
-          _meta: MCP_APP_RESOURCE_META
-        }
-      ]
-    };
-  });
+  // The skills (#351): `skills/list`, `skills/get`, and their files through `resources/read`.
+  skills.attach(mcp);
 
   server.setRequestHandler("tools/call", async (request): Promise<CallToolResult> => {
     const tool = toolsByName.get(request.params.name);
@@ -343,7 +356,7 @@ export function createMcpServer(connection: McpConnection, tools: readonly McpTo
     };
   });
 
-  return server;
+  return mcp;
 }
 
 function toolError(error: OperationError): CallToolResult {
@@ -405,16 +418,6 @@ function offeredViews(tools: readonly McpTool[]): McpAppView[] {
   const names = [...new Set(tools.flatMap((tool) => (tool.view ? [tool.view] : [])))];
 
   return names.map(getMcpAppView);
-}
-
-function describeView(view: McpAppView): Resource {
-  return {
-    uri: view.uri,
-    name: view.name,
-    title: view.title,
-    description: view.description,
-    mimeType: MCP_APP_MIME_TYPE
-  };
 }
 
 export function toAnnotations(title: string, behavior: McpToolBehavior): ToolAnnotations {
