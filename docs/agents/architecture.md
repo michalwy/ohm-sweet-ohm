@@ -425,7 +425,8 @@ What a client sees on the wire is recorded (`tests/integration/records/`, `testi
   category.
 - Per-location stock (ADR 0034, #378): `PartLocationStock` is derived from `InventoryEntry` and never
   edited on its own. Whatever writes an `InventoryEntry` calls `applyMovementToLocationStock` in the
-  same transaction; read balances with `getPartLocationBalancesWithDb`, never by summing the history.
+  same transaction (`applyMovementsToLocationStock` for a batch, #379); read balances with
+  `getPartLocationBalancesWithDb`, never by summing the history.
 - Archived locations (ADR 0013): a location can be archived only when stock is zero for every part;
   archived locations stay visible in stock read views and cannot be used in new stock movements.
 - Default locations (#37, #39): a part's own `defaultLocationId` wins; a part with none falls back to
@@ -435,7 +436,20 @@ What a client sees on the wire is recorded (`tests/integration/records/`, `testi
   (`src/lib/defaultLocation.ts`): the receive-order dialog and a build's output location.
 - Build mutations (ADR 0021, #371): a new one runs in `runBuildTransaction` and calls
   `lockBuildOrThrow` before it reads the build's state or rows, then locks parts; never check a
-  build's state outside its transaction. Refusals are thrown as `BuildActionError`.
+  build's state outside its transaction. Refusals are thrown as `BuildActionError`; anything that is
+  not a domain code is logged and returned as the action's fixed `…-failed` code, never as its text
+  (#379).
+- Work that grows with a build is written in batches (#379): starting a build and assembling rows
+  send a number of statements that grows with neither the designators nor the parts — the
+  assignment rows in one `createMany`, the issues through `issueSingleUnitsWithinTx` (one `ISSUE` of
+  one per designator, ADR 0024), part counters through `groupByAmount` (one `updateMany` per distinct
+  quantity). A new build or stock path does not loop a statement over rows or parts.
+  `tests/integration/build-large.test.ts` counts the statements. The few transactions whose work
+  still grows with the input (starting, assembling, receiving an order) take
+  `LARGE_TRANSACTION_OPTIONS` (30 s) instead of Prisma's 5 s.
+- Server actions return a thrown domain code as it is and anything else as `internal-error`, logged
+  on the server (`toActionErrorCode`, `src/server/actionErrors.ts`, #379), as the API does; never
+  `error.message` of an unknown error.
 
 ## Lists at scale
 

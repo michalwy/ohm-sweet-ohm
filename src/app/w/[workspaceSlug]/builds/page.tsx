@@ -46,6 +46,7 @@ const copy: BuildsCopy = {
   permissionDenied: "You do not have permission to perform this action.",
   databaseUnavailable: "Database is not available.",
   invalidInput: "Check the fields and try again.",
+  actionFailed: "The server could not complete this. Nothing was changed; try again.",
   createdToast: "Build created",
   bom: "Bill of materials",
   designators: "Designators",

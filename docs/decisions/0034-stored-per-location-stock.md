@@ -31,8 +31,10 @@ reads the whole history: it only moves the growth into the database.
 2. **The movement history stays the record**; the row is derived from it and never edited on its own.
    Every writer of an `InventoryEntry` books the same movement into the row **in the same
    transaction**, through one function, `applyMovementToLocationStock`
-   (`src/server/inventory/entryMutations.ts`). Today that is `createInventoryEntryWithinTx` (every
-   receipt, issue, transfer, adjustment, assembly and build output) and the demo preset. A new
+   (`src/server/inventory/entryMutations.ts`), or its batch form `applyMovementsToLocationStock`
+   (#379), which books the net change of many movements per part and location in a few statements.
+   Today that is `createInventoryEntryWithinTx` (every receipt, issue, transfer, adjustment and
+   build output), `issueSingleUnitsWithinTx` (assembly, #379) and the demo preset. A new
    writer must call it too; `tests/integration/part-location-stock.test.ts` compares the stored rows
    with the sum of the movements.
 3. **Every stock read uses the rows**: a part's balances (`getPartLocationBalancesWithDb`), many parts'

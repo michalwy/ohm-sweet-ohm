@@ -2,7 +2,9 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
-import { prisma } from "@/server/db/prisma";
+import { toActionErrorCode } from "@/server/actionErrors";
+import { groupByAmount } from "@/server/db/groupByAmount";
+import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { parseDesignatorRange } from "@/lib/designators";
 import {
@@ -29,7 +31,8 @@ import {
   createInventoryEntryWithinTx,
   getLocationAvailableBalancesForParts,
   getLocationBalancesForParts,
-  getPartLocationBalancesWithDb
+  getPartLocationBalancesWithDb,
+  issueSingleUnitsWithinTx
 } from "@/server/inventory/entryMutations";
 import {
   buildStorageLocationPaths,
@@ -1715,7 +1718,7 @@ export async function deleteBuild({
     }
     await tx.build.delete({ where: { id: buildId } });
     return null;
-  });
+  }, { fallbackError: "delete-failed" });
 }
 
 // --- Mutations: allocation ---
@@ -1850,7 +1853,7 @@ export async function setBuildLineAllocations({
       });
     }
     return null;
-  });
+  }, { fallbackError: "allocation-failed" });
 }
 
 /**
@@ -1966,7 +1969,7 @@ export async function setBuildAllocations({
     );
     if (data.length > 0) await tx.buildLineAllocation.createMany({ data });
     return null;
-  });
+  }, { fallbackError: "allocation-failed" });
 }
 
 /**
@@ -2015,14 +2018,12 @@ async function assertAllocationStock(
     if (available.lessThan(qty)) throw new BuildActionError("insufficient-available-stock");
   }
 
-  const balancesByPart = new Map<string, Map<string, Prisma.Decimal>>();
+  const balancesByPart = await getLocationBalancesForParts(tx, {
+    workspaceId,
+    partIds: [...perPartLocation.values()].map(({ partId }) => partId)
+  });
   for (const { partId, locationId, qty } of perPartLocation.values()) {
-    let balances = balancesByPart.get(partId);
-    if (!balances) {
-      balances = await getPartLocationBalancesWithDb(tx, { workspaceId, partId });
-      balancesByPart.set(partId, balances);
-    }
-    const balance = (balances.get(locationId) ?? new Prisma.Decimal(0)).minus(
+    const balance = (balancesByPart.get(partId)?.get(locationId) ?? new Prisma.Decimal(0)).minus(
       otherByPartLocation.get(partLocationKey(partId, locationId)) ?? 0
     );
     if (balance.lessThan(qty)) throw new BuildActionError("insufficient-location-stock");
@@ -2077,26 +2078,25 @@ export async function startBuild({
       }
 
       // Each (part, source location) balance must physically cover its aggregated requirement.
-      const balancesByPart = new Map<string, Awaited<ReturnType<typeof getPartLocationBalancesWithDb>>>();
+      const balancesByPart = await getLocationBalancesForParts(tx, {
+        workspaceId,
+        partIds: [...requiredByPart.keys()]
+      });
       for (const [key, required] of requiredByPartLocation) {
         const { partId, locationId } = splitPartLocationKey(key);
-        let balances = balancesByPart.get(partId);
-        if (!balances) {
-          balances = await getPartLocationBalancesWithDb(tx, { workspaceId, partId });
-          balancesByPart.set(partId, balances);
-        }
-        const balance = balances.get(locationId) ?? new Prisma.Decimal(0);
+        const balance = balancesByPart.get(partId)?.get(locationId) ?? new Prisma.Decimal(0);
         if (balance.lessThan(required)) {
           throw new BuildActionError("insufficient-location-stock");
         }
       }
 
-      for (const [partId, required] of requiredByPart) {
-        await tx.part.update({
-          where: { id: partId },
+      // One statement per distinct quantity, not per part (#379).
+      for (const { amount, keys } of groupByAmount(requiredByPart)) {
+        await tx.part.updateMany({
+          where: { workspaceId, id: { in: keys } },
           data: {
-            allocatedQty: { decrement: required },
-            reservedQty: { increment: required }
+            allocatedQty: { decrement: amount },
+            reservedQty: { increment: amount }
           }
         });
       }
@@ -2112,30 +2112,28 @@ export async function startBuild({
         }
       });
 
-      // Distribute each line's allocation into per-designator, per-part assignment rows.
-      for (const line of build.lines) {
-        const parsed = parseDesignatorRange(line.designators);
-        const rows = distributeAllocations(
-          parsed.designators,
+      // Distribute each line's allocation into per-designator, per-part assignment rows, written
+      // for the whole build at once (#379).
+      const assignmentRows = build.lines.flatMap((line) =>
+        distributeAllocations(
+          parseDesignatorRange(line.designators).designators,
           build.targetQuantity,
           line.allocations.map((a) => ({
             partId: a.partId,
             sourceLocationId: a.sourceLocationId,
             quantity: a.quantity
           }))
-        );
-        if (rows.length > 0) {
-          await tx.buildDesignatorAssignment.createMany({
-            data: rows.map((row) => ({
-              workspaceId,
-              buildLineItemId: line.id,
-              designator: row.designator,
-              unitIndex: row.unitIndex,
-              partId: row.partId,
-              sourceLocationId: row.sourceLocationId
-            }))
-          });
-        }
+        ).map((row) => ({
+          workspaceId,
+          buildLineItemId: line.id,
+          designator: row.designator,
+          unitIndex: row.unitIndex,
+          partId: row.partId,
+          sourceLocationId: row.sourceLocationId
+        }))
+      );
+      if (assignmentRows.length > 0) {
+        await tx.buildDesignatorAssignment.createMany({ data: assignmentRows });
       }
 
       await tx.build.update({
@@ -2166,45 +2164,58 @@ type BuildForAssembly = {
 };
 
 /**
- * Issue one assignment row's single unit from its source location, release its reservation, and
- * mark it assembled. Shared by {@link assembleDesignator} and {@link assembleBuildUnit}; does not
- * check build completion — callers run that once after all of their rows are issued.
+ * Assemble assignment rows: issue each row's single unit from its source location, release its
+ * reservation and mark it assembled. Shared by {@link assembleDesignator} and
+ * {@link assembleBuildUnit}; does not check build completion — callers run that once after.
+ *
+ * Every row is still its own `ISSUE` of one with its own note (ADR 0024), but the rows are written
+ * together: the number of statements does not grow with the number of rows or of parts (#379), so
+ * a board of hundreds of designators assembles in about the time of one.
  */
-async function issueAssignmentWithinTx(
+async function assembleAssignmentsWithinTx(
   tx: Prisma.TransactionClient,
   {
     workspaceId,
     userId,
     build,
-    assignment
+    assignments
   }: {
     workspaceId: string;
     userId: string;
     build: Pick<BuildForAssembly, "id">;
-    assignment: AssignmentForAssembly;
+    assignments: AssignmentForAssembly[];
   }
 ): Promise<void> {
-  // Conditional on the row still being unassembled: a row is issued once, whatever else races it.
+  // Conditional on the rows still being unassembled: a row is issued once, whatever else races it.
   const marked = await tx.buildDesignatorAssignment.updateMany({
-    where: { id: assignment.id, assembled: false },
+    where: { id: { in: assignments.map((assignment) => assignment.id) }, assembled: false },
     data: { assembled: true, assembledAt: new Date() }
   });
-  if (marked.count !== 1) throw new BuildActionError("designator-already-assembled");
+  if (marked.count !== assignments.length) throw new BuildActionError("designator-already-assembled");
 
-  await createInventoryEntryWithinTx(tx, {
+  const issuedByPart = new Map<string, number>();
+  for (const assignment of assignments) {
+    const partId = assignment.partId as string;
+    issuedByPart.set(partId, (issuedByPart.get(partId) ?? 0) + 1);
+  }
+
+  await issueSingleUnitsWithinTx(tx, {
     workspaceId,
-    partId: assignment.partId as string,
-    entryType: "ISSUE",
-    quantity: "1",
-    fromLocationId: assignment.sourceLocationId,
-    note: `Build ${build.id} — designator ${assignment.designator} (unit ${assignment.unitIndex})`,
-    createdByUserId: userId
+    createdByUserId: userId,
+    issues: assignments.map((assignment) => ({
+      partId: assignment.partId as string,
+      fromLocationId: assignment.sourceLocationId as string,
+      note: `Build ${build.id} — designator ${assignment.designator} (unit ${assignment.unitIndex})`
+    }))
   });
 
-  await tx.part.update({
-    where: { id: assignment.partId as string },
-    data: { reservedQty: { decrement: 1 } }
-  });
+  // The parts are locked by the issue above.
+  for (const { amount, keys } of groupByAmount(issuedByPart)) {
+    await tx.part.updateMany({
+      where: { workspaceId, id: { in: keys } },
+      data: { reservedQty: { decrement: amount } }
+    });
+  }
 }
 
 /**
@@ -2306,7 +2317,7 @@ export async function assembleDesignator({
         throw new BuildActionError("output-location-required");
       }
 
-      await issueAssignmentWithinTx(tx, { workspaceId, userId, build, assignment });
+      await assembleAssignmentsWithinTx(tx, { workspaceId, userId, build, assignments: [assignment] });
       const completed = await checkBuildCompletionWithinTx(tx, { userId, workspaceId, build });
       return { completed };
     },
@@ -2361,9 +2372,7 @@ export async function assembleBuildUnit({
         throw new BuildActionError("build-not-fully-allocated");
       }
 
-      for (const assignment of assignments) {
-        await issueAssignmentWithinTx(tx, { workspaceId, userId, build, assignment });
-      }
+      await assembleAssignmentsWithinTx(tx, { workspaceId, userId, build, assignments });
       const completed = await checkBuildCompletionWithinTx(tx, { userId, workspaceId, build });
       return { completed };
     },
@@ -2582,10 +2591,9 @@ export async function cancelBuild({
         );
 
     await lockParts(tx, workspaceId, [...remainingByPart.keys()]);
-    for (const [partId, amount] of remainingByPart) {
-      if (amount === 0) continue;
-      await tx.part.update({
-        where: { id: partId },
+    for (const { amount, keys } of groupByAmount(remainingByPart)) {
+      await tx.part.updateMany({
+        where: { workspaceId, id: { in: keys } },
         data: { [releaseField]: { decrement: amount } }
       });
     }
@@ -2604,7 +2612,7 @@ export async function cancelBuild({
       data: { state: "CANCELLED", cancelledAt: new Date() }
     });
     return null;
-  });
+  }, { fallbackError: "cancel-failed" });
 }
 
 // --- Shared helpers ---
@@ -2618,22 +2626,21 @@ class BuildActionError extends Error {
 }
 
 /**
- * Run a build mutation in one transaction and turn a {@link BuildActionError} into the action's
- * error result. With `fallbackError`, any other error is returned as its message (or the fallback)
- * instead of being thrown — the behaviour these actions had before #371.
+ * Run a build mutation in one transaction and turn what it throws into the action's error result: a
+ * {@link BuildActionError} or a domain code thrown by shared inventory code (`insufficient-stock`,
+ * `location-archived`, …) is returned as it is; anything else — a database error, an expired
+ * transaction — is logged and returned as the fixed `fallbackError`, never as its text (#379).
+ * The transaction gets the longer limit for work that grows with the build.
  */
 async function runBuildTransaction<T>(
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
-  options: { fallbackError?: string } = {}
+  options: { fallbackError: string }
 ): Promise<ActionResult<T>> {
   try {
-    return { ok: true, data: await prisma.$transaction(fn) };
+    return { ok: true, data: await prisma.$transaction(fn, LARGE_TRANSACTION_OPTIONS) };
   } catch (error) {
     if (error instanceof BuildActionError) return { ok: false, error: error.code };
-    if (options.fallbackError) {
-      return { ok: false, error: error instanceof Error ? error.message : options.fallbackError };
-    }
-    throw error;
+    return { ok: false, error: toActionErrorCode(error, options.fallbackError) };
   }
 }
 
@@ -2746,6 +2753,7 @@ async function lockParts(
   await tx.$queryRaw`
     SELECT id FROM "Part"
     WHERE "workspaceId" = ${workspaceId} AND id IN (${Prisma.join(partIds)})
+    ORDER BY id
     FOR UPDATE
   `;
 }

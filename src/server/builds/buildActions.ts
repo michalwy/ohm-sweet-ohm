@@ -1,6 +1,7 @@
 "use server";
 
 import type { PermissionKey } from "@/server/access-control/permissions";
+import { toActionErrorCode } from "@/server/actionErrors";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import { prisma } from "@/server/db/prisma";
 import type { ListPage } from "@/server/pagination";
@@ -350,8 +351,7 @@ function success<T>(data: T): BuildActionResult<T> {
   return { ok: true, data, submittedAt: Date.now() };
 }
 
+/** A domain code is passed on; anything else is logged and reported as `internal-error` (#379). */
 function failure(error: unknown): BuildActionResult<never> {
-  if (!(error instanceof Error))
-    return { ok: false, error: "database-unavailable", submittedAt: Date.now() };
-  return { ok: false, error: error.message.replaceAll("_", "-"), submittedAt: Date.now() };
+  return { ok: false, error: toActionErrorCode(error, "internal-error"), submittedAt: Date.now() };
 }

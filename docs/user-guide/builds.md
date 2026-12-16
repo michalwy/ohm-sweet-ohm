@@ -78,6 +78,12 @@ Every build action — saving allocations, **Start**, **Assemble**, **Assemble w
 disabled. A repeated request (a second tab, or an API or MCP retry) is refused with the action's
 usual error, such as "already assembled", and changes no stock.
 
+Starting a build and assembling a whole unit take about the same time for a large board as for a
+small one: a unit of hundreds of designators is assembled in one step. If the server cannot complete
+an action, you see "The server could not complete this. Nothing was changed; try again." and no
+stock moves; the API and MCP answer with a fixed error code (for example `assemble-failed`) and
+never with internal error text.
+
 ## Allocating parts
 
 While a build is **Allocating**, open it and allocate each line. A line can be **split across
