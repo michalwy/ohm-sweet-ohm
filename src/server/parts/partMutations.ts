@@ -23,7 +23,8 @@ import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
  * themselves callable from the browser (#295).
  *
  * Every read and write is scoped to `actor.workspace.id`. Failures throw `Error("<kebab-code>")`:
- * `part-not-found`, `duplicate-part`, `part-in-use`, `invalid-unit`, `invalid-category`,
+ * `part-not-found`, `duplicate-part`, `part-in-use` (a `PartInUseError`, whose details offer
+ * archiving), `invalid-unit`, `invalid-category`,
  * `secondary-without-primary`, `duplicate-categories`, `invalid-default-location`,
  * `invalid-attribute-value`, `invalid-attribute`; anything else is unexpected and rethrown as it is.
  *
@@ -152,7 +153,11 @@ export async function createPartForActor(
  */
 export async function updatePartForActor(
   actor: WorkspaceActor,
-  input: { id: string } & Partial<PartFields> & { attributeValues: PartAttributeValuesInput }
+  input: { id: string } & Partial<PartFields> & {
+    attributeValues: PartAttributeValuesInput;
+    /** Archives (true) or unarchives (false) the part (#410); `undefined` leaves it as it is. */
+    isArchived?: boolean;
+  }
 ): Promise<{ id: string }> {
   requireActorPermission(actor, "parts:write");
 
@@ -223,7 +228,8 @@ export async function updatePartForActor(
           defaultLocationId:
             input.defaultLocationId !== undefined
               ? input.defaultLocationId
-              : current.defaultLocationId
+              : current.defaultLocationId,
+          ...(input.isArchived !== undefined ? { isArchived: input.isArchived } : {})
         }
       });
 
@@ -246,16 +252,86 @@ export async function updatePartForActor(
 }
 
 /**
- * Deletes a part. One that a design's output or a build's allocations refer to is `part-in-use`; its stock and
- * movement history are deleted with it.
+ * Archives or unarchives a part (#410). An archived part is hidden from the parts list, search and
+ * pickers; its stock, movement history and every record that refers to it stay as they are, and it
+ * can still be opened by its id. A part with stock may be archived too.
+ */
+export async function setPartArchivedForActor(
+  actor: WorkspaceActor,
+  id: string,
+  isArchived: boolean
+): Promise<{ id: string }> {
+  requireActorPermission(actor, "parts:write");
+
+  const result = await prisma.part.updateMany({
+    where: { id, workspaceId: actor.workspace.id },
+    data: { isArchived }
+  });
+
+  if (result.count === 0) {
+    throw new Error("part-not-found");
+  }
+
+  return { id };
+}
+
+/**
+ * A part that cannot be deleted (`part-in-use`, #410). Its details say why and offer archiving,
+ * which keeps the part and its history and hides it from lists and search.
+ */
+export class PartInUseError extends Error {
+  readonly reason: "stock-or-history" | "referenced";
+
+  constructor(reason: "stock-or-history" | "referenced") {
+    super("part-in-use");
+    this.reason = reason;
+  }
+
+  /** Passed on by the API, so a caller learns why and what to do instead. */
+  get details(): Record<string, string> {
+    return {
+      reason: this.reason,
+      suggestion:
+        this.reason === "stock-or-history"
+          ? "The part has stock or stock movement history, which deleting would lose. Archive it instead: an archived part is hidden from lists and search and keeps its history."
+          : "Purchase orders, shopping lists, designs or builds still refer to the part. Archive it instead: an archived part is hidden from lists and search and keeps its history."
+    };
+  }
+}
+
+/**
+ * Deletes a part with its attribute values (#410). A part with stock or any stock movement history
+ * is refused with `part-in-use` (reason `stock-or-history`): it can only be archived. So is a part
+ * that purchase orders, shopping lists, designs or builds refer to (reason `referenced`). The
+ * database refuses both as well: movements and per-location stock RESTRICT the part's deletion, so
+ * a movement recorded between the check and the delete still stops it.
  */
 export async function deletePartForActor(actor: WorkspaceActor, id: string): Promise<{ id: string }> {
   requireActorPermission(actor, "parts:write");
 
+  const workspaceId = actor.workspace.id;
+  const part = await prisma.part.findFirst({
+    where: { id, workspaceId },
+    select: {
+      currentStock: true,
+      _count: { select: { inventoryEntries: true, locationStock: true } }
+    }
+  });
+
+  if (!part) {
+    throw new Error("part-not-found");
+  }
+
+  if (
+    !part.currentStock.isZero() ||
+    part._count.inventoryEntries > 0 ||
+    part._count.locationStock > 0
+  ) {
+    throw new PartInUseError("stock-or-history");
+  }
+
   try {
-    const result = await prisma.part.deleteMany({
-      where: { id, workspaceId: actor.workspace.id }
-    });
+    const result = await prisma.part.deleteMany({ where: { id, workspaceId } });
 
     if (result.count === 0) {
       throw new Error("part-not-found");
@@ -274,11 +350,40 @@ function toPartWriteError(error: unknown) {
     }
 
     if (error.code === "P2003") {
-      return new Error("part-in-use");
+      return new PartInUseError(
+        referencesStockOrHistory(`${error.message} ${JSON.stringify(error.meta ?? {})}`)
+          ? "stock-or-history"
+          : "referenced"
+      );
     }
   }
 
+  // A RESTRICT foreign key (23001) reaches us from the driver adapter unmapped, not as P2003.
+  const restrictViolation = getRestrictViolationMessage(error);
+
+  if (restrictViolation !== null) {
+    return new PartInUseError(
+      referencesStockOrHistory(restrictViolation) ? "stock-or-history" : "referenced"
+    );
+  }
+
   return error;
+}
+
+/** The database's message for a RESTRICT foreign-key violation (SQLSTATE 23001), or null. */
+function getRestrictViolationMessage(error: unknown): string | null {
+  if (!(error instanceof Error) || typeof error.cause !== "object" || error.cause === null) {
+    return null;
+  }
+
+  const cause = error.cause as { code?: unknown; message?: unknown };
+
+  return cause.code === "23001" ? String(cause.message ?? "") : null;
+}
+
+/** Whether a foreign-key violation came from the part's movements or per-location stock. */
+function referencesStockOrHistory(message: string) {
+  return message.includes("InventoryEntry") || message.includes("PartLocationStock");
 }
 
 async function validatePartCategoryAssignment({

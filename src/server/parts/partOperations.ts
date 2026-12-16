@@ -4,6 +4,7 @@ import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchem
 import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
 import { supplierMatchingInputSchema } from "@/server/integrations/supplierOperations";
+import { partArchivedFilters } from "@/server/parts/partArchivedFilters";
 
 /**
  * Parts in the API and MCP (#277): `list_parts`, `get_part`, `create_part`, `update_part` and
@@ -38,6 +39,11 @@ export const partSchema = linkedRecord("part", z.object({
   isAssembled: z
     .boolean()
     .describe("Whether the part is the output of a design (assembled in-house)."),
+  isArchived: z
+    .boolean()
+    .describe(
+      "Whether the part is archived: hidden from the parts list, search and pickers, with its stock and history kept."
+    ),
   primaryCategoryId: z.string().nullable().describe("The primary category's id; null when unset."),
   primaryCategoryPath: z
     .string()
@@ -111,7 +117,7 @@ const numericFilterPattern = /^(eq|neq|gt|gte|lt|lte):[^:]+$|^(between|not-betwe
 export const listPartsOperation = defineOperation({
   name: "list_parts",
   description:
-    "List the workspace's parts, one page at a time, with the parts list's search, filters and sorting. Each part carries its categories, manufacturer, attribute values and stock balance.",
+    "List the workspace's parts, one page at a time, with the parts list's search, filters and sorting. Archived parts are left out unless archived says otherwise. Each part carries its categories, manufacturer, attribute values and stock balance.",
   permission: "parts:read",
   input: z.object({
     ...listPageInputShape,
@@ -143,6 +149,12 @@ export const listPartsOperation = defineOperation({
       .describe(
         `Only parts whose default location is this location or one below it; "${NONE}" for parts without one.`
       ),
+    archived: z
+      .enum(partArchivedFilters)
+      .optional()
+      .describe(
+        "Which parts by archived state: \"active\" (the default) leaves archived parts out, \"archived\" lists only archived parts, \"all\" lists both."
+      ),
     stockFilter: z
       .string()
       .regex(numericFilterPattern)
@@ -165,7 +177,7 @@ const partIdInput = z.string().min(1).describe("The part's id.");
 export const getPartOperation = defineOperation({
   name: "get_part",
   description:
-    "Get one part with its categories, manufacturer, attribute values and stock balance.",
+    "Get one part with its categories, manufacturer, attribute values and stock balance; archived parts too.",
   permission: "parts:read",
   input: z.object({ id: partIdInput }),
   output: partSchema
@@ -226,7 +238,7 @@ export const createPartOperation = defineOperation({
 export const updatePartOperation = defineOperation({
   name: "update_part",
   description:
-    "Change a part. Only the fields you send change; attributeValues changes only the attributes it lists. Attribute values survive category changes: a value of an attribute the new categories do not have is kept, hidden, and comes back if the attribute does. Returns the changed part.",
+    "Change a part. Only the fields you send change; attributeValues changes only the attributes it lists. Attribute values survive category changes: a value of an attribute the new categories do not have is kept, hidden, and comes back if the attribute does. isArchived archives or unarchives the part. Returns the changed part.",
   permission: "parts:write",
   input: z.object({
     id: partIdInput,
@@ -237,7 +249,13 @@ export const updatePartOperation = defineOperation({
     primaryCategoryId: partWriteFields.primaryCategoryId.optional(),
     secondaryCategoryId: partWriteFields.secondaryCategoryId.optional(),
     defaultLocationId: partWriteFields.defaultLocationId.optional(),
-    attributeValues: partWriteFields.attributeValues.optional()
+    attributeValues: partWriteFields.attributeValues.optional(),
+    isArchived: z
+      .boolean()
+      .optional()
+      .describe(
+        "true archives the part: it is hidden from the parts list, search and pickers, and keeps its stock and history (a part with stock may be archived). false unarchives it."
+      )
   }),
   output: partSchema
 });
@@ -245,7 +263,7 @@ export const updatePartOperation = defineOperation({
 export const deletePartOperation = defineOperation({
   name: "delete_part",
   description:
-    "Delete a part and its attribute values. A part still referred to by stock movements, purchase orders, shopping lists, designs or builds cannot be deleted (part-in-use).",
+    "Delete a part and its attribute values. Only a part without stock or stock movement history can be deleted; one with stock or history, or one that purchase orders, shopping lists, designs or builds refer to, is refused with part-in-use, whose details give the reason (stock-or-history or referenced): archive it instead with update_part and isArchived true.",
   permission: "parts:write",
   input: z.object({ id: partIdInput }),
   output: z.object({ id: z.string().describe("The deleted part's id.") })

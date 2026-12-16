@@ -32,6 +32,8 @@ Current implemented extension scope beyond the base parts list includes:
 - designs (recipes for building parts in-house, each with an auto-created output part and a revision history; each revision carries a bill of materials of attribute-based line-item specs that resolve against inventory)
 - builds (production runs of a design revision for a target quantity, advancing through allocating → started → in_progress → completed/cancelled, with per-part allocated/reserved/available stock tracking; allocation is continuously editable and can plan against incoming as well as on-hand stock, see ADR-0025)
 
+Part lifecycle rule (the owner, 2026-12-16, #410): a part with stock or any stock movement history cannot be deleted, only archived; an archived part is hidden from the parts list, search and pickers, keeps its stock and history, and can be unarchived. A part without history can still be deleted.
+
 Location lifecycle rule: a location can be archived only when its stock balance is zero. Archived locations are read-only for inventory movement purposes and remain visible in stock views when they still hold non-zero balances from earlier history.
 
 Purchases workflow decisions (see ADR-0014): shopping lists are informal and ad-hoc with no supplier or status; purchase orders are formal per-supplier documents with states DRAFT → ORDERED → RECEIVED; receiving items automatically creates RECEIPT inventory entries; shopping list items can be converted into a purchase order; suppliers are Organizations with a `"supplier"` role; DigiKey/TME integration is used to look up supplier SKU when adding items to a purchase order.

@@ -28,6 +28,9 @@ model Part {
   manufacturerId      String
   primaryCategoryId   String?
   secondaryCategoryId String?
+  /// Archived parts are hidden from the parts list, search and pickers, and keep their stock and
+  /// history (#410). A part with stock or movement history cannot be deleted, only archived.
+  isArchived          Boolean  @default(false)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -65,6 +68,7 @@ model Part {
   @@index([workspaceId, manufacturerId])
   @@index([workspaceId, primaryCategoryId])
   @@index([workspaceId, secondaryCategoryId])
+  @@index([workspaceId, isArchived])
 }
 
 model Design {
@@ -336,7 +340,7 @@ model InventoryEntry {
   createdAt            DateTime           @default(now())
 
   workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  part          Part             @relation(fields: [partId], references: [id], onDelete: Cascade)
+  part          Part             @relation(fields: [partId], references: [id], onDelete: Restrict)
   fromLocation  StorageLocation? @relation("InventoryEntryFromLocation", fields: [fromLocationId], references: [id], onDelete: Restrict)
   toLocation    StorageLocation? @relation("InventoryEntryToLocation", fields: [toLocationId], references: [id], onDelete: Restrict)
   createdByUser User?            @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
@@ -361,7 +365,7 @@ model PartLocationStock {
   updatedAt   DateTime @updatedAt
 
   workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  part      Part            @relation(fields: [partId], references: [id], onDelete: Cascade)
+  part      Part            @relation(fields: [partId], references: [id], onDelete: Restrict)
   location  StorageLocation @relation(fields: [locationId], references: [id], onDelete: Restrict)
 
   @@id([partId, locationId])

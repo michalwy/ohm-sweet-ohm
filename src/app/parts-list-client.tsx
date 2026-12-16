@@ -19,7 +19,8 @@ import {
 } from "@tanstack/react-table";
 import { createPortal } from "react-dom";
 
-import { createPart, deletePart, updatePart } from "@/server/parts/createPart";
+import { createPart, deletePart, setPartArchived, updatePart } from "@/server/parts/createPart";
+import { toPartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
   getSupplierPartAttributesForWorkspace,
   searchSupplierPartsForWorkspace
@@ -212,6 +213,19 @@ type Copy = {
   createPart: string;
   editPart: string;
   deletePart: string;
+  archivePart: string;
+  unarchivePart: string;
+  archivedBadge: string;
+  filterByArchived: string;
+  archivedFilterActive: string;
+  archivedFilterArchived: string;
+  archivedFilterAll: string;
+  archivedToast: string;
+  unarchivedToast: string;
+  archiveError: string;
+  archiveInsteadTitle: string;
+  archiveInsteadBody: string;
+  archiveInsteadConfirm: string;
   saveChanges: string;
   close: string;
   quantity: string;
@@ -453,6 +467,9 @@ export function PartsListClient({
   const [editingPart, setEditingPart] = useState<PartsListItem | null>(null);
   const [partPendingDelete, setPartPendingDelete] =
     useState<PartsListItem | null>(null);
+  // A part whose deletion was refused for its stock or history: the dialog offers archiving (#410).
+  const [partToArchiveInstead, setPartToArchiveInstead] =
+    useState<PartsListItem | null>(null);
   const [partForStockDialog, setPartForStockDialog] = useState<PartsListItem | null>(
     null
   );
@@ -609,6 +626,29 @@ export function PartsListClient({
         urlParam: "stock",
         defaultVisible: false
       },
+      {
+        // Archived parts are hidden unless this filter asks for them (#410).
+        id: "archived",
+        label: copy.filterByArchived,
+        type: "select",
+        urlParam: "archived",
+        defaultVisible: true,
+        renderControl: ({ value, onChange, disabled: controlDisabled }) => (
+          <label className="grid gap-1.5 text-sm font-medium text-[var(--color-text-secondary)]">
+            {copy.filterByArchived}
+            <select
+              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+              disabled={controlDisabled ?? false}
+              value={toPartArchivedFilter(value) === "active" ? "" : toPartArchivedFilter(value)}
+              onChange={(event) => onChange(event.currentTarget.value)}
+            >
+              <option value="">{copy.archivedFilterActive}</option>
+              <option value="archived">{copy.archivedFilterArchived}</option>
+              <option value="all">{copy.archivedFilterAll}</option>
+            </select>
+          </label>
+        )
+      },
       ...workspaceAttributes.map((attr): FilterDefinition => {
         const base = {
           id: `attr:${attr.id}`,
@@ -634,7 +674,7 @@ export function PartsListClient({
     // workspaceAttributes are the actual data deps; including all filter def inline functions would
     // cause re-renders on every render — useMemo stabilizes the array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
+    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, copy.filterByArchived, copy.archivedFilterActive, copy.archivedFilterArchived, copy.archivedFilterAll, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
   );
 
   const {
@@ -824,7 +864,15 @@ export function PartsListClient({
     },
     onSuccess: async (result) => {
       if (!result.ok) {
+        const refusedPart =
+          currentPartsById.get(partPendingDelete?.id ?? "") ?? partPendingDelete ?? editingPart;
         setPartPendingDelete(null);
+
+        if (result.error === "part-has-stock-or-history" && refusedPart) {
+          setPartToArchiveInstead(refusedPart);
+          return;
+        }
+
         addToastMessage({
           id: getNextToastId(nextToastIdRef),
           message: copy.deleteError,
@@ -850,6 +898,49 @@ export function PartsListClient({
       closeDialog(partDialogRef.current);
     }
   });
+  const archivePartMutation = useMutation({
+    mutationFn: setPartArchived,
+    onError: () => {
+      setPartToArchiveInstead(null);
+      addToastMessage({
+        id: getNextToastId(nextToastIdRef),
+        message: copy.archiveError,
+        variant: "error"
+      });
+    },
+    onSuccess: async (result) => {
+      setPartToArchiveInstead(null);
+
+      if (!result.ok) {
+        addToastMessage({
+          id: getNextToastId(nextToastIdRef),
+          message: copy.archiveError,
+          variant: "error"
+        });
+        return;
+      }
+
+      await refreshPartsLists();
+      addToastMessage({
+        id: getNextToastId(nextToastIdRef),
+        message: getPartSuccessMessage(
+          result.part.isArchived ? copy.archivedToast : copy.unarchivedToast,
+          result.part
+        )
+      });
+    }
+  });
+  const handleSetPartArchived = useCallback(
+    function handleSetPartArchived(part: PartsListItem, isArchived: boolean) {
+      const formData = new FormData();
+      formData.set("workspaceSlug", workspaceSlug);
+      formData.set("id", part.id);
+      formData.set("isArchived", isArchived ? "true" : "false");
+      archivePartMutation.mutate(formData);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workspaceSlug]
+  );
   const openPartDialog = useCallback(function openPartDialog(part?: PartsListItem) {
     if (part) {
       setEditingPart(part);
@@ -910,16 +1001,21 @@ export function PartsListClient({
       defaultLocation: copy.defaultLocation,
       editPart: copy.editPart,
       deletePart: copy.deletePart,
+      archivePart: copy.archivePart,
+      unarchivePart: copy.unarchivePart,
+      archivedBadge: copy.archivedBadge,
       addToPurchaseOrder: copy.addToPurchaseOrder,
       addToShoppingList: copy.addToShoppingList
     },
     workspaceAttributes,
     isDatabaseAvailable,
     isDeletePending: deletePartMutation.isPending,
+    isArchivePending: archivePartMutation.isPending,
     canWriteShoppingLists,
     canWritePurchaseOrders,
     onEditPart: openPartDialog,
     onDeletePart: handleDeletePart,
+    onSetPartArchived: handleSetPartArchived,
     onAddToPO: canWritePurchaseOrders ? (part) => setPartForPODialog(part) : undefined,
     onAddToSL: canWriteShoppingLists ? (part) => setPartForSLDialog(part) : undefined
   }), [
@@ -927,6 +1023,8 @@ export function PartsListClient({
     canWritePurchaseOrders,
     copy,
     deletePartMutation.isPending,
+    archivePartMutation.isPending,
+    handleSetPartArchived,
     isDatabaseAvailable,
     openPartDialog,
     workspaceAttributes
@@ -2405,6 +2503,33 @@ export function PartsListClient({
         onConfirm={confirmDeletePart}
       />
 
+      <ArchiveInsteadDialog
+        body={copy.archiveInsteadBody}
+        cancelLabel={copy.cancel}
+        closeLabel={copy.close}
+        confirmLabel={copy.archiveInsteadConfirm}
+        isPending={archivePartMutation.isPending}
+        title={
+          partToArchiveInstead
+            ? copy.archiveInsteadTitle.replace(
+                "{part}",
+                `${partToArchiveInstead.manufacturerName} ${partToArchiveInstead.catalogNumber}`
+              )
+            : ""
+        }
+        open={Boolean(partToArchiveInstead)}
+        onCancel={() => setPartToArchiveInstead(null)}
+        onConfirm={() => {
+          if (!partToArchiveInstead) {
+            return;
+          }
+
+          setEditingPart(null);
+          closeDialog(partDialogRef.current);
+          handleSetPartArchived(partToArchiveInstead, true);
+        }}
+      />
+
       <PartMovementHistoryDialog
         copy={copy}
         open={showHistoryDialog}
@@ -2485,6 +2610,92 @@ export function PartsListClient({
         onConfirm={confirmMatchingReassignment}
       />
     </>
+  );
+}
+
+/**
+ * Offers archiving a part whose deletion was refused because it has stock or stock movement
+ * history (#410): such a part can only be archived, which hides it and keeps its history.
+ */
+function ArchiveInsteadDialog({
+  body,
+  cancelLabel,
+  closeLabel,
+  confirmLabel,
+  isPending,
+  title,
+  open,
+  onCancel,
+  onConfirm
+}: {
+  body: string;
+  cancelLabel: string;
+  closeLabel: string;
+  confirmLabel: string;
+  isPending: boolean;
+  title: string;
+  open: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  function closeArchiveDialog() {
+    closeDialog(dialogRef.current);
+    onCancel();
+  }
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+
+    if (!dialog) {
+      return;
+    }
+
+    if (open && !dialog.open) {
+      openDialog(dialog);
+      return;
+    }
+
+    if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  return (
+    <DialogShell
+      ref={dialogRef}
+      closeLabel={closeLabel}
+      title={title}
+      titleId="archive-instead-dialog-title"
+      widthClassName="w-[min(32rem,calc(100vw-3rem))]"
+      onClose={onCancel}
+      onCloseClick={closeArchiveDialog}
+    >
+      <DialogBody>
+        <p className="text-sm leading-6 text-[var(--color-text-secondary)]">{body}</p>
+      </DialogBody>
+      <DialogFooter>
+        <DialogSecondaryButton
+          data-dialog-initial-focus
+          disabled={isPending}
+          type="button"
+          onClick={closeArchiveDialog}
+        >
+          {cancelLabel}
+        </DialogSecondaryButton>
+        <DialogPrimaryButton
+          disabled={isPending}
+          type="button"
+          onClick={() => {
+            closeDialog(dialogRef.current);
+            onConfirm();
+          }}
+        >
+          {confirmLabel}
+        </DialogPrimaryButton>
+      </DialogFooter>
+    </DialogShell>
   );
 }
 

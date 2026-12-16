@@ -13,6 +13,7 @@ import {
   type ListPage
 } from "@/server/pagination";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
+import type { PartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import { parseNumberValue, parseQuantityValue } from "@/lib/quantityParsing";
 
 export type PartsListItem = {
@@ -22,6 +23,8 @@ export type PartsListItem = {
   description: string | null;
   manufacturerName: string;
   isAssembled: boolean;
+  /** Archived parts are hidden from the list, search and pickers unless asked for (#410). */
+  isArchived: boolean;
   valueDisplayValue: string | null;
   primaryCategoryId: string | null;
   primaryCategoryPath: string | null;
@@ -61,6 +64,8 @@ export type PartsListFilters = {
   manufacturerFilter?: string | null;
   locationFilterId?: string | null;
   pinnedId?: string | null;
+  /** Archived state to show; `active` when unset. A pinned part is returned whatever its state. */
+  archivedFilter?: PartArchivedFilter | null;
   /** Serialized NumericFilter for the Part.currentStock field, e.g. "gte:5". */
   stockQuantityFilter?: string | null;
   /** Per-attribute filter values keyed by attributeId.
@@ -135,7 +140,8 @@ export async function getPartsListPage(
     getPartCategories(context.workspace.id),
     prisma.part.count({
       where: {
-        workspaceId: context.workspace.id
+        workspaceId: context.workspace.id,
+        ...getArchivedWhere(input.archivedFilter)
       }
     })
   ]);
@@ -426,6 +432,7 @@ const partListSelect = {
   avgNetCostPrimary: true,
   avgGrossCostPrimary: true,
   valueSortNumber: true,
+  isArchived: true,
   manufacturer: {
     select: {
       name: true,
@@ -964,6 +971,7 @@ function mapPartListItem({
     description: part.description,
     manufacturerName: part.manufacturer.name,
     isAssembled: part.assembledByDesign !== null,
+    isArchived: part.isArchived,
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId
@@ -1141,6 +1149,14 @@ function buildNumericAttributeCondition({
   return null;
 }
 
+function getArchivedWhere(filter: PartArchivedFilter | null | undefined): Prisma.PartWhereInput {
+  if (filter === "all") {
+    return {};
+  }
+
+  return { isArchived: filter === "archived" };
+}
+
 function getPartsListWhere({
   workspaceId,
   filters,
@@ -1154,7 +1170,9 @@ function getPartsListWhere({
   filterLocationIds: string[];
   searchCategoryIds: string[];
 }): Prisma.PartWhereInput {
-  const conditions: Prisma.PartWhereInput[] = [{ workspaceId }];
+  const conditions: Prisma.PartWhereInput[] = [
+    { workspaceId, ...getArchivedWhere(filters.archivedFilter) }
+  ];
   const manufacturerFilter = normalizeSearchText(filters.manufacturerFilter);
   const searchQuery = normalizeSearchText(filters.searchQuery);
 
