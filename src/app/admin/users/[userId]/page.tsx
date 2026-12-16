@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { adminCopy as copy } from "@/app/admin/admin-copy";
@@ -10,15 +11,20 @@ import {
   adminThClass
 } from "@/app/admin/admin-header";
 import { AdminUserActions } from "@/app/admin/user-actions";
+import { AttachWorkspaceToUser, MemberRowActions } from "@/app/admin/workspace-controls";
 import { formatBytes } from "@/lib/formatBytes";
 import { getStorageUsage } from "@/server/admin/adminStorage";
 import { getAdminUser } from "@/server/admin/adminUsers";
+import { listAttachableWorkspaces } from "@/server/admin/adminWorkspaces";
 import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
 
 export const dynamic = "force-dynamic";
 
-/** One account in the instance admin panel (#324): its workspaces and the two deletions. */
+/**
+ * One account in the instance admin panel (#324): its workspaces and the two deletions, and
+ * attaching it to a workspace or detaching it from one (#438).
+ */
 export default async function AdminUserPage({ params }: { params: Promise<{ userId: string }> }) {
   if (!(await getCurrentSession())) {
     redirect("/sign-in");
@@ -37,7 +43,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ user
     notFound();
   }
 
-  const storage = await getStorageUsage();
+  const [storage, attachable] = await Promise.all([getStorageUsage(), listAttachableWorkspaces(user.id)]);
   const workspaceBytes = new Map(storage.workspaces.map((workspace) => [workspace.id, workspace.bytes]));
 
   return (
@@ -73,9 +79,12 @@ export default async function AdminUserPage({ params }: { params: Promise<{ user
         </div>
 
         <section aria-labelledby="admin-user-workspaces-heading" className={adminCardClass}>
-          <h2 id="admin-user-workspaces-heading" className="mb-3 text-lg font-semibold">
-            {copy.workspacesTitle}
-          </h2>
+          <div className="mb-3 flex items-center justify-between gap-4">
+            <h2 id="admin-user-workspaces-heading" className="text-lg font-semibold">
+              {copy.workspacesTitle}
+            </h2>
+            <AttachWorkspaceToUser userId={user.id} workspaces={attachable} />
+          </div>
           {user.workspaces.length === 0 ? (
             <p className="text-sm text-[var(--color-text-muted)]">{copy.noWorkspaces}</p>
           ) : (
@@ -87,13 +96,19 @@ export default async function AdminUserPage({ params }: { params: Promise<{ user
                   <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnMembers}</th>
                   <th className={adminThClass}>{copy.columnSolelyOwned}</th>
                   <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnStorage}</th>
+                  <th className={`${adminThClass} ${adminNumericClass}`} />
                 </tr>
               </thead>
               <tbody>
                 {user.workspaces.map((workspace) => (
                   <tr key={workspace.id}>
                     <td className={adminTdClass}>
-                      <span className="font-medium text-[var(--color-text-primary)]">{workspace.name}</span>
+                      <Link
+                        className="font-medium text-[var(--color-text-primary)] underline-offset-2 hover:underline"
+                        href={`/admin/workspaces/${workspace.id}`}
+                      >
+                        {workspace.name}
+                      </Link>
                       <span className="ml-2 font-mono text-xs text-[var(--color-text-muted)]">/w/{workspace.slug}</span>
                       {workspace.archived ? (
                         <span className="ml-2 text-xs text-[var(--color-text-muted)]">{copy.archivedBadge}</span>
@@ -104,6 +119,19 @@ export default async function AdminUserPage({ params }: { params: Promise<{ user
                     <td className={adminTdClass}>{workspace.solelyOwned ? copy.yes : copy.no}</td>
                     <td className={`${adminTdClass} ${adminNumericClass}`}>
                       {formatBytes(workspaceBytes.get(workspace.id) ?? 0)}
+                    </td>
+                    <td className={adminTdClass}>
+                      {workspace.archived ? null : (
+                        <MemberRowActions
+                          email={user.email}
+                          memberRoles={workspace.roles}
+                          showRoles={false}
+                          userId={user.id}
+                          workspaceId={workspace.id}
+                          workspaceName={workspace.name}
+                          workspaceRoles={workspace.roles}
+                        />
+                      )}
                     </td>
                   </tr>
                 ))}

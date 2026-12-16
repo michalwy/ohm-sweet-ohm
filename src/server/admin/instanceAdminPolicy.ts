@@ -33,3 +33,21 @@ export function isInstanceAdministrator(input: {
 export function isSolelyOwnedWorkspace(input: { userIsOwner: boolean; otherOwnerCount: number }) {
   return input.userIsOwner && input.otherOwnerCount === 0;
 }
+
+/** A workspace's state in the admin panel (#437). */
+export type AdminWorkspaceState = "active" | "archived" | "deleting";
+
+/**
+ * Active until archived; archived until its permanent deletion is scheduled; then deleting, which
+ * can no longer be undone.
+ */
+export function adminWorkspaceState(input: {
+  archivedAt: Date | null;
+  deletionScheduledAt: Date | null;
+}): AdminWorkspaceState {
+  if (input.deletionScheduledAt) {
+    return "deleting";
+  }
+
+  return input.archivedAt ? "archived" : "active";
+}

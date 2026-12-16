@@ -14,6 +14,7 @@ import { RegistrationToggle } from "@/app/admin/registration-toggle";
 import { formatBytes } from "@/lib/formatBytes";
 import { getStorageUsage } from "@/server/admin/adminStorage";
 import { listAdminUsers } from "@/server/admin/adminUsers";
+import { countAdminWorkspaces } from "@/server/admin/adminWorkspaces";
 import { countNewFeedbackReports } from "@/server/feedback/feedbackReports";
 import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
@@ -25,7 +26,7 @@ function isoDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-/** The instance admin panel (#324): accounts, storage, registration, feedback (#325) and the stock integrity report (#422). Administrators only. */
+/** The instance admin panel (#324): accounts, workspaces (#437), storage, registration, feedback (#325) and the stock integrity report (#422). Administrators only. */
 export default async function AdminPage() {
   if (!(await getCurrentSession())) {
     redirect("/sign-in");
@@ -35,11 +36,12 @@ export default async function AdminPage() {
     notFound();
   }
 
-  const [users, storage, registration, newFeedback] = await Promise.all([
+  const [users, storage, registration, newFeedback, workspaces] = await Promise.all([
     listAdminUsers(),
     getStorageUsage(),
     getRegistrationState(),
-    countNewFeedbackReports()
+    countNewFeedbackReports(),
+    countAdminWorkspaces()
   ]);
   const userBytes = new Map(storage.users.map((user) => [user.id, user.bytes]));
 
@@ -80,6 +82,26 @@ export default async function AdminPage() {
             <p className="mt-1 text-xs leading-5 text-[var(--color-text-muted)]">{copy.storageNote}</p>
           </section>
         </div>
+
+        <section
+          aria-labelledby="admin-workspaces-heading"
+          className={`${adminCardClass} mt-6 flex items-center justify-between gap-4`}
+        >
+          <div>
+            <h2 id="admin-workspaces-heading" className="text-lg font-semibold">
+              {copy.workspacesTitle}
+            </h2>
+            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+              {copy.workspacesSummary(workspaces.active, workspaces.archived)}
+            </p>
+          </div>
+          <Link
+            className="inline-flex min-h-9 shrink-0 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+            href="/admin/workspaces"
+          >
+            {copy.openWorkspaces}
+          </Link>
+        </section>
 
         <section
           aria-labelledby="admin-feedback-heading"
@@ -163,30 +185,6 @@ export default async function AdminPage() {
           </table>
         </section>
 
-        <section aria-labelledby="admin-workspaces-heading" className={`${adminCardClass} mt-6`}>
-          <h2 id="admin-workspaces-heading" className="mb-3 text-lg font-semibold">
-            {copy.workspacesTitle}
-          </h2>
-          <table className={adminTableClass}>
-            <thead>
-              <tr>
-                <th className={adminThClass}>{copy.columnWorkspace}</th>
-                <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnStorage}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {storage.workspaces.map((workspace) => (
-                <tr key={workspace.id}>
-                  <td className={adminTdClass}>
-                    <span className="font-medium text-[var(--color-text-primary)]">{workspace.name}</span>
-                    <span className="ml-2 font-mono text-xs text-[var(--color-text-muted)]">/w/{workspace.slug}</span>
-                  </td>
-                  <td className={`${adminTdClass} ${adminNumericClass}`}>{formatBytes(workspace.bytes)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
       </div>
     </main>
   );

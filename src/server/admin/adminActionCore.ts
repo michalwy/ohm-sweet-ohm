@@ -6,6 +6,17 @@ import type { FeedbackStatus } from "@/server/feedback/feedbackPolicy";
 import { updateFeedbackReport } from "@/server/feedback/feedbackReports";
 
 import { deleteAdminUser, deleteAdminUserData, type AdminDeletionResult } from "./adminUsers";
+import {
+  adminArchiveWorkspace,
+  adminAttachUser,
+  adminDeleteWorkspace,
+  adminDetachUser,
+  adminRestoreWorkspace,
+  adminSetMemberRoles,
+  getAdminWorkspace,
+  type AdminWorkspace,
+  type ScheduleWorkspaceDeletion
+} from "./adminWorkspaces";
 import { isInstanceAdmin } from "./instanceAdmin";
 
 /**
@@ -21,6 +32,17 @@ export type AdminActionError =
   | "cannot-delete-instance-admin"
   | "feedback-not-found"
   | "invalid-issue-url"
+  | "workspace-not-found"
+  | "workspace-already-archived"
+  | "workspace-not-archived"
+  | "workspace-deletion-scheduled"
+  | "workspace-archived"
+  | "confirmation-mismatch"
+  | "already-member"
+  | "not-member"
+  | "member-requires-role"
+  | "role-not-in-workspace"
+  | "workspace-requires-admin"
   | "unavailable";
 
 export type AdminActionResult<T> = { ok: true; data: T } | { ok: false; error: AdminActionError };
@@ -30,7 +52,18 @@ const knownErrors = new Set<string>([
   "cannot-delete-self",
   "cannot-delete-instance-admin",
   "feedback-not-found",
-  "invalid-issue-url"
+  "invalid-issue-url",
+  "workspace-not-found",
+  "workspace-already-archived",
+  "workspace-not-archived",
+  "workspace-deletion-scheduled",
+  "workspace-archived",
+  "confirmation-mismatch",
+  "already-member",
+  "not-member",
+  "member-requires-role",
+  "role-not-in-workspace",
+  "workspace-requires-admin"
 ]);
 
 async function asInstanceAdmin<T>(
@@ -85,4 +118,70 @@ export function updateFeedbackAs(
 
     return { status: report.status, issueUrl: report.issueUrl };
   });
+}
+
+/** Archive any workspace (#437). */
+export function archiveWorkspaceAs(
+  actingUserId: string | null,
+  workspaceId: string
+): Promise<AdminActionResult<AdminWorkspace>> {
+  return asInstanceAdmin(actingUserId, (adminId) => adminArchiveWorkspace(adminId, workspaceId));
+}
+
+/** Restore an archived workspace whose deletion is not scheduled (#437). */
+export function restoreWorkspaceAs(
+  actingUserId: string | null,
+  workspaceId: string
+): Promise<AdminActionResult<AdminWorkspace>> {
+  return asInstanceAdmin(actingUserId, (adminId) => adminRestoreWorkspace(adminId, workspaceId));
+}
+
+/**
+ * Schedule the permanent deletion of an archived workspace (#437), once `confirmSlug` repeats its
+ * slug; anything else is `confirmation-mismatch` and changes nothing.
+ */
+export function deleteWorkspaceAs(
+  actingUserId: string | null,
+  workspaceId: string,
+  confirmSlug: string,
+  schedule?: ScheduleWorkspaceDeletion
+): Promise<AdminActionResult<AdminWorkspace>> {
+  return asInstanceAdmin(actingUserId, async (adminId) => {
+    await assertSlugConfirmed(workspaceId, confirmSlug);
+
+    return adminDeleteWorkspace(adminId, workspaceId, schedule);
+  });
+}
+
+/** Throws `confirmation-mismatch` unless `confirmSlug` is the workspace's slug. */
+export async function assertSlugConfirmed(workspaceId: string, confirmSlug: string) {
+  const workspace = await getAdminWorkspace(workspaceId);
+
+  if (confirmSlug.trim() !== workspace.slug) {
+    throw new Error("confirmation-mismatch");
+  }
+}
+
+/** Attach an existing account to a workspace with roles (#438). */
+export function attachUserAs(
+  actingUserId: string | null,
+  input: { workspaceId: string; userId?: string; email?: string; roleNames: string[] }
+): Promise<AdminActionResult<AdminWorkspace>> {
+  return asInstanceAdmin(actingUserId, (adminId) => adminAttachUser(adminId, input));
+}
+
+/** Replace a member's roles (#438). */
+export function setMemberRolesAs(
+  actingUserId: string | null,
+  input: { workspaceId: string; userId: string; roleNames: string[] }
+): Promise<AdminActionResult<AdminWorkspace>> {
+  return asInstanceAdmin(actingUserId, (adminId) => adminSetMemberRoles(adminId, input));
+}
+
+/** Take an account out of a workspace (#438). */
+export function detachUserAs(
+  actingUserId: string | null,
+  input: { workspaceId: string; userId: string }
+): Promise<AdminActionResult<AdminWorkspace>> {
+  return asInstanceAdmin(actingUserId, (adminId) => adminDetachUser(adminId, input));
 }

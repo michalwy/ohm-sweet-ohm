@@ -50,7 +50,13 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     setRegistrationOpenAction: { tool: "admin_set_registration_open" },
     deleteUserAction: { tool: "admin_delete_user" },
     deleteUserDataAction: { tool: "admin_delete_user_data" },
-    updateFeedbackAction: { tool: "admin_update_feedback" }
+    updateFeedbackAction: { tool: "admin_update_feedback" },
+    archiveWorkspaceAction: { tool: "admin_archive_workspace" },
+    restoreWorkspaceAction: { tool: "admin_restore_workspace" },
+    deleteWorkspaceAction: { tool: "admin_delete_workspace" },
+    attachUserAction: { tool: "admin_attach_user" },
+    setMemberRolesAction: { tool: "admin_set_member_roles" },
+    detachUserAction: { tool: "admin_detach_user" }
   },
   "src/server/feedback/feedbackActions.ts": {
     submitFeedbackAction: { tool: "send_feedback" }
@@ -280,9 +286,19 @@ export const pageCoverage: PageCoverageMap = {
   "src/app/oauth/authorize/page.tsx": { excluded: OAUTH_CONSENT },
   "src/app/workspaces/page.tsx": { tools: ["list_workspaces"] },
   "src/app/admin/page.tsx": {
-    tools: ["admin_list_users", "admin_get_storage_usage", "admin_get_registration", "admin_list_feedback"]
+    tools: [
+      "admin_list_users",
+      "admin_list_workspaces",
+      "admin_get_storage_usage",
+      "admin_get_registration",
+      "admin_list_feedback"
+    ]
   },
-  "src/app/admin/users/[userId]/page.tsx": { tools: ["admin_get_user", "admin_get_storage_usage"] },
+  "src/app/admin/users/[userId]/page.tsx": {
+    tools: ["admin_get_user", "admin_get_storage_usage", "admin_list_workspaces", "admin_get_workspace"]
+  },
+  "src/app/admin/workspaces/page.tsx": { tools: ["admin_list_workspaces"] },
+  "src/app/admin/workspaces/[workspaceId]/page.tsx": { tools: ["admin_get_workspace"] },
   "src/app/admin/feedback/page.tsx": { tools: ["admin_list_feedback"] },
   "src/app/admin/stock-integrity/page.tsx": { tools: ["admin_get_stock_integrity"] },
   "src/app/admin/feedback/[feedbackId]/page.tsx": { tools: ["admin_get_feedback"] },
