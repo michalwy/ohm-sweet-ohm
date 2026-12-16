@@ -15,8 +15,9 @@ import { getCurrentSession } from "@/server/auth/currentContext";
 
 /**
  * The signed-in user's management of their own API tokens (#273). Tokens are personal: these
- * actions act on the session's user only, never through a token — a token cannot create, list or
- * revoke tokens. Every export of this module is a server action.
+ * actions act on the session's user only. MCP lists and revokes them too (`apiTokenApi.ts`, #352),
+ * but a token can never create a token (the owner, 2026-12-16). Every export of this module is a
+ * server action.
  */
 
 type ActionError = ApiTokenError | "unauthenticated" | "database-unavailable";

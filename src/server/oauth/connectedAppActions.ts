@@ -11,8 +11,8 @@ import {
 
 /**
  * The signed-in user's connected apps (#322): OAuth clients such as a claude.ai connector that the
- * user approved. Like API tokens, they are managed only by the session's user, never through a
- * token. Every export of this module is a server action.
+ * user approved. Like API tokens, they are the session's user's own; MCP lists and disconnects them
+ * too (`connectedAppApi.ts`, #352). Every export of this module is a server action.
  */
 
 export type ConnectedAppActionResult =

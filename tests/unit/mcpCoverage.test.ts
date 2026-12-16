@@ -7,6 +7,8 @@ import ts from "typescript";
 
 import {
   findCoverageProblems,
+  findPageCoverageProblems,
+  pageCoverage,
   pendingCoverage,
   serverActionCoverage
 } from "../../src/server/mcp/coverage";
@@ -178,12 +180,81 @@ describe("MCP coverage of server actions (#276)", () => {
     ]);
   });
 
+  test("an action exclusion must cite the owner and a date (#352)", () => {
+    const problems = findCoverageProblems(new Map([["a.ts", ["x"]]]), {
+      "a.ts": { x: { excluded: "No agent needs it, in this thread's reading." } }
+    });
+
+    assert.deepEqual(problems, ["a.ts#x is excluded without citing the owner and a date."]);
+  });
+
   test("an exclusion needs a reason", () => {
     const problems = findCoverageProblems(new Map([["a.ts", ["x"]]]), {
       "a.ts": { x: { excluded: " " } }
     });
 
     assert.deepEqual(problems, ["a.ts#x is excluded without a reason."]);
+  });
+});
+
+/** Every `page.tsx` under `src/app`, repository-relative with forward slashes: the app's pages. */
+function scanPages() {
+  return sourceFiles("src/app")
+    .map((file) => file.split(path.sep).join("/"))
+    .filter((file) => file.endsWith("/page.tsx") || file.endsWith("/page.ts"))
+    .sort();
+}
+
+describe("MCP coverage of pages (#353)", () => {
+  const pages = scanPages();
+
+  test("finds the pages (the scan is not empty, the administration pages included)", () => {
+    assert.ok(pages.length > 20, "no page.tsx files found under src/app");
+    assert.ok(pages.includes("src/app/admin/page.tsx"));
+  });
+
+  test("every page names the MCP tools that return what it shows, or is excluded with the owner's reason", () => {
+    assert.deepEqual(findPageCoverageProblems(pages, pageCoverage), []);
+  });
+
+  test("no page waits for a tool: #352 added the last ones", () => {
+    assert.deepEqual([...pendingCoverage({}, pageCoverage).keys()], []);
+  });
+
+  test("a page added without an entry fails the check", () => {
+    const problems = findPageCoverageProblems(
+      [...pages, "src/app/w/[workspaceSlug]/widgets/page.tsx"],
+      pageCoverage
+    );
+
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /widgets\/page\.tsx is a page with no MCP coverage entry/);
+  });
+
+  test("an entry for a page that no longer exists fails the check", () => {
+    const problems = findPageCoverageProblems(
+      pages.filter((page) => page !== "src/app/w/[workspaceSlug]/units/page.tsx"),
+      pageCoverage
+    );
+
+    assert.deepEqual(problems, [
+      "src/app/w/[workspaceSlug]/units/page.tsx has a page coverage entry but is no longer a page."
+    ]);
+  });
+
+  test("a page exclusion must cite the owner and a date", () => {
+    assert.deepEqual(
+      findPageCoverageProblems(["src/app/x/page.tsx"], {
+        "src/app/x/page.tsx": { excluded: "Not needed, in this thread's reading." }
+      }),
+      ["src/app/x/page.tsx is excluded without citing the owner and a date."]
+    );
+    assert.deepEqual(
+      findPageCoverageProblems(["src/app/x/page.tsx"], {
+        "src/app/x/page.tsx": { excluded: "Signing in is not exposed (the owner, 2026-11-24)." }
+      }),
+      []
+    );
   });
 });
 

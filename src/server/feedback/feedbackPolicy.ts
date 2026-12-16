@@ -9,7 +9,14 @@ import { z } from "zod";
 export const FEEDBACK_KINDS = ["problem", "idea", "question"] as const;
 export const FEEDBACK_STATUSES = ["new", "triaged"] as const;
 
+/**
+ * How a report reached OSO (#352): the app's "Send feedback" dialog, or the `send_feedback` MCP
+ * tool. Set by the server from the way the report arrived, never taken from what the sender says.
+ */
+export const FEEDBACK_SOURCES = ["app", "mcp"] as const;
+
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
+export type FeedbackSource = (typeof FEEDBACK_SOURCES)[number];
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
 
 export const FEEDBACK_MESSAGE_MAX = 4000;
@@ -43,7 +50,9 @@ export const feedbackContextSchema = z
       .array(z.string().transform((value) => value.slice(0, 500)))
       .transform((errors) => errors.slice(-FEEDBACK_RECENT_ERRORS_MAX))
       .optional()
-      .catch(undefined)
+      .catch(undefined),
+    /** Set by the server only (`submitFeedback`); absent on reports sent before #352 (the app). */
+    source: z.enum(FEEDBACK_SOURCES).optional().catch(undefined)
   })
   .catch({});
 

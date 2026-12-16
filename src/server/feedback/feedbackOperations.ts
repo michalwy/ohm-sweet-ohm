@@ -2,10 +2,17 @@ import { z } from "zod";
 
 import { defineOperation } from "@/server/api/operations";
 
-import { FEEDBACK_ISSUE_URL_MAX, FEEDBACK_KINDS, FEEDBACK_STATUSES } from "./feedbackPolicy";
+import {
+  FEEDBACK_ISSUE_URL_MAX,
+  FEEDBACK_KINDS,
+  FEEDBACK_MESSAGE_MAX,
+  FEEDBACK_SOURCES,
+  FEEDBACK_STATUSES
+} from "./feedbackPolicy";
 
 /**
- * The instance administrator's feedback operations (#325), offered as `admin_…` MCP tools beside
+ * The feedback operations: `send_feedback` for everyone (#352, at the end of this file), and the
+ * instance administrator's (#325), offered as `admin_…` MCP tools beside
  * the admin panel's (#324). Pure, so unit tests can load it; the implementations are in
  * `feedbackApi.ts`. As with the other admin operations, `permission` is `null` and every
  * implementation checks the instance administrator itself.
@@ -64,7 +71,11 @@ export const feedbackDetailSchema = feedbackSummarySchema.extend({
       recentErrors: z
         .array(z.string())
         .optional()
-        .describe("The page's last script errors before sending, oldest first.")
+        .describe("The page's last script errors before sending, oldest first."),
+      source: z
+        .enum(FEEDBACK_SOURCES)
+        .optional()
+        .describe("How the report was sent: mcp for the send_feedback tool; absent or app for the app's dialog.")
     })
     .describe("Diagnostic context the browser attached.")
 });
@@ -105,4 +116,29 @@ export const adminUpdateFeedbackOperation = defineOperation({
       .describe("The GitHub issue URL; an empty string clears it.")
   }),
   output: feedbackDetailSchema
+});
+
+/**
+ * Sending feedback over MCP (#352): what the app's "Send feedback" dialog does, for the connection's
+ * user, in the connection's workspace. Any connection may send, a read-only one too, as anyone may
+ * in the app; `permission` is `null` and the implementation needs nothing but the actor. The answer
+ * says only that the report was saved: nothing about any report can be read back, as in the app.
+ */
+export const sendFeedbackOperation = defineOperation({
+  name: "send_feedback",
+  description:
+    "Send feedback to the people who run this OSO instance, as the app's \"Send feedback\" dialog does: a problem, an idea or a question, in the user's words. The report names the user and the workspace, and is marked as sent through MCP. Nothing about a report can be read back. Errors: invalid-feedback (an empty or over-long message), feedback-rate-limited (too many reports in a short time; try again later).",
+  permission: null,
+  input: z.object({
+    kind: z.enum(FEEDBACK_KINDS).describe("What it is: problem, idea or question."),
+    message: z
+      .string()
+      .trim()
+      .min(1)
+      .max(FEEDBACK_MESSAGE_MAX)
+      .describe(`The feedback in the user's words, at most ${FEEDBACK_MESSAGE_MAX} characters.`)
+  }),
+  output: z.object({
+    saved: z.literal(true).describe("The report was saved.")
+  })
 });

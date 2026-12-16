@@ -6,17 +6,22 @@ import { requireInstanceAdminActor } from "@/server/admin/instanceAdmin";
 import {
   adminGetFeedbackOperation,
   adminListFeedbackOperation,
-  adminUpdateFeedbackOperation
+  adminUpdateFeedbackOperation,
+  sendFeedbackOperation
 } from "./feedbackOperations";
 import {
   getFeedbackReport,
   listFeedbackReports,
+  submitFeedback,
   updateFeedbackReport,
   type FeedbackReportDetail,
   type FeedbackReportSummary
 } from "./feedbackReports";
 
-/** The feedback admin MCP tools' implementations (#325); each checks the instance administrator first. */
+/**
+ * The feedback MCP tools' implementations: the administrator's (#325), each checking the instance
+ * administrator first, and sending feedback (#352), open to every connection.
+ */
 
 export function toFeedbackSummaryOutput(report: FeedbackReportSummary) {
   return {
@@ -71,3 +76,19 @@ export const adminUpdateFeedbackImplementation = implementOperation(
     );
   }
 );
+
+/**
+ * Sends a report as the actor's user, in the actor's workspace, marked as sent through MCP (#352).
+ * A browser report carries its page and diagnostic context; an MCP client has neither, so the page
+ * is left empty and the context holds only the source. The rate limit is the user's, as in the app.
+ */
+export const sendFeedbackImplementation = implementOperation(sendFeedbackOperation, async (actor, input) => {
+  await submitFeedback({
+    userId: actor.user.id,
+    clientKey: `user:${actor.user.id}`,
+    submission: { kind: input.kind, message: input.message, workspaceSlug: actor.workspace.slug },
+    source: "mcp"
+  });
+
+  return { saved: true as const };
+});

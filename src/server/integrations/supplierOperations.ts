@@ -186,3 +186,31 @@ export const supplierMatchingInputSchema = z
   .describe(
     "Record the supplier matches accepted for this part — its category, manufacturer and attributes — so get_supplier_matching_suggestions suggests them next time, as the add-part dialog does for a part created from a supplier result."
   );
+
+/**
+ * Whether the workspace's supplier integrations are set up (#352), as Settings → Integrations shows
+ * it. A yes or no per supplier and the active one, never a credential, in whole or in part (the
+ * owner, 2026-12-16, ADR 0032 § 6). Reading workspace settings is `workspace:read`.
+ */
+export const getSupplierIntegrationsOperation = defineOperation({
+  name: "get_supplier_integrations",
+  description:
+    "Whether the workspace's supplier integrations (DigiKey, TME) are set up, and which one is active for part lookups — what Settings → Integrations shows. Only a yes or no per supplier: credentials are never returned, and are set by a workspace owner in the app. search_supplier_parts needs the active supplier to be set up.",
+  permission: "workspace:read",
+  input: z.object({}),
+  output: z.object({
+    activeProvider: supplierProviderSchema
+      .nullable()
+      .describe("The supplier used for part lookups; null when none is active."),
+    suppliers: z
+      .array(
+        z.object({
+          provider: z.enum(["digikey", "tme"]).describe("The supplier."),
+          configured: z
+            .boolean()
+            .describe("True when the supplier's credentials are saved in the workspace; never the credentials.")
+        })
+      )
+      .describe("Each supplier integration the app offers, DigiKey then TME.")
+  })
+});

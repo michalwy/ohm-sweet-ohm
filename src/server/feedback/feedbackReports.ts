@@ -13,6 +13,7 @@ import {
   redactFeedbackPath,
   type FeedbackContext,
   type FeedbackKind,
+  type FeedbackSource,
   type FeedbackStatus
 } from "./feedbackPolicy";
 import { notifyNewFeedback } from "./feedbackNotify";
@@ -30,12 +31,15 @@ export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited";
 /**
  * Saves a report. `userId` is the signed-in reporter, or null when anonymous; `clientKey` names an
  * anonymous reporter for the rate limit (their address). The workspace is kept only when the
- * reporter is signed in and a member of it. Throws `invalid-feedback` or `feedback-rate-limited`.
+ * reporter is signed in and a member of it. `source` is how the report arrived (#352): the app's
+ * dialog (the default) or the MCP tool; whatever `source` the submission's context claims is
+ * replaced by it. Throws `invalid-feedback` or `feedback-rate-limited`.
  */
 export async function submitFeedback(input: {
   userId: string | null;
   clientKey: string;
   submission: unknown;
+  source?: FeedbackSource;
 }): Promise<void> {
   const parsed = feedbackSubmissionSchema.safeParse(input.submission);
 
@@ -57,7 +61,10 @@ export async function submitFeedback(input: {
           select: { id: true }
         })
       : null;
+  // The source is the server's to say; an app report keeps the shape it had before #352.
   const { path, ...rest } = context;
+  delete rest.source;
+  const stored = input.source === "mcp" ? { ...rest, source: "mcp" as const } : rest;
 
   await prisma.feedbackReport.create({
     data: {
@@ -67,7 +74,7 @@ export async function submitFeedback(input: {
       workspaceId: workspace?.id ?? null,
       path: redactFeedbackPath(path),
       appVersion: getAppVersion(),
-      context: rest as Prisma.InputJsonObject
+      context: stored as Prisma.InputJsonObject
     }
   });
 

@@ -36,6 +36,7 @@ import {
   updateDesignRevisionOperation
 } from "@/server/designs/designOperations";
 import {
+  getSupplierIntegrationsOperation,
   getSupplierMatchingSuggestionsOperation,
   getSupplierPartAttributesOperation,
   searchSupplierPartsOperation
@@ -275,6 +276,8 @@ export const restEndpoints: RestEndpoint[] = [
   { method: "get", path: "/supplier-parts", summary: "Search the workspace's supplier", tag: "Supplier lookup", operation: searchSupplierPartsOperation },
   { method: "get", path: "/supplier-parts/attributes", summary: "A supplier part's attributes", tag: "Supplier lookup", operation: getSupplierPartAttributesOperation },
   { method: "post", path: "/supplier-matching-suggestions", summary: "Matching suggestions for a supplier part", tag: "Supplier lookup", operation: getSupplierMatchingSuggestionsOperation },
+  // Supplier set-up status (#352): a yes or no per supplier, never a credential
+  { method: "get", path: "/workspace/supplier-integrations", summary: "Whether DigiKey and TME are set up", tag: "Supplier lookup", operation: getSupplierIntegrationsOperation },
   // Shopping lists (#281)
   { method: "get", path: "/shopping-lists", summary: "List shopping lists", tag: "Shopping lists", operation: listShoppingListsOperation },
   { method: "post", path: "/shopping-lists", summary: "Create a shopping list", tag: "Shopping lists", operation: createShoppingListOperation },

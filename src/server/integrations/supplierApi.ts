@@ -1,12 +1,14 @@
 import "server-only";
 
 import { implementOperation } from "@/server/api/execute";
+import { getWorkspaceSupplierIntegrationStatus } from "@/server/integrations/providerSettings";
 import {
   getSupplierMatchingSuggestions,
   getSupplierPartAttributes,
   searchSupplierParts
 } from "@/server/integrations/supplierLookup";
 import {
+  getSupplierIntegrationsOperation,
   getSupplierMatchingSuggestionsOperation,
   getSupplierPartAttributesOperation,
   searchSupplierPartsOperation,
@@ -66,4 +68,20 @@ export const getSupplierMatchingSuggestionsImplementation = implementOperation(
       })),
       targetCategoryId: input.targetCategoryId ?? null
     })
+);
+
+/** Supplier set-up status (#352): yes or no per supplier, from the actor's workspace only. */
+export const getSupplierIntegrationsImplementation = implementOperation(
+  getSupplierIntegrationsOperation,
+  async (actor) => {
+    const status = await getWorkspaceSupplierIntegrationStatus(actor.workspace.id);
+
+    return {
+      activeProvider: status.activeProvider,
+      suppliers: [
+        { provider: "digikey" as const, configured: status.digikey },
+        { provider: "tme" as const, configured: status.tme }
+      ]
+    };
+  }
 );
