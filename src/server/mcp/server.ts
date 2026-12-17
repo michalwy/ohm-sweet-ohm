@@ -385,7 +385,7 @@ function buildToolDescription(tool: McpTool): Tool {
   const { operation } = tool.implementation;
   const schemas = getOperationJsonSchemas(operation);
   const description = operation.permission
-    ? `${operation.description} Requires the ${operation.permission} permission.`
+    ? `${operation.description} Permission: ${operation.permission}.`
     : operation.description;
   const operationInput = withoutDialect(schemas.input);
   const inputSchema = takesListPage(operation.input)

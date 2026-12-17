@@ -432,7 +432,7 @@ export const markPurchaseOrderOrderedOperation = defineOperation({
 export const receivePurchaseOrderItemsOperation = defineOperation({
   name: "receive_purchase_order_items",
   description:
-    "Receive items of an ordered purchase order, in full or in part, into storage locations: each part item becomes a stock receipt at that location, with its unit cost (including its share of the additional costs). More than outstanding may be received: all of it goes into stock, the line's cost is spread over every unit received, and overDeliveries lists it. From the first receipt on, only notes and supplierOrderNumber can change (lockedAfterReceipt). Once every item is received in full, the order becomes RECEIVED.",
+    "Receive items of an ordered purchase order, in full or in part, into locations: each becomes a stock receipt with its unit cost (including its share of additional costs). Receiving more than outstanding puts it all into stock, spreads the line's cost over every unit and lists it in overDeliveries. After the first receipt only notes and supplierOrderNumber can change (lockedAfterReceipt). When all is received the order becomes RECEIVED.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
