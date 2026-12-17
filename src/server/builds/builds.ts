@@ -2328,17 +2328,32 @@ async function assembleAssignmentsWithinTx(
       note: `Build ${build.id} — designator ${assignment.designator} (unit ${assignment.unitIndex})`
     }))
   });
+
+  // What each row's part left stock at (#525): its averages now, under the part's lock that the
+  // issue took (issuing never changes an average). The unit's output is valued at these whenever
+  // it is received. One statement, whatever the number of rows.
+  await tx.$executeRaw`
+    UPDATE "BuildDesignatorAssignment" a
+    SET "assembledUnitCostPrimary" = p."avgNetCostPrimary",
+        "assembledUnitGrossCostPrimary" = p."avgGrossCostPrimary",
+        "assembledCostRecorded" = true
+    FROM "Part" p
+    WHERE p.id = a."partId"
+      AND a.id IN (${Prisma.join(assignments.map((assignment) => assignment.id))})
+  `;
 }
 
 /**
  * What each unit of a build's output costs (#412, the owner's decision Q6; per unit since #419,
- * Q13): the cost of the parts consumed for that unit. Each consumed row is valued at its part's
- * average cost when the unit is received; issuing stock never changes an average, so that is the
- * cost the row left stock at unless a costed receipt of the same part came in between. A part
- * without an average cost adds nothing; when no consumed part of a unit has one, the unit brings no
- * cost and is valued like any cost-less receipt. The cost is recorded in the primary currency, both
- * as the entry's own cost and as its primary cost, so the history does not show it as taken from
- * the average. One statement, whatever the size of the build.
+ * Q13): the cost of the parts consumed for that unit. Each consumed row is valued at what its part
+ * left stock at, the average recorded when the row was assembled (#525, the owner, 2026-12-17), so
+ * the value of stock is conserved across a build even when a costed receipt of the part comes in
+ * between. A row assembled before #525 has no recorded cost and is valued at its part's average
+ * when the unit is received, as it was then. A part without an average cost adds nothing; when no
+ * consumed part of a unit has one, the unit brings no cost and is valued like any cost-less
+ * receipt. The cost is recorded in the primary currency, both as the entry's own cost and as its
+ * primary cost, so the history does not show it as taken from the average. One statement, whatever
+ * the size of the build.
  */
 async function getBuildUnitCostsWithinTx(
   tx: Prisma.TransactionClient,
@@ -2352,8 +2367,8 @@ async function getBuildUnitCostsWithinTx(
   >`
     SELECT
       a."unitIndex" AS "unitIndex",
-      SUM(a."quantity" * p."avgNetCostPrimary") AS "net",
-      SUM(a."quantity" * p."avgGrossCostPrimary") AS "gross",
+      SUM(a."quantity" * CASE WHEN a."assembledCostRecorded" THEN a."assembledUnitCostPrimary" ELSE p."avgNetCostPrimary" END) AS "net",
+      SUM(a."quantity" * CASE WHEN a."assembledCostRecorded" THEN a."assembledUnitGrossCostPrimary" ELSE p."avgGrossCostPrimary" END) AS "gross",
       (SELECT w."primaryCurrency" FROM "Workspace" w WHERE w.id = ${workspaceId}) AS "currency"
     FROM "BuildDesignatorAssignment" a
     JOIN "BuildLineItem" l ON l.id = a."buildLineItemId"

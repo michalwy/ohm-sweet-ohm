@@ -1733,6 +1733,114 @@ describe("the output of a build carries the cost of what it consumed (#412)", ()
     const detail = await getBuildDetail({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
     assert.equal(detail?.outputUnitCost, null);
   });
+
+  /** Net stock value of the given parts: stock × net average, summed. */
+  async function stockValue(partIds: string[]) {
+    const parts = await prisma.part.findMany({
+      where: { id: { in: partIds } },
+      select: { currentStock: true, avgNetCostPrimary: true }
+    });
+    return parts.reduce(
+      (sum, part) => sum.plus(part.currentStock.times(part.avgNetCostPrimary ?? 0)),
+      new Prisma.Decimal(0)
+    );
+  }
+
+  async function outputEntries(workspaceId: string, partId: string, buildId: string) {
+    return prisma.inventoryEntry.findMany({
+      where: { workspaceId, partId, buildId, entryType: "RECEIPT" },
+      orderBy: { createdAt: "asc" },
+      select: { quantity: true, unitCost: true, unitCostPrimary: true, unitGrossCostPrimary: true }
+    });
+  }
+
+  test("a unit is valued at what its parts left stock at when assembled, not when received (#525)", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "0" });
+    const parts = [scenario.buildLinePartId, scenario.outputPartId];
+    // Three designators of a part at 2.00 net (2.50 gross): 6.00 (7.50) of parts per unit.
+    await receiveAt(scenario.workspaceId, scenario.buildLinePartId, "6", scenario.sourceLocationId, "2.00", "2.50");
+
+    const { buildId } = await createAndAllocateBuild(scenario, 2);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+    const before = await stockValue(parts);
+    assert.equal(before.toString(), "12");
+
+    await assembleAll(scenario, buildId, 1);
+    // A costed receipt between assembly and receipt raises the part's average:
+    // (3 × 2.00 + 6 × 6.00) / 9 = 4.6667 net, (3 × 2.50 + 6 × 7.00) / 9 = 5.50 gross.
+    await receiveAt(scenario.workspaceId, scenario.buildLinePartId, "6", scenario.sourceLocationId, "6.00", "7.00");
+
+    const received = await receiveBuildUnits({
+      userId: scenario.userId,
+      workspaceId: scenario.workspaceId,
+      buildId,
+      unitIndexes: [1]
+    });
+    assert.ok(received.ok, JSON.stringify(received));
+
+    const [first] = await outputEntries(scenario.workspaceId, scenario.outputPartId, buildId);
+    assert.equal(first.unitCost?.toString(), "6", "the parts' cost at assembly, not 3 × 4.6667");
+    assert.equal(first.unitCostPrimary?.toString(), "6");
+    assert.equal(first.unitGrossCostPrimary?.toString(), "7.5");
+
+    // Stock value moved only by what the receipt brought (6 × 6.00), up to the averages' rounding.
+    const after = await stockValue(parts);
+    assert.ok(
+      after.minus(before).minus(36).abs().lessThanOrEqualTo("0.001"),
+      `stock value went from ${before} to ${after}`
+    );
+
+    // The second unit is assembled after the receipt, so at the new average.
+    const last = await assembleBuildUnit({
+      userId: scenario.userId,
+      workspaceId: scenario.workspaceId,
+      buildId,
+      unitIndex: 2
+    });
+    assert.ok(last.ok, JSON.stringify(last));
+    const [, second] = await outputEntries(scenario.workspaceId, scenario.outputPartId, buildId);
+    assert.equal(second.unitCostPrimary?.toString(), "14.0001");
+    assert.equal(second.unitGrossCostPrimary?.toString(), "16.5");
+  });
+
+  test("a row assembled before #525 is still valued at its part's average when received", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "0" });
+    await receiveAt(scenario.workspaceId, scenario.buildLinePartId, "6", scenario.sourceLocationId, "2.00", "2.50");
+
+    const { buildId } = await createAndAllocateBuild(scenario, 2);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+    await assembleAll(scenario, buildId, 1);
+
+    const rows = await prisma.buildDesignatorAssignment.findMany({
+      where: { buildLineItem: { buildId }, unitIndex: 1 },
+      select: { assembledCostRecorded: true, assembledUnitCostPrimary: true, assembledUnitGrossCostPrimary: true }
+    });
+    assert.deepEqual(
+      rows.map((row) => [row.assembledCostRecorded, row.assembledUnitCostPrimary?.toString(), row.assembledUnitGrossCostPrimary?.toString()]),
+      [[true, "2", "2.5"], [true, "2", "2.5"], [true, "2", "2.5"]]
+    );
+
+    // As the migration leaves a row assembled before it.
+    await prisma.buildDesignatorAssignment.updateMany({
+      where: { buildLineItem: { buildId }, unitIndex: 1 },
+      data: { assembledCostRecorded: false, assembledUnitCostPrimary: null, assembledUnitGrossCostPrimary: null }
+    });
+    await receiveAt(scenario.workspaceId, scenario.buildLinePartId, "6", scenario.sourceLocationId, "6.00", "7.00");
+
+    const received = await receiveBuildUnits({
+      userId: scenario.userId,
+      workspaceId: scenario.workspaceId,
+      buildId,
+      unitIndexes: [1]
+    });
+    assert.ok(received.ok, JSON.stringify(received));
+
+    const [first] = await outputEntries(scenario.workspaceId, scenario.outputPartId, buildId);
+    assert.equal(first.unitCostPrimary?.toString(), "14.0001", "3 × the average when received");
+    assert.equal(first.unitGrossCostPrimary?.toString(), "16.5");
+  });
 });
 
 describe("receiving finished units one by one (#419)", () => {
