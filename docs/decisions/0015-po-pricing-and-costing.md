@@ -176,6 +176,13 @@ These replace the "Exchange Rates" section and the `orderedAt` rule for `unitCos
   yesterday's rate after today's is published.
 - **An order shows its estimated rate**: the latest stored rate on or before its order day (today for a
   draft), manual or provider, without fetching.
+- **An ordered order has one rate day** (#501): `PurchaseOrder.rateDay`, the calendar day it was
+  marked as ordered on in the time zone of whoever marked it (or the UTC day `orderedAt` is changed
+  to). Every later edit that needs the order's rate (an item or additional cost added or repriced, a
+  tax change) uses it; reverting to draft clears it. Orders ordered before the column existed keep
+  their UTC order day. A draft is priced at today's UTC rate; marking it as ordered prices it again.
+- **Gross follows a tax change without a rate** (#501): when the order's tax rate changes and no rate
+  is available for its day, a row's primary-currency gross is its primary-currency net plus the tax.
 - `get_exchange_rate` may fetch and cache, so it needs `purchase-orders:write`; it returns the figure's
   `source` and `rateDate`.
 

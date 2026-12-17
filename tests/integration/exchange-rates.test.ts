@@ -16,7 +16,8 @@ import {
   createPurchaseOrder,
   getPurchaseOrderDetail,
   markOrdered,
-  receiveItems
+  receiveItems,
+  updateOrderItem
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
 
 /**
@@ -95,18 +96,23 @@ async function createFixture(primaryCurrency = "PLN") {
 
 type Fixture = Awaited<ReturnType<typeof createFixture>>;
 
-/** A placed order of 10 × 2.00 in `currency`. */
+/**
+ * A placed order of 10 × 2.00 in `currency`, marked as ordered in `timeZone`. The price is set once
+ * the order is placed, so it is converted at the order's rate day (#501): a draft is priced at
+ * today's UTC rate, which a test with a rate saved only for the user's day may not have.
+ */
 async function orderIn(f: Fixture, currency: string, timeZone?: string) {
   const order = await createPurchaseOrder({ workspaceId: f.workspaceId, supplierId: f.supplierId, currency });
-  const item = await addOrderItem({
+  const item = await addOrderItem({ workspaceId: f.workspaceId, orderId: order.id, partId: f.partId, quantity: "10" });
+  await markOrdered({ workspaceId: f.workspaceId, orderId: order.id, timeZone });
+  await updateOrderItem({
     workspaceId: f.workspaceId,
     orderId: order.id,
-    partId: f.partId,
+    itemId: item.id,
     quantity: "10",
     unitPrice: "2",
     lineNetTotal: "20.00"
   });
-  await markOrdered({ workspaceId: f.workspaceId, orderId: order.id, timeZone });
   return { orderId: order.id, itemId: item.id };
 }
 

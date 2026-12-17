@@ -87,6 +87,8 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 **Exchange rates** — when the order currency differs from your primary currency:
 
 - The order's primary-currency totals use the rate of the day it is ordered (today's while it is a draft). They are an estimate: the detail panel shows the **Estimated rate** it is based on, with where it came from (ECB or manual) and its day.
+- The day it is ordered is your calendar day when you click **Mark as ordered**, in your time zone. The order keeps that day: items and additional costs added or repriced later use the same day's rate, even when your day and the UTC day differ. Changing the order date makes the new date the order's rate day.
+- When the order's tax rate changes on a day for which no exchange rate can be found, the primary-currency gross figures are the primary-currency net figures plus the new tax.
 - Every receipt names the order item it received: the part's movement history shows the order in its **Source** column as a link, and the [stock integrity report](admin.md#stock-integrity) compares each item's received quantity with its receipts.
 - What a receipt costs in the primary currency, and so the **Avg. cost**, uses the rate of the day you **receive** it. The receipt keeps that rate, its day and its source; the part's movement history shows them in the **Exchange rate** column.
 - In the receive dialog you can type the rate for that receipt (for example the one on your card statement). It is used for that receipt only and shown as *manual*.
