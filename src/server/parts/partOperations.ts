@@ -322,6 +322,49 @@ export const createPartFromSupplierOperation = defineOperation({
   })
 });
 
+/** The most parts `create_parts` takes in one call (the owner, 2026-12-17, #511). */
+export const CREATE_PARTS_MAX_ITEMS = 50;
+
+/**
+ * `create_parts` (#511): up to 50 parts in one call, each created on its own as `create_part` or
+ * `create_part_from_supplier` would create it, so one failure does not undo or block the others.
+ * Items are described by reference to those two tools rather than repeated here: the MCP tool list
+ * has a size budget (`mcpToolListBudget.test.ts`). Each item is still checked against the full
+ * input schema of its tool.
+ */
+export const createPartsOperation = defineOperation({
+  name: "create_parts",
+  description: `Create up to ${CREATE_PARTS_MAX_ITEMS} parts, each on its own: one that fails does not stop the rest unless stopOnError.`,
+  permission: "parts:write",
+  input: z.object({
+    items: z
+      .array(
+        z
+          .object({
+            fromSupplier: z.boolean().optional().describe("true: create_part_from_supplier's input, else create_part's.")
+          })
+          .catchall(z.unknown())
+      )
+      .min(1)
+      .max(CREATE_PARTS_MAX_ITEMS),
+    stopOnError: z.boolean().optional()
+  }),
+  output: z.object({
+    created: z.number().int(),
+    results: z
+      .array(
+        z.object({
+          index: z.number().int(),
+          ok: z.boolean(),
+          partId: z.string().nullable(),
+          error: z.object({ code: z.string(), message: z.string() }).optional(),
+          warnings: z.array(z.unknown()).optional().describe("As create_part_from_supplier's.")
+        })
+      )
+      .describe("One per item tried, in order.")
+  })
+});
+
 export const updatePartOperation = defineOperation({
   name: "update_part",
   description:
