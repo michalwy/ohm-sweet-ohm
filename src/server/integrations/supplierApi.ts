@@ -38,7 +38,14 @@ export const searchSupplierPartsImplementation = implementOperation(
 
     return {
       provider: outcome.provider,
-      items: outcome.page.page.items,
+      // Prices are saved to the parts' price lists (#421), not part of this tool's answer.
+      items: outcome.page.page.items.map((item) => ({
+        manufacturerName: item.manufacturerName,
+        catalogNumber: item.catalogNumber,
+        description: item.description,
+        sourceCategory: item.sourceCategory,
+        sourceAttributes: item.sourceAttributes
+      })),
       nextOffset: outcome.page.page.nextOffset
     };
   }

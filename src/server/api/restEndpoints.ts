@@ -141,6 +141,11 @@ import {
   updatePartOperation
 } from "@/server/parts/partOperations";
 import {
+  getPartPricesOperation,
+  refreshPartPricesOperation,
+  setPartPriceOperation
+} from "@/server/parts/supplierPriceOperations";
+import {
   archiveWorkspaceOperation,
   createWorkspaceOperation,
   getDisplayPreferencesOperation,
@@ -269,6 +274,10 @@ export const restEndpoints: RestEndpoint[] = [
   // Parts (#277)
   { method: "get", path: "/parts", summary: "List parts", tag: "Parts", operation: listPartsOperation },
   { method: "post", path: "/parts", summary: "Create a part", tag: "Parts", operation: createPartOperation },
+  // Supplier price list (#421)
+  { method: "get", path: "/parts/{id}/prices", summary: "A part's supplier price list", tag: "Parts", operation: getPartPricesOperation },
+  { method: "put", path: "/parts/{id}/prices", summary: "Set a part's price at one supplier", tag: "Parts", operation: setPartPriceOperation },
+  { method: "post", path: "/parts/{id}/prices/refresh", summary: "Ask DigiKey for a part's prices", tag: "Parts", operation: refreshPartPricesOperation },
   { method: "get", path: "/parts/low-stock", summary: "Parts below their minimum stock", tag: "Parts", operation: listLowStockPartsOperation },
   { method: "get", path: "/parts/{id}", summary: "Get a part", tag: "Parts", operation: getPartOperation },
   {

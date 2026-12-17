@@ -348,7 +348,7 @@ export const addShortageToShoppingListImplementation = implementOperation(
       throw new Error("permission-denied");
     }
 
-    if (!(await getShoppingListDetail(actor.workspace.id, input.listId))) {
+    if (!(await getShoppingListDetail(actor.workspace.id, input.listId, { estimates: false }))) {
       throw new Error("shopping-list-not-found");
     }
 

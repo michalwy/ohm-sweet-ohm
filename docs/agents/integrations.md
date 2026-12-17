@@ -29,3 +29,18 @@
 - Accepted matches are recorded by `create_part`'s `supplierMatching`; its category and attribute ids
   are checked to be the workspace's own before `learnSupplierMatching` stores them.
 - The search and attribute tools carry the MCP `openWorldHint` (`openWorld: true` in `tools.ts`).
+
+## Prices (#421)
+
+- The owner approved price requests on 2026-12-16 (recorded on #421) only under three rules: read
+  prices from answers OSO already receives; send an extra request only when one part is opened or
+  its prices are refreshed, never in bulk or in the background; and do not ask again while the
+  stored check is younger than 24 hours. `supplierPrices.ts` holds all three
+  (`savePricesFromLookup`, `refreshPartSupplierPrices`, `PartSupplierPriceCheck`). Any other price
+  request, or a change to what is sent, is a guardrail.
+- The extra request is the add-part dialog's DigiKey keyword search for the catalog number (page
+  size 10), so DigiKey sees nothing new. Prices are read from
+  `Products[].ProductVariations[].StandardPricing[]` (`BreakQuantity`, `UnitPrice`) in
+  `SearchLocaleUsed.Currency`.
+- TME's `/products/search` answer has no prices, and its price endpoint is not built, so TME prices
+  are typed in by hand until it is (a TME price request is a new request: guardrail).

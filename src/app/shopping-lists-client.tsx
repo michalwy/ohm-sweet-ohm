@@ -114,6 +114,11 @@ type Copy = {
   noMatchingParts: string;
   orderedBadge: string;
   alreadyOnOrder: string;
+  estimate: string;
+  estimatedTotal: string;
+  linesWithoutPrice: string;
+  cheaperAt: string;
+  priceFrom: string;
   convertToOrder: string;
   convertToOrderTitle: string;
   convertToOrderBody: string;
@@ -757,6 +762,10 @@ export function ShoppingListsClient({
     () => (listDetail as ShoppingListDetail | null | undefined)?.items ?? [],
     [listDetail]
   );
+  const listPrimaryCurrency = (listDetail as ShoppingListDetail | null | undefined)?.primaryCurrency ?? "";
+  const listEstimatedTotal = (listDetail as ShoppingListDetail | null | undefined)?.estimatedTotal ?? null;
+  const listLinesWithoutPrice =
+    (listDetail as ShoppingListDetail | null | undefined)?.linesWithoutPrice ?? 0;
   const existingParts = useMemo(
     () => new Map(items.map((item) => [item.partId, item.quantity])),
     [items]
@@ -939,6 +948,7 @@ export function ShoppingListsClient({
                         </th>
                         <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">{copy.part}</th>
                         <th className="w-20 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{copy.quantity}</th>
+                        <th className="w-28 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{copy.estimate}</th>
                         <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">{copy.description}</th>
                         <th className="w-20 px-3 py-2" />
                       </tr>
@@ -977,6 +987,28 @@ export function ShoppingListsClient({
                             ) : null}
                           </td>
                           <td className="w-20 px-3 py-2 text-right text-[var(--color-text-secondary)]">{item.quantity}</td>
+                          <td className="w-28 px-3 py-2 text-right text-[var(--color-text-secondary)]">
+                            {item.estimateSupplierName ? (
+                              <div
+                                title={`${copy.priceFrom} ${item.estimateSupplierName}: ${item.estimateUnitPrice} ${item.estimateCurrency}${
+                                  item.estimateRecordedAt ? ` (${item.estimateRecordedAt.slice(0, 10)})` : ""
+                                }`}
+                              >
+                                <span className="tabular-nums">
+                                  {item.estimateLineCost ? `${item.estimateLineCost} ${listPrimaryCurrency}` : "—"}
+                                </span>
+                                <p className="text-xs text-[var(--color-text-muted)]">{item.estimateSupplierName}</p>
+                                {item.cheaperSupplierName ? (
+                                  <p className="text-xs text-[var(--color-warning)]">
+                                    {copy.cheaperAt} {item.cheaperSupplierName}
+                                    {item.cheaperLineCost ? `: ${item.cheaperLineCost} ${listPrimaryCurrency}` : ""}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
                           <td className="px-3 py-2 text-[var(--color-text-secondary)]">{item.description ?? "—"}</td>
                           <td className="px-3 py-2">
                             <div className="flex justify-end gap-1">
@@ -1014,6 +1046,15 @@ export function ShoppingListsClient({
                   </table>
                 </div>
               )}
+              {items.length > 0 && listEstimatedTotal !== null ? (
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  {copy.estimatedTotal}:{" "}
+                  <span className="font-semibold tabular-nums text-[var(--color-text-primary)]">
+                    {listEstimatedTotal} {listPrimaryCurrency}
+                  </span>
+                  {listLinesWithoutPrice > 0 ? ` · ${listLinesWithoutPrice} ${copy.linesWithoutPrice}` : ""}
+                </p>
+              ) : null}
             </section>
           </DetailPanel>
         ) : null}

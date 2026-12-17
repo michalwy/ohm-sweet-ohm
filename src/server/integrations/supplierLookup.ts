@@ -12,6 +12,7 @@ import {
 import { getWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
 import { getSupplierPartSearchProvider } from "@/server/integrations/providers";
 import { fetchTmeProductParameters } from "@/server/integrations/tme";
+import { savePricesFromLookup } from "@/server/parts/supplierPrices";
 import type {
   SupplierPartSearchItem,
   SupplierPartSearchResult,
@@ -69,6 +70,15 @@ export async function searchSupplierParts(input: {
         limit: input.limit,
         offset: input.offset
       }));
+
+    if (result.ok && (activeProvider === "digikey" || activeProvider === "tme")) {
+      // Prices in the answer are saved to the matching parts' price lists (#421).
+      await savePricesFromLookup({
+        workspaceId: input.workspaceId,
+        provider: activeProvider === "digikey" ? "DIGIKEY" : "TME",
+        items: result.page.items
+      });
+    }
 
     return result.ok
       ? { ok: true, provider: activeProvider, page: result }

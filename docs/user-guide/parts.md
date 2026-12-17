@@ -208,11 +208,32 @@ Click any row in the parts list to open the detail panel on the right. The panel
 
 - **Attributes** — all attribute values recorded for the part.
 - **Locations and stock** — current stock quantity per storage location, plus a button to record a new movement. Only locations with a non-zero quantity are listed; if the part has no stock anywhere, an empty-state message is shown instead. Requires Inventory read access.
+- **Supplier prices** — the part's price list: per supplier, its quantity breaks, currency and the date they were recorded. See [Supplier Prices](#supplier-prices).
 - **Purchase Orders** — all purchase order lines that reference this part, ordered by date descending (most recent first), up to 50 rows. Shows order reference, supplier, status (Draft / Ordered / Received / Closed / Cancelled), order date, quantity, and unit price with currency. An **Add to PO** button below the table opens a quick-add dialog. Requires Purchase Orders read access; the button additionally requires Purchase Orders write access.
 - **Movement history** — the 50 most recent inventory entries (receipts, issues, transfers, adjustments). Each entry is shown across separate **Type**, **Qty**, **From**, **To**, **Reason**, **Unit cost**, **Note**, **Date**, and **Author** columns, which you can sort, resize, reorder, and toggle via **Configure list**. **Reason** is set on adjustments only ([adjustment reasons](inventory.md#adjustment-reasons)); **Unit cost** is what a movement that brought stock in is valued at, marked **(average)** when it was taken from the part's average cost ([what a movement costs](inventory.md#what-a-movement-costs)); the **Adjustment reason** filter above the list shows only the latest 50 adjustments made for one reason. Requires Inventory read access.
 - **Shopping Lists** — all shopping lists that currently contain this part, ordered alphabetically by list name. Shows list name (click to open that list), quantity requested, and notes. An **Add to shopping list** button below the table opens a quick-add dialog. Requires Shopping Lists read access; the button additionally requires Shopping Lists write access.
 - **Builds** — all builds that currently have this part allocated (build in Allocating state) or reserved (build in Started / In Progress state, from unassembled designator assignments), ordered by creation date descending. Shows build reference (design name, revision, target quantity; click to open that build), state, and quantity allocated and/or reserved. Requires Builds read access.
 - **In Production** — all Started or In Progress builds whose output is this part, ordered by creation date descending. Shows build reference (design name, revision, target quantity; click to open that build), state, and quantity being produced. Only shown when this part is a design output and at least one such build is active. Requires Builds read access.
+
+### Supplier Prices
+
+Each part keeps a price list: for each supplier, the unit price from a quantity on (a *price break*,
+such as 0.50 from 1 piece, 0.35 from 100), in one currency, with the date it was recorded. The
+shopping list uses it to estimate what a list will cost ([Estimated Cost](purchasing.md#estimated-cost)).
+
+Prices come in two ways:
+
+- **From DigiKey.** When DigiKey is set up in [Integrations](integrations.md), every DigiKey search
+  OSO makes (adding a part, looking up a supplier SKU on an order) saves the prices it answers for
+  the parts it names, under the supplier **DigiKey**. Opening a part also asks DigiKey for that
+  part's prices, and so does **Refresh prices**, but at most once a day per part: within 24 hours
+  of the last ask the stored prices are shown as they are. Only members who may add parts make
+  DigiKey be asked. Prices are in the currency DigiKey answers in.
+- **By hand.** **Add price** (or the edit button on a row) picks a supplier, a currency, the
+  supplier's catalog number and the breaks. Saving replaces that supplier's entry; removing every
+  break removes it. TME prices are entered this way for now.
+
+Prices are kept with 4 decimals.
 
 ### Quick-Add To Purchase Order
 

@@ -5,6 +5,12 @@ import { prisma } from "@/server/db/prisma";
 import { getPurchaseOrderCreateDefaults, withGeneratedOrderNumber } from "@/server/purchase-orders/purchaseOrderMutations";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import {
+  estimateShoppingListLines,
+  NO_LINE_ESTIMATE,
+  type ShoppingListEstimate,
+  type ShoppingListLineEstimate
+} from "@/server/shopping-lists/shoppingListEstimates";
+import {
   decodeListCursor,
   encodeListCursor,
   getListPageSize,
@@ -22,7 +28,7 @@ export type ShoppingListItem = {
   orderedInPurchaseOrderId: string | null;
   orderedInPurchaseOrderNumber: string | null;
   orderedInPurchaseOrderSupplierName: string | null;
-};
+} & ShoppingListLineEstimate;
 
 export type ShoppingListDetail = {
   id: string;
@@ -31,7 +37,7 @@ export type ShoppingListDetail = {
   createdAt: string;
   updatedAt: string;
   items: ShoppingListItem[];
-};
+} & ShoppingListEstimate;
 
 export type ShoppingListSummary = {
   id: string;
@@ -225,9 +231,15 @@ export async function getShoppingLists(
   return { items, nextCursor, totalCount, filteredCount };
 }
 
+/**
+ * A list with its items and, unless `estimates` is false, what it will cost from the parts' supplier
+ * price lists (#421). Leaving estimates out skips the price and exchange-rate reads (their fields
+ * are then empty), for callers that only need the items.
+ */
 export async function getShoppingListDetail(
   workspaceId: string,
-  listId: string
+  listId: string,
+  options: { estimates?: boolean } = {}
 ): Promise<ShoppingListDetail | null> {
   const list = await prisma.shoppingList.findFirst({
     where: { id: listId, workspaceId },
@@ -270,6 +282,19 @@ export async function getShoppingListDetail(
 
   if (!list) return null;
 
+  const estimate =
+    options.estimates === false
+      ? null
+      : await estimateShoppingListLines(
+          workspaceId,
+          list.items.map((item) => ({
+            id: item.id,
+            partId: item.partId,
+            quantity: item.quantity,
+            ordered: item.purchaseOrderItems.length > 0
+          }))
+        );
+
   return {
     id: list.id,
     name: list.name,
@@ -286,8 +311,12 @@ export async function getShoppingListDetail(
       description: item.description,
       orderedInPurchaseOrderId: item.purchaseOrderItems[0]?.purchaseOrderId ?? null,
       orderedInPurchaseOrderNumber: item.purchaseOrderItems[0]?.purchaseOrder.orderNumber ?? null,
-      orderedInPurchaseOrderSupplierName: item.purchaseOrderItems[0]?.purchaseOrder.supplier.name ?? null
-    }))
+      orderedInPurchaseOrderSupplierName: item.purchaseOrderItems[0]?.purchaseOrder.supplier.name ?? null,
+      ...(estimate?.lines.get(item.id) ?? NO_LINE_ESTIMATE)
+    })),
+    primaryCurrency: estimate?.list.primaryCurrency ?? "",
+    estimatedTotal: estimate?.list.estimatedTotal ?? "0.00",
+    linesWithoutPrice: estimate?.list.linesWithoutPrice ?? 0
   };
 }
 
@@ -403,7 +432,7 @@ export async function addShoppingListItems(input: {
   listId: string;
   items: Array<{ partId: string; quantity: string }>;
 }): Promise<{ addedCount: number }> {
-  const list = await getShoppingListDetail(input.workspaceId, input.listId);
+  const list = await getShoppingListDetail(input.workspaceId, input.listId, { estimates: false });
   if (!list) throw new Error("shopping-list-not-found");
 
   const existingByPartId = new Map(list.items.map((item) => [item.partId, item]));

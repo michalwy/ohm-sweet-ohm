@@ -1852,6 +1852,17 @@ export async function lookupSupplierItem(input: {
       return { ok: false, reason: "not-found" };
     }
 
+    if (providerKey === "digikey" || providerKey === "tme") {
+      // The answer's prices are saved to this part's price list (#421).
+      const { savePricesFromLookup } = await import("@/server/parts/supplierPrices");
+      await savePricesFromLookup({
+        workspaceId: input.workspaceId,
+        provider: providerKey === "digikey" ? "DIGIKEY" : "TME",
+        items: result.page.items,
+        onlyPartId: input.partId
+      });
+    }
+
     return { ok: true, supplierSku: result.page.items[0].catalogNumber, unitPrice: null };
   } catch {
     return { ok: false, reason: "lookup-failed" };

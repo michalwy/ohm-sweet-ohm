@@ -197,6 +197,10 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   "src/server/parts/lowStockActions.ts": {
     addLowStockToShoppingListForWorkspace: { tool: "add_shopping_list_items" }
   },
+  "src/server/parts/supplierPriceActions.ts": {
+    getPartPricesOnOpenForWorkspace: { tool: "refresh_part_prices" },
+    setPartPriceForWorkspace: { tool: "set_part_price" }
+  },
   "src/server/parts/listActions.ts": {
     getPartsListFilterDataForWorkspace: {
       excluded: `UI-only helper: filter options of the parts list (${UI_HELPER}).`
