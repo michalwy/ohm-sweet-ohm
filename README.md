@@ -91,6 +91,12 @@ updater: after a release, update from the install directory with
 uses an external database). Multi-arch images (amd64 + arm64) are published to GHCR by CI
 for each tagged release (`v*`); `latest` tracks the newest release.
 
+## License
+
+OhmSweetOhm is free software, licensed under the
+[GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). If you run a modified
+version as a network service, the AGPL requires you to offer its source to that service's users.
+
 ## Repository Guide
 
 - [AGENTS.md](AGENTS.md): instructions for coding agents — rules, invariants, and a map of
