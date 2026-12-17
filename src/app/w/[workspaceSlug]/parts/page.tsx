@@ -54,6 +54,13 @@ const copy = {
   unitPlaceholder: "Choose a unit",
   missingUnit: "Choose a unit.",
   divisible: "Divisible",
+  minimumStock: "Minimum stock",
+  minimumStockPlaceholder: "None",
+  minimumStockHint:
+    "The part shows up in Low stock when in stock plus on order falls below this. Leave empty for no minimum.",
+  invalidMinimumStock:
+    "Enter a minimum of 0 or more (a whole number unless the part is divisible), or leave it empty.",
+  filterBelowMinimum: "Below minimum stock",
   divisibleHint:
     "Takes fractional quantities in stock, BOMs and builds (e.g. 0.5 m of wire). New parts follow the unit's default.",
   partHasFractionalStock:

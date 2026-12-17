@@ -39,6 +39,7 @@ import {
   createPartImplementation,
   deletePartImplementation,
   getPartImplementation,
+  listLowStockPartsImplementation,
   listPartsImplementation,
   updatePartImplementation
 } from "@/server/parts/partsApi";
@@ -163,6 +164,7 @@ export const mcpTools: McpTool[] = [
     idempotent: true
   }),
   defineMcpTool("Delete a part", deletePartImplementation, { readOnly: false, destructive: true }),
+  defineMcpTool("Parts below minimum stock", listLowStockPartsImplementation, { readOnly: true }),
   // Supplier lookup (#285): the search and the attribute lookup call DigiKey or TME
   defineMcpTool("Search supplier parts", supplierApi.searchSupplierPartsImplementation, { readOnly: true, openWorld: true }),
   defineMcpTool("Supplier part attributes", supplierApi.getSupplierPartAttributesImplementation, { readOnly: true, openWorld: true }),

@@ -27,6 +27,7 @@ import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
  * archiving), `invalid-unit`, `invalid-category`,
  * `secondary-without-primary`, `duplicate-categories`, `invalid-default-location`,
  * `part-has-fractional-stock` (a part holding a fractional quantity cannot stop being divisible),
+ * `invalid-minimum-stock` (not a number, negative, or a fraction for a part that is not divisible),
  * `invalid-attribute-value`, `invalid-attribute`; anything else is unexpected and rethrown as it is.
  *
  * Part attribute values survive category changes (`docs/agents/architecture.md`): only attributes
@@ -47,6 +48,11 @@ export type PartFields = {
    * create, it comes from the unit's `allowsFraction`; on update the part keeps its setting.
    */
   divisible?: boolean | null;
+  /**
+   * The minimum stock (#415), as a decimal string; `null` or an empty string means none. Left out
+   * (`undefined`), a new part has none and a changed part keeps its own.
+   */
+  minimumStock?: string | null;
 };
 
 /**
@@ -91,6 +97,8 @@ export async function createPartForActor(
     secondaryCategoryId: input.secondaryCategoryId
   });
   const unit = await validatePartUnit({ workspaceId, unitId: input.unitId });
+  const divisible = input.divisible ?? unit.allowsFraction;
+  const minimumStock = parseMinimumStock(input.minimumStock, divisible);
 
   const attributeValueWrites = await getAttributeValueWrites({
     workspaceId,
@@ -120,7 +128,8 @@ export async function createPartForActor(
           primaryCategoryId: input.primaryCategoryId,
           secondaryCategoryId: input.secondaryCategoryId,
           defaultLocationId: input.defaultLocationId,
-          divisible: input.divisible ?? unit.allowsFraction
+          divisible,
+          minimumStock
         },
         select: { id: true }
       });
@@ -179,13 +188,20 @@ export async function updatePartForActor(
       primaryCategoryId: true,
       secondaryCategoryId: true,
       defaultLocationId: true,
-      divisible: true
+      divisible: true,
+      minimumStock: true
     }
   });
 
   if (!current) {
     throw new Error("part-not-found");
   }
+
+  const divisible = typeof input.divisible === "boolean" ? input.divisible : current.divisible;
+  const minimumStock =
+    input.minimumStock !== undefined
+      ? parseMinimumStock(input.minimumStock, divisible)
+      : parseMinimumStock(current.minimumStock?.toString() ?? null, divisible);
 
   if (input.divisible === false && current.divisible) {
     await assertNoFractionalStock({ workspaceId, partId: input.id });
@@ -242,6 +258,7 @@ export async function updatePartForActor(
               ? input.defaultLocationId
               : current.defaultLocationId,
           ...(typeof input.divisible === "boolean" ? { divisible: input.divisible } : {}),
+          ...(input.minimumStock !== undefined ? { minimumStock } : {}),
           ...(input.isArchived !== undefined ? { isArchived: input.isArchived } : {})
         }
       });
@@ -262,6 +279,32 @@ export async function updatePartForActor(
   }
 
   return { id: input.id };
+}
+
+/**
+ * A minimum stock as stored (#415): `null` for none (null, undefined or blank), otherwise a number
+ * of 0 or more, whole unless the part is divisible; anything else is `invalid-minimum-stock`.
+ */
+function parseMinimumStock(raw: string | null | undefined, divisible: boolean) {
+  const text = raw?.trim();
+
+  if (!text) {
+    return null;
+  }
+
+  let value: Prisma.Decimal;
+
+  try {
+    value = new Prisma.Decimal(text);
+  } catch {
+    throw new Error("invalid-minimum-stock");
+  }
+
+  if (!value.isFinite() || value.isNegative() || (!divisible && !value.isInteger())) {
+    throw new Error("invalid-minimum-stock");
+  }
+
+  return value;
 }
 
 /**

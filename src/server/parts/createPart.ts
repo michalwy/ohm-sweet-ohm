@@ -175,7 +175,11 @@ function getPartFormFields(formData: FormData): PartFields | null {
     primaryCategoryId: getOptionalFormValue(formData, "primaryCategoryId"),
     secondaryCategoryId: getOptionalFormValue(formData, "secondaryCategoryId"),
     defaultLocationId: getOptionalFormValue(formData, "defaultLocationId"),
-    divisible: getOptionalBooleanFormValue(formData, "divisible")
+    divisible: getOptionalBooleanFormValue(formData, "divisible"),
+    // Left out of the form, the minimum stays as it is; sent empty, it is cleared (#415).
+    minimumStock: formData.has("minimumStock")
+      ? getOptionalFormValue(formData, "minimumStock")
+      : undefined
   };
 }
 
@@ -349,6 +353,7 @@ async function getPartListItem({
         },
         isArchived: true,
         divisible: true,
+        minimumStock: true,
         primaryCategoryId: true,
         secondaryCategoryId: true,
         defaultLocation: {
@@ -401,6 +406,7 @@ async function getPartListItem({
     isAssembled: part.assembledByDesign !== null,
     isArchived: part.isArchived,
     divisible: part.divisible,
+    minimumStock: part.minimumStock?.toString() ?? null,
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId

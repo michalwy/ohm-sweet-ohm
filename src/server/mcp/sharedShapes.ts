@@ -131,7 +131,8 @@ export type ShapeReference = { pointer: string; shape: SharedShape };
 /** The text of a reference to a shared shape. */
 export function referenceDescription(shape: SharedShape, ownDescription?: string) {
   const where = shape.at ? `${shape.at} in the result of ${shape.describedBy}` : `the result of ${shape.describedBy}`;
-  const reference = `${shape.noun}: the same object as ${where}, whose output schema describes every field.`;
+  // Kept short (#415): it is written wherever a shape is referred to, ~70 times in tools/list.
+  const reference = `${shape.noun}: same as ${where}.`;
 
   return ownDescription ? `${ownDescription} ${reference}` : reference;
 }

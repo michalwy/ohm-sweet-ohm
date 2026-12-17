@@ -5,6 +5,7 @@ import { implementOperation } from "@/server/api/execute";
 import { prisma } from "@/server/db/prisma";
 import type { OperationInput } from "@/server/api/operations";
 import { getPartsListPage, type PartsListItem } from "@/server/parts/getParts";
+import { getLowStockPartsPage } from "@/server/parts/lowStock";
 import {
   createPartForActor,
   deletePartForActor,
@@ -15,6 +16,7 @@ import {
   createPartOperation,
   deletePartOperation,
   getPartOperation,
+  listLowStockPartsOperation,
   listPartsOperation,
   updatePartOperation
 } from "@/server/parts/partOperations";
@@ -62,6 +64,7 @@ export const createPartImplementation = implementOperation(
       secondaryCategoryId: emptyToNull(input.secondaryCategoryId),
       defaultLocationId: emptyToNull(input.defaultLocationId),
       divisible: input.divisible,
+      minimumStock: input.minimumStock,
       attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
       supplierMatching: input.supplierMatching
         ? await toSupplierMatchingPayload(actor, input.supplierMatching)
@@ -85,12 +88,18 @@ export const updatePartImplementation = implementOperation(
       secondaryCategoryId: optionalEmptyToNull(input.secondaryCategoryId),
       defaultLocationId: optionalEmptyToNull(input.defaultLocationId),
       divisible: input.divisible,
+      minimumStock: input.minimumStock,
       attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
       isArchived: input.isArchived
     });
 
     return readPart(actor, input.id);
   }
+);
+
+export const listLowStockPartsImplementation = implementOperation(
+  listLowStockPartsOperation,
+  (actor, input) => getLowStockPartsPage(actor, { cursor: input.cursor, pageSize: input.pageSize })
 );
 
 export const deletePartImplementation = implementOperation(deletePartOperation, (actor, input) =>
