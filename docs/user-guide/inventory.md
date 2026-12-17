@@ -136,6 +136,15 @@ When multiple stock updates for the same part happen at nearly the same time, OS
 A quantity can be fractional only for a **divisible** part (see Parts); any other part takes whole
 numbers only.
 
+A quantity is written as a **plain decimal number**: digits, optionally a decimal point and more
+digits (`10`, `2.5`, `0.125`), with a minus in front only where a negative value is allowed (an
+adjustment). Spaces around it are ignored. Anything else is refused with *invalid quantity* rather
+than guessed at: `NaN`, `Infinity`, exponent notation such as `1e3`, other bases such as `0x10`, a
+decimal comma, or more than 15 digits before the point. A quantity so small that it would be stored as
+zero (more than 30 decimal places) is refused as zero is. The same rule holds for every number OSO
+takes — counts in a stock-take, minimum stock, BOM quantities, prices, amounts, tax and exchange
+rates — in the app, the API and MCP alike.
+
 A receipt, an issue and a transfer always move a quantity greater than zero. Only an adjustment may be
 negative: a positive adjustment raises the stock at its location, a negative one lowers it, and it can
 never take that location below zero. A zero quantity is never a movement.

@@ -110,6 +110,13 @@ client for your language. It always describes the version of OSO you are running
   back as `?cursor=<nextCursor>` to get the next page. There are no more pages when it is `null`.
   Without a `pageSize`, a REST list gives 50 items and an MCP list tool 15, so that a page fits
   what an assistant reads at once; either may ask for up to 100.
+- **Numbers are plain decimal strings.** Quantities, prices, amounts, tax and exchange rates are sent
+  as strings of digits with an optional decimal part (`"10"`, `"2.5"`); a minus only where a
+  negative value is allowed (an adjustment's quantity). `NaN`, `Infinity`, exponent notation
+  (`"1e3"`), other bases (`"0x10"`), more than 15 digits before the point, or a quantity that would
+  be stored as zero are refused with `400`: `invalid-input` where the field's schema already says
+  so, otherwise the field's own code (`invalid-quantity`, `invalid-unit-price`, `invalid-tax-rate`,
+  `invalid-exchange-rate`, …).
 - **Fractional quantities need a divisible part.** A part's `divisible` flag (set on `POST` /
   `PATCH /parts`, defaulting from the unit) decides whether it takes fractions; a BOM line's
   `quantityPerDesignator` is a decimal string (`"0.5"`), and a build's allocation entries are a

@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { requireActorPermission, type WorkspaceActor } from "@/server/access-control/actor";
 import { prisma } from "@/server/db/prisma";
+import { parseDecimalInput } from "@/server/numbers";
 import { learnSupplierMatching } from "@/server/integrations/matchingLearning";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 import {
@@ -292,15 +293,10 @@ function parseMinimumStock(raw: string | null | undefined, divisible: boolean) {
     return null;
   }
 
-  let value: Prisma.Decimal;
+  // A plain decimal only (#456).
+  const value = parseDecimalInput(text, "invalid-minimum-stock");
 
-  try {
-    value = new Prisma.Decimal(text);
-  } catch {
-    throw new Error("invalid-minimum-stock");
-  }
-
-  if (!value.isFinite() || value.isNegative() || (!divisible && !value.isInteger())) {
+  if (value.isNegative() || (!divisible && !value.isInteger())) {
     throw new Error("invalid-minimum-stock");
   }
 

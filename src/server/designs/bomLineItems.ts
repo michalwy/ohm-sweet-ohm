@@ -4,6 +4,8 @@ import { authorizeWorkspacePermission } from "@/server/access-control/authorize"
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { parseDesignatorRange } from "@/lib/designators";
+import { readPlainDecimal } from "@/lib/plainDecimal";
+import { STORED_DECIMAL_PLACES } from "@/server/numbers";
 import {
   parseAttributeValue,
   type AttributeValueType,
@@ -177,13 +179,11 @@ export function parseQuantityPerDesignator(
   rawValue: string | null | undefined
 ): Prisma.Decimal | null | { error: string } {
   if (rawValue === null || rawValue === undefined || rawValue.trim() === "") return null;
-  let value: Prisma.Decimal;
-  try {
-    value = new Prisma.Decimal(rawValue.trim());
-  } catch {
-    return { error: "invalid-quantity-per-designator" };
-  }
-  if (!value.isFinite() || value.lessThanOrEqualTo(0)) {
+  // A plain decimal only (#456); one too small to be stored is zero.
+  const text = readPlainDecimal(rawValue);
+  if (text === null) return { error: "invalid-quantity-per-designator" };
+  const value = new Prisma.Decimal(text).toDecimalPlaces(STORED_DECIMAL_PLACES);
+  if (value.lessThanOrEqualTo(0)) {
     return { error: "invalid-quantity-per-designator" };
   }
   return value;

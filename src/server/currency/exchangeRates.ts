@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
+import { parseDecimalInput } from "@/server/numbers";
 
 /**
  * Exchange rates (#411, the owner's decision Q10, ADR 0015).
@@ -271,14 +272,9 @@ export async function saveManualExchangeRate(input: {
   return decimal;
 }
 
-/** A rate typed by hand: a decimal above 0 (`invalid-exchange-rate` otherwise). */
+/** A rate typed by hand: a plain decimal above 0 (#456; `invalid-exchange-rate` otherwise). */
 export function parsePositiveRate(raw: string): Prisma.Decimal {
-  let decimal: Prisma.Decimal;
-  try {
-    decimal = new Prisma.Decimal(raw.trim());
-  } catch {
-    throw new Error("invalid-exchange-rate");
-  }
-  if (!decimal.isFinite() || decimal.lessThanOrEqualTo(0)) throw new Error("invalid-exchange-rate");
+  const decimal = parseDecimalInput(raw, "invalid-exchange-rate");
+  if (decimal.lessThanOrEqualTo(0)) throw new Error("invalid-exchange-rate");
   return decimal;
 }

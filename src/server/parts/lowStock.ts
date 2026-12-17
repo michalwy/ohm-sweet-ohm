@@ -141,7 +141,7 @@ export async function addLowStockToShoppingList(
   });
   const items = parts.flatMap((part) =>
     part.lowStockGapQty && part.lowStockGapQty.greaterThan(0)
-      ? [{ partId: part.id, quantity: part.lowStockGapQty.toString() }]
+      ? [{ partId: part.id, quantity: part.lowStockGapQty.toFixed() }]
       : []
   );
   const added = new Set(items.map((item) => item.partId));

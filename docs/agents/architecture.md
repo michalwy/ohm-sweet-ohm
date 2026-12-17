@@ -494,6 +494,13 @@ What a client sees on the wire is recorded (`tests/integration/records/`, `testi
   `tests/integration/build-large.test.ts` counts the statements. The few transactions whose work
   still grows with the input (starting, assembling, receiving an order) take
   `LARGE_TRANSACTION_OPTIONS` (30 s) instead of Prisma's 5 s.
+- Numbers taken as input (#456): every quantity, price, amount, rate and count a domain function
+  takes is read with `parseDecimalInput` (`src/server/numbers.ts`) or `readPlainDecimal`
+  (`src/lib/plainDecimal.ts`), never with `new Prisma.Decimal(text)` alone — decimal.js takes `NaN`,
+  `Infinity`, `1e3` and `0x10`, and `NaN` passes every comparison with zero. Only a plain decimal
+  of at most 15 integer digits is accepted, rounded to the scale it is stored with before the sign and
+  zero checks. A domain function that hands a computed `Decimal` to another one as a string uses
+  `toFixed()`, never `toString()`, which writes `1e-8` for small values.
 - Server actions return a thrown domain code as it is and anything else as `internal-error`, logged
   on the server (`toActionErrorCode`, `src/server/actionErrors.ts`, #379), as the API does; never
   `error.message` of an unknown error.

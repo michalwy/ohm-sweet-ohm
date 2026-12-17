@@ -1,7 +1,9 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import { readPlainDecimal } from "@/lib/plainDecimal";
 import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
+import { STORED_DECIMAL_PLACES } from "@/server/numbers";
 import {
   createInventoryEntryWithinTx,
   getPartLocationKey,
@@ -97,7 +99,8 @@ export async function postStockTake(
         workspaceId: input.workspaceId,
         partId: line.partId,
         entryType: "ADJUSTMENT",
-        quantity: line.difference,
+        // Plain notation: the movement reads its quantity as a plain decimal (#456).
+        quantity: new Prisma.Decimal(line.difference).toFixed(),
         toLocationId: input.locationId,
         adjustmentReason: "STOCK_TAKE",
         note: input.note ?? null,
@@ -205,17 +208,13 @@ async function getStockTakeLines(
   );
 }
 
-/** A count of zero or more, or null for anything else. */
+/** A count of zero or more, written as a plain decimal (#456), or null for anything else. */
 function parseCount(raw: string): Prisma.Decimal | null {
-  const normalized = raw.trim();
-  if (!normalized) return null;
+  const normalized = readPlainDecimal(raw);
+  if (normalized === null) return null;
 
-  try {
-    const value = new Prisma.Decimal(normalized);
-    return value.isFinite() && !value.isNegative() ? value : null;
-  } catch {
-    return null;
-  }
+  const value = new Prisma.Decimal(normalized).toDecimalPlaces(STORED_DECIMAL_PLACES);
+  return value.isNegative() ? null : value;
 }
 
 function compareText(left: string, right: string) {

@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 
 import { prisma } from "@/server/db/prisma";
+import { parseDecimalInput } from "@/server/numbers";
 
 /**
  * The workspace's ordering defaults (Settings → Ordering, #286): the server action and the API
@@ -20,14 +21,14 @@ export function parseDefaultTaxRate(raw: string | null): Prisma.Decimal | null {
     return null;
   }
 
-  const trimmed = raw.trim();
-  const value = Number(trimmed);
+  // A plain decimal only (#456).
+  const value = parseDecimalInput(raw, "invalid-tax-rate");
 
-  if (!Number.isFinite(value) || value < 0 || value >= 100) {
+  if (value.lessThan(0) || value.greaterThanOrEqualTo(100)) {
     throw new Error("invalid-tax-rate");
   }
 
-  return new Prisma.Decimal(trimmed);
+  return value;
 }
 
 export async function updateWorkspaceOrderingDefaultsForWorkspace(
