@@ -52,9 +52,8 @@
   `catalogNumber`; every further request to the supplier (TME's parameter lookup) still names
   `catalogNumber`, so nothing sent changed. `create_part_from_supplier` finds the number asked for
   by either; an old TME symbol is accepted only as a single close match (a result's symbol that
-  extends it), with a `close-match` warning. The TME price path (`supplierPrices.ts`) still matches
-  TME symbols equal to the part's number, so a part named by its MPN gets no TME prices; matching
-  by `manufacturerPartNumber` there would change the symbols sent to TME and is a guardrail.
+  extends it), with a `close-match` warning. The TME price path matches by either too since #541
+  (§ *Prices*).
 - **`create_parts`** (#511, `createPartsImplementation` in `partsApi.ts`) runs each item through
   `executeOperation` with the `create_part` or `create_part_from_supplier` implementation, so a
   supplier item sends exactly what one `create_part_from_supplier` call sends (one search each, at
@@ -76,8 +75,16 @@
 - TME's `/products/search` answer has no prices. The owner extended the rules to TME on 2026-12-17
   (recorded on #483): on part open or refresh, under the same 24-hour check (per supplier), OSO
   sends the dialog's TME search for the catalog number and then `GET /products/data`
-  (`country=PL`, `scope[]=prices`, `symbols[]` = the TME symbols equal to the part's catalog number;
-  no `currency`, so TME's default for the country) — `fetchTmeProductPrices` in `tme.ts`. Prices
-  are read from `data.elements[].prices.elements[]` (`amount`, `price`, net) in
-  `prices.currency`. `tests/integration/supplier-prices.test.ts` records these requests. Any other
-  TME request stays a guardrail.
+  (`country=PL`, `scope[]=prices`, `symbols[]`; no `currency`, so TME's default for the country) —
+  `fetchTmeProductPrices` in `tme.ts`. Prices are read from `data.elements[].prices.elements[]`
+  (`amount`, `price`, net) in `prices.currency`.
+- **Which symbols** (the owner approved the change on 2026-12-17, #541, so parts named by their MPN
+  since #534 get TME prices): `askTmeForPrices` first asks `/products/data` alone for the symbol
+  the part was last priced by (its TME entry's `supplierSku`); only when TME prices nothing for it,
+  the dialog's search for the catalog number follows, then one `/products/data` for the results
+  `tmeSymbolsForPart` takes — a result whose symbol is the part's number (any manufacturer, as
+  before), or whose `manufacturerPartNumber` is, by the part's manufacturer (same normalized name, or
+  a TME manufacturer key the stored manufacturer matching maps to it), or by a single manufacturer
+  when none is the part's — the part's manufacturer's first; the first one priced is saved.
+  `tests/integration/supplier-prices.test.ts` records these requests. Any other TME request stays a
+  guardrail.

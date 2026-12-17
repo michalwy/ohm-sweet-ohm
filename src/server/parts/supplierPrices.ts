@@ -9,12 +9,13 @@ import {
 import { prisma } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 import { getWorkspaceDigiKeyIntegration, searchDigiKeyParts } from "@/server/integrations/digikey";
+import { normalizeSourceManufacturerKey } from "@/server/integrations/matchingKeys";
 import {
   fetchTmeProductPrices,
   getWorkspaceTmeIntegration,
   searchTmeParts
 } from "@/server/integrations/tme";
-import type { SupplierItemPrices } from "@/server/integrations/types";
+import type { SupplierItemPrices, SupplierPartSearchItem } from "@/server/integrations/types";
 import {
   ensureOrganizationWithRole,
   normalizeOrganizationName
@@ -30,8 +31,9 @@ import {
  * receives; an extra request is sent only when a part is opened or the user asks to refresh its
  * prices, never in bulk; and a part is not asked again within 24 hours (`PartSupplierPriceCheck`,
  * per supplier). For DigiKey the extra request is the same keyword search the add-part dialog
- * sends, whose answer carries prices. TME's search answer has none, so for TME it is the dialog's
- * search followed by TME's price request (`/products/data`) for the symbols that match the part.
+ * sends, whose answer carries prices. TME's search answer has none, so for TME it is TME's price
+ * request (`/products/data`) for the TME symbol the part was last priced by, else the dialog's
+ * search followed by the price request for the symbols that match the part (#541).
  */
 
 export const PRICE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -240,15 +242,7 @@ export async function savePricesFromLookup(input: {
         continue;
       }
 
-      await writePrice({
-        workspaceId: input.workspaceId,
-        partId: part.id,
-        supplierId: supplier.id,
-        source: input.provider,
-        prices: { ...match.prices, breaks: parseBreaks(match.prices.breaks.map(toPlainBreak)) },
-        recordedAt: now
-      });
-      await recordCheck(input.workspaceId, part.id, input.provider, now);
+      await savePartPrices(input.workspaceId, part.id, input.provider, match.prices, now, supplier.id);
       saved.push(part.id);
     }
 
@@ -263,8 +257,9 @@ export async function savePricesFromLookup(input: {
  * Asks DigiKey and TME for a part's prices when the part is opened or its prices are refreshed
  * (#421, #483): each supplier only when the workspace has it set up and the part was not asked of
  * it within 24 hours. DigiKey gets the add-part dialog's keyword search for the part's catalog
- * number; TME gets the dialog's search and then its price request for the TME symbols whose
- * catalog number is the part's. Each check is recorded whether or not a price came back, so a part
+ * number; TME gets its price request for the symbol the part was last priced by, else the dialog's
+ * search and then the price request for the TME symbols that are the part (`askTmeForPrices`,
+ * #541). Each check is recorded whether or not a price came back, so a part
  * a supplier does not sell is not asked again for a day. Only a member who may add parts
  * (`parts:write`, which a supplier search needs) makes a supplier be asked; for anyone else it
  * reads the stored list. Returns the price list as it stands afterwards; `asked` says whether any
@@ -313,7 +308,7 @@ export async function refreshPartSupplierPrices(
 
 async function askDigiKeyForPrices(
   workspaceId: string,
-  part: { id: string; catalogNumber: string },
+  part: PartForPrices,
   now: Date
 ) {
   try {
@@ -333,41 +328,110 @@ async function askDigiKeyForPrices(
   }
 }
 
+/**
+ * TME's prices for one part (#483, #541; the owner approved the symbols sent on 2026-12-17). A part
+ * is named by the manufacturer's part number (#534) or, if older, by TME's symbol, so:
+ *
+ * 1. The TME symbol the part was last priced by (its TME entry's supplier SKU) is asked first, with
+ *    no search; when TME prices it, that is the answer.
+ * 2. Otherwise the dialog's search for the part's catalog number, and one price request for the
+ *    results that are the part (`tmeSymbolsForPart`); the first of them TME prices is saved.
+ */
 async function askTmeForPrices(
   workspaceId: string,
-  part: { id: string; catalogNumber: string },
+  part: PartForPrices,
   now: Date
 ) {
   try {
+    const stored = await prisma.partSupplierPrice.findFirst({
+      where: { workspaceId, partId: part.id, source: "TME", supplierSku: { not: null } },
+      select: { supplierSku: true }
+    });
+    const storedSymbol = stored?.supplierSku?.trim() || null;
+
+    if (storedSymbol) {
+      const prices = await fetchTmeProductPrices({ workspaceId, symbols: [storedSymbol] });
+      const found = prices.get(storedSymbol);
+
+      if (found) {
+        await savePartPrices(workspaceId, part.id, "TME", found, now);
+        return;
+      }
+    }
+
     const result = await searchTmeParts({ workspaceId, query: part.catalogNumber, limit: 10 });
 
     if (!result.ok) {
       return;
     }
 
-    const candidates = result.page.items.filter(
-      (item) => item.catalogNumber.toLowerCase() === part.catalogNumber.toLowerCase()
-    );
+    const mappedManufacturerKeys = await prisma.supplierManufacturerMappingStat.findMany({
+      where: { workspaceId, provider: "tme", targetManufacturerId: part.manufacturerId },
+      select: { sourceManufacturerKey: true }
+    });
+    const symbols = tmeSymbolsForPart(result.page.items, {
+      catalogNumber: part.catalogNumber,
+      manufacturerName: part.manufacturerName,
+      mappedManufacturerKeys: mappedManufacturerKeys.map((row) => row.sourceManufacturerKey)
+    }).filter((symbol) => symbol.toLowerCase() !== storedSymbol?.toLowerCase());
 
-    if (candidates.length === 0) {
+    if (symbols.length === 0) {
       return;
     }
 
-    const prices = await fetchTmeProductPrices({
-      workspaceId,
-      symbols: candidates.map((item) => item.catalogNumber)
-    });
+    const prices = await fetchTmeProductPrices({ workspaceId, symbols });
+    const found = symbols.map((symbol) => prices.get(symbol)).find(Boolean);
 
-    await savePricesFromLookup({
-      workspaceId,
-      provider: "TME",
-      items: candidates.map((item) => ({ ...item, prices: prices.get(item.catalogNumber) ?? null })),
-      onlyPartId: part.id,
-      now
-    });
+    if (found) {
+      await savePartPrices(workspaceId, part.id, "TME", found, now);
+    }
   } catch (error) {
     console.error("[supplierPrices] Asking TME for a part's prices failed:", error);
   }
+}
+
+/**
+ * The TME symbols among search results that are the part, most likely first (#541). A result is the
+ * part when its symbol is the part's catalog number (a part named by TME's symbol), or when its
+ * manufacturer's part number (TME's original symbol) is (a part named by its MPN). A result made by
+ * the part's manufacturer — the same name, or a TME manufacturer the workspace's stored matching
+ * maps to it — comes first. A result by symbol is taken whatever its manufacturer, as before #541,
+ * since a TME symbol names one product; one by MPN alone only when its manufacturer is the part's,
+ * or when every such result is by one manufacturer, since several manufacturers make parts with
+ * the same number.
+ */
+export function tmeSymbolsForPart(
+  items: readonly Pick<SupplierPartSearchItem, "catalogNumber" | "manufacturerPartNumber" | "manufacturerName">[],
+  part: { catalogNumber: string; manufacturerName: string; mappedManufacturerKeys?: readonly string[] }
+): string[] {
+  const wanted = part.catalogNumber.trim().toLowerCase();
+  const partMaker = normalizeOrganizationName(part.manufacturerName);
+  const mapped = new Set(part.mappedManufacturerKeys ?? []);
+  const sameMaker = (item: (typeof items)[number]) =>
+    normalizeOrganizationName(item.manufacturerName) === partMaker ||
+    mapped.has(normalizeSourceManufacturerKey(item.manufacturerName));
+
+  const bySymbol = items.filter((item) => item.catalogNumber.trim().toLowerCase() === wanted);
+  const byMpn = items.filter(
+    (item) =>
+      item.catalogNumber.trim().toLowerCase() !== wanted &&
+      item.manufacturerPartNumber?.trim().toLowerCase() === wanted
+  );
+  const byMpnSameMaker = byMpn.filter(sameMaker);
+  const byMpnOneMaker =
+    byMpnSameMaker.length === 0 &&
+    new Set(byMpn.map((item) => normalizeOrganizationName(item.manufacturerName))).size === 1
+      ? byMpn
+      : [];
+
+  const ordered = [
+    ...bySymbol.filter(sameMaker),
+    ...byMpnSameMaker,
+    ...bySymbol.filter((item) => !sameMaker(item)),
+    ...byMpnOneMaker
+  ].map((item) => item.catalogNumber.trim());
+
+  return [...new Set(ordered)];
 }
 
 /** The break that prices `quantity`: the largest from-quantity not above it, else the smallest. */
@@ -381,17 +445,29 @@ export function selectPriceBreak<T extends { minQuantity: Prisma.Decimal }>(
   return applicable.at(-1) ?? sorted[0] ?? null;
 }
 
-async function assertPart(workspaceId: string, partId: string) {
+type PartForPrices = {
+  id: string;
+  catalogNumber: string;
+  manufacturerId: string;
+  manufacturerName: string;
+};
+
+async function assertPart(workspaceId: string, partId: string): Promise<PartForPrices> {
   const part = await prisma.part.findFirst({
     where: { id: partId, workspaceId },
-    select: { id: true, catalogNumber: true }
+    select: { id: true, catalogNumber: true, manufacturerId: true, manufacturer: { select: { name: true } } }
   });
 
   if (!part) {
     throw new Error("part-not-found");
   }
 
-  return part;
+  return {
+    id: part.id,
+    catalogNumber: part.catalogNumber,
+    manufacturerId: part.manufacturerId,
+    manufacturerName: part.manufacturer.name
+  };
 }
 
 /**
@@ -475,6 +551,39 @@ async function writePrice(input: {
       data: breaks.map((row) => ({ priceId: price.id, ...row }))
     });
   });
+}
+
+/**
+ * Saves what DigiKey or TME answered as the part's entry at that supplier (the organization named
+ * after it, created on first use) and counts the part as asked.
+ */
+async function savePartPrices(
+  workspaceId: string,
+  partId: string,
+  provider: "DIGIKEY" | "TME",
+  prices: SupplierItemPrices,
+  now: Date,
+  supplierId?: string
+) {
+  const supplier =
+    supplierId ??
+    (
+      await ensureOrganizationWithRole({
+        workspaceId,
+        name: LOOKUP_SUPPLIER_NAMES[provider],
+        role: "supplier"
+      })
+    ).id;
+
+  await writePrice({
+    workspaceId,
+    partId,
+    supplierId: supplier,
+    source: provider,
+    prices: { ...prices, breaks: parseBreaks(prices.breaks.map(toPlainBreak)) },
+    recordedAt: now
+  });
+  await recordCheck(workspaceId, partId, provider, now);
 }
 
 async function recordCheck(

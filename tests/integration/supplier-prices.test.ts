@@ -53,6 +53,16 @@ const digikeyProduct = {
   ]
 };
 
+const tmePrices: Record<string, Array<{ amount: number; price: number }>> = {
+  NE555P: [
+    { amount: 10, price: 0.98 },
+    { amount: 1, price: 1.23 },
+    { amount: 100, price: 0.815 }
+  ],
+  "LM358DR-TI": [{ amount: 1, price: 2.5 }],
+  "LM358DR-ST": [{ amount: 1, price: 2.1 }]
+};
+
 async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const json = (value: unknown) =>
@@ -70,6 +80,24 @@ async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
 
   if (url.startsWith("https://api.tme.eu/auth/token")) {
     return json({ access_token: "tme-access-token" });
+  }
+
+  if (url.startsWith("https://api.tme.eu/products/search") && new URL(url).searchParams.get("phrase") === "LM358DR") {
+    // A manufacturer part number several manufacturers make (#541): TME's symbols differ, the
+    // original symbol is the MPN.
+    return json({
+      status: "OK",
+      data: {
+        products: {
+          elements: [
+            { symbol: "LM358DR-ST", originalSymbol: "LM358DR", manufacturer: "STMICROELECTRONICS", description: "IC: op-amp", category: { id: 1, name: "Timers" } },
+            { symbol: "LM358DR-TI", originalSymbol: "LM358DR", manufacturer: "TEXAS INSTRUMENTS", description: "IC: op-amp", category: { id: 1, name: "Timers" } },
+            { symbol: "LM358DT", originalSymbol: "LM358DT", manufacturer: "STMICROELECTRONICS", description: "IC: op-amp", category: { id: 1, name: "Timers" } }
+          ]
+        },
+        counters: { total: 3 }
+      }
+    });
   }
 
   if (url.startsWith("https://api.tme.eu/products/search")) {
@@ -92,23 +120,17 @@ async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
   }
 
   if (url.startsWith("https://api.tme.eu/products/data")) {
+    // Prices of the symbols asked for that TME sells.
+    const symbols = new URL(url).searchParams.getAll("symbols[]");
     return json({
       status: "OK",
       data: {
-        elements: [
-          {
-            symbol: "NE555P",
-            prices: {
-              currency: "PLN",
-              type: "NET",
-              elements: [
-                { amount: 10, price: 0.98 },
-                { amount: 1, price: 1.23 },
-                { amount: 100, price: 0.815 }
-              ]
-            }
-          }
-        ]
+        elements: symbols
+          .filter((symbol) => symbol in tmePrices)
+          .map((symbol) => ({
+            symbol,
+            prices: { currency: "PLN", type: "NET", elements: tmePrices[symbol] }
+          }))
       }
     });
   }
@@ -681,5 +703,116 @@ describe("TME prices (#483)", () => {
     assert.equal(second.asked, true);
     assert.ok(!recorded.some((url) => url.includes("digikey.com")));
     assert.equal(tmeRequests().filter((url) => url.includes("/products/data")).length, 1);
+  });
+
+  test("a part named by its manufacturer part number gets TME prices, by its own manufacturer's symbol (#541)", async () => {
+    const ws = await fixture("prices-tme-mpn", false, true);
+    const ti = await prisma.part.findUniqueOrThrow({ where: { id: ws.part.id }, select: { manufacturerId: true, unitId: true } });
+    const part = await prisma.part.create({
+      data: { workspaceId: ws.workspace.id, unitId: ti.unitId, manufacturerId: ti.manufacturerId, catalogNumber: "LM358DR" }
+    });
+    const start = new Date();
+
+    recorded.length = 0;
+    const first = await refreshPartSupplierPrices(ws.actor, part.id, start);
+    assert.equal(first.asked, true);
+
+    // The dialog's search for the part's number, then one price request for the Texas Instruments
+    // product whose original symbol is the part's number: not STMicroelectronics', not LM358DT.
+    const search = tmeRequests().filter((url) => url.includes("/products/search"));
+    assert.equal(search.length, 1);
+    assert.equal(new URL(search[0]).searchParams.get("phrase"), "LM358DR");
+    const data = tmeRequests().filter((url) => url.includes("/products/data"));
+    assert.equal(data.length, 1);
+    const dataParams = new URL(data[0]).searchParams;
+    assert.deepEqual(dataParams.getAll("symbols[]"), ["LM358DR-TI"]);
+    assert.deepEqual([...dataParams.keys()].sort(), ["country", "scope[]", "symbols[]"], "nothing else is sent to TME");
+
+    assert.equal(first.prices.length, 1);
+    assert.equal(first.prices[0].supplierName, "TME");
+    assert.equal(first.prices[0].supplierSku, "LM358DR-TI");
+    assert.deepEqual(first.prices[0].breaks, [{ minQuantity: "1", unitPrice: "2.5000" }]);
+
+    // A day later the symbol it was priced by is asked directly, without a search.
+    const nextDay = new Date(start.getTime() + PRICE_CHECK_INTERVAL_MS + 1000);
+    recorded.length = 0;
+    const later = await refreshPartSupplierPrices(ws.actor, part.id, nextDay);
+    assert.equal(later.asked, true);
+    assert.equal(tmeRequests().filter((url) => url.includes("/products/search")).length, 0);
+    assert.deepEqual(
+      tmeRequests().map((url) => new URL(url).searchParams.getAll("symbols[]")),
+      [["LM358DR-TI"]]
+    );
+    assert.equal(later.prices[0]?.recordedAt, nextDay.toISOString());
+
+    // A stored symbol TME no longer prices falls back to the search.
+    await prisma.partSupplierPrice.updateMany({ where: { partId: part.id }, data: { supplierSku: "LM358DR-OLD" } });
+    const dayAfter = new Date(nextDay.getTime() + PRICE_CHECK_INTERVAL_MS + 1000);
+    recorded.length = 0;
+    const fallback = await refreshPartSupplierPrices(ws.actor, part.id, dayAfter);
+    assert.equal(fallback.asked, true);
+    assert.deepEqual(
+      tmeRequests().map((url) => {
+        const parsed = new URL(url);
+        return [parsed.pathname, parsed.searchParams.getAll("symbols[]").join(",") || parsed.searchParams.get("phrase")];
+      }),
+      [
+        ["/products/data", "LM358DR-OLD"],
+        ["/products/search", "LM358DR"],
+        ["/products/data", "LM358DR-TI"]
+      ]
+    );
+    assert.equal(fallback.prices[0]?.supplierSku, "LM358DR-TI");
+    assert.equal(fallback.prices[0]?.recordedAt, dayAfter.toISOString());
+  });
+
+  test("a TME manufacturer the stored matching maps to the part's counts as its manufacturer; several others price nothing (#541)", async () => {
+    const ws = await fixture("prices-tme-mapped", false, true);
+    const unitId = ws.part.unitId;
+    const maker = async (name: string) =>
+      prisma.organization.create({
+        data: {
+          workspaceId: ws.workspace.id,
+          name,
+          normalizedName: name.toLowerCase(),
+          roles: { create: [{ role: "manufacturer" }] }
+        }
+      });
+    const st = await maker("ST");
+    const onsemi = await maker("Onsemi");
+    await prisma.supplierManufacturerMappingStat.create({
+      data: {
+        workspaceId: ws.workspace.id,
+        provider: "tme",
+        sourceManufacturerKey: "stmicroelectronics",
+        targetManufacturerId: st.id,
+        score: 1
+      }
+    });
+    const stPart = await prisma.part.create({
+      data: { workspaceId: ws.workspace.id, unitId, manufacturerId: st.id, catalogNumber: "LM358DR" }
+    });
+    const onsemiPart = await prisma.part.create({
+      data: { workspaceId: ws.workspace.id, unitId, manufacturerId: onsemi.id, catalogNumber: "LM358DR" }
+    });
+
+    recorded.length = 0;
+    const mapped = await refreshPartSupplierPrices(ws.actor, stPart.id, new Date());
+    assert.deepEqual(
+      tmeRequests()
+        .filter((url) => url.includes("/products/data"))
+        .map((url) => new URL(url).searchParams.getAll("symbols[]")),
+      [["LM358DR-ST"]]
+    );
+    assert.equal(mapped.prices[0]?.supplierSku, "LM358DR-ST");
+
+    // Neither TME manufacturer is Onsemi, and two make an LM358DR: no symbol is the part, so TME is
+    // searched but not asked for prices.
+    recorded.length = 0;
+    const none = await refreshPartSupplierPrices(ws.actor, onsemiPart.id, new Date());
+    assert.equal(none.asked, true);
+    assert.deepEqual(none.prices, []);
+    assert.equal(tmeRequests().filter((url) => url.includes("/products/search")).length, 1);
+    assert.equal(tmeRequests().filter((url) => url.includes("/products/data")).length, 0);
   });
 });
