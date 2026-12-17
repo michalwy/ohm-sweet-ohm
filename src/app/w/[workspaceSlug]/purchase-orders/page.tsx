@@ -131,6 +131,8 @@ const copy = {
   fractionalQuantityNotAllowed: "This part is not divisible: enter a whole quantity.",
   concurrentChangeTryAgain:
     "Someone changed the same records at the same moment. Nothing was saved: try again.",
+  orderDateRequired: "An ordered order needs its order date.",
+  orderDateInFuture: "The order date cannot be in the future.",
   orderNumberTaken: "This order number is already used by another order.",
   permissionDenied: "You do not have permission to perform this action.",
   databaseUnavailable: "Database is not available.",

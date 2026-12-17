@@ -177,10 +177,18 @@ These replace the "Exchange Rates" section and the `orderedAt` rule for `unitCos
 - **An order shows its estimated rate**: the latest stored rate on or before its order day (today for a
   draft), manual or provider, without fetching.
 - **An ordered order has one rate day** (#501): `PurchaseOrder.rateDay`, the calendar day it was
-  marked as ordered on in the time zone of whoever marked it (or the UTC day `orderedAt` is changed
-  to). Every later edit that needs the order's rate (an item or additional cost added or repriced, a
-  tax change) uses it; reverting to draft clears it. Orders ordered before the column existed keep
-  their UTC order day. A draft is priced at today's UTC rate; marking it as ordered prices it again.
+  marked as ordered on in the time zone of whoever marked it. Every later edit that needs the order's
+  rate (an item or additional cost added or repriced, a tax change) uses it; reverting to draft clears
+  it. Orders ordered before the column existed keep their UTC order day. A draft is priced at today's
+  UTC rate; marking it as ordered prices it again.
+- **The rate day follows the order date only to another day** (#520): an update that moves
+  `orderedAt` to another calendar day makes that day the rate day and converts the order again; the
+  two dates are compared in the caller's time zone when it is known (the order dialog sends it) and
+  in UTC otherwise. `orderedAt` sent back unchanged, or moved within its day, keeps the rate day and
+  converts nothing, so a client that reads an order and saves it with new notes changes no figure.
+  The order dialog sends the date only when it was edited. An update that needs a rate and finds
+  the order's rate day or currency changed after the rate was looked up answers
+  `concurrent-change-try-again`.
 - **Gross follows a tax change without a rate** (#501): when the order's tax rate changes and no rate
   is available for its day, a row's primary-currency gross is its primary-currency net plus the tax.
 - `get_exchange_rate` may fetch and cache, so it needs `purchase-orders:write`; it returns the figure's
