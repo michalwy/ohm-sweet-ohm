@@ -246,3 +246,27 @@ Decided under the owner's delegation of 2026-12-17 (recommended option of the re
   good and hid the part from the stock value report's "stock but no cost" list), and keeping priced
   and unpriced stock as two separate averages.
 - Earlier movements are not rewritten, and averages already diluted are not corrected.
+
+### 2026-12-17 (#525): a build's output is valued when its parts are assembled
+
+The owner, 2026-12-17 (second stock and pricing re-audit, observation O1; "Tak" to the
+recommendation): a build's output is valued at its consumed parts' cost at the moment of
+**assembly**, not of receipt. This replaces "the averages are read when the output is received" in
+the 2026-12-16 section above; the rest of that section stands.
+
+- **When a designator row is assembled, the average its part left stock at is recorded on the
+  row**: net and gross, in the primary currency, per unit of the part
+  (`BuildDesignatorAssignment.assembledUnitCostPrimary`, `assembledUnitGrossCostPrimary`,
+  `assembledCostRecorded`), in the same transaction and under the same part lock as the issue.
+- **A unit's output cost is the sum of its rows' quantity × the recorded cost**, whenever it is
+  received (receiving units, closing the build, the last unit completing it). A part without an
+  average at assembly adds nothing; a unit none of whose parts had one is a receipt without a cost,
+  as before.
+- **The value of stock is conserved across a build**: the parts leave at an average and the unit
+  enters at the same figure, even when a costed receipt of a part comes in between. A part at 2.00
+  assembled and then raised to 4.22 by a receipt no longer makes the unit 11.78 instead of 7.33.
+- **Rows assembled before this change** keep `assembledCostRecorded` false (the migration adds the
+  columns and fills nothing) and are valued at their part's average when the unit is received, the
+  earlier rule. Movements already booked are not rewritten.
+- Rejected: recording the cost on each `ISSUE` movement and summing those per unit (issues name the
+  build but not the unit, so they would have to be matched by note).

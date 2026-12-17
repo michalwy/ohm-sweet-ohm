@@ -285,20 +285,28 @@ model BuildUnitReceipt {
 }
 
 model BuildDesignatorAssignment {
-  id               String    @id @default(cuid())
-  workspaceId      String
-  buildLineItemId  String
-  designator       String
-  unitIndex        Int
-  partId           String?
-  sourceLocationId String?
+  id                            String    @id @default(cuid())
+  workspaceId                   String
+  buildLineItemId               String
+  designator                    String
+  unitIndex                     Int
+  partId                        String?
+  sourceLocationId              String?
   /// How much of the part this row takes: the line's quantity per designator (#418). Reservations
   /// are the sum of the unassembled rows' quantities.
-  quantity         Decimal   @default(1)
-  assembled        Boolean   @default(false)
-  assembledAt      DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  quantity                      Decimal   @default(1)
+  assembled                     Boolean   @default(false)
+  assembledAt                   DateTime?
+  /// What the row's part left stock at when it was assembled (#525): its net and gross average
+  /// cost, in the primary currency, per unit of the part; null when the part had no average then.
+  /// A finished unit of the build is valued at these, not at the averages on the day it is
+  /// received. `assembledCostRecorded` is false for rows not assembled yet and for rows assembled
+  /// before #525, which are valued at their part's average when the unit is received, as before.
+  assembledUnitCostPrimary      Decimal?  @db.Decimal(65, 4)
+  assembledUnitGrossCostPrimary Decimal?  @db.Decimal(65, 4)
+  assembledCostRecorded         Boolean   @default(false)
+  createdAt                     DateTime  @default(now())
+  updatedAt                     DateTime  @updatedAt
 
   workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   buildLineItem  BuildLineItem    @relation(fields: [buildLineItemId], references: [id], onDelete: Cascade)
