@@ -64,7 +64,7 @@ export const inventoryEntrySchema = z.object({
 export const createInventoryEntryOperation = defineOperation({
   name: "create_inventory_entry",
   description:
-    "Record a stock movement of a part: receipt, issue, transfer or adjustment. Locations must be assignable and not archived; stock never goes below zero (insufficient-stock); an issue or negative adjustment cannot take stock a started build reserved there (stock-reserved-by-build, details name the free quantity and builds); a transfer carries reservations along; fractions only for divisible parts. Stock brought in without a cost is valued at the average.",
+    "Record a stock movement of a part: receipt, issue, transfer or adjustment, at assignable, unarchived locations. Stock never goes below zero (insufficient-stock); an issue or negative adjustment cannot take stock a started build reserved (stock-reserved-by-build, details give the free quantity and builds); a transfer carries reservations along; fractions only for divisible parts. Stock brought in without a cost is valued at the average.",
   permission: "inventory:write",
   input: z.object({
     partId: partIdSchema,

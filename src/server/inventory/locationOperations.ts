@@ -82,7 +82,7 @@ export const createLocationOperation = defineOperation({
 export const updateLocationOperation = defineOperation({
   name: "update_location",
   description:
-    "Change a storage location: rename it, move it under another parent (null: to the top level), change whether it holds stock, or archive/unarchive it. Only the fields sent change. Archiving, or making the location organizational, is refused while any part has non-zero stock there (location-has-stock); archiving or making it organizational is also refused while a build that is not completed or cancelled uses it as its output location or as a source (location-used-by-active-build).",
+    "Change a storage location: rename it, move it under another parent (null: to the top level), change whether it holds stock, or archive/unarchive it. Only the fields sent change. Archiving it or making it organizational is refused while any part has stock there (location-has-stock) or an open build uses it as output or source (location-used-by-active-build).",
   permission: "locations:write",
   input: z.object({
     id: locationIdSchema,

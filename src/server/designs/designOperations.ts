@@ -386,7 +386,7 @@ export const previewBomLineItemMatchesOperation = defineOperation({
 export const analyzeShortageOperation = defineOperation({
   name: "analyze_shortage",
   description:
-    "What is missing to build a design revision a number of times, as the UI's shortage panel shows it: per BOM line, required, available (on hand), incoming (on order or in production) and missing — now and after delivery, and which other builds hold the line's parts; and what to buy, after delivery, so stock already on order is not bought again. Available stock is what is on hand minus what other builds hold — started builds' reservations and allocating builds' allocations; pass buildId to analyze for an existing build, whose own holdings stay available to it. Stock is pooled over every part matching a line and shared between lines; a matching part that is another design's output is netted from stock and its remainder exploded into that design's newest revision.",
+    "What is missing to build a design revision a number of times, as the UI's shortage panel shows it: per BOM line, required, available, incoming (on order or in production) and missing, now and after delivery, with the other builds holding the line's parts; and what to buy after delivery. Available is on hand minus other builds' reservations and allocations; with buildId, that build's own holdings stay available to it. Stock is pooled over the parts matching a line and shared between lines; a matching part that is another design's output is netted from stock and the rest exploded into that design's newest revision.",
   permission: "designs:read",
   input: z.object({
     revisionId: revisionIdSchema,
@@ -399,7 +399,7 @@ export const analyzeShortageOperation = defineOperation({
 export const addShortageToShoppingListOperation = defineOperation({
   name: "add_shortage_to_shopping_list",
   description:
-    "Add the shortage of a design revision to a shopping list, as the UI's \"Create shopping list\" dialog does: analyze_shortage's procurement items, each at its shortage quantity unless overridden, merged by part and added to the list (a part already on it gets the quantity added). Needs designs:read as well as shopping-lists:write (and builds:read with buildId). Create the list first with create_shopping_list when needed. Answers what was added and the whole list.",
+    "Add analyze_shortage's procurement items to a shopping list (create_shopping_list first if needed), as the UI's \"Create shopping list\" dialog does: each at its shortage quantity unless overridden, merged by part; a part already on the list gets the quantity added. Also needs designs:read (and builds:read with buildId). Answers what was added and the whole list.",
   permission: "shopping-lists:write",
   input: z.object({
     revisionId: revisionIdSchema,
