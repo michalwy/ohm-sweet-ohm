@@ -5,6 +5,8 @@ import { getOperationJsonSchemas } from "../../src/server/api/operations";
 import * as feedbackOperations from "../../src/server/feedback/feedbackOperations";
 import {
   createFixedWindowLimiter,
+  stripInvisible,
+  stripInvisibleDeep,
   FEEDBACK_REOPEN_DAYS,
   isFixInBuild,
   normalizeFixCommit,
@@ -73,6 +75,15 @@ describe("feedback rules (#325)", () => {
     assert.deepEqual(
       feedbackContextSchema.parse({ recentErrors: ["1", "2", "3", "4", "5", "6", "7"] }).recentErrors,
       ["3", "4", "5", "6", "7"]
+    );
+  });
+
+  test("text handed to an assistant carries no character a person cannot see (#537)", () => {
+    assert.equal(stripInvisible("a\u202Eb\u200Bc\u2066d\uFEFFe\u0007f\u{E0041}g"), "abcdefg");
+    assert.equal(stripInvisible("line one\nline two\ttab ąę 😀"), "line one\nline two\ttab ąę 😀");
+    assert.deepEqual(
+      stripInvisibleDeep({ message: "x\u200By", list: ["\u202Ez"], nested: { n: 1, ok: true, none: null } }),
+      { message: "xy", list: ["z"], nested: { n: 1, ok: true, none: null } }
     );
   });
 

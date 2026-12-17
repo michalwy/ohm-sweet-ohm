@@ -26,6 +26,11 @@ export type ScopedCredential = {
   allWorkspaces: boolean;
   /** The chosen workspaces, when not `allWorkspaces`. */
   workspaceIds: readonly string[];
+  /**
+   * A feedback triage token (#537): it acts in no workspace, whatever its scope says, and its user
+   * actor is marked so that only the feedback administration tools accept it.
+   */
+  feedbackTriage?: boolean;
 };
 
 function inScope(credential: ScopedCredential, workspaceId: string) {
@@ -59,7 +64,7 @@ export function resolveScopedWorkspaceActor(
   credential: ScopedCredential,
   workspaceId: string
 ): Promise<WorkspaceActor | null> {
-  if (!inScope(credential, workspaceId)) {
+  if (credential.feedbackTriage || !inScope(credential, workspaceId)) {
     return Promise.resolve(null);
   }
 
@@ -90,6 +95,7 @@ export function scopedUserActor(
     reachableWorkspaces: reachable,
     defaultWorkspace: reachable.length === 1 ? reachable[0] : null,
     visibleWorkspaceIds: credential.allWorkspaces ? null : [...credential.workspaceIds],
+    ...(credential.feedbackTriage ? { feedbackTriageOnly: true as const } : {}),
     permissionsIn: async (workspaceId): Promise<EffectivePermissions> =>
       (await resolveScopedWorkspaceActor(credential, workspaceId))?.permissions ??
       new Set<PermissionKey>()

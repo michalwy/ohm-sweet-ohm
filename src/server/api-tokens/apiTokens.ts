@@ -4,8 +4,10 @@ import { z } from "zod";
 
 import type { Prisma } from "@/generated/prisma/client";
 import type { PermissionKey } from "@/server/access-control/permissions";
+import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
 import {
   API_TOKEN_ACCESS_LEVELS,
+  FEEDBACK_TRIAGE_ACCESS,
   isApiTokenPermissionKey,
   resolveApiTokenPermissions,
   type ApiTokenAccess
@@ -54,7 +56,7 @@ export const createApiTokenInputSchema = z.object({
     .min(1, "api-token-name-required")
     .max(API_TOKEN_NAME_MAX_LENGTH, "api-token-name-too-long")
     .describe("A name that tells the user what the token is for."),
-  access: z.enum(API_TOKEN_ACCESS_LEVELS).describe("read-only, read-write, or custom."),
+  access: z.enum(API_TOKEN_ACCESS_LEVELS).describe("read-only, read-write, custom, or feedback-triage."),
   permissions: z
     .array(z.string())
     .default([])
@@ -74,6 +76,7 @@ export type ApiTokenError =
   | "api-token-permissions-required"
   | "api-token-invalid-permission"
   | "api-token-expiry-in-past"
+  | "api-token-feedback-triage-admin-only"
   | "workspace-not-found"
   | "api-token-not-found";
 
@@ -117,6 +120,8 @@ export type VerifiedApiToken = {
   allWorkspaces: boolean;
   /** The chosen workspaces, when not `allWorkspaces`. */
   workspaceIds: string[];
+  /** True: a feedback triage token (#537), which reaches the feedback administration tools only. */
+  feedbackTriage: boolean;
 };
 
 const summarySelect = {
@@ -187,6 +192,11 @@ export async function createApiToken(
     if (permissions.length === 0) {
       throw new ApiTokenDomainError("api-token-permissions-required");
     }
+  }
+
+  // Only an instance administrator triages feedback, so only one makes a triage token (#537).
+  if (input.access === FEEDBACK_TRIAGE_ACCESS && !(await isInstanceAdmin(userId))) {
+    throw new ApiTokenDomainError("api-token-feedback-triage-admin-only");
   }
 
   const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
@@ -362,7 +372,8 @@ export async function verifyApiToken(
     workspaceId: token.workspaceId,
     permissions: resolveApiTokenPermissions(token.access, token.permissions),
     allWorkspaces: token.allWorkspaces,
-    workspaceIds: token.allWorkspaces ? [] : token.workspaces.map(({ workspaceId }) => workspaceId)
+    workspaceIds: token.allWorkspaces ? [] : token.workspaces.map(({ workspaceId }) => workspaceId),
+    feedbackTriage: token.access === FEEDBACK_TRIAGE_ACCESS
   };
 }
 

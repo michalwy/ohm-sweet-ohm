@@ -42,6 +42,10 @@ describe("API token permission sets", () => {
     );
   });
 
+  test("a feedback triage token holds no workspace permission (#537)", () => {
+    assert.deepEqual(resolveApiTokenPermissions("feedback-triage", ["parts:write"]), []);
+  });
+
   test("an unknown access level holds nothing", () => {
     assert.deepEqual(resolveApiTokenPermissions("everything", ["parts:read"]), []);
   });

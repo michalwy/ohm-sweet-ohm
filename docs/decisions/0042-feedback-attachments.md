@@ -39,7 +39,7 @@ of body by default, and raising that limit would raise it for every action.
 6. **Only instance administrators read files**: in the admin panel, at
    `/admin/feedback/<report>/attachments/<file>`, which answers anyone else "not found", and with
    `admin_get_feedback_attachment`, which answers an image as image content and any other file as an
-   embedded resource (`blob`). A reporter does not get their files back: they sent them.
+   embedded resource (`blob`) — since #537 (ADR 0043) only by name, type and size. A reporter does not get their files back: they sent them.
 7. **Over MCP**, `send_feedback` takes `attachments` as base64 with a name each; the same limits
    apply to the decoded bytes.
 

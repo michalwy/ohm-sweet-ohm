@@ -19,6 +19,7 @@ export const apiTokensCopy = {
   accessReadOnly: "Read-only",
   accessReadWrite: "Read-write",
   accessCustom: "Custom",
+  accessFeedbackTriage: "Feedback triage",
   customPermissionCount: "{count} permissions",
   statusActive: "Active",
   statusExpired: "Expired",
@@ -41,6 +42,8 @@ export const apiTokensCopy = {
   accessReadOnlyHelp: "Read everything you can read in those workspaces.",
   accessReadWriteHelp: "Read and change everything you can in those workspaces.",
   accessCustomHelp: "Only the permissions you select.",
+  accessFeedbackTriageHelp:
+    "For an assistant that triages in-app feedback: it reads and triages feedback reports over MCP and can do nothing else, in any workspace.",
   expiryLabel: "Expires",
   expiryNever: "Never",
   expiryDays: "In {days} days",
@@ -63,6 +66,7 @@ export const apiTokensCopy = {
   errorUnauthenticated: "You must be signed in to manage API tokens.",
   errorWorkspace: "Choose at least one of your active workspaces, or all of them.",
   errorExpiry: "The expiry must be in the future.",
+  errorFeedbackTriage: "Only an instance administrator can create a feedback triage token.",
   errorNotFound: "This token no longer exists."
 };
 

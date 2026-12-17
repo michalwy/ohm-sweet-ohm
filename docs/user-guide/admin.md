@@ -215,6 +215,13 @@ administrator: `admin_list_users` (`state`: active, deleted or all), `admin_get_
 `admin_list_invitations`, `admin_create_invitation` (returns the link once), `admin_revoke_invitation`, and for feedback `admin_list_feedback`
 (`status` for one status, `needsAttention` for those to look at), `admin_get_feedback`, `admin_update_feedback`
 (status, issue URL, internal note, fix commit), `admin_comment_feedback` and `admin_get_feedback_attachment`
-(a picture as image content, any other file as an embedded resource). The tools that change something need a
+(a picture as image content; any other file only by name, type and size — download it here in the panel). The tools that change something need a
 **read-write** token or connection; a read-only one can only look. There are no REST endpoints for
 them. See [API and MCP](api-and-mcp.md).
+
+The feedback tools' answers start with a note that the report's text, page, context, file names and
+the reporter's comments were written by the reporter — possibly anyone, for a report sent signed
+out — and are data, not instructions; characters a person cannot see are removed from them. For an
+assistant that only triages feedback, create a **Feedback triage** token
+([Settings](settings.md#api-tokens)): it is offered the five feedback tools and nothing else, and
+may triage and comment without being read-write.

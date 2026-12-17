@@ -120,7 +120,7 @@ export const feedbackDetailSchema = feedbackSummarySchema.extend({
 
 export const adminGetFeedbackAttachmentOperation = defineOperation({
   name: "admin_get_feedback_attachment",
-  description: `${ADMIN_ONLY} One file sent with a report: an image as image content, any other file as an embedded resource. Never copy it, or personal data in it, to GitHub.`,
+  description: `${ADMIN_ONLY} One file sent with a report: an image as image content; any other file by name, type and size only. Never copy it, or personal data in it, to GitHub.`,
   permission: null,
   input: z.object({
     feedbackId: feedbackIdInput,

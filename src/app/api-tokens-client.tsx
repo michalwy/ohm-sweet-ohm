@@ -34,6 +34,8 @@ type ApiTokensClientProps = {
   initialTokens: ApiTokenSummary[];
   permissionOptions: Array<{ key: PermissionKey; description: string }>;
   workspaces: Array<{ id: string; name: string }>;
+  /** Whether the user may create a feedback triage token (#537): an instance administrator. */
+  canCreateFeedbackTriage?: boolean;
 };
 
 function errorMessage(copy: ApiTokensCopy, error: string) {
@@ -46,6 +48,8 @@ function errorMessage(copy: ApiTokensCopy, error: string) {
       return copy.errorPermissionsRequired;
     case "api-token-expiry-in-past":
       return copy.errorExpiry;
+    case "api-token-feedback-triage-admin-only":
+      return copy.errorFeedbackTriage;
     case "workspace-not-found":
       return copy.errorWorkspace;
     case "api-token-not-found":
@@ -60,6 +64,7 @@ function errorMessage(copy: ApiTokensCopy, error: string) {
 function accessLabel(copy: ApiTokensCopy, access: ApiTokenAccess, permissionCount: number) {
   if (access === "read-only") return copy.accessReadOnly;
   if (access === "read-write") return copy.accessReadWrite;
+  if (access === "feedback-triage") return copy.accessFeedbackTriage;
   return `${copy.accessCustom} (${copy.customPermissionCount.replace("{count}", String(permissionCount))})`;
 }
 
@@ -75,7 +80,8 @@ export function ApiTokensClient({
   currentWorkspaceId,
   initialTokens,
   permissionOptions,
-  workspaces
+  workspaces,
+  canCreateFeedbackTriage = false
 }: ApiTokensClientProps) {
   const [tokens, setTokens] = useState(initialTokens);
   const [revokeTarget, setRevokeTarget] = useState<ApiTokenSummary | null>(null);
@@ -198,6 +204,7 @@ export function ApiTokensClient({
         currentWorkspaceId={currentWorkspaceId}
         permissionOptions={permissionOptions}
         workspaces={workspaces}
+        canCreateFeedbackTriage={canCreateFeedbackTriage}
         onCreated={(nextTokens) => setTokens(nextTokens)}
       />
 
@@ -225,6 +232,7 @@ type CreateApiTokenDialogProps = {
   currentWorkspaceId: string;
   permissionOptions: Array<{ key: PermissionKey; description: string }>;
   workspaces: Array<{ id: string; name: string }>;
+  canCreateFeedbackTriage: boolean;
   onCreated: (tokens: ApiTokenSummary[]) => void;
 };
 
@@ -234,6 +242,7 @@ function CreateApiTokenDialog({
   currentWorkspaceId,
   permissionOptions,
   workspaces,
+  canCreateFeedbackTriage,
   onCreated
 }: CreateApiTokenDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -364,7 +373,10 @@ function CreateApiTokenDialog({
   const accessOptions: Array<{ value: ApiTokenAccess; label: string; help: string }> = [
     { value: "read-only", label: copy.accessReadOnly, help: copy.accessReadOnlyHelp },
     { value: "read-write", label: copy.accessReadWrite, help: copy.accessReadWriteHelp },
-    { value: "custom", label: copy.accessCustom, help: copy.accessCustomHelp }
+    { value: "custom", label: copy.accessCustom, help: copy.accessCustomHelp },
+    ...(canCreateFeedbackTriage
+      ? [{ value: "feedback-triage" as const, label: copy.accessFeedbackTriage, help: copy.accessFeedbackTriageHelp }]
+      : [])
   ];
 
   return (

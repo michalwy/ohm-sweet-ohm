@@ -50,7 +50,8 @@ export const unauthorizedFailure: OperationFailure = {
 
 /**
  * The caller of an API request: a personal API token and the workspaces it reaches (#349). Cookies
- * are never read, and a connected app's OAuth access token is not accepted here (ADR 0031).
+ * are never read, and a connected app's OAuth access token is not accepted here (ADR 0031). Nor is
+ * a feedback triage token (#537): it is for the feedback tools over MCP only.
  */
 export async function authenticateApiRequest(request: Request): Promise<ScopedConnection | null> {
   const token = readBearerToken(request.headers);
@@ -59,7 +60,9 @@ export async function authenticateApiRequest(request: Request): Promise<ScopedCo
     return null;
   }
 
-  return resolveApiTokenConnection(token);
+  const connection = await resolveApiTokenConnection(token);
+
+  return connection?.userActor.feedbackTriageOnly ? null : connection;
 }
 
 /**

@@ -36,7 +36,8 @@ export async function resolveApiTokenConnection(value: string): Promise<ScopedCo
     user,
     permissions: verified.permissions,
     allWorkspaces: verified.allWorkspaces,
-    workspaceIds: verified.workspaceIds
+    workspaceIds: verified.workspaceIds,
+    feedbackTriage: verified.feedbackTriage
   });
 
   if (connection) {
