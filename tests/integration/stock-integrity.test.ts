@@ -12,6 +12,7 @@ import {
   setBuildLineAllocations,
   startBuild
 } from "../../src/server/builds/builds";
+import { Prisma } from "../../src/generated/prisma/client";
 import { prisma } from "../../src/server/db/prisma";
 import { createBomLineItem } from "../../src/server/designs/bomLineItems";
 import { createDesign } from "../../src/server/designs/designs";
@@ -197,6 +198,27 @@ async function createBusyWorkspace() {
   return { workspaceId, part, outputPartId, shelfA, shelfB, draft, ordered, done, started };
 }
 
+/**
+ * Writes a NaN the way a row stored before the number rules (#467) holds one: in one transaction,
+ * the table's rule is dropped, the row written and the rule added back as it was (NOT VALID, so
+ * the row stays). Only that table is locked, and only for the transaction.
+ */
+async function writeAroundNumberRule(table: string, update: Prisma.Sql) {
+  const constraint = `${table}_numbers_not_nan`;
+  await prisma.$transaction(
+    async (tx) => {
+      const [definition] = await tx.$queryRaw<Array<{ def: string }>>`
+        SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = ${constraint}
+      `;
+      assert.ok(definition, constraint);
+      await tx.$executeRawUnsafe(`ALTER TABLE "${table}" DROP CONSTRAINT "${constraint}"`);
+      await tx.$executeRaw(update);
+      await tx.$executeRawUnsafe(`ALTER TABLE "${table}" ADD CONSTRAINT "${constraint}" ${definition.def}`);
+    },
+    { timeout: 30_000, maxWait: 30_000 }
+  );
+}
+
 function partDrift(report: StockIntegrityReport) {
   return report.partQuantities.rows.map((row) => `${row.field}:${row.stored}->${row.expected}`).sort();
 }
@@ -346,10 +368,17 @@ describe("stock integrity report: NaN values and build reservations (#462)", () 
   test("lists stored numbers that are not a number, by table, row and column", async () => {
     const { workspaceId, part, shelfA, ordered } = await createBusyWorkspace();
     const orderItem = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: ordered.id } });
-    // Written directly: the application refuses such values (#456), the database does not yet (#467).
-    await prisma.$executeRaw`UPDATE "Part" SET "avgNetCostPrimary" = 'NaN' WHERE id = ${part.id}`;
-    await prisma.$executeRaw`UPDATE "PartLocationStock" SET "quantity" = 'NaN' WHERE "partId" = ${part.id} AND "locationId" = ${shelfA.id}`;
-    await prisma.$executeRaw`UPDATE "PurchaseOrderItem" SET "unitPrice" = 'NaN' WHERE id = ${orderItem.id}`;
+    // Rows stored before the database refused NaN (#467): the application refuses such values
+    // (#456) and the database's rules do too, so each is written with its table's rule set aside.
+    await writeAroundNumberRule("Part", Prisma.sql`UPDATE "Part" SET "avgNetCostPrimary" = 'NaN' WHERE id = ${part.id}`);
+    await writeAroundNumberRule(
+      "PartLocationStock",
+      Prisma.sql`UPDATE "PartLocationStock" SET "quantity" = 'NaN' WHERE "partId" = ${part.id} AND "locationId" = ${shelfA.id}`
+    );
+    await writeAroundNumberRule(
+      "PurchaseOrderItem",
+      Prisma.sql`UPDATE "PurchaseOrderItem" SET "unitPrice" = 'NaN' WHERE id = ${orderItem.id}`
+    );
 
     const report = await getStockIntegrityReport({ workspaceId });
 

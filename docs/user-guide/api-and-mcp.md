@@ -134,8 +134,11 @@ client for your language. It always describes the version of OSO you are running
   location and the `builds` holding the rest. Two codes come from the database's own stock rules
   and mean a write was refused that would have left a quantity below zero
   (`stock-quantity-below-zero`) or a part's reserved quantity above its stock
-  (`stock-reserved-above-stock`); the app checks these first, so seeing one is worth reporting as a
-  bug. `concurrent-change-try-again` (409) means the database stopped the request because it
+  (`stock-reserved-above-stock`); four more refuse a stored number that is not a number
+  (`value-not-a-number`), a movement of zero (`movement-quantity-zero`), an order or shopping list
+  item quantity of zero or less (`quantity-not-positive`) and a negative price, received quantity,
+  line value, additional cost or average cost (`amount-below-zero`). The app checks these first, so
+  seeing one is worth reporting as a bug. `concurrent-change-try-again` (409) means the database stopped the request because it
   overlapped another one on the same records; nothing of it was saved, and sending it again is all
   it takes. Requests that change several parts take their locks in one order, so this is rare.
 
