@@ -1,0 +1,223 @@
+import "server-only";
+
+import { Prisma } from "@/generated/prisma/client";
+import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
+import {
+  createInventoryEntryWithinTx,
+  getPartLocationKey,
+  getReservedQuantitiesAtLocations
+} from "@/server/inventory/entryMutations";
+
+/**
+ * Stock-take of one storage location (#417, the owner's decision Q9): the user counts the parts held
+ * there, sees the difference per part, and posts every difference as a `STOCK_TAKE` adjustment in
+ * one step, all of them or none. A part not counted is left as recorded.
+ */
+
+export type StockTakeCount = { partId: string; countedQuantity: string };
+
+/**
+ * Why a counted part cannot be posted: the count is not a number of zero or more; it is a fraction
+ * of a part that is not divisible (#418); or it is below what started builds have reserved at the
+ * location, which a stock-take may not take (#409, Q4).
+ */
+export type StockTakeProblem =
+  | "invalid-quantity"
+  | "fractional-quantity-not-allowed"
+  | "stock-reserved-by-build";
+
+export type StockTakeLine = {
+  partId: string;
+  catalogNumber: string;
+  manufacturerName: string;
+  description: string | null;
+  /** The stock recorded at the location before the count. */
+  recordedQuantity: string;
+  countedQuantity: string;
+  /** counted − recorded: the adjustment posting records; "0" when there is none. */
+  difference: string;
+  /** What started builds have reserved at the location; a count may not go below it. */
+  reservedQuantity: string;
+  problem: StockTakeProblem | null;
+};
+
+export type StockTakeResult = {
+  /** Whether the adjustments were recorded; false for a preview. */
+  posted: boolean;
+  /** How many adjustments posting records (or recorded): the counted parts with a difference. */
+  adjustmentCount: number;
+  lines: StockTakeLine[];
+};
+
+type StockTakeInput = {
+  workspaceId: string;
+  locationId: string;
+  counts: StockTakeCount[];
+};
+
+/** The differences a count would post, and the problems that would block it. Writes nothing. */
+export async function previewStockTake(input: StockTakeInput): Promise<StockTakeResult> {
+  const lines = await getStockTakeLines(prisma, input);
+
+  return { posted: false, adjustmentCount: countAdjustments(lines), lines };
+}
+
+/**
+ * Posts a count: one `STOCK_TAKE` adjustment per counted part whose count differs from its recorded
+ * stock, in one transaction. The parts are locked first and the differences computed under the
+ * lock, so a movement recorded since the preview is counted against, never lost. Any line with a
+ * problem refuses the whole count (`stock-take-blocked`) and nothing is recorded.
+ */
+export async function postStockTake(
+  input: StockTakeInput & { note?: string | null; createdByUserId: string | null }
+): Promise<StockTakeResult> {
+  return prisma.$transaction(async (tx) => {
+    const partIds = [...new Set(input.counts.map((count) => count.partId))];
+
+    // In id order, as every multi-part movement locks them, so two writers cannot deadlock.
+    await tx.$queryRaw`
+      SELECT id
+      FROM "Part"
+      WHERE "workspaceId" = ${input.workspaceId}
+        AND id IN (${Prisma.join(partIds)})
+      ORDER BY id
+      FOR UPDATE
+    `;
+
+    const lines = await getStockTakeLines(tx, input);
+
+    if (lines.some((line) => line.problem !== null)) {
+      throw new Error("stock-take-blocked");
+    }
+
+    for (const line of lines) {
+      if (new Prisma.Decimal(line.difference).isZero()) continue;
+
+      await createInventoryEntryWithinTx(tx, {
+        workspaceId: input.workspaceId,
+        partId: line.partId,
+        entryType: "ADJUSTMENT",
+        quantity: line.difference,
+        toLocationId: input.locationId,
+        adjustmentReason: "STOCK_TAKE",
+        note: input.note ?? null,
+        createdByUserId: input.createdByUserId
+      });
+    }
+
+    return { posted: true, adjustmentCount: countAdjustments(lines), lines };
+  }, LARGE_TRANSACTION_OPTIONS);
+}
+
+function countAdjustments(lines: StockTakeLine[]) {
+  return lines.filter((line) => !new Prisma.Decimal(line.difference).isZero()).length;
+}
+
+/**
+ * One line per counted part, in the order of the parts' manufacturer and catalog number. The
+ * location must be one a movement can book into (`location-not-found`, `location-archived`,
+ * `location-not-assignable`); every part must be the workspace's (`part-not-found`) and counted
+ * once (`duplicate-stock-take-part`).
+ */
+async function getStockTakeLines(
+  db: Prisma.TransactionClient | typeof prisma,
+  input: StockTakeInput
+): Promise<StockTakeLine[]> {
+  if (input.counts.length === 0) {
+    throw new Error("missing-required-fields");
+  }
+
+  const partIds = input.counts.map((count) => count.partId);
+  if (new Set(partIds).size !== partIds.length) {
+    throw new Error("duplicate-stock-take-part");
+  }
+
+  const location = await db.storageLocation.findFirst({
+    where: { id: input.locationId, workspaceId: input.workspaceId },
+    select: { isArchived: true, isAssignable: true }
+  });
+  if (!location) throw new Error("location-not-found");
+  if (location.isArchived) throw new Error("location-archived");
+  if (!location.isAssignable) throw new Error("location-not-assignable");
+
+  const [parts, balances, reserved] = await Promise.all([
+    db.part.findMany({
+      where: { workspaceId: input.workspaceId, id: { in: partIds } },
+      select: {
+        id: true,
+        catalogNumber: true,
+        description: true,
+        divisible: true,
+        manufacturer: { select: { name: true } }
+      }
+    }),
+    db.partLocationStock.findMany({
+      where: { workspaceId: input.workspaceId, locationId: input.locationId, partId: { in: partIds } },
+      select: { partId: true, quantity: true }
+    }),
+    getReservedQuantitiesAtLocations(
+      { workspaceId: input.workspaceId, locationIds: [input.locationId] },
+      db
+    )
+  ]);
+
+  if (parts.length !== partIds.length) {
+    throw new Error("part-not-found");
+  }
+
+  const partsById = new Map(parts.map((part) => [part.id, part]));
+  const recordedByPart = new Map(balances.map((row) => [row.partId, new Prisma.Decimal(row.quantity)]));
+  const zero = new Prisma.Decimal(0);
+
+  const lines = input.counts.map((count): StockTakeLine => {
+    const part = partsById.get(count.partId)!;
+    const recorded = recordedByPart.get(count.partId) ?? zero;
+    const reservedHere = reserved.get(getPartLocationKey(count.partId, input.locationId)) ?? zero;
+    const counted = parseCount(count.countedQuantity);
+    const difference = counted ? counted.minus(recorded) : zero;
+
+    let problem: StockTakeProblem | null = null;
+    if (!counted) {
+      problem = "invalid-quantity";
+    } else if (!part.divisible && !counted.isInteger()) {
+      problem = "fractional-quantity-not-allowed";
+    } else if (difference.lessThan(0) && counted.lessThan(reservedHere)) {
+      problem = "stock-reserved-by-build";
+    }
+
+    return {
+      partId: part.id,
+      catalogNumber: part.catalogNumber,
+      manufacturerName: part.manufacturer.name,
+      description: part.description,
+      recordedQuantity: recorded.toString(),
+      countedQuantity: counted ? counted.toString() : count.countedQuantity,
+      difference: difference.toString(),
+      reservedQuantity: reservedHere.toString(),
+      problem
+    };
+  });
+
+  return lines.sort(
+    (left, right) =>
+      compareText(left.manufacturerName, right.manufacturerName) ||
+      compareText(left.catalogNumber, right.catalogNumber)
+  );
+}
+
+/** A count of zero or more, or null for anything else. */
+function parseCount(raw: string): Prisma.Decimal | null {
+  const normalized = raw.trim();
+  if (!normalized) return null;
+
+  try {
+    const value = new Prisma.Decimal(normalized);
+    return value.isFinite() && !value.isNegative() ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function compareText(left: string, right: string) {
+  return left.localeCompare(right, "en", { numeric: true });
+}

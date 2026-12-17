@@ -11,8 +11,15 @@ import {
 } from "@/server/inventory/entryMutations";
 import {
   createInventoryEntryOperation,
-  getLocationStockOperation
+  getLocationStockOperation,
+  postStockTakeOperation
 } from "@/server/inventory/inventoryOperations";
+import {
+  postStockTake,
+  previewStockTake,
+  type StockTakeCount,
+  type StockTakeResult
+} from "@/server/inventory/stockTake";
 import { getLocationStock, type LocationStockItem } from "@/server/inventory/locationStock";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
 import {
@@ -139,6 +146,66 @@ export async function getLocationStockForWorkspace(input: {
 
     return getSuccessState(stock);
   } catch (error) {
+    return getErrorState(getInventoryActionError(error));
+  }
+}
+
+/** The differences a stock-take of a location would post (#417); records nothing. */
+export async function previewStockTakeForWorkspace(input: {
+  workspaceSlug: string;
+  locationId: string;
+  counts: StockTakeCount[];
+}): Promise<InventoryActionResult<StockTakeResult>> {
+  try {
+    const context = await getAuthorizedInventoryContext({
+      workspaceSlug: input.workspaceSlug,
+      permission: "inventory:read"
+    });
+    const data = parseActionInput(postStockTakeOperation, {
+      id: input.locationId,
+      counts: input.counts,
+      previewOnly: true
+    });
+
+    return getSuccessState(
+      await previewStockTake({ workspaceId: context.workspace.id, locationId: data.id, counts: data.counts })
+    );
+  } catch (error) {
+    return getErrorState(getInventoryActionError(error));
+  }
+}
+
+/** Posts a stock-take of a location (#417): one STOCK_TAKE adjustment per difference, all or none. */
+export async function postStockTakeForWorkspace(input: {
+  workspaceSlug: string;
+  locationId: string;
+  counts: StockTakeCount[];
+  note?: string | null;
+}): Promise<InventoryActionResult<StockTakeResult>> {
+  try {
+    const context = await getAuthorizedInventoryContext({
+      workspaceSlug: input.workspaceSlug,
+      permission: "inventory:write"
+    });
+    const data = parseActionInput(postStockTakeOperation, {
+      id: input.locationId,
+      counts: input.counts,
+      note: input.note
+    });
+
+    return getSuccessState(
+      await postStockTake({
+        workspaceId: context.workspace.id,
+        locationId: data.id,
+        counts: data.counts,
+        note: data.note ?? null,
+        createdByUserId: context.user.id
+      })
+    );
+  } catch (error) {
+    if (error instanceof StockReservedByBuildError) {
+      return { ok: false, error: error.code, errorDetails: error.details, submittedAt: Date.now() };
+    }
     return getErrorState(getInventoryActionError(error));
   }
 }

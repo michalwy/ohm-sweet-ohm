@@ -1041,11 +1041,14 @@ const heldReservationWhere = {
  * Hard reservations held at any of `locationIds`, per part and location: the same figure
  * `getPartLocationAvailableBalancesWithDb` subtracts, for many parts at once.
  */
-export async function getReservedQuantitiesAtLocations(input: {
-  workspaceId: string;
-  locationIds: string[];
-}) {
-  const rows = await prisma.buildDesignatorAssignment.groupBy({
+export async function getReservedQuantitiesAtLocations(
+  input: {
+    workspaceId: string;
+    locationIds: string[];
+  },
+  db: Prisma.TransactionClient | typeof prisma = prisma
+) {
+  const rows = await db.buildDesignatorAssignment.groupBy({
     by: ["partId", "sourceLocationId"],
     where: {
       workspaceId: input.workspaceId,

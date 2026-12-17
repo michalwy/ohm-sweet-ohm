@@ -49,6 +49,7 @@ import {
   type LocationGeneratorCopy
 } from "@/app/location-generator-dialog";
 import { getNextToastId, ToastNotice, type ToastMessage } from "@/app/toast-notice";
+import { LocationStockTakeDialog, type StockTakeCopy } from "@/app/location-stock-take-dialog";
 
 type Copy = {
   addLocation: string;
@@ -99,7 +100,7 @@ type Copy = {
   loadStockError: string;
   noStoredParts: string;
   noStoredPartsWithSublocations: string;
-};
+} & StockTakeCopy;
 
 type LocationFormErrors = Partial<
   Record<"name" | "parentId" | "submit" | "delete", string>
@@ -107,6 +108,7 @@ type LocationFormErrors = Partial<
 
 export function LocationsClient({
   canReadInventory,
+  canWriteInventory,
   canWriteLocations,
   copy,
   initialLocations,
@@ -115,6 +117,8 @@ export function LocationsClient({
   workspaceSlug
 }: {
   canReadInventory: boolean;
+  /** Whether the stock-take of a location is offered (#417). */
+  canWriteInventory: boolean;
   canWriteLocations: boolean;
   copy: Copy;
   initialLocations: StorageLocationListItem[];
@@ -557,7 +561,16 @@ export function LocationsClient({
           >
             <LocationStockSection
               copy={copy}
-              locationId={selectedLocation.id}
+              location={selectedLocation}
+              canStockTake={
+                canWriteInventory && selectedLocation.isAssignable && !selectedLocation.isArchived
+              }
+              onToast={(message) =>
+                setToastMessages((current) => [
+                  ...current,
+                  { id: getNextToastId(nextToastIdRef), message }
+                ])
+              }
               workspaceSlug={workspaceSlug}
             />
           </DetailPanel>
@@ -836,15 +849,21 @@ function getAncestorIds(
 }
 
 function LocationStockSection({
+  canStockTake,
   copy,
-  locationId,
+  location,
+  onToast,
   workspaceSlug
 }: {
+  canStockTake: boolean;
   copy: Copy;
-  locationId: string;
+  location: StorageLocationListItem;
+  onToast: (message: string) => void;
   workspaceSlug: string;
 }) {
+  const locationId = location.id;
   const [includeSublocations, setIncludeSublocations] = useState(false);
+  const [isStockTakeOpen, setIsStockTakeOpen] = useState(false);
   const stockQuery = useQuery({
     queryKey: ["location-stock", workspaceSlug, locationId, includeSublocations],
     queryFn: async () => {
@@ -866,15 +885,37 @@ function LocationStockSection({
         <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
           {copy.storedParts}
         </h3>
-        <label className="inline-flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
-          <input
-            type="checkbox"
-            checked={includeSublocations}
-            onChange={(event) => setIncludeSublocations(event.target.checked)}
-          />
-          {copy.includeSublocations}
-        </label>
+        <div className="flex items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+            <input
+              type="checkbox"
+              checked={includeSublocations}
+              onChange={(event) => setIncludeSublocations(event.target.checked)}
+            />
+            {copy.includeSublocations}
+          </label>
+          {canStockTake ? (
+            <button
+              type="button"
+              className="rounded-md border border-[var(--color-border-strong)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+              onClick={() => setIsStockTakeOpen(true)}
+            >
+              {copy.stockTake}
+            </button>
+          ) : null}
+        </div>
       </div>
+      {canStockTake && isStockTakeOpen ? (
+        <LocationStockTakeDialog
+          copy={copy}
+          locationId={locationId}
+          locationName={location.name}
+          open={isStockTakeOpen}
+          onClose={() => setIsStockTakeOpen(false)}
+          onPosted={onToast}
+          workspaceSlug={workspaceSlug}
+        />
+      ) : null}
       {stockQuery.isLoading ? (
         <p className={messageClassName}>{copy.loadingStock}</p>
       ) : stockQuery.isError ? (

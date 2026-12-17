@@ -147,7 +147,9 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     createInventoryEntryForWorkspace: { tool: "create_inventory_entry" },
     getPartBalancesForWorkspace: { tool: "get_part_stock_balances" },
     getPartInventoryHistoryForWorkspace: { tool: "list_inventory_entries" },
-    getLocationStockForWorkspace: { tool: "get_location_stock" }
+    getLocationStockForWorkspace: { tool: "get_location_stock" },
+    previewStockTakeForWorkspace: { tool: "post_stock_take" },
+    postStockTakeForWorkspace: { tool: "post_stock_take" }
   },
   "src/server/inventory/locationActions.ts": {
     getLocationsForWorkspace: { tool: "list_locations" },

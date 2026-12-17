@@ -13,7 +13,8 @@ import {
   getLocationStockOperation,
   getPartStockBalancesOperation,
   getStockValueReportOperation,
-  listInventoryEntriesOperation
+  listInventoryEntriesOperation,
+  postStockTakeOperation
 } from "@/server/inventory/inventoryOperations";
 import {
   buildStorageLocationPaths,
@@ -21,6 +22,7 @@ import {
 } from "@/server/inventory/locationMutations";
 import { getLocationStock } from "@/server/inventory/locationStock";
 import { getStockValueReport } from "@/server/inventory/stockValue";
+import { postStockTake, previewStockTake } from "@/server/inventory/stockTake";
 
 /**
  * The inventory operations (#280), over the same domain functions as the server actions in
@@ -89,4 +91,29 @@ export const getStockValueReportImplementation = implementOperation(
       workspaceId: actor.workspace.id,
       includeParts: input.includeParts ?? false
     })
+);
+
+export const postStockTakeImplementation = implementOperation(
+  postStockTakeOperation,
+  async (actor, input) => {
+    const scope = { workspaceId: actor.workspace.id, locationId: input.id, counts: input.counts };
+
+    const result = input.previewOnly
+      ? await previewStockTake(scope)
+      : await postStockTake({ ...scope, note: input.note ?? null, createdByUserId: actor.user.id });
+
+    // The tool returns what an agent needs per line; get_location_stock has the rest.
+    return {
+      ...result,
+      lines: result.lines.map((line) => ({
+        partId: line.partId,
+        catalogNumber: line.catalogNumber,
+        recordedQuantity: line.recordedQuantity,
+        countedQuantity: line.countedQuantity,
+        difference: line.difference,
+        reservedQuantity: line.reservedQuantity,
+        problem: line.problem
+      }))
+    };
+  }
 );

@@ -90,6 +90,34 @@ itself.
 The panel needs permission to read inventory. The selected location is kept in the page URL, so the
 view can be bookmarked or shared.
 
+## Stock-take of a Location
+
+To count a whole drawer or bin at once, open the location in the **Locations** tree and choose
+**Stock-take** above its stored parts. It is offered for a location that holds stock and is not
+archived, to members who may record stock movements.
+
+The dialog lists every part recorded directly in the location with its **Recorded** quantity and a
+**Counted** field pre-filled with it. Change the counts that differ; a part you leave unchanged keeps
+its recorded stock. Use **Add a part found here** for a part that is there but not on record.
+
+**Review differences** shows, per part, the recorded and counted quantity and the difference, and
+anything that blocks posting:
+
+- a count below what started builds have reserved there (see [Reserved and Available
+  Stock](#reserved-and-available-stock)) — the reservation must be released or moved first;
+- a fraction of a part that takes whole numbers only;
+- a count that is not a number of 0 or more.
+
+**Post** records one adjustment per part with a difference, with the reason **Stock-take** and your
+optional note, all in one step: if any of them cannot be recorded, none is. Stock never goes below
+zero, because a count is never negative. Changing a count after the review asks for a new review.
+
+Through the API and MCP, `POST /locations/{id}/stock-take` and the `post_stock_take` tool take the
+counted parts (`counts`, each a `partId` and `countedQuantity`); `previewOnly` returns the
+differences without recording anything. `get_location_stock` gives what is recorded. A count with a
+blocking line is refused with `stock-take-blocked`, a part counted twice with
+`duplicate-stock-take-part`.
+
 ## Record Stock Movements
 
 From the **Parts** screen, open stock actions for a selected part.

@@ -26,6 +26,7 @@ Current implemented extension scope beyond the base parts list includes:
 - a default storage location per part, with a workspace-wide fallback for parts without one, preselected when receiving purchase orders and as a build's output location
 - workspace-scoped storage locations, each with a view of the parts stored in it (optionally including its sublocations), created one by one or generated as a whole multi-level structure (a counter per level, reusing locations that already exist)
 - stock movements (receipt, issue, transfer, adjustment)
+- a stock-take of a storage location (count, preview the differences, post them as stock-take adjustments in one step)
 - a stock value report (on-hand quantity × average net cost, in the primary currency: total, by primary category and by storage location)
 - supplier integration settings (DigiKey and TME) and active provider selection
 - shopping lists (informal lists of parts to buy)
