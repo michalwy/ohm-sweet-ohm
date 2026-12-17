@@ -28,6 +28,7 @@ import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
  * archiving), `invalid-unit`, `invalid-category`,
  * `secondary-without-primary`, `duplicate-categories`, `invalid-default-location`,
  * `part-has-fractional-stock` (a part holding a fractional quantity cannot stop being divisible),
+ * `part-pinned-by-fractional-bom-line` (nor a part a BOM line pins with a fractional amount, #504),
  * `invalid-minimum-stock` (not a number, negative, or a fraction for a part that is not divisible),
  * `invalid-attribute-value`, `invalid-attribute`; anything else is unexpected and rethrown as it is.
  *
@@ -206,6 +207,7 @@ export async function updatePartForActor(
 
   if (input.divisible === false && current.divisible) {
     await assertNoFractionalStock({ workspaceId, partId: input.id });
+    await assertNoFractionalPinnedBomLine({ workspaceId, partId: input.id });
   }
 
   const categoriesChanged =
@@ -526,6 +528,26 @@ async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: s
 
   if (rows[0]?.found) {
     throw new Error("part-has-fractional-stock");
+  }
+}
+
+/**
+ * A part that a BOM line pins with a fractional amount per designator cannot stop being divisible
+ * (#504): the line would no longer match its own pinned part, and a build of that design could
+ * never be allocated. `part-pinned-by-fractional-bom-line` otherwise; the line is neither rounded
+ * nor unpinned (the owner's delegated decision, 2026-12-17).
+ */
+async function assertNoFractionalPinnedBomLine({ workspaceId, partId }: { workspaceId: string; partId: string }) {
+  const rows = await prisma.$queryRaw<Array<{ found: boolean }>>`
+    SELECT EXISTS (
+      SELECT 1 FROM "BomLineItem"
+      WHERE "workspaceId" = ${workspaceId} AND "pinnedPartId" = ${partId}
+        AND "quantityPerDesignator" <> trunc("quantityPerDesignator")
+    ) AS found
+  `;
+
+  if (rows[0]?.found) {
+    throw new Error("part-pinned-by-fractional-bom-line");
   }
 }
 

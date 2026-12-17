@@ -63,6 +63,12 @@ export function normalizeOrganizationName(name: string) {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
+/**
+ * The workspace's organization of this name with this role, created on first use (a part's
+ * manufacturer, a price lookup's supplier). Calls naming the same new organization at the same
+ * moment all succeed and share it (#497): an upsert that loses the race to create it fails on the
+ * unique name, and then reads the row the winner created; the role likewise.
+ */
 export async function ensureOrganizationWithRole({
   workspaceId,
   name,
@@ -74,40 +80,43 @@ export async function ensureOrganizationWithRole({
 }) {
   const displayName = name.trim().replace(/\s+/g, " ");
   const normalizedName = normalizeOrganizationName(displayName);
+  const byName = { workspaceId_normalizedName: { workspaceId, normalizedName } };
 
-  const organization = await prisma.organization.upsert({
-    where: {
-      workspaceId_normalizedName: {
-        workspaceId,
-        normalizedName
-      }
-    },
-    update: {},
-    create: {
-      workspaceId,
-      name: displayName,
-      normalizedName
-    },
-    select: {
-      id: true
-    }
-  });
+  const organization = await createdOnce(
+    () =>
+      prisma.organization.upsert({
+        where: byName,
+        update: {},
+        create: { workspaceId, name: displayName, normalizedName },
+        select: { id: true }
+      }),
+    () => prisma.organization.findUniqueOrThrow({ where: byName, select: { id: true } })
+  );
 
-  await prisma.organizationRole.upsert({
-    where: {
-      organizationId_role: {
-        organizationId: organization.id,
-        role
-      }
-    },
-    update: {},
-    create: {
-      organizationId: organization.id,
-      role
-    }
-  });
+  const byRole = { organizationId_role: { organizationId: organization.id, role } };
+  await createdOnce(
+    () =>
+      prisma.organizationRole.upsert({
+        where: byRole,
+        update: {},
+        create: { organizationId: organization.id, role }
+      }),
+    () => prisma.organizationRole.findUniqueOrThrow({ where: byRole })
+  );
 
   return organization;
+}
+
+/** Runs `create`; when another call created the same unique row first, reads that row instead. */
+async function createdOnce<T>(create: () => Promise<T>, read: () => Promise<T>): Promise<T> {
+  try {
+    return await create();
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return read();
+    }
+    throw error;
+  }
 }
 
 export type ManufacturerSuggestion = {

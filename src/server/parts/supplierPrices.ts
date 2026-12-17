@@ -7,6 +7,7 @@ import {
   type WorkspaceActor
 } from "@/server/access-control/actor";
 import { prisma } from "@/server/db/prisma";
+import { parseDecimalInput } from "@/server/numbers";
 import { getWorkspaceDigiKeyIntegration, searchDigiKeyParts } from "@/server/integrations/digikey";
 import {
   fetchTmeProductPrices,
@@ -244,7 +245,7 @@ export async function savePricesFromLookup(input: {
         partId: part.id,
         supplierId: supplier.id,
         source: input.provider,
-        prices: { ...match.prices, breaks: parseBreaks(match.prices.breaks) },
+        prices: { ...match.prices, breaks: parseBreaks(match.prices.breaks.map(toPlainBreak)) },
         recordedAt: now
       });
       await recordCheck(input.workspaceId, part.id, input.provider, now);
@@ -393,23 +394,22 @@ async function assertPart(workspaceId: string, partId: string) {
   return part;
 }
 
+/**
+ * Price breaks as stored: the minimum quantity and the unit price are plain decimals (#496), read by
+ * the rule every number the application takes follows (`parseDecimalInput`, #456); anything else,
+ * an oversized number included, is `invalid-price-break`, as is a minimum quantity that is not above
+ * zero once rounded to what is stored, or a negative price.
+ */
 function parseBreaks(breaks: readonly PriceBreak[]) {
   const parsed = breaks.map((row) => {
-    let minQuantity: Prisma.Decimal;
-    let unitPrice: Prisma.Decimal;
+    const minQuantity = parseDecimalInput(String(row.minQuantity), "invalid-price-break");
+    const unitPrice = parseDecimalInput(String(row.unitPrice), "invalid-price-break", 4);
 
-    try {
-      minQuantity = new Prisma.Decimal(String(row.minQuantity).trim());
-      unitPrice = new Prisma.Decimal(String(row.unitPrice).trim());
-    } catch {
+    if (minQuantity.lessThanOrEqualTo(0) || unitPrice.isNegative()) {
       throw new Error("invalid-price-break");
     }
 
-    if (!minQuantity.isFinite() || minQuantity.lessThanOrEqualTo(0) || !unitPrice.isFinite() || unitPrice.isNegative()) {
-      throw new Error("invalid-price-break");
-    }
-
-    return { minQuantity, unitPrice: unitPrice.toDecimalPlaces(4) };
+    return { minQuantity, unitPrice };
   });
 
   if (new Set(parsed.map((row) => row.minQuantity.toString())).size !== parsed.length) {
@@ -417,6 +417,23 @@ function parseBreaks(breaks: readonly PriceBreak[]) {
   }
 
   return parsed.map((row) => ({ minQuantity: row.minQuantity.toString(), unitPrice: row.unitPrice.toString() }));
+}
+
+/**
+ * A supplier's answer carries numbers, which JavaScript may write in exponent notation (`1e-7`);
+ * they are written plainly before being read as a price break (#496), so such a price is kept.
+ */
+function toPlainBreak(row: PriceBreak): PriceBreak {
+  return { minQuantity: toPlainNumber(row.minQuantity), unitPrice: toPlainNumber(row.unitPrice) };
+}
+
+function toPlainNumber(raw: string) {
+  try {
+    const value = new Prisma.Decimal(String(raw).trim());
+    return value.isFinite() ? value.toFixed() : raw;
+  } catch {
+    return raw;
+  }
 }
 
 async function writePrice(input: {
