@@ -66,6 +66,8 @@ function recordingScheduler() {
 
 describe("admin workspaces (#437)", () => {
   test("a non-administrator's workspace and membership actions are refused and change nothing", async () => {
+    // Flag an administrator first: while none is flagged, the oldest account is one (#444).
+    await createAdmin();
     const { owner } = await createApiTestWorkspace("adminws-denied");
     const { workspace } = await createApiTestWorkspace("adminws-victim");
     const stranger = await createUser("stranger");

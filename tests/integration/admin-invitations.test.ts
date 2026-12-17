@@ -40,6 +40,8 @@ function tokenOf(url: string) {
 
 describe("sign-up invitations (#439)", () => {
   test("only an administrator creates or revokes one", async () => {
+    // Flag an administrator first: while none is flagged, the oldest account is one (#444).
+    await createAdmin();
     const { owner } = await createApiTestWorkspace("admininv-denied");
 
     assert.deepEqual(await createInvitationAs(owner.id, "x"), { ok: false, error: "not-instance-admin" });
