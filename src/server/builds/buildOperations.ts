@@ -16,7 +16,7 @@ const partIdSchema = z.string().min(1).describe("The part's id.");
 const buildStateSchema = z
   .enum(["ALLOCATING", "STARTED", "IN_PROGRESS", "COMPLETED", "CANCELLED"])
   .describe(
-    "ALLOCATING: parts are being planned (soft allocations); STARTED: stock is reserved per designator and unit; IN_PROGRESS: at least one designator is assembled; COMPLETED: every designator is assembled and the output part was received; CANCELLED: released."
+    "ALLOCATING (parts planned), STARTED (stock reserved), IN_PROGRESS (partly assembled), COMPLETED (all assembled, output received) or CANCELLED (released)."
   );
 
 const unitStatusSchema = z
