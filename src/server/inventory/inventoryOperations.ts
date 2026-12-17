@@ -3,6 +3,7 @@ import { z } from "zod";
 import { INVENTORY_ADJUSTMENT_REASONS } from "@/lib/adjustmentReasons";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { defineOperation } from "@/server/api/operations";
+import { linkedRecord } from "@/server/api/recordLinks";
 
 /**
  * Inventory — stock movements and balances — in the API and MCP (#280). Pure, so unit tests and
@@ -12,7 +13,7 @@ import { defineOperation } from "@/server/api/operations";
 
 export const INVENTORY_ENTRY_TYPES = ["RECEIPT", "ISSUE", "TRANSFER", "ADJUSTMENT"] as const;
 
-const partIdSchema = z.string().min(1).describe("The part's id.");
+const partIdSchema = z.string().min(1).describe("Part id.");
 
 const quantitySchema = z
   .string()
@@ -58,7 +59,27 @@ export const inventoryEntrySchema = z.object({
       date: z.string().describe("The day the rate is for, YYYY-MM-DD.")
     })
     .nullable()
-    .describe("For a receipt costed in another currency: the rate that converted its cost; else null.")
+    .describe("For a receipt costed in another currency: the rate that converted its cost; else null."),
+  purchaseOrder: linkedRecord(
+    "purchase-order",
+    z.object({
+      id: z.string().describe("The order's id."),
+      orderNumber: z.string().nullable().describe("Its number; null when none."),
+      itemId: z.string().describe("The order item received.")
+    })
+  )
+    .nullable()
+    .describe("The order whose receipt booked the movement; else null."),
+  build: linkedRecord(
+    "build",
+    z.object({
+      id: z.string().describe("Build id."),
+      designName: z.string().describe("Its design's name."),
+      revisionNumber: z.number().int().describe("Its design revision.")
+    })
+  )
+    .nullable()
+    .describe("The build whose assembly or output booked the movement; else null.")
 });
 
 export const createInventoryEntryOperation = defineOperation({
@@ -147,8 +168,8 @@ export const getLocationStockOperation = defineOperation({
     items: z
       .array(
         z.object({
-          partId: z.string().describe("The part's id."),
-          catalogNumber: z.string().describe("The part's catalog number."),
+          partId: z.string().describe("Part id."),
+          catalogNumber: z.string().describe("Catalog number."),
           manufacturerName: z.string().describe("The part's manufacturer."),
           description: z.string().nullable().describe("The part's description; null when none."),
           ...stockBalanceShape,
@@ -162,8 +183,8 @@ export const getLocationStockOperation = defineOperation({
 });
 
 const stockValuePartSchema = z.object({
-  partId: z.string().describe("The part's id."),
-  catalogNumber: z.string().describe("The part's catalog number."),
+  partId: z.string().describe("Part id."),
+  catalogNumber: z.string().describe("Catalog number."),
   manufacturerName: z.string().describe("The part's manufacturer."),
   description: z.string().nullable().describe("The part's description; null when none."),
   quantity: z.string().describe("On-hand quantity in this group."),
@@ -228,8 +249,8 @@ export const getStockValueReportOperation = defineOperation({
     partsWithoutCost: z
       .array(
         z.object({
-          partId: z.string().describe("The part's id."),
-          catalogNumber: z.string().describe("The part's catalog number."),
+          partId: z.string().describe("Part id."),
+          catalogNumber: z.string().describe("Catalog number."),
           manufacturerName: z.string().describe("The part's manufacturer."),
           description: z.string().nullable().describe("The part's description; null when none."),
           quantity: z.string().describe("The part's on-hand quantity, a decimal string.")

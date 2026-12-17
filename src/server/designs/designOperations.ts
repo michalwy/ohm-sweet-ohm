@@ -117,7 +117,7 @@ export const bomLineItemSchema = z.object({
     .describe("The category parts must be in (or below); null for any."),
   pinnedPart: z
     .object({
-      id: z.string().describe("The part's id."),
+      id: z.string().describe("Part id."),
       catalogNumber: z.string().describe("Its catalog number."),
       isArchived: z
         .boolean()
@@ -141,8 +141,8 @@ export const bomLineItemSchema = z.object({
 });
 
 const matchingPartSchema = z.object({
-  id: z.string().describe("The part's id."),
-  catalogNumber: z.string().describe("The part's catalog number."),
+  id: z.string().describe("Part id."),
+  catalogNumber: z.string().describe("Catalog number."),
   description: z.string().nullable().describe("The part's description."),
   manufacturerName: z.string().describe("The part's manufacturer.")
 });
@@ -155,8 +155,8 @@ const shortageBuildIdSchema = z
   );
 
 const procurementCandidateSchema = z.object({
-  partId: z.string().describe("The part's id."),
-  catalogNumber: z.string().describe("The part's catalog number."),
+  partId: z.string().describe("Part id."),
+  catalogNumber: z.string().describe("Catalog number."),
   manufacturerName: z.string().describe("The part's manufacturer.")
 });
 
@@ -207,7 +207,7 @@ export const shortageAnalysisSchema = z.object({
         heldByOtherBuilds: z
           .array(
             z.object({
-              buildId: z.string().describe("The build's id."),
+              buildId: z.string().describe("Build id."),
               designName: z.string().describe("The build's design."),
               revisionNumber: z.number().int().describe("The build's design revision number."),
               state: z

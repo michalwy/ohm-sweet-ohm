@@ -29,6 +29,7 @@ import {
   openDialog
 } from "@/app/dialog-shell";
 import { DateDisplay } from "@/app/date-display";
+import { BuildLink, PoLink } from "@/app/entity-links";
 import {
   INVENTORY_ADJUSTMENT_REASONS,
   type InventoryAdjustmentReason
@@ -56,6 +57,7 @@ type Copy = {
   historyColAuthor: string;
   historyColExchangeRate: string;
   historyRateManual: string;
+  historyColSource: string;
   configureList: string;
   visibleColumns: string;
 };
@@ -121,7 +123,8 @@ export function PartMovementHistoryDialog({
       { id: "note", label: copy.historyColNote, defaultWidth: 200, minWidth: 120, sortable: true },
       { id: "date", label: copy.historyColDate, defaultWidth: 130, minWidth: 90, sortable: true },
       { id: "author", label: copy.historyColAuthor, defaultWidth: 140, minWidth: 100, sortable: true },
-      { id: "exchangeRate", label: copy.historyColExchangeRate, defaultWidth: 170, minWidth: 100, sortable: false }
+      { id: "exchangeRate", label: copy.historyColExchangeRate, defaultWidth: 170, minWidth: 100, sortable: false },
+      { id: "source", label: copy.historyColSource, defaultWidth: 170, minWidth: 100, sortable: false }
     ],
     [
       copy.historyColType,
@@ -133,7 +136,8 @@ export function PartMovementHistoryDialog({
       copy.historyColNote,
       copy.historyColDate,
       copy.historyColAuthor,
-      copy.historyColExchangeRate
+      copy.historyColExchangeRate,
+      copy.historyColSource
     ]
   );
 
@@ -265,6 +269,27 @@ export function PartMovementHistoryDialog({
               </span>
             );
           }
+        }),
+        // The order or build that booked the movement (#468); none for one recorded by hand.
+        columnHelper.display({
+          id: "source",
+          header: () => copy.historyColSource,
+          enableSorting: false,
+          cell: (info) => {
+            const { purchaseOrder, build } = info.row.original;
+            if (purchaseOrder) {
+              return (
+                <PoLink
+                  poId={purchaseOrder.id}
+                  reference={purchaseOrder.orderNumber ?? purchaseOrder.id.slice(0, 8)}
+                />
+              );
+            }
+            if (build) {
+              return <BuildLink buildId={build.id} label={`${build.designName} r${build.revisionNumber}`} />;
+            }
+            return null;
+          }
         })
       ],
       [
@@ -280,7 +305,8 @@ export function PartMovementHistoryDialog({
         copy.historyColDate,
         copy.historyColAuthor,
         copy.historyColExchangeRate,
-        copy.historyRateManual
+        copy.historyRateManual,
+        copy.historyColSource
       ]
     ),
     state: {

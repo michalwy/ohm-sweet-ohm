@@ -8,7 +8,7 @@ import { defineOperation } from "@/server/api/operations";
  * implementations are in `supplierPricesApi.ts`.
  */
 
-const partId = z.string().min(1).describe("The part's id.");
+const partId = z.string().min(1).describe("Part id.");
 
 const breakSchema = z.object({
   minQuantity: z.string().describe("From this quantity on, a decimal string."),
@@ -31,7 +31,7 @@ export const partSupplierPriceEntriesSchema = z
   .describe("One entry per supplier, by name.");
 
 export const partSupplierPricesSchema = z.object({
-  partId: z.string().describe("The part's id."),
+  partId: z.string().describe("Part id."),
   prices: partSupplierPriceEntriesSchema,
   digikeyCheckedAt: z
     .string()

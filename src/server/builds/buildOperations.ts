@@ -10,8 +10,8 @@ import { defineOperation } from "@/server/api/operations";
  * actions in `buildActions.ts`, with the same stock effects.
  */
 
-const buildIdSchema = z.string().min(1).describe("The build's id.");
-const partIdSchema = z.string().min(1).describe("The part's id.");
+const buildIdSchema = z.string().min(1).describe("Build id.");
+const partIdSchema = z.string().min(1).describe("Part id.");
 
 const buildStateSchema = z
   .enum(["ALLOCATING", "STARTED", "IN_PROGRESS", "COMPLETED", "CANCELLED"])
@@ -30,8 +30,8 @@ const locationRefSchema = z.object({
 });
 
 const partRefSchema = z.object({
-  id: z.string().describe("The part's id."),
-  catalogNumber: z.string().describe("The part's catalog number.")
+  id: z.string().describe("Part id."),
+  catalogNumber: z.string().describe("Catalog number.")
 });
 
 const storageLocationSchema = z.object({
@@ -65,7 +65,7 @@ const allocationEntriesSchema = z
   );
 
 export const buildSummarySchema = linkedRecord("build", z.object({
-  id: z.string().describe("The build's id."),
+  id: z.string().describe("Build id."),
   designName: z.string().describe("The built design's name."),
   revisionNumber: z.number().int().describe("The built design revision's number."),
   outputPartCatalogNumber: z.string().describe("The catalog number of the part the build produces."),
@@ -83,7 +83,7 @@ export const buildSummarySchema = linkedRecord("build", z.object({
 
 const matchCandidateSchema = z.object({
   id: z.string().describe("The candidate part's id."),
-  catalogNumber: z.string().describe("The part's catalog number."),
+  catalogNumber: z.string().describe("Catalog number."),
   description: z.string().nullable().describe("The part's description."),
   manufacturerName: z.string().describe("The part's manufacturer."),
   onHandAvailableQuantity: z
@@ -141,7 +141,7 @@ const buildLineSchema = z.object({
   partBalances: z
     .array(
       z.object({
-        partId: z.string().describe("The part's id."),
+        partId: z.string().describe("Part id."),
         balances: z
           .array(
             z.object({
@@ -179,7 +179,7 @@ const buildLineSchema = z.object({
 });
 
 export const buildSchema = linkedRecord("build", z.object({
-  id: z.string().describe("The build's id."),
+  id: z.string().describe("Build id."),
   designName: z.string().describe("The built design's name."),
   revisionId: z.string().describe("The built design revision's id."),
   revisionNumber: z.number().int().describe("The built design revision's number."),
@@ -227,8 +227,8 @@ export const buildSchema = linkedRecord("build", z.object({
     .array(
       z.object({
         lineItemId: z.string().describe("The build line's id."),
-        partId: z.string().describe("The part's id."),
-        partCatalogNumber: z.string().describe("The part's catalog number."),
+        partId: z.string().describe("Part id."),
+        partCatalogNumber: z.string().describe("Catalog number."),
         sourceLocation: locationRefSchema.nullable().describe("The entry's source location."),
         requiredQuantity: z.number().describe("How much the entry needs."),
         reason: z
@@ -240,7 +240,7 @@ export const buildSchema = linkedRecord("build", z.object({
 }));
 
 const buildStateResultSchema = z.object({
-  buildId: z.string().describe("The build's id."),
+  buildId: z.string().describe("Build id."),
   state: buildStateSchema
 });
 
@@ -472,7 +472,7 @@ export const getBuildPickListOperation = defineOperation({
   permission: "builds:read",
   input: z.object({ buildId: buildIdSchema }),
   output: z.object({
-    id: z.string().describe("The build's id."),
+    id: z.string().describe("Build id."),
     designName: z.string().describe("The built design's name."),
     revisionNumber: z.number().int().describe("The built revision's number."),
     targetQuantity: z.number().int().describe("How many units the build produces."),
@@ -485,8 +485,8 @@ export const getBuildPickListOperation = defineOperation({
           entries: z
             .array(
               z.object({
-                partId: z.string().describe("The part's id."),
-                catalogNumber: z.string().describe("The part's catalog number."),
+                partId: z.string().describe("Part id."),
+                catalogNumber: z.string().describe("Catalog number."),
                 manufacturerName: z.string().describe("The part's manufacturer."),
                 categoryName: z.string().nullable().describe("The line's category path."),
                 totalQuantity: z.number().describe("How much to pick from this location."),
@@ -507,7 +507,7 @@ export const getBuildAssemblyListOperation = defineOperation({
   permission: "builds:read",
   input: z.object({ buildId: buildIdSchema }),
   output: z.object({
-    id: z.string().describe("The build's id."),
+    id: z.string().describe("Build id."),
     designName: z.string().describe("The built design's name."),
     revisionNumber: z.number().int().describe("The built revision's number."),
     targetQuantity: z.number().int().describe("How many units the build produces."),
@@ -539,7 +539,7 @@ export const getBuildAssemblyListOperation = defineOperation({
 });
 
 const partBuildReferenceShape = {
-  buildId: z.string().describe("The build's id."),
+  buildId: z.string().describe("Build id."),
   designName: z.string().describe("The built design's name."),
   revisionNumber: z.number().int().describe("The built revision's number."),
   targetQuantity: z.number().int().describe("How many units the build produces."),

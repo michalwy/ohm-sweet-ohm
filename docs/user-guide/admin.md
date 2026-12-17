@@ -154,12 +154,17 @@ many there are.
 - **Values that are not a number** — stored quantities, prices, amounts, rates and average costs
   holding "not a number" (NaN), by table, row and column. Such a value equals itself, so it passes
   the comparisons above (a part whose stock and movements are both NaN shows no difference) and
-  every database rule; it switches off the stock checks for that part.
+  switches off the stock checks for that part. The database refuses new ones; any listed here were
+  stored before it did.
 - **Locations holding less than is reserved** — per part and location, what started builds reserve
   there (designators not assembled yet) against the stored balance, where the balance is smaller:
   those builds cannot be assembled from that location.
 - **Reservations without a location** — per started build and part, what designators reserve
   without naming a location to take it from; they can never be assembled.
+- **Order items and their receipts** — purchase order items whose received quantity differs from
+  the sum of the receipts that name them. Receipts recorded their order item only from the
+  movement-source change onward, so an item none of whose receipts names it is left out; one
+  received partly before that change shows the earlier part as a difference.
 
 The report says *No differences found* when every section is empty. Workspace members do not see
 it; the administrator also gets it from Claude as `admin_get_stock_integrity` (below).

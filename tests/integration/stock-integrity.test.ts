@@ -9,6 +9,8 @@ import { executeOperation } from "../../src/server/api/execute";
 import {
   assembleBuildUnit,
   createBuild,
+  getBuildDetail,
+  receiveBuildUnits,
   setBuildLineAllocations,
   startBuild
 } from "../../src/server/builds/builds";
@@ -16,7 +18,9 @@ import { Prisma } from "../../src/generated/prisma/client";
 import { prisma } from "../../src/server/db/prisma";
 import { createBomLineItem } from "../../src/server/designs/bomLineItems";
 import { createDesign } from "../../src/server/designs/designs";
-import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
+import { createInventoryEntry, getPartInventoryHistory } from "../../src/server/inventory/entryMutations";
+import { listInventoryEntriesImplementation } from "../../src/server/inventory/inventoryApi";
+import { postStockTake } from "../../src/server/inventory/stockTake";
 import {
   addOrderItem,
   createPurchaseOrder,
@@ -195,7 +199,7 @@ async function createBusyWorkspace() {
   const assembled = await assembleBuildUnit({ userId, workspaceId, buildId: started, unitIndex: 1 });
   assert.ok(assembled.ok, JSON.stringify(assembled));
 
-  return { workspaceId, part, outputPartId, shelfA, shelfB, draft, ordered, done, started };
+  return { workspaceId, userId, part, outputPartId, shelfA, shelfB, draft, ordered, done, doneItem, started };
 }
 
 /**
@@ -354,6 +358,8 @@ describe("stock integrity report (#422)", () => {
     assert.deepEqual(result.data.notANumber, { rows: [], total: 0 });
     assert.deepEqual(result.data.overReservedLocations, { rows: [], total: 0 });
     assert.deepEqual(result.data.unlocatedReservations, { rows: [], total: 0 });
+    // And the one added by #468.
+    assert.deepEqual(result.data.orderItemReceipts, { rows: [], total: 0 });
 
     const ownerToken = await createTestToken(owner.userId, workspaceId, { access: "read-write" });
     const ownerActor = await resolveTokenActor(ownerToken.value);
@@ -463,7 +469,7 @@ describe("stock integrity report: NaN values and build reservations (#462)", () 
     });
     const many = await counted();
 
-    assert.equal(few.statements, 7);
+    assert.equal(few.statements, 8);
     assert.equal(many.statements, few.statements);
     for (const { report } of [few, many]) {
       assert.deepEqual(report.notANumber.rows, []);
@@ -471,5 +477,143 @@ describe("stock integrity report: NaN values and build reservations (#462)", () 
       assert.deepEqual(report.unlocatedReservations.rows, []);
       assert.equal(report.consistent, true);
     }
+  });
+});
+
+describe("#468: a movement records the order item or build it came from", () => {
+  test("receipts name their order item, a build's issues and output name the build, others name nothing", async () => {
+    const { workspaceId, userId, part, outputPartId, shelfA, ordered, doneItem, started } =
+      await createBusyWorkspace();
+    // Unit 1 is received on its own; assembling unit 2, the last, receives it and completes the build.
+    const received = await receiveBuildUnits({ userId, workspaceId, buildId: started, unitIndexes: [1] });
+    assert.ok(received.ok, JSON.stringify(received));
+    const finished = await assembleBuildUnit({ userId, workspaceId, buildId: started, unitIndex: 2 });
+    assert.ok(finished.ok, JSON.stringify(finished));
+    const taken = await postStockTake({
+      workspaceId,
+      locationId: shelfA.id,
+      counts: [{ partId: part.id, countedQuantity: "1" }],
+      createdByUserId: userId
+    });
+    assert.equal(taken.posted, true);
+
+    const orderedItem = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: ordered.id } });
+    const sources = (
+      await prisma.inventoryEntry.findMany({
+        where: { workspaceId },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          partId: true,
+          entryType: true,
+          quantity: true,
+          adjustmentReason: true,
+          purchaseOrderItemId: true,
+          buildId: true
+        }
+      })
+    ).map((entry) => [
+      entry.partId === part.id ? "part" : entry.partId === outputPartId ? "output" : "other",
+      entry.entryType,
+      entry.quantity.toString(),
+      entry.adjustmentReason,
+      entry.purchaseOrderItemId,
+      entry.buildId
+    ]);
+
+    assert.deepEqual(sources, [
+      // Recorded by hand: no source.
+      ["part", "RECEIPT", "30", null, null, null],
+      ["part", "TRANSFER", "5", null, null, null],
+      ["part", "ISSUE", "1", null, null, null],
+      ["part", "ADJUSTMENT", "-2", "OTHER", null, null],
+      // Receiving purchase orders: the item received.
+      ["part", "RECEIPT", "3", null, orderedItem.id, null],
+      ["part", "RECEIPT", "2", null, doneItem.id, null],
+      // Assembling the build's units, then receiving one finished unit: the build.
+      ["part", "ISSUE", "1", null, null, started],
+      ["part", "ISSUE", "1", null, null, started],
+      ["part", "ISSUE", "1", null, null, started],
+      ["output", "RECEIPT", "1", null, null, started],
+      ["part", "ISSUE", "1", null, null, started],
+      ["part", "ISSUE", "1", null, null, started],
+      ["part", "ISSUE", "1", null, null, started],
+      ["output", "RECEIPT", "1", null, null, started],
+      // The stock-take: no source.
+      ["part", "ADJUSTMENT", sources.at(-1)?.[2] as string, "STOCK_TAKE", null, null]
+    ]);
+
+    // The history shows the source; the API links it to the record.
+    const history = await getPartInventoryHistory({ workspaceId, partId: part.id });
+    const receipt = history.find((item) => item.purchaseOrder?.itemId === doneItem.id);
+    assert.ok(receipt);
+    assert.equal(receipt.purchaseOrder?.id, doneItem.purchaseOrderId);
+    assert.equal(receipt.build, null);
+    const issue = history.find((item) => item.build !== null);
+    assert.deepEqual(issue?.build, { id: started, designName: "Board", revisionNumber: 1 });
+    assert.equal(issue?.purchaseOrder, null);
+
+    const owner = await prisma.workspaceMember.findFirstOrThrow({ where: { workspaceId } });
+    const token = await createTestToken(owner.userId, workspaceId, { access: "read-only" });
+    const actor = await resolveTokenActor(token.value);
+    assert.ok(actor);
+    const page = await executeOperation(actor, listInventoryEntriesImplementation, { partId: part.id, pageSize: 100 });
+    assert.ok(page.ok, JSON.stringify(page));
+    const linkedReceipt = page.data.items.find((item) => item.purchaseOrder?.itemId === doneItem.id);
+    assert.match(linkedReceipt?.purchaseOrder?.url ?? "", /purchase-orders\?selectedOrderId=/);
+    const linkedIssue = page.data.items.find((item) => item.build !== null);
+    assert.match(linkedIssue?.build?.url ?? "", /builds\?selectedBuildId=/);
+    const manual = page.data.items.find((item) => item.entryType === "TRANSFER");
+    assert.equal(manual?.purchaseOrder, null);
+    assert.equal(manual?.build, null);
+  });
+
+  test("the report lists an order item whose received quantity differs from its receipts, not one received before", async () => {
+    const { workspaceId, ordered, doneItem } = await createBusyWorkspace();
+    assert.deepEqual((await getStockIntegrityReport({ workspaceId })).orderItemReceipts, { rows: [], total: 0 });
+
+    // An item received before receipts named their item: its receipt names none.
+    const orderedItem = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: ordered.id } });
+    await prisma.inventoryEntry.updateMany({
+      where: { purchaseOrderItemId: orderedItem.id },
+      data: { purchaseOrderItemId: null }
+    });
+    // Built directly: the received quantities drift from the receipts.
+    await prisma.purchaseOrderItem.update({ where: { id: orderedItem.id }, data: { receivedQuantity: 4 } });
+    await prisma.purchaseOrderItem.update({ where: { id: doneItem.id }, data: { receivedQuantity: 1 } });
+
+    const report = await getStockIntegrityReport({ workspaceId });
+    assert.deepEqual(
+      report.orderItemReceipts.rows.map((row) => [row.orderId, row.itemId, row.received, row.booked]),
+      [[doneItem.purchaseOrderId, doneItem.id, "1", "2"]]
+    );
+    assert.equal(report.orderItemReceipts.total, 1);
+    assert.equal(report.consistent, false);
+  });
+
+  test("a build's output cost is read from the receipts that name the build, whatever their note", async () => {
+    const { workspaceId, userId, part, outputPartId, started } = await createBusyWorkspace();
+    // The consumed part gets an average cost, so the output has one.
+    await prisma.part.update({ where: { id: part.id }, data: { avgNetCostPrimary: "0.5", avgGrossCostPrimary: "0.6" } });
+    // Assembling the last unit receives both units and completes the build.
+    const finished = await assembleBuildUnit({ userId, workspaceId, buildId: started, unitIndex: 2 });
+    assert.ok(finished.ok, JSON.stringify(finished));
+    const before = await getBuildDetail({ userId, workspaceId, buildId: started });
+    assert.equal(before?.state, "COMPLETED");
+    assert.equal(before?.outputUnitCost, "1.50", "three designators at 0.5");
+
+    await prisma.inventoryEntry.updateMany({
+      where: { partId: outputPartId, buildId: started },
+      data: { note: "renamed" }
+    });
+    const after = await getBuildDetail({ userId, workspaceId, buildId: started });
+    assert.equal(after?.outputUnitCost, before?.outputUnitCost);
+
+    // A receipt that does not name the build is not its output, even with the build's note.
+    await prisma.inventoryEntry.updateMany({
+      where: { partId: outputPartId, buildId: started },
+      data: { buildId: null, note: `Build ${started} — output` }
+    });
+    const unnamed = await getBuildDetail({ userId, workspaceId, buildId: started });
+    assert.equal(unnamed?.outputUnitCost, null);
   });
 });

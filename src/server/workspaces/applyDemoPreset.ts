@@ -518,7 +518,7 @@ export async function applyDemoPreset(
           poTotalGross = poTotalGross.plus(lineGrossValue);
         }
 
-        await prisma.purchaseOrderItem.create({
+        const createdItem = await prisma.purchaseOrderItem.create({
           data: {
             purchaseOrderId: createdPo.id,
             partId,
@@ -569,7 +569,9 @@ export async function applyDemoPreset(
                     unitCost: unitCostPrimary,
                     costCurrency: primaryCurrency ?? null,
                     unitCostPrimary,
-                    unitGrossCostPrimary: unitCostPrimary
+                    unitGrossCostPrimary: unitCostPrimary,
+                    // The receipt names its order item, as receiving one does (#468).
+                    purchaseOrderItemId: createdItem.id
                   }
                 });
                 await applyMovementToLocationStock(tx, {

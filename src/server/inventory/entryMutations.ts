@@ -44,6 +44,12 @@ export type CreateInventoryEntryInput = {
   unitGrossCostPrimary?: Prisma.Decimal | null;
   /** The rate that converted a receipt's cost into the primary currency, kept with it (#411). */
   exchangeRate?: { rate: Prisma.Decimal; source: "PROVIDER" | "MANUAL"; date: Date } | null;
+  /**
+   * Where the movement came from (#468), set by the code that books it and never taken from an API
+   * or form input: the purchase order item a receipt received, or the build that produced it.
+   */
+  purchaseOrderItemId?: string | null;
+  buildId?: string | null;
 };
 
 export async function createInventoryEntry(input: CreateInventoryEntryInput) {
@@ -157,7 +163,9 @@ export async function createInventoryEntryWithinTx(
         unitGrossCostPrimary: cost.unitGrossCostPrimary,
         exchangeRate: input.exchangeRate?.rate ?? null,
         exchangeRateSource: input.exchangeRate?.source ?? null,
-        exchangeRateDate: input.exchangeRate?.date ?? null
+        exchangeRateDate: input.exchangeRate?.date ?? null,
+        purchaseOrderItemId: input.purchaseOrderItemId ?? null,
+        buildId: input.buildId ?? null
       }
     });
 
@@ -847,6 +855,8 @@ export async function issueQuantitiesWithinTx(
      * (the database's rule, #381).
      */
     releaseReserved?: boolean;
+    /** The build whose assembly issues the stock, recorded on every movement (#468). */
+    buildId?: string | null;
   }
 ) {
   if (input.issues.length === 0) return;
@@ -915,7 +925,8 @@ export async function issueQuantitiesWithinTx(
       fromLocationId: issue.fromLocationId,
       toLocationId: null,
       note: normalizeOptionalText(issue.note),
-      createdByUserId: input.createdByUserId
+      createdByUserId: input.createdByUserId,
+      buildId: input.buildId ?? null
     }))
   });
 
@@ -1252,7 +1263,45 @@ export type InventoryHistoryItem = {
   authorName: string | null;
   /** The rate a receipt's foreign-currency cost was converted at (#411); null otherwise. */
   exchangeRate: ReceiptExchangeRate | null;
+} & MovementSource;
+
+/**
+ * Where a movement came from (#468): the purchase order (and its item) a receipt received, or the
+ * build whose assembly issued it or whose output it is. Both null for a movement recorded by hand,
+ * by a stock-take, or booked before #468.
+ */
+export type MovementSource = {
+  purchaseOrder: { id: string; orderNumber: string | null; itemId: string } | null;
+  build: { id: string; designName: string; revisionNumber: number } | null;
 };
+
+const movementSourceSelect = {
+  purchaseOrderItem: { select: { id: true, purchaseOrder: { select: { id: true, orderNumber: true } } } },
+  build: {
+    select: { id: true, designRevision: { select: { revisionNumber: true, design: { select: { name: true } } } } }
+  }
+} satisfies Prisma.InventoryEntrySelect;
+
+function toMovementSource(
+  entry: Prisma.InventoryEntryGetPayload<{ select: typeof movementSourceSelect }>
+): MovementSource {
+  return {
+    purchaseOrder: entry.purchaseOrderItem
+      ? {
+          id: entry.purchaseOrderItem.purchaseOrder.id,
+          orderNumber: entry.purchaseOrderItem.purchaseOrder.orderNumber,
+          itemId: entry.purchaseOrderItem.id
+        }
+      : null,
+    build: entry.build
+      ? {
+          id: entry.build.id,
+          designName: entry.build.designRevision.design.name,
+          revisionNumber: entry.build.designRevision.revisionNumber
+        }
+      : null
+  };
+}
 
 /** 1 `currency` in the primary currency, where the rate came from, and the day it is for (#411). */
 export type ReceiptExchangeRate = {
@@ -1309,7 +1358,8 @@ export async function getPartInventoryHistory(input: {
       exchangeRateDate: true,
       fromLocation: { select: { name: true } },
       toLocation: { select: { name: true } },
-      createdByUser: { select: { name: true } }
+      createdByUser: { select: { name: true } },
+      ...movementSourceSelect
     }
   });
 
@@ -1325,7 +1375,8 @@ export async function getPartInventoryHistory(input: {
     note: entry.note,
     createdAt: entry.createdAt.toISOString(),
     authorName: entry.createdByUser?.name ?? null,
-    exchangeRate: toReceiptExchangeRate(entry)
+    exchangeRate: toReceiptExchangeRate(entry),
+    ...toMovementSource(entry)
   }));
 }
 
@@ -1416,7 +1467,7 @@ export type InventoryEntryDetail = {
   createdAt: string;
   authorName: string | null;
   exchangeRate: ReceiptExchangeRate | null;
-};
+} & MovementSource;
 
 /** A recorded unit cost as the history shows it: 2 to 4 decimals (Q17, #414), or null for none. */
 function formatUnitCost(value: Prisma.Decimal | null) {
@@ -1441,7 +1492,8 @@ const inventoryEntryDetailSelect = {
   exchangeRateDate: true,
   fromLocation: { select: { name: true } },
   toLocation: { select: { name: true } },
-  createdByUser: { select: { name: true } }
+  createdByUser: { select: { name: true } },
+  ...movementSourceSelect
 } satisfies Prisma.InventoryEntrySelect;
 
 function toInventoryEntryDetail(
@@ -1462,7 +1514,8 @@ function toInventoryEntryDetail(
     note: entry.note,
     createdAt: entry.createdAt.toISOString(),
     authorName: entry.createdByUser?.name ?? null,
-    exchangeRate: toReceiptExchangeRate(entry)
+    exchangeRate: toReceiptExchangeRate(entry),
+    ...toMovementSource(entry)
   };
 }
 

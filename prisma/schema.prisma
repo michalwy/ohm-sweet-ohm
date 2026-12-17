@@ -204,12 +204,14 @@ model Build {
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
-  workspace      Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  designRevision DesignRevision     @relation(fields: [designRevisionId], references: [id], onDelete: Restrict)
-  outputLocation StorageLocation?   @relation("BuildOutputLocation", fields: [outputLocationId], references: [id], onDelete: Restrict)
-  createdByUser  User?              @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
-  lineItems      BuildLineItem[]
-  unitReceipts   BuildUnitReceipt[]
+  workspace        Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  designRevision   DesignRevision     @relation(fields: [designRevisionId], references: [id], onDelete: Restrict)
+  outputLocation   StorageLocation?   @relation("BuildOutputLocation", fields: [outputLocationId], references: [id], onDelete: Restrict)
+  createdByUser    User?              @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  lineItems        BuildLineItem[]
+  unitReceipts     BuildUnitReceipt[]
+  /// The movements the build booked: its assembly issues and its output receipts (#468).
+  inventoryEntries InventoryEntry[]
 
   @@index([workspaceId, state, createdAt])
   @@index([workspaceId, createdAt])
@@ -394,18 +396,27 @@ model InventoryEntry {
   exchangeRateSource   ExchangeRateSource?
   exchangeRateDate     DateTime?                  @db.Date
   createdByUserId      String?
+  /// Where a movement came from (#468): the order item a purchase order receipt received, or the
+  /// build whose assembly issued it or whose output it is. Null for movements recorded by hand or
+  /// by a stock-take, and for every movement booked before #468 (not back-filled).
+  purchaseOrderItemId  String?
+  buildId              String?
   createdAt            DateTime                   @default(now())
 
-  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  part          Part             @relation(fields: [partId], references: [id], onDelete: Restrict)
-  fromLocation  StorageLocation? @relation("InventoryEntryFromLocation", fields: [fromLocationId], references: [id], onDelete: Restrict)
-  toLocation    StorageLocation? @relation("InventoryEntryToLocation", fields: [toLocationId], references: [id], onDelete: Restrict)
-  createdByUser User?            @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderItemId], references: [id], onDelete: SetNull)
+  build             Build?             @relation(fields: [buildId], references: [id], onDelete: SetNull)
+  part              Part               @relation(fields: [partId], references: [id], onDelete: Restrict)
+  fromLocation      StorageLocation?   @relation("InventoryEntryFromLocation", fields: [fromLocationId], references: [id], onDelete: Restrict)
+  toLocation        StorageLocation?   @relation("InventoryEntryToLocation", fields: [toLocationId], references: [id], onDelete: Restrict)
+  createdByUser     User?              @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, partId, createdAt])
   @@index([workspaceId, fromLocationId])
   @@index([workspaceId, toLocationId])
   @@index([workspaceId, entryType, createdAt])
+  @@index([purchaseOrderItemId])
+  @@index([buildId])
 }
 
 /// A part's stock at one location: the sum of its movements there (receipts, adjustments and
@@ -1150,6 +1161,9 @@ model PurchaseOrderItem {
   purchaseOrder          PurchaseOrder     @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   part                   Part?             @relation(fields: [partId], references: [id], onDelete: Restrict)
   sourceShoppingListItem ShoppingListItem? @relation(fields: [sourceShoppingListItemId], references: [id], onDelete: SetNull)
+
+  /// The receipts that received this item (#468); receipts booked before #468 name no item.
+  inventoryEntries InventoryEntry[]
 
   @@index([purchaseOrderId])
   @@index([partId])

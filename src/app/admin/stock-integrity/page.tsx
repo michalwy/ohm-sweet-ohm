@@ -343,6 +343,39 @@ export default async function AdminStockIntegrityPage({
             </tbody>
           </table>
         </ReportSection>
+
+        <ReportSection
+          id="admin-integrity-order-items-heading"
+          title={copy.integrityOrderItemsTitle}
+          note={copy.integrityOrderItemsNote}
+          shown={report.orderItemReceipts.rows.length}
+          total={report.orderItemReceipts.total}
+        >
+          <table className={adminTableClass}>
+            <thead>
+              <tr>
+                <th className={adminThClass}>{copy.columnWorkspace}</th>
+                <th className={adminThClass}>{copy.columnOrder}</th>
+                <th className={adminThClass}>{copy.columnPart}</th>
+                <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnReceived}</th>
+                <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnBooked}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.orderItemReceipts.rows.map((row) => (
+                <tr key={row.itemId}>
+                  <td className={adminTdClass}>{row.workspaceName}</td>
+                  <td className={adminTdClass}>{row.orderNumber ?? copy.noOrderNumber}</td>
+                  <td className={adminTdClass}>
+                    <PartCell catalogNumber={row.catalogNumber} manufacturerName={row.manufacturerName} />
+                  </td>
+                  <td className={`${adminTdClass} ${adminNumericClass}`}>{row.received}</td>
+                  <td className={`${adminTdClass} ${adminNumericClass}`}>{row.booked}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ReportSection>
       </div>
     </main>
   );

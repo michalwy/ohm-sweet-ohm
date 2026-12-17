@@ -1739,7 +1739,9 @@ export async function receiveItems(input: {
           unitGrossCostPrimary,
           exchangeRate: usedRate
             ? { rate: usedRate.rate, source: usedRate.source, date: dayToDate(usedRate.date) }
-            : null
+            : null,
+          // The receipt names the item it received (#468).
+          purchaseOrderItemId: orderItem.id
         });
 
         if (!covered.isZero()) {

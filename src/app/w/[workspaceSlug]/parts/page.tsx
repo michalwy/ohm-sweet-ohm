@@ -249,6 +249,7 @@ const copy = {
   historyColAuthor: "Author",
   historyColExchangeRate: "Exchange rate",
   historyRateManual: "manual",
+  historyColSource: "Source",
   poHistory: "Purchase Orders",
   noPurchaseOrders: "No purchase orders for this part.",
   poHistoryColOrder: "Order",

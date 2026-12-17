@@ -187,10 +187,15 @@ those units **received**, and the progress shows how many units are finished and
 received; the parts list's **In production** goes down by the units received. When the last unit is
 assembled, every unit not received yet is received and the build completes.
 
+Every movement a build books names the build: the issues of its assembled designators and the
+receipts of its finished units. The part's movement history shows it in the **Source** column as a
+link to the build.
+
 Each unit is received at the **cost of what it consumed**: every assembled designator's part of
 that unit at that part's average cost when the unit is received, added up. That cost enters the
 output part's average cost, and the build shows the average over its received units as **Cost per
-unit** under its target quantity. A part without an average cost adds nothing; if none of a unit's
+unit** under its target quantity, read from the receipts that name the build (units received
+before movements named their build are not counted). A part without an average cost adds nothing; if none of a unit's
 parts has one, the unit is valued like any receipt without a cost, at the output part's own average
 ([what a movement costs](inventory.md#what-a-movement-costs)).
 
