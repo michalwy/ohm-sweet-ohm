@@ -460,9 +460,17 @@ export async function applyDemoPreset(
       for (const item of sl.items) {
         const partId = partIdByRef.get(`${item.manufacturerKey}::${item.catalogNumber}`);
         if (!partId) continue;
-        await prisma.shoppingListItem.create({
-          data: { shoppingListId: created.id, partId, quantity: item.quantity }
-        });
+        // A list item not yet on an order counts toward its part's planned quantity, as adding one
+        // through the shopping list service does (#487): the two writes go together.
+        await prisma.$transaction([
+          prisma.shoppingListItem.create({
+            data: { shoppingListId: created.id, partId, quantity: item.quantity }
+          }),
+          prisma.part.update({
+            where: { id: partId },
+            data: { plannedQty: { increment: item.quantity } }
+          })
+        ]);
       }
     }
 
