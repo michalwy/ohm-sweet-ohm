@@ -579,7 +579,7 @@ async function validateDefaultLocation({
  * The part's effective attributes: the primary category's plus the secondary category's,
  * deduplicated by attribute id, the primary category's configuration winning.
  */
-async function getEffectivePartAttributesForCategories({
+export async function getEffectivePartAttributesForCategories({
   workspaceId,
   primaryCategoryId,
   secondaryCategoryId

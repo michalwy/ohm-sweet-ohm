@@ -252,6 +252,76 @@ export const createPartOperation = defineOperation({
   output: partSchema
 });
 
+/**
+ * `create_part_from_supplier` (#510): the add-part dialog's supplier path in one call. It searches
+ * the active supplier, so it is an open-world tool; the implementation is
+ * `createPartFromSupplier.ts`.
+ */
+export const createPartFromSupplierOperation = defineOperation({
+  name: "create_part_from_supplier",
+  description:
+    "Create a part from a supplier catalog number as the add-part dialog does: search the active supplier, apply the stored matchings (list_supplier_matchings) and write the supplier's values; what is left out is listed in warnings. dryRun creates nothing.",
+  permission: "parts:write",
+  input: z.object({
+    catalogNumber: z
+      .string()
+      .trim()
+      .min(1)
+      .describe("The supplier's catalog number, matched exactly."),
+    supplierManufacturer: z
+      .string()
+      .optional()
+      .describe("The supplier's manufacturer name, when results share the number."),
+    unitId: partWriteFields.unitId,
+    primaryCategoryId: partWriteFields.primaryCategoryId
+      .optional()
+      .describe("Instead of the matching's; null for none."),
+    secondaryCategoryId: partWriteFields.secondaryCategoryId.optional(),
+    description: partWriteFields.description.optional().describe("Instead of the supplier's."),
+    defaultLocationId: partWriteFields.defaultLocationId.optional(),
+    divisible: partWriteFields.divisible.optional(),
+    minimumStock: partWriteFields.minimumStock.optional(),
+    attributeValues: partWriteFields.attributeValues
+      .optional()
+      .describe("As in create_part, over the supplier's values."),
+    recordMatching: z
+      .boolean()
+      .optional()
+      .describe("Record the matching used (default true)."),
+    dryRun: z.boolean().optional().describe("Only return the part that would be created.")
+  }),
+  output: z.object({
+    partId: z.string().nullable().describe("The new part's id (get_part); null on a dry run."),
+    provider: z.enum(["digikey", "mouser", "tme"]).describe("The supplier searched."),
+    part: z
+      .object({
+        catalogNumber: z.string(),
+        manufacturerName: z.string(),
+        description: z.string().nullable(),
+        primaryCategoryId: z.string().nullable(),
+        secondaryCategoryId: z.string().nullable(),
+        attributeValues: z.record(z.string(), z.string()).describe("By attribute id, as typed.")
+      })
+      .describe("The part's fields as created, or as they would be."),
+    warnings: z
+      .array(
+        z.object({
+          reason: z.enum([
+            "unmapped-category",
+            "category-unavailable",
+            "unmapped-attribute",
+            "invalid-value",
+            "not-in-category"
+          ]),
+          source: z.string().describe("The supplier attribute, or the supplier category."),
+          value: z.string().nullable().describe("The supplier's value."),
+          attributeId: z.string().nullable().describe("The workspace attribute it maps to.")
+        })
+      )
+      .describe("What was left out.")
+  })
+});
+
 export const updatePartOperation = defineOperation({
   name: "update_part",
   description:

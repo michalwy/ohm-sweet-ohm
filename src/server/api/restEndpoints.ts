@@ -138,6 +138,7 @@ import {
   updateUnitOperation
 } from "@/server/units/unitOperations";
 import {
+  createPartFromSupplierOperation,
   createPartOperation,
   deletePartOperation,
   getPartOperation,
@@ -279,6 +280,7 @@ export const restEndpoints: RestEndpoint[] = [
   // Parts (#277)
   { method: "get", path: "/parts", summary: "List parts", tag: "Parts", operation: listPartsOperation },
   { method: "post", path: "/parts", summary: "Create a part", tag: "Parts", operation: createPartOperation },
+  { method: "post", path: "/parts/from-supplier", summary: "Create a part from a supplier catalog number", tag: "Parts", operation: createPartFromSupplierOperation },
   // Supplier price list (#421)
   { method: "get", path: "/parts/{id}/prices", summary: "A part's supplier price list", tag: "Parts", operation: getPartPricesOperation },
   { method: "put", path: "/parts/{id}/prices", summary: "Set a part's price at one supplier", tag: "Parts", operation: setPartPriceOperation },

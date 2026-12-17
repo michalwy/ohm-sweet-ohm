@@ -37,6 +37,13 @@
   anything to DigiKey or TME. Deleting needs `parts:write`, like every matching tool (the owner,
   2026-12-17, #509).
 - The search and attribute tools carry the MCP `openWorldHint` (`openWorld: true` in `tools.ts`).
+- **`create_part_from_supplier`** (#510, `createPartFromSupplier.ts`) is the dialog's path in one
+  call and sends exactly the dialog's requests: one search with the number as typed and the
+  dialog's page size, and for TME the parameter lookup the dialog makes after a pick
+  (`api-part-from-supplier.test.ts` compares the search with `search_supplier_parts`'). It picks
+  the result with exactly that catalog number and chooses targets as the dialog's
+  `applySuggestedTargetAttributes` does. Keep the two in step: a change to how the dialog maps a
+  supplier part is a change here too.
 
 ## Prices (#421)
 

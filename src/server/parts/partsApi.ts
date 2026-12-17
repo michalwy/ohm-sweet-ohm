@@ -7,6 +7,7 @@ import type { OperationInput } from "@/server/api/operations";
 import { getPartsListPage, type PartsListItem } from "@/server/parts/getParts";
 import { IGNORE_SUPPLIER_ATTRIBUTE } from "@/server/integrations/matchingKeys";
 import { assertTargetsInWorkspace } from "@/server/integrations/matchingManagement";
+import { createPartFromSupplierForActor } from "@/server/parts/createPartFromSupplier";
 import { getLowStockPartsPage } from "@/server/parts/lowStock";
 import {
   createPartForActor,
@@ -15,6 +16,7 @@ import {
   type SupplierMatchingPayload
 } from "@/server/parts/partMutations";
 import {
+  createPartFromSupplierOperation,
   createPartOperation,
   deletePartOperation,
   getPartOperation,
@@ -75,6 +77,12 @@ export const createPartImplementation = implementOperation(
 
     return readPart(actor, id);
   }
+);
+
+/** A part from a supplier catalog number (#510), through the dialog's own lookup and matching. */
+export const createPartFromSupplierImplementation = implementOperation(
+  createPartFromSupplierOperation,
+  (actor, input) => createPartFromSupplierForActor(actor, input)
 );
 
 export const updatePartImplementation = implementOperation(
