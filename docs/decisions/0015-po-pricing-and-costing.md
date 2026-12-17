@@ -176,3 +176,22 @@ These replace the "Exchange Rates" section and the `orderedAt` rule for `unitCos
   draft), manual or provider, without fetching.
 - `get_exchange_rate` may fetch and cache, so it needs `purchase-orders:write`; it returns the figure's
   `source` and `rateDate`.
+
+### 2026-12-17 (#414): prices below one cent (the owner, 2026-12-16, Q17)
+
+- **Unit amounts keep 4 decimal places**: `PurchaseOrderItem.unitPrice`, `InventoryEntry.unitCost`,
+  `unitCostPrimary`, `unitGrossCostPrimary` and `Part.avgNetCostPrimary` / `avgGrossCostPrimary`
+  are `DECIMAL(65,4)`. A unit price is rounded to 4 when parsed, a receipt's unit costs when the
+  entry is written, and the moving average when it is computed.
+- **Totals keep 2**: line values, order totals and additional costs (and their primary-currency
+  twins) are `DECIMAL(65,2)`, as the code already rounded them.
+- **Display**: unit amounts are shown, and returned by REST and MCP, with 2 to 4 decimals, as many as
+  they need (`src/lib/unitAmount.ts`): 0.50, 0.125, 0.0042.
+- **The gross unit cost of a receipt** is `unitPrice × (1 + effective tax rate / 100)` plus the
+  allocated gross share of additional costs, not the line's gross value (rounded to cents) divided by
+  its quantity. A part's purchase history derives its gross unit price the same way; its
+  primary-currency unit prices are still the line's converted values divided by its quantity.
+- A line total typed for an item stays the line's value; the unit price worked out from it is
+  rounded to 4.
+- The migration rounds existing values to the new precision; the owner confirmed there is no
+  production data (2026-12-16).

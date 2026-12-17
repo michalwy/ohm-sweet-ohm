@@ -282,7 +282,7 @@ describe("REST /api/v1/purchase-orders", () => {
 
     assert.ok(item);
     assert.equal(item.lineNetValue, "10.00", "the line total is kept exactly");
-    assert.equal(item.unitPrice, "3.3333333333", "the unit price is derived from the line total");
+    assert.equal(item.unitPrice, "3.3333", "the unit price is derived from the line total, kept with 4 decimals (#414)");
     assert.deepEqual(await partQuantities(part.id), { planned: "3", onOrder: "0" });
 
     const noted = await json<Order>(
@@ -315,7 +315,7 @@ describe("REST /api/v1/purchase-orders", () => {
     assert.equal(batch.purchaseOrder.items.length, 2, "a part already on the order is merged into its item");
     const merged = batch.purchaseOrder.items.find((entry) => entry.id === item.id);
     assert.equal(merged?.quantity, "5");
-    assert.equal(merged?.unitPrice, "3.3333333333", "merging keeps the line's unit price (#310)");
+    assert.equal(merged?.unitPrice, "3.3333", "merging keeps the line's unit price (#310)");
     assert.equal(merged?.supplierSku, "R-123", "merging keeps the line's supplier SKU (#310)");
     assert.equal(merged?.notes, "0.1%", "merging keeps the line's notes (#310)");
     assert.equal(merged?.lineNetValue, "16.67", "the line total follows the kept unit price");

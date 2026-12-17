@@ -167,7 +167,7 @@ const stockValuePartSchema = z.object({
   quantity: z.string().describe("The on-hand quantity counted in this group, a decimal string."),
   unitCost: z
     .string()
-    .describe("The part's average net cost per unit in the primary currency, 4 decimal places."),
+    .describe("The part's average net cost per unit in the primary currency, 2 to 4 decimal places."),
   value: z
     .string()
     .describe("quantity × unitCost in the primary currency, rounded to 2 decimal places.")

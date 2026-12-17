@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
+import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import {
   buildStorageLocationPaths,
   getStorageLocations
@@ -14,7 +15,7 @@ import { getPartCategories } from "@/server/parts/categories";
  * part's moving average net cost (`avgNetCostPrimary`). A part with stock but no average cost is
  * listed apart, never counted as zero. Read-only.
  *
- * Unit costs are given with 4 decimal places and values with 2 (the owner, 2026-12-16, audit Q17);
+ * Unit costs are given with 2 to 4 decimal places and values with 2 (the owner, 2026-12-16, audit Q17);
  * every total is summed from unrounded values and rounded once.
  */
 
@@ -213,7 +214,7 @@ function toGroup(lines: GroupLine[], includeParts: boolean) {
       manufacturerName: line.part.manufacturerName,
       description: line.part.description,
       quantity: line.quantity.toString(),
-      unitCost: (line.part.unitCost ?? new Prisma.Decimal(0)).toFixed(4),
+      unitCost: formatUnitDecimal(line.part.unitCost ?? new Prisma.Decimal(0)),
       value: formatValue(line.value)
     }));
 
