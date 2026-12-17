@@ -349,8 +349,14 @@ async function getValidatedLocations(
  * Every location a movement books into or out of must exist in the workspace, not be archived and
  * be assignable: `location-not-found`, `location-archived`, `location-not-assignable` otherwise.
  * One query for any number of locations.
+ *
+ * The rows are read `FOR SHARE` (#499): until the movement's transaction ends, no one can archive
+ * the location, make it organizational or delete it, and a change that got there first is seen
+ * once it commits. Archiving, which takes the row `FOR UPDATE` and then checks the stock
+ * (`locationMutations.ts`), therefore either refuses with `location-has-stock` or makes the
+ * movement refuse with `location-archived`; never both succeed.
  */
-async function assertMovementLocations(
+export async function assertMovementLocations(
   db: Prisma.TransactionClient,
   input: { workspaceId: string; locationIds: string[] }
 ) {
@@ -360,17 +366,14 @@ async function assertMovementLocations(
     return;
   }
 
-  const locations = await db.storageLocation.findMany({
-    where: {
-      workspaceId: input.workspaceId,
-      id: { in: ids }
-    },
-    select: {
-      id: true,
-      isAssignable: true,
-      isArchived: true
-    }
-  });
+  const locations = await db.$queryRaw<Array<{ id: string; isAssignable: boolean; isArchived: boolean }>>`
+    SELECT id, "isAssignable", "isArchived"
+    FROM "StorageLocation"
+    WHERE "workspaceId" = ${input.workspaceId}
+      AND id IN (${Prisma.join(ids)})
+    ORDER BY id
+    FOR SHARE
+  `;
 
   if (locations.length !== ids.length) {
     throw new Error("location-not-found");

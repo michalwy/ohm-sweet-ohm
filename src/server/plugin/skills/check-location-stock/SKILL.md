@@ -16,7 +16,9 @@ transfers and adjustments. To correct a count, record a movement; stock is never
    there. An organizational location never holds stock itself; pass `includeSublocations` to see
    everything below it, one row per part and location.
 4. Compare with what the user counted with `post_stock_take` and `previewOnly: true`: send each
-   counted part (`partId`, `countedQuantity`; a part found there but not recorded may be added) and
+   counted part (`partId`, `countedQuantity`, and the `recordedQuantity` that `get_location_stock`
+   gave, so stock that moved meanwhile is refused with `stock-changed-during-count` instead of
+   reversed: then read the stock again; a part found there but not recorded may be added) and
    get, per part, the recorded quantity, the difference and anything that blocks posting. Show the
    user every difference before changing anything. For one part's stock everywhere,
    `get_part_stock_balances` lists it per location, and `list_inventory_entries` its movement history.

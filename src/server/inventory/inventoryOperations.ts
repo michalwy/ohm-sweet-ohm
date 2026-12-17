@@ -279,7 +279,10 @@ export const postStockTakeOperation = defineOperation({
       .array(
         z.object({
           partId: partIdSchema,
-          countedQuantity: quantitySchema.describe("What was counted there, 0 or more.")
+          countedQuantity: quantitySchema.describe("What was counted there, 0 or more."),
+          recordedQuantity: quantitySchema
+            .nullish()
+            .describe("The recorded quantity it was counted against; if it has changed, nothing is posted (stock-changed-during-count).")
         })
       )
       .min(1)

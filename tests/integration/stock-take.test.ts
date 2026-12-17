@@ -261,4 +261,105 @@ describe("stock-take of a location", () => {
 
     await client.close();
   });
+
+  test("a movement booked during the count is not reversed by rows the user did not change (#488)", async () => {
+    const scope = await setup("stock-take-488-untouched");
+    const [a, b] = scope.partIds;
+    await receive(scope.workspaceId, a, "10", scope.locationId);
+    await receive(scope.workspaceId, b, "3", scope.locationId);
+
+    // The sheet reads 10 of A and 3 of B; then 5 more of A are received by someone else.
+    await receive(scope.workspaceId, a, "5", scope.locationId);
+
+    // The user changes only B's count, and the sheet sends only that row with what it read.
+    const result = await postStockTake({
+      workspaceId: scope.workspaceId,
+      locationId: scope.locationId,
+      counts: [{ partId: b, countedQuantity: "2", recordedQuantity: "3" }],
+      createdByUserId: scope.userId
+    });
+    assert.equal(result.posted, true);
+    assert.equal(result.adjustmentCount, 1);
+    assert.equal(await stockAt(scope.locationId, a), "15");
+    assert.equal(await stockAt(scope.locationId, b), "2");
+  });
+
+  test("a count made against a quantity that has since changed is refused and books nothing (#488)", async () => {
+    const scope = await setup("stock-take-488-changed");
+    const [a, b] = scope.partIds;
+    await receive(scope.workspaceId, a, "10", scope.locationId);
+    await receive(scope.workspaceId, b, "3", scope.locationId);
+    await receive(scope.workspaceId, a, "5", scope.locationId);
+
+    const counts = [
+      { partId: a, countedQuantity: "12", recordedQuantity: "10" },
+      { partId: b, countedQuantity: "2", recordedQuantity: "3" }
+    ];
+    for (const attempt of [
+      () => previewStockTake({ workspaceId: scope.workspaceId, locationId: scope.locationId, counts }),
+      () =>
+        postStockTake({
+          workspaceId: scope.workspaceId,
+          locationId: scope.locationId,
+          counts,
+          createdByUserId: scope.userId
+        })
+    ]) {
+      await assert.rejects(attempt, (error: Error & { details?: Record<string, string> }) => {
+        assert.equal(error.message, "stock-changed-during-count");
+        assert.equal(error.details?.partIds, a);
+        return true;
+      });
+    }
+    assert.equal(await stockAt(scope.locationId, a), "15");
+    assert.equal(await stockAt(scope.locationId, b), "3");
+    assert.equal((await stockTakeAdjustments(scope.workspaceId)).length, 0);
+
+    // The same count without the recorded quantity is posted against what is recorded now.
+    const result = await postStockTake({
+      workspaceId: scope.workspaceId,
+      locationId: scope.locationId,
+      counts: counts.map(({ partId, countedQuantity }) => ({ partId, countedQuantity })),
+      createdByUserId: scope.userId
+    });
+    assert.equal(result.adjustmentCount, 2);
+    assert.equal(await stockAt(scope.locationId, a), "12");
+    assert.equal(await stockAt(scope.locationId, b), "2");
+  });
+
+  test("REST and MCP refuse a count whose stock moved, naming the parts (#488)", async () => {
+    const scope = await setup("stock-take-488-channels");
+    const [a] = scope.partIds;
+    await receive(scope.workspaceId, a, "5", scope.locationId);
+    await receive(scope.workspaceId, a, "1", scope.locationId);
+
+    const response = await postStockTakeRoute(
+      new Request(`http://localhost/api/v1/locations/${scope.locationId}/stock-take`, {
+        method: "POST",
+        headers: { ...bearer(scope.token), "content-type": "application/json" },
+        body: JSON.stringify({ counts: [{ partId: a, countedQuantity: "4", recordedQuantity: "5" }] })
+      }),
+      { params: Promise.resolve({ id: scope.locationId }) }
+    );
+    const body = (await response.json()) as { error: { code: string; details?: Record<string, string> } };
+    assert.equal(response.status, 409, JSON.stringify(body));
+    assert.equal(body.error.code, "stock-changed-during-count");
+    assert.equal(body.error.details?.partIds, a);
+
+    const transport = new StreamableHTTPClientTransport(new URL("http://localhost/api/mcp"), {
+      requestInit: { headers: bearer(scope.token) },
+      fetch: async (input, init) => mcpPost(new Request(input, init))
+    });
+    const client = new Client({ name: "oso-integration-test", version: "1.0.0" });
+    await client.connect(transport);
+    const refused = await client.callTool({
+      name: "post_stock_take",
+      arguments: { id: scope.locationId, counts: [{ partId: a, countedQuantity: "4", recordedQuantity: "5" }] }
+    });
+    assert.ok(refused.isError, JSON.stringify(refused));
+    assert.match(JSON.stringify(refused), /stock-changed-during-count/);
+    await client.close();
+
+    assert.equal(await stockAt(scope.locationId, a), "6");
+  });
 });

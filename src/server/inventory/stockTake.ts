@@ -5,6 +5,7 @@ import { readPlainDecimal } from "@/lib/plainDecimal";
 import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
 import { STORED_DECIMAL_PLACES } from "@/server/numbers";
 import {
+  assertMovementLocations,
   createInventoryEntryWithinTx,
   getPartLocationKey,
   getReservedQuantitiesAtLocations
@@ -16,7 +17,46 @@ import {
  * one step, all of them or none. A part not counted is left as recorded.
  */
 
-export type StockTakeCount = { partId: string; countedQuantity: string };
+/**
+ * One counted part. `recordedQuantity` is the quantity recorded at the location when the count was
+ * made (#488): when it is given and the recorded quantity has changed since, the count was made
+ * against stock that has moved, and the whole stock-take is refused (`stock-changed-during-count`)
+ * rather than reversing the movement booked in between. Without it the count is taken as made now.
+ */
+export type StockTakeCount = { partId: string; countedQuantity: string; recordedQuantity?: string | null };
+
+export const STOCK_CHANGED_DURING_COUNT = "stock-changed-during-count";
+
+/** A part whose recorded quantity changed after it was counted (#488). */
+export type ChangedStockTakePart = {
+  partId: string;
+  catalogNumber: string;
+  /** What the count was made against. */
+  countedAgainst: string;
+  /** What is recorded now. */
+  recordedQuantity: string;
+};
+
+/**
+ * Stock moved at the location while it was being counted (#488): nothing is recorded, and the
+ * answer names the parts, so the count sheet can be reloaded.
+ */
+export class StockChangedDuringCountError extends Error {
+  readonly code = STOCK_CHANGED_DURING_COUNT;
+
+  constructor(readonly parts: ChangedStockTakePart[]) {
+    super(STOCK_CHANGED_DURING_COUNT);
+    this.name = "StockChangedDuringCountError";
+  }
+
+  /** Passed on by the REST and MCP adapters as the error's `details`. */
+  get details(): Record<string, string> {
+    return {
+      partIds: this.parts.map((part) => part.partId).join(","),
+      catalogNumbers: this.parts.map((part) => part.catalogNumber).join(", ")
+    };
+  }
+}
 
 /**
  * Why a counted part cannot be posted: the count is not a number of zero or more; it is a fraction
@@ -67,8 +107,9 @@ export async function previewStockTake(input: StockTakeInput): Promise<StockTake
 /**
  * Posts a count: one `STOCK_TAKE` adjustment per counted part whose count differs from its recorded
  * stock, in one transaction. The parts are locked first and the differences computed under the
- * lock, so a movement recorded since the preview is counted against, never lost. Any line with a
- * problem refuses the whole count (`stock-take-blocked`) and nothing is recorded.
+ * lock. A count that says what it was made against is checked against it there (#488), so a
+ * movement booked during the count is never reversed. Any line with a problem refuses the whole
+ * count (`stock-take-blocked`) and nothing is recorded.
  */
 export async function postStockTake(
   input: StockTakeInput & { note?: string | null; createdByUserId: string | null }
@@ -120,7 +161,8 @@ function countAdjustments(lines: StockTakeLine[]) {
  * One line per counted part, in the order of the parts' manufacturer and catalog number. The
  * location must be one a movement can book into (`location-not-found`, `location-archived`,
  * `location-not-assignable`); every part must be the workspace's (`part-not-found`) and counted
- * once (`duplicate-stock-take-part`).
+ * once (`duplicate-stock-take-part`); a count made against a recorded quantity that has changed
+ * since refuses the whole stock-take (`StockChangedDuringCountError`, #488).
  */
 async function getStockTakeLines(
   db: Prisma.TransactionClient | typeof prisma,
@@ -135,13 +177,8 @@ async function getStockTakeLines(
     throw new Error("duplicate-stock-take-part");
   }
 
-  const location = await db.storageLocation.findFirst({
-    where: { id: input.locationId, workspaceId: input.workspaceId },
-    select: { isArchived: true, isAssignable: true }
-  });
-  if (!location) throw new Error("location-not-found");
-  if (location.isArchived) throw new Error("location-archived");
-  if (!location.isAssignable) throw new Error("location-not-assignable");
+  // Held until a posting commits, so the location cannot be archived meanwhile (#499).
+  await assertMovementLocations(db, { workspaceId: input.workspaceId, locationIds: [input.locationId] });
 
   const [parts, balances, reserved] = await Promise.all([
     db.part.findMany({
@@ -171,6 +208,25 @@ async function getStockTakeLines(
   const partsById = new Map(parts.map((part) => [part.id, part]));
   const recordedByPart = new Map(balances.map((row) => [row.partId, new Prisma.Decimal(row.quantity)]));
   const zero = new Prisma.Decimal(0);
+
+  const changed: ChangedStockTakePart[] = [];
+  for (const count of input.counts) {
+    if (count.recordedQuantity === undefined || count.recordedQuantity === null) continue;
+    const countedAgainst = parseCount(count.recordedQuantity);
+    if (!countedAgainst) throw new Error("invalid-quantity");
+    const recorded = recordedByPart.get(count.partId) ?? zero;
+    if (!recorded.equals(countedAgainst)) {
+      changed.push({
+        partId: count.partId,
+        catalogNumber: partsById.get(count.partId)!.catalogNumber,
+        countedAgainst: countedAgainst.toString(),
+        recordedQuantity: recorded.toString()
+      });
+    }
+  }
+  if (changed.length > 0) {
+    throw new StockChangedDuringCountError(changed);
+  }
 
   const lines = input.counts.map((count): StockTakeLine => {
     const part = partsById.get(count.partId)!;

@@ -41,6 +41,8 @@ export type StockTakeCopy = {
   stockTakeProblemFraction: string;
   stockTakeProblemInvalid: string;
   stockTakeBlocked: string;
+  /** `{parts}` is filled in. */
+  stockTakeStockChanged: string;
   stockTakeFailed: string;
   /** `{count}` is filled in. */
   stockTakePosted: string;
@@ -54,15 +56,33 @@ type Row = {
   partId: string;
   catalogNumber: string;
   manufacturerName: string;
+  /** The quantity recorded there when the sheet was loaded: what the count is made against. */
   recordedQuantity: string;
   countedQuantity: string;
+  /** Added by the user: not recorded there when the sheet was loaded. */
+  added: boolean;
 };
+
+/**
+ * Whether a row goes into the posting (#488): a part the user added, or a count that differs from
+ * what the sheet showed. An untouched row is not posted, so a movement booked during the count is
+ * never reversed by it.
+ */
+function isCounted(row: Row) {
+  const counted = row.countedQuantity.trim();
+  if (row.added) return true;
+  if (counted === row.recordedQuantity) return false;
+  return !(counted !== "" && Number(counted) === Number(row.recordedQuantity));
+}
 
 /**
  * Stock-take of one storage location (#417): every part recorded there with its count, pre-filled
  * with the recorded quantity; parts found there that are not recorded can be added. Reviewing shows
  * the difference per part and what blocks posting; posting records one stock-take adjustment per
- * difference, all of them or none. Render it only while open, so every count starts afresh.
+ * difference, all of them or none. Only the counts the user changed are sent, each with the
+ * recorded quantity it was made against (#488); when stock moved meanwhile the server refuses, and
+ * the sheet reloads the recorded quantities, keeping the user's counts. Render it only while open,
+ * so every count starts afresh.
  */
 export function LocationStockTakeDialog({
   copy,
@@ -123,14 +143,20 @@ export function LocationStockTakeDialog({
             catalogNumber: item.catalogNumber,
             manufacturerName: item.manufacturerName,
             recordedQuantity: item.quantity,
-            countedQuantity: item.quantity
+            countedQuantity: item.quantity,
+            added: false
           }))
         : null),
     [editedRows, stockQuery.data]
   );
 
   const counts = useMemo(
-    () => (rows ?? []).map((row) => ({ partId: row.partId, countedQuantity: row.countedQuantity })),
+    () =>
+      (rows ?? []).filter(isCounted).map((row) => ({
+        partId: row.partId,
+        countedQuantity: row.countedQuantity,
+        recordedQuantity: row.recordedQuantity
+      })),
     [rows]
   );
 
@@ -150,15 +176,56 @@ export function LocationStockTakeDialog({
         catalogNumber: part.catalogNumber,
         manufacturerName: part.manufacturerName,
         recordedQuantity: "0",
-        countedQuantity: ""
+        countedQuantity: "",
+        added: true
       }
     ]);
   }
 
+  /**
+   * Stock moved while the user counted (#488): load what is recorded now, keep every count the user
+   * changed, and let untouched rows follow the new figures; then say which parts moved.
+   */
+  async function reloadAfterStockChanged(catalogNumbers: string | undefined) {
+    const current = rows ?? [];
+    const fresh = await getLocationStockForWorkspace({ workspaceSlug, locationId, includeSublocations: false });
+    if (!fresh.ok) {
+      setError(copy.stockTakeFailed);
+      return;
+    }
+    const recordedNow = new Map(fresh.data.map((item) => [item.partId, item.quantity]));
+    const kept = current.map((row) => {
+      const recorded = recordedNow.get(row.partId) ?? "0";
+      return isCounted(row)
+        ? { ...row, recordedQuantity: recorded }
+        : { ...row, recordedQuantity: recorded, countedQuantity: recorded };
+    });
+    const known = new Set(kept.map((row) => row.partId));
+    const appeared = fresh.data
+      .filter((item) => !known.has(item.partId))
+      .map((item) => ({
+        partId: item.partId,
+        catalogNumber: item.catalogNumber,
+        manufacturerName: item.manufacturerName,
+        recordedQuantity: item.quantity,
+        countedQuantity: item.quantity,
+        added: false
+      }));
+    updateRows([...kept, ...appeared]);
+    setError(copy.stockTakeStockChanged.replace("{parts}", catalogNumbers ?? ""));
+  }
+
   const reviewMutation = useMutation({
-    mutationFn: () => previewStockTakeForWorkspace({ workspaceSlug, locationId, counts }),
-    onSuccess: (result) => {
+    mutationFn: () =>
+      counts.length === 0
+        ? Promise.resolve({ ok: true as const, data: { posted: false, adjustmentCount: 0, lines: [] }, submittedAt: Date.now() })
+        : previewStockTakeForWorkspace({ workspaceSlug, locationId, counts }),
+    onSuccess: async (result) => {
       if (!result.ok) {
+        if (result.error === "stock-changed-during-count") {
+          await reloadAfterStockChanged(result.errorDetails?.catalogNumbers);
+          return;
+        }
         setError(copy.stockTakeFailed);
         return;
       }
@@ -171,6 +238,10 @@ export function LocationStockTakeDialog({
       postStockTakeForWorkspace({ workspaceSlug, locationId, counts, note: note.trim() || null }),
     onSuccess: async (result) => {
       if (!result.ok) {
+        if (result.error === "stock-changed-during-count") {
+          await reloadAfterStockChanged(result.errorDetails?.catalogNumbers);
+          return;
+        }
         setError(result.error === "stock-take-blocked" ? copy.stockTakeBlocked : copy.stockTakeFailed);
         return;
       }

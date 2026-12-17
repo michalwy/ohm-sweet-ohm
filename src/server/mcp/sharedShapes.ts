@@ -12,7 +12,11 @@ import { feedbackDetailSchema } from "@/server/feedback/feedbackOperations";
 import { inventoryEntrySchema } from "@/server/inventory/inventoryOperations";
 import { locationSchema } from "@/server/inventory/locationOperations";
 import { organizationSchema } from "@/server/organizations/organizationOperations";
-import { attributeSchema, effectiveAttributeSchema } from "@/server/parts/attributeOperations";
+import {
+  attributeSchema,
+  choiceOptionSchema,
+  effectiveAttributeSchema
+} from "@/server/parts/attributeOperations";
 import { partCategorySchema } from "@/server/parts/categoryOperations";
 import { partSchema } from "@/server/parts/partOperations";
 import {
@@ -24,6 +28,7 @@ import {
   shoppingListItemSchema,
   shoppingListSchema
 } from "@/server/shopping-lists/shoppingListOperations";
+import { unitSchema } from "@/server/units/unitOperations";
 import { userWorkspaceSchema, workspaceDetailsSchema } from "@/server/workspaces/workspaceOperations";
 
 /**
@@ -79,6 +84,13 @@ export const sharedShapes: readonly SharedShape[] = [
     at: "each of its items",
     schema: attributeSchema
   },
+  {
+    noun: "A choice option",
+    describedBy: "list_attributes",
+    at: "each choice option of its items",
+    schema: choiceOptionSchema
+  },
+  { noun: "A unit", describedBy: "list_units", at: "each of its items", schema: unitSchema },
   { noun: "A shopping list", describedBy: "get_shopping_list", schema: shoppingListSchema },
   {
     noun: "A shopping list item",

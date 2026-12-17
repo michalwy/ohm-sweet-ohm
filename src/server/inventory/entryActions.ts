@@ -17,6 +17,7 @@ import {
 import {
   postStockTake,
   previewStockTake,
+  StockChangedDuringCountError,
   type StockTakeCount,
   type StockTakeResult
 } from "@/server/inventory/stockTake";
@@ -36,7 +37,10 @@ export type InventoryActionResult<T> =
   | {
       ok: false;
       error: string;
-      /** With `stock-reserved-by-build` (#409): the free quantity and the builds holding the rest. */
+      /**
+       * With `stock-reserved-by-build` (#409): the free quantity and the builds holding the rest.
+       * With `stock-changed-during-count` (#488): the parts whose stock moved during the count.
+       */
       errorDetails?: Record<string, string>;
       submittedAt: number;
     };
@@ -171,6 +175,9 @@ export async function previewStockTakeForWorkspace(input: {
       await previewStockTake({ workspaceId: context.workspace.id, locationId: data.id, counts: data.counts })
     );
   } catch (error) {
+    if (error instanceof StockChangedDuringCountError) {
+      return { ok: false, error: error.code, errorDetails: error.details, submittedAt: Date.now() };
+    }
     return getErrorState(getInventoryActionError(error));
   }
 }
@@ -203,7 +210,7 @@ export async function postStockTakeForWorkspace(input: {
       })
     );
   } catch (error) {
-    if (error instanceof StockReservedByBuildError) {
+    if (error instanceof StockReservedByBuildError || error instanceof StockChangedDuringCountError) {
       return { ok: false, error: error.code, errorDetails: error.details, submittedAt: Date.now() };
     }
     return getErrorState(getInventoryActionError(error));
