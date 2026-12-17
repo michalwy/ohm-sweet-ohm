@@ -138,7 +138,8 @@ client for your language. It always describes the version of OSO you are running
   (`value-not-a-number`), a movement of zero (`movement-quantity-zero`), an order or shopping list
   item quantity of zero or less (`quantity-not-positive`) and a negative price, received quantity,
   line value, additional cost or average cost (`amount-below-zero`). The app checks these first, so
-  seeing one is worth reporting as a bug. `concurrent-change-try-again` (409) means the database stopped the request because it
+  seeing one is worth reporting as a bug. `request-id-reused` (409) is explained under request ids
+  below. `concurrent-change-try-again` (409) means the database stopped the request because it
   overlapped another one on the same records; nothing of it was saved, and sending it again is all
   it takes. Requests that change several parts take their locks in one order, so this is rare.
 
@@ -150,6 +151,21 @@ client for your language. It always describes the version of OSO you are running
   | 404 | No such record **in the workspace of the request**, or no such workspace for the token (`workspace-not-found`). |
   | 409 | The request is valid, but the record's current state does not allow it. |
   | 502 | DigiKey or TME did not answer a supplier search made for you (`token-request-failed`, `search-request-failed`). |
+
+- **Request ids make a retry safe where a repeat would book twice.** Most calls are safe to send
+  again: a repeated transition, assembly or unit receipt is refused by the state it finds, and a
+  stock-take sets counts rather than adding them. Two are not: recording a movement
+  (`POST /inventory/entries`, `create_inventory_entry`) and receiving purchase order items
+  (`POST /purchase-orders/{id}/receive`, `receive_purchase_order_items`), where a repeat looks like
+  more stock. Both take an optional `requestId` of your choosing (1 to 100 characters), unique within
+  the workspace:
+  - The first call with an id books as usual and the id is remembered (for 7 days).
+  - The same call sent again with that id books nothing and answers what the first one answered,
+    also when the order has since been received in full. Two sent at the same moment book once,
+    and both get the same answer.
+  - The same id with a different request, or for the other call, is refused with
+    `request-id-reused` (409). Use a new id for each new movement or delivery.
+  - Without a `requestId` every call books, as before.
 
 - **Stable version.** Everything stays under `/api/v1`: new endpoints and new fields are added
   without notice, so a client should ignore fields it does not know. A change that would break

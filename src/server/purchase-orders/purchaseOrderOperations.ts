@@ -1,3 +1,4 @@
+import { requestIdSchema } from "@/server/api/requestId";
 import { z } from "zod";
 
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
@@ -458,7 +459,8 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
       .nullish()
       .describe(
         "A rate typed for this receipt (1 of the order's currency in the primary one), stored as MANUAL; else today's rate is used (exchange-rate-unavailable if none)."
-      )
+      ),
+    requestId: requestIdSchema
   }),
   output: z.object({
     overDeliveries: z

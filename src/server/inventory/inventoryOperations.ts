@@ -4,6 +4,7 @@ import { INVENTORY_ADJUSTMENT_REASONS } from "@/lib/adjustmentReasons";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { defineOperation } from "@/server/api/operations";
 import { linkedRecord } from "@/server/api/recordLinks";
+import { requestIdSchema } from "@/server/api/requestId";
 
 /**
  * Inventory — stock movements and balances — in the API and MCP (#280). Pure, so unit tests and
@@ -108,7 +109,8 @@ export const createInventoryEntryOperation = defineOperation({
       .describe(
         "Why an ADJUSTMENT changes the stock: LOST or DAMAGED (negative only), FOUND (positive only), STOCK_TAKE or OTHER; OTHER when omitted (invalid-adjustment-reason-sign, invalid-adjustment-reason)."
       ),
-    note: z.string().nullish().describe("An optional note recorded with the movement, for any reason.")
+    note: z.string().nullish().describe("An optional note recorded with the movement, for any reason."),
+    requestId: requestIdSchema
   }),
   output: inventoryEntrySchema
 });
