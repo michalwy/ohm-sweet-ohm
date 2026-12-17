@@ -216,6 +216,9 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     getNextOrderNumberForWorkspace: {
       excluded: `UI-only helper: the "next number" preview of the purchase order dialog (${UI_HELPER}).`
     },
+    getPurchaseOrderPlatformsForWorkspace: {
+      excluded: `UI-only helper: platform suggestions and filter options of the purchase orders list (${UI_HELPER}).`
+    },
     searchSupplierOrganizationsForWorkspace: { tool: "search_suppliers" },
     lookupSupplierItemForWorkspace: { tool: "lookup_supplier_item" },
     createPurchaseOrderForWorkspace: { tool: "create_purchase_order" },

@@ -13,6 +13,7 @@ import {
   getDraftPurchaseOrders,
   getPartPurchaseOrderHistory,
   getPurchaseOrderDetail,
+  getPurchaseOrderPlatforms,
   getPurchaseOrders,
   lookupSupplierItem,
   markOrdered,
@@ -62,6 +63,7 @@ export async function getPurchaseOrdersForWorkspace(
       searchQuery: input.searchQuery,
       statusFilter: input.statusFilter,
       supplierIdFilter: input.supplierIdFilter,
+      platformFilter: input.platformFilter,
       orderedAtFilter: input.orderedAtFilter,
       receivedAtFilter: input.receivedAtFilter,
       totalNetValueFilter: input.totalNetValueFilter
@@ -110,6 +112,18 @@ export async function getNextOrderNumberForWorkspace(input: {
   }
 }
 
+/** The platforms earlier orders went through, for the order dialog's suggestions and the list filter (#435). */
+export async function getPurchaseOrderPlatformsForWorkspace(input: {
+  workspaceSlug: string;
+}): Promise<PurchaseOrderActionResult<string[]>> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:read");
+    return success(await getPurchaseOrderPlatforms(context.workspace.id));
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 export async function searchSupplierOrganizationsForWorkspace(input: {
   workspaceSlug: string;
   searchQuery?: string;
@@ -148,6 +162,7 @@ export async function createPurchaseOrderForWorkspace(input: {
   currency?: string | null;
   taxRate?: string | null;
   priceEntryMode?: "net" | "gross" | null;
+  platform?: string | null;
   notes?: string | null;
 }): Promise<PurchaseOrderActionResult<{ orderId: string }>> {
   try {
@@ -160,6 +175,7 @@ export async function createPurchaseOrderForWorkspace(input: {
       currency: input.currency,
       taxRate: input.taxRate,
       priceEntryMode: input.priceEntryMode,
+      platform: input.platform,
       notes: input.notes
     });
     return success({ orderId: order.id });
@@ -174,6 +190,7 @@ export async function updatePurchaseOrderForWorkspace(input: {
   supplierId?: string;
   orderNumber?: string | null;
   supplierOrderNumber?: string | null;
+  platform?: string | null;
   currency?: string | null;
   taxRate?: string | null;
   orderedAt?: string | null;
@@ -193,6 +210,7 @@ export async function updatePurchaseOrderForWorkspace(input: {
       supplierId: input.supplierId,
       orderNumber: input.orderNumber,
       supplierOrderNumber: input.supplierOrderNumber,
+      platform: input.platform,
       currency: input.currency,
       taxRate: input.taxRate,
       orderedAt,

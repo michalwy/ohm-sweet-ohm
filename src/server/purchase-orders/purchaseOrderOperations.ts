@@ -26,13 +26,13 @@ const NUMERIC_FILTER_PATTERN = /^(eq|neq|gt|gte|lt|lte):[^:]+$|^(between|not-bet
 const lockedAfterReceiptSchema = z
   .boolean()
   .describe(
-    "True once anything on the order was received: from then on only its notes and supplierOrderNumber can change. Items, prices, additional costs and the other order fields are fixed, and it can no longer be reverted to draft or deleted (order-locked-after-receipt)."
+    "True once anything was received: only notes, supplierOrderNumber and platform can change; it cannot be reverted or deleted (order-locked-after-receipt)."
   );
 
 const statusSchema = z
   .enum(["DRAFT", "ORDERED", "RECEIVED", "CLOSED", "CANCELLED"])
   .describe(
-    "DRAFT, ORDERED (counts as on order), RECEIVED (all received), CLOSED (ended after a partial delivery) or CANCELLED (ended with nothing received); the last three are final."
+    "DRAFT, ORDERED (on order), RECEIVED (all in), CLOSED (ended part-delivered) or CANCELLED (nothing received); the last three are final."
   );
 
 const orderIdSchema = z.string().min(1).describe("Purchase order id.");
@@ -94,6 +94,7 @@ export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.objec
   status: statusSchema,
   orderNumber: z.string().nullable().describe("The workspace's own order number, e.g. PO-2026-001."),
   supplierOrderNumber: z.string().nullable().describe("The supplier's number for this order."),
+  platform: z.string().nullable().describe("Marketplace it was bought through, e.g. Allegro."),
   currency: z.string().nullable().describe("The order's currency."),
   taxRate: z.string().nullable().describe("The order's default tax rate, in percent."),
   priceEntryMode: z.enum(["net", "gross"]).describe("Whether the UI shows and takes prices net or gross."),
@@ -159,6 +160,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   status: statusSchema,
   orderNumber: z.string().nullable().describe("The workspace's own order number."),
   supplierOrderNumber: z.string().nullable().describe("The supplier's number for this order."),
+  platform: z.string().nullable().describe("Marketplace it was bought through, e.g. Allegro."),
   currency: z.string().nullable().describe("The order's currency."),
   taxRate: z.string().nullable().describe("The order's default tax rate, in percent."),
   priceEntryMode: z.enum(["net", "gross"]).describe("Whether the UI shows and takes prices net or gross."),
@@ -181,7 +183,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
     })
     .nullable()
     .describe(
-      "An estimate, for an order in another currency than the primary one: the latest known rate up to its order date (today for a draft). Receipts are costed at their own day's rate."
+      "For an order not in the primary currency: the latest rate up to its order date (today for a draft). Receipts use their own day's rate."
     ),
   lockedAfterReceipt: lockedAfterReceiptSchema,
   items: z.array(purchaseOrderItemSchema).describe("The order's items, oldest first.")
@@ -232,6 +234,7 @@ export const listPurchaseOrdersOperation = defineOperation({
       .describe("Only orders whose order number, notes or supplier name contains this text, ignoring case."),
     status: statusSchema.nullish().describe("Only orders in this status."),
     supplierId: z.string().nullish().describe("Only orders from this supplier organization."),
+    platform: z.string().nullish().describe("Only orders through this platform (any case)."),
     orderedAt: z
       .string()
       .regex(DATE_RANGE_FILTER_PATTERN)
@@ -249,7 +252,7 @@ export const listPurchaseOrdersOperation = defineOperation({
       .regex(NUMERIC_FILTER_PATTERN)
       .nullish()
       .describe(
-        "Filter on the net total: \"<op>:<value>\" with op eq, neq, gt, gte, lt or lte (e.g. \"gte:100\"), or \"between:<min>:<max>\" / \"not-between:<min>:<max>\"."
+        "Net total: \"<op>:<value>\" (op eq, neq, gt, gte, lt, lte; e.g. \"gte:100\"), \"between:<min>:<max>\" or \"not-between:<min>:<max>\"."
       )
   }),
   output: listPageOutputSchema(purchaseOrderSummarySchema)
@@ -283,6 +286,7 @@ export const createPurchaseOrderOperation = defineOperation({
       .nullable()
       .optional()
       .describe("Whether the UI shows and takes prices net or gross."),
+    platform: optionalText("Marketplace it is bought through.").optional(),
     notes: optionalText("Free-text notes.").optional()
   }),
   output: purchaseOrderSchema
@@ -291,7 +295,7 @@ export const createPurchaseOrderOperation = defineOperation({
 export const updatePurchaseOrderOperation = defineOperation({
   name: "update_purchase_order",
   description:
-    "Change a purchase order that is not received yet. Only the fields sent change; null clears a field. The currency is fixed once the order exists. orderedAt can be changed only on an ordered order, and re-converts its prices at that day's exchange rate. Once anything on the order is received (lockedAfterReceipt), only notes and supplierOrderNumber can change; any other field sent with a new value fails with order-locked-after-receipt.",
+    "Change a purchase order that is not received yet. Only the fields sent change; null clears a field. The currency is fixed once the order exists. orderedAt can be changed only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber and platform can change (order-locked-after-receipt otherwise).",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -300,6 +304,7 @@ export const updatePurchaseOrderOperation = defineOperation({
       "The order number, unique in the workspace (duplicate-order-number otherwise)."
     ).optional(),
     supplierOrderNumber: optionalText("The supplier's number for this order.").optional(),
+    platform: optionalText("Marketplace it is bought through.").optional(),
     taxRate: taxRateSchema.nullable().optional().describe("The order's default tax rate, in percent."),
     orderedAt: z.iso
       .datetime()
@@ -433,7 +438,7 @@ export const markPurchaseOrderOrderedOperation = defineOperation({
 export const receivePurchaseOrderItemsOperation = defineOperation({
   name: "receive_purchase_order_items",
   description:
-    "Receive items of an ordered purchase order, in full or in part, into locations: each becomes a stock receipt with its unit cost (including its share of additional costs). Receiving more than outstanding puts it all into stock, spreads the line's cost over every unit and lists it in overDeliveries. After the first receipt only notes and supplierOrderNumber can change (lockedAfterReceipt). When all is received the order becomes RECEIVED.",
+    "Receive items of an ordered purchase order, in full or in part, into locations: each becomes a stock receipt with its unit cost (including its share of additional costs). Receiving more than outstanding puts it all into stock, spreads the line's cost over every unit and lists it in overDeliveries. When all is received the order becomes RECEIVED.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,

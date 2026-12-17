@@ -76,6 +76,8 @@ export type PurchaseOrderDetail = {
   status: PurchaseOrderStatusValue;
   orderNumber: string | null;
   supplierOrderNumber: string | null;
+  /** The marketplace the purchase went through; null when bought directly (#435). */
+  platform: string | null;
   currency: string | null;
   taxRate: string | null;
   priceEntryMode: "net" | "gross";
@@ -112,6 +114,8 @@ export type PurchaseOrderSummary = {
   status: PurchaseOrderStatusValue;
   orderNumber: string | null;
   supplierOrderNumber: string | null;
+  /** The marketplace the purchase went through; null when bought directly (#435). */
+  platform: string | null;
   currency: string | null;
   taxRate: string | null;
   priceEntryMode: "net" | "gross";
@@ -155,6 +159,8 @@ export type PurchaseOrdersPageInput = {
   searchQuery?: string | null;
   statusFilter?: PurchaseOrderStatusValue | null;
   supplierIdFilter?: string | null;
+  /** Only orders through this platform, ignoring case (#435). */
+  platformFilter?: string | null;
   orderedAtFilter?: string | null;
   receivedAtFilter?: string | null;
   totalNetValueFilter?: string | null;
@@ -204,6 +210,7 @@ const orderSelectShape = {
   status: true,
   orderNumber: true,
   supplierOrderNumber: true,
+  platform: true,
   currency: true,
   taxRate: true,
   priceEntryMode: true,
@@ -228,6 +235,7 @@ function toOrderSummary(order: {
   status: PurchaseOrderStatusValue;
   orderNumber: string | null;
   supplierOrderNumber: string | null;
+  platform: string | null;
   currency: string | null;
   taxRate: Prisma.Decimal | null;
   priceEntryMode: string;
@@ -252,6 +260,7 @@ function toOrderSummary(order: {
     status: order.status,
     orderNumber: order.orderNumber,
     supplierOrderNumber: order.supplierOrderNumber,
+    platform: order.platform,
     currency: order.currency,
     taxRate: order.taxRate?.toString() ?? null,
     priceEntryMode: (order.priceEntryMode === "gross" ? "gross" : "net") as "net" | "gross",
@@ -286,6 +295,7 @@ export async function getPurchaseOrders(
       OR: [
         { orderNumber: { contains: input.searchQuery, mode: "insensitive" } },
         { notes: { contains: input.searchQuery, mode: "insensitive" } },
+        { platform: { contains: input.searchQuery, mode: "insensitive" } },
         { supplier: { name: { contains: input.searchQuery, mode: "insensitive" } } }
       ]
     });
@@ -295,6 +305,10 @@ export async function getPurchaseOrders(
   }
   if (input.supplierIdFilter) {
     whereClauses.push({ supplierId: input.supplierIdFilter });
+  }
+  const platformFilter = normalizeOptionalText(input.platformFilter);
+  if (platformFilter) {
+    whereClauses.push({ platform: { equals: platformFilter, mode: "insensitive" } });
   }
   if (input.orderedAtFilter) {
     const parsed = deserializeDateRangeFilter(input.orderedAtFilter);
@@ -503,6 +517,7 @@ export async function getPurchaseOrderDetail(
       status: true,
       orderNumber: true,
       supplierOrderNumber: true,
+      platform: true,
       currency: true,
       taxRate: true,
       priceEntryMode: true,
@@ -578,6 +593,7 @@ export async function getPurchaseOrderDetail(
     status: order.status,
     orderNumber: order.orderNumber,
     supplierOrderNumber: order.supplierOrderNumber,
+    platform: order.platform,
     currency: order.currency,
     taxRate: order.taxRate?.toString() ?? null,
     priceEntryMode: (order.priceEntryMode === "gross" ? "gross" : "net") as "net" | "gross",
@@ -694,6 +710,27 @@ async function rethrowOrderNumberConflict<T>(run: () => Promise<T>): Promise<T> 
   }
 }
 
+/**
+ * The platforms the workspace's orders went through, by name (#435): each distinct name once, in
+ * the spelling of its most recent order, for the order dialog's suggestions and the list filter.
+ */
+export async function getPurchaseOrderPlatforms(workspaceId: string): Promise<string[]> {
+  const rows = await prisma.purchaseOrder.findMany({
+    where: { workspaceId, platform: { not: null } },
+    orderBy: { createdAt: "desc" },
+    distinct: ["platform"],
+    select: { platform: true }
+  });
+  const byName = new Map<string, string>();
+
+  for (const row of rows) {
+    const key = row.platform!.toLocaleLowerCase("en");
+    if (!byName.has(key)) byName.set(key, row.platform!);
+  }
+
+  return [...byName.values()].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
+}
+
 export async function createPurchaseOrder(input: {
   workspaceId: string;
   supplierId: string;
@@ -702,6 +739,7 @@ export async function createPurchaseOrder(input: {
   currency?: string | null;
   taxRate?: string | null;
   priceEntryMode?: "net" | "gross" | null;
+  platform?: string | null;
   notes?: string | null;
 }) {
   await assertSupplierBelongsToWorkspace(input.workspaceId, input.supplierId);
@@ -717,6 +755,7 @@ export async function createPurchaseOrder(input: {
         currency: normalizeOptionalText(input.currency),
         taxRate,
         priceEntryMode: input.priceEntryMode ?? "net",
+        platform: normalizeOptionalText(input.platform),
         notes: normalizeOptionalText(input.notes)
       }
     });
@@ -734,6 +773,7 @@ export async function updatePurchaseOrder(input: {
   supplierId?: string;
   orderNumber?: string | null;
   supplierOrderNumber?: string | null;
+  platform?: string | null;
   currency?: string | null;
   taxRate?: string | null;
   orderedAt?: Date | null;
@@ -787,6 +827,8 @@ export async function updatePurchaseOrder(input: {
         ...(input.supplierOrderNumber !== undefined
           ? { supplierOrderNumber: normalizeOptionalText(input.supplierOrderNumber) }
           : {}),
+        // Like the notes, the platform describes the purchase and stays editable after receipt.
+        ...(input.platform !== undefined ? { platform: normalizeOptionalText(input.platform) } : {}),
         ...(input.currency !== undefined ? { currency: normalizeOptionalText(input.currency) } : {}),
         ...(newTaxRate !== undefined ? { taxRate: newTaxRate } : {}),
         ...(input.orderedAt !== undefined ? { orderedAt: input.orderedAt } : {}),

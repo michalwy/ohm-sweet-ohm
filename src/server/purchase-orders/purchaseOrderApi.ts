@@ -119,6 +119,7 @@ export const listPurchaseOrdersImplementation = implementOperation(
       searchQuery: input.searchQuery,
       statusFilter: input.status,
       supplierIdFilter: input.supplierId,
+      platformFilter: input.platform,
       orderedAtFilter: input.orderedAt,
       receivedAtFilter: input.receivedAt,
       totalNetValueFilter: input.totalNetValue
@@ -142,6 +143,7 @@ export const createPurchaseOrderImplementation = implementOperation(
       currency: input.currency === undefined ? defaults.currency : input.currency,
       taxRate: input.taxRate === undefined ? defaults.taxRate : input.taxRate,
       priceEntryMode: input.priceEntryMode === undefined ? defaults.priceEntryMode : input.priceEntryMode,
+      platform: input.platform,
       notes: input.notes
     });
 
@@ -166,6 +168,7 @@ export const updatePurchaseOrderImplementation = implementOperation(
       orderNumber: input.orderNumber === undefined ? current.orderNumber : input.orderNumber,
       supplierOrderNumber:
         input.supplierOrderNumber === undefined ? current.supplierOrderNumber : input.supplierOrderNumber,
+      platform: input.platform,
       currency: current.currency,
       taxRate: input.taxRate,
       orderedAt:

@@ -40,6 +40,7 @@ import {
   GET as getRate,
   PUT as saveRate
 } from "../../src/app/api/v1/exchange-rates/route";
+import { getPurchaseOrderPlatforms } from "../../src/server/purchase-orders/purchaseOrderMutations";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 /** Purchase orders in the REST API and MCP (#282). */
@@ -66,6 +67,7 @@ type Order = {
   status: "DRAFT" | "ORDERED" | "RECEIVED";
   orderNumber: string | null;
   supplierOrderNumber: string | null;
+  platform: string | null;
   currency: string | null;
   taxRate: string | null;
   priceEntryMode: "net" | "gross";
@@ -553,6 +555,75 @@ describe("REST /api/v1/purchase-orders", () => {
 
     assert.equal(undeletable.status, 409);
     assert.equal(await errorCode(undeletable), "received-orders-cannot-be-deleted");
+  });
+
+  test("a platform next to the seller: set, changed, filtered and searched (#435)", async () => {
+    const { workspace, readWrite } = await setup("po-platform");
+    const seller = await seedSupplier(workspace.id, { name: `Seller ${uniqueSuffix()}` });
+    const direct = await seedSupplier(workspace.id);
+
+    const viaAllegro = await json<Order>(
+      await createOrder(
+        jsonRequest(`${base}/purchase-orders`, "POST", readWrite, { supplierId: seller.id, platform: "  Allegro " })
+      )
+    );
+    assert.equal(viaAllegro.platform, "Allegro", "trimmed");
+
+    const plain = await json<Order>(
+      await createOrder(jsonRequest(`${base}/purchase-orders`, "POST", readWrite, { supplierId: direct.id }))
+    );
+    assert.equal(plain.platform, null, "bought directly when left out");
+
+    const moved = await json<Order>(
+      await updateOrder(
+        jsonRequest(`${base}/purchase-orders/${plain.id}`, "PATCH", readWrite, { platform: "AliExpress" }),
+        params({ orderId: plain.id })
+      )
+    );
+    assert.equal(moved.platform, "AliExpress");
+
+    const kept = await json<Order>(
+      await updateOrder(
+        jsonRequest(`${base}/purchase-orders/${plain.id}`, "PATCH", readWrite, { notes: "Slow boat" }),
+        params({ orderId: plain.id })
+      )
+    );
+    assert.equal(kept.platform, "AliExpress", "a field not sent keeps its value");
+
+    const third = await json<Order>(
+      await createOrder(
+        jsonRequest(`${base}/purchase-orders`, "POST", readWrite, { supplierId: direct.id, platform: "allegro" })
+      )
+    );
+
+    const list = async (query: string) =>
+      (
+        await json<{ items: Array<{ id: string; platform: string | null }> }>(
+          await listOrders(new Request(`${base}/purchase-orders?${query}`, { headers: bearer(readWrite) }))
+        )
+      ).items;
+
+    // Filtered by platform, ignoring case: both sellers' orders through Allegro.
+    assert.deepEqual(
+      (await list("platform=ALLEGRO")).map((order) => order.id).sort(),
+      [viaAllegro.id, third.id].sort()
+    );
+    assert.deepEqual((await list("searchQuery=aliexp")).map((order) => order.id), [plain.id]);
+    assert.equal((await list("")).find((order) => order.id === viaAllegro.id)?.platform, "Allegro");
+
+    // Cleared with null.
+    const cleared = await json<Order>(
+      await updateOrder(
+        jsonRequest(`${base}/purchase-orders/${third.id}`, "PATCH", readWrite, { platform: null }),
+        params({ orderId: third.id })
+      )
+    );
+    assert.equal(cleared.platform, null);
+
+    // The UI's suggestions: each platform once, by name.
+    await prisma.purchaseOrder.update({ where: { id: third.id }, data: { platform: "allegro" } });
+    // The most recent order's spelling names it.
+    assert.deepEqual(await getPurchaseOrderPlatforms(workspace.id), ["AliExpress", "allegro"]);
   });
 
   test("remove an item, delete a cost, delete a draft order", async () => {

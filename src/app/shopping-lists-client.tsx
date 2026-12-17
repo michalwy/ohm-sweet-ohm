@@ -1295,6 +1295,8 @@ export function ShoppingListsClient({
           loadingSuppliers: copy.loadingSuppliers,
           orderNumber: copy.orderNumber,
           orderNumberPlaceholder: copy.orderNumberPlaceholder,
+          platform: "Platform",
+          platformPlaceholder: "e.g. Allegro, AliExpress; empty when bought directly",
           notes: copy.notes,
           notesPlaceholder: copy.notesPlaceholder,
           createOrder: copy.createOrder,
