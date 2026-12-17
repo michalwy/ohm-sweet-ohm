@@ -25,7 +25,7 @@ import { prisma } from "@/server/db/prisma";
  * - `Part.reservedQty` — designator rows not yet assembled in `STARTED` or `IN_PROGRESS` builds,
  *   each holding its own quantity (the line's quantity per designator, #418).
  * - `Part.inProductionQty` — the target quantity of `STARTED` or `IN_PROGRESS` builds of a design
- *   that has the part as its output.
+ *   that has the part as its output, less the units already received (#419).
  *
  * It also lists negative stored per-location balances, and purchase orders whose items are all
  * received while the order is not `RECEIVED`.
@@ -177,7 +177,8 @@ export async function getStockIntegrityReport(
         GROUP BY a."partId"
       ),
       in_production AS (
-        SELECT d."outputPartId" AS "partId", SUM(b."targetQuantity") AS q
+        SELECT d."outputPartId" AS "partId",
+               SUM(b."targetQuantity" - (SELECT COUNT(*) FROM "BuildUnitReceipt" u WHERE u."buildId" = b."id")) AS q
         FROM "Build" b
         JOIN "DesignRevision" r ON r."id" = b."designRevisionId"
         JOIN "Design" d ON d."id" = r."designId"

@@ -7,6 +7,8 @@ import {
   assembleBuildUnitOperation,
   assembleBuildDesignatorOperation,
   cancelBuildOperation,
+  closeBuildOperation,
+  receiveBuildUnitsOperation,
   createBuildOperation,
   deleteBuildOperation,
   getBuildAssemblyListOperation,
@@ -25,6 +27,8 @@ import {
   assembleBuildUnit,
   assembleDesignator,
   cancelBuild,
+  closeBuild,
+  receiveBuildUnits,
   createBuild,
   deleteBuild,
   getBuildAssemblyList,
@@ -262,6 +266,25 @@ export const assembleBuildUnitImplementation = implementOperation(
     return { ...(await readBuildState(actor, input.buildId)), completed };
   }
 );
+
+export const receiveBuildUnitsImplementation = implementOperation(
+  receiveBuildUnitsOperation,
+  async (actor, input) => {
+    await readBuildState(actor, input.buildId);
+    const { received, completed } = unwrap(
+      await receiveBuildUnits({ ...scope(actor), buildId: input.buildId, unitIndexes: input.unitIndexes })
+    );
+
+    return { ...(await readBuildState(actor, input.buildId)), received, completed };
+  }
+);
+
+export const closeBuildImplementation = implementOperation(closeBuildOperation, async (actor, input) => {
+  await readBuildState(actor, input.buildId);
+  const { received } = unwrap(await closeBuild({ ...scope(actor), buildId: input.buildId }));
+
+  return { ...(await readBuildState(actor, input.buildId)), received };
+});
 
 export const cancelBuildImplementation = implementOperation(cancelBuildOperation, async (actor, input) => {
   unwrap(await cancelBuild({ ...scope(actor), buildId: input.buildId }));

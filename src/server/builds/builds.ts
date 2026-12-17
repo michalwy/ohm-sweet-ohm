@@ -156,6 +156,8 @@ export type BuildUnitStatus = "not_started" | "in_progress" | "complete";
 export type BuildUnitDetail = {
   unitIndex: number;
   status: BuildUnitStatus;
+  /** Whether the finished unit was received into stock (#419). */
+  received: boolean;
   designators: BuildUnitDesignatorDetail[];
 };
 
@@ -188,11 +190,18 @@ export type BuildDetail = {
   locations: StorageLocationListItem[];
   lines: BuildLineDetail[];
   units: BuildUnitDetail[];
+  /** Units whose every designator is assembled (#419). */
+  unitsFinished: number;
+  /** Units received into stock (#419). */
+  unitsReceived: number;
+  /** Units not finished yet: the target quantity minus the finished ones. */
+  unitsOpen: number;
   /** Only populated while `state === "ALLOCATING"`; see {@link getAllocationWarnings}. */
   allocationWarnings: BuildAllocationWarning[];
   /**
    * What one unit of the output went into stock at (#412): net, in the primary currency, with 2 to 4
-   * decimals (#414). Null before the build completes, or when its output brought no cost.
+   * decimals (#414); the average over the units received with a cost (#419). Null before a unit is
+   * received, or when no received unit brought a cost.
    */
   outputUnitCost: string | null;
 };
@@ -626,6 +635,7 @@ export async function getPartProductionBuilds({
       targetQuantity: true,
       state: true,
       createdAt: true,
+      _count: { select: { unitReceipts: true } },
       designRevision: {
         select: {
           revisionNumber: true,
@@ -642,7 +652,8 @@ export async function getPartProductionBuilds({
     revisionNumber: row.designRevision.revisionNumber,
     targetQuantity: row.targetQuantity,
     state: row.state as BuildState,
-    inProductionQty: row.targetQuantity
+    // Units already received (#419) are in stock, no longer in production.
+    inProductionQty: row.targetQuantity - row._count.unitReceipts
   }));
 }
 
@@ -670,6 +681,7 @@ export async function getBuildDetail({
       cancelledAt: true,
       createdAt: true,
       outputLocation: { select: { id: true, name: true } },
+      unitReceipts: { select: { unitIndex: true } },
       designRevision: {
         select: {
           id: true,
@@ -796,6 +808,7 @@ export async function getBuildDetail({
       unitsByIndex.set(a.unitIndex, list);
     }
   }
+  const receivedUnits = new Set(build.unitReceipts.map((receipt) => receipt.unitIndex));
   const units: BuildUnitDetail[] = [...unitsByIndex.entries()]
     .sort(([a], [b]) => a - b)
     .map(([unitIndex, designators]) => {
@@ -806,31 +819,45 @@ export async function getBuildDetail({
           : assembledCount === designators.length
             ? "complete"
             : "in_progress";
-      return { unitIndex, status, designators };
+      return { unitIndex, status, received: receivedUnits.has(unitIndex), designators };
     });
+  const unitsFinished = units.filter((unit) => unit.status === "complete").length;
 
   const allocationWarnings =
     build.state === "ALLOCATING"
       ? await getAllocationWarnings(workspaceId, build.lineItems, withPath)
       : [];
 
-  // The output's receipt is the one carrying the note the completion wrote (#412).
-  const outputEntry =
-    build.state === "COMPLETED"
-      ? await prisma.inventoryEntry.findFirst({
+  // The output's receipts carry the note receiving units writes (#412, #419); those with the
+  // build's own cost give the average a unit went into stock at.
+  const outputEntries =
+    receivedUnits.size > 0
+      ? await prisma.inventoryEntry.findMany({
           where: {
             workspaceId,
             partId: build.designRevision.design.outputPart.id,
             entryType: "RECEIPT",
-            note: `Build ${build.id} — output`
+            note: `Build ${build.id} — output`,
+            unitCost: { not: null }
           },
-          select: { unitCost: true, unitCostPrimary: true }
+          select: { quantity: true, unitCostPrimary: true }
         })
-      : null;
-  const outputUnitCost =
-    outputEntry?.unitCost != null && outputEntry.unitCostPrimary !== null
-      ? trimUnitAmount(new Prisma.Decimal(outputEntry.unitCostPrimary).toFixed(UNIT_AMOUNT_DECIMALS))
-      : null;
+      : [];
+  const costedQuantity = outputEntries.reduce(
+    (sum, entry) => sum.plus(entry.quantity),
+    new Prisma.Decimal(0)
+  );
+  const outputUnitCost = costedQuantity.isZero()
+    ? null
+    : trimUnitAmount(
+        outputEntries
+          .reduce(
+            (sum, entry) => sum.plus(new Prisma.Decimal(entry.unitCostPrimary ?? 0).times(entry.quantity)),
+            new Prisma.Decimal(0)
+          )
+          .div(costedQuantity)
+          .toFixed(UNIT_AMOUNT_DECIMALS)
+      );
 
   return {
     id: build.id,
@@ -847,6 +874,9 @@ export async function getBuildDetail({
     createdAt: build.createdAt,
     locations,
     units,
+    unitsFinished,
+    unitsReceived: receivedUnits.size,
+    unitsOpen: build.targetQuantity - unitsFinished,
     outputUnitCost,
     lines: build.lineItems.map((line) => {
       const candidates = line.sourceBomLineItemId
@@ -2289,28 +2319,27 @@ async function assembleAssignmentsWithinTx(
 }
 
 /**
- * What one unit of a build's output costs (#412, the owner's decision Q6): the cost of the parts
- * consumed for the build, divided by the units it makes. Each consumed row is valued at its part's
- * average cost when the output is received; issuing stock never changes an average, so that is the
+ * What each unit of a build's output costs (#412, the owner's decision Q6; per unit since #419,
+ * Q13): the cost of the parts consumed for that unit. Each consumed row is valued at its part's
+ * average cost when the unit is received; issuing stock never changes an average, so that is the
  * cost the row left stock at unless a costed receipt of the same part came in between. A part
- * without an average cost adds nothing; when no consumed part has one, the output brings no cost
- * and is valued like any cost-less receipt. The cost is recorded in the primary currency, both as
- * the entry's own cost and as its primary cost, so the history does not show it as taken from the
- * average. One statement, whatever the size of the build.
+ * without an average cost adds nothing; when no consumed part of a unit has one, the unit brings no
+ * cost and is valued like any cost-less receipt. The cost is recorded in the primary currency, both
+ * as the entry's own cost and as its primary cost, so the history does not show it as taken from
+ * the average. One statement, whatever the size of the build.
  */
-async function getBuildOutputUnitCostWithinTx(
+async function getBuildUnitCostsWithinTx(
   tx: Prisma.TransactionClient,
-  { workspaceId, buildId, units }: { workspaceId: string; buildId: string; units: number }
+  { workspaceId, buildId, unitIndexes }: { workspaceId: string; buildId: string; unitIndexes: number[] }
 ): Promise<{
-  unitCost: Prisma.Decimal | null;
-  costCurrency: string | null;
-  unitCostPrimary: Prisma.Decimal | null;
-  unitGrossCostPrimary: Prisma.Decimal | null;
+  currency: string | null;
+  byUnit: Map<number, { net: Prisma.Decimal | null; gross: Prisma.Decimal | null }>;
 }> {
-  const [row] = await tx.$queryRaw<
-    Array<{ net: Prisma.Decimal | null; gross: Prisma.Decimal | null; currency: string }>
+  const rows = await tx.$queryRaw<
+    Array<{ unitIndex: number; net: Prisma.Decimal | null; gross: Prisma.Decimal | null; currency: string }>
   >`
     SELECT
+      a."unitIndex" AS "unitIndex",
       SUM(a."quantity" * p."avgNetCostPrimary") AS "net",
       SUM(a."quantity" * p."avgGrossCostPrimary") AS "gross",
       (SELECT w."primaryCurrency" FROM "Workspace" w WHERE w.id = ${workspaceId}) AS "currency"
@@ -2319,74 +2348,273 @@ async function getBuildOutputUnitCostWithinTx(
     JOIN "Part" p ON p.id = a."partId"
     WHERE a."workspaceId" = ${workspaceId}
       AND l."buildId" = ${buildId}
+      AND a."unitIndex" IN (${Prisma.join(unitIndexes)})
+    GROUP BY a."unitIndex"
   `;
-  const perUnit = (total: Prisma.Decimal | null | undefined) =>
-    total == null ? null : new Prisma.Decimal(total).div(units).toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
-  const net = perUnit(row?.net);
-
-  if (net === null) {
-    return { unitCost: null, costCurrency: null, unitCostPrimary: null, unitGrossCostPrimary: null };
-  }
+  const rounded = (value: Prisma.Decimal | null) =>
+    value == null ? null : new Prisma.Decimal(value).toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
 
   return {
-    unitCost: net,
-    costCurrency: row?.currency ?? null,
-    unitCostPrimary: net,
-    unitGrossCostPrimary: perUnit(row?.gross)
+    currency: rows[0]?.currency ?? null,
+    byUnit: new Map(rows.map((row) => [Number(row.unitIndex), { net: rounded(row.net), gross: rounded(row.gross) }]))
   };
 }
 
 /**
- * Check whether every assignment row of a build is assembled and, if so, produce the output part
- * and complete the build; otherwise move `STARTED` to `IN_PROGRESS`. Returns whether the build
- * completed as a result of this call.
+ * The units of a build that are finished (every designator row assembled) and not received yet,
+ * in order.
+ */
+async function getFinishedUnreceivedUnitsWithinTx(
+  tx: Prisma.TransactionClient,
+  buildId: string
+): Promise<number[]> {
+  const rows = await tx.$queryRaw<Array<{ unitIndex: number }>>`
+    SELECT a."unitIndex" AS "unitIndex"
+    FROM "BuildDesignatorAssignment" a
+    JOIN "BuildLineItem" l ON l.id = a."buildLineItemId"
+    WHERE l."buildId" = ${buildId}
+      AND NOT EXISTS (
+        SELECT 1 FROM "BuildUnitReceipt" r WHERE r."buildId" = ${buildId} AND r."unitIndex" = a."unitIndex"
+      )
+    GROUP BY a."unitIndex"
+    HAVING bool_and(a."assembled")
+    ORDER BY a."unitIndex"
+  `;
+  return rows.map((row) => Number(row.unitIndex));
+}
+
+/**
+ * Receive finished units of a build into stock at its output location (#419): each unit at its own
+ * cost (units of equal cost share one receipt), recorded as received, and no longer counted as in
+ * production. The caller has locked the build and checked that the units are finished and not
+ * received.
+ */
+async function receiveBuildUnitsWithinTx(
+  tx: Prisma.TransactionClient,
+  { userId, workspaceId, build, unitIndexes }: {
+    userId: string;
+    workspaceId: string;
+    build: BuildForAssembly;
+    unitIndexes: number[];
+  }
+): Promise<void> {
+  if (unitIndexes.length === 0) return;
+
+  const outputPartId = build.designRevision.design.outputPartId;
+  const { currency, byUnit } = await getBuildUnitCostsWithinTx(tx, {
+    workspaceId,
+    buildId: build.id,
+    unitIndexes
+  });
+  const groups = new Map<string, { net: Prisma.Decimal | null; gross: Prisma.Decimal | null; units: number[] }>();
+  for (const unitIndex of unitIndexes) {
+    const cost = byUnit.get(unitIndex) ?? { net: null, gross: null };
+    const key = `${cost.net?.toString() ?? "-"}|${cost.gross?.toString() ?? "-"}`;
+    const group = groups.get(key) ?? { ...cost, units: [] };
+    group.units.push(unitIndex);
+    groups.set(key, group);
+  }
+
+  for (const group of groups.values()) {
+    await createInventoryEntryWithinTx(tx, {
+      workspaceId,
+      partId: outputPartId,
+      entryType: "RECEIPT",
+      quantity: String(group.units.length),
+      toLocationId: build.outputLocationId as string,
+      note: `Build ${build.id} — output`,
+      createdByUserId: userId,
+      ...(group.net === null
+        ? { unitCost: null, costCurrency: null, unitCostPrimary: null, unitGrossCostPrimary: null }
+        : {
+            unitCost: group.net,
+            costCurrency: currency,
+            unitCostPrimary: group.net,
+            unitGrossCostPrimary: group.gross
+          })
+    });
+  }
+
+  await tx.buildUnitReceipt.createMany({
+    data: unitIndexes.map((unitIndex) => ({ buildId: build.id, unitIndex, workspaceId }))
+  });
+  // The output part's row is locked by the receipt above; received units are no longer in
+  // production.
+  await tx.part.update({
+    where: { id: outputPartId },
+    data: { inProductionQty: { decrement: unitIndexes.length } }
+  });
+}
+
+/**
+ * Check whether every assignment row of a build is assembled and, if so, receive the units not
+ * received yet and complete the build; otherwise move `STARTED` to `IN_PROGRESS`. Returns whether
+ * the build completed as a result of this call.
  */
 async function checkBuildCompletionWithinTx(
   tx: Prisma.TransactionClient,
   { userId, workspaceId, build }: { userId: string; workspaceId: string; build: BuildForAssembly }
 ): Promise<boolean> {
-  const totalRows = await tx.buildDesignatorAssignment.count({
-    where: { buildLineItem: { buildId: build.id } }
-  });
-  const assembledRows = await tx.buildDesignatorAssignment.count({
-    where: { buildLineItem: { buildId: build.id }, assembled: true }
+  const unassembledRows = await tx.buildDesignatorAssignment.count({
+    where: { buildLineItem: { buildId: build.id }, assembled: false }
   });
 
-  if (assembledRows < totalRows) {
+  if (unassembledRows > 0) {
     if (build.state === "STARTED") {
       await tx.build.update({ where: { id: build.id }, data: { state: "IN_PROGRESS" } });
     }
     return false;
   }
 
-  // Last unit assembled: produce the output part, at the cost of what it consumed, and complete
-  // the build.
-  const cost = await getBuildOutputUnitCostWithinTx(tx, {
+  // Last unit assembled: receive every unit not received yet, each at the cost of what it
+  // consumed, and complete the build.
+  await receiveBuildUnitsWithinTx(tx, {
+    userId,
     workspaceId,
-    buildId: build.id,
-    units: build.targetQuantity
-  });
-  await createInventoryEntryWithinTx(tx, {
-    workspaceId,
-    partId: build.designRevision.design.outputPartId,
-    entryType: "RECEIPT",
-    quantity: String(build.targetQuantity),
-    toLocationId: build.outputLocationId as string,
-    note: `Build ${build.id} — output`,
-    createdByUserId: userId,
-    ...cost
-  });
-  // Output part row is already locked by createInventoryEntryWithinTx above; this build no longer
-  // counts toward "in production" now that its full targetQuantity has been received.
-  await tx.part.update({
-    where: { id: build.designRevision.design.outputPartId },
-    data: { inProductionQty: { decrement: build.targetQuantity } }
+    build,
+    unitIndexes: await getFinishedUnreceivedUnitsWithinTx(tx, build.id)
   });
   await tx.build.update({
     where: { id: build.id },
     data: { state: "COMPLETED", completedAt: new Date() }
   });
   return true;
+}
+
+/**
+ * Receive finished units of a started build into stock before the build completes (#419, the
+ * owner's decision Q13): `unitIndexes`, or every finished unit not received yet. A unit is finished
+ * when all its designators are assembled. Refused for a unit that is not finished
+ * (`build-unit-not-finished`), already received (`build-unit-already-received`) or not in the build
+ * (`invalid-unit-index`), and when there is nothing to receive (`no-units-to-receive`). The build
+ * completes when its last unit is received.
+ */
+export async function receiveBuildUnits({
+  userId,
+  workspaceId,
+  buildId,
+  unitIndexes
+}: {
+  userId: string;
+  workspaceId: string;
+  buildId: string;
+  unitIndexes?: number[];
+}): Promise<ActionResult<{ received: number[]; completed: boolean }>> {
+  await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
+
+  return runBuildTransaction(
+    async (tx) => {
+      await lockBuildOrThrow(tx, workspaceId, buildId);
+      const build = await loadBuildForAssembly(tx, workspaceId, buildId);
+      if (build.state !== "STARTED" && build.state !== "IN_PROGRESS") {
+        throw new BuildActionError("invalid-build-transition");
+      }
+      if (!build.outputLocationId) {
+        throw new BuildActionError("output-location-required");
+      }
+
+      const finished = await getFinishedUnreceivedUnitsWithinTx(tx, buildId);
+      let units = finished;
+      if (unitIndexes !== undefined) {
+        units = [...new Set(unitIndexes)].sort((a, b) => a - b);
+        if (units.some((unit) => !Number.isInteger(unit) || unit < 1 || unit > build.targetQuantity)) {
+          throw new BuildActionError("invalid-unit-index");
+        }
+        const finishedSet = new Set(finished);
+        const notReady = units.filter((unit) => !finishedSet.has(unit));
+        if (notReady.length > 0) {
+          const received = await tx.buildUnitReceipt.count({
+            where: { buildId, unitIndex: { in: notReady } }
+          });
+          throw new BuildActionError(received > 0 ? "build-unit-already-received" : "build-unit-not-finished");
+        }
+      }
+      if (units.length === 0) throw new BuildActionError("no-units-to-receive");
+
+      await receiveBuildUnitsWithinTx(tx, { userId, workspaceId, build, unitIndexes: units });
+
+      const receivedTotal = await tx.buildUnitReceipt.count({ where: { buildId } });
+      const completed = receivedTotal >= build.targetQuantity;
+      await tx.build.update({
+        where: { id: buildId },
+        data: completed
+          ? { state: "COMPLETED", completedAt: new Date() }
+          : { state: "IN_PROGRESS" }
+      });
+      return { received: units, completed };
+    },
+    { fallbackError: "receive-failed" }
+  );
+}
+
+/**
+ * Close a started build by hand (#419, the owner's decision Q13): finished units not received yet
+ * are received, the reservations of designators not assembled are released, the units never
+ * finished stop counting as in production, and the build completes. Parts already assembled into an
+ * unfinished unit stay issued, as on cancel. A build with no finished unit is refused
+ * (`build-has-no-finished-units`): cancel it instead.
+ */
+export async function closeBuild({
+  userId,
+  workspaceId,
+  buildId
+}: {
+  userId: string;
+  workspaceId: string;
+  buildId: string;
+}): Promise<ActionResult<{ received: number[] }>> {
+  await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
+
+  return runBuildTransaction(
+    async (tx) => {
+      await lockBuildOrThrow(tx, workspaceId, buildId);
+      const build = await loadBuildForAssembly(tx, workspaceId, buildId);
+      if (build.state !== "STARTED" && build.state !== "IN_PROGRESS") {
+        throw new BuildActionError("invalid-build-transition");
+      }
+      if (!build.outputLocationId) {
+        throw new BuildActionError("output-location-required");
+      }
+
+      const finished = await getFinishedUnreceivedUnitsWithinTx(tx, buildId);
+      const alreadyReceived = await tx.buildUnitReceipt.count({ where: { buildId } });
+      if (finished.length === 0 && alreadyReceived === 0) {
+        throw new BuildActionError("build-has-no-finished-units");
+      }
+
+      // Release what the designators not assembled still hold.
+      const unassembled = await tx.buildDesignatorAssignment.findMany({
+        where: { buildLineItem: { buildId }, assembled: false, partId: { not: null } },
+        select: { partId: true, quantity: true }
+      });
+      const remainingByPart = new Map<string, Prisma.Decimal>();
+      for (const row of unassembled) addAmount(remainingByPart, row.partId as string, row.quantity);
+      await lockParts(tx, workspaceId, [...remainingByPart.keys()]);
+      for (const { amount, keys } of groupByAmount(remainingByPart)) {
+        await tx.part.updateMany({
+          where: { workspaceId, id: { in: keys } },
+          data: { reservedQty: { decrement: amount } }
+        });
+      }
+
+      await receiveBuildUnitsWithinTx(tx, { userId, workspaceId, build, unitIndexes: finished });
+
+      const neverFinished = build.targetQuantity - alreadyReceived - finished.length;
+      if (neverFinished > 0) {
+        await lockParts(tx, workspaceId, [build.designRevision.design.outputPartId]);
+        await tx.part.update({
+          where: { id: build.designRevision.design.outputPartId },
+          data: { inProductionQty: { decrement: neverFinished } }
+        });
+      }
+      await tx.build.update({
+        where: { id: buildId },
+        data: { state: "COMPLETED", completedAt: new Date() }
+      });
+      return { received: finished };
+    },
+    { fallbackError: "close-failed" }
+  );
 }
 
 /**
@@ -2749,12 +2977,16 @@ export async function cancelBuild({
       });
     }
     if (releasesInProduction || releasesPlanned) {
+      // Units already received (#419) are in stock, no longer in production.
+      const received = releasesInProduction
+        ? await tx.buildUnitReceipt.count({ where: { buildId } })
+        : 0;
       // The output part may not be among the consumed parts above, so lock/update it separately.
       await lockParts(tx, workspaceId, [build.designRevision.design.outputPartId]);
       await tx.part.update({
         where: { id: build.designRevision.design.outputPartId },
         data: releasesInProduction
-          ? { inProductionQty: { decrement: build.targetQuantity } }
+          ? { inProductionQty: { decrement: build.targetQuantity - received } }
           : { plannedQty: { decrement: build.targetQuantity } }
       });
     }
