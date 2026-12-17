@@ -18,7 +18,7 @@ const QUANTITY_PATTERN = /^\s*\d+(\.\d+)?\s*$/;
 
 const listIdSchema = z.string().min(1).describe("The shopping list's id.");
 const itemIdSchema = z.string().min(1).describe("The shopping list item's id.");
-const partIdSchema = z.string().min(1).describe("The part's id.");
+const partIdSchema = z.string().min(1).describe("Part id.");
 
 const quantitySchema = z
   .string()
@@ -46,7 +46,7 @@ export const shoppingListSummarySchema = linkedRecord("shopping-list", z.object(
 export const shoppingListItemSchema = z.object({
   id: z.string().describe("The item's id."),
   partId: z.string().describe("The part to buy."),
-  partCatalogNumber: z.string().describe("The part's catalog number."),
+  partCatalogNumber: z.string().describe("Catalog number."),
   partDescription: z.string().nullable().describe("The part's description."),
   manufacturerName: z.string().describe("The part's manufacturer."),
   quantity: z.string().describe("How many to buy, as a decimal string."),

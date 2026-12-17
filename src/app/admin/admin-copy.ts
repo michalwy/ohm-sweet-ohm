@@ -115,13 +115,17 @@ export const adminCopy = {
   integrityOrdersNote: "Purchase orders whose items are all received while the order is not marked received.",
   integrityNotANumberTitle: "Values that are not a number",
   integrityNotANumberNote:
-    "Stored quantities, prices, amounts, rates and average costs that hold NaN. Such a value passes every comparison above and every database rule, so it is listed here by table and column.",
+    "Stored quantities, prices, amounts, rates and average costs that hold NaN. Such a value passes every comparison above, so it is listed here by table and column. The database refuses new ones; these were stored before it did.",
   integrityOverReservedTitle: "Locations holding less than is reserved",
   integrityOverReservedNote:
     "What started builds reserve at a location (designators not assembled yet) against the stored balance there: the build cannot be assembled from it.",
   integrityUnlocatedTitle: "Reservations without a location",
   integrityUnlocatedNote:
     "Designators of started builds that reserve a part but name no location to take it from, so they can never be assembled.",
+  integrityOrderItemsTitle: "Order items and their receipts",
+  integrityOrderItemsNote:
+    "Purchase order items whose received quantity differs from the receipts that name them. Items received before receipts recorded their order item are left out.",
+  columnBooked: "Booked",
   integrityNone: "None.",
   integrityShown: (shown: number, total: number) =>
     shown === total ? `${total} row${total === 1 ? "" : "s"}.` : `The first ${shown} of ${total} rows.`,

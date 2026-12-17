@@ -829,16 +829,16 @@ export async function getBuildDetail({
       ? await getAllocationWarnings(workspaceId, build.lineItems, withPath)
       : [];
 
-  // The output's receipts carry the note receiving units writes (#412, #419); those with the
-  // build's own cost give the average a unit went into stock at.
+  // The output's receipts name the build (#468; #412, #419); those with the build's own cost give
+  // the average a unit went into stock at. Receipts booked before #468 name none and are not read.
   const outputEntries =
     receivedUnits.size > 0
       ? await prisma.inventoryEntry.findMany({
           where: {
             workspaceId,
+            buildId: build.id,
             partId: build.designRevision.design.outputPart.id,
             entryType: "RECEIPT",
-            note: `Build ${build.id} — output`,
             unitCost: { not: null }
           },
           select: { quantity: true, unitCostPrimary: true }
@@ -2320,6 +2320,7 @@ async function assembleAssignmentsWithinTx(
     workspaceId,
     createdByUserId: userId,
     releaseReserved: true,
+    buildId: build.id,
     issues: assignments.map((assignment) => ({
       partId: assignment.partId as string,
       fromLocationId: assignment.sourceLocationId as string,
@@ -2435,6 +2436,7 @@ async function receiveBuildUnitsWithinTx(
       toLocationId: build.outputLocationId as string,
       note: `Build ${build.id} — output`,
       createdByUserId: userId,
+      buildId: build.id,
       ...(group.net === null
         ? { unitCost: null, costCurrency: null, unitCostPrimary: null, unitGrossCostPrimary: null }
         : {

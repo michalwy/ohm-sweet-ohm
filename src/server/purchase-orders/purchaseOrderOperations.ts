@@ -34,7 +34,7 @@ const statusSchema = z
     "DRAFT, ORDERED (counts as on order), RECEIVED (all received), CLOSED (ended after a partial delivery) or CANCELLED (ended with nothing received); the last three are final."
   );
 
-const orderIdSchema = z.string().min(1).describe("The purchase order's id.");
+const orderIdSchema = z.string().min(1).describe("Purchase order id.");
 
 const timeZoneSchema = z
   .string()
@@ -45,7 +45,7 @@ const timeZoneSchema = z
 const rateSourceSchema = z.enum(["PROVIDER", "MANUAL"]).describe("PROVIDER (ECB reference rates) or MANUAL (typed by hand).");
 const itemIdSchema = z.string().min(1).describe("The purchase order item's id.");
 const costIdSchema = z.string().min(1).describe("The additional cost's id.");
-const partIdSchema = z.string().min(1).describe("The part's id.");
+const partIdSchema = z.string().min(1).describe("Part id.");
 
 const quantitySchema = z
   .string()
@@ -87,7 +87,7 @@ const totalsShape = {
 };
 
 export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.object({
-  id: z.string().describe("The purchase order's id."),
+  id: z.string().describe("Purchase order id."),
   supplierId: z.string().describe("The supplier organization's id."),
   supplierName: z.string().describe("The supplier's name."),
   status: statusSchema,
@@ -110,7 +110,7 @@ export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.objec
 export const purchaseOrderItemSchema = z.object({
   id: z.string().describe("The item's id."),
   partId: z.string().nullable().describe("The part bought; null for a free-text item."),
-  partCatalogNumber: z.string().nullable().describe("The part's catalog number."),
+  partCatalogNumber: z.string().nullable().describe("Catalog number."),
   partDescription: z.string().nullable().describe("The part's description."),
   manufacturerName: z.string().nullable().describe("The part's manufacturer."),
   description: z.string().nullable().describe("A free-text item's description."),
@@ -148,7 +148,7 @@ export const additionalCostSchema = z.object({
 });
 
 export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
-  id: z.string().describe("The purchase order's id."),
+  id: z.string().describe("Purchase order id."),
   supplierId: z.string().describe("The supplier organization's id."),
   supplierName: z.string().describe("The supplier's name."),
   sourceShoppingListId: z
@@ -512,7 +512,7 @@ export const listDraftPurchaseOrdersOperation = defineOperation({
       linkedRecord(
         "purchase-order",
         z.object({
-          id: z.string().describe("The purchase order's id."),
+          id: z.string().describe("Purchase order id."),
           orderNumber: z.string().nullable().describe("Its order number."),
           supplierId: z.string().describe("The supplier organization's id."),
           supplierName: z.string().describe("The supplier's name."),
@@ -532,7 +532,7 @@ export const getPartPurchaseHistoryOperation = defineOperation({
   output: z.object({
     items: z.array(
       z.object({
-        orderId: z.string().describe("The purchase order's id."),
+        orderId: z.string().describe("Purchase order id."),
         orderNumber: z.string().nullable().describe("Its order number."),
         supplierName: z.string().describe("The supplier's name."),
         status: statusSchema,

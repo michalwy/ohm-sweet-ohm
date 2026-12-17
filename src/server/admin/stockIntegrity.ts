@@ -31,7 +31,8 @@ import { prisma } from "@/server/db/prisma";
  * received while the order is not `RECEIVED`; and, since #462, three states the comparisons above
  * cannot see: stored numbers that are "not a number" (`NaN` equals itself, so a part whose stock
  * and movements are both `NaN` shows no drift), locations where started builds reserve more than
- * the location holds, and reservations of started builds without a source location.
+ * the location holds, and reservations of started builds without a source location; and, since
+ * #468, purchase order items whose received quantity differs from the receipts that name them.
  */
 
 /**
@@ -179,6 +180,13 @@ export type OverReservedLocation = PartRef & {
   stored: string;
 };
 export type UnlocatedReservation = PartRef & { buildId: string; reserved: string };
+export type OrderItemReceiptDrift = PartRef & {
+  orderId: string;
+  orderNumber: string | null;
+  itemId: string;
+  received: string;
+  booked: string;
+};
 
 type Section<T> = { rows: T[]; total: number };
 
@@ -190,6 +198,7 @@ export type StockIntegrityReport = {
   notANumber: Section<NotANumberValue>;
   overReservedLocations: Section<OverReservedLocation>;
   unlocatedReservations: Section<UnlocatedReservation>;
+  orderItemReceipts: Section<OrderItemReceiptDrift>;
   /** True when every section is empty. */
   consistent: boolean;
 };
@@ -221,7 +230,16 @@ export async function getStockIntegrityReport(
   const inWorkspace = (column: Prisma.Sql) =>
     options.workspaceId ? Prisma.sql`AND ${column} = ${options.workspaceId}` : Prisma.empty;
 
-  const [partRows, locationRows, negativeRows, orderRows, nanRows, overReservedRows, unlocatedRows] = await Promise.all([
+  const [
+    partRows,
+    locationRows,
+    negativeRows,
+    orderRows,
+    nanRows,
+    overReservedRows,
+    unlocatedRows,
+    orderItemRows
+  ] = await Promise.all([
     prisma.$queryRaw<
       Array<{
         workspaceId: string;
@@ -541,6 +559,46 @@ export async function getStockIntegrityReport(
         ${inWorkspace(Prisma.sql`b."workspaceId"`)}
       GROUP BY w."id", w."name", w."slug", p."id", p."catalogNumber", m."name", b."id"
       ORDER BY w."name", w."id", p."catalogNumber", p."id", b."id"
+      LIMIT ${limit}`,
+
+    // Order items whose received quantity differs from the receipts that name them (#468). Only
+    // items with at least one such receipt are compared: receipts booked before #468 name no item.
+    prisma.$queryRaw<
+      Array<{
+        workspaceId: string;
+        workspaceName: string;
+        workspaceSlug: string;
+        partId: string;
+        catalogNumber: string;
+        manufacturerName: string;
+        orderId: string;
+        orderNumber: string | null;
+        itemId: string;
+        received: string;
+        booked: string;
+        total: bigint;
+      }>
+    >`
+      WITH booked AS (
+        SELECT e."purchaseOrderItemId" AS "itemId", SUM(e."quantity") AS q
+        FROM "InventoryEntry" e
+        WHERE e."purchaseOrderItemId" IS NOT NULL
+          ${inWorkspace(Prisma.sql`e."workspaceId"`)}
+        GROUP BY e."purchaseOrderItemId"
+      )
+      SELECT w."id" AS "workspaceId", w."name" AS "workspaceName", w."slug" AS "workspaceSlug",
+             p."id" AS "partId", p."catalogNumber", m."name" AS "manufacturerName",
+             o."id" AS "orderId", o."orderNumber", i."id" AS "itemId",
+             i."receivedQuantity"::text AS received, booked.q::text AS booked,
+             COUNT(*) OVER () AS total
+      FROM booked
+      JOIN "PurchaseOrderItem" i ON i."id" = booked."itemId"
+      JOIN "PurchaseOrder" o ON o."id" = i."purchaseOrderId"
+      JOIN "Part" p ON p."id" = i."partId"
+      JOIN "Workspace" w ON w."id" = o."workspaceId"
+      JOIN "Organization" m ON m."id" = p."manufacturerId"
+      WHERE i."receivedQuantity" <> booked.q
+      ORDER BY w."name", w."id", o."createdAt", o."id", i."id"
       LIMIT ${limit}`
   ]);
 
@@ -574,6 +632,12 @@ export async function getStockIntegrityReport(
     reserved: decimalText(reserved)
   }));
 
+  const orderItemReceipts = section(orderItemRows, ({ received, booked, ...row }) => ({
+    ...row,
+    received: decimalText(received),
+    booked: decimalText(booked)
+  }));
+
   return {
     partQuantities,
     locationStock,
@@ -582,6 +646,7 @@ export async function getStockIntegrityReport(
     notANumber,
     overReservedLocations,
     unlocatedReservations,
+    orderItemReceipts,
     consistent:
       [
         partQuantities,
@@ -590,7 +655,8 @@ export async function getStockIntegrityReport(
         unclosedReceivedOrders,
         notANumber,
         overReservedLocations,
-        unlocatedReservations
+        unlocatedReservations,
+        orderItemReceipts
       ].every((part) => part.total === 0)
   };
 }

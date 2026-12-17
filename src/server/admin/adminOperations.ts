@@ -138,31 +138,36 @@ export const adminSetRegistrationOpenOperation = defineOperation({
   output: registrationStateSchema
 });
 
+// Short descriptions: these fields are written out in every section of the report (#468).
+const integrityWorkspaceSchema = {
+  workspaceId: z.string().describe("Workspace id."),
+  workspaceName: z.string().describe("Workspace name."),
+  workspaceSlug: z.string().describe("Workspace slug.")
+};
+
 const integrityPartSchema = {
-  workspaceId: z.string().describe("The workspace's id."),
-  workspaceName: z.string().describe("The workspace's name."),
-  workspaceSlug: z.string().describe("The workspace's slug."),
-  partId: z.string().describe("The part's id."),
-  catalogNumber: z.string().describe("The part's catalog number."),
-  manufacturerName: z.string().describe("The part's manufacturer.")
+  ...integrityWorkspaceSchema,
+  partId: z.string().describe("Part id."),
+  catalogNumber: z.string().describe("Catalog number."),
+  manufacturerName: z.string().describe("Manufacturer.")
 };
 
 const integrityLocationSchema = {
   ...integrityPartSchema,
-  locationId: z.string().describe("The storage location's id."),
-  locationName: z.string().describe("The storage location's name.")
+  locationId: z.string().describe("Location id."),
+  locationName: z.string().describe("Location name.")
 };
 
 function integritySection<T extends z.ZodType>(row: T, what: string) {
   return z.object({
     rows: z.array(row).describe(`${what}, at most 500.`),
-    total: z.number().int().describe("How many rows there are in all.")
+    total: z.number().int().describe("Rows in all.")
   });
 }
 
 export const adminGetStockIntegrityOperation = defineOperation({
   name: "admin_get_stock_integrity",
-  description: `${ADMIN_ONLY} Read-only stock integrity report: each stored quantity (part stock, on order, planned, allocated, reserved, in production; stock per location) against the value recomputed from movements, orders, shopping lists and builds, only where they differ; plus negative location balances, orders fully received but not marked received, NaN values, over-reserved locations and reservations without a location.`,
+  description: `${ADMIN_ONLY} Read-only stock integrity report: each stored quantity (part stock, on order, planned, allocated, reserved, in production; stock per location) against the value recomputed from movements, orders, shopping lists and builds, only where they differ; plus negative location balances, orders fully received but not marked received, NaN values, over-reserved locations, reservations without a location, and order items whose received quantity differs from their receipts.`,
   permission: null,
   input: z.object({
     workspaceId: z
@@ -199,10 +204,8 @@ export const adminGetStockIntegrityOperation = defineOperation({
     ),
     unclosedReceivedOrders: integritySection(
       z.object({
-        workspaceId: z.string().describe("The workspace's id."),
-        workspaceName: z.string().describe("The workspace's name."),
-        workspaceSlug: z.string().describe("The workspace's slug."),
-        orderId: z.string().describe("The purchase order's id."),
+        ...integrityWorkspaceSchema,
+        orderId: z.string().describe("Purchase order id."),
         orderNumber: z.string().nullable().describe("The order number; null when it has none."),
         supplierName: z.string().describe("The supplier."),
         status: z.string().describe("The order's status (DRAFT or ORDERED)."),
@@ -212,9 +215,7 @@ export const adminGetStockIntegrityOperation = defineOperation({
     ),
     notANumber: integritySection(
       z.object({
-        workspaceId: z.string().describe("The workspace's id."),
-        workspaceName: z.string().describe("The workspace's name."),
-        workspaceSlug: z.string().describe("The workspace's slug."),
+        ...integrityWorkspaceSchema,
         record: z.string().describe("The table, e.g. Part."),
         recordId: z.string().describe("The row's id."),
         field: z.string().describe("The column.")
@@ -232,10 +233,21 @@ export const adminGetStockIntegrityOperation = defineOperation({
     unlocatedReservations: integritySection(
       z.object({
         ...integrityPartSchema,
-        buildId: z.string().describe("The build's id."),
+        buildId: z.string().describe("Build id."),
         reserved: z.string().describe("Reserved without a location.")
       }),
       "Started builds' reservations without a source location"
+    ),
+    orderItemReceipts: integritySection(
+      z.object({
+        ...integrityPartSchema,
+        orderId: z.string().describe("Purchase order id."),
+        orderNumber: z.string().nullable().describe("Order number; null when none."),
+        itemId: z.string().describe("Order item id."),
+        received: z.string().describe("Its received quantity."),
+        booked: z.string().describe("Sum of the receipts naming it.")
+      }),
+      "Order items whose received quantity differs from the receipts naming them"
     )
   })
 });

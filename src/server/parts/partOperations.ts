@@ -29,7 +29,7 @@ export const partAttributeValueSchema = z.object({
 });
 
 export const partSchema = linkedRecord("part", z.object({
-  id: z.string().describe("The part's id."),
+  id: z.string().describe("Part id."),
   catalogNumber: z
     .string()
     .describe("The manufacturer's catalog number; unique in the workspace with the manufacturer."),
@@ -178,7 +178,7 @@ export const listPartsOperation = defineOperation({
   output: listPageOutputSchema(partSchema)
 });
 
-const partIdInput = z.string().min(1).describe("The part's id.");
+const partIdInput = z.string().min(1).describe("Part id.");
 
 export const getPartOperation = defineOperation({
   name: "get_part",
@@ -301,8 +301,8 @@ export const listLowStockPartsOperation = defineOperation({
   }),
   output: listPageOutputSchema(
     z.object({
-      partId: z.string().describe("The part's id."),
-      catalogNumber: z.string().describe("The part's catalog number."),
+      partId: z.string().describe("Part id."),
+      catalogNumber: z.string().describe("Catalog number."),
       manufacturerName: z.string().describe("The part's manufacturer."),
       description: z.string().nullable().describe("The part's description; null when none."),
       minimumStock: quantity("The minimum"),
