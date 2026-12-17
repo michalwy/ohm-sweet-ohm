@@ -37,8 +37,12 @@ const sourceWording: Record<WorkspaceChoiceSource, { caller: string; where: stri
   }
 };
 
+/**
+ * Written into every workspace tool's input schema, so it is kept short: 116 tools carry it, and
+ * each character costs 116 in the tool list's size budget (#347, #408).
+ */
 export const WORKSPACE_ARGUMENT_DESCRIPTION =
-  "The workspace to act in: its slug or id, as whoami lists them. May be left out when the connection reaches only one workspace.";
+  "Workspace to act in: slug or id (whoami). Optional if the connection reaches only one.";
 
 type WorkspaceChoice = { id: string; name: string; slug: string };
 
