@@ -1,0 +1,61 @@
+"use server";
+
+import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
+import {
+  refreshPartSupplierPrices,
+  setPartSupplierPrice,
+  type PartSupplierPrices,
+  type PriceBreak
+} from "@/server/parts/supplierPrices";
+
+export type SupplierPriceActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+function failure(error: unknown): { ok: false; error: string } {
+  return {
+    ok: false,
+    error: error instanceof Error ? error.message.replaceAll("_", "-") : "database-unavailable"
+  };
+}
+
+/**
+ * The part panel's price list (#421). Opening a part, or its "Refresh prices", asks DigiKey for
+ * the part's prices when the workspace has DigiKey set up and the part was not asked within 24
+ * hours (the owner's rules of 2026-12-16, recorded on #421); otherwise it only reads.
+ */
+export async function getPartPricesOnOpenForWorkspace(input: {
+  workspaceSlug: string;
+  partId: string;
+}): Promise<SupplierPriceActionResult<PartSupplierPrices & { asked: boolean }>> {
+  try {
+    const actor = await getAuthorizedSessionActor(input.workspaceSlug, "parts:read");
+    return { ok: true, data: await refreshPartSupplierPrices(actor, input.partId) };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Sets or, with no breaks, removes a part's price at one supplier, typed in by hand. */
+export async function setPartPriceForWorkspace(input: {
+  workspaceSlug: string;
+  partId: string;
+  supplierId: string;
+  currency: string;
+  supplierSku: string | null;
+  breaks: PriceBreak[];
+}): Promise<SupplierPriceActionResult<PartSupplierPrices>> {
+  try {
+    const actor = await getAuthorizedSessionActor(input.workspaceSlug, "parts:write");
+    return {
+      ok: true,
+      data: await setPartSupplierPrice(actor, {
+        partId: input.partId,
+        supplierId: input.supplierId,
+        currency: input.currency,
+        supplierSku: input.supplierSku,
+        breaks: input.breaks
+      })
+    };
+  } catch (error) {
+    return failure(error);
+  }
+}

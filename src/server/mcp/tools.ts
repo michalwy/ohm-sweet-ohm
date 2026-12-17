@@ -32,6 +32,7 @@ import * as designApi from "@/server/designs/designApi";
 import * as supplierApi from "@/server/integrations/supplierApi";
 import * as attributeApi from "@/server/parts/attributeApi";
 import * as categoryApi from "@/server/parts/categoryApi";
+import * as supplierPricesApi from "@/server/parts/supplierPricesApi";
 import * as purchaseOrderApi from "@/server/purchase-orders/purchaseOrderApi";
 import * as shoppingListApi from "@/server/shopping-lists/shoppingListApi";
 import * as unitApi from "@/server/units/unitApi";
@@ -165,6 +166,10 @@ export const mcpTools: McpTool[] = [
   }),
   defineMcpTool("Delete a part", deletePartImplementation, { readOnly: false, destructive: true }),
   defineMcpTool("Parts below minimum stock", listLowStockPartsImplementation, { readOnly: true }),
+  // Supplier price list (#421): refreshing asks DigiKey
+  defineMcpTool("A part's supplier prices", supplierPricesApi.getPartPricesImplementation, { readOnly: true }),
+  defineMcpTool("Refresh a part's prices", supplierPricesApi.refreshPartPricesImplementation, { readOnly: false, destructive: false, openWorld: true }),
+  defineMcpTool("Set a part's supplier price", supplierPricesApi.setPartPriceImplementation, { readOnly: false, destructive: true, idempotent: true }),
   // Supplier lookup (#285): the search and the attribute lookup call DigiKey or TME
   defineMcpTool("Search supplier parts", supplierApi.searchSupplierPartsImplementation, { readOnly: true, openWorld: true }),
   defineMcpTool("Supplier part attributes", supplierApi.getSupplierPartAttributesImplementation, { readOnly: true, openWorld: true }),

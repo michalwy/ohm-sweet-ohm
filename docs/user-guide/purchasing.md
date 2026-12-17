@@ -39,6 +39,23 @@ Click **Add multiple items** (next to **Add item** in the detail panel) to open 
 **Low Stock** lists the parts below their minimum stock and adds what is missing to a shopping list
 in one step; see *Minimum stock and Low Stock* in [Parts](parts.md).
 
+### Estimated Cost
+
+The list shows what each line will cost, from the parts' [supplier prices](parts.md#supplier-prices),
+and the list's estimated total, in the workspace's primary currency:
+
+- A line is priced at the break its quantity reaches: 150 pieces use the price from 100. A quantity
+  below the first break uses the first break.
+- The supplier is the one the part was last ordered from, when it has a price for the part;
+  otherwise the cheapest. Hover the estimate to see the supplier's unit price, currency and when it
+  was recorded.
+- When another supplier would cost less for the line, the line says **Cheaper at** that supplier,
+  with its cost.
+- Prices in another currency are converted at the latest known exchange rate. A line with no price,
+  or with no rate into the primary currency, is left out of the total, and the total says how many
+  lines that is.
+- Lines already on a purchase order are not estimated; their price is on the order.
+
 ### Converting Items To A Purchase Order
 
 1. Select one or more items using the checkboxes in the detail panel. Items already on a purchase order have a disabled checkbox and cannot be re-converted.

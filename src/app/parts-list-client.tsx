@@ -62,6 +62,7 @@ import {
 } from "@/app/dialog-shell";
 import { PartMovementHistoryDialog } from "@/app/part-movement-history-dialog";
 import { PartStockDialog } from "@/app/part-stock-dialog";
+import { PartSupplierPrices } from "@/app/part-supplier-prices";
 import { QuickAddToPODialog } from "@/app/part-quick-add-po-dialog";
 import { QuickAddToSLDialog } from "@/app/part-quick-add-sl-dialog";
 import { useDebouncedValue } from "@/app/use-debounced-value";
@@ -1965,6 +1966,12 @@ export function PartsListClient({
                   )}
                 </section>
               ) : null}
+              <PartSupplierPrices
+                key={selectedPart.id}
+                canWrite
+                partId={selectedPart.id}
+                workspaceSlug={workspaceSlug}
+              />
               {canReadPurchaseOrders &&
                !partPurchaseOrderHistoryQuery.isLoading &&
                !partPurchaseOrderHistoryQuery.isError &&

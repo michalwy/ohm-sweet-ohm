@@ -1,0 +1,463 @@
+import assert from "node:assert/strict";
+import { after, before, describe, test } from "node:test";
+
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
+import { POST as mcpPost } from "../../src/app/api/mcp/route";
+import { GET as getPrices, PUT as setPrice } from "../../src/app/api/v1/parts/[id]/prices/route";
+import { POST as refreshPrices } from "../../src/app/api/v1/parts/[id]/prices/refresh/route";
+import { GET as searchSupplierParts } from "../../src/app/api/v1/supplier-parts/route";
+import { POST as createList } from "../../src/app/api/v1/shopping-lists/route";
+import { GET as getList } from "../../src/app/api/v1/shopping-lists/[listId]/route";
+import { POST as addItem } from "../../src/app/api/v1/shopping-lists/[listId]/items/route";
+import { prisma } from "../../src/server/db/prisma";
+import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
+import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
+import { PRICE_CHECK_INTERVAL_MS, refreshPartSupplierPrices } from "../../src/server/parts/supplierPrices";
+import { resolveMemberActor } from "../../src/server/access-control/actor";
+import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
+
+/**
+ * The supplier price list (#421): prices saved from DigiKey's search answer with their date, the
+ * owner's request rules (an extra request only on opening or refreshing a part, never twice in
+ * 24 hours), prices typed in by hand, and the shopping list's estimate with the cheaper supplier.
+ * DigiKey is a stub of `fetch` that records every request.
+ */
+
+const base = "http://localhost/api/v1";
+const realFetch = globalThis.fetch;
+const recorded: string[] = [];
+
+const digikeyProduct = {
+  Manufacturer: { Name: "Texas Instruments" },
+  ManufacturerProductNumber: "NE555P",
+  Description: { ProductDescription: "IC OSC SINGLE TIMER 100KHZ 8-DIP" },
+  ProductVariations: [
+    {
+      DigiKeyProductNumber: "296-NE555P-REEL-ND",
+      StandardPricing: [
+        { BreakQuantity: 2000, UnitPrice: 0.2 },
+        { BreakQuantity: 4000, UnitPrice: 0.18 }
+      ]
+    },
+    {
+      DigiKeyProductNumber: "296-1411-5-ND",
+      StandardPricing: [
+        { BreakQuantity: 1, UnitPrice: 0.5 },
+        { BreakQuantity: 10, UnitPrice: 0.42 },
+        { BreakQuantity: 100, UnitPrice: 0.35 }
+      ]
+    }
+  ]
+};
+
+async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const json = (value: unknown) =>
+    new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } });
+
+  recorded.push(url);
+
+  if (url.includes("digikey.com") && url.includes("token")) {
+    return json({ access_token: "digikey-access-token" });
+  }
+
+  if (url.includes("digikey.com")) {
+    return json({ Products: [digikeyProduct], ProductsCount: 1, SearchLocaleUsed: { Currency: "USD" } });
+  }
+
+  return new Response("not stubbed", { status: 500 });
+}
+
+before(() => {
+  globalThis.fetch = digikeyStub as typeof fetch;
+});
+
+after(() => {
+  globalThis.fetch = realFetch;
+});
+
+type Prices = {
+  partId: string;
+  prices: Array<{
+    supplierId: string;
+    supplierName: string;
+    source: string;
+    currency: string;
+    supplierSku: string | null;
+    recordedAt: string;
+    breaks: Array<{ minQuantity: string; unitPrice: string }>;
+  }>;
+  digikeyCheckedAt: string | null;
+  asked?: boolean;
+};
+
+type ListDetail = {
+  primaryCurrency: string;
+  estimatedTotal: string;
+  linesWithoutPrice: number;
+  items: Array<{
+    id: string;
+    partId: string;
+    estimateSupplierName: string | null;
+    estimateUnitPrice: string | null;
+    estimateCurrency: string | null;
+    estimateLineCost: string | null;
+    estimateRecordedAt: string | null;
+    cheaperSupplierName: string | null;
+    cheaperLineCost: string | null;
+  }>;
+};
+
+function params(values: Record<string, string>) {
+  return { params: Promise.resolve(values) };
+}
+
+function request(url: string, token: string, method = "GET", body?: unknown) {
+  return new Request(url, {
+    method,
+    headers: { ...bearer(token), "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+async function ok<T>(response: Response): Promise<T> {
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  return body as T;
+}
+
+async function errorCode(response: Response) {
+  return ((await response.json()) as { error: { code: string } }).error.code;
+}
+
+async function fixture(label: string, digikey = true) {
+  const { workspace, owner } = await createApiTestWorkspace(label);
+  const suffix = uniqueSuffix();
+
+  await prisma.workspace.update({ where: { id: workspace.id }, data: { primaryCurrency: "USD" } });
+
+  if (digikey) {
+    await upsertWorkspaceDigiKeyIntegration({
+      workspaceId: workspace.id,
+      clientId: "digikey-client",
+      clientSecret: "digikey-secret"
+    });
+    await setWorkspaceActiveSupplierProvider({ workspaceId: workspace.id, provider: "digikey" });
+  }
+
+  const unit = await prisma.unit.create({
+    data: { workspaceId: workspace.id, name: `pcs-${suffix}`, normalizedName: `pcs-${suffix}`, symbol: "pcs", allowsFraction: false }
+  });
+  const maker = await prisma.organization.create({
+    data: {
+      workspaceId: workspace.id,
+      name: "Texas Instruments",
+      normalizedName: "texas instruments",
+      roles: { create: [{ role: "manufacturer" }] }
+    }
+  });
+  const part = await prisma.part.create({
+    data: { workspaceId: workspace.id, unitId: unit.id, manufacturerId: maker.id, catalogNumber: "NE555P" }
+  });
+  const other = await prisma.part.create({
+    data: { workspaceId: workspace.id, unitId: unit.id, manufacturerId: maker.id, catalogNumber: "LM358P" }
+  });
+  const mouser = await prisma.organization.create({
+    data: {
+      workspaceId: workspace.id,
+      name: "Mouser",
+      normalizedName: "mouser",
+      roles: { create: [{ role: "supplier" }] }
+    }
+  });
+  const { value: token } = await createTestToken(owner.id, workspace.id, { access: "read-write" });
+  const { value: readOnly } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+  const actor = await resolveMemberActor({ userId: owner.id, workspace: { id: workspace.id } });
+  assert.ok(actor);
+
+  return { workspace, owner, part, other, mouser, token, readOnly, actor };
+}
+
+async function shoppingList(token: string, lines: Array<{ partId: string; quantity: string }>) {
+  const list = await ok<{ id: string }>(
+    await createList(request(`${base}/shopping-lists`, token, "POST", { name: `List ${uniqueSuffix()}` }))
+  );
+
+  for (const line of lines) {
+    await ok(
+      await addItem(
+        request(`${base}/shopping-lists/${list.id}/items`, token, "POST", line),
+        params({ listId: list.id })
+      )
+    );
+  }
+
+  return ok<ListDetail>(
+    await getList(request(`${base}/shopping-lists/${list.id}`, token), params({ listId: list.id }))
+  );
+}
+
+describe("supplier price list (#421)", () => {
+  test("a DigiKey search saves the part's price breaks with their date, from the answer it already has", async () => {
+    const ws = await fixture("prices-lookup");
+
+    recorded.length = 0;
+    const search = await ok<{ items: Array<Record<string, unknown>> }>(
+      await searchSupplierParts(request(`${base}/supplier-parts?query=NE555P`, ws.token))
+    );
+
+    // Only the search itself: the token and one keyword search, nothing more.
+    assert.equal(recorded.length, 2);
+    assert.ok(!("prices" in search.items[0]), "search_supplier_parts does not grow a prices field");
+
+    const prices = await ok<Prices>(
+      await getPrices(request(`${base}/parts/${ws.part.id}/prices`, ws.token), params({ id: ws.part.id }))
+    );
+
+    assert.equal(prices.prices.length, 1);
+    const [entry] = prices.prices;
+    assert.equal(entry.supplierName, "DigiKey");
+    assert.equal(entry.source, "DIGIKEY");
+    assert.equal(entry.currency, "USD");
+    // The cut-tape variation (from 1 piece), not the reel (from 2,000).
+    assert.equal(entry.supplierSku, "296-1411-5-ND");
+    assert.deepEqual(entry.breaks, [
+      { minQuantity: "1", unitPrice: "0.5000" },
+      { minQuantity: "10", unitPrice: "0.4200" },
+      { minQuantity: "100", unitPrice: "0.3500" }
+    ]);
+    assert.ok(Date.now() - Date.parse(entry.recordedAt) < 60_000);
+    assert.ok(prices.digikeyCheckedAt, "the lookup counts as asking for the part");
+
+    // The DigiKey supplier is an organization with the supplier role.
+    const supplier = await prisma.organization.findUniqueOrThrow({
+      where: { id: entry.supplierId },
+      select: { roles: { select: { role: true } } }
+    });
+    assert.deepEqual(supplier.roles.map((row) => row.role), ["supplier"]);
+
+    // A part the answer does not name gets nothing.
+    const other = await ok<Prices>(
+      await getPrices(request(`${base}/parts/${ws.other.id}/prices`, ws.token), params({ id: ws.other.id }))
+    );
+    assert.deepEqual(other.prices, []);
+  });
+
+  test("opening a part asks DigiKey at most once in 24 hours, never read-only, never without DigiKey set up", async () => {
+    const ws = await fixture("prices-refresh");
+    const start = new Date();
+
+    // A read-only token may read prices but never makes DigiKey be asked (a search needs parts:write).
+    recorded.length = 0;
+    const readOnly = await ok<Prices>(
+      await refreshPrices(
+        request(`${base}/parts/${ws.part.id}/prices/refresh`, ws.readOnly, "POST"),
+        params({ id: ws.part.id })
+      )
+    );
+    assert.equal(readOnly.asked, false);
+    assert.equal(recorded.length, 0);
+
+    recorded.length = 0;
+    const first = await refreshPartSupplierPrices(ws.actor, ws.part.id, start);
+    assert.equal(first.asked, true);
+    assert.equal(recorded.filter((url) => !url.includes("token")).length, 1);
+    assert.equal(first.prices[0]?.breaks.length, 3);
+
+    recorded.length = 0;
+    const again = await ok<Prices>(
+      await refreshPrices(
+        request(`${base}/parts/${ws.part.id}/prices/refresh`, ws.readOnly, "POST"),
+        params({ id: ws.part.id })
+      )
+    );
+    assert.equal(again.asked, false);
+    assert.equal(recorded.length, 0);
+
+    const nextDay = new Date(start.getTime() + PRICE_CHECK_INTERVAL_MS + 1000);
+    recorded.length = 0;
+    const later = await refreshPartSupplierPrices(ws.actor, ws.part.id, nextDay);
+    assert.equal(later.asked, true);
+    assert.equal(recorded.filter((url) => !url.includes("token")).length, 1);
+    assert.equal(later.prices[0]?.recordedAt, nextDay.toISOString());
+
+    // A part DigiKey does not sell is still recorded as asked.
+    recorded.length = 0;
+    const unknown = await refreshPartSupplierPrices(ws.actor, ws.other.id, start);
+    assert.equal(unknown.asked, true);
+    assert.deepEqual(unknown.prices, []);
+    assert.ok(unknown.digikeyCheckedAt);
+    assert.equal((await refreshPartSupplierPrices(ws.actor, ws.other.id, start)).asked, false);
+
+    const none = await fixture("prices-no-digikey", false);
+    recorded.length = 0;
+    const skipped = await refreshPartSupplierPrices(none.actor, none.part.id);
+    assert.equal(skipped.asked, false);
+    assert.equal(recorded.length, 0);
+  });
+
+  test("prices typed in by hand are validated, replaced and removed", async () => {
+    const ws = await fixture("prices-manual", false);
+    const url = `${base}/parts/${ws.part.id}/prices`;
+    const put = (token: string, body: unknown) =>
+      setPrice(request(url, token, "PUT", body), params({ id: ws.part.id }));
+
+    const bad = [
+      [{ supplierId: ws.mouser.id, currency: "dollars", breaks: [{ minQuantity: "1", unitPrice: "1" }] }, "invalid-currency"],
+      [{ supplierId: ws.mouser.id, currency: "USD", breaks: [{ minQuantity: "0", unitPrice: "1" }] }, "invalid-price-break"],
+      [{ supplierId: ws.mouser.id, currency: "USD", breaks: [{ minQuantity: "1", unitPrice: "-1" }] }, "invalid-price-break"],
+      [{ supplierId: ws.mouser.id, currency: "USD", breaks: [{ minQuantity: "1", unitPrice: "abc" }] }, "invalid-price-break"],
+      [
+        {
+          supplierId: ws.mouser.id,
+          currency: "USD",
+          breaks: [
+            { minQuantity: "10", unitPrice: "1" },
+            { minQuantity: "10", unitPrice: "2" }
+          ]
+        },
+        "invalid-price-break"
+      ]
+    ] as const;
+
+    for (const [body, code] of bad) {
+      const response = await put(ws.token, body);
+      assert.equal(response.status, 400, JSON.stringify(body));
+      assert.equal(await errorCode(response), code);
+    }
+
+    const missing = await put(ws.token, { supplierId: "nope", currency: "USD", breaks: [{ minQuantity: "1", unitPrice: "1" }] });
+    assert.equal(missing.status, 404);
+    assert.equal(await errorCode(missing), "organization-not-found");
+
+    const denied = await put(ws.readOnly, { supplierId: ws.mouser.id, currency: "USD", breaks: [] });
+    assert.equal(denied.status, 403);
+
+    const saved = await ok<Prices>(
+      await put(ws.token, {
+        supplierId: ws.mouser.id,
+        currency: "eur",
+        supplierSku: "595-NE555P",
+        breaks: [
+          { minQuantity: "100", unitPrice: "0.3" },
+          { minQuantity: "1", unitPrice: "0.45004" }
+        ]
+      })
+    );
+    assert.equal(saved.prices[0].source, "MANUAL");
+    assert.equal(saved.prices[0].currency, "EUR");
+    // Kept with 4 decimals (#414), smallest quantity first.
+    assert.deepEqual(saved.prices[0].breaks, [
+      { minQuantity: "1", unitPrice: "0.4500" },
+      { minQuantity: "100", unitPrice: "0.3000" }
+    ]);
+
+    const replaced = await ok<Prices>(
+      await put(ws.token, { supplierId: ws.mouser.id, currency: "USD", breaks: [{ minQuantity: "1", unitPrice: "0.4" }] })
+    );
+    assert.equal(replaced.prices.length, 1);
+    assert.deepEqual(replaced.prices[0].breaks, [{ minQuantity: "1", unitPrice: "0.4000" }]);
+
+    const removed = await ok<Prices>(await put(ws.token, { supplierId: ws.mouser.id, currency: "USD", breaks: [] }));
+    assert.deepEqual(removed.prices, []);
+  });
+
+  test("a shopping list line of 150 is priced at the 100-piece break, and a cheaper supplier is pointed out", async () => {
+    const ws = await fixture("prices-estimate");
+
+    // DigiKey's breaks come from a lookup; Mouser's are typed in and cheaper from 100 pieces.
+    await refreshPartSupplierPrices(ws.actor, ws.part.id);
+    await ok(
+      await setPrice(
+        request(`${base}/parts/${ws.part.id}/prices`, ws.token, "PUT", {
+          supplierId: ws.mouser.id,
+          currency: "USD",
+          breaks: [
+            { minQuantity: "1", unitPrice: "0.6" },
+            { minQuantity: "100", unitPrice: "0.3" }
+          ]
+        }),
+        params({ id: ws.part.id })
+      )
+    );
+
+    // The part was last ordered from DigiKey, so DigiKey is the estimate's supplier.
+    const digikey = await prisma.organization.findFirstOrThrow({
+      where: { workspaceId: ws.workspace.id, name: "DigiKey" },
+      select: { id: true }
+    });
+    await prisma.purchaseOrder.create({
+      data: {
+        workspaceId: ws.workspace.id,
+        supplierId: digikey.id,
+        status: "ORDERED",
+        orderedAt: new Date(),
+        currency: "USD",
+        items: { create: [{ partId: ws.part.id, quantity: "10", unitPrice: "0.42" }] }
+      }
+    });
+
+    const list = await shoppingList(ws.token, [
+      { partId: ws.part.id, quantity: "150" },
+      { partId: ws.other.id, quantity: "5" }
+    ]);
+    const line = list.items.find((item) => item.partId === ws.part.id);
+    const unpriced = list.items.find((item) => item.partId === ws.other.id);
+
+    assert.ok(line && unpriced);
+    assert.equal(line.estimateSupplierName, "DigiKey");
+    assert.equal(line.estimateUnitPrice, "0.35");
+    assert.equal(line.estimateCurrency, "USD");
+    assert.equal(line.estimateLineCost, "52.50");
+    assert.ok(line.estimateRecordedAt);
+    assert.equal(line.cheaperSupplierName, "Mouser");
+    assert.equal(line.cheaperLineCost, "45.00");
+
+    assert.equal(unpriced.estimateSupplierName, null);
+    assert.equal(unpriced.estimateLineCost, null);
+
+    assert.equal(list.primaryCurrency, "USD");
+    assert.equal(list.estimatedTotal, "52.50");
+    assert.equal(list.linesWithoutPrice, 1);
+  });
+
+  test("without an earlier order the cheapest supplier is the estimate; MCP reads and sets prices", async () => {
+    const ws = await fixture("prices-mcp", false);
+    const transport = new StreamableHTTPClientTransport(new URL("http://localhost/api/mcp"), {
+      requestInit: { headers: bearer(ws.token) },
+      fetch: async (input, init) => mcpPost(new Request(input, init))
+    });
+    const client = new Client({ name: "oso-prices-test", version: "1.0.0" });
+    await client.connect(transport);
+
+    try {
+      const set = await client.callTool({
+        name: "set_part_price",
+        arguments: {
+          id: ws.part.id,
+          supplierId: ws.mouser.id,
+          currency: "USD",
+          breaks: [{ minQuantity: "1", unitPrice: "0.25" }]
+        }
+      });
+      assert.ok(!set.isError, JSON.stringify(set.content));
+
+      const read = await client.callTool({ name: "get_part_prices", arguments: { id: ws.part.id } });
+      const body = read.structuredContent as Prices;
+      assert.equal(body.prices[0].supplierName, "Mouser");
+
+      const refreshed = await client.callTool({ name: "refresh_part_prices", arguments: { id: ws.part.id } });
+      assert.equal((refreshed.structuredContent as Prices).asked, false, "no DigiKey set up");
+    } finally {
+      await client.close();
+    }
+
+    const list = await shoppingList(ws.token, [{ partId: ws.part.id, quantity: "4" }]);
+    assert.equal(list.items[0].estimateSupplierName, "Mouser");
+    assert.equal(list.items[0].estimateLineCost, "1.00");
+    assert.equal(list.items[0].cheaperSupplierName, null);
+    assert.equal(list.estimatedTotal, "1.00");
+    assert.equal(list.linesWithoutPrice, 0);
+  });
+});

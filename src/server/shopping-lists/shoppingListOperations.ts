@@ -64,7 +64,21 @@ export const shoppingListItemSchema = z.object({
   orderedInPurchaseOrderSupplierName: z
     .string()
     .nullable()
-    .describe("That purchase order's supplier.")
+    .describe("That purchase order's supplier."),
+  // The estimate from the parts' supplier price lists (#421); all null for an ordered or unpriced line.
+  estimateSupplierName: z
+    .string()
+    .nullable()
+    .describe("Supplier the line is estimated at: the one last ordered from if it has a price, else the cheapest."),
+  estimateUnitPrice: z.string().nullable().describe("Its unit price at the line's quantity break."),
+  estimateCurrency: z.string().nullable().describe("That price's currency."),
+  estimateLineCost: z
+    .string()
+    .nullable()
+    .describe("Line cost in the primary currency; null without an exchange rate."),
+  estimateRecordedAt: z.string().nullable().describe("When that price was recorded (ISO 8601)."),
+  cheaperSupplierName: z.string().nullable().describe("A supplier that is cheaper for the line."),
+  cheaperLineCost: z.string().nullable().describe("The line's cost there, primary currency.")
 });
 
 export const shoppingListSchema = linkedRecord("shopping-list", z.object({
@@ -73,7 +87,10 @@ export const shoppingListSchema = linkedRecord("shopping-list", z.object({
   description: z.string().nullable().describe("The list's description; null when unset."),
   createdAt: z.iso.datetime().describe("When the list was created (ISO 8601, UTC)."),
   updatedAt: z.iso.datetime().describe("When the list last changed (ISO 8601, UTC)."),
-  items: z.array(shoppingListItemSchema).describe("The list's items, oldest first.")
+  items: z.array(shoppingListItemSchema).describe("The list's items, oldest first."),
+  primaryCurrency: z.string().describe("The currency of the estimates."),
+  estimatedTotal: z.string().describe("Sum of the lines' estimated costs."),
+  linesWithoutPrice: z.number().int().describe("Open lines left out of the total: no price or no rate.")
 }));
 
 export const listShoppingListsOperation = defineOperation({

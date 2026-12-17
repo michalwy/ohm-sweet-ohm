@@ -19,3 +19,8 @@ send the supplier exactly what the add-part dialog sends, but can never read or 
 credentials. A search needs the **parts:write** permission, as adding a part does. They can also
 ask whether each provider is set up and which one is active (`get_supplier_integrations`): the
 answer is a yes or no per provider, never any part of a credential.
+
+DigiKey's search answers carry prices, and OSO saves them to the parts' supplier price lists
+([Supplier Prices](parts.md#supplier-prices)). Beyond the searches you make, OSO asks DigiKey for a
+part's prices only when the part is opened or its prices are refreshed, never for many parts at
+once, and not again within 24 hours for the same part. TME is not asked for prices yet.

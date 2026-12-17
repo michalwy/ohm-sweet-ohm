@@ -60,6 +60,8 @@ model Part {
   pinnedByBomLineItems       BomLineItem[]               @relation("BomLineItemPinnedPart")
   buildLineAllocations       BuildLineAllocation[]
   buildDesignatorAssignments BuildDesignatorAssignment[]
+  supplierPrices             PartSupplierPrice[]
+  supplierPriceChecks        PartSupplierPriceCheck[]
 
   @@unique([workspaceId, manufacturerId, catalogNumber])
   @@index([workspaceId, catalogNumber])
@@ -481,6 +483,7 @@ model Organization {
   manufacturedParts                Part[]                            @relation("PartManufacturer")
   purchaseOrders                   PurchaseOrder[]                   @relation("PurchaseOrderSupplier")
   supplierManufacturerMappingStats SupplierManufacturerMappingStat[]
+  partPrices                       PartSupplierPrice[]
 
   @@unique([workspaceId, normalizedName])
   @@index([workspaceId, name])
@@ -784,6 +787,8 @@ model Workspace {
   shoppingLists                    ShoppingList[]
   purchaseOrders                   PurchaseOrder[]
   exchangeRates                    WorkspaceExchangeRate[]
+  partSupplierPrices               PartSupplierPrice[]
+  partSupplierPriceChecks          PartSupplierPriceCheck[]
   designs                          Design[]
   designRevisions                  DesignRevision[]
   bomLineItems                     BomLineItem[]
@@ -1299,5 +1304,66 @@ model FeedbackReport {
 
   @@index([status, createdAt])
   @@index([userId])
+  @@index([workspaceId])
+}
+
+/// Where a part's supplier price came from (#421): typed in by hand, or read from a DigiKey or TME
+/// lookup's answer.
+enum PartPriceSource {
+  MANUAL
+  DIGIKEY
+  TME
+}
+
+/// A part's price at one supplier (#421, the owner's decision Q18): the supplier's quantity breaks,
+/// in one currency, as recorded on `recordedAt`. One entry per part and supplier; a new lookup or a
+/// hand edit replaces it.
+model PartSupplierPrice {
+  id          String          @id @default(cuid())
+  workspaceId String
+  partId      String
+  supplierId  String
+  source      PartPriceSource
+  currency    String
+  /// The supplier's own catalog number for the part (e.g. a DigiKey part number); null when unknown.
+  supplierSku String?
+  recordedAt  DateTime
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  workspace Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  part      Part                     @relation(fields: [partId], references: [id], onDelete: Cascade)
+  supplier  Organization             @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  breaks    PartSupplierPriceBreak[]
+
+  @@unique([partId, supplierId])
+  @@index([workspaceId, partId])
+  @@index([supplierId])
+}
+
+/// One quantity break: from `minQuantity` units on, each costs `unitPrice` (net, the entry's currency).
+model PartSupplierPriceBreak {
+  id          String  @id @default(cuid())
+  priceId     String
+  minQuantity Decimal @db.Decimal
+  unitPrice   Decimal @db.Decimal(65, 4)
+
+  price PartSupplierPrice @relation(fields: [priceId], references: [id], onDelete: Cascade)
+
+  @@unique([priceId, minQuantity])
+}
+
+/// When a part's prices were last asked of a supplier integration (#421): a part is not asked again
+/// for 24 hours, whether the answer had a price or not (the owner, 2026-12-16).
+model PartSupplierPriceCheck {
+  workspaceId String
+  partId      String
+  provider    PartPriceSource
+  checkedAt   DateTime
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  part      Part      @relation(fields: [partId], references: [id], onDelete: Cascade)
+
+  @@id([partId, provider])
   @@index([workspaceId])
 }

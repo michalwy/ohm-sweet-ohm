@@ -28,6 +28,7 @@ type DigiKeySearchApiResult = {
 };
 
 export type DigiKeyPartSearchItem = SupplierPartSearchItem;
+type SupplierItemPrices = NonNullable<SupplierPartSearchItem["prices"]>;
 export type DigiKeyPartSearchResult = SupplierPartSearchResult;
 
 export async function getWorkspaceDigiKeyIntegration(workspaceId: string) {
@@ -123,9 +124,12 @@ export async function searchDigiKeyParts(
 
   const payload = (await response.json()) as DigiKeySearchApiResult;
   const rawProducts = getSearchProducts(payload);
+  // The request asks for USD (X-DIGIKEY-Locale-Currency); the answer says which it used (#421).
+  const searchCurrency =
+    getStringValue(payload as Record<string, unknown>, "SearchLocaleUsed.Currency") ?? "USD";
 
   const mapped = rawProducts
-    .map((product) => {
+    .map((product): DigiKeyPartSearchItem | null => {
       const manufacturerName =
         getStringValue(
           product,
@@ -193,9 +197,10 @@ export async function searchDigiKeyParts(
       return {
         manufacturerName,
         catalogNumber,
-        description,
+        description: description ?? catalogNumber,
         sourceCategory: sourceCategory ?? null,
-        sourceAttributes
+        sourceAttributes,
+        prices: extractDigiKeyPrices(product, searchCurrency)
       };
     })
     .filter((item): item is DigiKeyPartSearchItem => item !== null);
@@ -254,6 +259,54 @@ async function fetchDigiKeyAccessToken(clientId: string, clientSecret: string) {
 
   const payload = (await response.json()) as DigiKeyTokenResponse;
   return payload.access_token ?? null;
+}
+
+/**
+ * A product's standard price breaks from the keyword search answer (#421): the product variation
+ * (packaging) whose breaks start at the smallest quantity — usually cut tape from 1 piece — with
+ * its DigiKey part number; null when the answer has no prices for it. Older answers carry
+ * `StandardPricing` on the product itself.
+ */
+export function extractDigiKeyPrices(
+  product: Record<string, unknown>,
+  currency: string
+): SupplierItemPrices | null {
+  type Candidate = { sku: string | null; breaks: Array<{ minQuantity: string; unitPrice: string }> };
+
+  const readBreaks = (value: unknown) =>
+    (Array.isArray(value) ? value : []).flatMap((row) => {
+      if (typeof row !== "object" || row === null) return [];
+      const record = row as Record<string, unknown>;
+      const quantity = Number(record.BreakQuantity ?? record.breakQuantity);
+      const price = Number(record.UnitPrice ?? record.unitPrice);
+      return Number.isFinite(quantity) && quantity > 0 && Number.isFinite(price) && price >= 0
+        ? [{ minQuantity: String(quantity), unitPrice: String(price) }]
+        : [];
+    });
+
+  const variations = Array.isArray(product.ProductVariations) ? product.ProductVariations : [];
+  const candidates: Candidate[] = variations.flatMap((variation) => {
+    if (typeof variation !== "object" || variation === null) return [];
+    const record = variation as Record<string, unknown>;
+    const breaks = readBreaks(record.StandardPricing);
+    return breaks.length > 0
+      ? [{ sku: getStringValue(record, "DigiKeyProductNumber") ?? null, breaks }]
+      : [];
+  });
+  const own = readBreaks(product.StandardPricing);
+
+  if (own.length > 0) {
+    candidates.push({ sku: getStringValue(product, "DigiKeyProductNumber", "DigiKeyPartNumber"), breaks: own });
+  }
+
+  const best = candidates
+    .map((candidate) => ({
+      ...candidate,
+      breaks: [...candidate.breaks].sort((a, b) => Number(a.minQuantity) - Number(b.minQuantity))
+    }))
+    .sort((a, b) => Number(a.breaks[0].minQuantity) - Number(b.breaks[0].minQuantity))[0];
+
+  return best ? { currency: currency.toUpperCase(), supplierSku: best.sku, breaks: best.breaks } : null;
 }
 
 function getSearchProducts(payload: DigiKeySearchApiResult) {

@@ -15,6 +15,10 @@ import { organizationSchema } from "@/server/organizations/organizationOperation
 import { attributeSchema, effectiveAttributeSchema } from "@/server/parts/attributeOperations";
 import { partCategorySchema } from "@/server/parts/categoryOperations";
 import { partSchema } from "@/server/parts/partOperations";
+import {
+  partSupplierPriceEntriesSchema,
+  partSupplierPricesSchema
+} from "@/server/parts/supplierPriceOperations";
 import { purchaseOrderSchema } from "@/server/purchase-orders/purchaseOrderOperations";
 import {
   shoppingListItemSchema,
@@ -56,6 +60,13 @@ export const sharedShapes: readonly SharedShape[] = [
   { noun: "A purchase order", describedBy: "get_purchase_order", schema: purchaseOrderSchema },
   { noun: "A build", describedBy: "get_build", schema: buildSchema },
   { noun: "A part", describedBy: "get_part", schema: partSchema },
+  { noun: "A part's price list", describedBy: "get_part_prices", schema: partSupplierPricesSchema },
+  {
+    noun: "The price entries",
+    describedBy: "get_part_prices",
+    at: "its prices",
+    schema: partSupplierPriceEntriesSchema
+  },
   {
     noun: "An effective attribute",
     describedBy: "get_category_attributes",
