@@ -1,14 +1,24 @@
 import { z } from "zod";
 
-import { adminUserSchema, registrationStateSchema } from "@/server/admin/adminOperations";
+import {
+  adminDeletionResultSchema,
+  adminUserSchema,
+  registrationStateSchema
+} from "@/server/admin/adminOperations";
 import { adminWorkspaceSchema } from "@/server/admin/adminWorkspaceOperations";
-import { buildSchema } from "@/server/builds/buildOperations";
+import {
+  buildSchema,
+  buildStateResultSchema,
+  locationRefSchema,
+  storageLocationSchema
+} from "@/server/builds/buildOperations";
 import {
   bomLineItemSchema,
   designRevisionSchema,
   designSchema
 } from "@/server/designs/designOperations";
 import { feedbackDetailSchema } from "@/server/feedback/feedbackOperations";
+import { supplierSourceAttributeSchema } from "@/server/integrations/supplierOperations";
 import { inventoryEntrySchema } from "@/server/inventory/inventoryOperations";
 import { locationSchema } from "@/server/inventory/locationOperations";
 import { organizationSchema } from "@/server/organizations/organizationOperations";
@@ -31,6 +41,7 @@ import {
 import { unitSchema } from "@/server/units/unitOperations";
 import {
   actorWorkspaceSummarySchema,
+  displayPreferencesSchema,
   userWorkspaceSchema,
   workspaceDetailsSchema
 } from "@/server/workspaces/workspaceOperations";
@@ -104,6 +115,32 @@ export const sharedShapes: readonly SharedShape[] = [
     describedBy: "whoami",
     at: "its workspace",
     schema: actorWorkspaceSummarySchema
+  },
+  // #510: more of them, to make room for create_part_from_supplier and create_parts.
+  {
+    noun: "A location's id, name and path",
+    describedBy: "get_build_assembly_list",
+    at: "each unit entry's sourceLocation",
+    schema: locationRefSchema
+  },
+  { noun: "A build's id and state", describedBy: "start_build", schema: buildStateResultSchema },
+  {
+    noun: "A location's tree entry",
+    describedBy: "get_build_create_options",
+    at: "each of its locations",
+    schema: storageLocationSchema
+  },
+  {
+    noun: "The display preferences",
+    describedBy: "get_display_preferences",
+    schema: displayPreferencesSchema
+  },
+  { noun: "What was deleted", describedBy: "admin_delete_user", schema: adminDeletionResultSchema },
+  {
+    noun: "A supplier attribute",
+    describedBy: "search_supplier_parts",
+    at: "each of its items' sourceAttributes",
+    schema: supplierSourceAttributeSchema
   },
   { noun: "A shopping list", describedBy: "get_shopping_list", schema: shoppingListSchema },
   {

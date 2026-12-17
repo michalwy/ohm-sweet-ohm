@@ -23,7 +23,7 @@ const unitStatusSchema = z
   .enum(["not_started", "in_progress", "complete"])
   .describe("How far one physical unit is assembled.");
 
-const locationRefSchema = z.object({
+export const locationRefSchema = z.object({
   id: z.string().describe("The storage location's id."),
   name: z.string().describe("The location's name."),
   path: z.string().describe('The location\'s full path, e.g. "Warehouse / Shelf A / Drawer 5".')
@@ -34,7 +34,7 @@ const partRefSchema = z.object({
   catalogNumber: z.string().describe("Catalog number.")
 });
 
-const storageLocationSchema = z.object({
+export const storageLocationSchema = z.object({
   id: z.string().describe("The storage location's id."),
   parentId: z.string().nullable().describe("The parent location's id; null at the top level."),
   name: z.string().describe("The location's name."),
@@ -239,7 +239,7 @@ export const buildSchema = linkedRecord("build", z.object({
     .describe("While allocating: entries that stock moved under since they were saved, so start_build would refuse them.")
 }));
 
-const buildStateResultSchema = z.object({
+export const buildStateResultSchema = z.object({
   buildId: z.string().describe("Build id."),
   state: buildStateSchema
 });
