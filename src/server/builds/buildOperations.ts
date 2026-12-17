@@ -385,7 +385,7 @@ export const reassignBuildDesignatorOperation = defineOperation({
     buildId: buildIdSchema,
     assignmentId: z.string().min(1).describe("The designator assignment's id."),
     partId: partIdSchema,
-    sourceLocationId: z.string().nullable().describe("The storage location to take it from.")
+    sourceLocationId: z.string().min(1).describe("The storage location to take it from.")
   }),
   output: buildSchema
 });

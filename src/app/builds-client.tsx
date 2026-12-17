@@ -95,6 +95,8 @@ export type BuildsCopy = {
   unitsReceivedToast: string;
   buildHasNoFinishedUnits: string;
   noUnitsToReceive: string;
+  nothingToAssemble: string;
+  sourceLocationRequired: string;
   createdAt: string;
   close: string;
   cancel: string;
@@ -221,6 +223,8 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "part-does-not-match-spec": return copy.partDoesNotMatchSpec;
     case "build-has-no-finished-units": return copy.buildHasNoFinishedUnits;
     case "no-units-to-receive": return copy.noUnitsToReceive;
+    case "nothing-to-assemble": return copy.nothingToAssemble;
+    case "source-location-required": return copy.sourceLocationRequired;
     case "workspace-permission-denied": return copy.permissionDenied;
     case "database-unavailable": return copy.databaseUnavailable;
     // A failure the server could not complete, with its detail kept in the server log (#379).
