@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
 import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
+import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { parseDecimalInput } from "@/server/numbers";
@@ -1525,7 +1526,21 @@ export async function receiveItems(input: {
   timeZone?: string | null;
   /** A rate typed by hand for this receipt: 1 of the order's currency in the primary one (#411). */
   exchangeRate?: string | null;
-}) {
+  /**
+   * The caller's request id (#469): a receive already applied under it books nothing and answers
+   * what it answered, before any check its repeat would now fail (the order may be received).
+   */
+  once?: Omit<AppliedRequestKey, "workspaceId">;
+}): Promise<{ overDeliveries: OverDelivery[] }> {
+  const onceKey: AppliedRequestKey = {
+    workspaceId: input.workspaceId,
+    operation: input.once?.operation ?? "receive",
+    requestId: input.once?.requestId ?? null,
+    request: input.once?.request ?? null
+  };
+  const applied = await findAppliedRequest<{ overDeliveries: OverDelivery[] }>(onceKey);
+  if (applied) return applied.result;
+
   if (input.items.length === 0) {
     throw new Error("no-items-to-receive");
   }
@@ -1570,7 +1585,7 @@ export async function receiveItems(input: {
   // refused item leaves no trace of the others and an overlapping receive of the same order
   // sees what this one received (#370). Its work grows with the delivery, so it has the longer
   // limit (#379).
-  return prisma.$transaction(async (tx) => {
+  return bookOnce(onceKey, async (tx) => {
     const orderPricing = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderReceivable(orderPricing.status);
     await lockOrderParts(tx, input.workspaceId, input.orderId);

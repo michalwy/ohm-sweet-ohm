@@ -339,13 +339,16 @@ export const markPurchaseOrderOrderedImplementation = implementOperation(
 export const receivePurchaseOrderItemsImplementation = implementOperation(
   receivePurchaseOrderItemsOperation,
   async (actor, input) => {
+    const { requestId, ...request } = input;
     const { overDeliveries } = await receiveItems({
       workspaceId: actor.workspace.id,
       orderId: input.orderId,
       createdByUserId: actor.user.id,
       items: input.items,
       timeZone: input.timeZone,
-      exchangeRate: input.exchangeRate
+      exchangeRate: input.exchangeRate,
+      // Received once per request id (#469).
+      once: { requestId, operation: receivePurchaseOrderItemsOperation.name, request }
     });
 
     return { overDeliveries, purchaseOrder: await readPurchaseOrder(actor, input.orderId) };

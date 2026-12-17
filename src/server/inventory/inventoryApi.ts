@@ -1,9 +1,10 @@
 import "server-only";
 
 import { implementOperation } from "@/server/api/execute";
+import { bookOnce } from "@/server/db/appliedRequests";
 import {
   assertPartInWorkspace,
-  createInventoryEntry,
+  createInventoryEntryWithinTx,
   getInventoryEntryDetail,
   getPartInventoryHistoryPage,
   getPartStockBalances
@@ -33,13 +34,21 @@ import { postStockTake, previewStockTake } from "@/server/inventory/stockTake";
 export const createInventoryEntryImplementation = implementOperation(
   createInventoryEntryOperation,
   async (actor, input) => {
-    const entry = await createInventoryEntry({
-      workspaceId: actor.workspace.id,
-      ...input,
-      createdByUserId: actor.user.id
-    });
+    const { requestId, ...request } = input;
+    // Booked once per request id (#469): a repeat answers with the movement the first call booked.
+    const { entryId } = await bookOnce(
+      { workspaceId: actor.workspace.id, requestId, operation: createInventoryEntryOperation.name, request },
+      async (tx) => {
+        const entry = await createInventoryEntryWithinTx(tx, {
+          workspaceId: actor.workspace.id,
+          ...request,
+          createdByUserId: actor.user.id
+        });
+        return { entryId: entry.id };
+      }
+    );
 
-    return getInventoryEntryDetail({ workspaceId: actor.workspace.id, entryId: entry.id });
+    return getInventoryEntryDetail({ workspaceId: actor.workspace.id, entryId });
   }
 );
 

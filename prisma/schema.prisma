@@ -826,6 +826,7 @@ model Workspace {
   buildLineAllocations             BuildLineAllocation[]
   buildDesignatorAssignments       BuildDesignatorAssignment[]
   buildUnitReceipts                BuildUnitReceipt[]
+  appliedRequests                  AppliedRequest[]
   defaultLocation                  StorageLocation?                  @relation("WorkspaceDefaultLocation", fields: [defaultLocationId], references: [id], onDelete: SetNull)
 
   @@index([archivedAt])
@@ -1397,4 +1398,22 @@ model PartSupplierPriceCheck {
 
   @@id([partId, provider])
   @@index([workspaceId])
+}
+
+/// A request id a caller sent with create_inventory_entry or receive_purchase_order_items (#469),
+/// once the call was applied: a repeat with the same id in the workspace books nothing and answers
+/// from `result`; the same id with another request is refused (`request-id-reused`). `requestHash`
+/// is the SHA-256 of the call's input without the id. Kept at least 24 hours (pruned after 7 days).
+model AppliedRequest {
+  workspaceId String
+  requestId   String
+  operation   String
+  requestHash String
+  result      Json?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, requestId])
+  @@index([workspaceId, createdAt])
 }
