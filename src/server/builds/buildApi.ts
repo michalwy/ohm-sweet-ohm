@@ -3,6 +3,8 @@ import "server-only";
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import { implementOperation } from "@/server/api/execute";
 import { prisma } from "@/server/db/prisma";
+import { MCP_DEFAULT_LIST_PAGE_SIZE } from "@/server/mcp/listPageSize";
+import { decodeListCursor, encodeListCursor, getListPageSize } from "@/server/pagination";
 import {
   assembleBuildUnitOperation,
   assembleBuildDesignatorOperation,
@@ -84,13 +86,43 @@ function toSummary(summary: BuildSummary) {
   };
 }
 
-function toBuild(detail: BuildDetail) {
+type BuildView = "compact" | "full";
+
+type BuildPage = { view?: BuildView | null; cursor?: string | null; pageSize?: number | null };
+
+/**
+ * A build as the API answers it (#526): one page of its lines, in the compact view unless the full
+ * one is asked for. Lines are frozen when the build is created, so a page is an offset into them.
+ * Per-unit designators are left to the assembly list, and the workspace's locations to
+ * `list_locations`: written out here, they made an ordinary board's answer about 465,000
+ * characters.
+ */
+function toBuild(detail: BuildDetail, page: BuildPage = {}) {
+  const view = page.view ?? "compact";
+  const pageSize = getListPageSize(page.pageSize);
+  const offset = Math.max(0, Math.floor(Number(decodeListCursor<{ offset: number }>(page.cursor)?.offset) || 0));
+  const next = offset + pageSize;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { locations, ...rest } = detail;
+
   return {
-    ...detail,
+    ...rest,
     startedAt: iso(detail.startedAt),
     completedAt: iso(detail.completedAt),
     cancelledAt: iso(detail.cancelledAt),
-    createdAt: detail.createdAt.toISOString()
+    createdAt: detail.createdAt.toISOString(),
+    view,
+    lines: detail.lines.slice(offset, next).map((line) => {
+      const { assignments, matchCandidates, partBalances, matchSpec, ...compact } = line;
+      const assembledCount = assignments.filter((assignment) => assignment.assembled).length;
+
+      return view === "full"
+        ? { ...compact, assembledCount, assignments, matchCandidates, partBalances, matchSpec }
+        : { ...compact, assembledCount };
+    }),
+    lineCount: detail.lines.length,
+    nextCursor: next < detail.lines.length ? encodeListCursor({ offset: next }) : null,
+    units: detail.units.map(({ unitIndex, status, received }) => ({ unitIndex, status, received }))
   };
 }
 
@@ -98,14 +130,22 @@ function scope(actor: WorkspaceActor) {
   return { userId: actor.user.id, workspaceId: actor.workspace.id };
 }
 
-async function readBuild(actor: WorkspaceActor, buildId: string) {
+/**
+ * The build. A tool that changed it answers the compact view's first page, of the size an MCP list
+ * call gets by default, in every channel.
+ */
+async function readBuild(
+  actor: WorkspaceActor,
+  buildId: string,
+  page: BuildPage = { pageSize: MCP_DEFAULT_LIST_PAGE_SIZE }
+) {
   const detail = await getBuildDetail({ ...scope(actor), buildId });
 
   if (!detail) {
     throw new Error("build-not-found");
   }
 
-  return toBuild(detail);
+  return toBuild(detail, page);
 }
 
 async function readBuildState(actor: WorkspaceActor, buildId: string) {
@@ -163,7 +203,7 @@ export const listBuildsImplementation = implementOperation(listBuildsOperation, 
 });
 
 export const getBuildImplementation = implementOperation(getBuildOperation, async (actor, input) =>
-  readBuild(actor, input.buildId)
+  readBuild(actor, input.buildId, input)
 );
 
 export const getBuildCreateOptionsImplementation = implementOperation(

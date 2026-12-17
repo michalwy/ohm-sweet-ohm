@@ -253,20 +253,35 @@ const start = async () => {
     render();
 
     try {
-      const result = await host.callTool(started ? "get_build_assembly_list" : "get_build", { buildId });
-      const error = resultError(result);
+      const call = async (name, args) => {
+        const result = await host.callTool(name, args);
+        const error = resultError(result);
 
-      if (error) {
-        throw new Error(error);
-      }
+        if (error) {
+          throw new Error(error);
+        }
 
-      const data = result.structuredContent ?? {};
+        return result.structuredContent ?? {};
+      };
 
       if (started) {
+        const data = await call("get_build_assembly_list", { buildId });
+
         state.details = { status: "ready", assemblyList: data, buildLines: null, error: null };
         state.buildState = data.state ?? state.buildState;
       } else {
-        state.details = { status: "ready", assemblyList: null, buildLines: data.lines ?? [], error: null };
+        // get_build answers its lines a page at a time (#526): read them all.
+        const lines = [];
+        let cursor = null;
+        let data = {};
+
+        do {
+          data = await call("get_build", { buildId, pageSize: 100, ...(cursor ? { cursor } : {}) });
+          lines.push(...(data.lines ?? []));
+          cursor = data.nextCursor ?? null;
+        } while (cursor);
+
+        state.details = { status: "ready", assemblyList: null, buildLines: lines, error: null };
         state.buildState = data.state ?? state.buildState;
       }
     } catch (error) {
