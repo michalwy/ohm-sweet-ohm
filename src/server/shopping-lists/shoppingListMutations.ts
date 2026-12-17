@@ -403,7 +403,8 @@ export async function addShoppingListItem(input: {
 
   const quantity = parseQuantity(input.quantity);
 
-  await assertPartBelongsToWorkspace(input.workspaceId, input.partId);
+  const part = await assertPartBelongsToWorkspace(input.workspaceId, input.partId);
+  assertQuantityFitsPart(quantity, part);
 
   return prisma.$transaction(async (tx) => {
     const item = await tx.shoppingListItem.create({
@@ -438,6 +439,9 @@ export async function addShoppingListItems(input: {
   if (!list) throw new Error("shopping-list-not-found");
 
   const existingByPartId = new Map(list.items.map((item) => [item.partId, item]));
+
+  // Every quantity is checked before anything is added, so one bad row adds nothing (#456, #461).
+  await assertBulkQuantities(input.workspaceId, input.items);
 
   for (const item of input.items) {
     const existing = existingByPartId.get(item.partId);
@@ -477,8 +481,17 @@ export async function updateShoppingListItem(input: {
   return prisma.$transaction(async (tx) => {
     const oldItem = await tx.shoppingListItem.findUniqueOrThrow({
       where: { id: input.itemId },
-      select: { partId: true, quantity: true, purchaseOrderItems: { select: { id: true }, take: 1 } }
+      select: {
+        partId: true,
+        quantity: true,
+        part: { select: { divisible: true } },
+        purchaseOrderItems: { select: { id: true }, take: 1 }
+      }
     });
+    // A fraction already stored (before #461) may stay while the description is edited.
+    if (!newQuantity.equals(oldItem.quantity)) {
+      assertQuantityFitsPart(newQuantity, oldItem.part);
+    }
 
     const updated = await tx.shoppingListItem.update({
       where: { id: input.itemId },
@@ -638,9 +651,39 @@ async function assertItemBelongsToList(
 export async function assertPartBelongsToWorkspace(workspaceId: string, partId: string) {
   const part = await prisma.part.findFirst({
     where: { id: partId, workspaceId },
-    select: { id: true }
+    select: { id: true, divisible: true }
   });
   if (!part) throw new Error("part-not-found");
+  return part;
+}
+
+/**
+ * The rows of a bulk add, checked before any is written: each quantity a plain decimal above zero
+ * (#456), whole unless its part is divisible (#461), and each part one of the workspace's.
+ */
+async function assertBulkQuantities(workspaceId: string, items: Array<{ partId: string; quantity: string }>) {
+  const parts = await prisma.part.findMany({
+    where: { workspaceId, id: { in: [...new Set(items.map((item) => item.partId))] } },
+    select: { id: true, divisible: true }
+  });
+  const byId = new Map(parts.map((part) => [part.id, part]));
+
+  for (const item of items) {
+    const quantity = parseQuantity(item.quantity);
+    const part = byId.get(item.partId);
+    if (!part) throw new Error("part-not-found");
+    assertQuantityFitsPart(quantity, part);
+  }
+}
+
+/**
+ * Only a divisible part is bought in fractions (#461, the owner's Q12): a fraction of a part that is
+ * not is `fractional-quantity-not-allowed`.
+ */
+function assertQuantityFitsPart(quantity: Prisma.Decimal, part: { divisible: boolean }) {
+  if (!part.divisible && !quantity.isInteger()) {
+    throw new Error("fractional-quantity-not-allowed");
+  }
 }
 
 function parseQuantity(rawValue: string) {

@@ -153,6 +153,7 @@ type Copy = {
   partRequired: string;
   supplierRequired: string;
   invalidInput: string;
+  fractionalQuantityNotAllowed: string;
   orderNumberTaken: string;
   permissionDenied: string;
   databaseUnavailable: string;
@@ -1386,5 +1387,6 @@ function getString(formData: FormData, name: string) {
 function getErrorMsg(copy: Copy, error: string) {
   if (error === "workspace-permission-denied") return copy.permissionDenied;
   if (error === "database-unavailable") return copy.databaseUnavailable;
+  if (error === "fractional-quantity-not-allowed") return copy.fractionalQuantityNotAllowed;
   return copy.invalidInput;
 }

@@ -139,7 +139,7 @@ by another order.* An order may also have no number at all.
 ### Adding Items
 
 1. Click an order row to open the detail panel on the right.
-2. Click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override.
+2. Click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity.
 
 ### Adding Multiple Items At Once
 

@@ -569,6 +569,8 @@ describe("shopping lists — bulk add merges exactly", () => {
   test("adding 0.2 to a line of 0.1 gives exactly 0.3 on the line and in plannedQty", async () => {
     const suffix = uniqueSuffix("bulk-exact");
     const { workspaceId, partId } = await createFixture(suffix);
+    // Fractions need a divisible part (#461).
+    await prisma.part.update({ where: { id: partId }, data: { divisible: true } });
 
     const list = await createShoppingList({ workspaceId, name: "Bulk Exact" });
     await addShoppingListItem({ workspaceId, listId: list.id, partId, quantity: "0.1" });
