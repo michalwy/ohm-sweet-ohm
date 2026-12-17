@@ -125,6 +125,8 @@ export type SupplierAttributeDraft = {
   sourceAttributeKey: string;
   sourceValue: string;
   suggestedTargetAttributeId: string | null;
+  /** The attribute was marked "ignore" more often than it was mapped (#509): nothing to ask. */
+  ignored: boolean;
 };
 
 export type SupplierMatchingSuggestions = {
@@ -156,7 +158,7 @@ export async function getSupplierMatchingSuggestions(input: {
   const targetCategoryScopeKey = getTargetCategoryScopeKey(input.targetCategoryId);
   const sourceManufacturerKey = normalizeSourceManufacturerKey(input.sourceManufacturerName);
 
-  const [categoryCandidates, attributeCandidates, manufacturerCandidates] = await Promise.all([
+  const [categoryCandidates, attributeCandidates, ignoreCandidates, manufacturerCandidates] = await Promise.all([
     prisma.supplierCategoryMappingStat.findMany({
       where: { workspaceId: input.workspaceId, provider: input.provider, sourceCategoryKey },
       orderBy: [{ score: "desc" }, { lastUsedAt: "desc" }, { createdAt: "desc" }],
@@ -170,7 +172,22 @@ export async function getSupplierMatchingSuggestions(input: {
         targetCategoryScopeKey
       },
       orderBy: [{ score: "desc" }, { lastUsedAt: "desc" }, { createdAt: "desc" }],
-      select: { sourceAttributeKey: true, targetAttributeId: true, score: true, lastUsedAt: true }
+      select: {
+        sourceAttributeKey: true,
+        targetAttributeId: true,
+        score: true,
+        lastUsedAt: true,
+        createdAt: true
+      }
+    }),
+    prisma.supplierAttributeIgnoreStat.findMany({
+      where: {
+        workspaceId: input.workspaceId,
+        provider: input.provider,
+        sourceCategoryKey,
+        targetCategoryScopeKey
+      },
+      select: { sourceAttributeKey: true, score: true, lastUsedAt: true, createdAt: true }
     }),
     prisma.supplierManufacturerMappingStat.findMany({
       where: { workspaceId: input.workspaceId, provider: input.provider, sourceManufacturerKey },
@@ -180,11 +197,21 @@ export async function getSupplierMatchingSuggestions(input: {
   ]);
 
   const bestTargetCategoryId = categoryCandidates[0]?.targetCategoryId ?? null;
-  const bestTargetBySourceAttribute = new Map<string, string>();
+  // Per supplier attribute, the best of its mappings and its "ignore" (#509): the highest score,
+  // then the most recently used, then the newest.
+  const bestBySourceAttribute = new Map<
+    string,
+    { targetAttributeId: string | null; score: number; lastUsedAt: Date; createdAt: Date }
+  >();
 
-  for (const candidate of attributeCandidates) {
-    if (!bestTargetBySourceAttribute.has(candidate.sourceAttributeKey)) {
-      bestTargetBySourceAttribute.set(candidate.sourceAttributeKey, candidate.targetAttributeId);
+  for (const candidate of [
+    ...attributeCandidates,
+    ...ignoreCandidates.map((candidate) => ({ ...candidate, targetAttributeId: null }))
+  ]) {
+    const best = bestBySourceAttribute.get(candidate.sourceAttributeKey);
+
+    if (!best || compareCandidates(candidate, best) < 0) {
+      bestBySourceAttribute.set(candidate.sourceAttributeKey, candidate);
     }
   }
 
@@ -199,6 +226,7 @@ export async function getSupplierMatchingSuggestions(input: {
         name: item.sourceAttribute,
         unit: item.sourceUnit ?? null
       });
+      const best = bestBySourceAttribute.get(sourceAttributeKey);
 
       return {
         sourceAttribute: formatSourceAttributeDisplay({
@@ -209,7 +237,8 @@ export async function getSupplierMatchingSuggestions(input: {
         sourceUnit: item.sourceUnit ?? null,
         sourceAttributeKey,
         sourceValue,
-        suggestedTargetAttributeId: bestTargetBySourceAttribute.get(sourceAttributeKey) ?? null
+        suggestedTargetAttributeId: best?.targetAttributeId ?? null,
+        ignored: best !== undefined && best.targetAttributeId === null
       };
     })
     .filter((item): item is SupplierAttributeDraft => item !== null);
@@ -221,6 +250,17 @@ export async function getSupplierMatchingSuggestions(input: {
     suggestedTargetManufacturerName: manufacturerCandidates[0]?.targetManufacturer.name ?? null,
     attributeRows: rows
   };
+}
+
+function compareCandidates(
+  left: { score: number; lastUsedAt: Date; createdAt: Date },
+  right: { score: number; lastUsedAt: Date; createdAt: Date }
+) {
+  return (
+    right.score - left.score ||
+    right.lastUsedAt.getTime() - left.lastUsedAt.getTime() ||
+    right.createdAt.getTime() - left.createdAt.getTime()
+  );
 }
 
 function getE2ESupplierSearchFixture(input: {

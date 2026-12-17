@@ -155,6 +155,14 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
    to your own manufacturer, categories and attributes, and adjust the values. Your mapping is
    remembered and proposed the next time a part from that supplier uses the same names. Choose
    **Skip matching** to keep only the filled-in fields; nothing is remembered then.
+   - To stop being asked about a supplier attribute you never use (packaging, for example), choose
+     **Ignore** as its target attribute: that is remembered too, and the attribute is proposed as
+     ignored next time.
+   - A target category or attribute that comes from a remembered mapping has a **Forget** button
+     beside it. It deletes that remembered mapping (for an attribute, in the chosen target category),
+     so it is no longer proposed, and clears the choice. Anyone who may edit parts can do this.
+   - The remembered mappings can also be listed, set up ahead of time and deleted through the API
+     and MCP ([API and MCP](api-and-mcp.md)).
 4. Check the rest of the form (unit, categories, attribute values, default location) and save.
 
 Searching needs the **parts:write** permission. If the supplier cannot be reached, the dialog says

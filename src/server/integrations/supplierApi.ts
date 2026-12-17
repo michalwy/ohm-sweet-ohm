@@ -8,9 +8,17 @@ import {
   searchSupplierParts
 } from "@/server/integrations/supplierLookup";
 import {
+  deleteSupplierMatchings,
+  listSupplierMatchings,
+  saveSupplierMatching
+} from "@/server/integrations/matchingManagement";
+import {
+  deleteSupplierMatchingsOperation,
   getSupplierIntegrationsOperation,
   getSupplierMatchingSuggestionsOperation,
   getSupplierPartAttributesOperation,
+  listSupplierMatchingsOperation,
+  saveSupplierMatchingOperation,
   searchSupplierPartsOperation,
   SUPPLIER_SEARCH_PAGE_SIZE
 } from "@/server/integrations/supplierOperations";
@@ -91,4 +99,29 @@ export const getSupplierIntegrationsImplementation = implementOperation(
       ]
     };
   }
+);
+
+/** Stored supplier matchings (#509): the actor's workspace only; no request to the supplier. */
+export const listSupplierMatchingsImplementation = implementOperation(
+  listSupplierMatchingsOperation,
+  (actor, input) => listSupplierMatchings(actor.workspace.id, input)
+);
+
+export const saveSupplierMatchingImplementation = implementOperation(
+  saveSupplierMatchingOperation,
+  (actor, input) =>
+    saveSupplierMatching(actor.workspace.id, {
+      provider: input.provider,
+      sourceCategoryKey: input.sourceCategoryKey,
+      targetCategoryId: input.targetCategoryId,
+      attributeMappings: input.attributeMappings,
+      sourceManufacturerKey: input.sourceManufacturerKey,
+      targetManufacturerName: input.targetManufacturerName,
+      mode: input.mode ?? "merge"
+    })
+);
+
+export const deleteSupplierMatchingsImplementation = implementOperation(
+  deleteSupplierMatchingsOperation,
+  (actor, input) => deleteSupplierMatchings(actor.workspace.id, input)
 );

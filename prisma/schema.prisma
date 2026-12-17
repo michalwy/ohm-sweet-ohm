@@ -810,6 +810,7 @@ model Workspace {
   tmeCategoryCaches                WorkspaceTmeCategoryCache[]
   supplierCategoryMappingStats     SupplierCategoryMappingStat[]
   supplierAttributeMappingStats    SupplierAttributeMappingStat[]
+  supplierAttributeIgnoreStats     SupplierAttributeIgnoreStat[]
   supplierManufacturerMappingStats SupplierManufacturerMappingStat[]
   shoppingLists                    ShoppingList[]
   purchaseOrders                   PurchaseOrder[]
@@ -916,6 +917,26 @@ model SupplierAttributeMappingStat {
   @@unique([workspaceId, provider, sourceCategoryKey, targetCategoryScopeKey, sourceAttributeKey, targetAttributeId])
   @@index([workspaceId, provider, sourceCategoryKey, targetCategoryScopeKey, sourceAttributeKey, score, lastUsedAt])
   @@index([workspaceId, targetAttributeId])
+}
+
+/// A supplier attribute marked "ignore" (#509): the add-part dialog and the API stop asking to map
+/// it. Learned and scored per supplier category and workspace category like the attribute mappings
+/// above, and suggested instead of them when its score is higher.
+model SupplierAttributeIgnoreStat {
+  id                     String   @id @default(cuid())
+  workspaceId            String
+  provider               String
+  sourceCategoryKey      String
+  targetCategoryScopeKey String
+  sourceAttributeKey     String
+  score                  Int      @default(0)
+  lastUsedAt             DateTime @default(now())
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, provider, sourceCategoryKey, targetCategoryScopeKey, sourceAttributeKey])
 }
 
 model SupplierManufacturerMappingStat {

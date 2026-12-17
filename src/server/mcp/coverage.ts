@@ -134,7 +134,8 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     updateDigiKeyIntegrationSettings: { excluded: CREDENTIALS }
   },
   "src/server/integrations/matching.ts": {
-    getSupplierMatchingSuggestionsForWorkspace: { tool: "get_supplier_matching_suggestions" }
+    getSupplierMatchingSuggestionsForWorkspace: { tool: "get_supplier_matching_suggestions" },
+    forgetSupplierMatchingForWorkspace: { tool: "delete_supplier_matchings" }
   },
   "src/server/integrations/settingsActions.ts": {
     updateDigiKeyIntegrationSettings: { excluded: CREDENTIALS },

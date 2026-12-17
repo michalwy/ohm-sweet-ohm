@@ -400,7 +400,11 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    `$defs` were measured and made the list larger. Nothing a tool returns changes: the service
    still checks its result against the full zod schema, and REST's OpenAPI is untouched. A new tool
    that returns such a shape gets the reference by itself; a new large shape returned by two tools
-   is added to the list when `mcpToolListBudget.test.ts` reports it. **A list tool's page is 15
+   is added to the list when `mcpToolListBudget.test.ts` reports it; a smaller shape that several
+   tools write out may be added too, when the list needs the room (#509). Output schemas also leave
+   out zod's `"additionalProperties": false` (`withoutClosedObjects` in `server.ts`, #509): it told
+   a client nothing it needed, and the result is still checked against the full zod schema.
+   **A list tool's page is 15
    items over MCP when the call names no `pageSize`** (`listPageSize.ts`), 50 over REST and in the
    app: a page is read by a model, and Claude Code moves a text result over 50,000 characters to a
    file.

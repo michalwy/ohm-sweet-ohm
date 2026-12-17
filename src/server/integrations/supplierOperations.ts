@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { defineOperation } from "@/server/api/operations";
 
 /**
@@ -152,7 +153,8 @@ export const getSupplierMatchingSuggestionsOperation = defineOperation({
           suggestedTargetAttributeId: z
             .string()
             .nullable()
-            .describe("The workspace attribute this supplier attribute was matched to most; null when none.")
+            .describe("The workspace attribute this supplier attribute was matched to most; null when none."),
+          ignored: z.boolean().describe("True when the attribute is marked \"ignore\": leave it unmapped.")
         })
       )
       .describe("One row per supplier attribute with a value.")
@@ -178,7 +180,7 @@ export const supplierMatchingInputSchema = z
           targetAttributeId: z
             .string()
             .min(1)
-            .describe("The workspace attribute accepted for it.")
+            .describe("The workspace attribute accepted for it, or \"ignore\".")
         })
       )
       .describe("The supplier attributes matched to workspace attributes.")
@@ -213,4 +215,109 @@ export const getSupplierIntegrationsOperation = defineOperation({
       )
       .describe("Each supplier integration the app offers, DigiKey then TME.")
   })
+});
+
+/**
+ * Managing stored supplier matchings (#509): `list_supplier_matchings`, `save_supplier_matching` and
+ * `delete_supplier_matchings`, served at `/api/v1/supplier-matchings`. They read and write only the
+ * workspace's matchings, never DigiKey or TME; the implementations are in `supplierApi.ts`. Changing
+ * how parts will be matched is part of adding parts, so the permission is `parts:write` throughout
+ * (the owner, 2026-12-17, #509: anyone who may edit parts may delete matchings).
+ */
+const matchingKindSchema = z.enum(["category", "attribute", "manufacturer"]);
+
+export const listSupplierMatchingsOperation = defineOperation({
+  name: "list_supplier_matchings",
+  description:
+    "List the stored supplier matchings get_supplier_matching_suggestions suggests from: per supplier category its workspace category and, per supplier attribute and workspace category, the workspace attribute or \"ignore\"; per supplier manufacturer the workspace manufacturer. Ordered by supplier, source and kind.",
+  permission: "parts:write",
+  input: z.object({
+    provider: supplierProviderSchema.optional().describe("Only this supplier's."),
+    kind: matchingKindSchema.optional().describe("Only this kind."),
+    sourceKey: z
+      .string()
+      .optional()
+      .describe("Only this supplier category's (its key, or its name as the supplier gives it)."),
+    cursor: listPageInputShape.cursor,
+    pageSize: listPageInputShape.pageSize
+  }),
+  output: listPageOutputSchema(
+    z.object({
+      kind: matchingKindSchema,
+      provider: supplierProviderSchema,
+      sourceKey: z.string().describe("The supplier category's key, or the supplier manufacturer's."),
+      sourceAttributeKey: z.string().nullable().describe("attribute: the supplier attribute's key."),
+      scopeCategoryId: z
+        .string()
+        .nullable()
+        .describe("attribute: the workspace category it applies to; null for parts without one."),
+      targetId: z
+        .string()
+        .nullable()
+        .describe("The workspace category, attribute or manufacturer; null when ignored."),
+      targetName: z.string().nullable().describe("Its path or name; null when ignored or gone."),
+      ignored: z.boolean().describe("attribute: marked \"ignore\"."),
+      timesAccepted: z.number().int().describe("How many parts were created with it.")
+    })
+  )
+});
+
+export const saveSupplierMatchingOperation = defineOperation({
+  name: "save_supplier_matching",
+  description:
+    "Save how a supplier category maps onto the workspace without creating a part — keys and fields as in create_part's supplierMatching. What it names replaces the other mappings of the same supplier category, attribute or manufacturer; mode replace also removes the scope's mappings of attributes it does not name.",
+  permission: "parts:write",
+  input: z.object({
+    provider: supplierProviderSchema,
+    sourceCategoryKey: z
+      .string()
+      .describe("The supplier category's key (get_supplier_matching_suggestions) or name."),
+    targetCategoryId: z
+      .string()
+      .nullable()
+      .describe("Its workspace category, also the scope of the attribute mappings; null for none."),
+    attributeMappings: z
+      .array(
+        z.object({
+          sourceAttributeKey: z.string().min(1).describe("The supplier attribute's key or name."),
+          targetAttributeId: z.string().min(1).describe("A workspace attribute id, or \"ignore\".")
+        })
+      )
+      .describe("The supplier attributes to map."),
+    sourceManufacturerKey: z
+      .string()
+      .optional()
+      .describe("A supplier manufacturer's key or name, to map with targetManufacturerName."),
+    targetManufacturerName: z
+      .string()
+      .optional()
+      .describe("The workspace manufacturer (created when none has the name)."),
+    mode: z
+      .enum(["merge", "replace"])
+      .optional()
+      .describe("merge (default) keeps the mappings of attributes not named; replace removes them.")
+  }),
+  output: z.object({
+    saved: z.number().int().describe("Mappings saved."),
+    removed: z.number().int().describe("Other mappings removed.")
+  })
+});
+
+export const deleteSupplierMatchingsOperation = defineOperation({
+  name: "delete_supplier_matchings",
+  description:
+    "Delete stored supplier matchings, as Forget in the add-part dialog does. kind all deletes a supplier category's whole matching; attribute its attribute mappings (narrowed by sourceAttributeKey and scopeCategoryId); category its workspace category; manufacturer a supplier manufacturer's.",
+  permission: "parts:write",
+  input: z.object({
+    kind: z.enum(["all", "category", "attribute", "manufacturer"]).describe("What to delete."),
+    provider: supplierProviderSchema,
+    sourceKey: z.string().describe("The supplier category's key or name; the manufacturer's for manufacturer."),
+    sourceAttributeKey: z.string().optional().describe("attribute: only this supplier attribute."),
+    scopeCategoryId: z
+      .string()
+      .nullable()
+      .optional()
+      .describe("attribute: only for this workspace category (null: parts without one).")
+  }),
+  output: z.object({ deleted: z.number().int().describe("Matchings deleted.") })
 });

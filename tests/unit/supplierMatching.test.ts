@@ -6,12 +6,13 @@ import {
   buildSourceAttributeKey,
   formatSourceAttributeDisplay,
   getTargetCategoryScopeKey,
+  normalizeSourceAttributeKey,
   normalizeSourceCategoryKey,
   normalizeSourceManufacturerKey
 } from "../../src/server/integrations/matchingKeys";
 
 describe("supplier matching (#291)", () => {
-  test("the \"use server\" module exports only the suggestion action", () => {
+  test("the \"use server\" module exports only the suggestion and forget actions", () => {
     // Every exported async function of a "use server" module is a server action the browser can
     // call; internal helpers such as learnSupplierMatching must live elsewhere.
     const source = readFileSync(
@@ -22,7 +23,10 @@ describe("supplier matching (#291)", () => {
     const exportedFunctions = [...source.matchAll(/^export\s+(?:async\s+)?function\s+(\w+)/gm)].map(
       (match) => match[1]
     );
-    assert.deepEqual(exportedFunctions, ["getSupplierMatchingSuggestionsForWorkspace"]);
+    assert.deepEqual(exportedFunctions, [
+      "getSupplierMatchingSuggestionsForWorkspace",
+      "forgetSupplierMatchingForWorkspace"
+    ]);
   });
 
   test("the learning helper is server-only and not a server action", () => {
@@ -45,5 +49,12 @@ describe("supplier matching (#291)", () => {
     assert.equal(formatSourceAttributeDisplay({ name: "Package", unit: null }), "Package");
     assert.equal(getTargetCategoryScopeKey(null), "__none__");
     assert.equal(getTargetCategoryScopeKey("cat_1"), "cat_1");
+  });
+
+  test("an API caller's attribute key or bare name normalizes to the stored key (#509)", () => {
+    assert.equal(normalizeSourceAttributeKey("voltage - rated::v"), "voltage - rated::v");
+    assert.equal(normalizeSourceAttributeKey(" Voltage - Rated :: V "), "voltage - rated::v");
+    assert.equal(normalizeSourceAttributeKey("Package"), "package::");
+    assert.equal(normalizeSourceAttributeKey("package::"), "package::");
   });
 });

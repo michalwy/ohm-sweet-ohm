@@ -16,6 +16,7 @@ import {
   type PartFields,
   type SupplierMatchingPayload
 } from "@/server/parts/partMutations";
+import { IGNORE_SUPPLIER_ATTRIBUTE } from "@/server/integrations/matchingKeys";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 
 export type PartMutationResult =
@@ -260,18 +261,23 @@ function getSupplierMatchingPayload(
       typeof parsed.targetCategoryId === "string" && parsed.targetCategoryId
         ? parsed.targetCategoryId
         : null;
-    const attributeMappings = parsed.attributeMappings
-      .filter(
-        (item): item is { sourceAttributeKey: string; targetAttributeId: string } =>
-          typeof item?.sourceAttributeKey === "string" &&
-          item.sourceAttributeKey.length > 0 &&
-          typeof item?.targetAttributeId === "string" &&
-          item.targetAttributeId.length > 0
-      )
+    const mappings = parsed.attributeMappings.filter(
+      (item): item is { sourceAttributeKey: string; targetAttributeId: string } =>
+        typeof item?.sourceAttributeKey === "string" &&
+        item.sourceAttributeKey.length > 0 &&
+        typeof item?.targetAttributeId === "string" &&
+        item.targetAttributeId.length > 0
+    );
+    // A row the user marked "ignore" (#509) is learned as such, not as an attribute.
+    const attributeMappings = mappings
+      .filter((item) => item.targetAttributeId !== IGNORE_SUPPLIER_ATTRIBUTE)
       .map((item) => ({
         sourceAttributeKey: item.sourceAttributeKey,
         targetAttributeId: item.targetAttributeId
       }));
+    const ignoredSourceAttributeKeys = mappings
+      .filter((item) => item.targetAttributeId === IGNORE_SUPPLIER_ATTRIBUTE)
+      .map((item) => item.sourceAttributeKey);
 
     return {
       mode: "create-from-suggestion",
@@ -279,7 +285,8 @@ function getSupplierMatchingPayload(
       sourceCategoryKey: parsed.sourceCategoryKey,
       sourceManufacturerKey: parsed.sourceManufacturerKey,
       targetCategoryId,
-      attributeMappings
+      attributeMappings,
+      ignoredSourceAttributeKeys
     };
   } catch {
     return null;

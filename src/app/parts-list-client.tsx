@@ -25,7 +25,10 @@ import {
   getSupplierPartAttributesForWorkspace,
   searchSupplierPartsForWorkspace
 } from "@/server/integrations/supplierActions";
-import { getSupplierMatchingSuggestionsForWorkspace } from "@/server/integrations/matching";
+import {
+  forgetSupplierMatchingForWorkspace,
+  getSupplierMatchingSuggestionsForWorkspace
+} from "@/server/integrations/matching";
 import { ManufacturerAutocomplete, type ManufacturerSuggestion } from "@/app/manufacturer-autocomplete";
 import type { PartCategoryListItem } from "@/server/parts/categories";
 import type { PartsListItem } from "@/server/parts/getParts";
@@ -145,6 +148,9 @@ type Copy = {
   sourceValueLabel: string;
   targetAttributeLabel: string;
   noAttribute: string;
+  ignoreAttribute: string;
+  forgetMatching: string;
+  forgetMatchingTitle: string;
   targetValueLabel: string;
   skipMatching: string;
   confirmSkipMatchingTitle: string;
@@ -384,16 +390,28 @@ type MatchingDialogState = {
   sourceCategory: string | null;
   sourceCategoryKey: string;
   targetCategoryId: string;
-  rows: Array<{
-    sourceAttribute: string;
-    sourceAttributeName: string;
-    sourceUnit: string | null;
-    sourceAttributeKey: string;
-    sourceValue: string;
-    targetAttributeId: string;
-    targetValue: string;
-  }>;
+  /** The workspace category stored for the supplier category (#509); "" when none. */
+  savedTargetCategoryId: string;
+  rows: MatchingRow[];
 };
+/**
+ * One supplier attribute in the matching dialog. `targetAttributeId` is a workspace attribute's
+ * id, `MATCHING_IGNORE` or "" for none; `savedTarget` is what the stored matching suggested (#509),
+ * which "Forget" deletes.
+ */
+type MatchingRow = {
+  sourceAttribute: string;
+  sourceAttributeName: string;
+  sourceUnit: string | null;
+  sourceAttributeKey: string;
+  sourceValue: string;
+  targetAttributeId: string;
+  targetValue: string;
+  savedTarget: string;
+};
+
+/** The target of a supplier attribute marked "ignore" (#509), as the server reads it. */
+const MATCHING_IGNORE = "ignore";
 
 type PartsListClientProps = {
   copy: Copy;
@@ -1385,16 +1403,19 @@ export function PartsListClient({
         sourceUnit: row.sourceUnit,
         sourceAttributeKey: row.sourceAttributeKey,
         sourceValue: row.sourceValue,
-        targetAttributeId: row.suggestedTargetAttributeId ?? "",
-        targetValue: row.sourceValue
+        targetAttributeId: getSuggestedTarget(row),
+        targetValue: row.sourceValue,
+        savedTarget: getSuggestedTarget(row)
       }));
 
-      const filteredRows = applySuggestedTargetAttributes({
-        categoryAttributesByCategoryId,
-        globalWorkspaceAttributesForMatching,
-        targetCategoryId,
-        rows
-      });
+      const filteredRows = markSavedTargets(
+        applySuggestedTargetAttributes({
+          categoryAttributesByCategoryId,
+          globalWorkspaceAttributesForMatching,
+          targetCategoryId,
+          rows
+        })
+      );
 
       setMatchingState({
         provider: input.provider,
@@ -1405,6 +1426,7 @@ export function PartsListClient({
         sourceCategory: input.sourceCategory,
         sourceCategoryKey: initialResult.payload.sourceCategoryKey,
         targetCategoryId,
+        savedTargetCategoryId: targetCategoryId,
         rows: filteredRows
       });
       setSkipMatchingPendingConfirmation(false);
@@ -1439,8 +1461,8 @@ export function PartsListClient({
 
       const suggestedByKey = new Map(
         suggestionResult.payload.attributeRows
-          .filter((row) => row.suggestedTargetAttributeId)
-          .map((row) => [row.sourceAttributeKey, row.suggestedTargetAttributeId!])
+          .filter((row) => getSuggestedTarget(row))
+          .map((row) => [row.sourceAttributeKey, getSuggestedTarget(row)])
       );
 
       setMatchingState((current) => {
@@ -1448,18 +1470,21 @@ export function PartsListClient({
           return current;
         }
 
-        const nextRows = applySuggestedTargetAttributes({
-          categoryAttributesByCategoryId,
-          globalWorkspaceAttributesForMatching,
-          targetCategoryId,
-          rows: current.rows.map((row) => ({
-            ...row,
-            targetAttributeId:
-              suggestedByKey.get(row.sourceAttributeKey) ??
-              row.targetAttributeId,
-            targetValue: row.sourceValue
-          }))
-        });
+        const nextRows = markSavedTargets(
+          applySuggestedTargetAttributes({
+            categoryAttributesByCategoryId,
+            globalWorkspaceAttributesForMatching,
+            targetCategoryId,
+            rows: current.rows.map((row) => ({
+              ...row,
+              targetAttributeId:
+                suggestedByKey.get(row.sourceAttributeKey) ??
+                row.targetAttributeId,
+              targetValue: row.sourceValue,
+              savedTarget: suggestedByKey.get(row.sourceAttributeKey) ?? ""
+            }))
+          })
+        );
 
         return {
           ...current,
@@ -1574,7 +1599,12 @@ export function PartsListClient({
           index !== rowIndex && row.targetAttributeId === nextTargetAttributeId
       );
 
-      if (nextTargetAttributeId && previousRowIndex >= 0) {
+      // Any number of rows may be ignored; only an attribute can be taken by one row at a time.
+      if (
+        nextTargetAttributeId &&
+        nextTargetAttributeId !== MATCHING_IGNORE &&
+        previousRowIndex >= 0
+      ) {
         setMatchingRowPendingReassign({
           nextRowIndex: rowIndex,
           nextTargetAttributeId,
@@ -1587,7 +1617,10 @@ export function PartsListClient({
       nextRows[rowIndex] = {
         ...nextRows[rowIndex],
         targetAttributeId: nextTargetAttributeId,
-        targetValue: nextTargetAttributeId ? nextRows[rowIndex].sourceValue : ""
+        targetValue:
+          nextTargetAttributeId && nextTargetAttributeId !== MATCHING_IGNORE
+            ? nextRows[rowIndex].sourceValue
+            : ""
       };
 
       return { ...current, rows: nextRows };
@@ -1640,6 +1673,80 @@ export function PartsListClient({
     setMatchingRowPendingReassign(null);
   }
 
+  /** "Forget" on a row (#509): deletes the supplier attribute's stored mapping in this scope. */
+  async function forgetMatchingRow(rowIndex: number) {
+    if (!matchingState) {
+      return;
+    }
+
+    const row = matchingState.rows[rowIndex];
+
+    try {
+      const result = await forgetSupplierMatchingForWorkspace({
+        workspaceSlug,
+        provider: matchingState.provider,
+        sourceCategoryKey: matchingState.sourceCategoryKey,
+        sourceAttributeKey: row.sourceAttributeKey,
+        scopeCategoryId: matchingState.targetCategoryId || null
+      });
+
+      if (!result.ok) {
+        return;
+      }
+    } catch {
+      return;
+    }
+
+    setMatchingState((current) => {
+      if (!current) {
+        return current;
+      }
+
+      const nextRows = current.rows.map((currentRow, index) =>
+        index === rowIndex
+          ? {
+              ...currentRow,
+              savedTarget: "",
+              ...(currentRow.targetAttributeId === currentRow.savedTarget
+                ? { targetAttributeId: "", targetValue: "" }
+                : {})
+            }
+          : currentRow
+      );
+
+      return { ...current, rows: nextRows };
+    });
+  }
+
+  /** "Forget" on the category (#509): deletes the stored workspace category and clears it. */
+  async function forgetMatchingCategory() {
+    if (!matchingState) {
+      return;
+    }
+
+    try {
+      const result = await forgetSupplierMatchingForWorkspace({
+        workspaceSlug,
+        provider: matchingState.provider,
+        sourceCategoryKey: matchingState.sourceCategoryKey
+      });
+
+      if (!result.ok) {
+        return;
+      }
+    } catch {
+      return;
+    }
+
+    setMatchingState((current) =>
+      current ? { ...current, savedTargetCategoryId: "" } : current
+    );
+
+    if (matchingState.targetCategoryId === matchingState.savedTargetCategoryId) {
+      await handleMatchingTargetCategoryChange("");
+    }
+  }
+
   function applyMatchingToPartForm() {
     if (!matchingState) {
       closeDialog(matchingDialogRef.current);
@@ -1649,7 +1756,7 @@ export function PartsListClient({
     const nextAttributeValues: Record<string, string> = {};
 
     for (const row of matchingState.rows) {
-      if (!row.targetAttributeId) {
+      if (!row.targetAttributeId || row.targetAttributeId === MATCHING_IGNORE) {
         continue;
       }
 
@@ -2448,6 +2555,11 @@ export function PartsListClient({
                       void handleMatchingTargetCategoryChange(nextCategoryId);
                     }}
                   />
+                  {matchingState.savedTargetCategoryId ? (
+                    <div className="col-start-2 -mt-1 flex justify-end">
+                      <ForgetMatchingButton copy={copy} onClick={() => void forgetMatchingCategory()} />
+                    </div>
+                  ) : null}
                 </div>
                 <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
                   <table className="w-full table-fixed text-left text-sm">
@@ -2473,7 +2585,17 @@ export function PartsListClient({
 
                         return (
                           <tr key={`${row.sourceAttributeKey}-${rowIndex}`} className="border-t border-[var(--color-border)]">
-                            <td className="px-3 py-2 text-[var(--color-text-secondary)]">{row.sourceAttribute}</td>
+                            <td className="px-3 py-2 text-[var(--color-text-secondary)]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="min-w-0 break-words">{row.sourceAttribute}</span>
+                                {row.savedTarget ? (
+                                  <ForgetMatchingButton
+                                    copy={copy}
+                                    onClick={() => void forgetMatchingRow(rowIndex)}
+                                  />
+                                ) : null}
+                              </div>
+                            </td>
                             <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">{row.sourceValue}</td>
                             <td className="px-3 py-2">
                               <select
@@ -2487,6 +2609,7 @@ export function PartsListClient({
                                 }
                               >
                                 <option value="">{copy.noAttribute}</option>
+                                <option value={MATCHING_IGNORE}>{copy.ignoreAttribute}</option>
                                 {availableAttributes.map((attribute) => (
                                   <option key={attribute.id} value={attribute.id}>
                                     {attribute.name}
@@ -2820,15 +2943,7 @@ function applySuggestedTargetAttributes({
   categoryAttributesByCategoryId: Record<string, EffectiveCategoryAttribute[]>;
   globalWorkspaceAttributesForMatching: AttributeListItem[];
   targetCategoryId: string;
-  rows: Array<{
-    sourceAttribute: string;
-    sourceAttributeName: string;
-    sourceUnit: string | null;
-    sourceAttributeKey: string;
-    sourceValue: string;
-    targetAttributeId: string;
-    targetValue: string;
-  }>;
+  rows: MatchingRow[];
 }) {
   const availableAttributeIds = new Set(
     getMatchingTargetAttributes({
@@ -2840,6 +2955,10 @@ function applySuggestedTargetAttributes({
   const used = new Set<string>();
 
   return rows.map((row) => {
+    if (row.targetAttributeId === MATCHING_IGNORE) {
+      return { ...row, targetValue: "" };
+    }
+
     const targetAttributeId =
       row.targetAttributeId && availableAttributeIds.has(row.targetAttributeId)
         ? row.targetAttributeId
@@ -2861,6 +2980,31 @@ function applySuggestedTargetAttributes({
       targetValue: row.sourceValue
     };
   });
+}
+
+/** What a suggestion row proposes (#509): its attribute, `MATCHING_IGNORE`, or "" for nothing. */
+function getSuggestedTarget(row: { suggestedTargetAttributeId: string | null; ignored: boolean }) {
+  return row.ignored ? MATCHING_IGNORE : (row.suggestedTargetAttributeId ?? "");
+}
+
+/** A row's stored suggestion counts as saved only while the dialog could still offer it. */
+function markSavedTargets(rows: MatchingRow[]) {
+  return rows.map((row) =>
+    row.savedTarget && row.targetAttributeId !== row.savedTarget ? { ...row, savedTarget: "" } : row
+  );
+}
+
+function ForgetMatchingButton({ copy, onClick }: { copy: Copy; onClick: () => void }) {
+  return (
+    <button
+      className="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] underline-offset-2 hover:text-[var(--color-text-primary)] hover:underline"
+      title={copy.forgetMatchingTitle}
+      type="button"
+      onClick={onClick}
+    >
+      {copy.forgetMatching}
+    </button>
+  );
 }
 
 function getSupplierMatchingPayloadValue(state: MatchingDialogState | null) {

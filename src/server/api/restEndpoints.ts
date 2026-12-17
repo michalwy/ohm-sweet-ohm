@@ -38,9 +38,12 @@ import {
   updateDesignRevisionOperation
 } from "@/server/designs/designOperations";
 import {
+  deleteSupplierMatchingsOperation,
   getSupplierIntegrationsOperation,
   getSupplierMatchingSuggestionsOperation,
   getSupplierPartAttributesOperation,
+  listSupplierMatchingsOperation,
+  saveSupplierMatchingOperation,
   searchSupplierPartsOperation
 } from "@/server/integrations/supplierOperations";
 import {
@@ -300,6 +303,10 @@ export const restEndpoints: RestEndpoint[] = [
   { method: "get", path: "/supplier-parts", summary: "Search the workspace's supplier", tag: "Supplier lookup", operation: searchSupplierPartsOperation },
   { method: "get", path: "/supplier-parts/attributes", summary: "A supplier part's attributes", tag: "Supplier lookup", operation: getSupplierPartAttributesOperation },
   { method: "post", path: "/supplier-matching-suggestions", summary: "Matching suggestions for a supplier part", tag: "Supplier lookup", operation: getSupplierMatchingSuggestionsOperation },
+  // Stored supplier matchings (#509)
+  { method: "get", path: "/supplier-matchings", summary: "List stored supplier matchings", tag: "Supplier lookup", operation: listSupplierMatchingsOperation },
+  { method: "put", path: "/supplier-matchings", summary: "Save a supplier category's matching", tag: "Supplier lookup", operation: saveSupplierMatchingOperation },
+  { method: "delete", path: "/supplier-matchings", summary: "Delete stored supplier matchings", tag: "Supplier lookup", operation: deleteSupplierMatchingsOperation },
   // Supplier set-up status (#352): a yes or no per supplier, never a credential
   { method: "get", path: "/workspace/supplier-integrations", summary: "Whether DigiKey and TME are set up", tag: "Supplier lookup", operation: getSupplierIntegrationsOperation },
   // Shopping lists (#281)
