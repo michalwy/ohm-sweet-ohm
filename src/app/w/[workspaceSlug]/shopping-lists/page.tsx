@@ -199,6 +199,8 @@ export default async function ShoppingListsPage({
     getShoppingLists(context.workspace.id).catch(() => emptyPage),
     actorHasPermission(context, "shopping-lists:write")
   ]);
+  // Converting items creates or extends a purchase order.
+  const canConvert = canWrite && actorHasPermission(context, "purchase-orders:write");
 
   return (
     <WorkspaceShell
@@ -211,6 +213,7 @@ export default async function ShoppingListsPage({
     >
       <ShoppingListsClient
         canWrite={canWrite}
+        canConvert={canConvert}
         copy={copy}
         initialPage={initialPage}
         initialSelectedListId={resolvedSearchParams?.selectedListId}

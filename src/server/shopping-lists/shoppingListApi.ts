@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { WorkspaceActor } from "@/server/access-control/actor";
+import { actorHasPermission, type WorkspaceActor } from "@/server/access-control/actor";
 import { implementOperation } from "@/server/api/execute";
 import {
   addShoppingListItem,
@@ -182,9 +182,17 @@ export const getPartShoppingListsImplementation = implementOperation(
   }
 );
 
+/**
+ * A conversion creates or extends a purchase order, so besides the operation's own permission
+ * (`shopping-lists:write`) it needs `purchase-orders:write`, as the UI's convert action does.
+ */
 export const convertShoppingListToPurchaseOrderImplementation = implementOperation(
   convertShoppingListToPurchaseOrderOperation,
   async (actor, input) => {
+    if (!actorHasPermission(actor, "purchase-orders:write")) {
+      throw new Error("permission-denied");
+    }
+
     const order = await convertShoppingListToOrder({
       workspaceId: actor.workspace.id,
       listId: input.listId,

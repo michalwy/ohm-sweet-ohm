@@ -56,7 +56,7 @@ New permission keys added to the workspace access control model:
 | Key | Description |
 |-----|-------------|
 | `shopping-lists:read` | View shopping lists and their items |
-| `shopping-lists:write` | Create, update, delete shopping lists and items; convert to order |
+| `shopping-lists:write` | Create, update, delete shopping lists and items; convert to order (together with `purchase-orders:write`, since 2026-12-17) |
 | `purchase-orders:read` | View purchase orders and their items |
 | `purchase-orders:write` | Create, update, delete purchase orders; mark ordered; receive items |
 
