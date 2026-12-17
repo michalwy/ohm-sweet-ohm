@@ -1096,6 +1096,10 @@ model PurchaseOrder {
   taxRate                Decimal?
   priceEntryMode         String              @default("net")
   orderedAt              DateTime?
+  /// The calendar day whose exchange rate prices an ordered order: the day it was ordered on, as
+  /// the user who marked it saw it, or the day orderedAt was changed to. Null on a draft, and on
+  /// orders ordered before #501 (their UTC order day applies) (#501).
+  rateDay                DateTime?           @db.Date
   receivedAt             DateTime?
   totalNetValue          Decimal?            @db.Decimal(65, 2)
   totalGrossValue        Decimal?            @db.Decimal(65, 2)
