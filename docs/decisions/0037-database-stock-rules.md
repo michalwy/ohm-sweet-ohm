@@ -1,4 +1,4 @@
-# ADR 0037 — Database rules for stock quantities
+# ADR 0037 — Database rules for stock quantities and stored numbers
 
 **Status:** Accepted
 **Date:** 2026-12-17
@@ -44,6 +44,24 @@ never acceptable (Q11) and that a manual movement may not eat into a build's res
    (a negative quantity becomes 0, reserved is capped at stock) so the migration applies; the admin
    stock integrity report (#422) then shows any part whose figures disagree with its history.
 
+6. **Number rules (#467, migration `20261217090000_number_rules`).** A NaN passes every rule
+   above (to PostgreSQL it equals itself and sorts above every number), so:
+   - no stored quantity, price, amount, rate or average cost may be NaN: one
+     `<Table>_numbers_not_nan` constraint per table, covering every numeric column of `Part`,
+     `PartLocationStock`, `InventoryEntry`, `PurchaseOrder`, `PurchaseOrderItem`,
+     `PurchaseOrderAdditionalCost`, `ShoppingListItem`, `BuildLineAllocation`,
+     `BuildDesignatorAssignment`, `BuildLineItem`, `BomLineItem`, `PartSupplierPriceBreak`,
+     `ExchangeRate` and `WorkspaceExchangeRate`, answered `value-not-a-number`;
+   - a movement's quantity is never zero (`movement-quantity-zero`); an order item's and a shopping
+     list item's quantity is above zero (`quantity-not-positive`); an order item's received
+     quantity, unit price and line values, an additional cost's amounts and a part's average costs
+     are never negative (`amount-below-zero`). All answer 409.
+   - **No data is rewritten, and no data is assumed absent** (owner delegated, #467). The
+     constraints are added `NOT VALID`: PostgreSQL checks every new insert and update, but not the
+     rows already stored, so the migration needs no scan, takes only a brief lock and cannot fail on
+     an old row. Such a row stays as it was; the stock integrity report lists stored NaN values
+     (#462). NULL passes every rule, as in SQL; the columns that may be NULL stay so.
+
 ## Consequences
 
 - A bug that would leave a negative or over-reserved figure now fails the whole write, with a code
@@ -52,3 +70,9 @@ never acceptable (Q11) and that a manual movement may not eat into a build's res
 - The integrity report's negative-balance section can no longer be produced by a write; it stays as
   a safety net, and its test asserts that the database refuses the state.
 - Tests that seed counters directly must seed consistent ones.
+- A row stored before the number rules that breaks one cannot be updated until the update repairs
+  the offending value: PostgreSQL checks the whole new row of an update, not only the changed
+  columns. Such a row is found with the integrity report and repaired with a statement that sets
+  the bad value too; `VALIDATE CONSTRAINT` can then be run, by hand, once none is left.
+- Tests that need a stored NaN (the integrity report's) drop the table's rule, write the row and
+  add the rule back in one transaction.

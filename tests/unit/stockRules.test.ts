@@ -4,11 +4,15 @@ import { describe, test } from "node:test";
 import { toActionErrorCode } from "../../src/server/actionErrors";
 import { errorStatusForCode } from "../../src/server/api/errorStatus";
 import {
+  AMOUNT_BELOW_ZERO,
+  MOVEMENT_QUANTITY_ZERO,
+  QUANTITY_NOT_POSITIVE,
   STOCK_QUANTITY_BELOW_ZERO,
   STOCK_RESERVED_ABOVE_STOCK,
   STOCK_RULE_CONSTRAINTS,
   stockRuleErrorCode,
-  toStockRuleError
+  toStockRuleError,
+  VALUE_NOT_A_NUMBER
 } from "../../src/server/db/stockRules";
 
 /** The database's stock rules as fixed error codes (#381). */
@@ -55,5 +59,17 @@ describe("stock rules (#381)", () => {
     assert.equal(toActionErrorCode(new Error(STOCK_RESERVED_ABOVE_STOCK), "internal-error"), STOCK_RESERVED_ABOVE_STOCK);
     assert.equal(errorStatusForCode(STOCK_QUANTITY_BELOW_ZERO), 409);
     assert.equal(errorStatusForCode(STOCK_RESERVED_ABOVE_STOCK), 409);
+  });
+});
+
+describe("number rules (#467)", () => {
+  test("each new rule's code is a conflict over REST", () => {
+    for (const code of [VALUE_NOT_A_NUMBER, MOVEMENT_QUANTITY_ZERO, QUANTITY_NOT_POSITIVE, AMOUNT_BELOW_ZERO]) {
+      assert.equal(errorStatusForCode(code), 409, code);
+    }
+    assert.equal(STOCK_RULE_CONSTRAINTS.Part_numbers_not_nan, VALUE_NOT_A_NUMBER);
+    assert.equal(STOCK_RULE_CONSTRAINTS.InventoryEntry_quantity_not_zero, MOVEMENT_QUANTITY_ZERO);
+    assert.equal(STOCK_RULE_CONSTRAINTS.ShoppingListItem_quantity_positive, QUANTITY_NOT_POSITIVE);
+    assert.equal(STOCK_RULE_CONSTRAINTS.PurchaseOrderItem_amounts_not_negative, AMOUNT_BELOW_ZERO);
   });
 });
