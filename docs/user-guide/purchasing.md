@@ -71,6 +71,8 @@ A conversion is all or nothing, and it holds when two of them overlap — the sa
 
 Use **Purchase Orders** to track formal orders sent to a supplier.
 
+The list can be sorted by any of its columns, and every order appears exactly once however far you scroll (or page through the API). Sorted by order number, orders without a number are listed together: after the numbered ones ascending, before them descending. Orders that tie on the sorted column keep a fixed order among themselves.
+
 ### Pricing And Currencies
 
 OSO stores both net and gross amounts for every line and additional cost, and keeps the gross amounts in step when the order's tax rate changes (see below). The gross amount of a line is fixed with the line: changing the tax rate in the supplier or workspace defaults later does not touch orders that already exist.

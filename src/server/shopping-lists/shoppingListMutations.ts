@@ -151,13 +151,15 @@ export async function getShoppingLists(
     const cursor = decodeListCursor<OffsetCursor>(input.cursor);
     const offset = cursor?.offset ?? 0;
 
+    // Sorted with the id as the tie-break, so every page sees the same order (#464).
     const all = await prisma.shoppingList.findMany({
       where: filteredWhere,
+      orderBy: { id: "asc" },
       select: selectShape
     });
 
     all.sort((a, b) => {
-      const diff = a._count.items - b._count.items;
+      const diff = a._count.items - b._count.items || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
       return dir === "asc" ? diff : -diff;
     });
 
@@ -226,7 +228,8 @@ export async function getShoppingLists(
           }
         : {})
     },
-    orderBy: [{ createdAt: createdAtDir }, { id: createdAtDir === "desc" ? "asc" : "desc" }],
+    // The id breaks ties in the same direction as the cursor reads them (#464).
+    orderBy: [{ createdAt: createdAtDir }, { id: createdAtDir }],
     take: size + 1,
     select: selectShape
   });

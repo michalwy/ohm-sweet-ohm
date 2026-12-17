@@ -334,19 +334,19 @@ export async function getPurchaseOrders(
     const cursor = decodeListCursor<OffsetCursor>(input.cursor);
     const offset = cursor?.offset ?? 0;
 
-    const all = await prisma.purchaseOrder.findMany({ where: filteredWhere, select: orderSelectShape });
-
-    if (sortBy === "status") {
-      all.sort((a, b) => {
-        const diff = (STATUS_RANK[a.status] ?? 0) - (STATUS_RANK[b.status] ?? 0);
-        return dir === "asc" ? diff : -diff;
-      });
-    } else {
-      all.sort((a, b) => {
-        const diff = a._count.items - b._count.items;
-        return dir === "asc" ? diff : -diff;
-      });
-    }
+    // Read in id order and sorted with id as the tie-break, so every page sees the same order and
+    // equal rows neither repeat nor drop out between pages (#464).
+    const all = await prisma.purchaseOrder.findMany({
+      where: filteredWhere,
+      orderBy: { id: "asc" },
+      select: orderSelectShape
+    });
+    const key = (order: (typeof all)[number]) =>
+      sortBy === "status" ? (STATUS_RANK[order.status] ?? 0) : order._count.items;
+    all.sort((a, b) => {
+      const diff = key(a) - key(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      return dir === "asc" ? diff : -diff;
+    });
 
     const sliced = all.slice(offset, offset + size + 1);
     const hasMore = sliced.length > size;
@@ -426,17 +426,26 @@ export async function getPurchaseOrders(
   if (sortBy === "orderNumber") {
     const cursor = decodeListCursor<OrderNumberCursor>(input.cursor);
 
+    // Orders without a number are listed together: after the numbered ones ascending, before them
+    // descending (#464). The cursor continues within its group, then moves to the next one.
+    const idAfter = dir === "asc" ? { gt: cursor?.id } : { lt: cursor?.id };
+    const after: Prisma.PurchaseOrderWhereInput[] = !cursor
+      ? []
+      : cursor.orderNumber === null
+        ? dir === "asc"
+          ? [{ orderNumber: null, id: idAfter }]
+          : [{ orderNumber: null, id: idAfter }, { orderNumber: { not: null } }]
+        : dir === "asc"
+          ? [
+              { orderNumber: { gt: cursor.orderNumber } },
+              { orderNumber: cursor.orderNumber, id: idAfter },
+              { orderNumber: null }
+            ]
+          : [{ orderNumber: { lt: cursor.orderNumber } }, { orderNumber: cursor.orderNumber, id: idAfter }];
+
     const rows = await prisma.purchaseOrder.findMany({
-      where: {
-        ...filteredWhere,
-        ...(cursor ? {
-          OR: [
-            { orderNumber: dir === "asc" ? { gt: cursor.orderNumber ?? "" } : { lt: cursor.orderNumber ?? "" } },
-            { orderNumber: cursor.orderNumber, id: dir === "asc" ? { gt: cursor.id } : { lt: cursor.id } }
-          ]
-        } : {})
-      },
-      orderBy: [{ orderNumber: dir }, { id: dir }],
+      where: cursor ? { AND: [filteredWhere, { OR: after }] } : filteredWhere,
+      orderBy: [{ orderNumber: { sort: dir, nulls: dir === "asc" ? "last" : "first" } }, { id: dir }],
       take: size + 1,
       select: orderSelectShape
     });
@@ -465,7 +474,8 @@ export async function getPurchaseOrders(
         ]
       } : {})
     },
-    orderBy: [{ createdAt: createdAtDir }, { id: createdAtDir === "desc" ? "asc" : "desc" }],
+    // The id breaks ties in the same direction as the cursor reads them (#464).
+    orderBy: [{ createdAt: createdAtDir }, { id: createdAtDir }],
     take: size + 1,
     select: orderSelectShape
   });
