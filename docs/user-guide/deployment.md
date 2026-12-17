@@ -161,6 +161,12 @@ the same setting: OSO builds its sign-in addresses for connected apps from `BETT
 claude.ai reaches them from the internet — `/api/mcp`, `/.well-known/…`, `/oauth/authorize` and
 `/api/oauth/…` must all be forwarded to the app, as a proxy forwarding everything does.
 
+Feedback from people who are not signed in is rate-limited by their network address, read from the
+**last** value of `X-Forwarded-For` — the one your proxy appends (`$proxy_add_x_forwarded_for` in
+the nginx example). A proxy that replaces the header instead, or none at all, leaves the per-address
+limit to whatever the client claims; the instance-wide limit on such reports still holds
+([Sending feedback](feedback.md#what-happens-next)).
+
 After changing `BETTER_AUTH_URL`, apply it:
 
 ```bash

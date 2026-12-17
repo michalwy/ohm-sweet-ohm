@@ -86,6 +86,17 @@ describe("feedback rules (#325)", () => {
     assert.equal(allow("a", 1000), true);
   });
 
+  test("a full rate limit drops old windows and refuses new keys rather than resetting (#536)", () => {
+    const allow = createFixedWindowLimiter({ limit: 1, windowMs: 1000, maxKeys: 2 });
+
+    assert.equal(allow("a", 0), true);
+    assert.equal(allow("b", 0), true);
+    assert.equal(allow("c", 10), false, "full: a new key is refused");
+    assert.equal(allow("a", 10), false, "and the counted keys keep their count");
+    assert.equal(allow("c", 1000), true, "expired windows make room");
+    assert.equal(allow("a", 1000), true);
+  });
+
   test("the feedback operations have object schemas", () => {
     const operations = Object.values(feedbackOperations).filter(
       (value): value is typeof feedbackOperations.adminListFeedbackOperation =>

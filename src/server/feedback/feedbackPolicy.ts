@@ -276,9 +276,16 @@ export function normalizeFeedbackUpdate(input: { status?: FeedbackStatus; issueU
 export const FEEDBACK_RATE_LIMIT = { limit: 5, windowMs: 10 * 60 * 1000 } as const;
 
 /**
+ * How many anonymous reports the whole instance takes per window (#536), whatever address each
+ * claims: the per-address limit holds only as far as the address can be trusted.
+ */
+export const FEEDBACK_ANONYMOUS_RATE_LIMIT = { limit: 20, windowMs: 60 * 60 * 1000 } as const;
+
+/**
  * A fixed-window counter per key, in memory. It returns whether one more event is allowed for the
- * key now, and counts it when it is. Old windows are dropped as keys are seen, and the whole map
- * when it grows past `maxKeys`, so it cannot grow without bound.
+ * key now, and counts it when it is. Old windows are dropped as keys are seen. When `maxKeys` keys
+ * hold a current window, a new key is refused (#536) rather than the map cleared: clearing it would
+ * reset every key's count, so many keys would buy a reporter a fresh limit.
  */
 export function createFixedWindowLimiter({
   limit,
@@ -295,8 +302,16 @@ export function createFixedWindowLimiter({
     const current = windows.get(key);
 
     if (!current || now - current.start >= windowMs) {
-      if (windows.size >= maxKeys) {
-        windows.clear();
+      if (!current && windows.size >= maxKeys) {
+        for (const [seen, window] of windows) {
+          if (now - window.start >= windowMs) {
+            windows.delete(seen);
+          }
+        }
+
+        if (windows.size >= maxKeys) {
+          return false;
+        }
       }
 
       windows.set(key, { start: now, count: 1 });

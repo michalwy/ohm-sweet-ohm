@@ -111,7 +111,7 @@ export function FeedbackButton({
 }: {
   variant: "sidebar" | "link";
   workspaceSlug?: string;
-  /** A signed-in reporter can follow the report in My feedback (#514). */
+  /** A signed-in reporter can follow the report in My feedback (#514) and attach files (#536). */
   signedIn?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -250,44 +250,47 @@ export function FeedbackButton({
                     onChange={(event) => setMessage(event.target.value)}
                   />
                 </div>
-                <div className="grid gap-1.5">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor={filesId}>
-                    {copy.filesLabel}
-                  </label>
-                  <input
-                    className="text-sm text-[var(--color-text-secondary)] file:mr-3 file:rounded-md file:border file:border-[var(--color-border-strong)] file:bg-[var(--color-bg-elevated)] file:px-3 file:py-1 file:text-sm"
-                    disabled={mutation.isPending || files.length >= FEEDBACK_ATTACHMENT_MAX_FILES}
-                    id={filesId}
-                    multiple
-                    type="file"
-                    onChange={(event) => {
-                      const chosen = [...(event.target.files ?? [])];
-                      event.target.value = "";
-                      setFiles((current) => [...current, ...chosen]);
-                    }}
-                  />
-                  <p className="text-xs text-[var(--color-text-muted)]">{copy.filesHelp}</p>
-                  {files.length > 0 ? (
-                    <ul className="grid gap-1">
-                      {files.map((file, index) => (
-                        <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2 text-xs">
-                          <span className="truncate text-[var(--color-text-secondary)]">
-                            {file.name} · {formatSize(file.size)}
-                          </span>
-                          <button
-                            className={linkButtonClass}
-                            disabled={mutation.isPending}
-                            type="button"
-                            onClick={() => setFiles((current) => current.filter((_, at) => at !== index))}
-                          >
-                            {copy.fileRemove}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {filesError ? <p className="text-xs text-[var(--color-error)]">{copy.errors[filesError]}</p> : null}
-                </div>
+                {/* Files only from a signed-in reporter (#536); an anonymous report is text only. */}
+                {signedIn ? (
+                  <div className="grid gap-1.5">
+                    <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor={filesId}>
+                      {copy.filesLabel}
+                    </label>
+                    <input
+                      className="text-sm text-[var(--color-text-secondary)] file:mr-3 file:rounded-md file:border file:border-[var(--color-border-strong)] file:bg-[var(--color-bg-elevated)] file:px-3 file:py-1 file:text-sm"
+                      disabled={mutation.isPending || files.length >= FEEDBACK_ATTACHMENT_MAX_FILES}
+                      id={filesId}
+                      multiple
+                      type="file"
+                      onChange={(event) => {
+                        const chosen = [...(event.target.files ?? [])];
+                        event.target.value = "";
+                        setFiles((current) => [...current, ...chosen]);
+                      }}
+                    />
+                    <p className="text-xs text-[var(--color-text-muted)]">{copy.filesHelp}</p>
+                    {files.length > 0 ? (
+                      <ul className="grid gap-1">
+                        {files.map((file, index) => (
+                          <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2 text-xs">
+                            <span className="truncate text-[var(--color-text-secondary)]">
+                              {file.name} · {formatSize(file.size)}
+                            </span>
+                            <button
+                              className={linkButtonClass}
+                              disabled={mutation.isPending}
+                              type="button"
+                              onClick={() => setFiles((current) => current.filter((_, at) => at !== index))}
+                            >
+                              {copy.fileRemove}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {filesError ? <p className="text-xs text-[var(--color-error)]">{copy.errors[filesError]}</p> : null}
+                  </div>
+                ) : null}
                 <div className="text-xs leading-5 text-[var(--color-text-muted)]">
                   <p>{copy.contextNote}</p>
                   {context ? (
