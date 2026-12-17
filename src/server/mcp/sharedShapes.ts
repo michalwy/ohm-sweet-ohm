@@ -5,8 +5,7 @@ import { adminWorkspaceSchema } from "@/server/admin/adminWorkspaceOperations";
 import {
   buildSchema,
   buildStateResultSchema,
-  locationRefSchema,
-  storageLocationSchema
+  locationRefSchema
 } from "@/server/builds/buildOperations";
 import {
   bomLineItemSchema,
@@ -120,12 +119,6 @@ export const sharedShapes: readonly SharedShape[] = [
     schema: locationRefSchema
   },
   { noun: "A build's id and state", describedBy: "start_build", schema: buildStateResultSchema },
-  {
-    noun: "A location's tree entry",
-    describedBy: "get_build_create_options",
-    at: "each of its locations",
-    schema: storageLocationSchema
-  },
   {
     noun: "The display preferences",
     describedBy: "get_display_preferences",

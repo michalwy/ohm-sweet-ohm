@@ -34,7 +34,7 @@ const partRefSchema = z.object({
   catalogNumber: z.string().describe("Catalog number.")
 });
 
-export const storageLocationSchema = z.object({
+const storageLocationSchema = z.object({
   id: z.string().describe("The storage location's id."),
   parentId: z.string().nullable().describe("The parent location's id; null at the top level."),
   name: z.string().describe("The location's name."),
@@ -122,6 +122,10 @@ const buildLineSchema = z.object({
       })
     )
     .describe("The line's allocation entries (while allocating, and kept after the start)."),
+  assembledCount: z
+    .number()
+    .int()
+    .describe("Designator rows of the line assembled, of designatorCount × the build's target quantity."),
   assignments: z
     .array(
       z.object({
@@ -134,10 +138,12 @@ const buildLineSchema = z.object({
         assembled: z.boolean().describe("Whether it is assembled.")
       })
     )
-    .describe("One entry per designator and unit, created when the build starts."),
+    .optional()
+    .describe("Full view only: one entry per designator and unit, created when the build starts."),
   matchCandidates: z
     .array(matchCandidateSchema)
-    .describe("Parts that satisfy the line's pinned part or matchers; filled while the build is not finished."),
+    .optional()
+    .describe("Full view only: parts that satisfy the line's pinned part or matchers; filled while the build is not finished."),
   partBalances: z
     .array(
       z.object({
@@ -152,7 +158,8 @@ const buildLineSchema = z.object({
           .describe("Non-zero stock per location.")
       })
     )
-    .describe("Where the line's candidate and allocated parts are stored."),
+    .optional()
+    .describe("Full view only: where the line's candidate and allocated parts are stored."),
   matchSpec: z
     .object({
       pinnedPart: partRefSchema
@@ -175,8 +182,15 @@ const buildLineSchema = z.object({
         .describe("The attribute conditions a part must meet.")
     })
     .nullable()
-    .describe("What a part must be to fit the line; null once the build is finished.")
+    .optional()
+    .describe("Full view only: what a part must be to fit the line; null once the build is finished.")
 });
+
+const buildViewSchema = z
+  .enum(["compact", "full"])
+  .describe(
+    "compact: lines with their allocations and progress. full: adds each line's designator assignments, match candidates, their stock per location and match spec."
+  );
 
 export const buildSchema = linkedRecord("build", z.object({
   id: z.string().describe("Build id."),
@@ -194,32 +208,24 @@ export const buildSchema = linkedRecord("build", z.object({
   completedAt: z.iso.datetime().nullable().describe("When the build completed; null before."),
   cancelledAt: z.iso.datetime().nullable().describe("When the build was cancelled; null unless cancelled."),
   createdAt: z.iso.datetime().describe("When the build was created (ISO 8601, UTC)."),
-  locations: z
-    .array(storageLocationSchema)
-    .describe("The workspace's storage locations, while the build is not finished; empty otherwise."),
-  lines: z.array(buildLineSchema).describe("The build's lines, frozen from the revision's BOM."),
+  view: buildViewSchema,
+  lines: z
+    .array(buildLineSchema)
+    .describe("One page of the build's lines, frozen from the revision's BOM."),
+  lineCount: z.number().int().describe("How many lines the build has."),
+  nextCursor: z
+    .string()
+    .nullable()
+    .describe("get_build's cursor for the next page of lines; null on the last."),
   units: z
     .array(
       z.object({
         unitIndex: z.number().int().describe("The physical unit, from 1."),
         status: unitStatusSchema,
-        received: z.boolean().describe("Whether the finished unit is received into stock."),
-        designators: z
-          .array(
-            z.object({
-              assignmentId: z.string().describe("The assignment's id."),
-              lineItemId: z.string().describe("The build line's id."),
-              designator: z.string().describe("The designator."),
-              categoryName: z.string().nullable().describe("The line's category path."),
-              part: partRefSchema.nullable().describe("The part placed there."),
-              sourceLocation: locationRefSchema.nullable().describe("Where it is taken from."),
-              assembled: z.boolean().describe("Whether it is assembled.")
-            })
-          )
-          .describe("Every designator of the unit.")
+        received: z.boolean().describe("Whether the finished unit is received into stock.")
       })
     )
-    .describe("Per physical unit, once the build is started."),
+    .describe("Each physical unit's progress, once the build is started; its designators are in get_build_assembly_list."),
   unitsFinished: z.number().int().describe("Units with every designator assembled."),
   unitsReceived: z.number().int().describe("Units received into stock."),
   unitsOpen: z.number().int().describe("Units not finished yet."),
@@ -275,9 +281,14 @@ export const listBuildsOperation = defineOperation({
 export const getBuildOperation = defineOperation({
   name: "get_build",
   description:
-    "One build, by id: its lines with allocation entries, matching candidate parts and their stock per location; once started, its per-designator assignments grouped by unit; while allocating, warnings for entries start_build would refuse.",
+    "One build, by id, with one page of its lines (view compact unless asked; full for the lines' assignments and candidates), each unit's progress and, while allocating, warnings for entries start_build would refuse. Tools that change a build answer its compact first page.",
   permission: "builds:read",
-  input: z.object({ buildId: buildIdSchema }),
+  input: z.object({
+    buildId: buildIdSchema,
+    view: buildViewSchema.optional(),
+    cursor: listPageInputShape.cursor,
+    pageSize: listPageInputShape.pageSize
+  }),
   output: buildSchema
 });
 

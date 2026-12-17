@@ -33,6 +33,7 @@ type Line = {
   id: string;
   requiredUnits: number;
   allocations: { part: { id: string }; quantity: number }[];
+  assembledCount: number;
   assignments: { id: string; designator: string; unitIndex: number; assembled: boolean }[];
   matchCandidates: { id: string }[];
 };
@@ -43,7 +44,10 @@ type Build = {
   revisionId: string;
   targetQuantity: number;
   outputPart: { id: string };
+  view: string;
   lines: Line[];
+  lineCount: number;
+  nextCursor: string | null;
   units: { unitIndex: number; status: string }[];
 };
 
@@ -201,8 +205,17 @@ describe("REST /api/v1/builds", () => {
     assert.equal(build.state, "ALLOCATING");
     assert.equal(build.lines.length, 1);
     assert.equal(build.lines[0].requiredUnits, 4);
+    // A tool that changes a build answers its compact view (#526); the full view has the candidates.
+    assert.equal(build.lines[0].matchCandidates, undefined);
+
+    const full = await getBuild(
+      new Request(`${base}/builds/${build.id}?view=full`, { headers: bearer(s.readWrite) }),
+      params({ buildId: build.id })
+    );
+
+    assert.equal(full.status, 200, await full.clone().text());
     assert.deepEqual(
-      build.lines[0].matchCandidates.map((candidate) => candidate.id),
+      ((await full.json()) as Build).lines[0].matchCandidates.map((candidate) => candidate.id),
       [s.componentId]
     );
 
