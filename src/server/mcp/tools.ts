@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { ContentBlock } from "@modelcontextprotocol/server";
+
 import * as adminApi from "@/server/admin/adminApi";
 import * as apiTokenApi from "@/server/api-tokens/apiTokenApi";
 import * as feedbackApi from "@/server/feedback/feedbackApi";
@@ -76,6 +78,11 @@ export type McpTool = {
    * `apps/views.ts`). The tool's result is the same with or without it.
    */
   view?: McpAppViewName;
+  /**
+   * Content a tool answers with besides its result as JSON (#515): a file as image content or an
+   * embedded resource. Called with the call's arguments, only after the operation succeeded.
+   */
+  content?: (args: Record<string, unknown>) => Promise<ContentBlock[]>;
 };
 
 /**
@@ -86,9 +93,15 @@ export function defineMcpTool(
   title: string,
   implementation: OperationImplementation,
   behavior: McpToolBehavior,
-  options: { view?: McpAppViewName } = {}
+  options: { view?: McpAppViewName; content?: McpTool["content"] } = {}
 ): McpTool {
-  return { title, implementation, behavior, ...(options.view ? { view: options.view } : {}) };
+  return {
+    title,
+    implementation,
+    behavior,
+    ...(options.view ? { view: options.view } : {}),
+    ...(options.content ? { content: options.content } : {})
+  };
 }
 
 /**
@@ -368,6 +381,7 @@ export const adminMcpTools: readonly McpTool[] = [
   }),
   defineMcpTool("List feedback (admin)", feedbackApi.adminListFeedbackImplementation, { readOnly: true }),
   defineMcpTool("Get feedback (admin)", feedbackApi.adminGetFeedbackImplementation, { readOnly: true }),
+  defineMcpTool("Get a feedback file (admin)", feedbackApi.adminGetFeedbackAttachmentImplementation, { readOnly: true }, { content: feedbackApi.feedbackAttachmentContent }),
   defineMcpTool("Triage feedback (admin)", feedbackApi.adminUpdateFeedbackImplementation, {
     readOnly: false,
     destructive: false,

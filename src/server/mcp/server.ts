@@ -349,9 +349,10 @@ export function createMcpServer(
     }
 
     const data = result.data as Record<string, unknown>;
+    const extra = tool.content ? await tool.content(request.params.arguments ?? {}) : [];
 
     return {
-      content: [{ type: "text", text: JSON.stringify(data) }],
+      content: [{ type: "text", text: JSON.stringify(data) }, ...extra],
       structuredContent: data
     };
   });

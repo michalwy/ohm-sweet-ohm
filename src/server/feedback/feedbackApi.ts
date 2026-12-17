@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { ContentBlock } from "@modelcontextprotocol/server";
+
 import { implementUserOperation } from "@/server/api/execute";
 import { requireInstanceAdminActor } from "@/server/admin/instanceAdmin";
 
@@ -14,6 +16,7 @@ import {
 } from "./feedbackConversation";
 import {
   adminCommentFeedbackOperation,
+  adminGetFeedbackAttachmentOperation,
   adminGetFeedbackOperation,
   adminListFeedbackOperation,
   adminUpdateFeedbackOperation,
@@ -24,7 +27,9 @@ import {
   sendFeedbackOperation
 } from "./feedbackOperations";
 import {
+  getFeedbackAttachment,
   getFeedbackReport,
+  type FeedbackAttachmentUpload,
   listFeedbackReports,
   submitFeedback,
   updateFeedbackReport,
@@ -69,7 +74,8 @@ export function toFeedbackDetailOutput(report: FeedbackReportDetail) {
     deliveredAt: report.deliveredAt?.toISOString() ?? null,
     reporterStatus: report.reporterStatus,
     followable: report.followable,
-    comments: report.comments.map(toCommentOutput)
+    comments: report.comments.map(toCommentOutput),
+    attachments: report.attachments
   };
 }
 
@@ -109,6 +115,38 @@ export const adminListFeedbackImplementation = implementUserOperation(
     return { reports: reports.map(toFeedbackSummaryOutput), total };
   }
 );
+
+export const adminGetFeedbackAttachmentImplementation = implementUserOperation(
+  adminGetFeedbackAttachmentOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: false });
+
+    const file = await getFeedbackAttachment(input.feedbackId, input.attachmentId);
+
+    return { id: file.id, name: file.name, size: file.size, type: file.type };
+  }
+);
+
+/**
+ * What `admin_get_feedback_attachment` answers with besides its result (#515): the file, as image
+ * content when its bytes are an image, otherwise as an embedded resource. Runs only after the
+ * operation succeeded, so the administrator has been checked.
+ */
+export async function feedbackAttachmentContent(args: Record<string, unknown>): Promise<ContentBlock[]> {
+  const file = await getFeedbackAttachment(String(args.feedbackId), String(args.attachmentId));
+  const data = Buffer.from(file.bytes).toString("base64");
+
+  if (file.image) {
+    return [{ type: "image", data, mimeType: file.type }];
+  }
+
+  return [
+    {
+      type: "resource",
+      resource: { uri: `oso-feedback-attachment:${file.id}/${encodeURIComponent(file.name)}`, mimeType: file.type, blob: data }
+    }
+  ];
+}
 
 export const adminGetFeedbackImplementation = implementUserOperation(
   adminGetFeedbackOperation,
@@ -171,12 +209,26 @@ export const reopenMyFeedbackImplementation = implementUserOperation(reopenMyFee
  * A browser report carries its page and diagnostic context; an MCP client has neither, so the page
  * is left empty and the context holds only the source. The rate limit is the user's, as in the app.
  */
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** A file sent over MCP (#515): its name and its bytes, from base64; `invalid-feedback` otherwise. */
+function decodeAttachment(file: { name: string; contentBase64: string }): FeedbackAttachmentUpload {
+  const text = file.contentBase64.replace(/\s+/g, "");
+
+  if (!BASE64.test(text) || text.length % 4 === 1) {
+    throw new Error("invalid-feedback");
+  }
+
+  return { name: file.name, bytes: new Uint8Array(Buffer.from(text, "base64")) };
+}
+
 export const sendFeedbackImplementation = implementUserOperation(sendFeedbackOperation, async (actor, input) => {
   await submitFeedback({
     userId: actor.user.id,
     clientKey: `user:${actor.user.id}`,
     submission: { kind: input.kind, message: input.message, workspaceSlug: actor.defaultWorkspace?.slug },
-    source: "mcp"
+    source: "mcp",
+    attachments: (input.attachments ?? []).map(decodeAttachment)
   });
 
   return { saved: true as const };

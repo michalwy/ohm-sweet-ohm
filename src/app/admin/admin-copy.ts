@@ -91,6 +91,12 @@ export const adminCopy = {
     done: "Done",
     closed: "Closed without change"
   } as Record<string, string>,
+  attachmentsTitle: "Attachments",
+  attachmentsNote:
+    "Images are shown; any other file is only downloaded. Never copy a file, or personal data in one, to GitHub.",
+  attachmentSize: (bytes: number) =>
+    bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`,
+  attachmentDownloadOnly: "download only",
   conversationTitle: "Conversation",
   conversationEmpty: "No comments yet.",
   conversationNotFollowable: "This report was sent anonymously (or its account is gone): nobody can read a reply.",

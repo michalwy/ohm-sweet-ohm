@@ -14,6 +14,9 @@ export const feedbackCopy = {
   contextNote:
     "Diagnostic context is attached automatically: the page, the app version, your browser and window size, language, time zone, theme, recent page errors, and your account and workspace when you are signed in.",
   contextDetails: "Show what is attached",
+  filesLabel: "Files (optional)",
+  filesHelp: "A screenshot or a file that shows the problem: at most 5 files, 10 MB each, 20 MB together.",
+  fileRemove: "Remove",
   send: "Send",
   cancel: "Cancel",
   close: "Close",
@@ -22,6 +25,10 @@ export const feedbackCopy = {
   errors: {
     "invalid-feedback": "Write a message of at most 4000 characters.",
     "feedback-rate-limited": "Too much feedback was sent from here just now. Try again in a few minutes.",
+    "feedback-attachments-too-many": "Attach at most 5 files.",
+    "feedback-attachment-too-large": "Each file can be at most 10 MB.",
+    "feedback-attachments-too-large": "The files can be at most 20 MB together.",
+    "feedback-attachment-empty": "One of the files is empty.",
     unavailable: "The feedback could not be sent. Try again."
   } as Record<string, string>,
   myFeedback: "My feedback",

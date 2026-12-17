@@ -1409,6 +1409,7 @@ model FeedbackReport {
   lastCommentBy  FeedbackCommentAuthor?
   lastCommentAt  DateTime?
   comments       FeedbackComment[]
+  attachments    FeedbackAttachment[]
 
   @@index([status, createdAt])
   @@index([userId])
@@ -1430,6 +1431,23 @@ model FeedbackComment {
 
   @@index([reportId, createdAt])
   @@index([authorUserId])
+}
+
+/// A file sent with a feedback report (#515, ADR 0042). The bytes live in the row: OSO has no file
+/// storage, and a report holds at most 20 MB. `contentType` is the server's reading of the bytes
+/// (an image type only when they are one), never what the browser declared.
+model FeedbackAttachment {
+  id           String         @id @default(cuid())
+  reportId     String
+  report       FeedbackReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  fileName     String
+  declaredType String?
+  contentType  String
+  size         Int
+  data         Bytes
+  createdAt    DateTime       @default(now())
+
+  @@index([reportId])
 }
 
 /// Where a part's supplier price came from (#421): typed in by hand, or read from a DigiKey or TME

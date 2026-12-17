@@ -1,0 +1,274 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { describe, test } from "node:test";
+
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
+import { POST as feedbackPost } from "../../src/app/api/feedback/route";
+import { POST as mcpPost } from "../../src/app/api/mcp/route";
+import { auth } from "../../src/server/auth/auth";
+import { prisma } from "../../src/server/db/prisma";
+import { serveFeedbackAttachment } from "../../src/server/feedback/feedbackAttachmentServing";
+import { getFeedbackReport } from "../../src/server/feedback/feedbackReports";
+import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
+
+/** Files sent with feedback (#515): the upload, the limits, serving them, and the MCP tools. */
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+const HTML = new TextEncoder().encode("<!doctype html><script>alert(document.cookie)</script>");
+const MB = 1024 * 1024;
+
+const endpoint = new URL("http://localhost/api/mcp");
+
+async function connect(token: string) {
+  const transport = new StreamableHTTPClientTransport(endpoint, {
+    requestInit: { headers: bearer(token) },
+    fetch: async (input, init) => mcpPost(new Request(input, init))
+  });
+  const client = new Client({ name: "oso-feedback-attachments-test", version: "1.0.0" });
+
+  await client.connect(transport);
+
+  return client;
+}
+
+async function createAdmin() {
+  const { workspace, owner } = await createApiTestWorkspace("attachments-admin");
+
+  await prisma.user.update({ where: { id: owner.id }, data: { isInstanceAdmin: true } });
+
+  return { workspace, admin: owner };
+}
+
+/** A fresh address, so the anonymous rate limit of one test does not reach another. */
+function address() {
+  return `203.0.113.${Math.floor(Math.random() * 250) + 1}, 10.${randomBytes(1)[0]}.0.1`;
+}
+
+function upload(
+  message: string,
+  files: Array<{ name: string; type?: string; bytes: Uint8Array }>,
+  headers: Record<string, string> = { "x-oso-feedback": "1", "sec-fetch-site": "same-origin" }
+) {
+  const form = new FormData();
+  form.set("submission", JSON.stringify({ kind: "problem", message, context: { path: "/sign-in" } }));
+  for (const file of files) {
+    form.append("files", new Blob([new Uint8Array(file.bytes)], { type: file.type ?? "" }), file.name);
+  }
+
+  return feedbackPost(
+    new Request("http://localhost/api/feedback", {
+      method: "POST",
+      headers: { "x-forwarded-for": address(), ...headers },
+      body: form
+    })
+  );
+}
+
+async function findReport(message: string) {
+  return prisma.feedbackReport.findFirst({ where: { message }, include: { attachments: true } });
+}
+
+describe("feedback attachments (#515)", () => {
+  test("files sent from the dialog are kept with the report, typed by their content", async () => {
+    const { admin } = await createAdmin();
+    const message = `With files ${uniqueSuffix()}`;
+    const response = await upload(message, [
+      { name: "screen.png", type: "image/png", bytes: PNG },
+      { name: "logo.svg", type: "image/svg+xml", bytes: SVG },
+      { name: "looks-like.png", type: "image/png", bytes: HTML }
+    ]);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+
+    const row = await findReport(message);
+    assert.ok(row);
+    assert.equal(row.userId, null, "sent without a session: anonymous");
+
+    const report = await getFeedbackReport(row.id);
+    assert.deepEqual(
+      report.attachments.map((file) => [file.name, file.size, file.type]),
+      [
+        ["screen.png", PNG.byteLength, "image/png"],
+        ["logo.svg", SVG.byteLength, "application/octet-stream"],
+        ["looks-like.png", HTML.byteLength, "application/octet-stream"]
+      ]
+    );
+    assert.deepEqual(
+      row.attachments.map((file) => file.declaredType),
+      ["image/png", "image/svg+xml", "image/png"],
+      "what the browser declared is kept, never used"
+    );
+
+    // An administrator sees the image inline and gets everything else as a download.
+    const [png, svg, html] = report.attachments;
+    const image = await serveFeedbackAttachment(admin.id, row.id, png.id);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.match(image.headers.get("content-disposition") ?? "", /^inline; filename="screen\.png"/);
+    assert.equal(image.headers.get("x-content-type-options"), "nosniff");
+    assert.match(image.headers.get("content-security-policy") ?? "", /sandbox/);
+    assert.match(image.headers.get("cache-control") ?? "", /^private/);
+    assert.deepEqual(new Uint8Array(await image.arrayBuffer()), PNG);
+
+    for (const file of [svg, html]) {
+      const download = await serveFeedbackAttachment(admin.id, row.id, file.id);
+      assert.equal(download.status, 200);
+      assert.equal(download.headers.get("content-type"), "application/octet-stream");
+      assert.match(download.headers.get("content-disposition") ?? "", /^attachment; /);
+      assert.equal(download.headers.get("x-content-type-options"), "nosniff");
+    }
+  });
+
+  test("only an administrator reads a file; anyone else, and a wrong address, get not found", async () => {
+    const message = `Private file ${uniqueSuffix()}`;
+    await upload(message, [{ name: "a.png", bytes: PNG }]);
+    const row = await findReport(message);
+    assert.ok(row);
+    const [file] = row.attachments;
+    const stranger = await createApiTestWorkspace("attachments-stranger");
+    const { admin } = await createAdmin();
+
+    assert.equal((await serveFeedbackAttachment(null, row.id, file.id)).status, 404);
+    assert.equal((await serveFeedbackAttachment(stranger.owner.id, row.id, file.id)).status, 404);
+    assert.equal((await serveFeedbackAttachment(admin.id, "another-report", file.id)).status, 404);
+    assert.equal((await serveFeedbackAttachment(admin.id, row.id, "missing")).status, 404);
+  });
+
+  test("the limits are checked again on the server, and the upload refuses other sites", async () => {
+    const tooMany = await upload(
+      `Too many ${uniqueSuffix()}`,
+      Array.from({ length: 6 }, (_, index) => ({ name: `${index}.png`, bytes: PNG }))
+    );
+    assert.equal(tooMany.status, 413);
+    assert.deepEqual(await tooMany.json(), { ok: false, error: "feedback-attachments-too-many" });
+
+    const tooLarge = await upload(`Too large ${uniqueSuffix()}`, [{ name: "big.bin", bytes: new Uint8Array(10 * MB + 1) }]);
+    assert.equal(tooLarge.status, 413);
+    assert.deepEqual(await tooLarge.json(), { ok: false, error: "feedback-attachment-too-large" });
+
+    const together = await upload(`Together ${uniqueSuffix()}`, [
+      { name: "a.bin", bytes: new Uint8Array(8 * MB) },
+      { name: "b.bin", bytes: new Uint8Array(8 * MB) },
+      { name: "c.bin", bytes: new Uint8Array(5 * MB) }
+    ]);
+    assert.equal(together.status, 413);
+    assert.deepEqual(await together.json(), { ok: false, error: "feedback-attachments-too-large" });
+
+    const noHeader = await upload(`No header ${uniqueSuffix()}`, [{ name: "a.png", bytes: PNG }], {});
+    assert.equal(noHeader.status, 403);
+
+    const crossSite = await upload(`Cross site ${uniqueSuffix()}`, [{ name: "a.png", bytes: PNG }], {
+      "x-oso-feedback": "1",
+      "sec-fetch-site": "cross-site"
+    });
+    assert.equal(crossSite.status, 403);
+
+    const announced = await feedbackPost(
+      new Request("http://localhost/api/feedback", {
+        method: "POST",
+        headers: { "x-oso-feedback": "1", "content-length": String(30 * MB) },
+        body: "x"
+      })
+    );
+    assert.equal(announced.status, 413);
+
+    for (const message of ["Too many", "Too large", "Together", "No header", "Cross site"]) {
+      assert.equal(
+        await prisma.feedbackReport.count({ where: { message: { startsWith: message } , attachments: { some: {} } } }),
+        0,
+        message
+      );
+    }
+  });
+
+  test("a signed-in upload names its reporter", async () => {
+    process.env.OSO_AUTH_ALLOW_SIGN_UP = "1";
+    const email = `attachments-${randomBytes(4).toString("hex")}@example.test`;
+    const password = "correct horse battery staple";
+    const { user } = await auth.api.signUpEmail({ body: { name: "Reporter", email, password } });
+    const signedIn = await auth.api.signInEmail({ body: { email, password }, returnHeaders: true });
+    const cookie = (signedIn.headers.get("set-cookie") ?? "").split(";")[0];
+    assert.ok(cookie.includes("session_token"), cookie);
+
+    const message = `Signed in with a file ${uniqueSuffix()}`;
+    const response = await upload(message, [{ name: "a.png", bytes: PNG }], {
+      "x-oso-feedback": "1",
+      cookie
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await findReport(message))?.userId, user.id);
+  });
+
+  test("over MCP files are sent as base64 and an administrator reads them back", async () => {
+    const { workspace, admin } = await createAdmin();
+    const reporter = await createApiTestWorkspace("attachments-mcp");
+    const reporterToken = await createTestToken(reporter.owner.id, reporter.workspace.id, { access: "read-only" });
+    const client = await connect(reporterToken.value);
+    const message = `MCP files ${uniqueSuffix()}`;
+
+    const sent = await client.callTool({
+      name: "send_feedback",
+      arguments: {
+        kind: "problem",
+        message,
+        attachments: [
+          { name: "shot.png", contentBase64: Buffer.from(PNG).toString("base64") },
+          { name: "page.html", contentBase64: Buffer.from(HTML).toString("base64") }
+        ]
+      }
+    });
+    assert.ok(!sent.isError, JSON.stringify(sent));
+
+    const refused = await client.callTool({
+      name: "send_feedback",
+      arguments: { kind: "problem", message: `Bad ${uniqueSuffix()}`, attachments: [{ name: "x", contentBase64: "**" }] }
+    });
+    assert.equal(refused.isError, true);
+    assert.ok(!(await client.listTools()).tools.some((tool) => tool.name === "admin_get_feedback_attachment"));
+    await client.close();
+
+    const row = await findReport(message);
+    assert.ok(row);
+
+    const adminToken = await createTestToken(admin.id, workspace.id, { access: "read-only" });
+    const adminClient = await connect(adminToken.value);
+    const got = await adminClient.callTool({ name: "admin_get_feedback", arguments: { feedbackId: row.id } });
+    const detail = got.structuredContent as { attachments: Array<{ id: string; name: string; type: string }> };
+    assert.deepEqual(
+      detail.attachments.map((file) => [file.name, file.type]),
+      [
+        ["shot.png", "image/png"],
+        ["page.html", "application/octet-stream"]
+      ]
+    );
+
+    const image = await adminClient.callTool({
+      name: "admin_get_feedback_attachment",
+      arguments: { feedbackId: row.id, attachmentId: detail.attachments[0].id }
+    });
+    assert.ok(!image.isError, JSON.stringify(image));
+    const imageContent = (image.content as Array<{ type: string; data?: string; mimeType?: string }>)[1];
+    assert.equal(imageContent.type, "image");
+    assert.equal(imageContent.mimeType, "image/png");
+    assert.equal(imageContent.data, Buffer.from(PNG).toString("base64"));
+
+    const other = await adminClient.callTool({
+      name: "admin_get_feedback_attachment",
+      arguments: { feedbackId: row.id, attachmentId: detail.attachments[1].id }
+    });
+    const resource = (other.content as Array<{ type: string; resource?: { mimeType?: string; blob?: string } }>)[1];
+    assert.equal(resource.type, "resource");
+    assert.equal(resource.resource?.mimeType, "application/octet-stream");
+    assert.equal(resource.resource?.blob, Buffer.from(HTML).toString("base64"));
+
+    const missing = await adminClient.callTool({
+      name: "admin_get_feedback_attachment",
+      arguments: { feedbackId: row.id, attachmentId: "missing" }
+    });
+    assert.equal(missing.isError, true);
+    await adminClient.close();
+  });
+});

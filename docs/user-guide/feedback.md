@@ -38,6 +38,13 @@ It has no page or browser, so none of the diagnostic context above is attached; 
 marked as sent through MCP instead. The same limit of 5 reports in 10 minutes applies to your
 account. See [API and MCP](api-and-mcp.md#what-is-available).
 
+## Attaching files
+
+A screenshot often says more than a description: add up to **5 files** under **Files** in the
+dialog, at most **10 MB each** and **20 MB together**. Only the instance's administrator can open
+them. A picture (PNG, JPEG, WebP or GIF) is shown to them as a picture; any other file is only
+downloaded. Through MCP, `send_feedback` takes the same files as base64 (`attachments`).
+
 ## What happens next
 
 Reports go to the instance's administrator, who reads them in

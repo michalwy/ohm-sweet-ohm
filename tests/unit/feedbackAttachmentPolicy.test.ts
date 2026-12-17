@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import {
+  attachmentLimitError,
+  contentDisposition,
+  detectImageType,
+  FEEDBACK_ATTACHMENT_MAX_BYTES,
+  feedbackClientKey,
+  safeAttachmentName,
+  servedContentType
+} from "../../src/server/feedback/feedbackAttachmentPolicy";
+
+const bytes = (...values: number[]) => new Uint8Array(values);
+const text = (value: string) => new TextEncoder().encode(value);
+const MB = 1024 * 1024;
+
+describe("feedback attachments (#515)", () => {
+  test("at most 5 files, none empty or over 10 MB, at most 20 MB together", () => {
+    assert.equal(attachmentLimitError([]), null);
+    assert.equal(attachmentLimitError([1, 2, 3, 4, 5]), null);
+    assert.equal(attachmentLimitError([1, 2, 3, 4, 5, 6]), "feedback-attachments-too-many");
+    assert.equal(attachmentLimitError([10 * MB, 10 * MB]), null);
+    assert.equal(attachmentLimitError([FEEDBACK_ATTACHMENT_MAX_BYTES + 1]), "feedback-attachment-too-large");
+    assert.equal(attachmentLimitError([10 * MB, 10 * MB, 1]), "feedback-attachments-too-large");
+    assert.equal(attachmentLimitError([0]), "feedback-attachment-empty");
+  });
+
+  test("a file is an image only when its bytes are one", () => {
+    assert.equal(detectImageType(bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0)), "image/png");
+    assert.equal(detectImageType(bytes(0xff, 0xd8, 0xff, 0xe0)), "image/jpeg");
+    assert.equal(detectImageType(text("GIF89a....")), "image/gif");
+    assert.equal(detectImageType(text("GIF87a....")), "image/gif");
+    assert.equal(detectImageType(text("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ")), "image/webp");
+
+    for (const notImage of [
+      text('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+      text("<!doctype html><script>alert(1)</script>"),
+      text("%PDF-1.7"),
+      text("RIFF\u0000\u0000\u0000\u0000WAVEfmt "),
+      bytes(0x89, 0x50, 0x4e),
+      bytes()
+    ]) {
+      assert.equal(detectImageType(notImage), null);
+      assert.equal(servedContentType(notImage), "application/octet-stream");
+    }
+  });
+
+  test("a stored name is the last path segment without control characters", () => {
+    assert.equal(safeAttachmentName("C:\\Users\\me\\screen shot.png"), "screen shot.png");
+    assert.equal(safeAttachmentName("../../etc/passwd"), "passwd");
+    assert.equal(safeAttachmentName("a\u0000b\nc.txt"), "abc.txt");
+    assert.equal(safeAttachmentName("  "), "attachment");
+    assert.equal(safeAttachmentName("x".repeat(300)).length, 200);
+  });
+
+  test("the download name is quoted safely, with the UTF-8 name beside it", () => {
+    assert.equal(contentDisposition("log.txt", false), `attachment; filename="log.txt"; filename*=UTF-8''log.txt`);
+    assert.equal(
+      contentDisposition('zrzut "ekranu" ł.png', true),
+      `inline; filename="zrzut _ekranu_ _.png"; filename*=UTF-8''zrzut%20%22ekranu%22%20%C5%82.png`
+    );
+  });
+
+  test("an anonymous reporter is keyed by the first forwarded address", () => {
+    assert.equal(feedbackClientKey(new Headers({ "x-forwarded-for": "203.0.113.7, 10.0.0.1" })), "203.0.113.7");
+    assert.equal(feedbackClientKey(new Headers({ "x-real-ip": "198.51.100.2" })), "198.51.100.2");
+    assert.equal(feedbackClientKey(new Headers()), "unknown");
+  });
+});

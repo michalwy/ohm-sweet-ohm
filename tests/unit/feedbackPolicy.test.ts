@@ -97,6 +97,7 @@ describe("feedback rules (#325)", () => {
       [
         "admin_comment_feedback",
         "admin_get_feedback",
+        "admin_get_feedback_attachment",
         "admin_list_feedback",
         "admin_update_feedback",
         "comment_on_my_feedback",
