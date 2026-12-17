@@ -90,8 +90,45 @@ async function supplierStub(input: RequestInfo | URL, init?: RequestInit): Promi
     });
   }
 
+  if (url.startsWith("https://api.tme.eu/products/categories/list")) {
+    return json({
+      status: "OK",
+      data: {
+        elements: [
+          { id: 1, parent_id: null, name: "Enclosures" },
+          { id: 2, parent_id: 1, name: "Multipurpose Enclosures" },
+          { id: 3, parent_id: null, name: "Diodes" }
+        ]
+      }
+    });
+  }
+
+  if (url.startsWith("https://api.tme.eu/products/search")) {
+    return json(tmeSearchAnswer);
+  }
+
   return new Response("not stubbed", { status: 500 });
 }
+
+/**
+ * TME's search answer (#533): `parameters` is the search's filter panel, aggregated over every
+ * product the phrase matches, here an enclosure, a diode and products not on the page.
+ */
+const tmeFilterPanel = [
+  { id: 10, name: "Type of tool", values: [{ id: 1, value: "hammer" }] },
+  { id: 11, name: "Type of transistor", values: [{ id: 2, value: "N-MOSFET" }] },
+  {
+    id: 12,
+    name: "Manufacturer",
+    values: [
+      { id: 3, value: "HAMMOND" },
+      { id: 4, value: "PanJit" },
+      { id: 5, value: "VISHAY" }
+    ]
+  }
+];
+
+let tmeSearchAnswer: unknown = null;
 
 before(() => {
   globalThis.fetch = supplierStub as typeof fetch;
@@ -477,6 +514,113 @@ describe("supplier lookup REST API", () => {
       await prisma.supplierAttributeMappingStat.count({ where: { workspaceId: b.workspace.id } }),
       0
     );
+  });
+});
+
+describe("TME search attributes (#533)", () => {
+  test("each result carries only its own product's attributes, never the search's filter panel", async () => {
+    const ws = await createSupplierWorkspace("supplier-tme-search", "tme");
+    const client = await connect(ws.readWrite);
+
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: {
+          elements: [
+            {
+              symbol: "1591XXASBK",
+              producer: "HAMMOND",
+              description: "Enclosure: multipurpose",
+              category: { id: 2 },
+              parameters: [{ name: "Material", value: "ABS", unit: null }]
+            },
+            { symbol: "1N4148", producer: "VISHAY", description: "Diode: switching", category: { id: 3 } }
+          ]
+        },
+        parameters: { elements: tmeFilterPanel },
+        counters: { total: 7 }
+      }
+    };
+
+    const search = await takeRecorded(() =>
+      client.callTool({ name: "search_supplier_parts", arguments: { query: "1591XXASBK", limit: 2 } })
+    );
+
+    assert.equal(search.result.isError, undefined);
+
+    const items = (search.result.structuredContent as {
+      items: Array<{ catalogNumber: string; sourceCategory: string | null; sourceAttributes: unknown[] }>;
+    }).items;
+
+    assert.deepEqual(
+      items.map((item) => [item.catalogNumber, item.sourceCategory, item.sourceAttributes]),
+      [
+        ["1591XXASBK", "Enclosures > Multipurpose Enclosures", [{ name: "Material", value: "ABS", unit: null }]],
+        ["1N4148", "Diodes", []]
+      ]
+    );
+
+    // What is sent to TME is unchanged: the same search, with the same scopes.
+    const searchRequest = search.requests.find((request) =>
+      request.url.startsWith("https://api.tme.eu/products/search")
+    );
+    const params = new URL(searchRequest?.url ?? "https://invalid").searchParams;
+
+    assert.equal(params.get("phrase"), "1591XXASBK");
+    assert.equal(params.get("limit"), "2");
+    assert.deepEqual(params.getAll("scope[]"), ["products", "parameters", "counters"]);
+
+    // A single product on a page of a larger search (the reported limit 1) gets none of the panel.
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: {
+          elements: [{ symbol: "1591XXASBK", producer: "HAMMOND", description: "Enclosure", category: { id: 2 } }]
+        },
+        parameters: { elements: tmeFilterPanel },
+        counters: { total: 7 }
+      }
+    };
+
+    const first = await client.callTool({
+      name: "search_supplier_parts",
+      arguments: { query: "1591XXASBK", limit: 1 }
+    });
+
+    assert.deepEqual(
+      (first.structuredContent as { items: Array<{ sourceAttributes: unknown[] }> }).items.map(
+        (item) => item.sourceAttributes
+      ),
+      [[]]
+    );
+
+    // When the search matched exactly one product, the panel is that product's own parameters.
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: {
+          elements: [{ symbol: "1591XXASBK", producer: "HAMMOND", description: "Enclosure", category: { id: 2 } }]
+        },
+        parameters: {
+          elements: [{ id: 20, name: "Colour", values: [{ id: 6, value: "black" }] }]
+        },
+        counters: { total: 1 }
+      }
+    };
+
+    const only = await client.callTool({
+      name: "search_supplier_parts",
+      arguments: { query: "1591XXASBK", limit: 1 }
+    });
+
+    assert.deepEqual(
+      (only.structuredContent as { items: Array<{ sourceAttributes: unknown[] }> }).items.map(
+        (item) => item.sourceAttributes
+      ),
+      [[{ name: "Colour", value: "black", unit: null }]]
+    );
+
+    await client.close();
   });
 });
 

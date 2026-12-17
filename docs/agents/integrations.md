@@ -12,7 +12,8 @@
 - Response notes and examples: `docs/integrations-tme.md` and `docs/integrations-tme-*-sample.json`.
 - In `/products/search`, product rows are under `data.products.elements[]`, while
   `data.parameters.elements[]` are result-level facets — not reliable as per-product attributes for
-  broad queries.
+  broad queries. A search result therefore takes them only when the search matched exactly one
+  product (counter total 1); otherwise it carries only its own row's parameters, often none (#533).
 - For per-product attributes, use `GET /products/parameters` with the selected symbol.
 - For full source category paths, derive from cached `GET /products/categories/list` data (`id` +
   `parent_id`) rather than relying on the immediate `product.category.name` alone.
