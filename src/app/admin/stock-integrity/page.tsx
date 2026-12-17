@@ -250,6 +250,99 @@ export default async function AdminStockIntegrityPage({
             </tbody>
           </table>
         </ReportSection>
+
+        <ReportSection
+          id="admin-integrity-nan-heading"
+          title={copy.integrityNotANumberTitle}
+          note={copy.integrityNotANumberNote}
+          shown={report.notANumber.rows.length}
+          total={report.notANumber.total}
+        >
+          <table className={adminTableClass}>
+            <thead>
+              <tr>
+                <th className={adminThClass}>{copy.columnWorkspace}</th>
+                <th className={adminThClass}>{copy.columnTable}</th>
+                <th className={adminThClass}>{copy.columnRecord}</th>
+                <th className={adminThClass}>{copy.columnField}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.notANumber.rows.map((row) => (
+                <tr key={`${row.record}:${row.recordId}:${row.field}`}>
+                  <td className={adminTdClass}>{row.workspaceName}</td>
+                  <td className={adminTdClass}>{row.record}</td>
+                  <td className={adminTdClass}>{row.recordId}</td>
+                  <td className={adminTdClass}>{row.field}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ReportSection>
+
+        <ReportSection
+          id="admin-integrity-over-reserved-heading"
+          title={copy.integrityOverReservedTitle}
+          note={copy.integrityOverReservedNote}
+          shown={report.overReservedLocations.rows.length}
+          total={report.overReservedLocations.total}
+        >
+          <table className={adminTableClass}>
+            <thead>
+              <tr>
+                <th className={adminThClass}>{copy.columnWorkspace}</th>
+                <th className={adminThClass}>{copy.columnPart}</th>
+                <th className={adminThClass}>{copy.columnLocation}</th>
+                <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnReserved}</th>
+                <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnStored}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.overReservedLocations.rows.map((row) => (
+                <tr key={`${row.partId}:${row.locationId}`}>
+                  <td className={adminTdClass}>{row.workspaceName}</td>
+                  <td className={adminTdClass}>
+                    <PartCell catalogNumber={row.catalogNumber} manufacturerName={row.manufacturerName} />
+                  </td>
+                  <td className={adminTdClass}>{row.locationName}</td>
+                  <td className={`${adminTdClass} ${adminNumericClass}`}>{row.reserved}</td>
+                  <td className={`${adminTdClass} ${adminNumericClass}`}>{row.stored}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ReportSection>
+
+        <ReportSection
+          id="admin-integrity-unlocated-heading"
+          title={copy.integrityUnlocatedTitle}
+          note={copy.integrityUnlocatedNote}
+          shown={report.unlocatedReservations.rows.length}
+          total={report.unlocatedReservations.total}
+        >
+          <table className={adminTableClass}>
+            <thead>
+              <tr>
+                <th className={adminThClass}>{copy.columnWorkspace}</th>
+                <th className={adminThClass}>{copy.columnPart}</th>
+                <th className={adminThClass}>{copy.columnBuild}</th>
+                <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnReserved}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {report.unlocatedReservations.rows.map((row) => (
+                <tr key={`${row.buildId}:${row.partId}`}>
+                  <td className={adminTdClass}>{row.workspaceName}</td>
+                  <td className={adminTdClass}>
+                    <PartCell catalogNumber={row.catalogNumber} manufacturerName={row.manufacturerName} />
+                  </td>
+                  <td className={adminTdClass}>{row.buildId}</td>
+                  <td className={`${adminTdClass} ${adminNumericClass}`}>{row.reserved}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ReportSection>
       </div>
     </main>
   );

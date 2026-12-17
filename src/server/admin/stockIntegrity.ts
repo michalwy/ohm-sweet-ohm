@@ -28,8 +28,115 @@ import { prisma } from "@/server/db/prisma";
  *   that has the part as its output, less the units already received (#419).
  *
  * It also lists negative stored per-location balances, and purchase orders whose items are all
- * received while the order is not `RECEIVED`.
+ * received while the order is not `RECEIVED`; and, since #462, three states the comparisons above
+ * cannot see: stored numbers that are "not a number" (`NaN` equals itself, so a part whose stock
+ * and movements are both `NaN` shows no drift), locations where started builds reserve more than
+ * the location holds, and reservations of started builds without a source location.
  */
+
+/**
+ * The stored numbers checked for "not a number" (#462): per table, its columns and how a row finds
+ * its workspace. Quantities, prices, amounts, rates and average costs; generated columns follow
+ * from these. Static identifiers only, never input.
+ */
+const NUMBER_COLUMNS: ReadonlyArray<{
+  table: string;
+  columns: string[];
+  workspace: string;
+  join?: string;
+  /** The row's id; a stock row has none of its own and is named `<partId>:<locationId>`. */
+  id?: string;
+}> = [
+  {
+    table: "Part",
+    columns: [
+      "currentStock",
+      "onOrderQty",
+      "plannedQty",
+      "allocatedQty",
+      "reservedQty",
+      "inProductionQty",
+      "minimumStock",
+      "avgNetCostPrimary",
+      "avgGrossCostPrimary"
+    ],
+    workspace: 't."workspaceId"'
+  },
+  {
+    table: "PartLocationStock",
+    columns: ["quantity"],
+    workspace: 't."workspaceId"',
+    id: `t."partId" || ':' || t."locationId"`
+  },
+  {
+    table: "InventoryEntry",
+    columns: ["quantity", "unitCost", "unitCostPrimary", "unitGrossCostPrimary", "exchangeRate"],
+    workspace: 't."workspaceId"'
+  },
+  {
+    table: "PurchaseOrder",
+    columns: ["taxRate", "totalNetValue", "totalGrossValue", "totalNetValuePrimary", "totalGrossValuePrimary"],
+    workspace: 't."workspaceId"'
+  },
+  {
+    table: "PurchaseOrderItem",
+    columns: [
+      "quantity",
+      "receivedQuantity",
+      "unitPrice",
+      "lineNetValue",
+      "lineGrossValue",
+      "lineNetValuePrimary",
+      "lineGrossValuePrimary",
+      "taxRate"
+    ],
+    workspace: 'o."workspaceId"',
+    join: 'JOIN "PurchaseOrder" o ON o."id" = t."purchaseOrderId"'
+  },
+  {
+    table: "PurchaseOrderAdditionalCost",
+    columns: ["amount", "grossAmount", "amountPrimary", "grossAmountPrimary", "taxRate"],
+    workspace: 'o."workspaceId"',
+    join: 'JOIN "PurchaseOrder" o ON o."id" = t."purchaseOrderId"'
+  },
+  {
+    table: "ShoppingListItem",
+    columns: ["quantity"],
+    workspace: 'l."workspaceId"',
+    join: 'JOIN "ShoppingList" l ON l."id" = t."shoppingListId"'
+  },
+  { table: "BuildLineAllocation", columns: ["quantity"], workspace: 't."workspaceId"' },
+  { table: "BuildDesignatorAssignment", columns: ["quantity"], workspace: 't."workspaceId"' },
+  { table: "BuildLineItem", columns: ["quantityPerDesignator"], workspace: 't."workspaceId"' },
+  { table: "BomLineItem", columns: ["quantityPerDesignator"], workspace: 't."workspaceId"' },
+  {
+    table: "PartSupplierPriceBreak",
+    columns: ["minQuantity", "unitPrice"],
+    workspace: 'sp."workspaceId"',
+    join: 'JOIN "PartSupplierPrice" sp ON sp."id" = t."priceId"'
+  },
+  { table: "WorkspaceExchangeRate", columns: ["rate"], workspace: 't."workspaceId"' }
+];
+
+/** One `SELECT` per table, joined into one statement: each row and column holding `NaN`. */
+function notANumberRows(inWorkspace: (column: Prisma.Sql) => Prisma.Sql): Prisma.Sql {
+  return Prisma.join(
+    NUMBER_COLUMNS.map(({ table, columns, workspace, join, id }) => {
+      const values = Prisma.join(
+        columns.map((column) => Prisma.raw(`('${column}'::text, t."${column}"::numeric)`)),
+        ", "
+      );
+      return Prisma.sql`
+        SELECT ${Prisma.raw(workspace)} AS "workspaceId", ${Prisma.raw(`'${table}'`)}::text AS "record",
+               ${Prisma.raw(id ?? 't."id"')} AS "recordId", v.field
+        FROM ${Prisma.raw(`"${table}"`)} t
+        ${join ? Prisma.raw(join) : Prisma.empty}
+        CROSS JOIN LATERAL (VALUES ${values}) AS v(field, value)
+        WHERE v.value = 'NaN'::numeric ${inWorkspace(Prisma.raw(workspace))}`;
+    }),
+    " UNION ALL "
+  );
+}
 
 /** The most rows a section returns; its `total` still counts every row. */
 export const STOCK_INTEGRITY_ROW_LIMIT = 500;
@@ -64,6 +171,15 @@ export type UnclosedReceivedOrder = WorkspaceRef & {
   itemCount: number;
 };
 
+export type NotANumberValue = WorkspaceRef & { record: string; recordId: string; field: string };
+export type OverReservedLocation = PartRef & {
+  locationId: string;
+  locationName: string;
+  reserved: string;
+  stored: string;
+};
+export type UnlocatedReservation = PartRef & { buildId: string; reserved: string };
+
 type Section<T> = { rows: T[]; total: number };
 
 export type StockIntegrityReport = {
@@ -71,6 +187,9 @@ export type StockIntegrityReport = {
   locationStock: Section<LocationStockDrift>;
   negativeLocationBalances: Section<NegativeLocationBalance>;
   unclosedReceivedOrders: Section<UnclosedReceivedOrder>;
+  notANumber: Section<NotANumberValue>;
+  overReservedLocations: Section<OverReservedLocation>;
+  unlocatedReservations: Section<UnlocatedReservation>;
   /** True when every section is empty. */
   consistent: boolean;
 };
@@ -102,7 +221,7 @@ export async function getStockIntegrityReport(
   const inWorkspace = (column: Prisma.Sql) =>
     options.workspaceId ? Prisma.sql`AND ${column} = ${options.workspaceId}` : Prisma.empty;
 
-  const [partRows, locationRows, negativeRows, orderRows] = await Promise.all([
+  const [partRows, locationRows, negativeRows, orderRows, nanRows, overReservedRows, unlocatedRows] = await Promise.all([
     prisma.$queryRaw<
       Array<{
         workspaceId: string;
@@ -330,6 +449,98 @@ export async function getStockIntegrityReport(
         )
         ${inWorkspace(Prisma.sql`o."workspaceId"`)}
       ORDER BY w."name", w."id", o."createdAt", o."id"
+      LIMIT ${limit}`,
+
+    prisma.$queryRaw<
+      Array<{
+        workspaceId: string;
+        workspaceName: string;
+        workspaceSlug: string;
+        record: string;
+        recordId: string;
+        field: string;
+        total: bigint;
+      }>
+    >`
+      SELECT w."id" AS "workspaceId", w."name" AS "workspaceName", w."slug" AS "workspaceSlug",
+             x."record", x."recordId", x.field,
+             COUNT(*) OVER () AS total
+      FROM (${notANumberRows(inWorkspace)}) x
+      JOIN "Workspace" w ON w."id" = x."workspaceId"
+      ORDER BY w."name", w."id", x."record", x."recordId", x.field
+      LIMIT ${limit}`,
+
+    // What unassembled designator rows of started builds reserve per part and location, against
+    // the location's stored balance (#460, #462).
+    prisma.$queryRaw<
+      Array<{
+        workspaceId: string;
+        workspaceName: string;
+        workspaceSlug: string;
+        partId: string;
+        catalogNumber: string;
+        manufacturerName: string;
+        locationId: string;
+        locationName: string;
+        reserved: string;
+        stored: string;
+        total: bigint;
+      }>
+    >`
+      WITH reserved AS (
+        SELECT a."partId", a."sourceLocationId" AS "locationId", SUM(a."quantity") AS q
+        FROM "BuildDesignatorAssignment" a
+        JOIN "BuildLineItem" li ON li."id" = a."buildLineItemId"
+        JOIN "Build" b ON b."id" = li."buildId"
+        WHERE b."state" IN ('STARTED', 'IN_PROGRESS') AND NOT a."assembled"
+          AND a."partId" IS NOT NULL AND a."sourceLocationId" IS NOT NULL
+          ${inWorkspace(Prisma.sql`b."workspaceId"`)}
+        GROUP BY a."partId", a."sourceLocationId"
+      )
+      SELECT w."id" AS "workspaceId", w."name" AS "workspaceName", w."slug" AS "workspaceSlug",
+             p."id" AS "partId", p."catalogNumber", m."name" AS "manufacturerName",
+             loc."id" AS "locationId", loc."name" AS "locationName",
+             reserved.q::text AS reserved, COALESCE(s."quantity", 0)::text AS stored,
+             COUNT(*) OVER () AS total
+      FROM reserved
+      LEFT JOIN "PartLocationStock" s ON s."partId" = reserved."partId" AND s."locationId" = reserved."locationId"
+      JOIN "Part" p ON p."id" = reserved."partId"
+      JOIN "Workspace" w ON w."id" = p."workspaceId"
+      JOIN "Organization" m ON m."id" = p."manufacturerId"
+      JOIN "StorageLocation" loc ON loc."id" = reserved."locationId"
+      WHERE reserved.q > COALESCE(s."quantity", 0)
+      ORDER BY w."name", w."id", p."catalogNumber", p."id", loc."name", loc."id"
+      LIMIT ${limit}`,
+
+    // Unassembled designator rows of started builds without a source location: they can never be
+    // assembled (#465, #462). One row per build and part.
+    prisma.$queryRaw<
+      Array<{
+        workspaceId: string;
+        workspaceName: string;
+        workspaceSlug: string;
+        partId: string;
+        catalogNumber: string;
+        manufacturerName: string;
+        buildId: string;
+        reserved: string;
+        total: bigint;
+      }>
+    >`
+      SELECT w."id" AS "workspaceId", w."name" AS "workspaceName", w."slug" AS "workspaceSlug",
+             p."id" AS "partId", p."catalogNumber", m."name" AS "manufacturerName",
+             b."id" AS "buildId", SUM(a."quantity")::text AS reserved,
+             COUNT(*) OVER () AS total
+      FROM "BuildDesignatorAssignment" a
+      JOIN "BuildLineItem" li ON li."id" = a."buildLineItemId"
+      JOIN "Build" b ON b."id" = li."buildId"
+      JOIN "Part" p ON p."id" = a."partId"
+      JOIN "Workspace" w ON w."id" = b."workspaceId"
+      JOIN "Organization" m ON m."id" = p."manufacturerId"
+      WHERE b."state" IN ('STARTED', 'IN_PROGRESS') AND NOT a."assembled" AND a."sourceLocationId" IS NULL
+        ${inWorkspace(Prisma.sql`b."workspaceId"`)}
+      GROUP BY w."id", w."name", w."slug", p."id", p."catalogNumber", m."name", b."id"
+      ORDER BY w."name", w."id", p."catalogNumber", p."id", b."id"
       LIMIT ${limit}`
   ]);
 
@@ -352,16 +563,34 @@ export async function getStockIntegrityReport(
     itemCount: Number(itemCount)
   }));
 
+  const notANumber = section(nanRows, (row) => row);
+  const overReservedLocations = section(overReservedRows, ({ reserved, stored, ...row }) => ({
+    ...row,
+    reserved: decimalText(reserved),
+    stored: decimalText(stored)
+  }));
+  const unlocatedReservations = section(unlocatedRows, ({ reserved, ...row }) => ({
+    ...row,
+    reserved: decimalText(reserved)
+  }));
+
   return {
     partQuantities,
     locationStock,
     negativeLocationBalances,
     unclosedReceivedOrders,
+    notANumber,
+    overReservedLocations,
+    unlocatedReservations,
     consistent:
-      partQuantities.total +
-        locationStock.total +
-        negativeLocationBalances.total +
-        unclosedReceivedOrders.total ===
-      0
+      [
+        partQuantities,
+        locationStock,
+        negativeLocationBalances,
+        unclosedReceivedOrders,
+        notANumber,
+        overReservedLocations,
+        unlocatedReservations
+      ].every((part) => part.total === 0)
   };
 }

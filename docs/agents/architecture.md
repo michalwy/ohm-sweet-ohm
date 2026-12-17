@@ -91,7 +91,10 @@ the decision — fix this file.
   page `/admin/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
   only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,
   `reservedQty`, `inProductionQty`, `PartLocationStock.quantity`, plus negative stored location
-  balances and draft/ordered orders whose items are all received. Its file comment holds the
+  balances and draft/ordered orders whose items are all received; since #462 also stored numbers
+  that are NaN (the tables and columns are listed in `NUMBER_COLUMNS`: a new stored decimal column
+  belongs there), locations holding less than started builds reserve there, and started builds'
+  reservations without a location. Its file comment holds the
   definition of each quantity; **a change to what a mutation adds to or takes from one of these
   quantities (a new order status, partial build receipts, fractional reservations…) changes that
   definition too, in the same task**, or the report lists every row of the new kind as drift.
