@@ -445,6 +445,38 @@ describe("supplier price list (#421)", () => {
     }
   });
 
+  test("reading a list asks the rate provider at most once a day per currency (#500)", async () => {
+    const ws = await fixture("prices-rate-once", false);
+    // A currency of its own: what the server remembers asking about is shared by every test.
+    const currency = `Q${String.fromCharCode(65 + Math.floor(Math.random() * 26), 65 + Math.floor(Math.random() * 26))}`;
+    await ok(
+      await setPrice(
+        request(`${base}/parts/${ws.part.id}/prices`, ws.token, "PUT", {
+          supplierId: ws.mouser.id,
+          currency,
+          breaks: [{ minQuantity: "1", unitPrice: "2" }]
+        }),
+        params({ id: ws.part.id })
+      )
+    );
+    const providerCalls = () =>
+      recorded.filter((url) => url.includes("frankfurter") && url.toLowerCase().includes(`/${currency.toLowerCase()}/`)).length;
+
+    // The stub answers the provider with an error: no rate today.
+    const first = await shoppingList(ws.token, [{ partId: ws.part.id, quantity: "3" }]);
+    assert.equal(first.linesWithoutPrice, 1);
+    assert.equal(providerCalls(), 1);
+
+    const listId = (first as unknown as { id: string }).id;
+    for (let read = 0; read < 2; read += 1) {
+      const again = await ok<ListDetail>(
+        await getList(request(`${base}/shopping-lists/${listId}`, ws.token), params({ listId }))
+      );
+      assert.equal(again.linesWithoutPrice, 1);
+    }
+    assert.equal(providerCalls(), 1);
+  });
+
   test("a shopping list line of 150 is priced at the 100-piece break, and a cheaper supplier is pointed out", async () => {
     const ws = await fixture("prices-estimate");
 

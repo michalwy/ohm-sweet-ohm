@@ -55,6 +55,10 @@ and the list's estimated total, in the workspace's primary currency:
 - Prices in another currency are converted at the latest known exchange rate. A line with no price,
   or with no rate into the primary currency, is left out of the total, and the total says how many
   lines that is.
+  When no rate is stored for a currency, reading the list asks the rate provider once that day; if
+  the provider has no rate or does not answer, later reads that day do not ask again (and do not
+  wait for it), and the line stays without a price until a rate is known, for example a
+  manual rate saved for the workspace, or the next day's.
 - Lines already on a purchase order are not estimated; their price is on the order.
 
 ### Converting Items To A Purchase Order
