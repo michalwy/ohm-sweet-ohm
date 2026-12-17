@@ -143,6 +143,13 @@ number that is still in use. An order number is unique within the workspace: cre
 an order to a number another order already has is refused with *This order number is already used
 by another order.* An order may also have no number at all.
 
+**Platform.** When a purchase goes through a marketplace such as Allegro, AliExpress or eBay, the
+supplier is the seller you bought from and **Platform** names the marketplace; leave it empty for a
+purchase made directly. The field suggests the platforms your earlier orders used, so one platform
+keeps one name. In the order list, the **Platform** column (hidden by default, turn it on in the
+column settings) and the **Platform** filter show the orders, and so the sellers, of one platform;
+the search box finds it too. The platform can be changed at any time, also after a receipt.
+
 > **Note:** The supplier dropdown only shows organizations with the **Supplier** role. If the list is empty, open **Organizations** from the sidebar and assign the Supplier role to the relevant organization.
 
 ### Adding Items
@@ -178,7 +185,7 @@ As soon as the first item of an order is received (in full or in part), the orde
 - the additional costs, the supplier, the order number, the tax rate and the order date can no longer change;
 - the order can no longer be reverted to draft, cancelled or deleted; it can still be [closed](#closing-an-order-short).
 
-Only the order's **notes** and the **supplier order number** can still be edited. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only those two as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`.
+Only the order's **notes**, the **supplier order number** and the **platform** can still be edited. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`.
 
 ### Reverting An Order To Draft
 

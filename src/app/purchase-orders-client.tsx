@@ -47,6 +47,7 @@ import {
 } from "@/server/purchase-orders/purchaseOrderActions";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
+import { PurchaseOrderPlatformInput, usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
 import { PartPickerCombobox, type PartPickerOption } from "@/app/part-picker-combobox";
 import type {
   PurchaseOrderAdditionalCost,
@@ -489,6 +490,9 @@ type Copy = {
   createdBy: string;
   supplierOrderNumber: string;
   supplierOrderNumberPlaceholder: string;
+  platform: string;
+  platformPlaceholder: string;
+  filterPlatform: string;
   noAttribute: string;
   totalNetValue: string;
   totalGrossValue: string;
@@ -723,6 +727,7 @@ export function PurchaseOrdersClient({
       { id: "status", label: copy.status, group: "base", defaultWidth: 120, minWidth: 80, sortable: true },
       { id: "itemCount", label: copy.items, group: "base", defaultWidth: 100, minWidth: 64, sortable: true, align: "right" as const },
       { id: "supplierOrderNumber", label: copy.supplierOrderNumber, group: "base", defaultWidth: 160, minWidth: 80, defaultVisible: false },
+      { id: "platform", label: copy.platform, group: "base", defaultWidth: 140, minWidth: 80, defaultVisible: false },
       { id: "createdAt", label: copy.created, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false, sortable: true },
       { id: "createdBy", label: copy.createdBy, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false },
       { id: "orderedAt", label: copy.orderedAt, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false },
@@ -758,6 +763,8 @@ export function PurchaseOrdersClient({
   });
 
   // --- Filters ---
+
+  const { data: platforms } = usePurchaseOrderPlatforms(workspaceSlug);
 
   const poFilterDefs = useMemo<FilterDefinition[]>(
     () => [
@@ -800,6 +807,14 @@ export function PurchaseOrdersClient({
         )
       },
       {
+        id: "platform",
+        label: copy.filterPlatform,
+        type: "choice",
+        urlParam: "platform",
+        defaultVisible: false,
+        choiceOptions: (platforms ?? []).map((platform) => ({ id: platform, label: platform }))
+      },
+      {
         id: "orderedAt",
         label: copy.filterOrderedAt,
         type: "date-range",
@@ -822,7 +837,7 @@ export function PurchaseOrdersClient({
       }
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copy.searchOrders, copy.filterStatus, copy.statusDraft, copy.statusOrdered, copy.statusReceived, copy.filterSupplier, copy.filterOrderedAt, copy.filterReceivedAt, copy.filterTotalValue, workspaceSlug]
+    [copy.searchOrders, copy.filterStatus, copy.statusDraft, copy.statusOrdered, copy.statusReceived, copy.filterSupplier, copy.filterPlatform, copy.filterOrderedAt, copy.filterReceivedAt, copy.filterTotalValue, platforms, workspaceSlug]
   );
 
   const { filterValues, setFilterValue, clearFilterValues, hasActiveFilters } =
@@ -847,6 +862,7 @@ export function PurchaseOrdersClient({
       search: debouncedSearch,
       status: filterValues.status,
       supplier: filterValues.supplier,
+      platform: filterValues.platform,
       orderedAt: filterValues.orderedAt,
       receivedAt: filterValues.receivedAt,
       totalValue: filterValues.totalValue
@@ -863,6 +879,7 @@ export function PurchaseOrdersClient({
         searchQuery: debouncedSearch || null,
         statusFilter: (filterValues.status || null) as PurchaseOrderStatusValue | null,
         supplierIdFilter: filterValues.supplier || null,
+        platformFilter: filterValues.platform || null,
         orderedAtFilter: filterValues.orderedAt || null,
         receivedAtFilter: filterValues.receivedAt || null,
         totalNetValueFilter: filterValues.totalValue || null
@@ -1369,12 +1386,13 @@ export function PurchaseOrdersClient({
     if (!supplierId && !editingOrder?.lockedAfterReceipt) { setOrderFormErrors({ supplier: copy.nameRequired }); return; }
 
     if (editingOrder?.lockedAfterReceipt) {
-      // Only the notes and the supplier's order number can change once anything is received (#407);
-      // the other fields stay as they are.
+      // Only the notes, the supplier's order number and the platform can change once anything is
+      // received (#407, #435); the other fields stay as they are.
       updateOrderMutation.mutate({
         workspaceSlug,
         orderId: editingOrder.id,
         supplierOrderNumber: getString(formData, "supplierOrderNumber") || null,
+        platform: getString(formData, "platform") || null,
         notes: getString(formData, "notes") || null
       });
     } else if (editingOrder) {
@@ -1384,6 +1402,7 @@ export function PurchaseOrdersClient({
         supplierId,
         orderNumber: getString(formData, "orderNumber") || null,
         supplierOrderNumber: getString(formData, "supplierOrderNumber") || null,
+        platform: getString(formData, "platform") || null,
         currency: getString(formData, "currency") || null,
         taxRate: getString(formData, "taxRate") || null,
         orderedAt: editingOrder.status === "ORDERED" ? (getString(formData, "orderedAt") || null) : undefined,
@@ -1610,6 +1629,18 @@ export function PurchaseOrdersClient({
         cell: ({ getValue }) => (
           <span className="block text-right text-[var(--color-text-secondary)]">{getValue()}</span>
         )
+      }),
+      columnHelper.accessor("platform", {
+        id: "platform",
+        header: copy.platform,
+        size: 140,
+        minSize: 80,
+        cell: ({ getValue }) => {
+          const v = getValue();
+          return v
+            ? <span className="text-[var(--color-text-secondary)]">{v}</span>
+            : <EmptyCell />;
+        }
       }),
       columnHelper.accessor("supplierOrderNumber", {
         id: "supplierOrderNumber",
@@ -2286,6 +2317,13 @@ export function PurchaseOrdersClient({
                   className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                 />
               </div>
+              <PurchaseOrderPlatformInput
+                workspaceSlug={workspaceSlug}
+                id="order-platform"
+                label={copy.platform}
+                placeholder={copy.platformPlaceholder}
+                defaultValue={editingOrder?.platform}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
                   <label className="text-sm font-medium text-[var(--color-text-secondary)]">
@@ -2382,6 +2420,8 @@ export function PurchaseOrdersClient({
           priceEntryMode: copy.priceEntryMode,
           priceEntryModeNet: copy.priceEntryModeNet,
           priceEntryModeGross: copy.priceEntryModeGross,
+          platform: copy.platform,
+          platformPlaceholder: copy.platformPlaceholder,
           notes: copy.notes,
           notesPlaceholder: copy.notesPlaceholder,
           createOrder: copy.createOrder,

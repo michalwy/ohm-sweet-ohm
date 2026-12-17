@@ -1089,6 +1089,9 @@ model PurchaseOrder {
   status                 PurchaseOrderStatus @default(DRAFT)
   orderNumber            String?
   supplierOrderNumber    String?
+  /// The marketplace the purchase went through (e.g. Allegro, AliExpress), next to the seller in
+  /// supplierId; null when bought directly (#435).
+  platform               String?
   currency               String?
   taxRate                Decimal?
   priceEntryMode         String              @default("net")
@@ -1120,6 +1123,7 @@ model PurchaseOrder {
   @@index([workspaceId, totalGrossValue])
   @@index([workspaceId, totalNetValuePrimary])
   @@index([workspaceId, totalGrossValuePrimary])
+  @@index([workspaceId, platform])
 }
 
 model PurchaseOrderAdditionalCost {

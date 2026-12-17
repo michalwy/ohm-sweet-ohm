@@ -16,6 +16,7 @@ import {
 } from "@/app/dialog-shell";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { CURRENCIES } from "@/app/currencies";
+import { PurchaseOrderPlatformInput } from "@/app/purchase-order-platform-input";
 
 export type CreatePurchaseOrderDialogCopy = {
   title: string;
@@ -32,6 +33,8 @@ export type CreatePurchaseOrderDialogCopy = {
   priceEntryMode: string;
   priceEntryModeNet: string;
   priceEntryModeGross: string;
+  platform: string;
+  platformPlaceholder: string;
   notes: string;
   notesPlaceholder: string;
   createOrder: string;
@@ -143,6 +146,7 @@ export function CreatePurchaseOrderDialog({
       currency: getString(formData, "currency") || null,
       taxRate: taxRate || null,
       priceEntryMode,
+      platform: getString(formData, "platform") || null,
       notes: getString(formData, "notes") || null,
     });
   }
@@ -255,6 +259,12 @@ export function CreatePurchaseOrderDialog({
                 </label>
               </div>
             </div>
+            <PurchaseOrderPlatformInput
+              workspaceSlug={workspaceSlug}
+              id="create-po-platform"
+              label={copy.platform}
+              placeholder={copy.platformPlaceholder}
+            />
             <div className="grid gap-2">
               <label
                 className="text-sm font-medium text-[var(--color-text-secondary)]"
