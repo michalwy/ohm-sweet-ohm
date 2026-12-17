@@ -52,12 +52,31 @@ describe("computeAllocatedUnitCosts", () => {
     assert.equal(result.get("a"), 0);
   });
 
-  test("returns zero when the eligible line net sum is zero", () => {
+  test("spreads by ordered quantity when every eligible line is priced at zero (#493)", () => {
     const result = computeAllocatedUnitCosts(
-      [{ itemId: "a", lineNetValue: 0, quantity: 3, eligible: true }],
-      12
+      [
+        { itemId: "a", lineNetValue: 0, quantity: 10, eligible: true },
+        { itemId: "b", lineNetValue: 0, quantity: 30, eligible: true },
+        { itemId: "c", lineNetValue: 50, quantity: 5, eligible: false }
+      ],
+      40
+    );
+
+    assert.equal(result.get("a"), 1);
+    assert.equal(result.get("b"), 1);
+    assert.equal(result.get("c"), 0);
+  });
+
+  test("keeps the value weighting when at least one line has a value", () => {
+    const result = computeAllocatedUnitCosts(
+      [
+        { itemId: "a", lineNetValue: 0, quantity: 10, eligible: true },
+        { itemId: "b", lineNetValue: 20, quantity: 2, eligible: true }
+      ],
+      40
     );
 
     assert.equal(result.get("a"), 0);
+    assert.equal(result.get("b"), 20);
   });
 });
