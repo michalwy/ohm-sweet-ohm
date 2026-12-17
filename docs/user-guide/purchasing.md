@@ -63,6 +63,8 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 - Rates come from the European Central Bank's reference rates. On a weekend or holiday the last published rate is used. A rate you save yourself (when OSO asks for one) is your workspace's own and wins over the ECB rate for that day; other workspaces do not see it.
 - If no rate can be had (the rate service does not answer), OSO asks you for one instead of receiving without a cost; nothing is received until you give it.
 
+**Prices below one cent** — unit prices, the unit costs a receipt records and average costs are kept with 4 decimal places and shown with as many as they need between 2 and 4 (0.50, 0.125, 0.0042). A price with more decimals is rounded to 4 when saved. Line values, order totals, additional costs and stock values are kept and shown with 2. The gross unit cost of a receipt is worked out from the unit price and the tax rate, so 0.0012 net at 23 % is 0.0015 gross, even though the line's gross value is rounded to cents.
+
 **Tax rate cascade** — tax rate defaults follow this hierarchy: per-item override → PO default → supplier default → workspace ordering default → 0. Set workspace-level defaults under **Settings → Ordering**.
 
 **Changing the order tax rate** — editing a draft or ordered order's tax rate recomputes the gross amount of every line and additional cost that takes its rate from the order, and the order totals, in the order currency and in the primary currency. Lines and costs with a rate of their own are not touched. Once anything on the order is received, its tax rate can no longer change.

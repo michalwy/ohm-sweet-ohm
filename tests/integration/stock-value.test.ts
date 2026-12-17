@@ -190,7 +190,7 @@ describe("stock value report", () => {
     assert.deepEqual(
       drawer1?.parts?.map((part) => [part.catalogNumber, part.quantity, part.unitCost, part.value]),
       [
-        ["B", "3", "2.5000", "7.50"],
+        ["B", "3", "2.50", "7.50"],
         ["A", "6", "0.1234", "0.74"]
       ]
     );

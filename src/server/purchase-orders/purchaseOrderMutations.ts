@@ -3,6 +3,8 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
 import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
+import { formatUnitDecimal } from "@/server/currency/unitAmounts";
+import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import {
   calendarDay,
   dayToDate,
@@ -1537,6 +1539,7 @@ export async function receiveItems(input: {
         currency: true,
         lineNetValue: true,
         lineGrossValue: true,
+        taxRate: true,
         part: { select: { divisible: true } }
       }
     });
@@ -1648,15 +1651,13 @@ export async function receiveItems(input: {
         unitCostPrimary = toPrimary(unitCost);
       }
       if (hasGrossCost) {
-        const orderedQty = new Prisma.Decimal(orderItem.quantity);
-        if (!orderedQty.isZero()) {
-          const baseGrossPerUnit = orderItem.lineGrossValue
-            ? orderItem.lineGrossValue.div(orderedQty)
-            : new Prisma.Decimal(0);
-          unitGrossCostPrimary = toPrimary(
-            baseGrossPerUnit.plus(allocatedPerUnitGross ?? new Prisma.Decimal(0))
-          ).toDecimalPlaces(8);
-        }
+        // From the unit price and the tax rate, not from the line's gross value rounded to cents,
+        // which drifts for sub-cent prices: 0.0012 at 23 % is 0.0015, not 0.01 / 5 = 0.002 (#414).
+        const effectiveTaxRate = orderItem.taxRate ?? orderPricing.taxRate ?? new Prisma.Decimal(0);
+        const baseGrossPerUnit = orderItem.unitPrice
+          ? orderItem.unitPrice.mul(new Prisma.Decimal(1).plus(effectiveTaxRate.div(100)))
+          : new Prisma.Decimal(0);
+        unitGrossCostPrimary = toPrimary(baseGrossPerUnit.plus(allocatedPerUnitGross ?? new Prisma.Decimal(0)));
       }
 
       // An over-delivery spreads the line's cost over every unit received (the owner, 2026-12-16,
@@ -1667,7 +1668,7 @@ export async function receiveItems(input: {
         const share = covered.div(qty);
         unitCost = unitCost?.mul(share) ?? null;
         unitCostPrimary = unitCostPrimary?.mul(share) ?? null;
-        unitGrossCostPrimary = unitGrossCostPrimary?.mul(share).toDecimalPlaces(8) ?? null;
+        unitGrossCostPrimary = unitGrossCostPrimary?.mul(share) ?? null;
       }
 
       if (orderItem.partId !== null) {
@@ -2243,7 +2244,8 @@ function parseUnitPrice(rawValue: string) {
   }
 
   if (price.lessThan(0)) throw new Error("invalid-unit-price");
-  return price;
+  // Unit prices keep 4 decimals (#414); a price worked out from a line total is rounded here.
+  return price.toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
 }
 
 function parseLineNetTotal(rawValue: string): Prisma.Decimal {
@@ -2341,7 +2343,7 @@ export async function getPartPurchaseOrderHistory(input: {
     select: {
       quantity: true,
       unitPrice: true,
-      lineGrossValue: true,
+      taxRate: true,
       lineNetValuePrimary: true,
       lineGrossValuePrimary: true,
       currency: true,
@@ -2352,6 +2354,7 @@ export async function getPartPurchaseOrderHistory(input: {
           status: true,
           orderedAt: true,
           currency: true,
+          taxRate: true,
           supplier: { select: { name: true } }
         }
       }
@@ -2365,19 +2368,24 @@ export async function getPartPurchaseOrderHistory(input: {
     status: item.purchaseOrder.status,
     orderedAt: item.purchaseOrder.orderedAt?.toISOString() ?? null,
     quantity: item.quantity.toString(),
-    unitPriceNet: item.unitPrice?.toFixed(2) ?? null,
-    unitPriceGross:
-      item.lineGrossValue != null
-        ? item.lineGrossValue.dividedBy(item.quantity).toFixed(2)
-        : null,
+    // Unit prices with 2 to 4 decimals, as many as they need (#414). The gross one comes from the
+    // unit price and the tax rate; the primary-currency ones from the line's converted values.
+    unitPriceNet: item.unitPrice ? formatUnitDecimal(item.unitPrice) : null,
+    unitPriceGross: item.unitPrice
+      ? formatUnitDecimal(
+          item.unitPrice.mul(
+            new Prisma.Decimal(1).plus((item.taxRate ?? item.purchaseOrder.taxRate ?? new Prisma.Decimal(0)).div(100))
+          )
+        )
+      : null,
     currency: item.currency ?? item.purchaseOrder.currency,
     unitPriceNetPrimary:
-      item.lineNetValuePrimary != null
-        ? item.lineNetValuePrimary.dividedBy(item.quantity).toFixed(2)
+      item.lineNetValuePrimary != null && !item.quantity.isZero()
+        ? formatUnitDecimal(item.lineNetValuePrimary.dividedBy(item.quantity))
         : null,
     unitPriceGrossPrimary:
-      item.lineGrossValuePrimary != null
-        ? item.lineGrossValuePrimary.dividedBy(item.quantity).toFixed(2)
+      item.lineGrossValuePrimary != null && !item.quantity.isZero()
+        ? formatUnitDecimal(item.lineGrossValuePrimary.dividedBy(item.quantity))
         : null
   }));
 }

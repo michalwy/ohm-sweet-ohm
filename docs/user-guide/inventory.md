@@ -161,8 +161,8 @@ Open a category or location to see the parts that make up its value, each with i
 its average net cost and its value. Groups are sorted by value, highest first.
 
 Values are **net** (without tax), in the workspace's **primary currency**, and use the part's
-moving average cost as purchases and builds keep it. Unit costs are shown with 4 decimal places and
-values with 2. A part that has stock but no average cost — for example one received without a price
+moving average cost as purchases and builds keep it. Unit costs are shown with 2 to 4 decimal places, as
+many as they need, and values with 2. A part that has stock but no average cost — for example one received without a price
 — is not counted as zero: it is listed under **Parts with stock but no cost**, and left out of every
 value until it has a cost.
 

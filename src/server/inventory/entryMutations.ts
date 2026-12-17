@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { groupByAmount } from "@/server/db/groupByAmount";
 import { prisma } from "@/server/db/prisma";
+import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import {
   DEFAULT_ADJUSTMENT_REASON,
   isInventoryAdjustmentReason,
@@ -120,6 +121,11 @@ export async function createInventoryEntryWithinTx(
           })
         : new Prisma.Decimal(0);
 
+    // Unit costs keep 4 decimals, as does the average they feed (#414).
+    const unitCost = toUnitAmount(input.unitCost);
+    const unitCostPrimary = toUnitAmount(input.unitCostPrimary);
+    const unitGrossCostPrimary = toUnitAmount(input.unitGrossCostPrimary);
+
     const entry = await tx.inventoryEntry.create({
       data: {
         workspaceId: input.workspaceId,
@@ -131,10 +137,10 @@ export async function createInventoryEntryWithinTx(
         note: normalizeOptionalText(input.note ?? null),
         adjustmentReason,
         createdByUserId: input.createdByUserId ?? null,
-        unitCost: input.unitCost ?? null,
+        unitCost,
         costCurrency: input.costCurrency ?? null,
-        unitCostPrimary: input.unitCostPrimary ?? null,
-        unitGrossCostPrimary: input.unitGrossCostPrimary ?? null,
+        unitCostPrimary,
+        unitGrossCostPrimary,
         exchangeRate: input.exchangeRate?.rate ?? null,
         exchangeRateSource: input.exchangeRate?.source ?? null,
         exchangeRateDate: input.exchangeRate?.date ?? null
@@ -163,10 +169,10 @@ export async function createInventoryEntryWithinTx(
     const isReceipt = input.entryType === "RECEIPT";
     const stockBefore = new Prisma.Decimal(part.currentStock);
     const newAvgNet = isReceipt
-      ? computeMovingAverage(part.avgNetCostPrimary, stockBefore, input.unitCostPrimary ?? null, quantity)
+      ? computeMovingAverage(part.avgNetCostPrimary, stockBefore, unitCostPrimary, quantity)
       : undefined;
     const newAvgGross = isReceipt
-      ? computeMovingAverage(part.avgGrossCostPrimary, stockBefore, input.unitGrossCostPrimary ?? null, quantity)
+      ? computeMovingAverage(part.avgGrossCostPrimary, stockBefore, unitGrossCostPrimary, quantity)
       : undefined;
 
     await tx.part.update({
@@ -558,6 +564,11 @@ async function assertNonNegativeAfterDelta(
   }
 }
 
+/** A unit cost rounded to the 4 decimals it is kept with (#414); null stays null. */
+function toUnitAmount(value: Prisma.Decimal | null | undefined): Prisma.Decimal | null {
+  return value == null ? null : value.toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
+}
+
 function computeMovingAverage(
   oldAvg: Prisma.Decimal | null,
   stockBefore: Prisma.Decimal,
@@ -569,7 +580,7 @@ function computeMovingAverage(
   const newStock = stockBeforeNonNeg.plus(qty);
   if (newStock.isZero()) return oldAvg;
   const oldTotal = (oldAvg ?? new Prisma.Decimal(0)).mul(stockBeforeNonNeg);
-  return oldTotal.plus(unitCost.mul(qty)).div(newStock).toDecimalPlaces(8);
+  return oldTotal.plus(unitCost.mul(qty)).div(newStock).toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
 }
 
 function getPartStockDelta(input: {

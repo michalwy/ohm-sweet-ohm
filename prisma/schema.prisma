@@ -20,8 +20,8 @@ model Part {
   inProductionQty     Decimal  @default(0)
   availableQty        Decimal  @default(dbgenerated())
   balanceQty          Decimal  @default(dbgenerated())
-  avgNetCostPrimary   Decimal? @db.Decimal
-  avgGrossCostPrimary Decimal? @db.Decimal
+  avgNetCostPrimary   Decimal? @db.Decimal(65, 4)
+  avgGrossCostPrimary Decimal? @db.Decimal(65, 4)
   valueSortNumber     Decimal?
   catalogNumber       String
   description         String?
@@ -357,10 +357,10 @@ model InventoryEntry {
   note                 String?
   /// Set on every adjustment and on nothing else (#416); the note stays optional for any reason.
   adjustmentReason     InventoryAdjustmentReason?
-  unitCost             Decimal?
+  unitCost             Decimal?                   @db.Decimal(65, 4)
   costCurrency         String?
-  unitCostPrimary      Decimal?
-  unitGrossCostPrimary Decimal?                   @db.Decimal
+  unitCostPrimary      Decimal?                   @db.Decimal(65, 4)
+  unitGrossCostPrimary Decimal?                   @db.Decimal(65, 4)
   /// A receipt priced in another currency than the primary one keeps the rate that converted its
   /// cost: 1 costCurrency in the primary currency, where it came from, and the day it is for (the
   /// provider's own date, which can be earlier than the receipt's day) (#411).
@@ -1052,10 +1052,10 @@ model PurchaseOrder {
   priceEntryMode         String              @default("net")
   orderedAt              DateTime?
   receivedAt             DateTime?
-  totalNetValue          Decimal?            @db.Decimal
-  totalGrossValue        Decimal?            @db.Decimal
-  totalNetValuePrimary   Decimal?            @db.Decimal
-  totalGrossValuePrimary Decimal?            @db.Decimal
+  totalNetValue          Decimal?            @db.Decimal(65, 2)
+  totalGrossValue        Decimal?            @db.Decimal(65, 2)
+  totalNetValuePrimary   Decimal?            @db.Decimal(65, 2)
+  totalGrossValuePrimary Decimal?            @db.Decimal(65, 2)
   notes                  String?
   createdAt              DateTime            @default(now())
   updatedAt              DateTime            @updatedAt
@@ -1084,11 +1084,11 @@ model PurchaseOrderAdditionalCost {
   id                 String   @id @default(cuid())
   purchaseOrderId    String
   label              String
-  amount             Decimal
+  amount             Decimal  @db.Decimal(65, 2)
   taxRate            Decimal?
-  grossAmount        Decimal?
-  amountPrimary      Decimal?
-  grossAmountPrimary Decimal?
+  grossAmount        Decimal? @db.Decimal(65, 2)
+  amountPrimary      Decimal? @db.Decimal(65, 2)
+  grossAmountPrimary Decimal? @db.Decimal(65, 2)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -1106,11 +1106,11 @@ model PurchaseOrderItem {
   quantity                 Decimal
   receivedQuantity         Decimal  @default(0)
   supplierSku              String?
-  unitPrice                Decimal?
-  lineNetValue             Decimal? @db.Decimal
-  lineGrossValue           Decimal? @db.Decimal
-  lineNetValuePrimary      Decimal? @db.Decimal
-  lineGrossValuePrimary    Decimal? @db.Decimal
+  unitPrice                Decimal? @db.Decimal(65, 4)
+  lineNetValue             Decimal? @db.Decimal(65, 2)
+  lineGrossValue           Decimal? @db.Decimal(65, 2)
+  lineNetValuePrimary      Decimal? @db.Decimal(65, 2)
+  lineGrossValuePrimary    Decimal? @db.Decimal(65, 2)
   currency                 String?
   taxRate                  Decimal?
   notes                    String?

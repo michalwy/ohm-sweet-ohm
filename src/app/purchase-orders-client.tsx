@@ -84,7 +84,9 @@ import { MultiAddToPODialog, type MultiAddToPOCopy } from "@/app/multi-add-to-po
 import { PartLink } from "@/app/entity-links";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
+import { formatUnitAmount } from "@/lib/unitAmount";
 
+/** Totals (lines, costs, orders) with 2 decimals; unit prices use formatUnitAmount (2 to 4, #414). */
 function roundDisplay(n: number): string {
   return n.toFixed(2);
 }
@@ -159,8 +161,8 @@ function InlinePriceCell({
   const displayPrice =
     item.unitPrice != null
       ? isGrossMode
-        ? roundDisplay(parseFloat(item.unitPrice) * (1 + effectiveTaxRate / 100))
-        : roundDisplay(parseFloat(item.unitPrice))
+        ? formatUnitAmount(parseFloat(item.unitPrice) * (1 + effectiveTaxRate / 100))
+        : formatUnitAmount(item.unitPrice)
       : null;
 
   function startEditing() {
@@ -1231,7 +1233,7 @@ export function PurchaseOrdersClient({
 
     // In gross mode, show gross value in the input (net is stored, gross = net * (1 + rate/100))
     const currentMode = detail?.priceEntryMode ?? selectedOrder?.priceEntryMode ?? "net";
-    let displayPrice = netPrice;
+    let displayPrice = netPrice ? formatUnitAmount(netPrice) : "";
     if (currentMode === "gross" && netPrice) {
       const editEffectiveTaxRate =
         parseFloat(editTaxRate) ||
@@ -1240,7 +1242,7 @@ export function PurchaseOrdersClient({
         parseFloat(workspaceDefaultTaxRate ?? "") ||
         0;
       const grossVal = parseFloat(netPrice) * (1 + editEffectiveTaxRate / 100);
-      displayPrice = isNaN(grossVal) ? netPrice : roundDisplay(grossVal);
+      displayPrice = isNaN(grossVal) ? netPrice : formatUnitAmount(grossVal);
     }
 
     setItemUnitPrice(displayPrice);
@@ -1517,7 +1519,7 @@ export function PurchaseOrdersClient({
   const _activeLineNum = parseFloat(itemLineTotal);
   const itemComputedOppositeUnit =
     !isNaN(_activeUnitNum) && _activeUnitNum > 0
-      ? roundDisplay(isGrossMode ? _activeUnitNum / itemPriceFactor : _activeUnitNum * itemPriceFactor)
+      ? formatUnitAmount(isGrossMode ? _activeUnitNum / itemPriceFactor : _activeUnitNum * itemPriceFactor)
       : "";
   const itemComputedOppositeLine =
     !isNaN(_activeLineNum) && _activeLineNum > 0
@@ -2576,7 +2578,7 @@ export function PurchaseOrdersClient({
                         const t = parseFloat(total);
                         const q = parseFloat(itemQuantity);
                         if (!isNaN(t) && t >= 0 && !isNaN(q) && q > 0) {
-                          setItemUnitPrice(roundDisplay(t / q));
+                          setItemUnitPrice(formatUnitAmount(t / q));
                         } else {
                           setItemUnitPrice("");
                         }
@@ -2634,7 +2636,7 @@ export function PurchaseOrdersClient({
                         const t = parseFloat(total);
                         const q = parseFloat(itemQuantity);
                         if (!isNaN(t) && t >= 0 && !isNaN(q) && q > 0) {
-                          setItemUnitPrice(roundDisplay(t / q));
+                          setItemUnitPrice(formatUnitAmount(t / q));
                         } else {
                           setItemUnitPrice("");
                         }

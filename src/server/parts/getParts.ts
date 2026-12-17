@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
 import { prisma } from "@/server/db/prisma";
+import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { getPartCategories } from "@/server/parts/categories";
 import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
 import { getStorageLocations } from "@/server/inventory/locationMutations";
@@ -999,8 +1000,9 @@ function mapPartListItem({
     plannedQuantity: part.plannedQty.toString(),
     onOrderQuantity: part.onOrderQty.toString(),
     inProductionQuantity: part.inProductionQty.toString(),
-    avgNetCost: part.avgNetCostPrimary?.toDecimalPlaces(2).toFixed(2) ?? null,
-    avgGrossCost: part.avgGrossCostPrimary?.toDecimalPlaces(2).toFixed(2) ?? null,
+    // 2 to 4 decimals, as many as the cost needs (#414): 0.0042, not 0.00.
+    avgNetCost: part.avgNetCostPrimary ? formatUnitDecimal(part.avgNetCostPrimary) : null,
+    avgGrossCost: part.avgGrossCostPrimary ? formatUnitDecimal(part.avgGrossCostPrimary) : null,
     attributeValues
   };
 }
