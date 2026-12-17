@@ -68,7 +68,7 @@ suggestion, so a second build planned on the same parts starts without them.
 | **Started** | Stock is hard-reserved. | Converts allocated into **reserved**; reduces Available |
 | **In progress** | At least one designator assembled. | Each assembled designator **issues** its parts from the line's source location |
 | **Completed** | Every unit received, or closed by hand. | Every finished unit is **received** as the output part into the output location |
-| **Cancelled** | Stopped manually. | Releases the remaining allocation/reservation |
+| **Cancelled** | Stopped manually. | Receives finished units not received yet; releases the remaining allocation/reservation |
 
 A build stays in **Allocating** for as long as you're planning it — there is no separate "Allocate"
 step or locked-then-reopened state. Allocation entries can be added, edited, or removed at any time
@@ -229,7 +229,11 @@ Cancelling releases stock that has not yet been consumed:
 
 - From **Allocating**, the soft allocation is released.
 - From **Started**/**In progress**, the remaining reservation is released. Units already received
-  stay in stock.
+  stay in stock, and **finished units not received yet are received first**, into the output
+  location at the cost of the parts they consumed, as closing does: their parts are used, so the
+  boards stay in the books. A unit you do not want in stock is then taken out with a stock
+  adjustment, which leaves a record. If a finished unit cannot be received — the build has no output
+  location, or it is archived — the cancel is refused and nothing changes.
 
 Designators that were already assembled are **not** reversed — those parts were physically used.
 To recover them (for example by desoldering), make a manual stock adjustment in

@@ -2953,6 +2953,21 @@ export async function cancelBuild({
     const releasesInProduction = build.state === "STARTED" || build.state === "IN_PROGRESS";
     const releasesPlanned = build.state === "ALLOCATING";
 
+    // Finished units not received yet are received first, as closing does (#459): their parts are
+    // consumed, so dropping them would lose the boards and their cost. A unit nobody wants in stock
+    // is then taken out with an adjustment, which leaves a record. If they cannot be received (no
+    // output location, or an archived one) the cancel is refused and nothing changes.
+    if (releasesInProduction) {
+      const finished = await getFinishedUnreceivedUnitsWithinTx(tx, buildId);
+      if (finished.length > 0) {
+        const forAssembly = await loadBuildForAssembly(tx, workspaceId, buildId);
+        if (!forAssembly.outputLocationId) {
+          throw new BuildActionError("output-location-required");
+        }
+        await receiveBuildUnitsWithinTx(tx, { userId, workspaceId, build: forAssembly, unitIndexes: finished });
+      }
+    }
+
     // What remains reserved/allocated depends on the phase: before start the hold lives on the
     // allocation entries (`allocatedQty`, live since creation per ADR 0025); once started it lives
     // on the un-assembled portion of the per-designator rows (`reservedQty`).
@@ -2977,7 +2992,8 @@ export async function cancelBuild({
       });
     }
     if (releasesInProduction || releasesPlanned) {
-      // Units already received (#419) are in stock, no longer in production.
+      // Units already received (#419), including those just received above, are in stock, no
+      // longer in production.
       const received = releasesInProduction
         ? await tx.buildUnitReceipt.count({ where: { buildId } })
         : 0;
