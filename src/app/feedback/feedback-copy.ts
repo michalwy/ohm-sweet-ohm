@@ -29,6 +29,9 @@ export const feedbackCopy = {
     "feedback-attachment-too-large": "Each file can be at most 10 MB.",
     "feedback-attachments-too-large": "The files can be at most 20 MB together.",
     "feedback-attachment-empty": "One of the files is empty.",
+    "feedback-attachments-sign-in": "Sign in to attach files.",
+    "feedback-attachments-quota":
+      "No more files can be taken right now. Send your message without files, or try again tomorrow.",
     unavailable: "The feedback could not be sent. Try again."
   } as Record<string, string>,
   myFeedback: "My feedback",

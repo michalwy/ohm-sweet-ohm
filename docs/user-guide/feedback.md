@@ -41,15 +41,23 @@ account. See [API and MCP](api-and-mcp.md#what-is-available).
 ## Attaching files
 
 A screenshot often says more than a description: add up to **5 files** under **Files** in the
-dialog, at most **10 MB each** and **20 MB together**. Only the instance's administrator can open
-them. A picture (PNG, JPEG, WebP or GIF) is shown to them as a picture; any other file is only
-downloaded. Through MCP, `send_feedback` takes the same files as base64 (`attachments`).
+dialog, at most **10 MB each** and **20 MB together**. Files can be attached only when you are
+**signed in**; a report sent from the sign-in or sign-up page is text only. Only the instance's
+administrator can open them. A picture (PNG, JPEG, WebP or GIF) is shown to them as a picture; any
+other file is only downloaded. Through MCP, `send_feedback` takes the same files as base64
+(`attachments`).
+
+So files cannot fill the instance's storage, each account can attach at most **60 MB in a day**, and
+the instance takes no more files while **200 MB** of them wait on reports the administrator has not
+looked at yet. Past either limit, OSO asks you to send your message without files or to try again
+later.
 
 ## What happens next
 
 Reports go to the instance's administrator, who reads them in
 [Instance administration](admin.md#feedback). To keep the form from being misused, each account (or,
-when not signed in, each network address) can send at most 5 reports in 10 minutes.
+when not signed in, each network address) can send at most 5 reports in 10 minutes, and the whole
+instance takes at most 20 reports an hour from people who are not signed in.
 
 ## Following your feedback
 

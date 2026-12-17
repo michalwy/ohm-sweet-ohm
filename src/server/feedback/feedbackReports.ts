@@ -6,6 +6,7 @@ import { prisma } from "@/server/db/prisma";
 
 import {
   createFixedWindowLimiter,
+  FEEDBACK_ANONYMOUS_RATE_LIMIT,
   FEEDBACK_RATE_LIMIT,
   feedbackContextSchema,
   feedbackSubmissionSchema,
@@ -26,6 +27,8 @@ import {
   attachmentLimitError,
   detectImageType,
   type FeedbackAttachmentError,
+  FEEDBACK_ATTACHMENT_PENDING_MAX_BYTES,
+  FEEDBACK_ATTACHMENT_USER_DAILY_BYTES,
   FEEDBACK_DOWNLOAD_TYPE,
   safeAttachmentName
 } from "./feedbackAttachmentPolicy";
@@ -39,6 +42,28 @@ import { notifyNewFeedback } from "./feedbackNotify";
  */
 
 const allowReport = createFixedWindowLimiter(FEEDBACK_RATE_LIMIT);
+const allowAnonymousReport = createFixedWindowLimiter(FEEDBACK_ANONYMOUS_RATE_LIMIT);
+const ANONYMOUS = "anonymous";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether `bytes` more of files fit the quotas (#536): the reporter's files of the last 24 hours,
+ * and every file on a report still `new`, stay within their caps.
+ */
+async function attachmentsFitQuota(userId: string, bytes: number): Promise<boolean> {
+  const [mine, pending] = await Promise.all([
+    prisma.feedbackAttachment.aggregate({
+      _sum: { size: true },
+      where: { createdAt: { gte: new Date(Date.now() - DAY_MS) }, report: { userId } }
+    }),
+    prisma.feedbackAttachment.aggregate({ _sum: { size: true }, where: { report: { status: "new" } } })
+  ]);
+
+  return (
+    (mine._sum.size ?? 0) + bytes <= FEEDBACK_ATTACHMENT_USER_DAILY_BYTES &&
+    (pending._sum.size ?? 0) + bytes <= FEEDBACK_ATTACHMENT_PENDING_MAX_BYTES
+  );
+}
 
 export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited" | FeedbackAttachmentError;
 
@@ -47,7 +72,11 @@ export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited" |
  * anonymous reporter for the rate limit (their address). The workspace is kept only when the
  * reporter is signed in and a member of it. `source` is how the report arrived (#352): the app's
  * dialog (the default) or the MCP tool; whatever `source` the submission's context claims is
- * replaced by it. Throws `invalid-feedback` or `feedback-rate-limited`.
+ * replaced by it. Throws `invalid-feedback` or `feedback-rate-limited`, or an attachment error.
+ *
+ * Limits (#536): files only from a signed-in reporter, within the reporter's daily quota and the
+ * instance's quota of untriaged files; anonymous reports also count against an instance-wide limit,
+ * asked before the per-address one.
  */
 export async function submitFeedback(input: {
   userId: string | null;
@@ -70,10 +99,20 @@ export async function submitFeedback(input: {
     throw new Error(attachmentError);
   }
 
+  if (attachments.length > 0 && !input.userId) {
+    throw new Error("feedback-attachments-sign-in");
+  }
+
   const rateKey = input.userId ? `user:${input.userId}` : `client:${input.clientKey}`;
 
-  if (!allowReport(rateKey)) {
+  if ((!input.userId && !allowAnonymousReport(ANONYMOUS)) || !allowReport(rateKey)) {
     throw new Error("feedback-rate-limited");
+  }
+
+  const attachmentBytes = attachments.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+
+  if (input.userId && attachmentBytes > 0 && !(await attachmentsFitQuota(input.userId, attachmentBytes))) {
+    throw new Error("feedback-attachments-quota");
   }
 
   const { kind, message, workspaceSlug, context } = parsed.data;

@@ -49,3 +49,32 @@ of body by default, and raising that limit would raise it for every action.
   10 minutes). Deleting a report deletes its files.
 - The triage persona looks at files but never copies them, or personal data in them, to GitHub
   (`docs/agents/feedback-triage.md`).
+
+## Amendment (2026-12-17, #536)
+
+The owner decided on 2026-12-17 to bound what feedback can cost the instance with limits and
+quotas. The per-report limits above stay; around them:
+
+1. **Files only from signed-in reporters.** An anonymous report is text only: the dialog offers no
+   files on the sign-in and sign-up pages, `POST /api/feedback` refuses a request without a session
+   (`feedback-attachments-sign-in`), and `submitFeedback` refuses files without a reporter.
+   Registration is closed by default, so a reporter with files is someone the instance let in.
+2. **Nothing is read before the request may be served.** In order: the dialog's header and
+   `Sec-Fetch-Site`; a `Content-Length`, when announced, within 21 MB; the session; the account's
+   upload limit (5 per 10 minutes); one of 2 reading slots (`503` when both are taken).
+3. **The body is counted while it is read** (`readBoundedBody`) and reading stops past 21 MB,
+   whatever was announced; a body without a length is accepted, because a proxy may forward one that
+   way, and is bounded the same. At most two bodies are held at once, so the memory an upload can
+   take is bounded by the slots, not by the number of requests.
+4. **Quotas over time**, summed from the stored sizes: an account's files of the last 24 hours at
+   most 60 MB, and files on reports still `new` at most 200 MB for the whole instance
+   (`feedback-attachments-quota`). Triage frees the second.
+5. **Anonymous text reports** count against an instance-wide limit of 20 an hour, asked before the
+   per-address one, so an address a client makes up buys no more than the instance's share. The
+   address is the last value of `X-Forwarded-For` (the one the nearest proxy appended), no longer
+   the first (the client's own). A full in-memory limiter refuses new keys instead of resetting
+   every count.
+
+Rejected: refusing every body without a `Content-Length` (a proxy in front may stream it; the count
+while reading is what bounds it), and a separate store for files (the quotas keep the database's
+share small).

@@ -8,6 +8,18 @@ export const FEEDBACK_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 export const FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 export const FEEDBACK_ATTACHMENT_NAME_MAX = 200;
 
+/**
+ * Quotas over time (#536), so the files a reporter, or every reporter together, may leave in the
+ * database are bounded, not only one report's: what one account may attach in a rolling day, and
+ * what the instance keeps of files on reports nobody has triaged yet (status `new`). A report over
+ * either is refused with `feedback-attachments-quota`.
+ */
+export const FEEDBACK_ATTACHMENT_USER_DAILY_BYTES = 60 * 1024 * 1024;
+export const FEEDBACK_ATTACHMENT_PENDING_MAX_BYTES = 200 * 1024 * 1024;
+
+/** How many uploads the instance reads at once (#536); one more is answered "try again" unread. */
+export const FEEDBACK_UPLOAD_CONCURRENCY = 2;
+
 /** The types a file is shown as an image under; anything else is only downloaded. */
 export const FEEDBACK_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 export type FeedbackImageType = (typeof FEEDBACK_IMAGE_TYPES)[number];
@@ -21,7 +33,11 @@ export type FeedbackAttachmentError =
   | "feedback-attachments-too-many"
   | "feedback-attachment-too-large"
   | "feedback-attachments-too-large"
-  | "feedback-attachment-empty";
+  | "feedback-attachment-empty"
+  /** Files are taken from signed-in reporters only (#536); an anonymous report is text only. */
+  | "feedback-attachments-sign-in"
+  /** The reporter's daily quota, or the instance's quota of untriaged files, is used up (#536). */
+  | "feedback-attachments-quota";
 
 /**
  * Whether files of these sizes may be sent with one report: at most 5, none empty or over 10 MB, at
@@ -114,9 +130,79 @@ export const ATTACHMENT_RESPONSE_HEADERS = {
   "Referrer-Policy": "no-referrer"
 } as const;
 
-/** The key an anonymous reporter is rate-limited by: the first forwarded hop, when present. */
+/**
+ * The key an anonymous reporter is rate-limited by: their address (#536). Every proxy appends the
+ * address it saw to `X-Forwarded-For`, so the last value is the one the nearest proxy wrote and the
+ * earlier ones are whatever the client sent; the last value is taken. Without the header,
+ * `X-Real-IP`. A client can still claim any address when nothing appends in front of the app, which
+ * is why anonymous reports also have an instance-wide limit (`FEEDBACK_ANONYMOUS_RATE_LIMIT`).
+ */
 export function feedbackClientKey(requestHeaders: Headers): string {
-  const forwarded = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const forwarded = requestHeaders.get("x-forwarded-for")?.split(",").at(-1)?.trim();
 
   return forwarded || requestHeaders.get("x-real-ip")?.trim() || "unknown";
+}
+
+/**
+ * Reads a request body of at most `maxBytes` (#536): the size is counted while the body arrives,
+ * whatever the request announced, and reading stops as soon as it is over. Null when it is over (or
+ * has no body); otherwise the bytes.
+ */
+export async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!request.body) {
+    return null;
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      break;
+    }
+
+    total += value.byteLength;
+
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+
+    chunks.push(value);
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return bytes;
+}
+
+/**
+ * A counter of uploads being read (#536): `tryAcquire` takes a slot when one is free and answers
+ * whether it did; `release` gives it back.
+ */
+export function createConcurrencyGate(limit: number) {
+  let active = 0;
+
+  return {
+    tryAcquire(): boolean {
+      if (active >= limit) {
+        return false;
+      }
+
+      active += 1;
+      return true;
+    },
+    release(): void {
+      active = Math.max(0, active - 1);
+    }
+  };
 }

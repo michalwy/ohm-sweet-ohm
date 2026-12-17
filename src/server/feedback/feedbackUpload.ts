@@ -4,15 +4,23 @@ import { auth } from "@/server/auth/auth";
 
 import {
   attachmentLimitError,
+  createConcurrencyGate,
   FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES,
   FEEDBACK_ATTACHMENT_MAX_FILES,
+  FEEDBACK_UPLOAD_CONCURRENCY,
   FEEDBACK_UPLOAD_HEADER,
-  feedbackClientKey
+  feedbackClientKey,
+  readBoundedBody
 } from "./feedbackAttachmentPolicy";
+import { createFixedWindowLimiter, FEEDBACK_RATE_LIMIT } from "./feedbackPolicy";
 import { submitFeedback, type FeedbackAttachmentUpload, type SubmitFeedbackError } from "./feedbackReports";
 
 /** Room for the form's own text and the multipart boundaries around 20 MB of files. */
 const MAX_REQUEST_BYTES = FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES + 1024 * 1024;
+
+/** Uploads read per account, asked before a body is read (#536); `submitFeedback` counts reports. */
+const allowUpload = createFixedWindowLimiter(FEEDBACK_RATE_LIMIT);
+const reading = createConcurrencyGate(FEEDBACK_UPLOAD_CONCURRENCY);
 
 export type FeedbackUploadResult = {
   status: number;
@@ -21,11 +29,16 @@ export type FeedbackUploadResult = {
 
 /**
  * A report with files from the dialog (#515): a `submission` field (the JSON the server action
- * takes) and up to 5 `files`. The reporter is the session's user, or nobody, as with the action.
+ * takes) and up to 5 `files`. The reporter is the session's user.
  *
  * The request must carry the dialog's header and must not come from another site
- * (`Sec-Fetch-Site`), so another page cannot send a report as a signed-in user. A body announced
- * larger than the limits allow is refused before it is read.
+ * (`Sec-Fetch-Site`), so another page cannot send a report as a signed-in user.
+ *
+ * Before a byte of the body is read (#536): a size the request announces must be within the limits;
+ * the reporter must be signed in (an anonymous report is text only, through the server action) and
+ * within their rate limit; and one of the few reading slots must be free. The body is then read
+ * with its size counted as it arrives, so a body over the limit — announced or not — is cut off at
+ * the limit, not buffered whole.
  */
 export async function submitFeedbackUpload(request: Request): Promise<FeedbackUploadResult> {
   const site = request.headers.get("sec-fetch-site");
@@ -34,16 +47,60 @@ export async function submitFeedbackUpload(request: Request): Promise<FeedbackUp
     return { status: 403, body: { ok: false, error: "forbidden" } };
   }
 
-  const announced = Number(request.headers.get("content-length") ?? "0");
+  // A proxy may forward a body without its length; the count while reading is what holds.
+  const announced = request.headers.get("content-length");
 
-  if (announced > MAX_REQUEST_BYTES) {
+  if (announced !== null && !/^\d+$/.test(announced.trim())) {
+    return { status: 400, body: { ok: false, error: "invalid-feedback" } };
+  }
+
+  if (announced !== null && Number(announced) > MAX_REQUEST_BYTES) {
+    return { status: 413, body: { ok: false, error: "feedback-attachments-too-large" } };
+  }
+
+  let userId: string;
+
+  try {
+    const session = await auth.api.getSession({ headers: request.headers });
+
+    if (!session) {
+      return { status: 403, body: { ok: false, error: "feedback-attachments-sign-in" } };
+    }
+
+    userId = session.user.id;
+  } catch (error) {
+    console.error("Feedback could not be saved", error);
+    return { status: 500, body: { ok: false, error: "unavailable" } };
+  }
+
+  if (!allowUpload(`user:${userId}`)) {
+    return { status: 429, body: { ok: false, error: "feedback-rate-limited" } };
+  }
+
+  if (!reading.tryAcquire()) {
+    return { status: 503, body: { ok: false, error: "unavailable" } };
+  }
+
+  try {
+    return await readAndSubmit(request, userId);
+  } finally {
+    reading.release();
+  }
+}
+
+async function readAndSubmit(request: Request, userId: string): Promise<FeedbackUploadResult> {
+  const body = await readBoundedBody(request, MAX_REQUEST_BYTES).catch(() => null);
+
+  if (!body) {
     return { status: 413, body: { ok: false, error: "feedback-attachments-too-large" } };
   }
 
   let form: FormData;
 
   try {
-    form = await request.formData();
+    form = await new Response(body, {
+      headers: { "content-type": request.headers.get("content-type") ?? "" }
+    }).formData();
   } catch {
     return { status: 400, body: { ok: false, error: "invalid-feedback" } };
   }
@@ -73,10 +130,8 @@ export async function submitFeedbackUpload(request: Request): Promise<FeedbackUp
   );
 
   try {
-    const session = await auth.api.getSession({ headers: request.headers });
-
     await submitFeedback({
-      userId: session?.user.id ?? null,
+      userId,
       clientKey: feedbackClientKey(request.headers),
       submission,
       attachments
@@ -85,6 +140,10 @@ export async function submitFeedbackUpload(request: Request): Promise<FeedbackUp
     return { status: 200, body: { ok: true } };
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
+
+    if (code === "feedback-attachments-quota") {
+      return { status: 413, body: { ok: false, error: code } };
+    }
 
     if (code === "invalid-feedback" || code.startsWith("feedback-attachment")) {
       return { status: 400, body: { ok: false, error: code as SubmitFeedbackError } };
