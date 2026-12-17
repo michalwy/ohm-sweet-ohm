@@ -89,8 +89,9 @@ async function seedPart(workspaceId: string) {
     }
   });
 
+  // Divisible, as its unit allows fractions: the tests add fractional quantities (#461).
   return prisma.part.create({
-    data: { workspaceId, unitId: unit.id, manufacturerId: maker.id, catalogNumber: `CAT-${suffix}` }
+    data: { workspaceId, unitId: unit.id, manufacturerId: maker.id, catalogNumber: `CAT-${suffix}`, divisible: true }
   });
 }
 

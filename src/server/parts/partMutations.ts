@@ -487,9 +487,10 @@ async function validatePartUnit({ workspaceId, unitId }: { workspaceId: string; 
 }
 
 /**
- * A part that holds a fractional quantity anywhere — in stock at a location or allocated or
- * reserved by a build — cannot stop being divisible (#418): whole-number movements could never
- * take that stock out again. `part-has-fractional-stock` otherwise.
+ * A part that holds a fractional quantity anywhere — in stock at a location, allocated or reserved
+ * by a build, on a shopping list or on an open (draft or ordered) purchase order — cannot stop being
+ * divisible (#418, #461): whole-number movements could never take that stock out again, nor receive
+ * that order line in full. `part-has-fractional-stock` otherwise.
  */
 async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: string; partId: string }) {
   const rows = await prisma.$queryRaw<Array<{ found: boolean }>>`
@@ -506,6 +507,19 @@ async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: s
         SELECT 1 FROM "BuildDesignatorAssignment"
         WHERE "workspaceId" = ${workspaceId} AND "partId" = ${partId} AND "assembled" = false
           AND "quantity" <> trunc("quantity")
+      )
+      OR EXISTS (
+        SELECT 1 FROM "ShoppingListItem" i
+        JOIN "ShoppingList" l ON l.id = i."shoppingListId"
+        WHERE l."workspaceId" = ${workspaceId} AND i."partId" = ${partId}
+          AND i."quantity" <> trunc(i."quantity")
+      )
+      OR EXISTS (
+        SELECT 1 FROM "PurchaseOrderItem" i
+        JOIN "PurchaseOrder" o ON o.id = i."purchaseOrderId"
+        WHERE o."workspaceId" = ${workspaceId} AND i."partId" = ${partId}
+          AND o."status" IN ('DRAFT', 'ORDERED')
+          AND i."quantity" <> trunc(i."quantity")
       )
     ) AS found
   `;

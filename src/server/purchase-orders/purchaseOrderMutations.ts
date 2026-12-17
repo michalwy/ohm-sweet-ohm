@@ -975,11 +975,10 @@ export async function addOrderItem(input: {
     throw new Error("missing-required-fields");
   }
 
-  if (input.partId) {
-    await assertPartBelongsToWorkspace(input.workspaceId, input.partId);
-  }
+  const part = input.partId ? await assertPartBelongsToWorkspace(input.workspaceId, input.partId) : null;
 
   const quantity = parseQuantity(input.quantity);
+  assertQuantityFitsPart(quantity, part);
   // Read before the unit price, which the API may have derived from it (#456).
   const lineNetTotal = input.lineNetTotal ? parseLineNetTotal(input.lineNetTotal) : null;
   const unitPrice = input.unitPrice ? parseUnitPrice(input.unitPrice) : null;
@@ -1090,7 +1089,7 @@ export async function updateOrderItem(input: {
 
   assertOrderOpen(order.status);
 
-  await assertItemBelongsToOrder(input.orderId, input.itemId);
+  const item = await assertItemBelongsToOrder(input.orderId, input.itemId);
 
   const newQuantity = parseQuantity(input.quantity);
   // Read before the unit price, which the API may have derived from it (#456).
@@ -1100,8 +1099,12 @@ export async function updateOrderItem(input: {
 
   const oldItem = await prisma.purchaseOrderItem.findUniqueOrThrow({
     where: { id: input.itemId },
-    select: { taxRate: true }
+    select: { taxRate: true, quantity: true }
   });
+  // A fraction already stored (before #461) may stay while the item's other fields are edited.
+  if (!newQuantity.equals(oldItem.quantity)) {
+    assertQuantityFitsPart(newQuantity, item.part);
+  }
 
   const effectiveTaxRate = (newTaxRate !== undefined ? newTaxRate : oldItem.taxRate) ?? order.taxRate ?? new Prisma.Decimal(0);
   const effectiveCurrency = normalizeOptionalText(input.currency) ?? order.currency;
@@ -1408,6 +1411,18 @@ export async function addOrderItems(input: {
   if (!order) throw new Error("order-not-found");
 
   const existingByPartId = new Map(order.items.map((item) => [item.partId, item]));
+
+  // Every quantity is checked before anything is added, so one bad row adds nothing (#456, #461).
+  const parts = await prisma.part.findMany({
+    where: { workspaceId: input.workspaceId, id: { in: [...new Set(input.items.map((item) => item.partId))] } },
+    select: { id: true, divisible: true }
+  });
+  const partsById = new Map(parts.map((part) => [part.id, part]));
+  for (const item of input.items) {
+    const part = partsById.get(item.partId);
+    if (!part) throw new Error("part-not-found");
+    assertQuantityFitsPart(parseQuantity(item.quantity), part);
+  }
 
   for (const item of input.items) {
     const existing = existingByPartId.get(item.partId);
@@ -2197,9 +2212,20 @@ async function restorePlannedForShoppingListItems(
 async function assertItemBelongsToOrder(orderId: string, itemId: string) {
   const item = await prisma.purchaseOrderItem.findFirst({
     where: { id: itemId, purchaseOrderId: orderId },
-    select: { id: true }
+    select: { id: true, part: { select: { divisible: true } } }
   });
   if (!item) throw new Error("purchase-order-item-not-found");
+  return item;
+}
+
+/**
+ * Only a divisible part is ordered in fractions (#461, the owner's Q12): a fraction of a part that is
+ * not is `fractional-quantity-not-allowed`. A free-text item (no part) takes any quantity.
+ */
+function assertQuantityFitsPart(quantity: Prisma.Decimal, part: { divisible: boolean } | null) {
+  if (part && !part.divisible && !quantity.isInteger()) {
+    throw new Error("fractional-quantity-not-allowed");
+  }
 }
 
 async function assertSupplierBelongsToWorkspace(workspaceId: string, supplierId: string) {
@@ -2213,9 +2239,10 @@ async function assertSupplierBelongsToWorkspace(workspaceId: string, supplierId:
 export async function assertPartBelongsToWorkspace(workspaceId: string, partId: string) {
   const part = await prisma.part.findFirst({
     where: { id: partId, workspaceId },
-    select: { id: true }
+    select: { id: true, divisible: true }
   });
   if (!part) throw new Error("part-not-found");
+  return part;
 }
 
 async function assertAdditionalCostBelongsToOrder(orderId: string, costId: string) {

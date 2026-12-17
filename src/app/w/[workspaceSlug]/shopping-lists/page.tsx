@@ -92,6 +92,7 @@ const copy = {
   partRequired: "Select a part.",
   supplierRequired: "Select a supplier.",
   invalidInput: "Check the fields and try again.",
+  fractionalQuantityNotAllowed: "This part is not divisible: enter a whole quantity.",
   orderNumberTaken: "This order number is already used by another order.",
   permissionDenied: "You do not have permission to perform this action.",
   databaseUnavailable: "Database is not available.",

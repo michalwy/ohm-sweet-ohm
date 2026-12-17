@@ -1087,6 +1087,8 @@ describe("purchase orders — adding a part already on the order (#310)", () => 
   test("adds decimal quantities exactly", async () => {
     const suffix = uniqueSuffix("qa-po-merge-decimal");
     const { workspaceId, partId, supplierId } = await createFixture(suffix);
+    // Fractions need a divisible part (#461).
+    await prisma.part.update({ where: { id: partId }, data: { divisible: true } });
 
     const order = await createPurchaseOrder({ workspaceId, supplierId });
     await addOrderItem({ workspaceId, orderId: order.id, partId, quantity: "0.1" });
