@@ -31,7 +31,11 @@ export const supplierSourceAttributeSchema = z.object({
 
 export const supplierPartSchema = z.object({
   manufacturerName: z.string().describe("The manufacturer's name at the supplier."),
-  catalogNumber: z.string().describe("The manufacturer's catalog number (part number)."),
+  catalogNumber: z.string().describe("The supplier's catalog number (TME: its symbol)."),
+  manufacturerPartNumber: z
+    .string()
+    .nullable()
+    .describe("The manufacturer's part number; a part created from this result takes it."),
   description: z.string().describe("The supplier's description."),
   sourceCategory: z
     .string()

@@ -14,7 +14,17 @@ export type SupplierItemPrices = {
 
 export type SupplierPartSearchItem = {
   manufacturerName: string;
+  /**
+   * The supplier's own catalog number: the number every further request to the supplier names
+   * (TME's symbol, e.g. `1N4007-DIO`; DigiKey's manufacturer product number).
+   */
   catalogNumber: string;
+  /**
+   * The manufacturer's part number when the supplier gives it (TME's original symbol, DigiKey's
+   * manufacturer product number); null when it does not. A part created from the result takes it
+   * as its catalog number (the owner, 2026-12-17, #534).
+   */
+  manufacturerPartNumber: string | null;
   description: string;
   sourceCategory: string | null;
   sourceAttributes: Array<{

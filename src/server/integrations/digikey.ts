@@ -167,6 +167,15 @@ export async function searchDigiKeyParts(
           "productnumber",
           "partnumber"
         ]);
+      const manufacturerPartNumber = getStringValue(
+        product,
+        "ManufacturerPartNumber",
+        "manufacturerPartNumber",
+        "ManufacturerProductNumber",
+        "manufacturerProductNumber",
+        "MfrPartNumber",
+        "mfrPartNumber"
+      );
       const description =
         getStringValue(
           product,
@@ -197,6 +206,7 @@ export async function searchDigiKeyParts(
       return {
         manufacturerName,
         catalogNumber,
+        manufacturerPartNumber,
         description: description ?? catalogNumber,
         sourceCategory: sourceCategory ?? null,
         sourceAttributes,

@@ -152,7 +152,9 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
 1. Type at least 3 characters of the catalog number (2 for TME). After a short pause, a
    **Supplier suggestions** list opens below the field; scroll it to load more results.
 2. Choose a suggestion. The catalog number, manufacturer and description are filled in from the
-   supplier.
+   supplier. The catalog number is the **manufacturer's part number** when the supplier gives it
+   (TME lists its own symbol, such as `1N4007-DIO`, beside the manufacturer's `1N4007`; the
+   suggestion shows both), otherwise the supplier's number. You can change it before saving.
 3. The **Supplier matching** dialog opens. Map the supplier's manufacturer, category and attributes
    to your own manufacturer, categories and attributes, and adjust the values. Your mapping is
    remembered and proposed the next time a part from that supplier uses the same names. Choose
@@ -250,7 +252,8 @@ Prices come in two ways:
   for the part's catalog number; when TME sells a product with exactly that number (and, if more
   than one part has the number, the part's manufacturer), its prices are saved under the supplier
   **TME**, with TME's symbol as the supplier's catalog number. Prices are net, in the currency TME
-  answers in for Poland.
+  answers in for Poland. A part whose catalog number is the manufacturer's part number rather than
+  TME's symbol (as parts added from TME are now) gets no TME prices this way yet.
 - **By hand.** **Add price** (or the edit button on a row) picks a supplier, a currency, the
   supplier's catalog number and the breaks. Saving replaces that supplier's entry; removing every
   break removes it.

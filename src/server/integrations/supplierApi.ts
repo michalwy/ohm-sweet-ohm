@@ -50,6 +50,7 @@ export const searchSupplierPartsImplementation = implementOperation(
       items: outcome.page.page.items.map((item) => ({
         manufacturerName: item.manufacturerName,
         catalogNumber: item.catalogNumber,
+        manufacturerPartNumber: item.manufacturerPartNumber,
         description: item.description,
         sourceCategory: item.sourceCategory,
         sourceAttributes: item.sourceAttributes

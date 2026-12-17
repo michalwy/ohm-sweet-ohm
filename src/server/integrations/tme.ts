@@ -439,6 +439,10 @@ function mapTmeProduct(
     ) ??
     getStringPathValue(record, "product.symbol", "product.partNumber") ??
     findStringByAnyKey(record, ["symbol", "partnumber", "catalog"]);
+  const manufacturerPartNumber =
+    getStringValue(record, "OriginalSymbol", "originalSymbol", "original_symbol") ??
+    getStringPathValue(record, "product.originalSymbol", "product.original_symbol") ??
+    findStringByAnyKey(record, ["originalsymbol", "original_symbol"]);
   const description =
     getStringValue(
       record,
@@ -461,6 +465,7 @@ function mapTmeProduct(
   return {
     manufacturerName,
     catalogNumber,
+    manufacturerPartNumber,
     description: description ?? catalogNumber,
     sourceCategory: getSourceCategoryPath(record, categoryPathById),
     sourceAttributes:
