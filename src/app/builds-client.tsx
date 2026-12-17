@@ -19,6 +19,8 @@ import {
   assembleBuildUnitAction,
   assembleDesignatorAction,
   cancelBuildAction,
+  closeBuildAction,
+  receiveBuildUnitsAction,
   createBuildAction,
   deleteBuildAction,
   getBuildCreateOptionsAction,
@@ -84,6 +86,15 @@ export type BuildsCopy = {
   progress: string;
   unitsComplete: string;
   partsAssembled: string;
+  /** #419: finished units received into stock, and the actions to receive them or close early. */
+  unitsReceived: string;
+  unitReceived: string;
+  receiveUnits: string;
+  closeBuild: string;
+  closeBuildConfirmationBody: string;
+  unitsReceivedToast: string;
+  buildHasNoFinishedUnits: string;
+  noUnitsToReceive: string;
   createdAt: string;
   close: string;
   cancel: string;
@@ -208,6 +219,8 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "invalid-allocation-quantity": return copy.invalidAllocationQuantity;
     case "fractional-quantity-not-allowed": return copy.fractionalQuantityNotAllowed;
     case "part-does-not-match-spec": return copy.partDoesNotMatchSpec;
+    case "build-has-no-finished-units": return copy.buildHasNoFinishedUnits;
+    case "no-units-to-receive": return copy.noUnitsToReceive;
     case "workspace-permission-denied": return copy.permissionDenied;
     case "database-unavailable": return copy.databaseUnavailable;
     // A failure the server could not complete, with its detail kept in the server log (#379).
@@ -216,6 +229,8 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "assemble-failed":
     case "reassign-failed":
     case "cancel-failed":
+    case "receive-failed":
+    case "close-failed":
     case "delete-failed":
     case "allocation-failed":
       return copy.actionFailed;
@@ -610,6 +625,33 @@ export function BuildsClient({
   const cancelMutation = useMutation(
     buildTransitionMutation((buildId) => cancelBuildAction({ workspaceSlug, buildId }))
   );
+  const receiveUnitsMutation = useMutation({
+    mutationFn: async (buildId: string) => {
+      const result = await receiveBuildUnitsAction({ workspaceSlug, buildId });
+      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+      return result.data;
+    },
+    onSuccess: (data) => {
+      invalidateBuilds();
+      pushToast(`${copy.unitsReceivedToast}: ${data.received.length}`);
+    },
+    onError: (error) => showRefusal(error)
+  });
+  const [buildPendingCloseId, setBuildPendingCloseId] = useState<string | null>(null);
+  const closeMutation = useMutation({
+    mutationFn: async (buildId: string) => {
+      const result = await closeBuildAction({ workspaceSlug, buildId });
+      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+    },
+    onSuccess: () => {
+      invalidateBuilds();
+      setBuildPendingCloseId(null);
+    },
+    onError: (error) => {
+      setBuildPendingCloseId(null);
+      showRefusal(error);
+    }
+  });
 
   const deleteMutation = useMutation({
     mutationFn: async (buildId: string) => {
@@ -659,6 +701,8 @@ export function BuildsClient({
     reassignMutation.isPending ||
     startMutation.isPending ||
     cancelMutation.isPending ||
+    receiveUnitsMutation.isPending ||
+    closeMutation.isPending ||
     deleteMutation.isPending ||
     assembleMutation.isPending ||
     assembleUnitMutation.isPending;
@@ -971,6 +1015,8 @@ export function BuildsClient({
             onReassign={(input) => reassignMutation.mutate(input)}
             onStart={(buildId) => startMutation.mutate(buildId)}
             onCancel={(buildId) => cancelMutation.mutate(buildId)}
+            onReceiveUnits={(buildId) => receiveUnitsMutation.mutate(buildId)}
+            onClose={(buildId) => setBuildPendingCloseId(buildId)}
             onDelete={(buildId) => setBuildPendingDeleteId(buildId)}
             onToast={(msg) => pushToast(msg)}
             onCreateSubBuild={canWrite ? openCreateDialogPrefilled : undefined}
@@ -993,6 +1039,25 @@ export function BuildsClient({
         open={Boolean(buildPendingDeleteId)}
         onCancel={() => setBuildPendingDeleteId(null)}
         onConfirm={confirmDeleteBuild}
+      />
+
+      <DeleteConfirmationDialog
+        body={copy.closeBuildConfirmationBody}
+        cancelLabel={copy.cancel}
+        closeLabel={copy.close}
+        confirmLabel={copy.closeBuild}
+        deleteLabel={copy.closeBuild}
+        isPending={closeMutation.isPending}
+        itemName={
+          buildPendingCloseId
+            ? (currentBuilds.find((b) => b.id === buildPendingCloseId)?.designName ?? "")
+            : ""
+        }
+        open={Boolean(buildPendingCloseId)}
+        onCancel={() => setBuildPendingCloseId(null)}
+        onConfirm={() => {
+          if (buildPendingCloseId) closeMutation.mutate(buildPendingCloseId);
+        }}
       />
 
       {/* Create build dialog */}
@@ -1138,6 +1203,8 @@ type BuildDetailContentProps = {
   onReassign: (input: { assignmentId: string; partId: string; sourceLocationId: string | null }) => void;
   onStart: (buildId: string) => void;
   onCancel: (buildId: string) => void;
+  onReceiveUnits: (buildId: string) => void;
+  onClose: (buildId: string) => void;
   onDelete: (buildId: string) => void;
   onToast: (msg: string) => void;
   onCreateSubBuild?: (prefill: { designId: string; revisionId: string; targetQuantity: number }) => void;
@@ -1163,6 +1230,8 @@ function BuildDetailContent({
   onReassign,
   onStart,
   onCancel,
+  onReceiveUnits,
+  onClose,
   onDelete,
   onToast,
   onCreateSubBuild
@@ -1318,6 +1387,9 @@ function BuildDetailContent({
                 {unitsComplete} / {detail.targetQuantity} {copy.unitsComplete}
               </p>
               <p className="text-xs text-[var(--color-text-muted)]">
+                {detail.unitsReceived} / {detail.targetQuantity} {copy.unitsReceived}
+              </p>
+              <p className="text-xs text-[var(--color-text-muted)]">
                 {unitsAssembled} / {unitsTotal} {copy.partsAssembled}
               </p>
               <LinearProgressBar percent={unitsTotal > 0 ? (unitsAssembled / unitsTotal) * 100 : 0} />
@@ -1382,14 +1454,32 @@ function BuildDetailContent({
               </>
             )}
             {canWrite && (detail.state === "STARTED" || detail.state === "IN_PROGRESS") && (
-            <button
-              className={actionButtonClass}
-              type="button"
-              disabled={actionPending}
-              onClick={() => onCancel(detail.id)}
-            >
-              {copy.cancelBuild}
-            </button>
+            <>
+              <button
+                className={actionButtonClass}
+                type="button"
+                disabled={actionPending || detail.unitsFinished <= detail.unitsReceived}
+                onClick={() => onReceiveUnits(detail.id)}
+              >
+                {copy.receiveUnits} ({detail.unitsFinished - detail.unitsReceived})
+              </button>
+              <button
+                className={actionButtonClass}
+                type="button"
+                disabled={actionPending || detail.unitsFinished === 0}
+                onClick={() => onClose(detail.id)}
+              >
+                {copy.closeBuild}
+              </button>
+              <button
+                className={actionButtonClass}
+                type="button"
+                disabled={actionPending}
+                onClick={() => onCancel(detail.id)}
+              >
+                {copy.cancelBuild}
+              </button>
+            </>
           )}
           {(detail.state === "ALLOCATING" || detail.state === "STARTED" || detail.state === "IN_PROGRESS") && (
             <Link
@@ -2407,6 +2497,7 @@ function BuildUnitGrid({
               >
                 {unit.status === "complete" ? "✓ " : ""}
                 {copy.unit} {unit.unitIndex}
+                {unit.received ? ` · ${copy.unitReceived}` : ""}
               </span>
             </button>
           );

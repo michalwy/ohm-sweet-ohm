@@ -9,6 +9,7 @@ import {
   assembleBuildUnit,
   assembleDesignator,
   cancelBuild,
+  closeBuild,
   createBuild,
   deleteBuild,
   getBuildCreateOptions,
@@ -17,6 +18,7 @@ import {
   getPartBuildAllocations,
   getPartProductionBuilds,
   reassignDesignatorAssignment,
+  receiveBuildUnits,
   setBuildAllocations,
   setBuildLineAllocations,
   startBuild,
@@ -315,6 +317,44 @@ export async function assembleBuildUnitAction(input: {
       workspaceId: context.workspace.id,
       buildId: input.buildId,
       unitIndex: input.unitIndex
+    });
+    if (!result.ok) throw toRefusal(result);
+    return success(result.data);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function receiveBuildUnitsAction(input: {
+  workspaceSlug: string;
+  buildId: string;
+  unitIndexes?: number[];
+}): Promise<BuildActionResult<{ received: number[]; completed: boolean }>> {
+  try {
+    const context = await getContext(input.workspaceSlug, "builds:write");
+    const result = await receiveBuildUnits({
+      userId: context.user.id,
+      workspaceId: context.workspace.id,
+      buildId: input.buildId,
+      unitIndexes: input.unitIndexes
+    });
+    if (!result.ok) throw toRefusal(result);
+    return success(result.data);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function closeBuildAction(input: {
+  workspaceSlug: string;
+  buildId: string;
+}): Promise<BuildActionResult<{ received: number[] }>> {
+  try {
+    const context = await getContext(input.workspaceSlug, "builds:write");
+    const result = await closeBuild({
+      userId: context.user.id,
+      workspaceId: context.workspace.id,
+      buildId: input.buildId
     });
     if (!result.ok) throw toRefusal(result);
     return success(result.data);

@@ -18,14 +18,23 @@ import {
   getPartLocationAvailableBalances,
   getPartLocationBalances
 } from "../../src/server/inventory/entryMutations";
+import { resolveMemberActor } from "../../src/server/access-control/actor";
+import { executeOperation } from "../../src/server/api/execute";
+import {
+  closeBuildImplementation,
+  getBuildImplementation,
+  receiveBuildUnitsImplementation
+} from "../../src/server/builds/buildApi";
 import {
   assembleBuildUnit,
   assembleDesignator,
   cancelBuild,
+  closeBuild,
   createBuild,
   deleteBuild,
   getBuildDetail,
   reassignDesignatorAssignment,
+  receiveBuildUnits,
   setBuildAllocations,
   setBuildLineAllocations,
   startBuild
@@ -1692,5 +1701,171 @@ describe("the output of a build carries the cost of what it consumed (#412)", ()
 
     const detail = await getBuildDetail({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
     assert.equal(detail?.outputUnitCost, null);
+  });
+});
+
+describe("receiving finished units one by one (#419)", () => {
+  async function startedBuild(units: number, stock = String(units * 3)) {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "0" });
+    // Three designators of a part at 0.40 net (0.50 gross): 1.20 (1.50) of parts per unit.
+    await createInventoryEntry({
+      workspaceId: scenario.workspaceId,
+      partId: scenario.buildLinePartId,
+      entryType: "RECEIPT",
+      quantity: stock,
+      toLocationId: scenario.sourceLocationId,
+      unitCost: new Prisma.Decimal("0.40"),
+      costCurrency: "EUR",
+      unitCostPrimary: new Prisma.Decimal("0.40"),
+      unitGrossCostPrimary: new Prisma.Decimal("0.50")
+    });
+    const { buildId } = await createAndAllocateBuild(scenario, units);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+    const scope = { userId: scenario.userId, workspaceId: scenario.workspaceId };
+    const assemble = async (unitIndex: number) => {
+      const result = await assembleBuildUnit({ ...scope, buildId, unitIndex });
+      assert.ok(result.ok, JSON.stringify(result));
+      return result.data;
+    };
+    const state = async () =>
+      (await prisma.build.findUniqueOrThrow({ where: { id: buildId }, select: { state: true } })).state;
+    return { scenario, buildId, scope, assemble, state };
+  }
+
+  test("5 of 10 finished units go into stock at their cost; closing releases the other 5 and completes", async () => {
+    const { scenario, buildId, scope, assemble, state } = await startedBuild(10);
+    for (let unit = 1; unit <= 5; unit += 1) await assemble(unit);
+
+    const received = await receiveBuildUnits({ ...scope, buildId });
+    assert.ok(received.ok, JSON.stringify(received));
+    assert.deepEqual(received.data, { received: [1, 2, 3, 4, 5], completed: false });
+    assert.equal(await state(), "IN_PROGRESS", "the build stays open");
+
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.currentStock, "5");
+    assert.equal(output.inProductionQty, "5", "received units are no longer in production");
+    const receipts = await prisma.inventoryEntry.findMany({
+      where: { workspaceId: scenario.workspaceId, partId: scenario.outputPartId, entryType: "RECEIPT" },
+      select: { quantity: true, toLocationId: true, unitCost: true, unitGrossCostPrimary: true }
+    });
+    assert.deepEqual(
+      receipts.map((entry) => [entry.quantity.toString(), entry.toLocationId, entry.unitCost?.toString(), entry.unitGrossCostPrimary?.toString()]),
+      [["5", scenario.outputLocationId, "1.2", "1.5"]],
+      "each unit at the cost of the parts consumed for it"
+    );
+    assert.equal((await partStock(scenario.workspaceId, scenario.buildLinePartId)).reservedQty, "15");
+
+    const detail = await getBuildDetail({ ...scope, buildId });
+    assert.ok(detail);
+    assert.equal(detail.unitsFinished, 5);
+    assert.equal(detail.unitsReceived, 5);
+    assert.equal(detail.unitsOpen, 5);
+    assert.deepEqual(detail.units.map((unit) => unit.received), [true, true, true, true, true, false, false, false, false, false]);
+    assert.equal(detail.outputUnitCost, "1.20");
+
+    // Refusals: nothing left to receive, a unit not finished, one already received, one not in the build.
+    for (const [unitIndexes, code] of [
+      [undefined, "no-units-to-receive"],
+      [[6], "build-unit-not-finished"],
+      [[1], "build-unit-already-received"],
+      [[11], "invalid-unit-index"]
+    ] as const) {
+      const refused = await receiveBuildUnits({ ...scope, buildId, unitIndexes: unitIndexes ? [...unitIndexes] : undefined });
+      assert.deepEqual(refused, { ok: false, error: code });
+    }
+
+    const closed = await closeBuild({ ...scope, buildId });
+    assert.ok(closed.ok, JSON.stringify(closed));
+    assert.deepEqual(closed.data, { received: [] });
+    assert.equal(await state(), "COMPLETED");
+
+    const component = await partStock(scenario.workspaceId, scenario.buildLinePartId);
+    assert.equal(component.reservedQty, "0", "the reservations of the 5 unfinished units are released");
+    assert.equal(component.currentStock, "15", "only what the 5 finished units consumed was issued");
+    const afterClose = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(afterClose.currentStock, "5");
+    assert.equal(afterClose.inProductionQty, "0");
+  });
+
+  test("receiving the last unit completes the build", async () => {
+    const { scenario, buildId, scope, assemble, state } = await startedBuild(2);
+    await assemble(1);
+    const first = await receiveBuildUnits({ ...scope, buildId, unitIndexes: [1] });
+    assert.deepEqual(first, { ok: true, data: { received: [1], completed: false } });
+    assert.equal(await state(), "IN_PROGRESS");
+
+    // Assembling the last unit receives it, the last one not received, and completes the build.
+    assert.deepEqual(await assemble(2), { completed: true });
+    assert.equal(await state(), "COMPLETED");
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.currentStock, "2");
+    assert.equal(output.inProductionQty, "0");
+    assert.equal(await prisma.buildUnitReceipt.count({ where: { buildId } }), 2);
+  });
+
+  test("closing receives finished units, keeps a partly assembled unit's parts issued; without a finished unit it is refused", async () => {
+    const { scenario, buildId, scope, assemble } = await startedBuild(3);
+    await assemble(1);
+    // Unit 2: one of its three designators.
+    const row = await prisma.buildDesignatorAssignment.findFirstOrThrow({
+      where: { buildLineItem: { buildId }, unitIndex: 2 },
+      orderBy: { designator: "asc" },
+      select: { id: true }
+    });
+    assert.ok((await assembleDesignator({ ...scope, assignmentId: row.id })).ok);
+
+    const closed = await closeBuild({ ...scope, buildId });
+    assert.deepEqual(closed, { ok: true, data: { received: [1] } });
+    const component = await partStock(scenario.workspaceId, scenario.buildLinePartId);
+    assert.equal(component.currentStock, "5", "9 − 3 (unit 1) − 1 (unit 2's designator)");
+    assert.equal(component.reservedQty, "0");
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.currentStock, "1");
+    assert.equal(output.inProductionQty, "0");
+
+    const fresh = await startedBuild(2);
+    assert.deepEqual(await closeBuild({ ...fresh.scope, buildId: fresh.buildId }), {
+      ok: false,
+      error: "build-has-no-finished-units"
+    });
+  });
+
+  test("cancelling after some units were received keeps them and releases only what is still in production", async () => {
+    const { scenario, buildId, scope, assemble, state } = await startedBuild(3);
+    await assemble(1);
+    assert.ok((await receiveBuildUnits({ ...scope, buildId })).ok);
+
+    assert.ok((await cancelBuild({ ...scope, buildId })).ok);
+    assert.equal(await state(), "CANCELLED");
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.currentStock, "1");
+    assert.equal(output.inProductionQty, "0");
+    assert.equal((await partStock(scenario.workspaceId, scenario.buildLinePartId)).reservedQty, "0");
+  });
+
+  test("REST and MCP: receive_build_units and close_build", async () => {
+    const { scenario, buildId, assemble } = await startedBuild(3);
+    const actor = await resolveMemberActor({ userId: scenario.userId, workspace: { id: scenario.workspaceId } });
+    assert.ok(actor);
+    await assemble(1);
+    await assemble(2);
+
+    const received = await executeOperation(actor, receiveBuildUnitsImplementation, { buildId, unitIndexes: [2] });
+    assert.deepEqual(received, { ok: true, data: { buildId, state: "IN_PROGRESS", received: [2], completed: false } });
+
+    const refused = await executeOperation(actor, receiveBuildUnitsImplementation, { buildId, unitIndexes: [3] });
+    assert.ok(!refused.ok);
+    assert.equal(refused.status, 409);
+    assert.equal(refused.error.code, "build-unit-not-finished");
+
+    const build = await executeOperation(actor, getBuildImplementation, { buildId });
+    assert.ok(build.ok);
+    assert.equal(build.data.unitsFinished, 2);
+    assert.equal(build.data.unitsReceived, 1);
+    assert.equal(build.data.unitsOpen, 1);
+
+    const closed = await executeOperation(actor, closeBuildImplementation, { buildId });
+    assert.deepEqual(closed, { ok: true, data: { buildId, state: "COMPLETED", received: [1] } });
   });
 });

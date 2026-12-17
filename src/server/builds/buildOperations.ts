@@ -203,6 +203,7 @@ export const buildSchema = linkedRecord("build", z.object({
       z.object({
         unitIndex: z.number().int().describe("The physical unit, from 1."),
         status: unitStatusSchema,
+        received: z.boolean().describe("Whether the finished unit is received into stock."),
         designators: z
           .array(
             z.object({
@@ -219,6 +220,9 @@ export const buildSchema = linkedRecord("build", z.object({
       })
     )
     .describe("Per physical unit, once the build is started."),
+  unitsFinished: z.number().int().describe("Units with every designator assembled."),
+  unitsReceived: z.number().int().describe("Units received into stock."),
+  unitsOpen: z.number().int().describe("Units not finished yet."),
   allocationWarnings: z
     .array(
       z.object({
@@ -398,7 +402,7 @@ export const startBuildOperation = defineOperation({
 export const assembleBuildDesignatorOperation = defineOperation({
   name: "assemble_build_designator",
   description:
-    "Assemble one designator of one unit: its part is issued from its source location and its reservation released. When it was the last one, the build completes and the output part is received.",
+    "Assemble one designator of one unit: its part is issued from its source location and its reservation released. When it was the last one, the units not received yet are received and the build completes.",
   permission: "builds:write",
   input: z.object({
     buildId: buildIdSchema,
@@ -412,7 +416,7 @@ export const assembleBuildDesignatorOperation = defineOperation({
 export const assembleBuildUnitOperation = defineOperation({
   name: "assemble_build_unit",
   description:
-    "Assemble every remaining designator of one physical unit, as assemble_build_designator does for each. When it was the last unit, the build completes and the output part is received.",
+    "Assemble every remaining designator of one physical unit, as assemble_build_designator does for each. When it was the last unit, the units not received yet are received and the build completes.",
   permission: "builds:write",
   input: z.object({
     buildId: buildIdSchema,
@@ -420,6 +424,35 @@ export const assembleBuildUnitOperation = defineOperation({
   }),
   output: buildStateResultSchema.extend({
     completed: z.boolean().describe("Whether this completed the build.")
+  })
+});
+
+export const receiveBuildUnitsOperation = defineOperation({
+  name: "receive_build_units",
+  description:
+    "Receive finished units (every designator assembled) of a started build into stock at its output location before the build completes, each at the cost of the parts consumed for it. unitIndexes, or every finished unit not received yet. The build completes when its last unit is received.",
+  permission: "builds:write",
+  input: z.object({
+    buildId: buildIdSchema,
+    unitIndexes: z
+      .array(z.number().int().min(1))
+      .optional()
+      .describe("Units to receive, from 1; default every finished unit not received yet.")
+  }),
+  output: buildStateResultSchema.extend({
+    received: z.array(z.number().int()).describe("The units received now."),
+    completed: z.boolean().describe("Whether this completed the build.")
+  })
+});
+
+export const closeBuildOperation = defineOperation({
+  name: "close_build",
+  description:
+    "Complete a started build early: finished units not received yet are received, the reservations of designators not assembled are released, and the rest stops counting as in production. Needs at least one finished unit (else build-has-no-finished-units: cancel_build instead).",
+  permission: "builds:write",
+  input: z.object({ buildId: buildIdSchema }),
+  output: buildStateResultSchema.extend({
+    received: z.array(z.number().int()).describe("The units received now.")
   })
 });
 

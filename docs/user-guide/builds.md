@@ -67,7 +67,7 @@ suggestion, so a second build planned on the same parts starts without them.
 | **Allocating** | Editable at any time. Allocate each line to one or more parts. | Every saved entry immediately marks parts **allocated** (informational) |
 | **Started** | Stock is hard-reserved. | Converts allocated into **reserved**; reduces Available |
 | **In progress** | At least one designator assembled. | Each assembled designator **issues** its parts from the line's source location |
-| **Completed** | All designators assembled (reached automatically). | **Receives** the target quantity of the output part into the output location |
+| **Completed** | Every unit received, or closed by hand. | Every finished unit is **received** as the output part into the output location |
 | **Cancelled** | Stopped manually. | Releases the remaining allocation/reservation |
 
 A build stays in **Allocating** for as long as you're planning it — there is no separate "Allocate"
@@ -76,7 +76,7 @@ before you choose **Start**, and every save immediately updates the **Allocated*
 the parts list.
 
 Every build action — saving allocations, **Start**, **Assemble**, **Assemble whole unit**,
-**Cancel** and **Delete** — takes effect once. While one is running, the build's action buttons are
+**Receive finished units**, **Close build**, **Cancel** and **Delete** — takes effect once. While one is running, the build's action buttons are
 disabled. A repeated request (a second tab, or an API or MCP retry) is refused with the action's
 usual error, such as "already assembled", and changes no stock.
 
@@ -169,16 +169,32 @@ If the wrong part was actually used, choose **Change part** on a designator that
 assembled yet (on that unit) and pick any part that matches the line's specification (with its
 source location); the reservation moves to the new part for that unit only — other units of the
 same designator are unaffected. The new source location must have a unit of that part that no
-other build has reserved there. A unit is complete once every one of its designators is assembled;
-the build completes automatically once every unit is complete, and the target quantity of the
-output part is received into the output location.
+other build has reserved there. A unit is finished (complete) once every one of its designators is
+assembled.
 
-The output is received at the **cost of what the build consumed**: every assembled designator's part
-at that part's average cost, added up and divided by the target quantity. That cost per unit enters
-the output part's average cost, and a completed build shows it as **Cost per unit** under its target
-quantity. A part without an average cost adds nothing; if none of the consumed parts has one, the
-output is valued like any receipt without a cost, at the output part's own average
+### Receiving finished units
+
+Finished units do not have to wait for the whole build. **Receive finished units (N)** puts every
+finished unit that is not in stock yet into the output location as the output part, so five
+finished boards of ten can be used or counted at once. The build stays open, the units grid marks
+those units **received**, and the progress shows how many units are finished and how many are
+received; the parts list's **In production** goes down by the units received. When the last unit is
+assembled, every unit not received yet is received and the build completes.
+
+Each unit is received at the **cost of what it consumed**: every assembled designator's part of
+that unit at that part's average cost when the unit is received, added up. That cost enters the
+output part's average cost, and the build shows the average over its received units as **Cost per
+unit** under its target quantity. A part without an average cost adds nothing; if none of a unit's
+parts has one, the unit is valued like any receipt without a cost, at the output part's own average
 ([what a movement costs](inventory.md#what-a-movement-costs)).
+
+### Closing a build early
+
+**Close build** completes a build before every unit is finished, for example when the rest will not
+be built. Finished units not received yet are received, the reservations of the designators not
+assembled are released, and the units never finished stop counting as in production. Parts already
+assembled into an unfinished unit stay used, as when cancelling. A build with no finished unit
+cannot be closed; cancel it instead.
 
 ## Printing a pick list
 
@@ -212,7 +228,8 @@ re-print rather than only what remains.
 Cancelling releases stock that has not yet been consumed:
 
 - From **Allocating**, the soft allocation is released.
-- From **Started**/**In progress**, the remaining reservation is released.
+- From **Started**/**In progress**, the remaining reservation is released. Units already received
+  stay in stock.
 
 Designators that were already assembled are **not** reversed — those parts were physically used.
 To recover them (for example by desoldering), make a manual stock adjustment in
@@ -221,7 +238,7 @@ To recover them (for example by desoldering), make a manual stock adjustment in
 ## From An Assistant Or Script
 
 Builds — listing, creating, allocating, starting, assembling (one designator or a whole unit),
-cancelling and deleting them, their pick and assembly lists, and the builds holding or producing a
+receiving finished units, closing, cancelling and deleting them, their pick and assembly lists, and the builds holding or producing a
 part — are also available through the API and the MCP server, with the same rules and stock effects
 as these screens. See [API & MCP](api-and-mcp.md#what-is-available). In claude.ai and Claude
 Desktop, a build's pick list can appear as an interactive checklist in the conversation, where

@@ -93,7 +93,9 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     startBuildAction: { tool: "start_build" },
     assembleDesignatorAction: { tool: "assemble_build_designator" },
     assembleBuildUnitAction: { tool: "assemble_build_unit" },
-    cancelBuildAction: { tool: "cancel_build" }
+    cancelBuildAction: { tool: "cancel_build" },
+    receiveBuildUnitsAction: { tool: "receive_build_units" },
+    closeBuildAction: { tool: "close_build" }
   },
   "src/server/designs/bomActions.ts": {
     getBomLineItemsAction: { tool: "list_bom_line_items" },
