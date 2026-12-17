@@ -247,7 +247,6 @@ export async function addOrderItemForWorkspace(input: {
   currency?: string | null;
   taxRate?: string | null;
   notes?: string | null;
-  sourceShoppingListItemId?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
@@ -262,8 +261,7 @@ export async function addOrderItemForWorkspace(input: {
       lineNetTotal: input.lineNetTotal,
       currency: input.currency,
       taxRate: input.taxRate,
-      notes: input.notes,
-      sourceShoppingListItemId: input.sourceShoppingListItemId
+      notes: input.notes
     });
     return success(null);
   } catch (error) {
