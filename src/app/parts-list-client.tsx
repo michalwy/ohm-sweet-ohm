@@ -244,6 +244,7 @@ type Copy = {
   chooseAdjustmentReason: string;
   adjustmentReasonLabels: Record<InventoryAdjustmentReason, string>;
   stockAdjustmentReasonRequired: string;
+  stockAdjustmentReasonSign: string;
   noLocations: string;
   noStock: string;
   noBalances: string;

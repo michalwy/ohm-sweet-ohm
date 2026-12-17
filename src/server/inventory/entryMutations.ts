@@ -5,6 +5,7 @@ import { groupByAmount } from "@/server/db/groupByAmount";
 import { prisma } from "@/server/db/prisma";
 import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import {
+  adjustmentReasonFitsQuantity,
   DEFAULT_ADJUSTMENT_REASON,
   isInventoryAdjustmentReason,
   type InventoryAdjustmentReason
@@ -60,6 +61,10 @@ export async function createInventoryEntryWithinTx(
 ) {
   const quantity = parseQuantity(input.quantity, input.entryType);
   const adjustmentReason = parseAdjustmentReason(input.entryType, input.adjustmentReason);
+  // Lost or damaged only lowers the stock, found only raises it (#416).
+  if (adjustmentReason && !adjustmentReasonFitsQuantity(adjustmentReason, quantity.isNegative())) {
+    throw new Error("invalid-adjustment-reason-sign");
+  }
   const nextEntryShape = {
     fromLocationId: input.fromLocationId ?? null,
     toLocationId: input.toLocationId ?? null

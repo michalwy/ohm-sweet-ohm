@@ -85,7 +85,7 @@ export const createInventoryEntryOperation = defineOperation({
     adjustmentReason: adjustmentReasonSchema
       .nullish()
       .describe(
-        "Why an ADJUSTMENT changes the stock: LOST, DAMAGED, FOUND, STOCK_TAKE or OTHER; OTHER when omitted. Only an adjustment takes one (invalid-adjustment-reason otherwise)."
+        "Why an ADJUSTMENT changes the stock: LOST or DAMAGED (negative only), FOUND (positive only), STOCK_TAKE or OTHER; OTHER when omitted (invalid-adjustment-reason-sign, invalid-adjustment-reason)."
       ),
     note: z.string().nullish().describe("An optional note recorded with the movement, for any reason.")
   }),

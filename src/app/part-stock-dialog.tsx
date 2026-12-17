@@ -48,6 +48,8 @@ type Copy = {
   chooseAdjustmentReason: string;
   adjustmentReasonLabels: Record<InventoryAdjustmentReason, string>;
   stockAdjustmentReasonRequired: string;
+  /** Lost or damaged lowers the stock, found raises it (#416). */
+  stockAdjustmentReasonSign: string;
   noLocations: string;
   stockSaved: string;
   stockActionInvalid: string;
@@ -124,6 +126,9 @@ function getStockActionErrorMessage(
   }
   if (error === "invalid-adjustment-reason") {
     return copy.stockAdjustmentReasonRequired;
+  }
+  if (error === "invalid-adjustment-reason-sign") {
+    return copy.stockAdjustmentReasonSign;
   }
   return copy.stockActionInvalid;
 }
