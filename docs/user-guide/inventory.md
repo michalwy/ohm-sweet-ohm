@@ -151,7 +151,9 @@ a **Reason** field, and the movement is saved only once a reason is chosen:
 - **Stock-take** — a correction after counting what is really there.
 - **Other** — anything else.
 
-The note stays optional for any reason. The reason is shown in the **Reason** column of the part's
+**Lost** and **Damaged** only lower the stock, so they take a negative quantity; **Found** only raises
+it, so it takes a positive one. **Stock-take** and **Other** go either way. An adjustment whose
+quantity goes the wrong way for its reason is refused. The note stays optional for any reason. The reason is shown in the **Reason** column of the part's
 [movement history](parts.md), which can be filtered by **Adjustment reason** to list only the
 adjustments made for one reason. Receipts, issues and transfers carry no reason. Adjustments recorded
 before reasons existed show **Other**.
@@ -172,7 +174,8 @@ column of the part's [movement history](parts.md), with 2 to 4 decimals as it ne
 
 Through the API and MCP, an adjustment takes `adjustmentReason` (`LOST`, `DAMAGED`, `FOUND`,
 `STOCK_TAKE` or `OTHER`); when it is left out the adjustment records `OTHER`. A reason on any other
-movement is refused with `invalid-adjustment-reason`. Every movement they return carries `unitCost`
+movement is refused with `invalid-adjustment-reason`, a quantity that goes the wrong way for its
+reason with `invalid-adjustment-reason-sign`. Every movement they return carries `unitCost`
 (the cost above, or null) and `costFromAverage` (true when it was taken from the average).
 
 ## Reserved and Available Stock

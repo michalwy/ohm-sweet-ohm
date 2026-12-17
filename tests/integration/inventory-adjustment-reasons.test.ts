@@ -180,6 +180,48 @@ describe("adjustment reasons", () => {
     assert.equal(await prisma.inventoryEntry.count({ where: { workspaceId } }), 0);
   });
 
+  test("lost and damaged only lower the stock, found only raises it; the others go either way (#416)", async () => {
+    const { workspaceId, partId, locationId, token } = await setup("adj-sign");
+    await createInventoryEntry({ workspaceId, partId, entryType: "RECEIPT", quantity: "10", toLocationId: locationId });
+
+    const adjust = (quantity: string, adjustmentReason: "LOST" | "DAMAGED" | "FOUND" | "STOCK_TAKE" | "OTHER") =>
+      createInventoryEntry({ workspaceId, partId, entryType: "ADJUSTMENT", quantity, toLocationId: locationId, adjustmentReason });
+
+    for (const [quantity, reason] of [
+      ["1", "LOST"],
+      ["2", "DAMAGED"],
+      ["-1", "FOUND"]
+    ] as const) {
+      await assert.rejects(adjust(quantity, reason), /invalid-adjustment-reason-sign/, `${reason} ${quantity}`);
+    }
+    assert.equal(await prisma.inventoryEntry.count({ where: { workspaceId, entryType: "ADJUSTMENT" } }), 0);
+
+    for (const [quantity, reason] of [
+      ["-1", "LOST"],
+      ["-1", "DAMAGED"],
+      ["2", "FOUND"],
+      ["1", "STOCK_TAKE"],
+      ["-1", "STOCK_TAKE"],
+      ["1", "OTHER"],
+      ["-1", "OTHER"]
+    ] as const) {
+      await adjust(quantity, reason);
+    }
+    // Left out, the reason is OTHER, which goes either way.
+    await createInventoryEntry({ workspaceId, partId, entryType: "ADJUSTMENT", quantity: "-1", toLocationId: locationId });
+    assert.equal(await prisma.inventoryEntry.count({ where: { workspaceId, entryType: "ADJUSTMENT" } }), 8);
+
+    const refused = await postEntry(token, {
+      partId,
+      entryType: "ADJUSTMENT",
+      quantity: "3",
+      toLocationId: locationId,
+      adjustmentReason: "LOST"
+    });
+    assert.equal(refused.status, 400);
+    assert.equal(await errorCode(refused), "invalid-adjustment-reason-sign");
+  });
+
   test("the history filters by reason", async () => {
     const { workspaceId, partId, locationId } = await setup("adj-filter");
 

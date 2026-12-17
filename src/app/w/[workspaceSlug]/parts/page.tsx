@@ -181,6 +181,8 @@ const copy = {
     OTHER: "Other"
   },
   stockAdjustmentReasonRequired: "Choose why the stock is adjusted.",
+  stockAdjustmentReasonSign:
+    "Lost and Damaged lower the stock: use a negative quantity. Found raises it: use a positive quantity.",
   noLocations: "No assignable locations available.",
   noStock: "This part has no stock at any location.",
   noBalances: "No stock recorded yet.",
