@@ -199,7 +199,7 @@ describe("purchase orders — items", () => {
     const suffix = uniqueSuffix("items");
     const { workspaceId, supplierId, partId } = await createFixture(suffix);
 
-    const order = await createPurchaseOrder({ workspaceId, supplierId });
+    const order = await createPurchaseOrder({ workspaceId, supplierId, currency: "EUR" });
     const item = await addOrderItem({
       workspaceId,
       orderId: order.id,
@@ -251,7 +251,7 @@ describe("purchase orders — items", () => {
     const suffix = uniqueSuffix("items-line-total");
     const { workspaceId, supplierId, partId } = await createFixture(suffix);
 
-    const order = await createPurchaseOrder({ workspaceId, supplierId });
+    const order = await createPurchaseOrder({ workspaceId, supplierId, currency: "EUR" });
     const item = await addOrderItem({
       workspaceId,
       orderId: order.id,

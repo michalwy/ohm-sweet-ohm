@@ -83,7 +83,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 **Workspace primary currency** is set when you create a workspace and cannot be changed. It is used for all cost summaries and the average cost column in the parts list.
 
-**Order currency** — set an optional currency on each purchase order. When the order currency differs from your workspace primary currency, OSO fetches the exchange rate from the ECB (via the Frankfurter API) and shows amounts in both currencies wherever applicable. Currency is locked after creation. An order without a currency is treated as an order in the primary currency: its totals, and the cost a receipt records for the average cost, are in the primary currency.
+**Order currency** — set an optional currency on each purchase order. When the order currency differs from your workspace primary currency, OSO fetches the exchange rate from the ECB (via the Frankfurter API) and shows amounts in both currencies wherever applicable. Currency is locked after creation, and every item is priced in the order's currency: another currency on an existing order (*invalid currency change*) or on an item (*invalid item currency*) is refused, and a currency code is three capital letters (`EUR`; *invalid currency* otherwise). This holds in the app, the REST API and MCP alike. An order without a currency is treated as an order in the primary currency: its totals, and the cost a receipt records for the average cost, are in the primary currency.
 
 **Exchange rates** — when the order currency differs from your primary currency:
 
@@ -113,7 +113,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 **Workspace ordering defaults** — fallback defaults for price entry mode and tax rate when the selected supplier has no defaults. Configure them under **Settings → Ordering**.
 
-**Dual-entry pricing** — in the item dialog, enter either the unit price (or gross unit price) or the line total; the other field updates automatically.
+**Dual-entry pricing** — in the item dialog, enter either the unit price (or gross unit price) or the line total; the other field updates automatically. When both are sent, through the REST API or MCP too, they must agree within rounding: the line total is the quantity times the unit price to the cent, or the unit price is the line total over the quantity to four decimals. A pair that does not (quantity 10, unit price 1.00, line total 100.00) is refused as *invalid unit price line total* and nothing is saved; neither value silently wins.
 
 **Inline price editing** — on the line items list, click the unit price or line total cell to edit it directly. Editing either field recalculates the other (`unitPrice = lineTotal / quantity` or `lineTotal = unitPrice * quantity`), respecting the order's price entry mode. Press Enter or click away to save, Escape to cancel. Not available once the order is fully received.
 
@@ -129,8 +129,11 @@ A purchase order can carry one or more named additional costs — shipping, cust
 - Each cost line is priced the same way as a regular order item: enter a net or gross amount (depending on the order's price entry mode) and optionally override the tax rate for that line — otherwise it falls back to the order's tax rate.
 - Additional costs are folded into the **Order totals** footer as regular priced lines (their own tax rate contributes to the gross total, same as an item).
 - At receive time, each additional cost is spread across the order's line items **proportionally to each line's net value**, using the full ordered quantity. The allocated net share is added to that item's unit cost, and the allocated gross share (reflecting that cost line's own tax rate) is added to its gross unit cost, before being recorded on the **Receipt** inventory movement — so it flows into the part's **Avg. cost** column just like the line price itself.
+- **When every priced line is free** (all priced at zero, for example samples), there is no value to spread over: the costs are spread over those lines **by ordered quantity** instead. Example: two lines at 0.00, of 10 and 30 pieces, plus 40.00 of shipping: each piece is received at 1.00. As soon as one line has a value above zero, the costs follow the values as described above.
+- **A line without a price takes no share** of the additional costs; its receipt takes the part's current average cost, as any receipt without a cost does. When an order has additional costs and no priced line at all, the receive dialog says before you post that those costs will not reach the cost of the received stock.
 - The allocation is computed from the order's current items and costs, not from what has been received so far, so the per-unit figure stays the same across multiple partial receive sessions.
-- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed (`additional-costs-locked-after-receive`), also when the change is made at the same moment as the receive: the two run one after the other — and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). Nothing the costs are spread over can change any more, so every receipt of the order carries the same share: an order received in full books exactly the costs it shows.
+- A unit cost is kept to four decimals, so a received order can book a few cents more or less than its total when its costs do not divide evenly over its pieces.
+- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed (`additional-costs-locked-after-receive`), and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). A cost change made at the same moment as a receive runs before or after it, never alongside. Nothing the costs are spread over can change any more, so every receipt of the order carries the same share: an order received in full books the costs it shows (lines without a price aside, and to within the rounding of unit costs, below).
 - **An order closed short books its additional costs only for what was received.** Each unit received carries its line's share worked out over the *ordered* quantity, so the share of units never delivered is not booked into any part's cost. Example: 10 × 1.00 plus 20.00 shipping; 4 are received, at 3.00 each (1.00 + 2.00 of shipping), and the order is closed: 12.00 is booked into stock, 24.00 was paid. Stock is not re-valued when the order is closed, because some of it may already have been used.
 
 ### Creating An Order
@@ -178,6 +181,8 @@ Click **Add multiple items** (next to **Add item** in the detail panel, visible 
 ### Marking An Order As Ordered
 
 When you have submitted the order to the supplier, click **Mark as ordered** in the detail panel. This records the order date and advances the status to **Ordered**.
+
+An ordered order always has an order date, and it cannot be in the future. You can move it to an earlier day (orders are often recorded after they were placed); clearing it is refused (*order date required*), and so is a later day (*invalid order date in future*), allowing for time zones ahead of UTC.
 
 Until anything on it is received, you can still add, edit, or remove items on an ordered order, and change its prices. Each change moves the **On order** column in the parts list by exactly that much: adding an item raises it, a lower quantity lowers it, and removing an item takes its quantity out. An item that came from a shopping list goes back to counting as **Planned** when you remove it, since the shopping list item still exists.
 

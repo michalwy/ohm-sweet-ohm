@@ -746,6 +746,7 @@ export async function createPurchaseOrder(input: {
 }) {
   await assertSupplierBelongsToWorkspace(input.workspaceId, input.supplierId);
 
+  const currency = parseCurrency(input.currency);
   const taxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
   const create = (orderNumber: string) =>
     prisma.purchaseOrder.create({
@@ -754,7 +755,7 @@ export async function createPurchaseOrder(input: {
         supplierId: input.supplierId,
         createdByUserId: input.createdByUserId ?? null,
         orderNumber,
-        currency: normalizeOptionalText(input.currency),
+        currency,
         taxRate,
         priceEntryMode: input.priceEntryMode ?? "net",
         platform: normalizeOptionalText(input.platform),
@@ -783,6 +784,13 @@ export async function updatePurchaseOrder(input: {
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
   assertOrderOpen(order.status);
+  // The currency is fixed once the order exists (#502): sending it back unchanged is fine.
+  if (input.currency !== undefined && parseCurrency(input.currency) !== order.currency) {
+    throw new Error("invalid-currency-change");
+  }
+  if (input.orderedAt !== undefined && order.status === "ORDERED") {
+    assertOrderDate(input.orderedAt);
+  }
 
   if (input.supplierId && input.supplierId !== order.supplierId) {
     await assertSupplierBelongsToWorkspace(input.workspaceId, input.supplierId);
@@ -814,6 +822,12 @@ export async function updatePurchaseOrder(input: {
     // values it changes (#370, #374).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderOpen(locked.status);
+    if (input.currency !== undefined && parseCurrency(input.currency) !== locked.currency) {
+      throw new Error("invalid-currency-change");
+    }
+    if (input.orderedAt !== undefined && locked.status === "ORDERED") {
+      assertOrderDate(input.orderedAt);
+    }
     // Once anything is received only the notes and the supplier's order number may change; a field
     // sent with the value it already has is not a change, so a caller that sends the whole order
     // back with new notes still works.
@@ -832,7 +846,6 @@ export async function updatePurchaseOrder(input: {
           : {}),
         // Like the notes, the platform describes the purchase and stays editable after receipt.
         ...(input.platform !== undefined ? { platform: normalizeOptionalText(input.platform) } : {}),
-        ...(input.currency !== undefined ? { currency: normalizeOptionalText(input.currency) } : {}),
         ...(newTaxRate !== undefined ? { taxRate: newTaxRate } : {}),
         ...(input.orderedAt !== undefined
           ? { orderedAt: input.orderedAt, rateDay: input.orderedAt ? dayToDate(calendarDay(input.orderedAt)) : null }
@@ -1046,6 +1059,8 @@ export async function addOrderItem(input: {
   // Read before the unit price, which the API may have derived from it (#456).
   const lineNetTotal = input.lineNetTotal ? parseLineNetTotal(input.lineNetTotal) : null;
   const unitPrice = input.unitPrice ? parseUnitPrice(input.unitPrice) : null;
+  assertPricesAgree(quantity, unitPrice, lineNetTotal);
+  assertItemCurrency(input.currency, order.currency);
   const itemTaxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
   const effectiveTaxRate = itemTaxRate ?? order.taxRate ?? new Prisma.Decimal(0);
   const effectiveCurrency = normalizeOptionalText(input.currency) ?? order.currency;
@@ -1170,6 +1185,8 @@ export async function updateOrderItem(input: {
   // Read before the unit price, which the API may have derived from it (#456).
   const lineNetTotal = input.lineNetTotal ? parseLineNetTotal(input.lineNetTotal) : null;
   const unitPrice = input.unitPrice ? parseUnitPrice(input.unitPrice) : null;
+  assertPricesAgree(newQuantity, unitPrice, lineNetTotal);
+  assertItemCurrency(input.currency, order.currency);
   const newTaxRate = input.taxRate !== undefined ? (input.taxRate ? parseTaxRate(input.taxRate) : null) : undefined;
 
   const oldItem = await prisma.purchaseOrderItem.findUnique({
@@ -2539,6 +2556,51 @@ function parseAdditionalCostAmount(rawValue: string): Prisma.Decimal {
 
   if (value.lessThanOrEqualTo(0)) throw new Error("invalid-additional-cost-amount");
   return value;
+}
+
+/**
+ * A currency code where one is given (#502): three capital letters, as ISO 4217 writes them. Empty
+ * or left out is no currency (the order is in the primary currency).
+ */
+function parseCurrency(rawValue: string | null | undefined): string | null {
+  if (rawValue === null || rawValue === undefined || rawValue === "") return null;
+  if (!/^[A-Z]{3}$/.test(rawValue)) throw new Error("invalid-currency");
+  return rawValue;
+}
+
+/** An item is priced in its order's currency (#502): another currency is refused. */
+function assertItemCurrency(rawValue: string | null | undefined, orderCurrency: string | null) {
+  const currency = parseCurrency(rawValue);
+  if (currency !== null && currency !== orderCurrency) throw new Error("invalid-item-currency");
+}
+
+/**
+ * A unit price and a line total sent together must agree within rounding (#492): the line total is
+ * the quantity times the unit price to the cent, or the unit price is the line total over the
+ * quantity to four decimals. Allowed: half a cent on the total plus a ten-thousandth per unit, which
+ * covers both readings and a price entered gross and converted to net. Otherwise neither wins.
+ */
+function assertPricesAgree(
+  quantity: Prisma.Decimal,
+  unitPrice: Prisma.Decimal | null,
+  lineNetTotal: Prisma.Decimal | null
+) {
+  if (!unitPrice || !lineNetTotal) return;
+  const tolerance = new Prisma.Decimal("0.005").plus(quantity.mul("0.0001"));
+  if (quantity.mul(unitPrice).minus(lineNetTotal).abs().greaterThan(tolerance)) {
+    throw new Error("invalid-unit-price-line-total");
+  }
+}
+
+/**
+ * An ordered order always has an order date, and it is not in the future (#494). An earlier day is
+ * fine: orders are often recorded after they were placed. "Not in the future" allows for the
+ * caller's time zone: up to 14 hours ahead of now (UTC+14), so today's date anywhere is accepted.
+ */
+function assertOrderDate(orderedAt: Date | null) {
+  if (orderedAt === null) throw new Error("order-date-required");
+  if (Number.isNaN(orderedAt.getTime())) throw new Error("invalid-date");
+  if (orderedAt.getTime() > Date.now() + 14 * 60 * 60 * 1000) throw new Error("invalid-order-date-in-future");
 }
 
 function parseTaxRate(rawValue: string) {

@@ -502,6 +502,8 @@ type Copy = {
   additionalCosts: string;
   additionalCostsEmpty: string;
   additionalCostsLockedNotice: string;
+  /** Shown in the receive dialog when the order has additional costs and no priced line (#493). */
+  additionalCostsUnallocatedNotice: string;
   orderLockedNotice: string;
   orderLockedFieldsNotice: string;
   addAdditionalCost: string;
@@ -2749,6 +2751,11 @@ export function PurchaseOrdersClient({
         {receiveDialogOpen ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <DialogBody className="grid gap-4">
+              {detail &&
+              detail.additionalCosts.length > 0 &&
+              !detail.items.some((item) => item.unitPrice !== null) ? (
+                <p className="text-sm text-amber-700">{copy.additionalCostsUnallocatedNotice}</p>
+              ) : null}
               {assignableLocations.length === 0 ? (
                 <p className="text-sm text-amber-700">{copy.noLocations}</p>
               ) : (
