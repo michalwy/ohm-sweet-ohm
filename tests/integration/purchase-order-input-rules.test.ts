@@ -79,11 +79,12 @@ describe("a unit price and a line total sent together agree (#492)", () => {
     const base = await addOrderItem({ workspaceId: s.workspaceId, orderId, partId: s.partId, quantity: "1", unitPrice: "1" });
     for (const pair of cases) {
       const before = await totals(s, orderId);
-      const add = addOrderItem({ workspaceId: s.workspaceId, orderId, partId: s.partId, ...pair });
-      const update = updateOrderItem({ workspaceId: s.workspaceId, orderId, itemId: base.id, ...pair });
+      // One at a time: a refusal must not be left without a handler while the other call runs.
+      const add = () => addOrderItem({ workspaceId: s.workspaceId, orderId, partId: s.partId, ...pair });
+      const update = () => updateOrderItem({ workspaceId: s.workspaceId, orderId, itemId: base.id, ...pair });
       if (pair.ok) {
-        await add;
-        await update;
+        await add();
+        await update();
       } else {
         await assert.rejects(add, { message: "invalid-unit-price-line-total" });
         await assert.rejects(update, { message: "invalid-unit-price-line-total" });
