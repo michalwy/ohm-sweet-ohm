@@ -1,10 +1,6 @@
 import { z } from "zod";
 
-import {
-  adminDeletionResultSchema,
-  adminUserSchema,
-  registrationStateSchema
-} from "@/server/admin/adminOperations";
+import { adminUserSchema, registrationStateSchema } from "@/server/admin/adminOperations";
 import { adminWorkspaceSchema } from "@/server/admin/adminWorkspaceOperations";
 import {
   buildSchema,
@@ -135,7 +131,6 @@ export const sharedShapes: readonly SharedShape[] = [
     describedBy: "get_display_preferences",
     schema: displayPreferencesSchema
   },
-  { noun: "What was deleted", describedBy: "admin_delete_user", schema: adminDeletionResultSchema },
   {
     noun: "A supplier attribute",
     describedBy: "search_supplier_parts",

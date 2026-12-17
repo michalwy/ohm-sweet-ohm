@@ -303,6 +303,10 @@ export const adminMcpTools: readonly McpTool[] = [
     readOnly: false,
     destructive: true
   }),
+  defineMcpTool("Restore an account (admin)", adminApi.adminRestoreUserImplementation, {
+    readOnly: false,
+    destructive: false
+  }),
   defineMcpTool("Delete an account's data (admin)", adminApi.adminDeleteUserDataImplementation, {
     readOnly: false,
     destructive: true

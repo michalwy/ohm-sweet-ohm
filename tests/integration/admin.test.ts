@@ -5,7 +5,13 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { adminListUsersImplementation } from "../../src/server/admin/adminApi";
-import { deleteUserAs, deleteUserDataAs, setRegistrationOpenAs } from "../../src/server/admin/adminActionCore";
+import {
+  deleteUserAs,
+  deleteUserDataAs,
+  deleteUserPermanentlyAs,
+  restoreUserAs,
+  setRegistrationOpenAs
+} from "../../src/server/admin/adminActionCore";
 import { getStorageUsage } from "../../src/server/admin/adminStorage";
 import { getAdminUser } from "../../src/server/admin/adminUsers";
 import { isInstanceAdmin } from "../../src/server/admin/instanceAdmin";
@@ -112,11 +118,19 @@ describe("instance administrator (#324)", () => {
     const { owner } = await createApiTestWorkspace("admin-actions-denied");
     const victim = await createUser("victim");
 
-    assert.deepEqual(await deleteUserAs(owner.id, victim.id, true), { ok: false, error: "not-instance-admin" });
+    assert.deepEqual(await deleteUserAs(owner.id, victim.id), { ok: false, error: "not-instance-admin" });
+    assert.deepEqual(await deleteUserPermanentlyAs(owner.id, victim.id, victim.email), {
+      ok: false,
+      error: "not-instance-admin"
+    });
     assert.deepEqual(await deleteUserDataAs(owner.id, victim.id), { ok: false, error: "not-instance-admin" });
     assert.deepEqual(await setRegistrationOpenAs(owner.id, true), { ok: false, error: "not-instance-admin" });
-    assert.deepEqual(await deleteUserAs(null, victim.id, false), { ok: false, error: "not-instance-admin" });
-    assert.equal(await prisma.user.count({ where: { id: victim.id } }), 1);
+    assert.deepEqual(await deleteUserAs(null, victim.id), { ok: false, error: "not-instance-admin" });
+    assert.equal(await prisma.user.count({ where: { id: victim.id, deletedAt: null } }), 1);
+
+    await prisma.user.update({ where: { id: victim.id }, data: { deletedAt: new Date() } });
+    assert.deepEqual(await restoreUserAs(owner.id, victim.id), { ok: false, error: "not-instance-admin" });
+    assert.equal(await prisma.user.count({ where: { id: victim.id, deletedAt: null } }), 0);
   });
 
   test("an administrator lists accounts with what they own over MCP; a read-only token cannot delete", async () => {
@@ -190,7 +204,7 @@ describe("instance administrator (#324)", () => {
     assert.equal(await prisma.user.count({ where: { id: sole.owner.id } }), 1);
   });
 
-  test("deleting a user removes the account and the workspaces only they could reach", async () => {
+  test("deleting a user permanently removes the account and the workspaces only they could reach", async () => {
     const { admin } = await createAdmin();
     const alone = await createApiTestWorkspace("admin-user-alone");
     await seedPart(alone.workspace.id);
@@ -206,7 +220,13 @@ describe("instance administrator (#324)", () => {
       data: { userId: alone.owner.id, token: `admin-test-${uniqueSuffix()}`, expiresAt: new Date(Date.now() + 60_000) }
     });
 
-    const result = await deleteUserAs(admin.id, alone.owner.id, false);
+    assert.deepEqual(await deleteUserPermanentlyAs(admin.id, alone.owner.id, "someone-else@example.com"), {
+      ok: false,
+      error: "confirmation-mismatch"
+    });
+    assert.equal(await prisma.user.count({ where: { id: alone.owner.id } }), 1);
+
+    const result = await deleteUserPermanentlyAs(admin.id, alone.owner.id, ` ${alone.owner.email.toUpperCase()} `);
 
     assert.ok(result.ok, JSON.stringify(result));
     assert.equal(result.data.userDeleted, true);
@@ -214,22 +234,28 @@ describe("instance administrator (#324)", () => {
     assert.equal(await prisma.user.count({ where: { id: alone.owner.id } }), 0);
     assert.equal(await prisma.session.count({ where: { userId: alone.owner.id } }), 0);
     assert.equal(await workspaceExists(alone.workspace.id), false);
-    // Solely owned, but another member still uses it: kept without deleteData.
+    // Solely owned, but another member still uses it: kept (delete the user's data first for that).
     assert.equal(await workspaceExists(withReader.workspace.id), true);
     assert.equal(await prisma.workspaceMember.count({ where: { workspaceId: withReader.workspace.id } }), 1);
   });
 
-  test("deleting a user with their data also deletes the workspaces they solely own", async () => {
+  test("deleting a user's data, then the user permanently, also deletes the workspaces they solely own", async () => {
     const { admin } = await createAdmin();
     const owned = await createApiTestWorkspace("admin-user-data");
     const reader = await createUser("reader-data");
     await addMember(owned.workspace.id, reader.id, "reader");
 
-    const result = await deleteUserAs(admin.id, owned.owner.id, true);
+    const data = await deleteUserDataAs(admin.id, owned.owner.id);
+
+    assert.ok(data.ok, JSON.stringify(data));
+    assert.deepEqual(data.data.deletedWorkspaces.map(({ id }) => id), [owned.workspace.id]);
+
+    const result = await deleteUserPermanentlyAs(admin.id, owned.owner.id, owned.owner.email);
 
     assert.ok(result.ok, JSON.stringify(result));
-    assert.deepEqual(result.data.deletedWorkspaces.map(({ id }) => id), [owned.workspace.id]);
+    assert.equal(result.data.userDeleted, true);
     assert.equal(await workspaceExists(owned.workspace.id), false);
+    assert.equal(await prisma.user.count({ where: { id: owned.owner.id } }), 0);
     assert.equal(await prisma.user.count({ where: { id: reader.id } }), 1);
   });
 
@@ -237,12 +263,17 @@ describe("instance administrator (#324)", () => {
     const { admin } = await createAdmin();
     const { admin: other } = await createAdmin();
 
-    assert.deepEqual(await deleteUserAs(admin.id, admin.id, true), { ok: false, error: "cannot-delete-self" });
+    assert.deepEqual(await deleteUserAs(admin.id, admin.id), { ok: false, error: "cannot-delete-self" });
+    assert.deepEqual(await deleteUserPermanentlyAs(admin.id, admin.id, admin.email), {
+      ok: false,
+      error: "cannot-delete-self"
+    });
+    assert.deepEqual(await deleteUserAs(admin.id, other.id), { ok: false, error: "cannot-delete-instance-admin" });
     assert.deepEqual(await deleteUserDataAs(admin.id, other.id), {
       ok: false,
       error: "cannot-delete-instance-admin"
     });
-    assert.deepEqual(await deleteUserAs(admin.id, "no-such-user", false), { ok: false, error: "user-not-found" });
+    assert.deepEqual(await deleteUserAs(admin.id, "no-such-user"), { ok: false, error: "user-not-found" });
     assert.equal(await prisma.user.count({ where: { id: { in: [admin.id, other.id] } } }), 2);
   });
 

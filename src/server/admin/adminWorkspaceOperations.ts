@@ -53,6 +53,7 @@ export const adminWorkspaceSchema = adminWorkspaceSummarySchema.extend({
         userId: z.string().describe("The member's user id."),
         email: z.string().describe("The member's email address."),
         name: z.string().nullable().describe("The member's display name; null when unset."),
+        deleted: z.boolean().describe("Whether the account is deleted (restorable; admin_restore_user)."),
         roles: z.array(z.string()).describe("The member's role names, sorted."),
         administers: z.boolean().describe("Whether one of the member's roles holds the administrator permission."),
         joinedAt: z.iso.datetime().describe("When the member joined (ISO 8601, UTC).")

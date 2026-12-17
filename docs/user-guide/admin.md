@@ -19,25 +19,40 @@ The panel's header shows the OSO version the instance runs (*dev* outside a rele
 
 ## Accounts
 
-The panel lists every account, oldest first: its email and name, when it was created, how many
+The panel lists accounts, oldest first: its email and name, when it was created, its state (*Active*,
+*Deleted* with the date it will be deleted permanently, or *Being deleted permanently*), how many
 workspaces it belongs to, how many of them it owns (holds the *owner* role in), and the storage it
-uses. Open an account to see each of its workspaces with the account's roles there, the number of
+uses. **Active**, **Deleted** and **All** above the list filter it; it opens on the active ones. Open an account to see each of its workspaces with the account's roles there, the number of
 members, and whether the account **solely owns** it — owns it and no other member does.
 
 ## Deleting an account or its data
 
-On an account's page there are two actions. Both take effect **at once and cannot be undone**; each
-asks you to type the account's email to confirm.
+On an active account's page there are three actions.
 
-- **Delete data** deletes every workspace the account solely owns, with everything in it. The
-  account itself stays, and so do workspaces it co-owns with someone else.
-- **Delete user** deletes the account: its sessions, API tokens, connected apps and memberships, and
-  every workspace it was the only member of. Tick **Also delete every workspace this user solely
-  owns** to delete those as well; otherwise they stay for their other members. Stock movements,
-  orders, shopping lists and builds the account recorded in shared workspaces stay, without their
-  author.
+- **Delete user** deletes the account **softly**, and can be undone for **30 days**. The person is
+  signed out at once, their API tokens and connected apps are removed, and they cannot sign in.
+  Nothing else changes: memberships, roles, workspaces and everything recorded in them stay. The
+  account is marked *Deleted* in the list and among a workspace's members, cannot be attached to a
+  workspace, and does not count as a member who administers one. Its email address stays taken.
+  After 30 days the account is **deleted permanently** on its own (below), without asking again.
+- **Delete data** deletes every workspace the account solely owns, with everything in it, at once.
+  The account itself stays, and so do workspaces it co-owns with someone else.
+- **Delete permanently** deletes the account **at once**: its sessions, API tokens, connected apps
+  and memberships, and every workspace it was the only member of. Workspaces it solely owns but that
+  others still use stay for their other members (use **Delete data** first to delete those too).
+  Stock movements, orders, shopping lists and builds the account recorded in shared workspaces stay,
+  without their author.
 
-You cannot delete your own account or an administrator's here.
+**Delete data** and **Delete permanently** cannot be undone; each asks you to type the account's
+email to confirm.
+
+A deleted account's page says until when it can be restored and offers **Restore** and **Delete
+permanently**. **Restore** brings the account back exactly as it was; the person signs in again and
+creates new API tokens and connections. Once the permanent deletion has started (*Being deleted
+permanently*) it can no longer be restored. The permanent deletion after 30 days is done by the
+instance's background worker once a day.
+
+You cannot delete your own account or an administrator's here. Nobody is notified by email.
 
 ## Workspaces
 
@@ -172,8 +187,8 @@ it; the administrator also gets it from Claude as `admin_get_stock_integrity` (b
 ## From Claude (MCP)
 
 The same operations are MCP tools, offered only when the token's or connected app's user is the
-administrator: `admin_list_users`, `admin_get_user`, `admin_delete_user` (`deleteData` to delete the
-solely owned workspaces too), `admin_delete_user_data`, for workspaces `admin_list_workspaces`
+administrator: `admin_list_users` (`state`: active, deleted or all), `admin_get_user`, `admin_delete_user`
+(softly, restorable for 30 days; `permanently` to delete at once), `admin_restore_user`, `admin_delete_user_data`, for workspaces `admin_list_workspaces`
 (`state`: active, archived or all), `admin_get_workspace`, `admin_archive_workspace`,
 `admin_restore_workspace`, `admin_delete_workspace` (`confirmSlug` repeats the slug), for members
 `admin_attach_user` (by `userId` or `email`, with `roleNames`), `admin_set_member_roles`,

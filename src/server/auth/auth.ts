@@ -41,6 +41,19 @@ export const auth = betterAuth({
           }
         }
       }
+    },
+    session: {
+      create: {
+        // A deleted account (#513) gets no session, whatever way of signing in asked for one. The
+        // sign-in page answers this as it answers a wrong password.
+        before: async (session) => {
+          const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { deletedAt: true } });
+
+          if (user?.deletedAt) {
+            throw new APIError("FORBIDDEN", { message: "This account is deleted." });
+          }
+        }
+      }
     }
   },
   plugins: [nextCookies()]

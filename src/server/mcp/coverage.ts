@@ -49,6 +49,8 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   "src/server/admin/adminActions.ts": {
     setRegistrationOpenAction: { tool: "admin_set_registration_open" },
     deleteUserAction: { tool: "admin_delete_user" },
+    restoreUserAction: { tool: "admin_restore_user" },
+    deleteUserPermanentlyAction: { tool: "admin_delete_user" },
     deleteUserDataAction: { tool: "admin_delete_user_data" },
     updateFeedbackAction: { tool: "admin_update_feedback" },
     archiveWorkspaceAction: { tool: "admin_archive_workspace" },

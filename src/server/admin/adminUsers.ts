@@ -4,12 +4,20 @@ import { OWNER_ROLE_NAME } from "@/server/access-control/permissions";
 import { prisma } from "@/server/db/prisma";
 import { deleteWorkspaceRows } from "@/server/workspaces/deletionMutations";
 
+import {
+  accountPurgeDate,
+  accountState,
+  matchesAccountFilter,
+  type AccountFilter,
+  type AccountState
+} from "./accountDeletionPolicy";
 import { getInstanceAdminChecker } from "./instanceAdmin";
 import { isSolelyOwnedWorkspace } from "./instanceAdminPolicy";
 
 /**
  * The admin panel's view of accounts (#324): every user, the workspaces they belong to (with their
- * role there and the member count), and the two deletions. Callers have checked that the acting
+ * role there and the member count), and the deletions: the soft one, restorable for 30 days (#513,
+ * ADR 0040), the permanent one, and deleting the user's data. Callers have checked that the acting
  * user is an instance administrator.
  */
 
@@ -33,6 +41,11 @@ export type AdminUser = {
   name: string | null;
   createdAt: Date;
   instanceAdmin: boolean;
+  /** Active, deleted (restorable until `purgeAt`) or purging (#513). */
+  state: AccountState;
+  deletedAt: Date | null;
+  /** When a deleted account is purged; null for an active one. */
+  purgeAt: Date | null;
   workspaces: AdminUserWorkspace[];
 };
 
@@ -91,6 +104,8 @@ async function loadUsers(where: { id?: string }): Promise<AdminUser[]> {
       email: true,
       name: true,
       createdAt: true,
+      deletedAt: true,
+      purgeStartedAt: true,
       memberships: { select: membershipSelect, orderBy: { createdAt: "asc" } }
     }
   });
@@ -103,13 +118,16 @@ async function loadUsers(where: { id?: string }): Promise<AdminUser[]> {
     name: user.name,
     createdAt: user.createdAt,
     instanceAdmin: isAdmin(user.id),
+    state: accountState(user),
+    deletedAt: user.deletedAt,
+    purgeAt: user.deletedAt ? accountPurgeDate(user.deletedAt) : null,
     workspaces: user.memberships.map((membership) => toAdminUserWorkspace(user.id, membership))
   }));
 }
 
-/** Every account, oldest first, with what it owns. */
-export function listAdminUsers(): Promise<AdminUser[]> {
-  return loadUsers({});
+/** Every account, oldest first, with what it owns; `filter` narrows them by state. */
+export async function listAdminUsers(filter: AccountFilter = "all"): Promise<AdminUser[]> {
+  return (await loadUsers({})).filter((user) => matchesAccountFilter(user.state, filter));
 }
 
 /** One account; throws `user-not-found`. */
@@ -171,21 +189,87 @@ export async function deleteAdminUserData(actingUserId: string, userId: string):
 }
 
 /**
- * Deletes a user (#324), at once — not restorable: the account, its sessions, API tokens, connected
- * apps and memberships. Workspaces the user was the only member of are deleted with it (nobody could
- * reach them any more); with `deleteData`, so is every workspace the user solely owns. Records the
- * user created in shared workspaces stay, without their creator. Throws `cannot-delete-self`,
+ * Deletes an account softly (#513, ADR 0040): it is marked deleted and its credentials go at once
+ * (sessions, API tokens, connected apps with their codes and tokens), so it is signed out and
+ * disconnected now. Nothing else is touched: memberships, roles, workspaces and records stay, and
+ * `restoreAdminUser` brings it back exactly as it was until the worker purges it, 30 days later
+ * (`accountPurge.ts`). Throws `cannot-delete-self`, `cannot-delete-instance-admin`,
+ * `user-not-found` or `user-already-deleted`.
+ */
+export async function deleteAdminUser(actingUserId: string, userId: string, now: Date = new Date()): Promise<AdminUser> {
+  await guardDeletion(actingUserId, userId);
+
+  await prisma.$transaction(async (tx) => {
+    const marked = await tx.user.updateMany({
+      where: { id: userId, deletedAt: null },
+      data: { deletedAt: now, deletedByUserId: actingUserId }
+    });
+
+    if (marked.count === 0) {
+      throw new Error("user-already-deleted");
+    }
+
+    await tx.session.deleteMany({ where: { userId } });
+    await tx.apiToken.deleteMany({ where: { userId } });
+    // A grant's authorization codes and tokens cascade with it.
+    await tx.oAuthGrant.deleteMany({ where: { userId } });
+  });
+
+  logDeletion("admin-user-soft-deleted", actingUserId, userId, []);
+
+  return getAdminUser(userId);
+}
+
+/**
+ * Restores a deleted account (#513) until its purge starts: the mark is cleared in one conditional
+ * update that also requires no purge to have started, so a restore and a purge cannot both win.
+ * Throws `user-not-found`, `user-not-deleted` or `user-purge-started`.
+ */
+export async function restoreAdminUser(actingUserId: string, userId: string): Promise<AdminUser> {
+  const restored = await prisma.user.updateMany({
+    where: { id: userId, deletedAt: { not: null }, purgeStartedAt: null },
+    data: { deletedAt: null, deletedByUserId: null }
+  });
+
+  if (restored.count === 0) {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { deletedAt: true } });
+
+    if (!user) {
+      throw new Error("user-not-found");
+    }
+
+    throw new Error(user.deletedAt ? "user-purge-started" : "user-not-deleted");
+  }
+
+  logDeletion("admin-user-restored", actingUserId, userId, []);
+
+  return getAdminUser(userId);
+}
+
+/**
+ * Deletes an account permanently, at once (#324; "Delete permanently now" since #513), whether it
+ * is active or already deleted: see `purgeAccount`. Throws `cannot-delete-self`,
  * `cannot-delete-instance-admin` or `user-not-found`.
  */
-export async function deleteAdminUser(
-  actingUserId: string,
-  userId: string,
-  { deleteData }: { deleteData: boolean }
-): Promise<AdminDeletionResult> {
-  const user = await guardDeletion(actingUserId, userId);
-  const doomed = user.workspaces.filter(
-    (workspace) => workspace.memberCount === 1 || (deleteData && workspace.solelyOwned)
-  );
+export async function deleteAdminUserPermanently(actingUserId: string, userId: string): Promise<AdminDeletionResult> {
+  await guardDeletion(actingUserId, userId);
+
+  const deletedWorkspaces = await purgeAccount(userId);
+
+  logDeletion("admin-user-deleted", actingUserId, userId, deletedWorkspaces);
+
+  return { deletedWorkspaces, userDeleted: true };
+}
+
+/**
+ * Removes an account for good: the account, its sessions, API tokens, connected apps and
+ * memberships, and every workspace it is the only member of (nobody could reach it any more).
+ * Records it created in shared workspaces stay, without their creator. Used by "Delete permanently
+ * now" and by the purge of a deleted account (`accountPurge.ts`). Throws `user-not-found`.
+ */
+export async function purgeAccount(userId: string): Promise<{ id: string; name: string; slug: string }[]> {
+  const user = await getAdminUser(userId);
+  const doomed = user.workspaces.filter((workspace) => workspace.memberCount === 1);
 
   await prisma.$transaction(
     async (tx) => {
@@ -198,9 +282,7 @@ export async function deleteAdminUser(
     { timeout: DELETION_TIMEOUT_MS }
   );
 
-  logDeletion("admin-user-deleted", actingUserId, userId, doomed);
-
-  return { deletedWorkspaces: doomed.map(({ id, name, slug }) => ({ id, name, slug })), userDeleted: true };
+  return doomed.map(({ id, name, slug }) => ({ id, name, slug }));
 }
 
 function logDeletion(

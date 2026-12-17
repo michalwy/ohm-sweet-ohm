@@ -11,6 +11,7 @@ import {
   adminGetStorageUsageOperation,
   adminGetUserOperation,
   adminListUsersOperation,
+  adminRestoreUserOperation,
   adminSetRegistrationOpenOperation
 } from "./adminOperations";
 import { getStorageUsage } from "./adminStorage";
@@ -48,24 +49,37 @@ import {
   type AdminWorkspace,
   type AdminWorkspaceSummary
 } from "./adminWorkspaces";
-import { deleteAdminUser, deleteAdminUserData, getAdminUser, listAdminUsers, type AdminUser } from "./adminUsers";
+import {
+  deleteAdminUser,
+  deleteAdminUserData,
+  deleteAdminUserPermanently,
+  getAdminUser,
+  listAdminUsers,
+  restoreAdminUser,
+  type AdminUser
+} from "./adminUsers";
 import { requireInstanceAdminActor } from "./instanceAdmin";
 import { getStockIntegrityReport } from "./stockIntegrity";
 
 /** The admin MCP tools' implementations (#324); each checks the instance administrator first. */
 
 export function toAdminUserOutput(user: AdminUser) {
-  return { ...user, createdAt: user.createdAt.toISOString() };
+  return {
+    ...user,
+    createdAt: user.createdAt.toISOString(),
+    deletedAt: user.deletedAt?.toISOString() ?? null,
+    purgeAt: user.purgeAt?.toISOString() ?? null
+  };
 }
 
 export function toRegistrationOutput(state: RegistrationState) {
   return { ...state, updatedAt: state.updatedAt?.toISOString() ?? null };
 }
 
-export const adminListUsersImplementation = implementUserOperation(adminListUsersOperation, async (actor) => {
+export const adminListUsersImplementation = implementUserOperation(adminListUsersOperation, async (actor, input) => {
   await requireInstanceAdminActor(actor, { write: false });
 
-  return { users: (await listAdminUsers()).map(toAdminUserOutput) };
+  return { users: (await listAdminUsers(input.state)).map(toAdminUserOutput) };
 });
 
 export const adminGetUserImplementation = implementUserOperation(adminGetUserOperation, async (actor, input) => {
@@ -79,9 +93,21 @@ export const adminDeleteUserImplementation = implementUserOperation(
   async (actor, input) => {
     await requireInstanceAdminActor(actor, { write: true });
 
-    return deleteAdminUser(actor.user.id, input.userId, { deleteData: input.deleteData });
+    if (input.permanently) {
+      return { ...(await deleteAdminUserPermanently(actor.user.id, input.userId)), purgeAt: null };
+    }
+
+    const user = await deleteAdminUser(actor.user.id, input.userId);
+
+    return { deletedWorkspaces: [], userDeleted: false, purgeAt: user.purgeAt?.toISOString() ?? null };
   }
 );
+
+export const adminRestoreUserImplementation = implementUserOperation(adminRestoreUserOperation, async (actor, input) => {
+  await requireInstanceAdminActor(actor, { write: true });
+
+  return toAdminUserOutput(await restoreAdminUser(actor.user.id, input.userId));
+});
 
 export const adminDeleteUserDataImplementation = implementUserOperation(
   adminDeleteUserDataOperation,
