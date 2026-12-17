@@ -148,15 +148,24 @@ export async function searchTmeParts(
   });
 
   const products = getSearchProducts(payload);
-  const sharedSourceAttributes = extractSharedSourceAttributes(payload);
+  const total = getSearchTotal(payload);
+  // The search's `parameters` scope is TME's filter panel: the parameters of every product the
+  // phrase matches, not of the products on this page (#533). It describes a product only when the
+  // search matched exactly one; otherwise a result carries only the parameters of its own record.
+  const sharedSourceAttributes = searchMatchedOneProduct({
+    productCount: products.length,
+    total,
+    offset,
+    pageSize
+  })
+    ? extractSharedSourceAttributes(payload)
+    : [];
 
   const mapped = products
     .map((product) =>
       mapTmeProduct(product, categoryPathById, sharedSourceAttributes)
     )
     .filter((item): item is SupplierPartSearchItem => item !== null);
-
-  const total = getSearchTotal(payload);
 
   const nextOffset =
     total !== null
@@ -553,6 +562,28 @@ function getSearchProducts(payload: TmeSearchResponse) {
   }
 
   return [];
+}
+
+/**
+ * Whether a TME search matched exactly one product, so that the search's `parameters` (aggregated
+ * over every matched product) are that product's own (#533). Without a total, a first page with a
+ * single product and room for more is the whole result.
+ */
+function searchMatchedOneProduct(input: {
+  productCount: number;
+  total: number | null;
+  offset: number;
+  pageSize: number;
+}) {
+  if (input.productCount !== 1) {
+    return false;
+  }
+
+  if (input.total !== null) {
+    return input.total === 1;
+  }
+
+  return input.offset === 0 && input.productCount < input.pageSize;
 }
 
 function getSearchTotal(payload: TmeSearchResponse): number | null {
