@@ -6,8 +6,6 @@ import { actorHasPermission } from "@/server/access-control/actor";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { prisma } from "@/server/db/prisma";
-import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "@/server/units/defaultUnits";
-import { applyDemoPreset } from "@/server/workspaces/applyDemoPreset";
 import { applyStarterDictionaries } from "@/server/workspaces/applyStarterDictionaries";
 import {
   archiveWorkspace as archiveWorkspaceMutation,
@@ -15,9 +13,10 @@ import {
 } from "@/server/workspaces/archiveMutations";
 import { enqueueWorkspaceDeletion } from "@/server/workspaces/deletionQueue";
 import { getPgBoss } from "@/server/db/pgBoss";
-import { DEMO_PRESET_FIXTURE } from "@/server/workspaces/demoPresetFixture";
-import { wipeDomainData } from "@/server/workspaces/resetMutations";
-import { createWorkspaceWithPreset } from "@/server/workspaces/workspaceLifecycle";
+import {
+  createWorkspaceWithPreset,
+  resetWorkspaceWithPreset
+} from "@/server/workspaces/workspaceLifecycle";
 import {
   isSupportedWorkspaceCurrency,
   toWorkspaceCreationPreset
@@ -188,17 +187,11 @@ export async function resetWorkspaceToDemoPreset(
     return { ok: false, error: "workspace-permission-denied" };
   }
 
-  await wipeDomainData(context.workspace.id);
-  await ensureDefaultUnitsForWorkspace(prisma, context.workspace.id);
-  const unitId = await getDefaultPartUnitId(prisma, context.workspace.id);
-  await applyDemoPreset(
-    prisma,
-    context.workspace.id,
-    unitId,
-    preset,
-    DEMO_PRESET_FIXTURE,
-    context.workspace.primaryCurrency
-  );
+  await resetWorkspaceWithPreset({
+    workspaceId: context.workspace.id,
+    primaryCurrency: context.workspace.primaryCurrency,
+    preset
+  });
 
   return { ok: true };
 }

@@ -2,7 +2,7 @@ import "server-only";
 
 import { actorHasPermission, resolveMemberActor } from "@/server/access-control/actor";
 import { prisma } from "@/server/db/prisma";
-import { getDefaultPartUnitId } from "@/server/units/defaultUnits";
+import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "@/server/units/defaultUnits";
 import { applyDemoPreset } from "@/server/workspaces/applyDemoPreset";
 import { applyStarterDictionaries } from "@/server/workspaces/applyStarterDictionaries";
 import {
@@ -11,6 +11,7 @@ import {
 } from "@/server/workspaces/archiveMutations";
 import { createWorkspaceForOwner } from "@/server/workspaces/createWorkspace";
 import { DEMO_PRESET_FIXTURE } from "@/server/workspaces/demoPresetFixture";
+import { wipeDomainData } from "@/server/workspaces/resetMutations";
 import type { WorkspaceCreationPreset } from "@/server/workspaces/workspaceOptions";
 
 /**
@@ -46,6 +47,28 @@ export async function createWorkspaceWithPreset(input: {
   }
 
   return workspace;
+}
+
+/**
+ * Wipes a workspace's domain data and fills it again with a demo preset, as Settings → General's
+ * reset does. The caller checks the user's administrative access first.
+ */
+export async function resetWorkspaceWithPreset(input: {
+  workspaceId: string;
+  primaryCurrency: string;
+  preset: "parts-only" | "parts-and-orders";
+}) {
+  await wipeDomainData(input.workspaceId);
+  await ensureDefaultUnitsForWorkspace(prisma, input.workspaceId);
+  const unitId = await getDefaultPartUnitId(prisma, input.workspaceId);
+  await applyDemoPreset(
+    prisma,
+    input.workspaceId,
+    unitId,
+    input.preset,
+    DEMO_PRESET_FIXTURE,
+    input.primaryCurrency
+  );
 }
 
 const userWorkspaceSelect = {
