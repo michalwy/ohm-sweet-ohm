@@ -1,6 +1,7 @@
 "use server";
 
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { requireActorPermission } from "@/server/access-control/actor";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import {
@@ -274,7 +275,7 @@ function getPartCategoryFormError(error: unknown) {
     error.message === "category-has-children" ||
     error.message === "workspace-permission-denied"
   ) {
-    return error.message.replaceAll("_", "-");
+    return toActionErrorCode(error, "database-unavailable");
   }
 
   return "database-unavailable";

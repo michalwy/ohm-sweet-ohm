@@ -1,5 +1,6 @@
 "use server";
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { requireActorPermission } from "@/server/access-control/actor";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
@@ -266,6 +267,5 @@ function success<T>(data: T): ShoppingListActionResult<T> {
 }
 
 function failure(error: unknown): ShoppingListActionResult<never> {
-  if (!(error instanceof Error)) return { ok: false, error: "database-unavailable", submittedAt: Date.now() };
-  return { ok: false, error: error.message.replaceAll("_", "-"), submittedAt: Date.now() };
+  return { ok: false, error: toActionErrorCode(error, "database-unavailable"), submittedAt: Date.now() };
 }

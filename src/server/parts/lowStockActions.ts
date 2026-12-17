@@ -1,5 +1,6 @@
 "use server";
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import { addLowStockToShoppingList } from "@/server/parts/lowStock";
 
@@ -24,7 +25,7 @@ export async function addLowStockToShoppingListForWorkspace(input: {
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message.replaceAll("_", "-") : "database-unavailable"
+      error: toActionErrorCode(error, "database-unavailable")
     };
   }
 }

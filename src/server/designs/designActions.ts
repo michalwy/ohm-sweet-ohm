@@ -1,5 +1,6 @@
 "use server";
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import { getDefaultPartUnitId } from "@/server/units/defaultUnits";
@@ -200,7 +201,5 @@ function success<T>(data: T): DesignActionResult<T> {
 }
 
 function failure(error: unknown): DesignActionResult<never> {
-  if (!(error instanceof Error))
-    return { ok: false, error: "database-unavailable", submittedAt: Date.now() };
-  return { ok: false, error: error.message.replaceAll("_", "-"), submittedAt: Date.now() };
+  return { ok: false, error: toActionErrorCode(error, "database-unavailable"), submittedAt: Date.now() };
 }

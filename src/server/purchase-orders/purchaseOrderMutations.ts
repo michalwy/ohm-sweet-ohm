@@ -28,6 +28,7 @@ import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
+import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
 
 /**
  * An order's status (#408): DRAFT → ORDERED → RECEIVED (every item in full), or CLOSED (ended after a
@@ -1171,10 +1172,11 @@ export async function updateOrderItem(input: {
   const unitPrice = input.unitPrice ? parseUnitPrice(input.unitPrice) : null;
   const newTaxRate = input.taxRate !== undefined ? (input.taxRate ? parseTaxRate(input.taxRate) : null) : undefined;
 
-  const oldItem = await prisma.purchaseOrderItem.findUniqueOrThrow({
+  const oldItem = await prisma.purchaseOrderItem.findUnique({
     where: { id: input.itemId },
     select: { taxRate: true, quantity: true }
   });
+  if (!oldItem) throw new Error("purchase-order-item-not-found");
   // A fraction already stored (before #461) may stay while the item's other fields are edited.
   if (!newQuantity.equals(oldItem.quantity)) {
     assertQuantityFitsPart(newQuantity, item.part);
@@ -1220,10 +1222,12 @@ export async function updateOrderItem(input: {
     assertOrderOpen(locked.status);
     await assertNothingReceived(tx, input.orderId);
 
-    const currentItem = await tx.purchaseOrderItem.findUniqueOrThrow({
+    // An item removed at the same moment answers not found, not a server error (#498).
+    const currentItem = await tx.purchaseOrderItem.findUnique({
       where: { id: input.itemId },
       select: { partId: true, quantity: true, sourceShoppingListItemId: true }
     });
+    if (!currentItem) throw new Error("purchase-order-item-not-found");
 
     await tx.purchaseOrderItem.update({
       where: { id: input.itemId },
@@ -1274,10 +1278,12 @@ export async function removeOrderItem(input: {
     assertOrderOpen(locked.status);
     await assertNothingReceived(tx, input.orderId);
 
-    const item = await tx.purchaseOrderItem.findUniqueOrThrow({
+    // An item removed at the same moment answers not found, not a server error (#498).
+    const item = await tx.purchaseOrderItem.findUnique({
       where: { id: input.itemId },
       select: { partId: true, quantity: true, sourceShoppingListItemId: true }
     });
+    if (!item) throw new Error("purchase-order-item-not-found");
     // The list item's lock before the part's row, in the order adding an item takes them (#458).
     await lockShoppingListItems(tx, [item.sourceShoppingListItemId]);
     const sourceListItem = item.sourceShoppingListItemId
@@ -1328,6 +1334,7 @@ export async function addAdditionalCost(input: {
   );
 
   return prisma.$transaction(async (tx) => {
+    await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, order);
     const cost = await tx.purchaseOrderAdditionalCost.create({
       data: { purchaseOrderId: input.orderId, label, amount, taxRate, grossAmount, amountPrimary, grossAmountPrimary }
     });
@@ -1362,6 +1369,7 @@ export async function updateAdditionalCost(input: {
   );
 
   await prisma.$transaction(async (tx) => {
+    await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, order, input.costId);
     await tx.purchaseOrderAdditionalCost.update({
       where: { id: input.costId },
       data: { label, amount, taxRate, grossAmount, amountPrimary, grossAmountPrimary }
@@ -1380,6 +1388,7 @@ export async function deleteAdditionalCost(input: {
   await assertAdditionalCostBelongsToOrder(input.orderId, input.costId);
 
   await prisma.$transaction(async (tx) => {
+    await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, null, input.costId);
     await tx.purchaseOrderAdditionalCost.delete({ where: { id: input.costId } });
     await recomputeOrderTotalsFromItems(tx, input.orderId);
   });
@@ -1453,52 +1462,22 @@ export async function markOrdered(input: {
 }
 
 /**
- * Adds `quantity` to an existing order item and changes nothing else on it: its unit price, supplier
- * SKU, currency, tax rate, description and notes stay, and its line totals follow the kept unit price
- * and the new quantity (#310). `updateOrderItem` replaces every detail it is given, so this passes the
- * item's own.
- */
-export async function addQuantityToOrderItem(input: {
-  workspaceId: string;
-  orderId: string;
-  itemId: string;
-  quantity: string;
-}) {
-  await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertItemBelongsToOrder(input.orderId, input.itemId);
-
-  const item = await prisma.purchaseOrderItem.findUniqueOrThrow({
-    where: { id: input.itemId },
-    select: { quantity: true, supplierSku: true, unitPrice: true, currency: true, notes: true }
-  });
-
-  await updateOrderItem({
-    workspaceId: input.workspaceId,
-    orderId: input.orderId,
-    itemId: input.itemId,
-    quantity: item.quantity.plus(parseQuantity(input.quantity)).toFixed(),
-    supplierSku: item.supplierSku,
-    unitPrice: item.unitPrice?.toFixed() ?? null,
-    currency: item.currency,
-    notes: item.notes
-  });
-}
-
-/**
  * Adds several parts to an order at once, as the UI's "add to purchase order" bulk action and the
  * parts list's quick-add do: a part already on the order gets its quantity added to that item
  * (keeping the item's other details, #310); any other part becomes a new item. Shared by the server
  * action and the API (#282).
+ *
+ * All rows or none, in one transaction under the order's lock (#489): a part named twice in one
+ * call ends as one item holding the sum, and each quantity is added to what the item holds when it
+ * is applied, so overlapping bulk adds each add theirs.
  */
 export async function addOrderItems(input: {
   workspaceId: string;
   orderId: string;
   items: Array<{ partId: string; quantity: string }>;
 }): Promise<{ addedCount: number }> {
-  const order = await getPurchaseOrderDetail(input.workspaceId, input.orderId);
-  if (!order) throw new Error("order-not-found");
-
-  const existingByPartId = new Map(order.items.map((item) => [item.partId, item]));
+  const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
+  assertOrderOpen(order.status);
 
   // Every quantity is checked before anything is added, so one bad row adds nothing (#456, #461).
   const parts = await prisma.part.findMany({
@@ -1506,30 +1485,81 @@ export async function addOrderItems(input: {
     select: { id: true, divisible: true }
   });
   const partsById = new Map(parts.map((part) => [part.id, part]));
+  const quantityByPartId = new Map<string, Prisma.Decimal>();
   for (const item of input.items) {
     const part = partsById.get(item.partId);
     if (!part) throw new Error("part-not-found");
-    assertQuantityFitsPart(parseQuantity(item.quantity), part);
+    const quantity = parseQuantity(item.quantity);
+    assertQuantityFitsPart(quantity, part);
+    quantityByPartId.set(item.partId, (quantityByPartId.get(item.partId) ?? new Prisma.Decimal(0)).plus(quantity));
   }
+  const partIds = [...quantityByPartId.keys()];
 
-  for (const item of input.items) {
-    const existing = existingByPartId.get(item.partId);
-    if (existing) {
-      await addQuantityToOrderItem({
-        workspaceId: input.workspaceId,
-        orderId: input.orderId,
-        itemId: existing.id,
-        quantity: item.quantity
-      });
-    } else {
-      await addOrderItem({
-        workspaceId: input.workspaceId,
-        orderId: input.orderId,
-        partId: item.partId,
-        quantity: item.quantity
+  // A priced item that grows needs the order's rate for its primary-currency figures. Resolved
+  // before the transaction, which never waits for the rate service (#411); the transaction checks
+  // that the order's rate day is still the one it was resolved for.
+  const needsRate = await prisma.purchaseOrderItem.findFirst({
+    where: { purchaseOrderId: input.orderId, partId: { in: partIds }, unitPrice: { not: null } },
+    select: { id: true }
+  });
+  const primaryCurrency = needsRate ? await getWorkspacePrimaryCurrency(input.workspaceId) : null;
+  const primaryRate = primaryCurrency
+    ? await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, orderRateDay(order), false)
+    : null;
+
+  await prisma.$transaction(async (tx) => {
+    // Under the order's lock, so the items and the quantities they move follow the order as it is
+    // now (#370), and an overlapping bulk add runs before or after this one (#489).
+    const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
+    assertOrderOpen(locked.status);
+    await assertNothingReceived(tx, input.orderId);
+
+    const existing = await tx.purchaseOrderItem.findMany({
+      where: { purchaseOrderId: input.orderId, partId: { in: partIds } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, partId: true, quantity: true, unitPrice: true, currency: true, taxRate: true }
+    });
+    const existingByPartId = new Map<string, (typeof existing)[number]>();
+    for (const item of existing) {
+      if (item.partId && !existingByPartId.has(item.partId)) existingByPartId.set(item.partId, item);
+    }
+    const sameRateDay = locked.currency === order.currency && orderRateDay(locked) === orderRateDay(order);
+
+    // Every part it changes, in one statement, in id order (#463).
+    await lockPartsInIdOrder(tx, input.workspaceId, partIds);
+
+    for (const [partId, quantity] of quantityByPartId) {
+      const item = existingByPartId.get(partId);
+      if (item) {
+        const newQuantity = item.quantity.plus(quantity);
+        let lineTotals: Partial<ReturnType<typeof computeItemLineTotals>> = {};
+        if (item.unitPrice) {
+          const inOrderCurrency = (item.currency ?? locked.currency) === locked.currency;
+          if (inOrderCurrency && (!primaryRate || !sameRateDay)) {
+            // Priced after the rate was looked up, or the order was marked as ordered meanwhile.
+            throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
+          }
+          const effectiveTaxRate = item.taxRate ?? locked.taxRate ?? new Prisma.Decimal(0);
+          lineTotals = computeItemLineTotals(item.unitPrice, newQuantity, effectiveTaxRate, inOrderCurrency ? primaryRate : null);
+        }
+        await tx.purchaseOrderItem.update({
+          where: { id: item.id },
+          data: { quantity: newQuantity, ...lineTotals }
+        });
+      } else {
+        await tx.purchaseOrderItem.create({
+          data: { purchaseOrderId: input.orderId, partId, quantity }
+        });
+      }
+      // A draft order's items count as planned, an ordered one's as on order (#407).
+      await tx.part.update({
+        where: { id: partId },
+        data: locked.status === "DRAFT" ? { plannedQty: { increment: quantity } } : { onOrderQty: { increment: quantity } }
       });
     }
-  }
+
+    await recomputeOrderTotalsFromItems(tx, input.orderId);
+  });
 
   return { addedCount: input.items.length };
 }
@@ -1891,23 +1921,39 @@ export async function closeOrder(input: { workspaceId: string; orderId: string }
 /**
  * Cancels an ordered order with nothing received (the owner, 2026-12-16, #408): its whole quantity
  * leaves On order and it becomes CANCELLED, final. Once anything is received it can only be closed.
+ *
+ * Its shopping list items are handed back exactly as deleting the order hands them back (#490):
+ * its items stop naming them, so they count as planned again, show as not ordered and can be
+ * converted again. The cancelled order keeps its lines for the record.
  */
 export async function cancelOrder(input: { workspaceId: string; orderId: string }) {
   await prisma.$transaction(async (tx) => {
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderReceivable(locked.status);
     await assertNothingReceived(tx, input.orderId);
-    await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     const items = await tx.purchaseOrderItem.findMany({
-      where: { purchaseOrderId: input.orderId, partId: { not: null } },
-      select: { partId: true, quantity: true }
+      where: { purchaseOrderId: input.orderId },
+      select: { partId: true, quantity: true, sourceShoppingListItemId: true }
     });
+    // The list items' locks before any part's row, in the order adding an item takes them (#458).
+    const sourceListItemIds = items.map((item) => item.sourceShoppingListItemId);
+    await lockShoppingListItems(tx, sourceListItemIds);
+    await lockOrderParts(tx, input.workspaceId, input.orderId);
+
     for (const [partId, delta] of sumQtyByPartId(items)) {
       await tx.part.update({ where: { id: partId }, data: { onOrderQty: { decrement: delta } } });
     }
 
     await tx.purchaseOrder.update({ where: { id: input.orderId }, data: { status: "CANCELLED" } });
+
+    if (sourceListItemIds.some((id) => id !== null)) {
+      await tx.purchaseOrderItem.updateMany({
+        where: { purchaseOrderId: input.orderId, sourceShoppingListItemId: { not: null } },
+        data: { sourceShoppingListItemId: null }
+      });
+      await restorePlannedForShoppingListItems(tx, sourceListItemIds);
+    }
   });
 }
 
@@ -2407,13 +2453,50 @@ async function assertAdditionalCostBelongsToOrder(orderId: string, costId: strin
   if (!cost) throw new Error("additional-cost-not-found");
 }
 
+/**
+ * Takes the order's lock for a change of its additional costs and judges the order as it is now
+ * (#491): adding, changing and deleting a cost run before or after a receive, a transition or an
+ * item change of the same order, never alongside one. Refused as `additional-costs-locked-after-receive`
+ * once anything is received; `additional-cost-not-found` when the cost was deleted meanwhile (#498);
+ * `concurrent-change-try-again` when the order's currency, tax rate or rate day changed after the amounts
+ * were priced, outside the transaction.
+ */
+async function lockAdditionalCostsForChange(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  orderId: string,
+  pricedFor: { currency: string | null; orderedAt: Date | null; rateDay: Date | null; taxRate: Prisma.Decimal | null } | null,
+  costId?: string
+) {
+  const locked = await lockPurchaseOrder(tx, workspaceId, orderId);
+  // Received first: a receive that ran meanwhile answers as a receive made before this call does.
+  if (await hasReceivedAnything(tx, orderId)) throw new Error("additional-costs-locked-after-receive");
+  assertOrderOpen(locked.status);
+  if (costId) {
+    const cost = await tx.purchaseOrderAdditionalCost.findFirst({
+      where: { id: costId, purchaseOrderId: orderId },
+      select: { id: true }
+    });
+    if (!cost) throw new Error("additional-cost-not-found");
+  }
+  if (
+    pricedFor &&
+    (locked.currency !== pricedFor.currency ||
+      (locked.taxRate?.toString() ?? null) !== (pricedFor.taxRate?.toString() ?? null) ||
+      orderRateDay(locked) !== orderRateDay(pricedFor))
+  ) {
+    throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
+  }
+}
+
+/** A quick refusal without a lock; `lockAdditionalCostsForChange` repeats it under the order's lock. */
 async function assertAdditionalCostsEditable(orderId: string, status: string) {
-  assertOrderOpen(status);
   const receivedItem = await prisma.purchaseOrderItem.findFirst({
     where: { purchaseOrderId: orderId, receivedQuantity: { gt: 0 } },
     select: { id: true }
   });
   if (receivedItem) throw new Error("additional-costs-locked-after-receive");
+  assertOrderOpen(status);
 }
 
 function parseQuantity(rawValue: string) {

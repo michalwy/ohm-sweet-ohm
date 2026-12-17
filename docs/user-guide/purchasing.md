@@ -32,7 +32,8 @@ Click **Add multiple items** (next to **Add item** in the detail panel) to open 
 **Step 2 — Set quantities.** Each selected part appears in a table with a quantity input (default: 1). Parts already on the list are flagged. Click **Add item(s)** to commit.
 
 - **Back** returns to step 1 with your selection and any quantities you already entered preserved.
-- If a selected part is already on the list, its existing quantity is incremented rather than creating a duplicate line.
+- If a selected part is already on the list, its existing quantity is incremented rather than creating a duplicate line. A line already put on an order is left as it is: the part gets a new line, which counts as **Planned**.
+- The add is all or nothing: if one part cannot be added, none is. A part named twice (for example by an assistant or an API client) ends as one line holding the sum, and two adds sent at the same moment each add their quantity. **Low Stock**'s and a shortage's **Add to shopping list** work the same way.
 
 ### Restocking Parts Below Their Minimum
 
@@ -129,7 +130,7 @@ A purchase order can carry one or more named additional costs — shipping, cust
 - Additional costs are folded into the **Order totals** footer as regular priced lines (their own tax rate contributes to the gross total, same as an item).
 - At receive time, each additional cost is spread across the order's line items **proportionally to each line's net value**, using the full ordered quantity. The allocated net share is added to that item's unit cost, and the allocated gross share (reflecting that cost line's own tax rate) is added to its gross unit cost, before being recorded on the **Receipt** inventory movement — so it flows into the part's **Avg. cost** column just like the line price itself.
 - The allocation is computed from the order's current items and costs, not from what has been received so far, so the per-unit figure stays the same across multiple partial receive sessions.
-- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed — and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). Nothing the costs are spread over can change any more, so every receipt of the order carries the same share: an order received in full books exactly the costs it shows.
+- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed (`additional-costs-locked-after-receive`), also when the change is made at the same moment as the receive: the two run one after the other — and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). Nothing the costs are spread over can change any more, so every receipt of the order carries the same share: an order received in full books exactly the costs it shows.
 - **An order closed short books its additional costs only for what was received.** Each unit received carries its line's share worked out over the *ordered* quantity, so the share of units never delivered is not booked into any part's cost. Example: 10 × 1.00 plus 20.00 shipping; 4 are received, at 3.00 each (1.00 + 2.00 of shipping), and the order is closed: 12.00 is booked into stock, 24.00 was paid. Stock is not re-valued when the order is closed, because some of it may already have been used.
 
 ### Creating An Order
@@ -169,6 +170,7 @@ Click **Add multiple items** (next to **Add item** in the detail panel, visible 
 
 - **Back** returns to step 1 with your selection and quantities preserved.
 - If a selected part is already on the order, its existing quantity is incremented rather than creating a duplicate line; the line keeps its unit price, supplier SKU, tax rate and notes.
+- The add is all or nothing, as on a shopping list: a part named twice ends as one line holding the sum, and two adds sent at the same moment each add their quantity.
 - Price fields are not set at this stage; edit individual items afterwards to add prices.
 3. A computed panel shows the complementary price (gross if net mode, net if gross mode). If the order is marked as ordered and the currencies differ, primary-currency equivalents are also shown.
 4. Click **Look up** next to the supplier SKU field to auto-fill the SKU from the active DigiKey or TME integration.
@@ -200,6 +202,8 @@ When a supplier will not deliver the rest of an order (a line was cancelled, or 
 ### Cancelling An Order
 
 An ordered order with nothing received yet can be cancelled with **Cancel order** in the detail panel. Its whole quantity leaves **On order** and the order shows as **Cancelled**; it cannot be received or edited afterwards, but it can still be deleted. Once anything is received, the order can only be closed. To change an order rather than abandon it, [revert it to draft](#reverting-an-order-to-draft) instead.
+
+**Shopping list items on cancel and on close.** Cancelling an order hands its shopping list items back, exactly as deleting it does: they count as **Planned** again with their own quantity, lose their **On order** badge, and can be converted to an order again. The cancelled order keeps its lines for the record. Closing an order short does not: its shopping list items stay on the closed order, and what was not delivered is not put back on any list. If you still need it, add it to a list again.
 
 The order list can be filtered by every status: Draft, Ordered, Received, Closed and Cancelled.
 

@@ -1,6 +1,7 @@
 "use server";
 
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
   attachOrOverrideCategoryAttribute,
@@ -414,9 +415,5 @@ function getErrorState(error: string): AttributeActionResult<never> {
 }
 
 function getAttributeActionError(error: unknown) {
-  if (!(error instanceof Error)) {
-    return "database-unavailable";
-  }
-
-  return error.message.replaceAll("_", "-");
+  return toActionErrorCode(error, "database-unavailable");
 }

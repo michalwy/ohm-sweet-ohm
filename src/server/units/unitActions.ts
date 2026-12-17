@@ -1,6 +1,7 @@
 "use server";
 
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { Prisma } from "@/generated/prisma/client";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import { parseOperationInput, type OperationInput } from "@/server/api/operations";
@@ -176,9 +177,5 @@ function getUnitActionError(error: unknown) {
     }
   }
 
-  if (!(error instanceof Error)) {
-    return "database-unavailable";
-  }
-
-  return error.message.replaceAll("_", "-");
+  return toActionErrorCode(error, "database-unavailable");
 }
