@@ -248,12 +248,14 @@ Prices come in two ways:
   of the last ask the stored prices are shown as they are. Only members who may add parts make
   DigiKey be asked. Prices are in the currency DigiKey answers in.
 - **From TME.** When TME is set up, opening a part (or **Refresh prices**) also asks TME, on the
-  same terms: at most once a day per part, and only by members who may add parts. OSO searches TME
-  for the part's catalog number; when TME sells a product with exactly that number (and, if more
-  than one part has the number, the part's manufacturer), its prices are saved under the supplier
-  **TME**, with TME's symbol as the supplier's catalog number. Prices are net, in the currency TME
-  answers in for Poland. A part whose catalog number is the manufacturer's part number rather than
-  TME's symbol (as parts added from TME are now) gets no TME prices this way yet.
+  same terms: at most once a day per part, and only by members who may add parts. A part already
+  priced by TME is asked for by the TME symbol it was priced by. Otherwise OSO searches TME for the
+  part's catalog number and takes the TME product that is the part: the one whose TME symbol is that
+  number, or one whose manufacturer's part number is, made by the part's manufacturer (the same name,
+  or a TME manufacturer you matched to it when adding parts). When several manufacturers have a
+  product with that manufacturer's part number and none is the part's, no TME price is saved. The
+  prices are saved under the supplier **TME**, with TME's symbol as the supplier's catalog number.
+  Prices are net, in the currency TME answers in for Poland.
 - **By hand.** **Add price** (or the edit button on a row) picks a supplier, a currency, the
   supplier's catalog number and the breaks. Saving replaces that supplier's entry; removing every
   break removes it.
