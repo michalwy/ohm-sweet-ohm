@@ -154,6 +154,11 @@ export type UserActor = {
   visibleWorkspaceIds: readonly string[] | null;
   /** The permissions the caller holds when it acts in one of its user's workspaces; empty where it cannot. */
   permissionsIn: (workspaceId: string) => Promise<EffectivePermissions>;
+  /**
+   * Set for a feedback triage token (#537): the caller may use the feedback administration tools
+   * of an instance administrator and nothing else (`requireInstanceAdminActor`, the MCP tool list).
+   */
+  feedbackTriageOnly?: true;
 };
 
 export function isWorkspaceActor(actor: WorkspaceActor | UserActor): actor is WorkspaceActor {

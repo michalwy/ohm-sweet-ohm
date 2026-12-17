@@ -8,6 +8,7 @@ import {
   createMcpHandler,
   isLegacyRequest,
   type CallToolResult,
+  type ContentBlock,
   type McpRequestContext,
   type ReadResourceResult,
   type Tool,
@@ -34,7 +35,13 @@ import {
 import { oauthUrls } from "@/server/oauth/oauthValues";
 import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getAppVersion } from "@/lib/version";
-import { adminMcpTools, mcpTools, type McpTool, type McpToolBehavior } from "@/server/mcp/tools";
+import {
+  adminMcpTools,
+  isFeedbackTriageTool,
+  mcpTools,
+  type McpTool,
+  type McpToolBehavior
+} from "@/server/mcp/tools";
 import { getMcpAppView, type McpAppView } from "@/server/mcp/apps/views";
 import {
   takesListPage,
@@ -116,9 +123,15 @@ export async function handleMcpRequest(
   }
 
   // The admin tools (#324) are offered to an instance administrator only; each checks it again.
-  const offered = (await isInstanceAdmin(connection.userActor.user.id))
-    ? [...tools, ...adminTools]
-    : tools;
+  // A feedback triage token (#537) is offered the feedback administration tools and nothing else.
+  const isAdmin = await isInstanceAdmin(connection.userActor.user.id);
+  const offered = connection.userActor.feedbackTriageOnly
+    ? isAdmin
+      ? adminTools.filter(isFeedbackTriageTool)
+      : []
+    : isAdmin
+      ? [...tools, ...adminTools]
+      : tools;
   const caller: McpCaller = { ...connection, tools: offered, skills: await getMcpSkills() };
 
   if (await isLegacyRequest(request)) {
@@ -350,9 +363,10 @@ export function createMcpServer(
 
     const data = result.data as Record<string, unknown>;
     const extra = tool.content ? await tool.content(request.params.arguments ?? {}) : [];
+    const notice: ContentBlock[] = tool.notice ? [{ type: "text", text: tool.notice }] : [];
 
     return {
-      content: [{ type: "text", text: JSON.stringify(data) }, ...extra],
+      content: [...notice, { type: "text", text: JSON.stringify(data) }, ...extra],
       structuredContent: data
     };
   });

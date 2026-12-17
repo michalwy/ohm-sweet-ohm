@@ -326,3 +326,35 @@ export function createFixedWindowLimiter({
     return true;
   };
 }
+
+/**
+ * Characters a reader cannot see (#537): C0 and C1 controls other than tab and line breaks,
+ * zero-width characters, bidirectional overrides and isolates, the byte order mark, line and
+ * paragraph separators, and Unicode tag characters. A report's text is handed to an assistant, and
+ * text it cannot show a person is text nobody checked.
+ */
+const INVISIBLE =
+  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]|[\u{e0000}-\u{e007f}]/gu;
+
+export function stripInvisible(text: string): string {
+  return text.replace(INVISIBLE, "");
+}
+
+/** `value` with `stripInvisible` applied to every string in it, at any depth. */
+export function stripInvisibleDeep<T>(value: T): T {
+  if (typeof value === "string") {
+    return stripInvisible(value) as T;
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => stripInvisibleDeep(item)) as T;
+  }
+
+  if (value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, stripInvisibleDeep(item)])
+    ) as T;
+  }
+
+  return value;
+}

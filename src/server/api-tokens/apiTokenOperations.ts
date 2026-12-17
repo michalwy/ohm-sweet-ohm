@@ -35,7 +35,7 @@ export const apiTokenSummarySchema = z.object({
   workspaces: z
     .array(workspaceRefSchema)
     .describe("The workspaces the token was given, in the order chosen; empty when allWorkspaces is true."),
-  access: z.enum(API_TOKEN_ACCESS_LEVELS).describe("read-only, read-write or custom."),
+  access: z.enum(API_TOKEN_ACCESS_LEVELS).describe("The preset, or custom."),
   permissions: z
     .array(z.enum(PERMISSIONS))
     .describe("The token's own permission set, before the intersection with the user's roles."),

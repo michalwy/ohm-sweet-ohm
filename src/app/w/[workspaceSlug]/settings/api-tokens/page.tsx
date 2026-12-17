@@ -5,6 +5,7 @@ import { apiTokensCopy as copy } from "@/app/api-tokens-copy";
 import { WorkspaceShell } from "@/app/workspace-shell";
 import { permissionDescriptions } from "@/server/access-control/permissions";
 import { API_TOKEN_PERMISSION_KEYS } from "@/server/api-tokens/apiTokenPermissions";
+import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { listApiTokensForUser } from "@/server/api-tokens/apiTokens";
 import {
   getCurrentSession,
@@ -32,9 +33,10 @@ export default async function ApiTokensSettingsPage({ params }: ApiTokensPagePro
     notFound();
   }
 
-  const [tokens, memberships] = await Promise.all([
+  const [tokens, memberships, admin] = await Promise.all([
     listApiTokensForUser(context.user.id),
-    getCurrentUserWorkspaces()
+    getCurrentUserWorkspaces(),
+    isInstanceAdmin(context.user.id)
   ]);
 
   const workspaces = (memberships ?? []).map(({ workspace }) => ({
@@ -54,6 +56,7 @@ export default async function ApiTokensSettingsPage({ params }: ApiTokensPagePro
       <ApiTokensClient
         copy={copy}
         currentWorkspaceId={context.workspace.id}
+        canCreateFeedbackTriage={admin}
         initialTokens={tokens}
         permissionOptions={API_TOKEN_PERMISSION_KEYS.map((key) => ({
           key,

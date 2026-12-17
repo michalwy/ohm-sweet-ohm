@@ -401,8 +401,10 @@ describe("feedback attachments (#515)", () => {
       arguments: { feedbackId: row.id, attachmentId: detail.attachments[0].id }
     });
     assert.ok(!image.isError, JSON.stringify(image));
-    const imageContent = (image.content as Array<{ type: string; data?: string; mimeType?: string }>)[1];
-    assert.equal(imageContent.type, "image");
+    const imageContent = (image.content as Array<{ type: string; data?: string; mimeType?: string }>).find(
+      (block) => block.type === "image"
+    );
+    assert.ok(imageContent, "an image is handed over as image content");
     assert.equal(imageContent.mimeType, "image/png");
     assert.equal(imageContent.data, Buffer.from(PNG).toString("base64"));
 
@@ -410,10 +412,14 @@ describe("feedback attachments (#515)", () => {
       name: "admin_get_feedback_attachment",
       arguments: { feedbackId: row.id, attachmentId: detail.attachments[1].id }
     });
-    const resource = (other.content as Array<{ type: string; resource?: { mimeType?: string; blob?: string } }>)[1];
-    assert.equal(resource.type, "resource");
-    assert.equal(resource.resource?.mimeType, "application/octet-stream");
-    assert.equal(resource.resource?.blob, Buffer.from(HTML).toString("base64"));
+    // #537: any other file is described, never handed over.
+    assert.ok(!other.isError, JSON.stringify(other));
+    assert.deepEqual(
+      (other.content as Array<{ type: string }>).map((block) => block.type),
+      ["text", "text"],
+      "the notice and the result, no bytes"
+    );
+    assert.equal((other.structuredContent as { type: string }).type, "application/octet-stream");
 
     const missing = await adminClient.callTool({
       name: "admin_get_feedback_attachment",

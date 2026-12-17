@@ -13,7 +13,15 @@ import {
  * token's set: a token holds named permissions only, and its effective rights are that set
  * intersected with its user's roles (`effectivePermissions.ts`).
  */
-export const API_TOKEN_ACCESS_LEVELS = ["read-only", "read-write", "custom"] as const;
+export const API_TOKEN_ACCESS_LEVELS = ["read-only", "read-write", "custom", "feedback-triage"] as const;
+
+/**
+ * The feedback triage access level (#537): an instance administrator's token that reaches the
+ * feedback administration tools over MCP and nothing else — no workspace permission, no other
+ * administration tool, no REST endpoint. For the agent that triages reports written by people
+ * outside the administration (`docs/agents/feedback-triage.md`).
+ */
+export const FEEDBACK_TRIAGE_ACCESS = "feedback-triage";
 
 export type ApiTokenAccess = (typeof API_TOKEN_ACCESS_LEVELS)[number];
 
@@ -51,6 +59,8 @@ export function resolveApiTokenPermissions(
   if (access === "custom") {
     return API_TOKEN_PERMISSION_KEYS.filter((key) => customPermissions.includes(key));
   }
+
+  // Feedback triage (#537) holds no workspace permission; what it may do is checked by name.
 
   return [];
 }

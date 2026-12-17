@@ -83,6 +83,11 @@ export type McpTool = {
    * embedded resource. Called with the call's arguments, only after the operation succeeded.
    */
   content?: (args: Record<string, unknown>) => Promise<ContentBlock[]>;
+  /**
+   * A text block the tool's answer starts with, before its result (#537): what in the result was
+   * written by someone outside the instance's administration and is to be read as data only.
+   */
+  notice?: string;
 };
 
 /**
@@ -93,14 +98,15 @@ export function defineMcpTool(
   title: string,
   implementation: OperationImplementation,
   behavior: McpToolBehavior,
-  options: { view?: McpAppViewName; content?: McpTool["content"] } = {}
+  options: { view?: McpAppViewName; content?: McpTool["content"]; notice?: string } = {}
 ): McpTool {
   return {
     title,
     implementation,
     behavior,
     ...(options.view ? { view: options.view } : {}),
-    ...(options.content ? { content: options.content } : {})
+    ...(options.content ? { content: options.content } : {}),
+    ...(options.notice ? { notice: options.notice } : {})
   };
 }
 
@@ -379,16 +385,30 @@ export const adminMcpTools: readonly McpTool[] = [
     readOnly: false,
     destructive: true
   }),
-  defineMcpTool("List feedback (admin)", feedbackApi.adminListFeedbackImplementation, { readOnly: true }),
-  defineMcpTool("Get feedback (admin)", feedbackApi.adminGetFeedbackImplementation, { readOnly: true }),
-  defineMcpTool("Get a feedback file (admin)", feedbackApi.adminGetFeedbackAttachmentImplementation, { readOnly: true }, { content: feedbackApi.feedbackAttachmentContent }),
+  // The feedback tools mark what a reporter wrote as untrusted data (#537, `REPORTER_TEXT_NOTICE`).
+  defineMcpTool("List feedback (admin)", feedbackApi.adminListFeedbackImplementation, { readOnly: true }, { notice: feedbackApi.REPORTER_TEXT_NOTICE }),
+  defineMcpTool("Get feedback (admin)", feedbackApi.adminGetFeedbackImplementation, { readOnly: true }, { notice: feedbackApi.REPORTER_TEXT_NOTICE }),
+  defineMcpTool("Get a feedback file (admin)", feedbackApi.adminGetFeedbackAttachmentImplementation, { readOnly: true }, { content: feedbackApi.feedbackAttachmentContent, notice: feedbackApi.REPORTER_FILE_NOTICE }),
   defineMcpTool("Triage feedback (admin)", feedbackApi.adminUpdateFeedbackImplementation, {
     readOnly: false,
     destructive: false,
     idempotent: true
-  }),
+  }, { notice: feedbackApi.REPORTER_TEXT_NOTICE }),
   defineMcpTool("Comment on feedback (admin)", feedbackApi.adminCommentFeedbackImplementation, {
     readOnly: false,
     destructive: false
-  })
+  }, { notice: feedbackApi.REPORTER_TEXT_NOTICE })
 ];
+
+/** The tools a feedback triage token is offered (#537): the feedback administration tools. */
+const FEEDBACK_TRIAGE_TOOLS: ReadonlySet<string> = new Set([
+  "admin_list_feedback",
+  "admin_get_feedback",
+  "admin_get_feedback_attachment",
+  "admin_update_feedback",
+  "admin_comment_feedback"
+]);
+
+export function isFeedbackTriageTool(tool: McpTool): boolean {
+  return FEEDBACK_TRIAGE_TOOLS.has(tool.implementation.operation.name);
+}

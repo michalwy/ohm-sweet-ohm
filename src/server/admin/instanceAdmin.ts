@@ -46,16 +46,23 @@ export async function getSessionInstanceAdmin(): Promise<Pick<User, "id" | "emai
  * changes anything also needs a token that may write (`workspace:write`, which the `read-write`
  * preset holds) — a read-only token or connection never deletes an account. Throws
  * `permission-denied`.
+ *
+ * A feedback triage token (#537) is accepted by the feedback tools only (`feedback: true`), and
+ * there for reading and triaging alike; every other administration tool refuses it.
  */
 export async function requireInstanceAdminActor(
-  actor: Pick<UserActor, "user" | "permissions">,
-  { write }: { write: boolean }
+  actor: Pick<UserActor, "user" | "permissions" | "feedbackTriageOnly">,
+  { write, feedback = false }: { write: boolean; feedback?: boolean }
 ): Promise<void> {
+  if (actor.feedbackTriageOnly && !feedback) {
+    throw new Error("permission-denied");
+  }
+
   if (!(await isInstanceAdmin(actor.user.id))) {
     throw new Error("permission-denied");
   }
 
-  if (write && !actorHasPermission(actor, "workspace:write")) {
+  if (write && !actor.feedbackTriageOnly && !actorHasPermission(actor, "workspace:write")) {
     throw new Error("permission-denied");
   }
 }
