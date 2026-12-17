@@ -10,6 +10,7 @@ import {
   GET as listBomLinesRoute,
   POST as createBomLineRoute
 } from "../../src/app/api/v1/design-revisions/[revisionId]/bom-lines/route";
+import { PUT as updateBomLineRoute } from "../../src/app/api/v1/bom-lines/[lineItemId]/route";
 import { POST as createEntryRoute } from "../../src/app/api/v1/inventory/entries/route";
 import { prisma } from "../../src/server/db/prisma";
 import { createDesign } from "../../src/server/designs/designs";
@@ -340,14 +341,16 @@ describe("divisible parts (#418)", () => {
       quantityPerDesignator: "0.5"
     });
     assert.equal(bom.status, 200, await bom.clone().text());
-    assert.equal(((await bom.json()) as BomLine).quantityPerDesignator, "0.5");
+    const bomLine = (await bom.json()) as BomLine & { id: string };
+    assert.equal(bomLine.quantityPerDesignator, "0.5");
 
     const refused = await fx.updatePart(tape.id, { divisible: false });
     assert.equal(refused.status, 409);
     assert.equal(((await refused.json()) as ErrorBody).error.code, "part-has-fractional-stock");
     assert.equal((await fx.partState(tape.id)).divisible, true);
 
-    // Back to a whole quantity, the setting can be turned off again.
+    // Back to a whole quantity, the BOM line pinned to it with 0.5 per designator still holds it
+    // divisible (#504) until the line takes a whole amount.
     await createInventoryEntry({
       workspaceId: fx.workspaceId,
       partId: tape.id,
@@ -355,6 +358,21 @@ describe("divisible parts (#418)", () => {
       quantity: "0.5",
       toLocationId: fx.locationId
     });
+    const pinned = await fx.updatePart(tape.id, { divisible: false });
+    assert.equal(pinned.status, 409);
+    assert.equal(((await pinned.json()) as ErrorBody).error.code, "part-pinned-by-fractional-bom-line");
+    assert.equal((await fx.partState(tape.id)).divisible, true);
+
+    const whole = await updateBomLineRoute(
+      jsonRequest(`${base}/bom-lines/${bomLine.id}`, fx.token, "PUT", {
+        designators: "T1",
+        pinnedPartId: tape.id,
+        quantityPerDesignator: "1"
+      }),
+      { params: Promise.resolve({ lineItemId: bomLine.id }) }
+    );
+    assert.equal(whole.status, 200, await whole.clone().text());
+
     const allowed = await fx.updatePart(tape.id, { divisible: false });
     assert.equal(allowed.status, 200, await allowed.clone().text());
     assert.equal((await fx.partState(tape.id)).divisible, false);

@@ -279,6 +279,7 @@ type Copy = {
   invalidMinimumStock: string;
   filterBelowMinimum: string;
   partHasFractionalStock: string;
+  partPinnedByFractionalBomLine: string;
   invalidCategory: string;
   secondaryWithoutPrimary: string;
   duplicateCategories: string;
@@ -2943,6 +2944,10 @@ function getPartFormErrors(copy: Copy, error: string): PartFormErrors {
     return { divisible: copy.partHasFractionalStock };
   }
 
+  if (error === "part-pinned-by-fractional-bom-line") {
+    return { divisible: copy.partPinnedByFractionalBomLine };
+  }
+
   if (error === "invalid-minimum-stock") {
     return { minimumStock: copy.invalidMinimumStock };
   }
@@ -3016,6 +3021,10 @@ function getPartFormErrorMessage(copy: Copy, error: string) {
 
   if (error === "part-has-fractional-stock") {
     return copy.partHasFractionalStock;
+  }
+
+  if (error === "part-pinned-by-fractional-bom-line") {
+    return copy.partPinnedByFractionalBomLine;
   }
 
   if (error === "invalid-category") {

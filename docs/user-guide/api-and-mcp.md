@@ -122,7 +122,8 @@ client for your language. It always describes the version of OSO you are running
   `quantityPerDesignator` is a decimal string (`"0.5"`), and a build's allocation entries are a
   whole number of designators × that amount. A fraction for a part that is not divisible answers
   `fractional-quantity-not-allowed`; turning `divisible` off while the part holds a fraction answers
-  `part-has-fractional-stock`.
+  `part-has-fractional-stock`, and while a BOM line pinned to it takes a fraction per designator,
+  `part-pinned-by-fractional-bom-line`.
 - **Records link to the app.** A part, purchase order, shopping list, build or location in a result
   (REST and MCP alike) carries a `url`: open it to see the record in the app. It is built from the
   instance's public URL; other record types have no screen to open by address, so they carry none.

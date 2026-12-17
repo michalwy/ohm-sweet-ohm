@@ -10,6 +10,7 @@ import { GET as searchSupplierParts } from "../../src/app/api/v1/supplier-parts/
 import { POST as createList } from "../../src/app/api/v1/shopping-lists/route";
 import { GET as getList } from "../../src/app/api/v1/shopping-lists/[listId]/route";
 import { POST as addItem } from "../../src/app/api/v1/shopping-lists/[listId]/items/route";
+import { Prisma } from "../../src/generated/prisma/client";
 import { prisma } from "../../src/server/db/prisma";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
 import { upsertWorkspaceTmeIntegration } from "../../src/server/integrations/tme";
@@ -416,6 +417,32 @@ describe("supplier price list (#421)", () => {
 
     const removed = await ok<Prices>(await put(ws.token, { supplierId: ws.mouser.id, currency: "USD", breaks: [] }));
     assert.deepEqual(removed.prices, []);
+  });
+
+  test("price breaks take plain decimals only (#496)", async () => {
+    const ws = await fixture("prices-plain", false);
+    const url = `${base}/parts/${ws.part.id}/prices`;
+    const put = (breaks: unknown) =>
+      setPrice(
+        request(url, ws.token, "PUT", { supplierId: ws.mouser.id, currency: "USD", breaks }),
+        params({ id: ws.part.id })
+      );
+
+    for (const value of ["1e3", "0x10", "1e2", "1e70", "1e-40", "NaN", "Infinity", "+5", "1,5"]) {
+      for (const breaks of [[{ minQuantity: value, unitPrice: "1" }], [{ minQuantity: "1", unitPrice: value }]]) {
+        const response = await put(breaks);
+        assert.equal(response.status, 400, JSON.stringify(breaks));
+        assert.equal(await errorCode(response), "invalid-price-break", JSON.stringify(breaks));
+      }
+    }
+    assert.equal(await prisma.partSupplierPrice.count({ where: { partId: ws.part.id } }), 0);
+
+    for (const value of ["5", " 5 ", "1.5"]) {
+      const saved = await ok<Prices>(await put([{ minQuantity: value, unitPrice: value }]));
+      assert.deepEqual(saved.prices[0].breaks, [
+        { minQuantity: value.trim(), unitPrice: new Prisma.Decimal(value.trim()).toFixed(4) }
+      ]);
+    }
   });
 
   test("a shopping list line of 150 is priced at the 100-piece break, and a cheaper supplier is pointed out", async () => {
