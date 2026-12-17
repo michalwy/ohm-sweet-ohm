@@ -25,6 +25,7 @@ import {
 import { computeAllocatedUnitCosts } from "@/lib/purchaseOrderCostAllocation";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
+import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
 
 /**
  * An order's status (#408): DRAFT → ORDERED → RECEIVED (every item in full), or CLOSED (ended after a
@@ -852,6 +853,8 @@ export async function deletePurchaseOrder(input: {
       where: { purchaseOrderId: input.orderId },
       select: { partId: true, quantity: true, sourceShoppingListItemId: true }
     });
+    // The list items' locks before any part's row, in the order adding an item takes them (#458).
+    await lockShoppingListItems(tx, items.map((item) => item.sourceShoppingListItemId));
 
     await tx.purchaseOrder.delete({ where: { id: input.orderId } });
 
@@ -1023,7 +1026,11 @@ export async function addOrderItem(input: {
     await assertNothingReceived(tx, input.orderId);
 
     // The list item it is made from stops counting as planned, unless something was made from it
-    // already (then it no longer counted).
+    // already (then it no longer counted). Read under the list item's lock, so two overlapping
+    // adds made from it lower the planned quantity once (#458).
+    if (input.sourceShoppingListItemId) {
+      await lockShoppingListItems(tx, [input.sourceShoppingListItemId]);
+    }
     const sourceListItem = input.sourceShoppingListItemId
       ? await tx.shoppingListItem.findFirst({
           where: { id: input.sourceShoppingListItemId, shoppingList: { workspaceId: input.workspaceId } },
@@ -1199,6 +1206,8 @@ export async function removeOrderItem(input: {
       where: { id: input.itemId },
       select: { partId: true, quantity: true, sourceShoppingListItemId: true }
     });
+    // The list item's lock before the part's row, in the order adding an item takes them (#458).
+    await lockShoppingListItems(tx, [item.sourceShoppingListItemId]);
 
     await tx.purchaseOrderItem.delete({ where: { id: input.itemId } });
 
@@ -2138,7 +2147,7 @@ async function assertOrderBelongsToWorkspace(workspaceId: string, orderId: strin
  * a read made before the transaction, so overlapping requests on one order run one after the other
  * and each sees what the previous one did (#370).
  */
-async function lockPurchaseOrder(tx: Prisma.TransactionClient, workspaceId: string, orderId: string) {
+export async function lockPurchaseOrder(tx: Prisma.TransactionClient, workspaceId: string, orderId: string) {
   const locked = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id
     FROM "PurchaseOrder"
@@ -2200,6 +2209,9 @@ async function restorePlannedForShoppingListItems(
   const ids = [...new Set(shoppingListItemIds.filter((id): id is string => id !== null))];
   if (ids.length === 0) return;
 
+  // Read under the list items' locks, as adding an order item made from one does (#458): of two
+  // overlapping removals the later one sees the earlier's and restores the quantity once.
+  await lockShoppingListItems(tx, ids);
   const unconverted = await tx.shoppingListItem.findMany({
     where: { id: { in: ids }, purchaseOrderItems: { none: {} } },
     select: { partId: true, quantity: true }

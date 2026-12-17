@@ -3,7 +3,16 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
-import { getPurchaseOrderCreateDefaults, withGeneratedOrderNumber } from "@/server/purchase-orders/purchaseOrderMutations";
+import {
+  getPurchaseOrderCreateDefaults,
+  lockPurchaseOrder,
+  withGeneratedOrderNumber
+} from "@/server/purchase-orders/purchaseOrderMutations";
+import {
+  lockPurchaseOrdersMadeFromList,
+  lockShoppingList,
+  lockShoppingListItems
+} from "@/server/shopping-lists/shoppingListLocks";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import {
   estimateShoppingListLines,
@@ -368,6 +377,15 @@ export async function deleteShoppingList(input: {
   await assertListBelongsToWorkspace(input.workspaceId, input.listId);
 
   await prisma.$transaction(async (tx) => {
+    // The orders made from the list (deleting it unlinks them), the list's lock, then its items',
+    // before reading which still count as planned (#458).
+    await lockPurchaseOrdersMadeFromList(tx, input.listId);
+    await lockShoppingList(tx, input.workspaceId, input.listId);
+    const itemIds = await tx.shoppingListItem.findMany({
+      where: { shoppingListId: input.listId },
+      select: { id: true }
+    });
+    await lockShoppingListItems(tx, itemIds.map((item) => item.id));
     const items = await tx.shoppingListItem.findMany({
       where: { shoppingListId: input.listId },
       select: {
@@ -479,6 +497,8 @@ export async function updateShoppingListItem(input: {
   const newQuantity = parseQuantity(input.quantity);
 
   return prisma.$transaction(async (tx) => {
+    // Read under the item's lock: an overlapping edit or conversion runs before or after (#458).
+    await lockShoppingListItems(tx, [input.itemId]);
     const oldItem = await tx.shoppingListItem.findUniqueOrThrow({
       where: { id: input.itemId },
       select: {
@@ -523,6 +543,8 @@ export async function removeShoppingListItem(input: {
   await assertItemBelongsToList(input.workspaceId, input.listId, input.itemId);
 
   await prisma.$transaction(async (tx) => {
+    // Read under the item's lock: an overlapping edit or conversion runs before or after (#458).
+    await lockShoppingListItems(tx, [input.itemId]);
     const item = await tx.shoppingListItem.findUniqueOrThrow({
       where: { id: input.itemId },
       select: { partId: true, quantity: true, purchaseOrderItems: { select: { id: true }, take: 1 } }
@@ -557,45 +579,57 @@ export async function convertShoppingListToOrder(input: {
 
   await assertListBelongsToWorkspace(input.workspaceId, input.listId);
 
-  const items = await prisma.shoppingListItem.findMany({
-    where: {
-      id: { in: input.selectedItemIds },
-      shoppingListId: input.listId
-    },
-    select: {
-      id: true,
-      partId: true,
-      quantity: true,
-      description: true,
-      _count: { select: { purchaseOrderItems: true } }
-    }
-  });
+  // Under the list items' locks, read after taking them: of two overlapping conversions of the
+  // same items the second sees the first's order items and is refused, as it is when the two run
+  // one after the other (#458).
+  const takeItems = async (tx: Prisma.TransactionClient) => {
+    await lockShoppingList(tx, input.workspaceId, input.listId);
+    await lockShoppingListItems(tx, input.selectedItemIds);
+    const items = await tx.shoppingListItem.findMany({
+      where: {
+        id: { in: input.selectedItemIds },
+        shoppingListId: input.listId
+      },
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        partId: true,
+        quantity: true,
+        description: true,
+        _count: { select: { purchaseOrderItems: true } }
+      }
+    });
 
-  if (items.length === 0) throw new Error("items-not-found");
+    if (items.length === 0) throw new Error("items-not-found");
 
-  const alreadyConverted = items.some((i) => i._count.purchaseOrderItems > 0);
-  if (alreadyConverted) throw new Error("items-already-on-order");
+    const alreadyConverted = items.some((i) => i._count.purchaseOrderItems > 0);
+    if (alreadyConverted) throw new Error("items-already-on-order");
 
-  const newItems = items.map((item) => ({
-    partId: item.partId,
-    sourceShoppingListItemId: item.id,
-    quantity: item.quantity,
-    notes: item.description
-  }));
+    // A list item stops counting as planned and its order item, of a draft, counts with the same
+    // quantity instead (#407): the planned quantity does not move.
+    return items.map((item) => ({
+      partId: item.partId,
+      sourceShoppingListItemId: item.id,
+      quantity: item.quantity,
+      notes: item.description
+    }));
+  };
 
   if (input.existingOrderId) {
-    const order = await prisma.purchaseOrder.findFirst({
-      where: { id: input.existingOrderId, workspaceId: input.workspaceId },
-      select: { id: true, status: true }
-    });
-    if (!order) throw new Error("purchase-order-not-found");
-    if (order.status !== "DRAFT") throw new Error("order-not-in-draft");
+    const existingOrderId = input.existingOrderId;
+    return prisma.$transaction(async (tx) => {
+      // The order's lock first, as every other item change and transition of an order takes it:
+      // the items are added to the order as it is now, a draft or refused (#370, #458).
+      const order = await lockPurchaseOrder(tx, input.workspaceId, existingOrderId);
+      if (order.status !== "DRAFT") throw new Error("order-not-in-draft");
+      const newItems = await takeItems(tx);
 
-    await prisma.purchaseOrderItem.createMany({
-      data: newItems.map((item) => ({ ...item, purchaseOrderId: input.existingOrderId! }))
-    });
+      await tx.purchaseOrderItem.createMany({
+        data: newItems.map((item) => ({ ...item, purchaseOrderId: existingOrderId }))
+      });
 
-    return prisma.purchaseOrder.findUniqueOrThrow({ where: { id: input.existingOrderId } });
+      return tx.purchaseOrder.findUniqueOrThrow({ where: { id: existingOrderId } });
+    });
   }
 
   const supplier = await prisma.organization.findFirst({
@@ -607,19 +641,24 @@ export async function convertShoppingListToOrder(input: {
   // the supplier's, else the workspace's, currency, tax rate and price entry mode, a generated
   // order number and its creator (#373).
   const defaults = await getPurchaseOrderCreateDefaults(input.workspaceId, input.supplierId!);
+  // One transaction per attempt: a clashing order number aborts it, and the next attempt takes
+  // the items' locks again.
   return withGeneratedOrderNumber(input.workspaceId, (orderNumber) =>
-    prisma.purchaseOrder.create({
-      data: {
-        workspaceId: input.workspaceId,
-        supplierId: input.supplierId!,
-        createdByUserId: input.createdByUserId ?? null,
-        orderNumber,
-        currency: defaults.currency,
-        taxRate: defaults.taxRate ? new Prisma.Decimal(defaults.taxRate) : null,
-        priceEntryMode: defaults.priceEntryMode,
-        sourceShoppingListId: input.listId,
-        items: { create: newItems }
-      }
+    prisma.$transaction(async (tx) => {
+      const newItems = await takeItems(tx);
+      return tx.purchaseOrder.create({
+        data: {
+          workspaceId: input.workspaceId,
+          supplierId: input.supplierId!,
+          createdByUserId: input.createdByUserId ?? null,
+          orderNumber,
+          currency: defaults.currency,
+          taxRate: defaults.taxRate ? new Prisma.Decimal(defaults.taxRate) : null,
+          priceEntryMode: defaults.priceEntryMode,
+          sourceShoppingListId: input.listId,
+          items: { create: newItems }
+        }
+      });
     })
   );
 }
