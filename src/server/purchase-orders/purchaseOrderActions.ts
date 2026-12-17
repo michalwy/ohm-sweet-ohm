@@ -193,7 +193,10 @@ export async function updatePurchaseOrderForWorkspace(input: {
   platform?: string | null;
   currency?: string | null;
   taxRate?: string | null;
+  /** An ISO instant; left out when the dialog's order date was not touched (#520). */
   orderedAt?: string | null;
+  /** The browser's IANA time zone: it decides which calendar day a new order date falls on. */
+  timeZone?: string;
   notes?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
@@ -214,6 +217,7 @@ export async function updatePurchaseOrderForWorkspace(input: {
       currency: input.currency,
       taxRate: input.taxRate,
       orderedAt,
+      timeZone: input.timeZone,
       notes: input.notes
     });
     return success(null);

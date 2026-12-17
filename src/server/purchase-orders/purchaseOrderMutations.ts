@@ -780,6 +780,8 @@ export async function updatePurchaseOrder(input: {
   currency?: string | null;
   taxRate?: string | null;
   orderedAt?: Date | null;
+  /** The caller's IANA time zone, when known: it decides which calendar day a new order date falls on. */
+  timeZone?: string | null;
   notes?: string | null;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
@@ -796,25 +798,16 @@ export async function updatePurchaseOrder(input: {
     await assertSupplierBelongsToWorkspace(input.workspaceId, input.supplierId);
   }
 
-  const orderedAtChanged =
-    input.orderedAt !== undefined &&
-    (input.orderedAt?.toISOString() ?? null) !== (order.orderedAt?.toISOString() ?? null);
-  const needsRateRecompute = orderedAtChanged && order.status === "ORDERED";
-
   const newTaxRate = input.taxRate !== undefined ? (input.taxRate ? parseTaxRate(input.taxRate) : null) : undefined;
-  const taxRateChanged =
-    newTaxRate !== undefined &&
-    (newTaxRate === null || order.taxRate === null
-      ? newTaxRate !== order.taxRate
-      : !newTaxRate.equals(order.taxRate));
+  const plan = planOrderRepricing(order, input, newTaxRate);
 
   // Fetch the rate OUTSIDE the transaction to avoid holding a DB connection during an API call.
   let rate: Prisma.Decimal | null = null;
-  if (needsRateRecompute || taxRateChanged) {
+  if (plan.dayMoved || plan.taxRateChanged) {
     const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
-    // A new order date is the order's new rate day (its UTC day, as sent); otherwise the order's own.
-    const rateDay = needsRateRecompute && input.orderedAt ? calendarDay(input.orderedAt) : orderRateDay(order);
-    rate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, rateDay, !needsRateRecompute);
+    // An order date moved to another day prices the order again and needs that day's rate; a tax
+    // change alone keeps the order's own day and carries on without a rate when there is none.
+    rate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, plan.rateDay, !plan.dayMoved);
   }
 
   return rethrowOrderNumberConflict(() => prisma.$transaction(async (tx) => {
@@ -827,6 +820,18 @@ export async function updatePurchaseOrder(input: {
     }
     if (input.orderedAt !== undefined && locked.status === "ORDERED") {
       assertOrderDate(input.orderedAt);
+    }
+    // The rate above was chosen from a read made before the lock. When the order was marked as
+    // ordered, reverted, re-dated or taxed differently in between, that choice no longer holds: the
+    // caller sends the update again and it is decided from the order as it is now (#520).
+    const lockedPlan = planOrderRepricing(locked, input, newTaxRate);
+    if (
+      lockedPlan.dayMoved !== plan.dayMoved ||
+      lockedPlan.taxRateChanged !== plan.taxRateChanged ||
+      ((plan.dayMoved || plan.taxRateChanged) &&
+        (lockedPlan.rateDay !== plan.rateDay || locked.currency !== order.currency))
+    ) {
+      throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
     }
     // Once anything is received only the notes and the supplier's order number may change; a field
     // sent with the value it already has is not a change, so a caller that sends the whole order
@@ -848,19 +853,56 @@ export async function updatePurchaseOrder(input: {
         ...(input.platform !== undefined ? { platform: normalizeOptionalText(input.platform) } : {}),
         ...(newTaxRate !== undefined ? { taxRate: newTaxRate } : {}),
         ...(input.orderedAt !== undefined
-          ? { orderedAt: input.orderedAt, rateDay: input.orderedAt ? dayToDate(calendarDay(input.orderedAt)) : null }
+          ? {
+              orderedAt: input.orderedAt,
+              // An ordered order keeps its rate day unless its date moved to another day; the day is
+              // written down either way, so an order ordered before the day was kept has it from now on.
+              rateDay:
+                locked.status === "ORDERED"
+                  ? dayToDate(lockedPlan.rateDay)
+                  : input.orderedAt
+                    ? dayToDate(calendarDay(input.orderedAt))
+                    : null
+            }
           : {}),
         ...(input.notes !== undefined ? { notes: normalizeOptionalText(input.notes) } : {})
       }
     });
-    if (needsRateRecompute) {
+    if (plan.dayMoved) {
       await applyRateToAllItems(tx, input.orderId, rate);
     }
-    if (taxRateChanged) {
+    if (plan.taxRateChanged) {
       await applyOrderTaxRate(tx, input.orderId, newTaxRate ?? new Prisma.Decimal(0), rate);
     }
     return updated;
   }));
+}
+
+/**
+ * What an update means for an order's figures in the primary currency (#501, #520).
+ *
+ * `dayMoved`: the update gives an ordered order a date on another calendar day than the one it has.
+ * Only then does the order's rate day follow the date and are its figures converted again. The two
+ * dates are compared in the caller's time zone when it is known (the order dialog sends it) and in
+ * UTC otherwise. A date sent back unchanged, or moved within its day, converts nothing: the order
+ * keeps the day it was ordered on as the user who marked it saw it.
+ *
+ * `rateDay`: the order's rate day once the update is applied.
+ */
+function planOrderRepricing(
+  current: { status: string; taxRate: Prisma.Decimal | null; orderedAt: Date | null; rateDay?: Date | null },
+  input: { orderedAt?: Date | null; timeZone?: string | null },
+  newTaxRate: Prisma.Decimal | null | undefined
+): { dayMoved: boolean; taxRateChanged: boolean; rateDay: string } {
+  const taxRateChanged =
+    newTaxRate !== undefined &&
+    (newTaxRate === null || current.taxRate === null
+      ? newTaxRate !== current.taxRate
+      : !newTaxRate.equals(current.taxRate));
+  const newDay = input.orderedAt ? calendarDay(input.orderedAt, input.timeZone) : null;
+  const currentDay = current.orderedAt ? calendarDay(current.orderedAt, input.timeZone) : null;
+  const dayMoved = current.status === "ORDERED" && newDay !== null && newDay !== currentDay;
+  return { dayMoved, taxRateChanged, rateDay: dayMoved && newDay ? newDay : orderRateDay(current) };
 }
 
 /**

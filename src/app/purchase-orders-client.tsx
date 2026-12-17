@@ -86,6 +86,7 @@ import { PartLink } from "@/app/entity-links";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
 import { formatUnitAmount } from "@/lib/unitAmount";
+import { fromOrderDateFieldValue, toOrderDateFieldValue } from "@/lib/orderDateField";
 
 /** Totals (lines, costs, orders) with 2 decimals; unit prices use formatUnitAmount (2 to 4, #414). */
 function roundDisplay(n: number): string {
@@ -481,6 +482,8 @@ type Copy = {
   invalidInput: string;
   fractionalQuantityNotAllowed: string;
   concurrentChangeTryAgain: string;
+  orderDateRequired: string;
+  orderDateInFuture: string;
   orderNumberTaken: string;
   permissionDenied: string;
   databaseUnavailable: string;
@@ -1407,7 +1410,12 @@ export function PurchaseOrdersClient({
         platform: getString(formData, "platform") || null,
         currency: getString(formData, "currency") || null,
         taxRate: getString(formData, "taxRate") || null,
-        orderedAt: editingOrder.status === "ORDERED" ? (getString(formData, "orderedAt") || null) : undefined,
+        // The order date goes out only when it was changed: a save of anything else leaves the
+        // date, and with it the order's rate day and converted figures, alone (#520).
+        ...(editingOrder.status === "ORDERED" &&
+        getString(formData, "orderedAt") !== toOrderDateFieldValue(editingOrder.orderedAt)
+          ? { orderedAt: fromOrderDateFieldValue(getString(formData, "orderedAt")), timeZone: browserTimeZone() }
+          : {}),
         notes: getString(formData, "notes") || null
       });
     }
@@ -2369,7 +2377,7 @@ export function PurchaseOrdersClient({
                     type="datetime-local"
                     id="order-ordered-at"
                     name="orderedAt"
-                    defaultValue={editingOrder.orderedAt ? new Date(editingOrder.orderedAt).toISOString().slice(0, 16) : ""}
+                    defaultValue={toOrderDateFieldValue(editingOrder.orderedAt)}
                     disabled={editingLocked}
                     className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                   />
@@ -3183,5 +3191,7 @@ function getErrorMsg(copy: Copy, error: string) {
   if (error === "duplicate-order-number") return copy.orderNumberTaken;
   if (error === "fractional-quantity-not-allowed") return copy.fractionalQuantityNotAllowed;
   if (error === "concurrent-change-try-again") return copy.concurrentChangeTryAgain;
+  if (error === "order-date-required") return copy.orderDateRequired;
+  if (error === "invalid-order-date-in-future") return copy.orderDateInFuture;
   return copy.invalidInput;
 }

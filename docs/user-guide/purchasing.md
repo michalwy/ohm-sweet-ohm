@@ -92,7 +92,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 **Exchange rates** — when the order currency differs from your primary currency:
 
 - The order's primary-currency totals use the rate of the day it is ordered (today's while it is a draft). They are an estimate: the detail panel shows the **Estimated rate** it is based on, with where it came from (ECB or manual) and its day.
-- The day it is ordered is your calendar day when you click **Mark as ordered**, in your time zone. The order keeps that day: items and additional costs added or repriced later use the same day's rate, even when your day and the UTC day differ. Changing the order date makes the new date the order's rate day.
+- The day it is ordered is your calendar day when you click **Mark as ordered**, in your time zone. The order keeps that day: items and additional costs added or repriced later use the same day's rate, even when your day and the UTC day differ. Moving the order date to another day makes that day the order's rate day and converts the order's figures again at its rate. Saving the order without touching the date, or changing only the time within the same day, keeps the rate day and converts nothing. The day is judged in your time zone in the order dialog, and in UTC through the API and MCP.
 - When the order's tax rate changes on a day for which no exchange rate can be found, the primary-currency gross figures are the primary-currency net figures plus the new tax.
 - Every receipt names the order item it received: the part's movement history shows the order in its **Source** column as a link, and the [stock integrity report](admin.md#stock-integrity) compares each item's received quantity with its receipts.
 - What a receipt costs in the primary currency, and so the **Avg. cost**, uses the rate of the day you **receive** it. The receipt keeps that rate, its day and its source; the part's movement history shows them in the **Exchange rate** column.
@@ -186,7 +186,7 @@ Click **Add multiple items** (next to **Add item** in the detail panel, visible 
 
 When you have submitted the order to the supplier, click **Mark as ordered** in the detail panel. This records the order date and advances the status to **Ordered**.
 
-An ordered order always has an order date, and it cannot be in the future. You can move it to an earlier day (orders are often recorded after they were placed); clearing it is refused (*order date required*), and so is a later day (*invalid order date in future*), allowing for time zones ahead of UTC.
+An ordered order always has an order date, and it cannot be in the future. The order dialog shows it in your local time. You can move it to an earlier day (orders are often recorded after they were placed); clearing it is refused (*order date required*), and so is a later day (*invalid order date in future*), allowing for time zones ahead of UTC.
 
 Until anything on it is received, you can still add, edit, or remove items on an ordered order, and change its prices. Each change moves the **On order** column in the parts list by exactly that much: adding an item raises it, a lower quantity lowers it, and removing an item takes its quantity out. An item that came from a shopping list goes back to counting as **Planned** when you remove it, since the shopping list item still exists.
 
