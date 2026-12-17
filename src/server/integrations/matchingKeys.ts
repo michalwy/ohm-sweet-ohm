@@ -35,6 +35,25 @@ export function buildSourceAttributeKey(input: {
   return `${nameKey}::${unitKey}`;
 }
 
+/**
+ * A supplier attribute key as a caller of the API passes it (#509): the key
+ * `get_supplier_matching_suggestions` returned ("name::unit"), or a bare attribute name, which is
+ * the key of that attribute without a unit. Normalizing a key gives the same key back.
+ */
+export function normalizeSourceAttributeKey(keyOrName: string) {
+  const separator = keyOrName.indexOf("::");
+
+  return separator < 0
+    ? buildSourceAttributeKey({ name: keyOrName })
+    : buildSourceAttributeKey({
+        name: keyOrName.slice(0, separator),
+        unit: keyOrName.slice(separator + 2)
+      });
+}
+
+/** The target value an API caller sends to mark a supplier attribute "ignore" (#509). */
+export const IGNORE_SUPPLIER_ATTRIBUTE = "ignore";
+
 export function normalizeSourceValue(value: string) {
   return value.trim();
 }

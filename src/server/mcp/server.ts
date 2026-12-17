@@ -400,7 +400,7 @@ function buildToolDescription(tool: McpTool): Tool {
       tool.implementation.actsIn === "workspace" ? withWorkspaceArgument(inputSchema) : inputSchema
     ) as Tool["inputSchema"],
     outputSchema: withoutRedundantKeywords(
-      compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema
+      withoutClosedObjects(compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema)
     ) as Tool["outputSchema"],
     annotations: toAnnotations(tool.title, tool.behavior),
     ...(tool.view ? { _meta: viewToolMeta(getMcpAppView(tool.view)) } : {})
@@ -469,6 +469,30 @@ export function withoutRedundantKeywords(node: unknown): unknown {
   });
 
   return Object.fromEntries(entries.map(([key, value]) => [key, withoutRedundantKeywords(value)]));
+}
+
+/**
+ * An output schema without the `"additionalProperties": false` zod writes on every object of a
+ * result (#509): it tells a client only that the server adds no field it does not describe, and it
+ * was ~7,000 characters of `tools/list`. Output schemas only — an input schema keeps it, since it
+ * tells a client which arguments it may send. Results are still checked against the full zod
+ * schema (`executeOperation`); applied after `compactOutputSchema`, whose shape matching reads the
+ * full schema.
+ */
+export function withoutClosedObjects(node: unknown): unknown {
+  if (Array.isArray(node)) {
+    return node.map(withoutClosedObjects);
+  }
+
+  if (typeof node !== "object" || node === null) {
+    return node;
+  }
+
+  return Object.fromEntries(
+    Object.entries(node as Record<string, unknown>)
+      .filter(([key, value]) => !(key === "additionalProperties" && value === false))
+      .map(([key, value]) => [key, withoutClosedObjects(value)])
+  );
 }
 
 function withoutDialect(schema: object) {

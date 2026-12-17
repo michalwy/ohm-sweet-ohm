@@ -5,6 +5,8 @@ import { implementOperation } from "@/server/api/execute";
 import { prisma } from "@/server/db/prisma";
 import type { OperationInput } from "@/server/api/operations";
 import { getPartsListPage, type PartsListItem } from "@/server/parts/getParts";
+import { IGNORE_SUPPLIER_ATTRIBUTE } from "@/server/integrations/matchingKeys";
+import { assertTargetsInWorkspace } from "@/server/integrations/matchingManagement";
 import { getLowStockPartsPage } from "@/server/parts/lowStock";
 import {
   createPartForActor,
@@ -170,36 +172,24 @@ function optionalEmptyToNull(value: string | null | undefined) {
 }
 
 /**
- * `create_part`'s accepted supplier matches (#285), as the add-part dialog submits them. The
- * category and attributes they name must be the workspace's own: an id of another workspace is not
- * found, so the API cannot plant another workspace's ids in this one's matching statistics.
+ * `create_part`'s accepted supplier matches (#285), as the add-part dialog submits them; a
+ * `targetAttributeId` of "ignore" marks the supplier attribute ignored (#509). The category and
+ * attributes they name must be the workspace's own (`assertTargetsInWorkspace`).
  */
 async function toSupplierMatchingPayload(
   actor: WorkspaceActor,
   matching: NonNullable<OperationInput<typeof createPartOperation>["supplierMatching"]>
 ): Promise<SupplierMatchingPayload> {
-  const workspaceId = actor.workspace.id;
   const targetCategoryId = matching.targetCategoryId || null;
+  const ignored = (item: { targetAttributeId: string }) =>
+    item.targetAttributeId === IGNORE_SUPPLIER_ATTRIBUTE;
 
-  if (targetCategoryId) {
-    const category = await prisma.partCategory.findFirst({
-      where: { id: targetCategoryId, workspaceId },
-      select: { id: true }
-    });
-
-    if (!category) {
-      throw new Error("category-not-found");
-    }
-  }
-
-  const attributeIds = [...new Set(matching.attributeMappings.map((item) => item.targetAttributeId))];
-  const attributeCount = attributeIds.length
-    ? await prisma.attribute.count({ where: { id: { in: attributeIds }, workspaceId } })
-    : 0;
-
-  if (attributeCount !== attributeIds.length) {
-    throw new Error("attribute-not-found");
-  }
+  await assertTargetsInWorkspace(actor.workspace.id, {
+    categoryId: targetCategoryId,
+    attributeIds: matching.attributeMappings
+      .filter((item) => !ignored(item))
+      .map((item) => item.targetAttributeId)
+  });
 
   return {
     mode: "create-from-suggestion",
@@ -207,9 +197,14 @@ async function toSupplierMatchingPayload(
     sourceCategoryKey: matching.sourceCategoryKey,
     sourceManufacturerKey: matching.sourceManufacturerKey,
     targetCategoryId,
-    attributeMappings: matching.attributeMappings.map((item) => ({
-      sourceAttributeKey: item.sourceAttributeKey,
-      targetAttributeId: item.targetAttributeId
-    }))
+    attributeMappings: matching.attributeMappings
+      .filter((item) => !ignored(item))
+      .map((item) => ({
+        sourceAttributeKey: item.sourceAttributeKey,
+        targetAttributeId: item.targetAttributeId
+      })),
+    ignoredSourceAttributeKeys: matching.attributeMappings
+      .filter(ignored)
+      .map((item) => item.sourceAttributeKey)
   };
 }

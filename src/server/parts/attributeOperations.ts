@@ -105,7 +105,7 @@ export const effectiveAttributeSchema = z.object({
     )
 });
 
-const effectiveAttributesOutput = z.object({
+export const effectiveAttributesOutput = z.object({
   attributes: z
     .array(effectiveAttributeSchema)
     .describe("The effective attributes, in the order the app shows them.")

@@ -15,7 +15,7 @@ import { organizationSchema } from "@/server/organizations/organizationOperation
 import {
   attributeSchema,
   choiceOptionSchema,
-  effectiveAttributeSchema
+  effectiveAttributesOutput
 } from "@/server/parts/attributeOperations";
 import { partCategorySchema } from "@/server/parts/categoryOperations";
 import { partSchema } from "@/server/parts/partOperations";
@@ -29,7 +29,11 @@ import {
   shoppingListSchema
 } from "@/server/shopping-lists/shoppingListOperations";
 import { unitSchema } from "@/server/units/unitOperations";
-import { userWorkspaceSchema, workspaceDetailsSchema } from "@/server/workspaces/workspaceOperations";
+import {
+  actorWorkspaceSummarySchema,
+  userWorkspaceSchema,
+  workspaceDetailsSchema
+} from "@/server/workspaces/workspaceOperations";
 
 /**
  * Shapes that several MCP tools return, described in full by one tool only (#347).
@@ -49,7 +53,9 @@ import { userWorkspaceSchema, workspaceDetailsSchema } from "@/server/workspaces
  * and keeps. A shape that a tool changes (picks or extends) is a different schema and stays inline.
  *
  * Add a shape here when the size budget test (`tests/unit/mcpToolListBudget.test.ts`) reports it
- * repeated across tools.
+ * repeated across tools. Only an object can be a shared shape: a reference is an object schema, and
+ * MCP clients check a result against the output schema, so an array or a string referred to this
+ * way would fail them.
  */
 export type SharedShape = {
   /** What the shape is, as the reference's description names it: "A purchase order". */
@@ -73,16 +79,18 @@ export const sharedShapes: readonly SharedShape[] = [
     schema: partSupplierPriceEntriesSchema
   },
   {
-    noun: "An effective attribute",
-    describedBy: "get_category_attributes",
-    at: "each of its attributes",
-    schema: effectiveAttributeSchema
-  },
-  {
     noun: "An attribute",
     describedBy: "list_attributes",
     at: "each of its items",
     schema: attributeSchema
+  },
+  // #509: a category's attributes is the whole result of every attribute configuration tool (seven
+  // tools write it out), so it took the place of "An effective attribute", which no tool referred
+  // to any more; a workspace's id, name and slug below is written out by three.
+  {
+    noun: "A category's attributes",
+    describedBy: "get_category_attributes",
+    schema: effectiveAttributesOutput
   },
   {
     noun: "A choice option",
@@ -91,6 +99,12 @@ export const sharedShapes: readonly SharedShape[] = [
     schema: choiceOptionSchema
   },
   { noun: "A unit", describedBy: "list_units", at: "each of its items", schema: unitSchema },
+  {
+    noun: "A workspace's id, name and slug",
+    describedBy: "whoami",
+    at: "its workspace",
+    schema: actorWorkspaceSummarySchema
+  },
   { noun: "A shopping list", describedBy: "get_shopping_list", schema: shoppingListSchema },
   {
     noun: "A shopping list item",

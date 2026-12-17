@@ -28,6 +28,14 @@
 - Credentials are never in an operation's input or output.
 - Accepted matches are recorded by `create_part`'s `supplierMatching`; its category and attribute ids
   are checked to be the workspace's own before `learnSupplierMatching` stores them.
+- **Stored matchings are managed on their own** (#509, `matchingManagement.ts`):
+  `list_supplier_matchings`, `save_supplier_matching` and `delete_supplier_matchings`, and the
+  dialog's **Forget**. A supplier attribute can be matched to **"ignore"**
+  (`SupplierAttributeIgnoreStat`, scored and scoped like an attribute mapping); the suggestion for an
+  attribute is whichever of its mappings and its "ignore" scores highest. An explicit save replaces
+  the other mappings of what it names and starts a new mapping at 0 acceptances. None of it sends
+  anything to DigiKey or TME. Deleting needs `parts:write`, like every matching tool (the owner,
+  2026-12-17, #509).
 - The search and attribute tools carry the MCP `openWorldHint` (`openWorld: true` in `tools.ts`).
 
 ## Prices (#421)

@@ -18,6 +18,8 @@ export async function learnSupplierMatching(input: {
     sourceAttributeKey: string;
     targetAttributeId: string;
   }>;
+  /** Supplier attributes the user marked "ignore" (#509). */
+  ignoredSourceAttributeKeys?: string[];
   sourceManufacturerKey: string;
   targetManufacturerId: string | null;
 }) {
@@ -82,6 +84,37 @@ export async function learnSupplierMatching(input: {
         targetCategoryScopeKey,
         sourceAttributeKey: mapping.sourceAttributeKey,
         targetAttributeId: mapping.targetAttributeId,
+        score: 1,
+        lastUsedAt: now
+      },
+      update: {
+        score: { increment: 1 },
+        lastUsedAt: now
+      }
+    });
+  }
+
+  for (const sourceAttributeKey of new Set(input.ignoredSourceAttributeKeys ?? [])) {
+    if (!sourceAttributeKey) {
+      continue;
+    }
+
+    await input.tx.supplierAttributeIgnoreStat.upsert({
+      where: {
+        workspaceId_provider_sourceCategoryKey_targetCategoryScopeKey_sourceAttributeKey: {
+          workspaceId: input.workspaceId,
+          provider: input.provider,
+          sourceCategoryKey: input.sourceCategoryKey,
+          targetCategoryScopeKey,
+          sourceAttributeKey
+        }
+      },
+      create: {
+        workspaceId: input.workspaceId,
+        provider: input.provider,
+        sourceCategoryKey: input.sourceCategoryKey,
+        targetCategoryScopeKey,
+        sourceAttributeKey,
         score: 1,
         lastUsedAt: now
       },

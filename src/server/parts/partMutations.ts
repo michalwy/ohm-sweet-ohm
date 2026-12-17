@@ -80,6 +80,8 @@ export type SupplierMatchingPayload = {
     sourceAttributeKey: string;
     targetAttributeId: string;
   }>;
+  /** Supplier attributes marked "ignore" (#509), so they are not asked about again. */
+  ignoredSourceAttributeKeys?: string[];
 };
 
 export async function createPartForActor(
@@ -152,6 +154,7 @@ export async function createPartForActor(
           sourceCategoryKey: supplierMatching.sourceCategoryKey,
           targetCategoryId: supplierMatching.targetCategoryId,
           attributeMappings: supplierMatching.attributeMappings,
+          ignoredSourceAttributeKeys: supplierMatching.ignoredSourceAttributeKeys,
           sourceManufacturerKey: supplierMatching.sourceManufacturerKey,
           targetManufacturerId: manufacturer.id
         });

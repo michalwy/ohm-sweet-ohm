@@ -174,6 +174,10 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Search supplier parts", supplierApi.searchSupplierPartsImplementation, { readOnly: true, openWorld: true }),
   defineMcpTool("Supplier part attributes", supplierApi.getSupplierPartAttributesImplementation, { readOnly: true, openWorld: true }),
   defineMcpTool("Supplier matching suggestions", supplierApi.getSupplierMatchingSuggestionsImplementation, { readOnly: true }),
+  // Stored supplier matchings (#509): the workspace's own data, no supplier request
+  defineMcpTool("List supplier matchings", supplierApi.listSupplierMatchingsImplementation, { readOnly: true }),
+  defineMcpTool("Save a supplier matching", supplierApi.saveSupplierMatchingImplementation, { readOnly: false, destructive: true, idempotent: true }),
+  defineMcpTool("Delete supplier matchings", supplierApi.deleteSupplierMatchingsImplementation, { readOnly: false, destructive: true, idempotent: true }),
   // Shopping lists (#281)
   defineMcpTool("List shopping lists", shoppingListApi.listShoppingListsImplementation, { readOnly: true }),
   defineMcpTool("Get a shopping list", shoppingListApi.getShoppingListImplementation, { readOnly: true }),
