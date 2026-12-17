@@ -214,3 +214,18 @@ The owner, 2026-12-16 (audit question Q6): the moving average stays the costing 
   averages are read when the output is received; issuing never changes an average, so that is what
   the rows left stock at unless a costed receipt of the same part came in between. A part without an
   average adds nothing; if none has one, the output is a receipt without a cost (above).
+
+### 2026-12-17 (#457): the first known cost prices stock without a cost
+
+Decided under the owner's delegation of 2026-12-17 (recommended option of the re-audit).
+
+- **When a part has no average cost yet, a receipt that carries a cost sets the average to that
+  cost**, net and gross, whatever the stock on hand: stock without a known cost (entered by hand) is
+  valued at the first known cost instead of at zero. 100 on hand plus 10 received at 5.00 averages
+  5.00, not 0.4545. This applies to a purchase order receipt (with its share of the additional
+  costs) and to a build's output, which both go through the same movement code.
+- **A part that already has an average** keeps the moving average above unchanged.
+- Rejected: counting unpriced stock at zero (the earlier behaviour, which diluted the average for
+  good and hid the part from the stock value report's "stock but no cost" list), and keeping priced
+  and unpriced stock as two separate averages.
+- Earlier movements are not rewritten, and averages already diluted are not corrected.

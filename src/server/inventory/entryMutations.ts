@@ -616,6 +616,11 @@ export function isCostFromAverage(entry: {
   return entry.unitCost === null && entry.unitCostPrimary !== null;
 }
 
+/**
+ * The part's average cost after a receipt (ADR 0015). Stock on hand without a known cost — a part
+ * with no average yet, such as stock entered by hand — is valued at the first known cost (#457), so
+ * that cost becomes the average of the whole stock instead of being averaged in against zero.
+ */
 function computeMovingAverage(
   oldAvg: Prisma.Decimal | null,
   stockBefore: Prisma.Decimal,
@@ -623,10 +628,11 @@ function computeMovingAverage(
   qty: Prisma.Decimal
 ): Prisma.Decimal | null {
   if (unitCost === null) return oldAvg;
+  if (oldAvg === null) return unitCost.toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
   const stockBeforeNonNeg = stockBefore.lessThan(0) ? new Prisma.Decimal(0) : stockBefore;
   const newStock = stockBeforeNonNeg.plus(qty);
   if (newStock.isZero()) return oldAvg;
-  const oldTotal = (oldAvg ?? new Prisma.Decimal(0)).mul(stockBeforeNonNeg);
+  const oldTotal = oldAvg.mul(stockBeforeNonNeg);
   return oldTotal.plus(unitCost.mul(qty)).div(newStock).toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
 }
 

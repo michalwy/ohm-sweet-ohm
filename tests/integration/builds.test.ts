@@ -1678,6 +1678,34 @@ describe("the output of a build carries the cost of what it consumed (#412)", ()
     assert.equal(latest?.costFromAverage, false, "a build's cost is its own, not the average");
   });
 
+  test("an output received into stock without a cost sets the output's average (#457)", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "0" });
+    // Three designators of a part at 0.40 net (0.50 gross): 1.20 (1.50) of parts per unit.
+    await receiveAt(scenario.workspaceId, scenario.buildLinePartId, "3", scenario.sourceLocationId, "0.40", "0.50");
+    // Four units of the output entered by hand: stock without a cost, so no average.
+    await createInventoryEntry({
+      workspaceId: scenario.workspaceId,
+      partId: scenario.outputPartId,
+      entryType: "RECEIPT",
+      quantity: "4",
+      toLocationId: scenario.outputLocationId
+    });
+
+    const { buildId } = await createAndAllocateBuild(scenario, 1);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+    await assembleAll(scenario, buildId, 1);
+
+    // The first known cost prices all 5 units: 1.20 net, 1.50 gross, not 1.20 / 5.
+    const outputPart = await prisma.part.findFirstOrThrow({
+      where: { id: scenario.outputPartId },
+      select: { currentStock: true, avgNetCostPrimary: true, avgGrossCostPrimary: true }
+    });
+    assert.equal(outputPart.currentStock.toString(), "5");
+    assert.equal(outputPart.avgNetCostPrimary?.toString(), "1.2");
+    assert.equal(outputPart.avgGrossCostPrimary?.toString(), "1.5");
+  });
+
   test("an output whose parts have no cost brings none and keeps the output's average", async () => {
     const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "3" });
     await receiveAt(scenario.workspaceId, scenario.outputPartId, "1", scenario.outputLocationId, "5.00", "6.00");
