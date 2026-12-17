@@ -12,6 +12,7 @@ import { GET as getList } from "../../src/app/api/v1/shopping-lists/[listId]/rou
 import { POST as addItem } from "../../src/app/api/v1/shopping-lists/[listId]/items/route";
 import { prisma } from "../../src/server/db/prisma";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
+import { upsertWorkspaceTmeIntegration } from "../../src/server/integrations/tme";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
 import { PRICE_CHECK_INTERVAL_MS, refreshPartSupplierPrices } from "../../src/server/parts/supplierPrices";
 import { resolveMemberActor } from "../../src/server/access-control/actor";
@@ -21,7 +22,7 @@ import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from ".
  * The supplier price list (#421): prices saved from DigiKey's search answer with their date, the
  * owner's request rules (an extra request only on opening or refreshing a part, never twice in
  * 24 hours), prices typed in by hand, and the shopping list's estimate with the cheaper supplier.
- * DigiKey is a stub of `fetch` that records every request.
+ * DigiKey and TME (#483) are a stub of `fetch` that records every request.
  */
 
 const base = "http://localhost/api/v1";
@@ -66,6 +67,51 @@ async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
     return json({ Products: [digikeyProduct], ProductsCount: 1, SearchLocaleUsed: { Currency: "USD" } });
   }
 
+  if (url.startsWith("https://api.tme.eu/auth/token")) {
+    return json({ access_token: "tme-access-token" });
+  }
+
+  if (url.startsWith("https://api.tme.eu/products/search")) {
+    return json({
+      status: "OK",
+      data: {
+        products: {
+          elements: [
+            { symbol: "NE555P", manufacturer: "TEXAS INSTRUMENTS", description: "IC: timer", category: { id: 1, name: "Timers" } },
+            { symbol: "NE555PWR", manufacturer: "TEXAS INSTRUMENTS", description: "IC: timer", category: { id: 1, name: "Timers" } }
+          ]
+        },
+        counters: { total: 2 }
+      }
+    });
+  }
+
+  if (url.startsWith("https://api.tme.eu/products/categories/list")) {
+    return json({ status: "OK", data: { elements: [{ id: 1, parent_id: null, name: "Timers" }] } });
+  }
+
+  if (url.startsWith("https://api.tme.eu/products/data")) {
+    return json({
+      status: "OK",
+      data: {
+        elements: [
+          {
+            symbol: "NE555P",
+            prices: {
+              currency: "PLN",
+              type: "NET",
+              elements: [
+                { amount: 10, price: 0.98 },
+                { amount: 1, price: 1.23 },
+                { amount: 100, price: 0.815 }
+              ]
+            }
+          }
+        ]
+      }
+    });
+  }
+
   return new Response("not stubbed", { status: 500 });
 }
 
@@ -89,6 +135,7 @@ type Prices = {
     breaks: Array<{ minQuantity: string; unitPrice: string }>;
   }>;
   digikeyCheckedAt: string | null;
+  tmeCheckedAt: string | null;
   asked?: boolean;
 };
 
@@ -131,7 +178,7 @@ async function errorCode(response: Response) {
   return ((await response.json()) as { error: { code: string } }).error.code;
 }
 
-async function fixture(label: string, digikey = true) {
+async function fixture(label: string, digikey = true, tme = false) {
   const { workspace, owner } = await createApiTestWorkspace(label);
   const suffix = uniqueSuffix();
 
@@ -144,6 +191,14 @@ async function fixture(label: string, digikey = true) {
       clientSecret: "digikey-secret"
     });
     await setWorkspaceActiveSupplierProvider({ workspaceId: workspace.id, provider: "digikey" });
+  }
+
+  if (tme) {
+    await upsertWorkspaceTmeIntegration({
+      workspaceId: workspace.id,
+      clientId: "tme-client",
+      clientSecret: "tme-secret"
+    });
   }
 
   const unit = await prisma.unit.create({
@@ -459,5 +514,113 @@ describe("supplier price list (#421)", () => {
     assert.equal(list.items[0].cheaperSupplierName, null);
     assert.equal(list.estimatedTotal, "1.00");
     assert.equal(list.linesWithoutPrice, 0);
+  });
+});
+
+describe("TME prices (#483)", () => {
+  const tmeRequests = () =>
+    recorded.filter((url) => url.startsWith("https://api.tme.eu/") && !url.includes("/auth/token"));
+
+  test("opening a part asks TME for the matching symbol's prices, at most once in 24 hours, never read-only", async () => {
+    const ws = await fixture("prices-tme", false, true);
+    const start = new Date();
+
+    recorded.length = 0;
+    const readOnly = await ok<Prices>(
+      await refreshPrices(
+        request(`${base}/parts/${ws.part.id}/prices/refresh`, ws.readOnly, "POST"),
+        params({ id: ws.part.id })
+      )
+    );
+    assert.equal(readOnly.asked, false);
+    assert.equal(recorded.length, 0);
+
+    recorded.length = 0;
+    const first = await refreshPartSupplierPrices(ws.actor, ws.part.id, start);
+    assert.equal(first.asked, true);
+    assert.ok(!recorded.some((url) => url.includes("digikey.com")), "DigiKey is not set up");
+
+    // The dialog's search for the catalog number, then one price request for the symbol that is
+    // the part's catalog number (not NE555PWR).
+    const search = tmeRequests().filter((url) => url.includes("/products/search"));
+    assert.equal(search.length, 1);
+    const searchParams = new URL(search[0]).searchParams;
+    assert.equal(searchParams.get("phrase"), "NE555P");
+    assert.equal(searchParams.get("limit"), "10");
+
+    const data = tmeRequests().filter((url) => url.startsWith("https://api.tme.eu/products/data"));
+    assert.equal(data.length, 1);
+    const dataParams = new URL(data[0]).searchParams;
+    assert.deepEqual(dataParams.getAll("symbols[]"), ["NE555P"]);
+    assert.deepEqual(dataParams.getAll("scope[]"), ["prices"]);
+    assert.equal(dataParams.get("country"), "PL");
+    assert.equal(dataParams.get("currency"), null);
+    assert.deepEqual(
+      [...dataParams.keys()].sort(),
+      ["country", "scope[]", "symbols[]"],
+      "nothing else is sent to TME"
+    );
+
+    assert.equal(first.prices.length, 1);
+    const [entry] = first.prices;
+    assert.equal(entry.supplierName, "TME");
+    assert.equal(entry.source, "TME");
+    assert.equal(entry.currency, "PLN");
+    assert.equal(entry.supplierSku, "NE555P");
+    assert.deepEqual(entry.breaks, [
+      { minQuantity: "1", unitPrice: "1.2300" },
+      { minQuantity: "10", unitPrice: "0.9800" },
+      { minQuantity: "100", unitPrice: "0.8150" }
+    ]);
+    assert.equal(first.tmeCheckedAt, start.toISOString());
+    assert.equal(first.digikeyCheckedAt, null);
+
+    recorded.length = 0;
+    const again = await refreshPartSupplierPrices(ws.actor, ws.part.id, new Date(start.getTime() + 60_000));
+    assert.equal(again.asked, false);
+    assert.equal(recorded.length, 0);
+
+    // A part TME has no product for is searched, never priced, and still counts as asked.
+    recorded.length = 0;
+    const unknown = await refreshPartSupplierPrices(ws.actor, ws.other.id, start);
+    assert.equal(unknown.asked, true);
+    assert.deepEqual(unknown.prices, []);
+    assert.equal(tmeRequests().filter((url) => url.includes("/products/data")).length, 0);
+    assert.ok(unknown.tmeCheckedAt);
+
+    const nextDay = new Date(start.getTime() + PRICE_CHECK_INTERVAL_MS + 1000);
+    recorded.length = 0;
+    const later = await refreshPartSupplierPrices(ws.actor, ws.part.id, nextDay);
+    assert.equal(later.asked, true);
+    assert.equal(later.prices[0]?.recordedAt, nextDay.toISOString());
+  });
+
+  test("with both set up, each supplier is asked on its own 24-hour check", async () => {
+    const ws = await fixture("prices-both", true, true);
+    const start = new Date();
+
+    recorded.length = 0;
+    const first = await refreshPartSupplierPrices(ws.actor, ws.part.id, start);
+    assert.equal(first.asked, true);
+    assert.deepEqual(
+      first.prices.map((entry) => [entry.supplierName, entry.currency]),
+      [
+        ["DigiKey", "USD"],
+        ["TME", "PLN"]
+      ]
+    );
+    assert.ok(first.digikeyCheckedAt);
+    assert.ok(first.tmeCheckedAt);
+
+    // TME's check alone has expired: only TME is asked.
+    await prisma.partSupplierPriceCheck.update({
+      where: { partId_provider: { partId: ws.part.id, provider: "TME" } },
+      data: { checkedAt: new Date(start.getTime() - PRICE_CHECK_INTERVAL_MS - 1000) }
+    });
+    recorded.length = 0;
+    const second = await refreshPartSupplierPrices(ws.actor, ws.part.id, start);
+    assert.equal(second.asked, true);
+    assert.ok(!recorded.some((url) => url.includes("digikey.com")));
+    assert.equal(tmeRequests().filter((url) => url.includes("/products/data")).length, 1);
   });
 });

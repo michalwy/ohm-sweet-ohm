@@ -7,6 +7,7 @@ This document describes how OSO currently integrates with the TME API for parts 
 - Token: `POST /auth/token`
 - Search suggestions: `GET /products/search`
 - Product-specific attributes: `GET /products/parameters`
+- Prices for the part price list (#483): `GET /products/data`
 - Category metadata: `GET /products/categories/list` and `GET /products/categories/tree`
 
 Base URL: `https://api.tme.eu`
@@ -65,6 +66,20 @@ This is the preferred source for supplier-to-attribute matching in the dialog.
 Fallback strategy:
 
 - If the per-product call returns no usable data or fails, the UI falls back to attributes already present in the selected search suggestion.
+
+## Prices (#483)
+
+When a part is opened or its prices are refreshed (at most once a day per part, only for members
+with `parts:write`), OSO searches TME for the part's catalog number as the dialog does, and for the
+TME symbols equal to that number asks:
+
+- `GET /products/data?country=PL&scope[]=prices&symbols[]=<symbol>`
+
+No `currency` is sent, so TME answers in its default currency for the country. Prices are read
+from `data.elements[].prices.elements[]` (`amount` = from quantity, `price` = net unit price) and
+`data.elements[].prices.currency` (falling back to `data.currency`). The request takes up to 50
+symbols. The shape was taken from TME's v2 API documentation as other clients describe it; no
+live answer has been captured yet.
 
 ## Category Path Enrichment and Cache
 

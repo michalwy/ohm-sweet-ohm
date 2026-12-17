@@ -33,10 +33,8 @@ export const partSupplierPriceEntriesSchema = z
 export const partSupplierPricesSchema = z.object({
   partId: z.string().describe("Part id."),
   prices: partSupplierPriceEntriesSchema,
-  digikeyCheckedAt: z
-    .string()
-    .nullable()
-    .describe("When DigiKey was last asked for this part; null if never.")
+  digikeyCheckedAt: z.string().nullable().describe("When DigiKey last priced this part; null if never."),
+  tmeCheckedAt: z.string().nullable().describe("The same for TME.")
 });
 
 export const getPartPricesOperation = defineOperation({
@@ -51,11 +49,11 @@ export const getPartPricesOperation = defineOperation({
 export const refreshPartPricesOperation = defineOperation({
   name: "refresh_part_prices",
   description:
-    "Ask DigiKey (when set up) for one part's prices and save them; skipped within 24 hours of the last ask, or without parts:write. Returns the price list; asked says whether DigiKey was asked.",
+    "Ask DigiKey and TME (each when set up) for one part's prices and save them; a supplier is skipped within 24 hours of its last ask, both without parts:write. Returns the price list.",
   permission: "parts:read",
   input: z.object({ id: partId }),
   output: partSupplierPricesSchema.extend({
-    asked: z.boolean().describe("Whether DigiKey was asked now.")
+    asked: z.boolean().describe("Whether a supplier was asked now.")
   })
 });
 
