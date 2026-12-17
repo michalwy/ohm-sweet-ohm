@@ -119,7 +119,8 @@ A purchase order can carry one or more named additional costs — shipping, cust
 - Additional costs are folded into the **Order totals** footer as regular priced lines (their own tax rate contributes to the gross total, same as an item).
 - At receive time, each additional cost is spread across the order's line items **proportionally to each line's net value**, using the full ordered quantity. The allocated net share is added to that item's unit cost, and the allocated gross share (reflecting that cost line's own tax rate) is added to its gross unit cost, before being recorded on the **Receipt** inventory movement — so it flows into the part's **Avg. cost** column just like the line price itself.
 - The allocation is computed from the order's current items and costs, not from what has been received so far, so the per-unit figure stays the same across multiple partial receive sessions.
-- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed — and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). Nothing the costs are spread over can change any more, so every receipt of the order carries the same share, and the costs booked add up to what the order says.
+- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed — and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). Nothing the costs are spread over can change any more, so every receipt of the order carries the same share: an order received in full books exactly the costs it shows.
+- **An order closed short books its additional costs only for what was received.** Each unit received carries its line's share worked out over the *ordered* quantity, so the share of units never delivered is not booked into any part's cost. Example: 10 × 1.00 plus 20.00 shipping; 4 are received, at 3.00 each (1.00 + 2.00 of shipping), and the order is closed: 12.00 is booked into stock, 24.00 was paid. Stock is not re-valued when the order is closed, because some of it may already have been used.
 
 ### Creating An Order
 
@@ -177,7 +178,7 @@ If you need to make changes after marking an order as ordered, click **Revert to
 
 ### Closing An Order Short
 
-When a supplier will not deliver the rest of an order (a line was cancelled, or out of stock for good), click **Close order** in the detail panel of an ordered order that has anything received. The order ends with what was delivered: whatever was not delivered leaves the **On order** column in the parts list, nothing more can be received, and the order shows as **Closed**, with its received quantities. A closed order is final, like a received one: it cannot be edited, reverted or deleted.
+When a supplier will not deliver the rest of an order (a line was cancelled, or out of stock for good), click **Close order** in the detail panel of an ordered order that has anything received. The order ends with what was delivered: whatever was not delivered leaves the **On order** column in the parts list, nothing more can be received, and the order shows as **Closed**, with its received quantities. A closed order is final, like a received one: it cannot be edited, reverted or deleted. Its additional costs stay booked only for what was received ([Additional costs](#additional-costs-shipping-customs-handling)).
 
 ### Cancelling An Order
 

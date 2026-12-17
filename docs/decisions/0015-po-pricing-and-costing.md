@@ -99,6 +99,8 @@ perUnitAllocatedGross(item) = allocatedGrossShare(item) / item.quantity
 
 Once any item on the order has `receivedQuantity > 0`, additional costs become immutable (create/update/delete are rejected) — consistent with `unitCostPrimary` being frozen at receive time (see below).
 
+**An order closed short books its additional costs only for what was received** (#466, 2026-12-17, owner delegated: recommended option). The per-unit share is worked out over the ordered quantity, so the share of units never delivered is booked into no part's cost: 10 × 1.00 plus 20.00 shipping, 4 received (3.00 each) and the order closed books 12.00 of the 24.00 paid. The rule stays: re-valuing stock when an order is closed was considered and left out, since it would change the average cost of stock that may already have been used, for an amount that is small and rare.
+
 ### Average Part Cost
 
 A new **Avg. cost** column is available in the parts list (hidden by default, requires Purchase Orders read access). It shows the weighted-average net unit cost in the workspace primary currency:
