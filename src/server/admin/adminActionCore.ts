@@ -10,7 +10,15 @@ import {
 import type { FeedbackStatus } from "@/server/feedback/feedbackPolicy";
 import { updateFeedbackReport } from "@/server/feedback/feedbackReports";
 
-import { deleteAdminUser, deleteAdminUserData, type AdminDeletionResult } from "./adminUsers";
+import {
+  deleteAdminUser,
+  deleteAdminUserData,
+  deleteAdminUserPermanently,
+  getAdminUser,
+  restoreAdminUser,
+  type AdminDeletionResult,
+  type AdminUser
+} from "./adminUsers";
 import {
   adminArchiveWorkspace,
   adminAttachUser,
@@ -35,6 +43,10 @@ export type AdminActionError =
   | "user-not-found"
   | "cannot-delete-self"
   | "cannot-delete-instance-admin"
+  | "user-purge-started"
+  | "user-not-deleted"
+  | "user-already-deleted"
+  | "user-deleted"
   | "feedback-not-found"
   | "invalid-issue-url"
   | "workspace-not-found"
@@ -57,6 +69,10 @@ const knownErrors = new Set<string>([
   "user-not-found",
   "cannot-delete-self",
   "cannot-delete-instance-admin",
+  "user-purge-started",
+  "user-not-deleted",
+  "user-already-deleted",
+  "user-deleted",
   "feedback-not-found",
   "invalid-issue-url",
   "workspace-not-found",
@@ -99,12 +115,34 @@ export function setRegistrationOpenAs(actingUserId: string | null, open: boolean
   }));
 }
 
-export function deleteUserAs(
+/** Delete an account softly, restorable for 30 days (#513). */
+export function deleteUserAs(actingUserId: string | null, userId: string): Promise<AdminActionResult<AdminUser>> {
+  return asInstanceAdmin(actingUserId, (adminId) => deleteAdminUser(adminId, userId));
+}
+
+/** Restore a deleted account before its purge (#513). */
+export function restoreUserAs(actingUserId: string | null, userId: string): Promise<AdminActionResult<AdminUser>> {
+  return asInstanceAdmin(actingUserId, (adminId) => restoreAdminUser(adminId, userId));
+}
+
+/**
+ * Delete an account permanently, at once (#324, #513), once `confirmEmail` repeats its email
+ * (case-insensitive); anything else is `confirmation-mismatch` and changes nothing.
+ */
+export function deleteUserPermanentlyAs(
   actingUserId: string | null,
   userId: string,
-  deleteData: boolean
+  confirmEmail: string
 ): Promise<AdminActionResult<AdminDeletionResult>> {
-  return asInstanceAdmin(actingUserId, (adminId) => deleteAdminUser(adminId, userId, { deleteData }));
+  return asInstanceAdmin(actingUserId, async (adminId) => {
+    const user = await getAdminUser(userId);
+
+    if (confirmEmail.trim().toLowerCase() !== user.email.toLowerCase()) {
+      throw new Error("confirmation-mismatch");
+    }
+
+    return deleteAdminUserPermanently(adminId, userId);
+  });
 }
 
 export function deleteUserDataAs(

@@ -653,21 +653,32 @@ model PartCategoryClosure {
 }
 
 model User {
-  id              String   @id @default(cuid())
-  email           String   @unique
+  id              String    @id @default(cuid())
+  email           String    @unique
   name            String?
-  emailVerified   Boolean  @default(false)
+  emailVerified   Boolean   @default(false)
   image           String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  dateFormat      String   @default("locale")
-  timeFormat      String   @default("locale")
-  relativeFormat  Boolean  @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  dateFormat      String    @default("locale")
+  timeFormat      String    @default("locale")
+  relativeFormat  Boolean   @default(false)
   /// An instance administrator (#324) may open the admin panel and call the admin MCP tools. When
   /// no account carries the flag, the oldest account is the administrator (`instanceAdminPolicy.ts`).
-  isInstanceAdmin Boolean  @default(false)
+  isInstanceAdmin Boolean   @default(false)
+  /// A soft deletion by an instance administrator (#513, ADR 0040): the account cannot sign in and
+  /// holds no credentials, but everything else is kept, restorable until its purge starts. The purge
+  /// runs 30 days after `deletedAt` (`accountPurge.ts`).
+  deletedAt       DateTime?
+  /// Who deleted the account; null once that administrator is gone.
+  deletedByUserId String?
+  deletedBy       User?     @relation("UserDeletedBy", fields: [deletedByUserId], references: [id], onDelete: SetNull)
+  /// Set when the purge starts; a restore is refused from then on, so a restore and a purge cannot
+  /// both win.
+  purgeStartedAt  DateTime?
 
   memberships             WorkspaceMember[]
+  usersDeleted            User[]                  @relation("UserDeletedBy")
   sessions                Session[]
   accounts                Account[]
   inventoryEntriesCreated InventoryEntry[]

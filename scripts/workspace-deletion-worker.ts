@@ -1,3 +1,4 @@
+import { ACCOUNT_PURGE_CRON, ACCOUNT_PURGE_JOB, purgeDeletedAccounts } from "@/server/admin/accountPurge";
 import { getPgBoss } from "@/server/db/pgBoss";
 import { executeWorkspaceDeletion } from "@/server/workspaces/deletionMutations";
 import {
@@ -22,6 +23,15 @@ async function main() {
   await boss.work(RETENTION_CHECK_JOB, async () => {
     const count = await enqueueExpiredArchivedWorkspaces(boss);
     console.log(JSON.stringify({ event: "retention-sweep-complete", enqueuedCount: count }));
+  });
+
+  // Accounts deleted 30 or more days ago are purged (#513, ADR 0040).
+  await boss.createQueue(ACCOUNT_PURGE_JOB);
+  await boss.schedule(ACCOUNT_PURGE_JOB, ACCOUNT_PURGE_CRON, {});
+
+  await boss.work(ACCOUNT_PURGE_JOB, async () => {
+    const purged = await purgeDeletedAccounts();
+    console.log(JSON.stringify({ event: "account-purge-complete", purgedCount: purged.length }));
   });
 
   const allJobs = await boss.findJobs<WorkspaceDeletionJobData>(WORKSPACE_DELETION_JOB);

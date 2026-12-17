@@ -742,7 +742,8 @@ export async function resolveOAuthConnection(
     }
   });
 
-  if (!token || token.accessTokenExpiresAt.getTime() <= now.getTime()) {
+  // A deleted account's grants are removed with the deletion (#513); this refuses it regardless.
+  if (!token || token.accessTokenExpiresAt.getTime() <= now.getTime() || token.grant.user.deletedAt) {
     return null;
   }
 

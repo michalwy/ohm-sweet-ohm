@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { defineOperation } from "@/server/api/operations";
 
+import { ACCOUNT_FILTERS, ACCOUNT_STATES } from "./accountDeletionPolicy";
+
 /**
  * The instance administrator's operations (#324), offered as the `admin_…` MCP tools. Pure, so unit
  * tests can load it; the implementations are in `adminApi.ts`.
@@ -36,6 +38,11 @@ export const adminUserSchema = z.object({
   name: z.string().nullable().describe("The user's display name; null when unset."),
   createdAt: z.iso.datetime().describe("When the account was created (ISO 8601, UTC)."),
   instanceAdmin: z.boolean().describe("Whether the user is an instance administrator."),
+  state: z
+    .enum(ACCOUNT_STATES)
+    .describe("active; deleted (cannot sign in, restorable until purgeAt); purging (no longer restorable)."),
+  deletedAt: z.iso.datetime().nullable().describe("When the account was deleted; null when active."),
+  purgeAt: z.iso.datetime().nullable().describe("When a deleted account is purged for good; null when active."),
   workspaces: z.array(adminUserWorkspaceSchema).describe("The workspaces the user is a member of.")
 });
 
@@ -49,7 +56,7 @@ export const adminDeletionResultSchema = z.object({
   deletedWorkspaces: z
     .array(workspaceRefSchema)
     .describe("The workspaces deleted, with everything in them."),
-  userDeleted: z.boolean().describe("Whether the account itself was deleted.")
+  userDeleted: z.boolean().describe("Whether the account itself is gone for good.")
 });
 
 export const registrationStateSchema = z.object({
@@ -64,9 +71,11 @@ export const registrationStateSchema = z.object({
 
 export const adminListUsersOperation = defineOperation({
   name: "admin_list_users",
-  description: `${ADMIN_ONLY} Every account on the instance, oldest first, with the workspaces each belongs to (role, member count, whether the user solely owns it).`,
+  description: `${ADMIN_ONLY} Every account on the instance, oldest first, with its state and the workspaces each belongs to (role, member count, whether the user solely owns it).`,
   permission: null,
-  input: z.object({}),
+  input: z.object({
+    state: z.enum(ACCOUNT_FILTERS).default("all").describe("active, deleted (purging included) or all (default).")
+  }),
   output: z.object({ users: z.array(adminUserSchema).describe("Every account, oldest first.") })
 });
 
@@ -80,16 +89,23 @@ export const adminGetUserOperation = defineOperation({
 
 export const adminDeleteUserOperation = defineOperation({
   name: "admin_delete_user",
-  description: `${ADMIN_ONLY} Delete an account at once, not restorable: its sessions, API tokens, connected apps and memberships, and every workspace it was the only member of. With deleteData, every workspace it solely owns is deleted too. An administrator cannot delete themselves or another administrator.`,
+  description: `${ADMIN_ONLY} Delete an account. By default softly: it is signed out and its API tokens and connected apps are removed at once, it cannot sign in, and everything else is kept, restorable with admin_restore_user until it is purged 30 days later. With permanently, at once and not restorable: the account, its memberships and every workspace it was the only member of. An administrator cannot delete themselves or another administrator.`,
   permission: null,
   input: z.object({
     userId: userIdInput,
-    deleteData: z
-      .boolean()
-      .default(false)
-      .describe("Also delete every workspace the user solely owns, with everything in it. Default false.")
+    permanently: z.boolean().default(false).describe("Delete at once, not restorable. Default false.")
   }),
-  output: adminDeletionResultSchema
+  output: adminDeletionResultSchema.extend({
+    purgeAt: z.iso.datetime().nullable().describe("When the soft-deleted account is purged; null when deleted permanently.")
+  })
+});
+
+export const adminRestoreUserOperation = defineOperation({
+  name: "admin_restore_user",
+  description: `${ADMIN_ONLY} Restore a deleted account, exactly as it was, until its purge has started. It signs in again and creates new API tokens.`,
+  permission: null,
+  input: z.object({ userId: userIdInput }),
+  output: adminUserSchema
 });
 
 export const adminDeleteUserDataOperation = defineOperation({

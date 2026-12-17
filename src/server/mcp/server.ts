@@ -402,7 +402,7 @@ function buildToolDescription(tool: McpTool): Tool {
     outputSchema: withoutRedundantKeywords(
       withoutClosedObjects(compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema)
     ) as Tool["outputSchema"],
-    annotations: toAnnotations(tool.title, tool.behavior),
+    annotations: toAnnotations(tool.behavior),
     ...(tool.view ? { _meta: viewToolMeta(getMcpAppView(tool.view)) } : {})
   };
 }
@@ -421,16 +421,22 @@ function offeredViews(tools: readonly McpTool[]): McpAppView[] {
   return names.map(getMcpAppView);
 }
 
-export function toAnnotations(title: string, behavior: McpToolBehavior): ToolAnnotations {
+/**
+ * The hints a tool's behaviour gives (#275). The display name is the tool's own `title`, which every
+ * protocol revision this server speaks (2025-11-25 on) reads first, so it is not repeated as
+ * `annotations.title`; `idempotentHint` is written only when true, false being its default. Both
+ * trims keep the tool list within its budget (#513, `tests/unit/mcpToolListBudget.test.ts`) and
+ * tell a client exactly what they told it before.
+ */
+export function toAnnotations(behavior: McpToolBehavior): ToolAnnotations {
   if (behavior.readOnly) {
-    return { title, readOnlyHint: true, openWorldHint: behavior.openWorld ?? false };
+    return { readOnlyHint: true, openWorldHint: behavior.openWorld ?? false };
   }
 
   return {
-    title,
     readOnlyHint: false,
     destructiveHint: behavior.destructive,
-    idempotentHint: behavior.idempotent ?? false,
+    ...(behavior.idempotent ? { idempotentHint: true } : {}),
     openWorldHint: behavior.openWorld ?? false
   };
 }

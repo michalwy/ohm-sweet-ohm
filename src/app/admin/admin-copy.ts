@@ -41,15 +41,25 @@ export const adminCopy = {
   userIntro: "The account, the workspaces it belongs to, and what deleting it removes.",
   deleteData: "Delete data",
   deleteUser: "Delete user",
+  deleteUserPermanently: "Delete permanently",
+  restoreUser: "Restore",
   deleteDataTitle: "Delete this user's data?",
   deleteDataBody: (count: number) =>
     count === 0
       ? "The user solely owns no workspace, so nothing would be deleted. The account stays."
       : `This permanently deletes ${count} workspace${count === 1 ? "" : "s"} the user solely owns, with everything in them. The account and co-owned workspaces stay. This cannot be undone.`,
   deleteUserTitle: "Delete this user?",
-  deleteUserBody:
-    "This permanently deletes the account: its sessions, API tokens, connected apps and memberships, and every workspace it is the only member of. Records it created in shared workspaces stay. This cannot be undone.",
-  deleteUserWithData: "Also delete every workspace this user solely owns, with everything in it",
+  deleteUserBody: (days: number) =>
+    `The user is signed out at once, their API tokens and connected apps are removed, and they cannot sign in. Everything else is kept: memberships, workspaces and records. You can restore the account for ${days} days; then it is deleted permanently.`,
+  deleteUserPermanentlyTitle: "Delete this user permanently?",
+  deleteUserPermanentlyBody:
+    "This deletes the account at once: its sessions, API tokens, connected apps and memberships, and every workspace it is the only member of. Records it created in shared workspaces stay. This cannot be undone.",
+  userState: { active: "Active", deleted: "Deleted", purging: "Being deleted permanently" } as Record<string, string>,
+  userDeletedNote: (date: string) => `Deleted. It cannot sign in. It can be restored until ${date}, when it is deleted permanently.`,
+  userPurgingNote: "Being deleted permanently. It can no longer be restored.",
+  userFilter: { active: "Active", deleted: "Deleted", all: "All" } as Record<string, string>,
+  noUsersListed: "No accounts.",
+  deletedMemberBadge: "Deleted account",
   confirmInstruction: "Type the user's email to confirm:",
   confirmPlaceholder: "Email",
   delete: "Delete",
@@ -230,7 +240,7 @@ export const adminCopy = {
     "workspace-not-archived": "Archive the workspace first.",
     "workspace-deletion-scheduled": "Its deletion is already in progress; it cannot be restored.",
     "workspace-archived": "The workspace is archived; restore it first.",
-    "confirmation-mismatch": "That is not the workspace's slug. Nothing was changed.",
+    "confirmation-mismatch": "That does not match what was asked for. Nothing was changed.",
     "already-member": "The account is already a member of this workspace.",
     "not-member": "The account is not a member of this workspace.",
     "member-requires-role": "Choose at least one role.",
@@ -243,6 +253,10 @@ export const adminCopy = {
     "user-not-found": "There is no such account.",
     "cannot-delete-self": "You cannot delete your own account here.",
     "cannot-delete-instance-admin": "An instance administrator cannot be deleted.",
+    "user-deleted": "That account is deleted. Restore it first.",
+    "user-already-deleted": "The account is already deleted.",
+    "user-not-deleted": "The account is not deleted.",
+    "user-purge-started": "Its permanent deletion has started; it can no longer be restored.",
     unavailable: "The change could not be saved. Try again."
   } as Record<string, string>
 };

@@ -30,6 +30,8 @@ export type AdminWorkspaceMember = {
   userId: string;
   email: string;
   name: string | null;
+  /** Whether the account is deleted (#513): it keeps its membership until it is restored or purged. */
+  deleted: boolean;
   /** The member's role names in the workspace, sorted. */
   roles: string[];
   /** Whether one of the member's roles holds the administrator permission. */
@@ -151,7 +153,7 @@ export async function getAdminWorkspace(workspaceId: string): Promise<AdminWorks
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           createdAt: true,
-          user: { select: { id: true, email: true, name: true } },
+          user: { select: { id: true, email: true, name: true, deletedAt: true } },
           roles: {
             select: { role: { select: { name: true, permissions: { select: { permissionKey: true } } } } }
           }
@@ -173,6 +175,7 @@ export async function getAdminWorkspace(workspaceId: string): Promise<AdminWorks
       userId: member.user.id,
       email: member.user.email,
       name: member.user.name,
+      deleted: member.user.deletedAt !== null,
       roles: member.roles.map(({ role }) => role.name).sort(),
       administers: member.roles.some(({ role }) =>
         role.permissions.some(({ permissionKey }) => permissionKey === ADMIN_PERMISSION)
@@ -282,13 +285,21 @@ async function resolveRoleIds(workspaceId: string, roleNames: readonly string[])
 async function findUser(input: { userId?: string; email?: string }) {
   const email = input.email?.trim().toLowerCase();
   const user = input.userId
-    ? await prisma.user.findUnique({ where: { id: input.userId }, select: { id: true } })
+    ? await prisma.user.findUnique({ where: { id: input.userId }, select: { id: true, deletedAt: true } })
     : email
-      ? await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } })
+      ? await prisma.user.findFirst({
+          where: { email: { equals: email, mode: "insensitive" } },
+          select: { id: true, deletedAt: true }
+        })
       : null;
 
   if (!user) {
     throw new Error("user-not-found");
+  }
+
+  // A deleted account (#513) joins no workspace until it is restored.
+  if (user.deletedAt) {
+    throw new Error("user-deleted");
   }
 
   return user;
@@ -297,7 +308,7 @@ async function findUser(input: { userId?: string; email?: string }) {
 /**
  * Makes an existing account a member of a workspace with the given roles (#438). Refused for a
  * workspace that is archived (it has to be restored first) and for an account that already is a
- * member. Throws `workspace-not-found`, `workspace-archived`, `user-not-found`, `already-member`,
+ * member. Throws `workspace-not-found`, `workspace-archived`, `user-not-found`, `user-deleted`, `already-member`,
  * `member-requires-role`, `role-not-in-workspace`.
  */
 export async function adminAttachUser(
@@ -387,6 +398,8 @@ export async function adminDetachUser(
     where: {
       workspaceId: input.workspaceId,
       id: { not: member.id },
+      // A deleted account (#513) administers nothing until it is restored.
+      user: { deletedAt: null },
       roles: { some: { role: { permissions: { some: { permissionKey: ADMIN_PERMISSION } } } } }
     }
   });

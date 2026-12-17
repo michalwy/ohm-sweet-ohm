@@ -27,7 +27,8 @@ export async function resolveApiTokenConnection(value: string): Promise<ScopedCo
 
   const user = await prisma.user.findUnique({ where: { id: verified.userId } });
 
-  if (!user) {
+  // A deleted account's tokens are removed with the deletion (#513); this refuses it regardless.
+  if (!user || user.deletedAt) {
     return null;
   }
 

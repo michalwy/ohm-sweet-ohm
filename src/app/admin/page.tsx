@@ -5,6 +5,7 @@ import { adminCopy as copy } from "@/app/admin/admin-copy";
 import {
   AdminHeader,
   adminCardClass,
+  adminFilterClass,
   adminNumericClass,
   adminPageClass,
   adminTableClass,
@@ -14,6 +15,7 @@ import {
 import { InvitationsPanel } from "@/app/admin/invitations-panel";
 import { RegistrationToggle } from "@/app/admin/registration-toggle";
 import { formatBytes } from "@/lib/formatBytes";
+import { ACCOUNT_FILTERS } from "@/server/admin/accountDeletionPolicy";
 import { getStorageUsage } from "@/server/admin/adminStorage";
 import { listAdminUsers } from "@/server/admin/adminUsers";
 import { countAdminWorkspaces } from "@/server/admin/adminWorkspaces";
@@ -30,7 +32,7 @@ function isoDate(date: Date) {
 }
 
 /** The instance admin panel (#324): accounts, workspaces (#437), storage, registration and invitations (#439), feedback (#325) and the stock integrity report (#422). Administrators only. */
-export default async function AdminPage() {
+export default async function AdminPage({ searchParams }: { searchParams?: Promise<{ users?: string }> }) {
   if (!(await getCurrentSession())) {
     redirect("/sign-in");
   }
@@ -39,8 +41,10 @@ export default async function AdminPage() {
     notFound();
   }
 
+  const requested = (await searchParams)?.users;
+  const userFilter = ACCOUNT_FILTERS.find((value) => value === requested) ?? "active";
   const [users, storage, registration, newFeedback, workspaces, invitations] = await Promise.all([
-    listAdminUsers(),
+    listAdminUsers(userFilter),
     getStorageUsage(),
     getRegistrationState(),
     countNewFeedbackReports(),
@@ -163,12 +167,28 @@ export default async function AdminPage() {
           <h2 id="admin-users-heading" className="mb-3 text-lg font-semibold">
             {copy.usersTitle}
           </h2>
+          <nav aria-label={copy.columnState} className="mb-3 flex items-center gap-1">
+            {ACCOUNT_FILTERS.map((value) => (
+              <Link
+                key={value}
+                aria-current={userFilter === value ? "page" : undefined}
+                className={adminFilterClass(userFilter === value)}
+                href={`/admin?users=${value}`}
+              >
+                {copy.userFilter[value]}
+              </Link>
+            ))}
+          </nav>
+          {users.length === 0 ? (
+            <p className="text-sm text-[var(--color-text-muted)]">{copy.noUsersListed}</p>
+          ) : (
           <table className={adminTableClass}>
             <thead>
               <tr>
                 <th className={adminThClass}>{copy.columnEmail}</th>
                 <th className={adminThClass}>{copy.columnName}</th>
                 <th className={adminThClass}>{copy.columnCreated}</th>
+                <th className={adminThClass}>{copy.columnState}</th>
                 <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnWorkspaces}</th>
                 <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnOwned}</th>
                 <th className={`${adminThClass} ${adminNumericClass}`}>{copy.columnStorage}</th>
@@ -192,6 +212,10 @@ export default async function AdminPage() {
                   </td>
                   <td className={adminTdClass}>{user.name ?? ""}</td>
                   <td className={adminTdClass}>{isoDate(user.createdAt)}</td>
+                  <td className={adminTdClass}>
+                    {copy.userState[user.state]}
+                    {user.state === "deleted" && user.purgeAt ? ` · ${isoDate(user.purgeAt)}` : ""}
+                  </td>
                   <td className={`${adminTdClass} ${adminNumericClass}`}>{user.workspaces.length}</td>
                   <td className={`${adminTdClass} ${adminNumericClass}`}>
                     {user.workspaces.filter((workspace) => workspace.owner).length}
@@ -203,6 +227,7 @@ export default async function AdminPage() {
               ))}
             </tbody>
           </table>
+          )}
         </section>
 
       </div>

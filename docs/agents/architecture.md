@@ -389,7 +389,8 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    (`src/server/api/domainErrors.ts`, #278), never left as an `internal-error`.
 3. **MCP**: `defineMcpTool(title, implementation, behavior)` appended to `mcpTools`
    (`src/server/mcp/tools.ts`). `behavior` is explicit — `{ readOnly: true }`, or
-   `{ readOnly: false, destructive, idempotent? }` — and becomes the tool's annotations; a delete or
+   `{ readOnly: false, destructive, idempotent? }` — and becomes the tool's annotations (the title is
+   the tool's own `title`, not repeated there, and `idempotentHint` is written only when true; #513); a delete or
    overwrite is `destructive: true`. A tool that reaches outside the app (the supplier lookup, #285)
    adds `openWorld: true`.
    **A tool's output schema is not always written out in full** (#347,

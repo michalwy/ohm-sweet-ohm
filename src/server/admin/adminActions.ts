@@ -18,11 +18,13 @@ import {
   setMemberRolesAs,
   deleteUserAs,
   deleteUserDataAs,
+  deleteUserPermanentlyAs,
+  restoreUserAs,
   setRegistrationOpenAs,
   updateFeedbackAs,
   type AdminActionResult
 } from "./adminActionCore";
-import type { AdminDeletionResult } from "./adminUsers";
+import type { AdminDeletionResult, AdminUser } from "./adminUsers";
 import type { AdminWorkspace } from "./adminWorkspaces";
 import type { SignUpInvitationSummary } from "@/server/auth/signUpInvitations";
 
@@ -48,11 +50,21 @@ export async function setRegistrationOpenAction(open: boolean): Promise<AdminAct
   return revalidateOnSuccess(await setRegistrationOpenAs(await sessionUserId(), Boolean(open)));
 }
 
-export async function deleteUserAction(
+export async function deleteUserAction(userId: string): Promise<AdminActionResult<AdminUser>> {
+  return revalidateOnSuccess(await deleteUserAs(await sessionUserId(), String(userId)));
+}
+
+export async function restoreUserAction(userId: string): Promise<AdminActionResult<AdminUser>> {
+  return revalidateOnSuccess(await restoreUserAs(await sessionUserId(), String(userId)));
+}
+
+export async function deleteUserPermanentlyAction(
   userId: string,
-  deleteData: boolean
+  confirmEmail: string
 ): Promise<AdminActionResult<AdminDeletionResult>> {
-  return revalidateOnSuccess(await deleteUserAs(await sessionUserId(), String(userId), Boolean(deleteData)));
+  return revalidateOnSuccess(
+    await deleteUserPermanentlyAs(await sessionUserId(), String(userId), String(confirmEmail))
+  );
 }
 
 export async function deleteUserDataAction(userId: string): Promise<AdminActionResult<AdminDeletionResult>> {

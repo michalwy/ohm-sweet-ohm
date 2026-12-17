@@ -108,6 +108,9 @@ export default async function AdminWorkspacePage({ params }: { params: Promise<{
                       >
                         {member.email}
                       </Link>
+                      {member.deleted ? (
+                        <span className="ml-2 text-xs text-[var(--color-error)]">{copy.deletedMemberBadge}</span>
+                      ) : null}
                     </td>
                     <td className={adminTdClass}>{member.name ?? ""}</td>
                     <td className={adminTdClass}>
