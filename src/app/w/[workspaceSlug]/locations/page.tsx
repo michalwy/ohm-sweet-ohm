@@ -151,6 +151,8 @@ const copy = {
   stockTakeProblemFraction: "this part takes whole numbers only",
   stockTakeProblemInvalid: "enter a number of 0 or more",
   stockTakeBlocked: "Some counts cannot be posted. Review the differences and correct them.",
+  stockTakeStockChanged:
+    "Stock changed here while you counted ({parts}). The recorded quantities are updated and your counts are kept: check them and review again.",
   stockTakeFailed: "The stock-take could not be completed. Nothing was changed; try again.",
   stockTakePosted: "Stock-take posted: {count} adjustments.",
   cancel: "Cancel"

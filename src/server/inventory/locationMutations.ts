@@ -163,22 +163,45 @@ export async function updateStorageLocation(input: {
     throw new Error("duplicate-location-name");
   }
 
-  // An organizational location never holds stock itself (#376): stock left in it could no longer be
-  // issued, transferred or adjusted, because only assignable locations take movements.
-  const becomesOrganizational = current.isAssignable && !input.isAssignable;
-  const becomesArchived = !current.isArchived && input.isArchived;
+  return prisma.$transaction(async (tx) => {
+    // The row is locked before its stock is read (#499): a movement into it holds it `FOR SHARE`
+    // until it commits (`assertMovementLocations`), so the stock read here includes it, and a
+    // movement that comes later waits and then sees the location archived.
+    const [locked] = await tx.$queryRaw<Array<{ isAssignable: boolean; isArchived: boolean }>>`
+      SELECT "isAssignable", "isArchived"
+      FROM "StorageLocation"
+      WHERE id = ${input.locationId} AND "workspaceId" = ${input.workspaceId}
+      FOR UPDATE
+    `;
+    if (!locked) {
+      throw new Error("location-not-found");
+    }
 
-  if (becomesOrganizational || becomesArchived) {
-    await assertLocationHasZeroStock(input.workspaceId, input.locationId);
-  }
+    // An organizational location never holds stock itself (#376): stock left in it could no longer
+    // be issued, transferred or adjusted, because only assignable locations take movements.
+    const becomesOrganizational = locked.isAssignable && !input.isAssignable;
+    const becomesArchived = !locked.isArchived && input.isArchived;
 
-  // Archived and organizational locations take no new movements (ADR 0013), so a build that will
-  // still issue from or assemble into this location could not finish (#376, #390).
-  if (becomesArchived || becomesOrganizational) {
-    await assertLocationNotUsedByActiveBuild(input.workspaceId, input.locationId);
-  }
+    if (becomesOrganizational || becomesArchived) {
+      await assertLocationHasZeroStock(tx, input.workspaceId, input.locationId);
+    }
 
-  return prisma.storageLocation.update({
+    // Archived and organizational locations take no new movements (ADR 0013), so a build that will
+    // still issue from or assemble into this location could not finish (#376, #390).
+    if (becomesArchived || becomesOrganizational) {
+      await assertLocationNotUsedByActiveBuild(tx, input.workspaceId, input.locationId);
+    }
+
+    return updateLocationRow(tx, input, normalizedName);
+  });
+}
+
+function updateLocationRow(
+  tx: Prisma.TransactionClient,
+  input: { locationId: string; parentId?: string | null; name: string; isAssignable: boolean; isArchived: boolean },
+  normalizedName: string
+) {
+  return tx.storageLocation.update({
     where: {
       id: input.locationId
     },
@@ -230,9 +253,13 @@ export async function patchStorageLocation(input: {
   });
 }
 
-async function assertLocationHasZeroStock(workspaceId: string, locationId: string) {
+async function assertLocationHasZeroStock(
+  db: Prisma.TransactionClient,
+  workspaceId: string,
+  locationId: string
+) {
   // The stored per-location balances (#378), not the movement history.
-  const nonZero = await prisma.partLocationStock.findFirst({
+  const nonZero = await db.partLocationStock.findFirst({
     where: { workspaceId, locationId, quantity: { not: 0 } },
     select: { partId: true }
   });
@@ -245,16 +272,20 @@ async function assertLocationHasZeroStock(workspaceId: string, locationId: strin
 /** Build states in which a build will still move stock from or into its locations. */
 const ACTIVE_BUILD_STATES = ["ALLOCATING", "STARTED", "IN_PROGRESS"] as const;
 
-async function assertLocationNotUsedByActiveBuild(workspaceId: string, locationId: string) {
+async function assertLocationNotUsedByActiveBuild(
+  db: Prisma.TransactionClient,
+  workspaceId: string,
+  locationId: string
+) {
   const activeBuild = { workspaceId, state: { in: [...ACTIVE_BUILD_STATES] } };
   const [asOutput, asAllocationSource, asAssignmentSource] = await Promise.all([
-    prisma.build.count({
+    db.build.count({
       where: { ...activeBuild, outputLocationId: locationId }
     }),
-    prisma.buildLineAllocation.count({
+    db.buildLineAllocation.count({
       where: { workspaceId, sourceLocationId: locationId, buildLineItem: { build: activeBuild } }
     }),
-    prisma.buildDesignatorAssignment.count({
+    db.buildDesignatorAssignment.count({
       where: { workspaceId, sourceLocationId: locationId, buildLineItem: { build: activeBuild } }
     })
   ]);
@@ -264,11 +295,11 @@ async function assertLocationNotUsedByActiveBuild(workspaceId: string, locationI
   }
 }
 
-async function countBuildReferences(workspaceId: string, locationId: string) {
+async function countBuildReferences(db: Prisma.TransactionClient, workspaceId: string, locationId: string) {
   const [asOutput, asAllocationSource, asAssignmentSource] = await Promise.all([
-    prisma.build.count({ where: { workspaceId, outputLocationId: locationId } }),
-    prisma.buildLineAllocation.count({ where: { workspaceId, sourceLocationId: locationId } }),
-    prisma.buildDesignatorAssignment.count({ where: { workspaceId, sourceLocationId: locationId } })
+    db.build.count({ where: { workspaceId, outputLocationId: locationId } }),
+    db.buildLineAllocation.count({ where: { workspaceId, sourceLocationId: locationId } }),
+    db.buildDesignatorAssignment.count({ where: { workspaceId, sourceLocationId: locationId } })
   ]);
   return asOutput + asAllocationSource + asAssignmentSource;
 }
@@ -277,65 +308,78 @@ export async function deleteStorageLocation(input: {
   workspaceId: string;
   locationId: string;
 }) {
-  const [
-    childrenCount,
-    partDefaultsCount,
-    workspaceDefaultsCount,
-    inventoryUsageCount,
-    buildUsageCount
-  ] = await Promise.all([
-      prisma.storageLocation.count({
-        where: {
-          workspaceId: input.workspaceId,
-          parentId: input.locationId
-        }
-      }),
-      prisma.part.count({
-        where: {
-          workspaceId: input.workspaceId,
-          defaultLocationId: input.locationId
-        }
-      }),
-      prisma.workspace.count({
-        where: {
-          id: input.workspaceId,
-          defaultLocationId: input.locationId
-        }
-      }),
-      prisma.inventoryEntry.count({
-        where: {
-          workspaceId: input.workspaceId,
-          OR: [{ fromLocationId: input.locationId }, { toLocationId: input.locationId }]
-        }
-      }),
-      // A build in any state that names the location, as its output or as the source of an
-      // allocation or a designator, keeps it (#465): the database would refuse the delete anyway.
-      countBuildReferences(input.workspaceId, input.locationId)
-    ]);
+  return prisma.$transaction(async (tx) => {
+    // Locked first (#499): a movement into it in flight holds it `FOR SHARE` and is counted below
+    // once it commits; one that comes later waits, then finds no location.
+    const [locked] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "StorageLocation"
+      WHERE id = ${input.locationId} AND "workspaceId" = ${input.workspaceId}
+      FOR UPDATE
+    `;
+    if (!locked) {
+      throw new Error("location-not-found");
+    }
 
-  if (childrenCount > 0) {
-    throw new Error("location-has-children");
-  }
+    const [
+      childrenCount,
+      partDefaultsCount,
+      workspaceDefaultsCount,
+      inventoryUsageCount,
+      buildUsageCount
+    ] = await Promise.all([
+        tx.storageLocation.count({
+          where: {
+            workspaceId: input.workspaceId,
+            parentId: input.locationId
+          }
+        }),
+        tx.part.count({
+          where: {
+            workspaceId: input.workspaceId,
+            defaultLocationId: input.locationId
+          }
+        }),
+        tx.workspace.count({
+          where: {
+            id: input.workspaceId,
+            defaultLocationId: input.locationId
+          }
+        }),
+        tx.inventoryEntry.count({
+          where: {
+            workspaceId: input.workspaceId,
+            OR: [{ fromLocationId: input.locationId }, { toLocationId: input.locationId }]
+          }
+        }),
+        // A build in any state that names the location, as its output or as the source of an
+        // allocation or a designator, keeps it (#465): the database would refuse the delete anyway.
+        countBuildReferences(tx, input.workspaceId, input.locationId)
+      ]);
 
-  if (
-    partDefaultsCount > 0 ||
-    workspaceDefaultsCount > 0 ||
-    inventoryUsageCount > 0 ||
-    buildUsageCount > 0
-  ) {
-    throw new Error("location-in-use");
-  }
+    if (childrenCount > 0) {
+      throw new Error("location-has-children");
+    }
 
-  const deleted = await prisma.storageLocation.deleteMany({
-    where: {
-      id: input.locationId,
-      workspaceId: input.workspaceId
+    if (
+      partDefaultsCount > 0 ||
+      workspaceDefaultsCount > 0 ||
+      inventoryUsageCount > 0 ||
+      buildUsageCount > 0
+    ) {
+      throw new Error("location-in-use");
+    }
+
+    const deleted = await tx.storageLocation.deleteMany({
+      where: {
+        id: input.locationId,
+        workspaceId: input.workspaceId
+      }
+    });
+
+    if (deleted.count === 0) {
+      throw new Error("location-not-found");
     }
   });
-
-  if (deleted.count === 0) {
-    throw new Error("location-not-found");
-  }
 }
 
 /**

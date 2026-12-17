@@ -119,11 +119,20 @@ anything that blocks posting:
 optional note, all in one step: if any of them cannot be recorded, none is. Stock never goes below
 zero, because a count is never negative. Changing a count after the review asks for a new review.
 
+Only the counts you changed, and the parts you added, are sent; each carries the recorded quantity
+the dialog showed. If stock of one of those parts moved while you counted (a delivery received, a
+build assembled), nothing is recorded: the dialog names the parts, loads the quantities recorded now
+and keeps your counts, so you can check them and review again. A part you did not change is never
+adjusted, whatever was booked for it during the count.
+
 Through the API and MCP, `POST /locations/{id}/stock-take` and the `post_stock_take` tool take the
-counted parts (`counts`, each a `partId` and `countedQuantity`); `previewOnly` returns the
-differences without recording anything. `get_location_stock` gives what is recorded. A count with a
-blocking line is refused with `stock-take-blocked`, a part counted twice with
-`duplicate-stock-take-part`.
+counted parts (`counts`, each a `partId` and `countedQuantity`, and optionally the
+`recordedQuantity` it was counted against); `previewOnly` returns the differences without recording
+anything. `get_location_stock` gives what is recorded. A count with a blocking line is refused with
+`stock-take-blocked`, a part counted twice with `duplicate-stock-take-part`, and a count whose
+`recordedQuantity` no longer matches what is recorded with `stock-changed-during-count` (409; its
+`details` name the parts). A count sent without `recordedQuantity` is taken against what is recorded
+at the moment it is posted.
 
 ## Record Stock Movements
 

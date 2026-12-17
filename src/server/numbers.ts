@@ -1,3 +1,5 @@
+import "@/server/db/decimalConfig";
+
 import { Prisma } from "@/generated/prisma/client";
 import { readPlainDecimal } from "@/lib/plainDecimal";
 
