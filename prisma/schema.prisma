@@ -35,6 +35,13 @@ model Part {
   /// fractional quantities in BOMs, builds and stock movements; any other part whole numbers only.
   /// New parts take it from their unit's `allowsFraction`; it can be changed per part.
   divisible           Boolean  @default(false)
+  /// The stock below which the part needs buying (#415, the owner's decision Q8); null means no
+  /// minimum. Never negative, a whole number for a part that is not divisible.
+  minimumStock        Decimal? @db.Decimal
+  /// How much is missing to the minimum: minimumStock − currentStock − onOrderQty, never below 0;
+  /// null without a minimum. A STORED generated column (the migration spells it out), so the parts
+  /// list can filter on it and the low-stock list can read it without arithmetic in queries.
+  lowStockGapQty      Decimal? @default(dbgenerated()) @db.Decimal
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -73,6 +80,7 @@ model Part {
   @@index([workspaceId, primaryCategoryId])
   @@index([workspaceId, secondaryCategoryId])
   @@index([workspaceId, isArchived])
+  @@index([workspaceId, lowStockGapQty, id])
 }
 
 model Design {

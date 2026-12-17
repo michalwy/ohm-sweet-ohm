@@ -136,6 +136,7 @@ import {
   createPartOperation,
   deletePartOperation,
   getPartOperation,
+  listLowStockPartsOperation,
   listPartsOperation,
   updatePartOperation
 } from "@/server/parts/partOperations";
@@ -268,6 +269,7 @@ export const restEndpoints: RestEndpoint[] = [
   // Parts (#277)
   { method: "get", path: "/parts", summary: "List parts", tag: "Parts", operation: listPartsOperation },
   { method: "post", path: "/parts", summary: "Create a part", tag: "Parts", operation: createPartOperation },
+  { method: "get", path: "/parts/low-stock", summary: "Parts below their minimum stock", tag: "Parts", operation: listLowStockPartsOperation },
   { method: "get", path: "/parts/{id}", summary: "Get a part", tag: "Parts", operation: getPartOperation },
   {
     method: "patch",

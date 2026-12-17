@@ -272,6 +272,11 @@ type Copy = {
   missingUnit: string;
   divisible: string;
   divisibleHint: string;
+  minimumStock: string;
+  minimumStockPlaceholder: string;
+  minimumStockHint: string;
+  invalidMinimumStock: string;
+  filterBelowMinimum: string;
   partHasFractionalStock: string;
   invalidCategory: string;
   secondaryWithoutPrimary: string;
@@ -368,7 +373,7 @@ type ListPage<TItem> = {
 };
 
 type PartDialogTab = "details" | "attributes";
-type PartFormField = "catalogNumber" | "manufacturerName" | "unitId" | "divisible" | "primaryCategoryId" | "secondaryCategoryId" | "submit" | "delete";
+type PartFormField = "catalogNumber" | "manufacturerName" | "unitId" | "divisible" | "minimumStock" | "primaryCategoryId" | "secondaryCategoryId" | "submit" | "delete";
 type PartFormErrors = Partial<Record<PartFormField, string>>;
 type MatchingDialogState = {
   provider: SupplierProviderKey;
@@ -462,6 +467,7 @@ export function PartsListClient({
   // until the user sets it; on edit it keeps the part's own setting.
   const [dialogDivisible, setDialogDivisible] = useState(false);
   const [dialogDivisibleTouched, setDialogDivisibleTouched] = useState(false);
+  const [dialogMinimumStock, setDialogMinimumStock] = useState("");
   const [dialogPrimaryCategoryId, setDialogPrimaryCategoryId] = useState("");
   const [dialogSecondaryCategoryId, setDialogSecondaryCategoryId] = useState("");
   const [dialogDefaultLocationId, setDialogDefaultLocationId] = useState("");
@@ -649,6 +655,14 @@ export function PartsListClient({
         defaultVisible: false
       },
       {
+        // Parts below their minimum stock, counting what is on order (#415).
+        id: "lowStock",
+        label: copy.filterBelowMinimum,
+        type: "boolean",
+        urlParam: "lowStock",
+        defaultVisible: false
+      },
+      {
         // Archived parts are hidden unless this filter asks for them (#410).
         id: "archived",
         label: copy.filterByArchived,
@@ -696,7 +710,7 @@ export function PartsListClient({
     // workspaceAttributes are the actual data deps; including all filter def inline functions would
     // cause re-renders on every render — useMemo stabilizes the array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, copy.filterByArchived, copy.archivedFilterActive, copy.archivedFilterArchived, copy.archivedFilterAll, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
+    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, copy.filterBelowMinimum, copy.filterByArchived, copy.archivedFilterActive, copy.archivedFilterArchived, copy.archivedFilterAll, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
   );
 
   const {
@@ -863,6 +877,7 @@ export function PartsListClient({
       addManufacturerSuggestion(result.part.manufacturerName);
       setEditingPart(result.part);
       setDialogDescription(result.part.description ?? "");
+      setDialogMinimumStock(result.part.minimumStock ?? "");
       setDialogManufacturerName(result.part.manufacturerName);
       setDialogActiveTab("details");
       setDialogAttributeValues(getPartAttributeValueState(result.part));
@@ -972,6 +987,7 @@ export function PartsListClient({
       setDialogUnitId(part.unitId);
       setDialogDivisible(part.divisible);
       setDialogDivisibleTouched(true);
+      setDialogMinimumStock(part.minimumStock ?? "");
       setDialogPrimaryCategoryId(part.primaryCategoryId ?? "");
       setDialogSecondaryCategoryId(part.secondaryCategoryId ?? "");
       setDialogDefaultLocationId(part.defaultLocationId ?? "");
@@ -992,6 +1008,7 @@ export function PartsListClient({
       setDialogUnitId("");
       setDialogDivisible(false);
       setDialogDivisibleTouched(false);
+      setDialogMinimumStock("");
       setDialogPrimaryCategoryId(defaultPrimaryCategoryId);
       setDialogSecondaryCategoryId("");
       setDialogDefaultLocationId("");
@@ -1152,6 +1169,7 @@ export function PartsListClient({
       setDialogUnitId(part.unitId);
       setDialogDivisible(part.divisible);
       setDialogDivisibleTouched(true);
+      setDialogMinimumStock(part.minimumStock ?? "");
       setDialogPrimaryCategoryId(part.primaryCategoryId ?? "");
       setDialogSecondaryCategoryId(part.secondaryCategoryId ?? "");
       setDialogDefaultLocationId(part.defaultLocationId ?? "");
@@ -1477,6 +1495,7 @@ export function PartsListClient({
     formData.set("manufacturerName", dialogManufacturerName);
     formData.set("unitId", dialogUnitId);
     formData.set("divisible", dialogDivisible ? "true" : "false");
+    formData.set("minimumStock", dialogMinimumStock.trim());
     formData.set("description", dialogDescription);
     formData.set("primaryCategoryId", dialogPrimaryCategoryId);
     formData.set("secondaryCategoryId", dialogSecondaryCategoryId);
@@ -1832,6 +1851,14 @@ export function PartsListClient({
                     {copy.balance}:
                   </span>{" "}
                   {selectedPart.balanceQuantity}
+                </p>
+              ) : null}
+              {selectedPart.minimumStock !== null ? (
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  <span className="font-semibold text-[var(--color-text-primary)]">
+                    {copy.minimumStock}:
+                  </span>{" "}
+                  {selectedPart.minimumStock}
                 </p>
               ) : null}
               <section className="grid gap-2">
@@ -2221,6 +2248,11 @@ export function PartsListClient({
                       setDialogDivisible(value);
                       setDialogDivisibleTouched(true);
                       clearPartFieldError(setDialogFieldErrors, "divisible");
+                    }}
+                    minimumStock={dialogMinimumStock}
+                    onMinimumStockChange={(value) => {
+                      setDialogMinimumStock(value);
+                      clearPartFieldError(setDialogFieldErrors, "minimumStock");
                     }}
                     manufacturerSuggestions={currentManufacturerSuggestions}
                     partCategories={partCategories}
@@ -2903,6 +2935,10 @@ function getPartFormErrors(copy: Copy, error: string): PartFormErrors {
     return { divisible: copy.partHasFractionalStock };
   }
 
+  if (error === "invalid-minimum-stock") {
+    return { minimumStock: copy.invalidMinimumStock };
+  }
+
   if (error === "secondary-without-primary") {
     return { secondaryCategoryId: copy.secondaryWithoutPrimary };
   }
@@ -2942,6 +2978,7 @@ function getFirstTabWithErrors(errors: PartFormErrors): PartDialogTab | null {
     errors.catalogNumber ||
     errors.manufacturerName ||
     errors.unitId ||
+    errors.minimumStock ||
     errors.primaryCategoryId ||
     errors.secondaryCategoryId
   ) {
@@ -3052,6 +3089,8 @@ function PartDetailsFields({
   units,
   divisible,
   onDivisibleChange,
+  minimumStock,
+  onMinimumStockChange,
   manufacturerSuggestions,
   partCategories,
   primaryCategoryId,
@@ -3085,6 +3124,8 @@ function PartDetailsFields({
   units: UnitListItem[];
   divisible: boolean;
   onDivisibleChange: (divisible: boolean) => void;
+  minimumStock: string;
+  onMinimumStockChange: (minimumStock: string) => void;
   manufacturerSuggestions: ManufacturerSuggestion[];
   partCategories: PartCategoryListItem[];
   primaryCategoryId: string;
@@ -3516,6 +3557,27 @@ function PartDetailsFields({
         </label>
         <p className={`text-xs ${errors.divisible ? "text-[var(--color-error)]" : "text-[var(--color-text-muted)]"}`}>
           {errors.divisible ?? copy.divisibleHint}
+        </p>
+      </div>
+      <div className="grid gap-1">
+        <label
+          className="grid gap-1.5 text-sm font-medium text-[var(--color-text-secondary)]"
+          htmlFor="part-dialog-minimum-stock"
+        >
+          {copy.minimumStock}
+          <input
+            className="min-h-9 w-40 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+            disabled={disabled}
+            id="part-dialog-minimum-stock"
+            inputMode="decimal"
+            placeholder={copy.minimumStockPlaceholder}
+            type="text"
+            value={minimumStock}
+            onChange={(event) => onMinimumStockChange(event.currentTarget.value)}
+          />
+        </label>
+        <p className={`text-xs ${errors.minimumStock ? "text-[var(--color-error)]" : "text-[var(--color-text-muted)]"}`}>
+          {errors.minimumStock ?? copy.minimumStockHint}
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3">

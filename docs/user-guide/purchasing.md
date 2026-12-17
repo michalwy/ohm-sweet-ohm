@@ -34,6 +34,11 @@ Click **Add multiple items** (next to **Add item** in the detail panel) to open 
 - **Back** returns to step 1 with your selection and any quantities you already entered preserved.
 - If a selected part is already on the list, its existing quantity is incremented rather than creating a duplicate line.
 
+### Restocking Parts Below Their Minimum
+
+**Low Stock** lists the parts below their minimum stock and adds what is missing to a shopping list
+in one step; see *Minimum stock and Low Stock* in [Parts](parts.md).
+
 ### Converting Items To A Purchase Order
 
 1. Select one or more items using the checkboxes in the detail panel. Items already on a purchase order have a disabled checkbox and cannot be re-converted.

@@ -28,6 +28,8 @@ export type PartsListItem = {
   isArchived: boolean;
   /** Takes fractional quantities in BOMs, builds and stock movements (#418). */
   divisible: boolean;
+  /** The minimum stock (#415); null when the part has none. */
+  minimumStock: string | null;
   valueDisplayValue: string | null;
   primaryCategoryId: string | null;
   primaryCategoryPath: string | null;
@@ -71,6 +73,11 @@ export type PartsListFilters = {
   archivedFilter?: PartArchivedFilter | null;
   /** Serialized NumericFilter for the Part.currentStock field, e.g. "gte:5". */
   stockQuantityFilter?: string | null;
+  /**
+   * "true": only parts below their minimum stock, counting what is on order (#415); "false": only
+   * parts that are not (no minimum, or at or above it); anything else: no filter.
+   */
+  lowStockFilter?: string | null;
   /** Per-attribute filter values keyed by attributeId.
    *  Value format: text string for TEXT, serialized NumericFilter for NUMBER/QUANTITY,
    *  "true"/"false" for BOOLEAN, choiceOptionId or FILTER_NONE_SENTINEL for CHOICE. */
@@ -437,6 +444,7 @@ const partListSelect = {
   valueSortNumber: true,
   isArchived: true,
   divisible: true,
+  minimumStock: true,
   manufacturer: {
     select: {
       name: true,
@@ -977,6 +985,7 @@ function mapPartListItem({
     isAssembled: part.assembledByDesign !== null,
     isArchived: part.isArchived,
     divisible: part.divisible,
+    minimumStock: part.minimumStock?.toString() ?? null,
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId
@@ -1263,6 +1272,12 @@ function getPartsListWhere({
   );
   if (stockQtyCondition) {
     conditions.push(stockQtyCondition);
+  }
+
+  if (filters.lowStockFilter === "true") {
+    conditions.push({ lowStockGapQty: { gt: 0 } });
+  } else if (filters.lowStockFilter === "false") {
+    conditions.push({ OR: [{ lowStockGapQty: null }, { lowStockGapQty: { lte: 0 } }] });
   }
 
   return {

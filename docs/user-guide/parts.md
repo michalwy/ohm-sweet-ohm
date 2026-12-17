@@ -40,6 +40,24 @@ the part's own, and changing the part's unit later does not change it. A part ca
 divisible while it holds a fractional quantity — in stock, allocated to a build or reserved by one;
 bring it to whole numbers first.
 
+### Minimum stock and Low Stock
+
+A part can have a **minimum stock**: the quantity below which it needs buying. Set it in the part
+dialog's **Minimum stock** field; leave it empty for no minimum. It is 0 or more, and a whole number
+unless the part is divisible (a part with a fractional minimum cannot stop being divisible). The part
+details panel shows it.
+
+A part is **low** when what is in stock plus what is on order (on purchase orders marked ordered)
+is below its minimum. **Low Stock** (under **Inventory** in the navigation) lists every low part,
+archived parts left out, with its minimum, what is in stock, on order and already on shopping lists,
+and the **gap**: minimum − in stock − on order. **Add to shopping list** on a row, or on the parts
+you select, adds each part's gap to a shopping list you choose or create; the gap is worked out again
+when you add it, so a part that is no longer low is skipped. What is already on shopping lists is
+shown but not subtracted from the gap: check it before adding so a part is not bought twice.
+
+The parts list's **Below minimum stock** filter (one of the optional filters) shows only the low
+parts, or with **No** only the parts that are not.
+
 Yes/no (boolean) attribute values are shown as icons rather than text: a green check mark for yes and a grey cross for no, in the parts list, the part picker and the part details panel. Hover an icon to see its value as text.
 
 ### Filtering The Parts List

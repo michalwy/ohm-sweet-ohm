@@ -44,6 +44,7 @@ export const partSchema = linkedRecord("part", z.object({
     .describe(
       "Takes fractional quantities."
     ),
+  minimumStock: decimalString("Minimum stock; null for none"),
   isArchived: z
     .boolean()
     .describe(
@@ -221,6 +222,10 @@ const partWriteFields = {
     .describe(
       "Takes fractions (default: the unit's)."
     ),
+  minimumStock: z
+    .string()
+    .nullable()
+    .describe("Minimum stock, a decimal string ≥ 0, whole unless divisible; null for none."),
   attributeValues: z
     .record(z.string(), z.string().nullable())
     .describe(attributeValuesInputDescription)
@@ -240,6 +245,7 @@ export const createPartOperation = defineOperation({
     secondaryCategoryId: partWriteFields.secondaryCategoryId.optional(),
     defaultLocationId: partWriteFields.defaultLocationId.optional(),
     divisible: partWriteFields.divisible.optional(),
+    minimumStock: partWriteFields.minimumStock.optional(),
     attributeValues: partWriteFields.attributeValues.optional(),
     supplierMatching: supplierMatchingInputSchema.optional()
   }),
@@ -261,6 +267,7 @@ export const updatePartOperation = defineOperation({
     secondaryCategoryId: partWriteFields.secondaryCategoryId.optional(),
     defaultLocationId: partWriteFields.defaultLocationId.optional(),
     divisible: partWriteFields.divisible.optional(),
+    minimumStock: partWriteFields.minimumStock.optional(),
     attributeValues: partWriteFields.attributeValues.optional(),
     isArchived: z
       .boolean()
@@ -279,4 +286,30 @@ export const deletePartOperation = defineOperation({
   permission: "parts:write",
   input: z.object({ id: partIdInput }),
   output: z.object({ id: z.string().describe("The deleted part's id.") })
+});
+
+const quantity = (what: string) => z.string().describe(`${what}, a decimal string.`);
+
+export const listLowStockPartsOperation = defineOperation({
+  name: "list_low_stock_parts",
+  description:
+    "Parts below their minimum stock: in stock plus on order is less than the minimum (archived parts left out). gap is what to buy; add it with add_shopping_list_items.",
+  permission: "parts:read",
+  input: z.object({
+    cursor: listPageInputShape.cursor,
+    pageSize: listPageInputShape.pageSize
+  }),
+  output: listPageOutputSchema(
+    z.object({
+      partId: z.string().describe("The part's id."),
+      catalogNumber: z.string().describe("The part's catalog number."),
+      manufacturerName: z.string().describe("The part's manufacturer."),
+      description: z.string().nullable().describe("The part's description; null when none."),
+      minimumStock: quantity("The minimum"),
+      currentStock: quantity("In stock"),
+      onOrderQuantity: quantity("On open orders"),
+      plannedQuantity: quantity("On shopping lists"),
+      gap: quantity("Minimum − in stock − on order")
+    })
+  )
 });

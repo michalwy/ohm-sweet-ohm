@@ -184,7 +184,7 @@ describe("MCP shared output shapes (#347)", async () => {
     assert.deepEqual((schema.properties as JsonObject).order, {
       type: "object",
       description:
-        "The order after the change. A purchase order: the same object as the result of get_purchase_order, whose output schema describes every field."
+        "The order after the change. A purchase order: same as the result of get_purchase_order."
     });
   });
 });

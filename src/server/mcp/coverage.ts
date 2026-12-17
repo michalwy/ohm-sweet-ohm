@@ -193,6 +193,10 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     deletePart: { tool: "delete_part" },
     setPartArchived: { tool: "update_part" }
   },
+  // The low-stock page adds each part's gap; an agent reads the gap from list_low_stock_parts (#415).
+  "src/server/parts/lowStockActions.ts": {
+    addLowStockToShoppingListForWorkspace: { tool: "add_shopping_list_items" }
+  },
   "src/server/parts/listActions.ts": {
     getPartsListFilterDataForWorkspace: {
       excluded: `UI-only helper: filter options of the parts list (${UI_HELPER}).`
@@ -335,6 +339,7 @@ export const pageCoverage: PageCoverageMap = {
   "src/app/w/[workspaceSlug]/units/page.tsx": { tools: ["list_units"] },
   "src/app/w/[workspaceSlug]/locations/page.tsx": { tools: ["list_locations", "get_location", "get_location_stock"] },
   "src/app/w/[workspaceSlug]/stock-value/page.tsx": { tools: ["get_stock_value_report"] },
+  "src/app/w/[workspaceSlug]/low-stock/page.tsx": { tools: ["list_low_stock_parts"] },
   "src/app/w/[workspaceSlug]/organizations/page.tsx": { tools: ["list_organizations", "get_organization"] },
   "src/app/w/[workspaceSlug]/shopping-lists/page.tsx": { tools: ["list_shopping_lists", "get_shopping_list"] },
   "src/app/w/[workspaceSlug]/purchase-orders/page.tsx": {
