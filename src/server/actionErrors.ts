@@ -1,3 +1,4 @@
+import { retryableErrorCode } from "./db/retryableErrors";
 import { stockRuleErrorCode } from "./db/stockRules";
 
 /**
@@ -11,10 +12,10 @@ import { stockRuleErrorCode } from "./db/stockRules";
  * `toOperationFailure` (`src/server/api/execute.ts`).
  */
 export function toActionErrorCode(error: unknown, fallback: string): string {
-  const stockRule = stockRuleErrorCode(error);
+  const databaseCode = stockRuleErrorCode(error) ?? retryableErrorCode(error);
 
-  if (stockRule) {
-    return stockRule;
+  if (databaseCode) {
+    return databaseCode;
   }
 
   if (error instanceof Error && actionErrorCode.test(error.message)) {

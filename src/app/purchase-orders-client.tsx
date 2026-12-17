@@ -479,6 +479,7 @@ type Copy = {
   locationRequired: string;
   invalidInput: string;
   fractionalQuantityNotAllowed: string;
+  concurrentChangeTryAgain: string;
   orderNumberTaken: string;
   permissionDenied: string;
   databaseUnavailable: string;
@@ -3134,5 +3135,6 @@ function getErrorMsg(copy: Copy, error: string) {
   if (error === "order-locked-after-receipt") return copy.orderLockedNotice;
   if (error === "duplicate-order-number") return copy.orderNumberTaken;
   if (error === "fractional-quantity-not-allowed") return copy.fractionalQuantityNotAllowed;
+  if (error === "concurrent-change-try-again") return copy.concurrentChangeTryAgain;
   return copy.invalidInput;
 }

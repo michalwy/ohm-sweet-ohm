@@ -8,6 +8,7 @@ import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { parseDesignatorRange } from "@/lib/designators";
+import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 import {
   distributeAllocations,
   suggestAllocation,
@@ -1800,13 +1801,13 @@ export async function createBuild({
       }
     }
 
+    // Every part it touches in one statement, in id order (#463).
+    await lockParts(tx, workspaceId, [...allocatedByPart.keys(), created.designRevision.design.outputPartId]);
     if (allocatedByPart.size > 0) {
-      await lockParts(tx, workspaceId, [...allocatedByPart.keys()]);
       for (const [partId, quantity] of allocatedByPart) {
         await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: quantity } } });
       }
     }
-    await lockParts(tx, workspaceId, [created.designRevision.design.outputPartId]);
     await tx.part.update({
       where: { id: created.designRevision.design.outputPartId },
       data: { plannedQty: { increment: targetQuantity } }
@@ -1831,6 +1832,7 @@ export async function deleteBuild({
 
   return runBuildTransaction(async (tx) => {
     await lockBuildOrThrow(tx, workspaceId, buildId);
+    await lockBuildParts(tx, workspaceId, buildId);
     const build = await tx.build.findFirstOrThrow({
       where: { id: buildId, workspaceId },
       select: {
@@ -2149,6 +2151,7 @@ export async function startBuild({
       // The build row is locked before its state is read, so of two overlapping starts the second
       // sees STARTED and is refused instead of reserving twice (#371).
       await lockBuildOrThrow(tx, workspaceId, buildId);
+      await lockBuildParts(tx, workspaceId, buildId);
       const build = await loadBuildForTransition(tx, workspaceId, buildId);
       if (!build) throw new BuildActionError("build-not-found");
       if (build.state !== "ALLOCATING") throw new BuildActionError("invalid-build-transition");
@@ -2576,6 +2579,7 @@ export async function closeBuild({
   return runBuildTransaction(
     async (tx) => {
       await lockBuildOrThrow(tx, workspaceId, buildId);
+      await lockBuildParts(tx, workspaceId, buildId);
       const build = await loadBuildForAssembly(tx, workspaceId, buildId);
       if (build.state !== "STARTED" && build.state !== "IN_PROGRESS") {
         throw new BuildActionError("invalid-build-transition");
@@ -2654,6 +2658,7 @@ export async function assembleDesignator({
       // same row the second sees it assembled, and completion is decided by one request at a time
       // (#371).
       await lockBuildOrThrow(tx, workspaceId, buildId);
+      await lockBuildParts(tx, workspaceId, buildId);
       const assignment = await tx.buildDesignatorAssignment.findFirstOrThrow({
         where: { id: assignmentId, workspaceId },
         select: {
@@ -2710,6 +2715,7 @@ export async function assembleBuildUnit({
       // Lock the build before reading which rows are still unassembled, so an overlapping request
       // for the same unit finds none left instead of issuing them again (#371).
       await lockBuildOrThrow(tx, workspaceId, buildId);
+      await lockBuildParts(tx, workspaceId, buildId);
       const build = await loadBuildForAssembly(tx, workspaceId, buildId);
       if (build.state !== "STARTED" && build.state !== "IN_PROGRESS") {
         throw new BuildActionError("invalid-build-transition");
@@ -2942,6 +2948,7 @@ export async function cancelBuild({
     // The state and what remains held are read after the build row is locked, so of two
     // overlapping cancels the second sees CANCELLED and is refused instead of releasing twice (#371).
     await lockBuildOrThrow(tx, workspaceId, buildId);
+    await lockBuildParts(tx, workspaceId, buildId);
     const build = await tx.build.findFirstOrThrow({
       where: { id: buildId, workspaceId },
       select: {
@@ -3279,18 +3286,39 @@ function splitPartLocationKey(key: string): { partId: string; locationId: string
   return { partId: key.slice(0, index), locationId: key.slice(index + 2) };
 }
 
+/**
+ * Locks every part a build touches — its allocations' and designators' parts and its output part —
+ * in one statement, in id order, right after the build's own lock (#463). Its later steps (issues,
+ * releases, the output's receipt) then only take locks it already holds, so it cannot deadlock with
+ * another request that changes the same parts, such as a receipt or a stock-take.
+ */
+async function lockBuildParts(tx: Prisma.TransactionClient, workspaceId: string, buildId: string) {
+  const rows = await tx.$queryRaw<Array<{ partId: string }>>`
+    SELECT a."partId" AS "partId"
+    FROM "BuildDesignatorAssignment" a
+    JOIN "BuildLineItem" l ON l.id = a."buildLineItemId"
+    WHERE l."buildId" = ${buildId} AND a."partId" IS NOT NULL
+    UNION
+    SELECT al."partId"
+    FROM "BuildLineAllocation" al
+    JOIN "BuildLineItem" l ON l.id = al."buildLineItemId"
+    WHERE l."buildId" = ${buildId}
+    UNION
+    SELECT d."outputPartId"
+    FROM "Build" b
+    JOIN "DesignRevision" r ON r.id = b."designRevisionId"
+    JOIN "Design" d ON d.id = r."designId"
+    WHERE b.id = ${buildId}
+  `;
+  await lockParts(tx, workspaceId, rows.map((row) => row.partId));
+}
+
 async function lockParts(
   tx: Prisma.TransactionClient,
   workspaceId: string,
-  partIds: string[]
+  partIds: Iterable<string | null>
 ): Promise<void> {
-  if (partIds.length === 0) return;
-  await tx.$queryRaw`
-    SELECT id FROM "Part"
-    WHERE "workspaceId" = ${workspaceId} AND id IN (${Prisma.join(partIds)})
-    ORDER BY id
-    FOR UPDATE
-  `;
+  await lockPartsInIdOrder(tx, workspaceId, partIds);
 }
 
 /**

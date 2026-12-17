@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
+import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 import {
   getPurchaseOrderCreateDefaults,
   lockPurchaseOrder,
@@ -394,6 +395,9 @@ export async function deleteShoppingList(input: {
         purchaseOrderItems: { select: { id: true }, take: 1 }
       }
     });
+
+    // Every part it changes, in one statement, in id order (#463).
+    await lockPartsInIdOrder(tx, input.workspaceId, items.map((item) => item.partId));
 
     await tx.shoppingList.delete({ where: { id: input.listId } });
 
