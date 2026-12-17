@@ -15,16 +15,19 @@ transfers and adjustments. To correct a count, record a movement; stock is never
 3. Call `get_location_stock` for what it holds: each part with its stock and available quantity
    there. An organizational location never holds stock itself; pass `includeSublocations` to see
    everything below it, one row per part and location.
-4. Compare with what the user counted, and show them every difference before changing anything.
-   For one part's stock everywhere, `get_part_stock_balances` lists it per location, and
-   `list_inventory_entries` its movement history.
-5. Correct each difference with `create_inventory_entry`, only once the user confirms:
-   - parts that are really in another location: a `TRANSFER` from where OSO has them to where
-     they are;
-   - a count that is simply different: an `ADJUSTMENT` at this location by the difference
-     (negative to lower the stock), with `adjustmentReason` `STOCK_TAKE`.
-   Stock at a location never goes below zero, the location must be assignable and not archived,
-   and a part that is not divisible takes whole quantities only.
+4. Compare with what the user counted with `post_stock_take` and `previewOnly: true`: send each
+   counted part (`partId`, `countedQuantity`; a part found there but not recorded may be added) and
+   get, per part, the recorded quantity, the difference and anything that blocks posting. Show the
+   user every difference before changing anything. For one part's stock everywhere,
+   `get_part_stock_balances` lists it per location, and `list_inventory_entries` its movement history.
+5. Correct the differences only once the user confirms:
+   - parts that are really in another location: a `TRANSFER` with `create_inventory_entry` from where
+     OSO has them to where they are, before the count is posted;
+   - counts that are simply different: `post_stock_take` again without `previewOnly`, which records
+     one `STOCK_TAKE` adjustment per difference, all of them or none. Parts not sent stay as
+     recorded. A line below what started builds reserved there, or a fraction of a part that is not
+     divisible, blocks the whole count (`stock-take-blocked`).
+   The location must be assignable and not archived; stock never goes below zero.
 6. Report the corrections recorded and the location's stock afterwards.
 
 **Available** is stock minus what started builds have reserved there; `get_part_build_allocations`

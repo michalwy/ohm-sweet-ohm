@@ -7,6 +7,7 @@ import type { OperationImplementation } from "@/server/api/execute";
 import {
   createInventoryEntryImplementation,
   getLocationStockImplementation,
+  postStockTakeImplementation,
   getPartStockBalancesImplementation,
   getStockValueReportImplementation,
   listInventoryEntriesImplementation
@@ -231,6 +232,10 @@ export const mcpTools: McpTool[] = [
     idempotent: true
   }),
   defineMcpTool("Stock stored at a location", getLocationStockImplementation, { readOnly: true }),
+  defineMcpTool("Stock-take of a location", postStockTakeImplementation, {
+    readOnly: false,
+    destructive: false
+  }),
   defineMcpTool("Stock value report", getStockValueReportImplementation, { readOnly: true }),
   defineMcpTool("Record a stock movement", createInventoryEntryImplementation, {
     readOnly: false,

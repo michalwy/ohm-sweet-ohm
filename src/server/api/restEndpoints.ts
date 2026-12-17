@@ -44,6 +44,7 @@ import {
 import {
   createInventoryEntryOperation,
   getLocationStockOperation,
+  postStockTakeOperation,
   getPartStockBalancesOperation,
   getStockValueReportOperation,
   listInventoryEntriesOperation
@@ -379,6 +380,13 @@ export const restEndpoints: RestEndpoint[] = [
     summary: "Stock stored at a location",
     tag: "Inventory",
     operation: getLocationStockOperation
+  },
+  {
+    method: "post",
+    path: "/locations/{id}/stock-take",
+    summary: "Stock-take of a location",
+    tag: "Inventory",
+    operation: postStockTakeOperation
   },
   {
     method: "get",

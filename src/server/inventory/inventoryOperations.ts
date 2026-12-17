@@ -64,7 +64,7 @@ export const inventoryEntrySchema = z.object({
 export const createInventoryEntryOperation = defineOperation({
   name: "create_inventory_entry",
   description:
-    "Record a stock movement of a part: a receipt, issue, transfer or adjustment. Locations must be assignable and not archived; stock at a location never goes below zero (insufficient-stock); an issue or a negative adjustment cannot take stock a started build has reserved there (stock-reserved-by-build, whose details give the free quantity and the builds holding the rest), while a transfer carries those reservations along; fractions only for divisible parts. A receipt or positive adjustment is valued at the part's average cost.",
+    "Record a stock movement of a part: receipt, issue, transfer or adjustment. Locations must be assignable and not archived; stock never goes below zero (insufficient-stock); an issue or negative adjustment cannot take stock a started build reserved there (stock-reserved-by-build, details name the free quantity and builds); a transfer carries reservations along; fractions only for divisible parts. Stock brought in without a cost is valued at the average.",
   permission: "inventory:write",
   input: z.object({
     partId: partIdSchema,
@@ -166,30 +166,24 @@ const stockValuePartSchema = z.object({
   catalogNumber: z.string().describe("The part's catalog number."),
   manufacturerName: z.string().describe("The part's manufacturer."),
   description: z.string().nullable().describe("The part's description; null when none."),
-  quantity: z.string().describe("The on-hand quantity counted in this group, a decimal string."),
-  unitCost: z
-    .string()
-    .describe("The part's average net cost per unit in the primary currency, 2 to 4 decimal places."),
-  value: z
-    .string()
-    .describe("quantity × unitCost in the primary currency, rounded to 2 decimal places.")
+  quantity: z.string().describe("On-hand quantity in this group."),
+  unitCost: z.string().describe("Average net unit cost, primary currency."),
+  value: z.string().describe("quantity × unitCost, 2 decimals.")
 });
 
 const stockValueGroupShape = {
-  value: z
-    .string()
-    .describe("The group's total value in the primary currency, rounded to 2 decimal places."),
-  partCount: z.number().int().describe("How many costed parts make up the value."),
+  value: z.string().describe("The group's value, 2 decimals."),
+  partCount: z.number().int().describe("Costed parts in the value."),
   parts: z
     .array(stockValuePartSchema)
     .optional()
-    .describe("The parts that make up the value, highest value first; present only with includeParts.")
+    .describe("Its parts, highest value first; only with includeParts.")
 };
 
 export const getStockValueReportOperation = defineOperation({
   name: "get_stock_value_report",
   description:
-    "What the stock is worth: the total net value of on-hand stock, and the value per part category (the part's primary category) and per storage location (where the stock sits), in the workspace's primary currency. Value = on-hand quantity × the part's average net cost. Parts that have stock but no average cost are not counted; they are listed in partsWithoutCost.",
+    "Net value of on-hand stock (quantity × the part's average net cost) in the primary currency: total, per primary category and per storage location. Parts with stock but no average cost are left out and listed in partsWithoutCost.",
   permission: "inventory:read",
   input: z.object({
     includeParts: z
@@ -242,5 +236,49 @@ export const getStockValueReportOperation = defineOperation({
         })
       )
       .describe("Parts that have stock but no average cost, so are left out of every value; by manufacturer and catalog number.")
+  })
+});
+
+export const STOCK_TAKE_PROBLEMS = [
+  "invalid-quantity",
+  "fractional-quantity-not-allowed",
+  "stock-reserved-by-build"
+] as const;
+
+export const postStockTakeOperation = defineOperation({
+  name: "post_stock_take",
+  description:
+    "Count parts at an assignable location (get_location_stock gives what is recorded): each count that differs becomes a STOCK_TAKE adjustment, all or none; parts not sent stay as they are. previewOnly records nothing. A line with a problem blocks posting (stock-take-blocked).",
+  permission: "inventory:write",
+  input: z.object({
+    id: z.string().min(1).describe("The location's id."),
+    counts: z
+      .array(
+        z.object({
+          partId: partIdSchema,
+          countedQuantity: quantitySchema.describe("What was counted there, 0 or more.")
+        })
+      )
+      .min(1)
+      .describe("Each part once; also parts not recorded there."),
+    note: z.string().nullish().describe("An optional note for every adjustment."),
+    previewOnly: z.boolean().optional().describe("Only return the differences; false when omitted.")
+  }),
+  output: z.object({
+    posted: z.boolean().describe("Whether the adjustments were recorded."),
+    adjustmentCount: z.number().int().describe("Counted parts with a difference."),
+    lines: z
+      .array(
+        z.object({
+          partId: z.string(),
+          catalogNumber: z.string(),
+          recordedQuantity: z.string(),
+          countedQuantity: z.string(),
+          difference: z.string().describe("counted − recorded"),
+          reservedQuantity: z.string().describe("Held there by started builds: the lowest count allowed."),
+          problem: z.enum(STOCK_TAKE_PROBLEMS).nullable()
+        })
+      )
+      .describe("Per counted part.")
   })
 });

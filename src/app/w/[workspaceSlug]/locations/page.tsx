@@ -129,7 +129,31 @@ const copy = {
   loadingStock: "Loading stock…",
   loadStockError: "Stock could not be loaded.",
   noStoredParts: "No parts are stored here.",
-  noStoredPartsWithSublocations: "No parts are stored here or in any sublocation."
+  noStoredPartsWithSublocations: "No parts are stored here or in any sublocation.",
+  stockTake: "Stock-take",
+  stockTakeTitle: "Stock-take",
+  stockTakeIntro:
+    "Enter what you counted. Parts you leave unchanged keep their recorded stock. Review the differences, then post them as stock-take adjustments, all at once.",
+  stockTakePart: "Part",
+  stockTakeRecorded: "Recorded",
+  stockTakeCounted: "Counted",
+  stockTakeDifference: "Difference",
+  stockTakeAddPart: "Add a part found here",
+  stockTakeSearchParts: "Search parts…",
+  stockTakeLoadingParts: "Loading parts…",
+  stockTakeNoMatchingParts: "No matching parts.",
+  stockTakeNote: "Note (optional)",
+  stockTakeReview: "Review differences",
+  stockTakeNoDifferences: "Every count matches the recorded stock.",
+  stockTakePost: "Post {count} adjustments",
+  stockTakePreviewTitle: "Differences",
+  stockTakeProblemReserved: "below the {reserved} that started builds have reserved here",
+  stockTakeProblemFraction: "this part takes whole numbers only",
+  stockTakeProblemInvalid: "enter a number of 0 or more",
+  stockTakeBlocked: "Some counts cannot be posted. Review the differences and correct them.",
+  stockTakeFailed: "The stock-take could not be completed. Nothing was changed; try again.",
+  stockTakePosted: "Stock-take posted: {count} adjustments.",
+  cancel: "Cancel"
 };
 
 type LocationsPageProps = {
@@ -163,12 +187,13 @@ export default async function LocationsPage({ params, searchParams }: LocationsP
     isDatabaseAvailable = false;
   }
 
-  const [canWriteLocations, canReadInventory] = isDatabaseAvailable
+  const [canWriteLocations, canReadInventory, canWriteInventory] = isDatabaseAvailable
     ? [
         actorHasPermission(context, "locations:write"),
-        actorHasPermission(context, "inventory:read")
+        actorHasPermission(context, "inventory:read"),
+        actorHasPermission(context, "inventory:write")
       ]
-    : [false, false];
+    : [false, false, false];
 
   return (
     <WorkspaceShell
@@ -187,6 +212,7 @@ export default async function LocationsPage({ params, searchParams }: LocationsP
 
       <LocationsClient
         canReadInventory={canReadInventory}
+        canWriteInventory={canWriteInventory}
         canWriteLocations={canWriteLocations}
         copy={copy}
         initialLocations={locations}
