@@ -28,6 +28,13 @@ made organizational; move or adjust its stock to zero first.
 A location cannot be moved under itself or under one of its own sublocations; OSO refuses the
 change instead of cutting that branch off the tree.
 
+Deleting a location is meant for one created by mistake. It is refused with "location in use"
+(`location-in-use`) while anything still refers to it: a part or the workspace naming it as default
+location, a stock movement into or out of it, or a build in any state — including completed and
+cancelled ones — naming it as its output location or as the source of an allocation or a
+designator. A location with sublocations is refused too. Archive a location you no longer use
+instead; its history stays.
+
 ## Workspace Default Location
 
 **Settings → Inventory** sets one storage location as the workspace's default location. It is the

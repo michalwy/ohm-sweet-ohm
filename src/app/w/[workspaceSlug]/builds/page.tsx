@@ -36,6 +36,8 @@ const copy: BuildsCopy = {
   unitsReceivedToast: "Units received into stock",
   buildHasNoFinishedUnits: "No unit is finished yet. Cancel the build instead.",
   noUnitsToReceive: "There is no finished unit to receive.",
+  nothingToAssemble: "This design revision has no designators, so there is nothing to assemble.",
+  sourceLocationRequired: "Choose the location to take the part from.",
   createdAt: "Created",
   close: "Close",
   cancel: "Cancel",

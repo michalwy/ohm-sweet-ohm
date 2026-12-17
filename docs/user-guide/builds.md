@@ -39,6 +39,10 @@ treatment: a numeric fraction and a progress bar. Columns can be shown, hidden, 
    default location, or, when the part has none, the
    [workspace default location](inventory.md#workspace-default-location).
 
+A revision whose BOM has no designators gives nothing to assemble, so OSO refuses to create a build
+of it ("nothing to assemble", `nothing-to-assemble`); starting such a build, made before this rule,
+is refused the same way. Add BOM lines to the revision first.
+
 Once a revision and target quantity are set, the dialog shows a **shortage preview** — which
 BOM lines cannot be fulfilled from available stock and which parts you would need to acquire or
 sub-build. This is informational and does not block creating the build. See
@@ -169,7 +173,9 @@ If the wrong part was actually used, choose **Change part** on a designator that
 assembled yet (on that unit) and pick any part that matches the line's specification (with its
 source location); the reservation moves to the new part for that unit only — other units of the
 same designator are unaffected. The new source location must have a unit of that part that no
-other build has reserved there. A unit is finished (complete) once every one of its designators is
+other build has reserved there. A source location is required: "no location" exists only while a
+build is allocating, so a reassignment without one is refused (`source-location-required`; through
+the API or an assistant, the location field is required). A unit is finished (complete) once every one of its designators is
 assembled.
 
 ### Receiving finished units

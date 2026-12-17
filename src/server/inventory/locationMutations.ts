@@ -264,12 +264,26 @@ async function assertLocationNotUsedByActiveBuild(workspaceId: string, locationI
   }
 }
 
+async function countBuildReferences(workspaceId: string, locationId: string) {
+  const [asOutput, asAllocationSource, asAssignmentSource] = await Promise.all([
+    prisma.build.count({ where: { workspaceId, outputLocationId: locationId } }),
+    prisma.buildLineAllocation.count({ where: { workspaceId, sourceLocationId: locationId } }),
+    prisma.buildDesignatorAssignment.count({ where: { workspaceId, sourceLocationId: locationId } })
+  ]);
+  return asOutput + asAllocationSource + asAssignmentSource;
+}
+
 export async function deleteStorageLocation(input: {
   workspaceId: string;
   locationId: string;
 }) {
-  const [childrenCount, partDefaultsCount, workspaceDefaultsCount, inventoryUsageCount] =
-    await Promise.all([
+  const [
+    childrenCount,
+    partDefaultsCount,
+    workspaceDefaultsCount,
+    inventoryUsageCount,
+    buildUsageCount
+  ] = await Promise.all([
       prisma.storageLocation.count({
         where: {
           workspaceId: input.workspaceId,
@@ -293,14 +307,22 @@ export async function deleteStorageLocation(input: {
           workspaceId: input.workspaceId,
           OR: [{ fromLocationId: input.locationId }, { toLocationId: input.locationId }]
         }
-      })
+      }),
+      // A build in any state that names the location, as its output or as the source of an
+      // allocation or a designator, keeps it (#465): the database would refuse the delete anyway.
+      countBuildReferences(input.workspaceId, input.locationId)
     ]);
 
   if (childrenCount > 0) {
     throw new Error("location-has-children");
   }
 
-  if (partDefaultsCount > 0 || workspaceDefaultsCount > 0 || inventoryUsageCount > 0) {
+  if (
+    partDefaultsCount > 0 ||
+    workspaceDefaultsCount > 0 ||
+    inventoryUsageCount > 0 ||
+    buildUsageCount > 0
+  ) {
     throw new Error("location-in-use");
   }
 

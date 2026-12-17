@@ -112,7 +112,7 @@ const copy = {
   actions: "Actions",
   invalidInput: "Check the location fields and try again.",
   duplicateLocationName: "A sibling location with this name already exists.",
-  locationInUse: "This location is used and cannot be deleted.",
+  locationInUse: "This location is used by a part, a movement or a build and cannot be deleted.",
   locationHasChildren: "Delete child locations before deleting this location.",
   locationHasStock:
     "This location still has stock. Move or adjust stock to zero before archiving it or making it organizational.",

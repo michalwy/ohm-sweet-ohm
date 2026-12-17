@@ -24,8 +24,10 @@ import { executeOperation } from "../../src/server/api/execute";
 import {
   closeBuildImplementation,
   getBuildImplementation,
+  reassignBuildDesignatorImplementation,
   receiveBuildUnitsImplementation
 } from "../../src/server/builds/buildApi";
+import { deleteStorageLocation } from "../../src/server/inventory/locationMutations";
 import {
   assembleBuildUnit,
   assembleDesignator,
@@ -1954,5 +1956,160 @@ describe("receiving finished units one by one (#419)", () => {
 
     const closed = await executeOperation(actor, closeBuildImplementation, { buildId });
     assert.deepEqual(closed, { ok: true, data: { buildId, state: "COMPLETED", received: [1] } });
+  });
+});
+
+describe("builds refuse states nothing can be done with (#465)", () => {
+  test("a started build's designator cannot be reassigned to no location", async () => {
+    const scenario = await createSplitScenario(uniqueSuffix(), {
+      designators: "R1, R2",
+      stockA: "10",
+      stockB: "10"
+    });
+    const buildId = await createBuildFor(scenario, 1);
+    const line = await firstLineId(buildId);
+    await setAllocations(scenario, line.id, [
+      { partId: scenario.partAId, sourceLocationId: scenario.locationAId, quantity: 2 }
+    ]);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+    const rowsOf = () =>
+      prisma.buildDesignatorAssignment.findMany({
+        where: { buildLineItem: { buildId } },
+        orderBy: [{ unitIndex: "asc" }, { designator: "asc" }],
+        select: { id: true, partId: true, sourceLocationId: true, assembled: true }
+      });
+    const rows = await rowsOf();
+    const before = {
+      rows,
+      partA: await partStock(scenario.workspaceId, scenario.partAId),
+      partB: await partStock(scenario.workspaceId, scenario.partBId)
+    };
+
+    const refused = await reassignDesignatorAssignment({
+      userId: scenario.userId,
+      workspaceId: scenario.workspaceId,
+      assignmentId: rows[0]!.id,
+      partId: scenario.partBId,
+      sourceLocationId: null
+    });
+    assert.deepEqual(refused, { ok: false, error: "source-location-required" });
+
+    // REST and MCP no longer offer "no location": the schema refuses it.
+    const actor = await resolveMemberActor({ userId: scenario.userId, workspace: { id: scenario.workspaceId } });
+    assert.ok(actor);
+    const viaApi = await executeOperation(actor, reassignBuildDesignatorImplementation, {
+      buildId,
+      assignmentId: rows[0]!.id,
+      partId: scenario.partBId,
+      sourceLocationId: null
+    });
+    assert.ok(!viaApi.ok);
+    assert.equal(viaApi.status, 400);
+    assert.equal(viaApi.error.code, "invalid-input");
+
+    assert.deepEqual(
+      {
+        rows: await rowsOf(),
+        partA: await partStock(scenario.workspaceId, scenario.partAId),
+        partB: await partStock(scenario.workspaceId, scenario.partBId)
+      },
+      before
+    );
+  });
+
+  test("a revision without designators cannot be built, and such a build cannot start", async () => {
+    const suffix = uniqueSuffix();
+    const { workspaceId, userId, unitId } = await createWorkspaceWithOwner(suffix);
+    const design = await createDesign({
+      userId,
+      workspaceId,
+      workspaceName: `Builds Workspace ${suffix}`,
+      name: "Empty board",
+      catalogNumber: `EMPTY-${suffix}`,
+      unitId
+    });
+    assert.ok(design.ok, JSON.stringify(design));
+    const revision = await prisma.designRevision.findFirstOrThrow({
+      where: { workspaceId, designId: design.id },
+      select: { id: true, design: { select: { outputPartId: true } } }
+    });
+    const outputLocation = await createLocation(workspaceId, `Output ${suffix}`, `output-${suffix}`);
+    const outputBefore = await partStock(workspaceId, revision.design.outputPartId);
+
+    const created = await createBuild({
+      userId,
+      workspaceId,
+      designRevisionId: revision.id,
+      targetQuantity: 2,
+      outputLocationId: outputLocation.id
+    });
+    assert.deepEqual(created, { ok: false, error: "nothing-to-assemble" });
+    assert.equal(await prisma.build.count({ where: { workspaceId } }), 0);
+    assert.deepEqual(await partStock(workspaceId, revision.design.outputPartId), outputBefore);
+
+    // A build made before the rule (no lines) is refused at start and stays allocating.
+    const legacy = await prisma.build.create({
+      data: {
+        workspaceId,
+        designRevisionId: revision.id,
+        targetQuantity: 2,
+        outputLocationId: outputLocation.id,
+        state: "ALLOCATING"
+      },
+      select: { id: true }
+    });
+    const started = await startBuild({ userId, workspaceId, buildId: legacy.id });
+    assert.deepEqual(started, { ok: false, error: "nothing-to-assemble" });
+    const after = await prisma.build.findUniqueOrThrow({ where: { id: legacy.id }, select: { state: true } });
+    assert.equal(after.state, "ALLOCATING");
+    assert.deepEqual(await partStock(workspaceId, revision.design.outputPartId), outputBefore);
+  });
+
+  test("a location any build refers to cannot be deleted, whatever the build's state", async () => {
+    const scenario = await createScenario(uniqueSuffix(), { stockAtSource: "6" });
+    const { buildId, lineId } = await createAndAllocateBuild(scenario, 1);
+    const started = await startBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(started.ok, JSON.stringify(started));
+    const cancelled = await cancelBuild({ userId: scenario.userId, workspaceId: scenario.workspaceId, buildId });
+    assert.ok(cancelled.ok, JSON.stringify(cancelled));
+
+    // Point each kind of reference of the cancelled build at its own, otherwise unused location.
+    const asAllocationSource = await createLocation(scenario.workspaceId, "Allocation only", "allocation-only");
+    const asDesignatorSource = await createLocation(scenario.workspaceId, "Designator only", "designator-only");
+    await prisma.buildLineAllocation.create({
+      data: {
+        workspaceId: scenario.workspaceId,
+        buildLineItemId: lineId,
+        partId: scenario.buildLinePartId,
+        sourceLocationId: asAllocationSource.id,
+        quantity: 1
+      }
+    });
+    await prisma.buildDesignatorAssignment.updateMany({
+      where: { buildLineItemId: lineId },
+      data: { sourceLocationId: asDesignatorSource.id }
+    });
+    assert.equal(
+      await prisma.buildLineAllocation.count({ where: { sourceLocationId: asAllocationSource.id } }) > 0,
+      true
+    );
+    assert.equal(
+      await prisma.buildDesignatorAssignment.count({ where: { sourceLocationId: asDesignatorSource.id } }) > 0,
+      true
+    );
+
+    for (const locationId of [scenario.outputLocationId, asAllocationSource.id, asDesignatorSource.id]) {
+      await assert.rejects(
+        deleteStorageLocation({ workspaceId: scenario.workspaceId, locationId }),
+        { message: "location-in-use" }
+      );
+      assert.ok(await prisma.storageLocation.findUnique({ where: { id: locationId } }));
+    }
+
+    // An unused location still goes.
+    const unused = await createLocation(scenario.workspaceId, "Unused", "unused");
+    await deleteStorageLocation({ workspaceId: scenario.workspaceId, locationId: unused.id });
+    assert.equal(await prisma.storageLocation.findUnique({ where: { id: unused.id } }), null);
   });
 });

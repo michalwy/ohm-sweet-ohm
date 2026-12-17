@@ -1692,6 +1692,10 @@ export async function createBuild({
     }
   });
   if (!revision) return { ok: false, error: "revision-not-found" };
+  // A revision without designators gives a build that can only be cancelled (#465).
+  if (revision.lineItems.every((line) => parseDesignatorRange(line.designators).quantity === 0)) {
+    return { ok: false, error: "nothing-to-assemble" };
+  }
 
   // Full ancestor path (e.g. "Passives » Resistors"), so the frozen snapshot doesn't lose context
   // if the category is later moved or renamed.
@@ -2148,6 +2152,10 @@ export async function startBuild({
       const build = await loadBuildForTransition(tx, workspaceId, buildId);
       if (!build) throw new BuildActionError("build-not-found");
       if (build.state !== "ALLOCATING") throw new BuildActionError("invalid-build-transition");
+      // Nothing to assemble: started, it could never be received or closed, only cancelled (#465).
+      if (build.lines.every((line) => line.designatorCount === 0)) {
+        throw new BuildActionError("nothing-to-assemble");
+      }
       if (!isFullyAllocated(build)) throw new BuildActionError("build-not-fully-allocated");
 
       const requiredByPart = buildRequirements(build);
@@ -2798,6 +2806,11 @@ export async function reassignDesignatorAssignment({
   if (assignment.assembled) {
     return { ok: false, error: "designator-already-assembled" };
   }
+  // A reservation of a started build needs a place to be taken from; "no location" exists only
+  // while a build is allocating (ADR 0025, #465).
+  if (!sourceLocationId) {
+    return { ok: false, error: "source-location-required" };
+  }
 
   const newPart = await prisma.part.findFirst({
     where: { id: partId, workspaceId },
@@ -2822,10 +2835,8 @@ export async function reassignDesignatorAssignment({
     }
   }
 
-  if (sourceLocationId) {
-    const error = await assertUsableLocation(workspaceId, sourceLocationId);
-    if (error) return { ok: false, error };
-  }
+  const locationError = await assertUsableLocation(workspaceId, sourceLocationId);
+  if (locationError) return { ok: false, error: locationError };
 
   // What the row takes: one piece, or the line's fraction (#418).
   const amount = assignment.quantity;
