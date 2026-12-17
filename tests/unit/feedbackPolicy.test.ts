@@ -5,6 +5,14 @@ import { getOperationJsonSchemas } from "../../src/server/api/operations";
 import * as feedbackOperations from "../../src/server/feedback/feedbackOperations";
 import {
   createFixedWindowLimiter,
+  FEEDBACK_REOPEN_DAYS,
+  isFixInBuild,
+  normalizeFixCommit,
+  reopenUntil,
+  reporterActions,
+  reporterStatus,
+  statusAfterAdminComment,
+  statusAfterReporterComment,
   feedbackContextSchema,
   feedbackSubmissionSchema,
   isGitHubIssueUrl,
@@ -86,7 +94,17 @@ describe("feedback rules (#325)", () => {
 
     assert.deepEqual(
       operations.map((operation) => operation.name).sort(),
-      ["admin_get_feedback", "admin_list_feedback", "admin_update_feedback", "send_feedback"]
+      [
+        "admin_comment_feedback",
+        "admin_get_feedback",
+        "admin_list_feedback",
+        "admin_update_feedback",
+        "comment_on_my_feedback",
+        "get_my_feedback",
+        "list_my_feedback",
+        "reopen_my_feedback",
+        "send_feedback"
+      ]
     );
 
     for (const operation of operations) {
@@ -94,6 +112,96 @@ describe("feedback rules (#325)", () => {
       const schemas = getOperationJsonSchemas(operation);
       assert.equal(schemas.input.type, "object");
       assert.equal(schemas.output.type, "object");
+    }
+  });
+});
+
+describe("following a report (#514)", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const fixAt = new Date("2026-12-10T12:00:00Z");
+  const olderBuild = new Date("2026-12-09T12:00:00Z");
+  const newerBuild = new Date("2026-12-11T12:00:00Z");
+  const open = { deliveredAt: null, closedAt: null, fixCommittedAt: null };
+
+  test("the reporter sees the triage statuses in their own words", () => {
+    assert.equal(reporterStatus({ ...open, status: "new" }, null), "new");
+    assert.equal(reporterStatus({ ...open, status: "triaged" }, null), "accepted");
+    assert.equal(reporterStatus({ ...open, status: "in_progress" }, null), "in_progress");
+    assert.equal(reporterStatus({ ...open, status: "waiting" }, null), "waiting");
+    assert.equal(reporterStatus({ ...open, status: "dismissed", closedAt: fixAt }, null), "closed");
+  });
+
+  test("a fix is done only where the build contains its commit", () => {
+    const resolved = { ...open, status: "resolved" as const, fixCommittedAt: fixAt };
+
+    assert.equal(isFixInBuild(fixAt, olderBuild), false);
+    assert.equal(isFixInBuild(fixAt, newerBuild), true);
+    assert.equal(isFixInBuild(fixAt, fixAt), true);
+    assert.equal(isFixInBuild(null, olderBuild), true, "no commit recorded: done when resolved");
+    assert.equal(isFixInBuild(fixAt, null), true, "a build that does not know its date: done");
+
+    assert.equal(reporterStatus(resolved, olderBuild), "fix_ready");
+    assert.equal(reporterStatus(resolved, newerBuild), "done");
+    assert.equal(reporterStatus({ ...resolved, deliveredAt: newerBuild }, olderBuild), "done", "once delivered, stays done");
+  });
+
+  test("a done or closed report can be reopened for 30 days, an open one commented on", () => {
+    const deliveredAt = new Date("2026-12-12T00:00:00Z");
+    const done = { status: "resolved" as const, deliveredAt, closedAt: deliveredAt, fixCommittedAt: fixAt };
+    const until = new Date(deliveredAt.getTime() + FEEDBACK_REOPEN_DAYS * day);
+
+    assert.deepEqual(reopenUntil(done), until);
+    assert.equal(reopenUntil({ ...open, status: "triaged" }), null);
+    assert.equal(reopenUntil({ ...done, deliveredAt: null }), null, "a fix not here yet cannot be reopened");
+
+    assert.deepEqual(reporterActions(done, newerBuild, until), {
+      status: "done",
+      canComment: false,
+      canReopen: true,
+      reopenUntil: until
+    });
+    assert.equal(reporterActions(done, newerBuild, new Date(until.getTime() + 1)).canReopen, false);
+
+    const dismissed = { ...open, status: "dismissed" as const, closedAt: deliveredAt };
+    assert.equal(reporterActions(dismissed, null, deliveredAt).canReopen, true);
+    assert.equal(reporterActions(dismissed, null, deliveredAt).canComment, false);
+
+    const fixReady = { ...open, status: "resolved" as const, closedAt: deliveredAt, fixCommittedAt: fixAt };
+    assert.deepEqual(reporterActions(fixReady, olderBuild, deliveredAt), {
+      status: "fix_ready",
+      canComment: true,
+      canReopen: false,
+      reopenUntil: null
+    });
+  });
+
+  test("a question waits on the reporter and their answer returns the report where it was", () => {
+    assert.deepEqual(statusAfterAdminComment("in_progress", undefined), { status: "waiting", resumeStatus: "in_progress" });
+    assert.deepEqual(statusAfterAdminComment("waiting", undefined), { status: "waiting", resumeStatus: undefined });
+    assert.deepEqual(statusAfterAdminComment("triaged", "in_progress"), { status: "in_progress", resumeStatus: null });
+
+    assert.equal(statusAfterReporterComment("waiting", "in_progress"), "in_progress");
+    assert.equal(statusAfterReporterComment("waiting", null), "triaged");
+    assert.equal(statusAfterReporterComment("in_progress", null), "in_progress");
+  });
+
+  test("a fix commit is a SHA and a committer time, both or neither", () => {
+    assert.equal(normalizeFixCommit({}), undefined);
+    assert.deepEqual(normalizeFixCommit({ sha: " ", committedAt: "" }), { fixCommitSha: null, fixCommittedAt: null });
+    assert.deepEqual(normalizeFixCommit({ sha: "ABCDEF1", committedAt: "2026-12-10T13:00:00+01:00" }), {
+      fixCommitSha: "abcdef1",
+      fixCommittedAt: fixAt
+    });
+
+    for (const bad of [
+      { sha: "abcdef1" },
+      { committedAt: "2026-12-10T12:00:00Z" },
+      { sha: "abc", committedAt: "2026-12-10T12:00:00Z" },
+      { sha: "xyz1234", committedAt: "2026-12-10T12:00:00Z" },
+      { sha: "abcdef1", committedAt: "yesterday" },
+      { sha: "abcdef1", committedAt: "2026-12-10" }
+    ]) {
+      assert.throws(() => normalizeFixCommit(bad), /invalid-fix-commit/, JSON.stringify(bad));
     }
   });
 });

@@ -195,7 +195,7 @@ describe("in-app feedback (#325)", () => {
     // Everyone may send feedback (#352); only an administrator reads it.
     assert.deepEqual(
       tools.map((tool) => tool.name).filter((name) => name.includes("feedback")),
-      ["send_feedback"]
+      ["send_feedback", "list_my_feedback", "get_my_feedback", "comment_on_my_feedback", "reopen_my_feedback"]
     );
     await assert.rejects(client.callTool({ name: "admin_list_feedback", arguments: {} }));
     await client.close();

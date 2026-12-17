@@ -688,6 +688,7 @@ model User {
   apiTokens               ApiToken[]
   oauthGrants             OAuthGrant[]
   feedbackReports         FeedbackReport[]
+  feedbackComments        FeedbackComment[]
   exchangeRatesSet        WorkspaceExchangeRate[]
   invitationsCreated      SignUpInvitation[]      @relation("SignUpInvitationCreatedBy")
   invitationsUsed         SignUpInvitation[]      @relation("SignUpInvitationUsedBy")
@@ -1344,39 +1345,91 @@ enum FeedbackKind {
   question
 }
 
+/// `new` and `triaged` keep their stored values; the reporter sees triaged as "Accepted", resolved as
+/// "Done" (or "Fix ready, awaiting release") and dismissed as "Closed without change" (#514, ADR 0041).
 enum FeedbackStatus {
   new
   triaged
+  in_progress
+  /// Waiting on the reporter: an administrator asked something.
+  waiting
+  resolved
+  dismissed
+}
+
+/// Who wrote a comment in a report's conversation (#514).
+enum FeedbackCommentAuthor {
+  reporter
+  admin
+}
+
+/// A plain comment, or the reason a reporter gave when reopening the report.
+enum FeedbackCommentKind {
+  comment
+  reopened
 }
 
 /// A report sent with "Send feedback" (#325): signed in or anonymous. It belongs to the instance,
 /// not to a workspace: only instance administrators list or change reports, and a submitter
 /// cannot read one back. Deleting the reporter or the workspace keeps the report, unlinked.
 model FeedbackReport {
-  id          String         @id @default(cuid())
-  kind        FeedbackKind
-  message     String
-  status      FeedbackStatus @default(new)
+  id             String                 @id @default(cuid())
+  kind           FeedbackKind
+  message        String
+  status         FeedbackStatus         @default(new)
   /// The GitHub issue the report became, set when it is triaged.
-  issueUrl    String?
+  issueUrl       String?
   /// The signed-in reporter; null for an anonymous report or once the account is deleted.
-  userId      String?
-  user        User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId         String?
+  user           User?                  @relation(fields: [userId], references: [id], onDelete: SetNull)
   /// The workspace the reporter was in, when they were in one and a member of it.
-  workspaceId String?
-  workspace   Workspace?     @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  workspaceId    String?
+  workspace      Workspace?             @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   /// The page, with credentials in its query string redacted.
-  path        String?
-  appVersion  String
+  path           String?
+  appVersion     String
   /// The rest of the diagnostic context (`feedbackContextSchema`): browser, window, locale, time
   /// zone, theme, the client's clock and the page's recent errors.
-  context     Json
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  context        Json
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  /// The triager's own note; never shown to the reporter (#514).
+  adminNote      String?
+  /// The fix's merge commit on `main` and its committer time (#514, ADR 0041): the reporter sees
+  /// "Done" once this instance runs a build whose commit is not older.
+  fixCommitSha   String?
+  fixCommittedAt DateTime?
+  /// When the report became resolved or dismissed; null while open.
+  closedAt       DateTime?
+  /// When a resolved report became "Done" on this instance: at once without a fix, else when a
+  /// build containing the fix first ran here. The 30-day reopen window counts from it.
+  deliveredAt    DateTime?
+  /// The status an administrator's question interrupted; the reporter's answer returns to it.
+  resumeStatus   FeedbackStatus?
+  lastCommentBy  FeedbackCommentAuthor?
+  lastCommentAt  DateTime?
+  comments       FeedbackComment[]
 
   @@index([status, createdAt])
   @@index([userId])
   @@index([workspaceId])
+}
+
+/// One message in a report's conversation (#514): the reporter's or an administrator's. Deleted with
+/// its report; an author whose account is deleted is unlinked, and the comment stays.
+model FeedbackComment {
+  id           String                @id @default(cuid())
+  reportId     String
+  report       FeedbackReport        @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  author       FeedbackCommentAuthor
+  authorUserId String?
+  authorUser   User?                 @relation(fields: [authorUserId], references: [id], onDelete: SetNull)
+  kind         FeedbackCommentKind   @default(comment)
+  body         String
+  createdAt    DateTime              @default(now())
+
+  @@index([reportId, createdAt])
+  @@index([authorUserId])
 }
 
 /// Where a part's supplier price came from (#421): typed in by hand, or read from a DigiKey or TME

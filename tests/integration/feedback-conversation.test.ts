@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
+import { POST as mcpPost } from "../../src/app/api/mcp/route";
+import { commentFeedbackAs, updateFeedbackAs } from "../../src/server/admin/adminActionCore";
+import { prisma } from "../../src/server/db/prisma";
+import {
+  addAdminFeedbackComment,
+  commentOnMyFeedback,
+  getMyFeedback,
+  listMyFeedback,
+  reopenMyFeedback
+} from "../../src/server/feedback/feedbackConversation";
+import {
+  countNewFeedbackReports,
+  deliverFeedbackFixes,
+  getFeedbackReport,
+  listFeedbackReports,
+  submitFeedback,
+  updateFeedbackReport
+} from "../../src/server/feedback/feedbackReports";
+import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
+
+/** Following a feedback report (#514): the conversation, the reporter's statuses, reopening, delivery. */
+
+const endpoint = new URL("http://localhost/api/mcp");
+const day = 24 * 60 * 60 * 1000;
+
+async function connect(token: string) {
+  const transport = new StreamableHTTPClientTransport(endpoint, {
+    requestInit: { headers: bearer(token) },
+    fetch: async (input, init) => mcpPost(new Request(input, init))
+  });
+  const client = new Client({ name: "oso-feedback-conversation-test", version: "1.0.0" });
+
+  await client.connect(transport);
+
+  return client;
+}
+
+async function createAdmin() {
+  const { workspace, owner } = await createApiTestWorkspace("conversation-admin");
+
+  await prisma.user.update({ where: { id: owner.id }, data: { isInstanceAdmin: true } });
+
+  return { workspace, admin: owner };
+}
+
+/** A report sent by a new signed-in user, with its id. */
+async function sendReport(label: string) {
+  const reporter = await createApiTestWorkspace(label);
+  const message = `${label} ${uniqueSuffix()}`;
+
+  await submitFeedback({ userId: reporter.owner.id, clientKey: "x", submission: { kind: "problem", message } });
+  const row = await prisma.feedbackReport.findFirstOrThrow({ where: { message } });
+
+  return { ...reporter, reportId: row.id };
+}
+
+describe("following a feedback report (#514)", () => {
+  test("a question waits on the reporter, whose answer returns the report and asks for attention", async () => {
+    const { admin } = await createAdmin();
+    const { owner, reportId } = await sendReport("conversation-question");
+
+    assert.deepEqual(await updateFeedbackAs(admin.id, reportId, { status: "in_progress" }), {
+      ok: true,
+      data: { status: "in_progress", issueUrl: null }
+    });
+    assert.deepEqual(await commentFeedbackAs(owner.id, reportId, { body: "Hi" }), {
+      ok: false,
+      error: "not-instance-admin"
+    });
+    assert.deepEqual(await commentFeedbackAs(admin.id, reportId, { body: "  " }), { ok: false, error: "invalid-comment" });
+    assert.deepEqual(await commentFeedbackAs(admin.id, reportId, { body: "Which browser?" }), {
+      ok: true,
+      data: { status: "waiting" }
+    });
+
+    const mine = await getMyFeedback(owner.id, reportId);
+    assert.equal(mine.status, "waiting");
+    assert.equal(mine.lastCommentBy, "admin");
+    assert.equal(mine.canComment, true);
+    assert.deepEqual(
+      mine.comments.map((comment) => [comment.author, comment.body]),
+      [["admin", "Which browser?"]]
+    );
+
+    const before = await countNewFeedbackReports();
+    const answered = await commentOnMyFeedback(owner.id, reportId, "Firefox 140");
+    assert.equal(answered.status, "in_progress", "back to where the question found it");
+    assert.equal(await countNewFeedbackReports(), before + 1, "the reporter wrote last: it needs attention");
+
+    const attention = await listFeedbackReports({ needsAttention: true, limit: 200 });
+    assert.ok(attention.reports.some((report) => report.id === reportId && report.lastCommentBy === "reporter"));
+
+    await addAdminFeedbackComment(reportId, admin.id, { body: "Thanks, on it.", status: "in_progress" });
+    const after = await listFeedbackReports({ needsAttention: true, limit: 200 });
+    assert.ok(!after.reports.some((report) => report.id === reportId), "an answer clears the attention");
+
+    const detail = await getFeedbackReport(reportId);
+    assert.deepEqual(
+      detail.comments.map((comment) => comment.author),
+      ["admin", "reporter", "admin"]
+    );
+  });
+
+  test("a reporter reads and writes only their own reports", async () => {
+    const { reportId } = await sendReport("conversation-own");
+    const stranger = await createApiTestWorkspace("conversation-stranger");
+
+    await assert.rejects(getMyFeedback(stranger.owner.id, reportId), /feedback-not-found/);
+    await assert.rejects(commentOnMyFeedback(stranger.owner.id, reportId, "Me too"), /feedback-not-found/);
+    await assert.rejects(reopenMyFeedback(stranger.owner.id, reportId, "Again"), /feedback-not-found/);
+    assert.equal((await listMyFeedback(stranger.owner.id)).total, 0);
+    assert.equal((await prisma.feedbackComment.count({ where: { reportId } })), 0);
+  });
+
+  test("an anonymous report has nobody to talk to", async () => {
+    const { admin } = await createAdmin();
+    const message = `Anonymous ${uniqueSuffix()}`;
+
+    await submitFeedback({ userId: null, clientKey: "x", submission: { kind: "idea", message } });
+    const row = await prisma.feedbackReport.findFirstOrThrow({ where: { message } });
+
+    assert.deepEqual(await commentFeedbackAs(admin.id, row.id, { body: "Hello?" }), {
+      ok: false,
+      error: "feedback-not-followable"
+    });
+    assert.equal((await getFeedbackReport(row.id)).followable, false);
+  });
+
+  test("a fix is done once this build contains it, and can be reopened for 30 days", async () => {
+    const { owner, reportId } = await sendReport("conversation-fix");
+    const now = new Date();
+    const committedAt = new Date(now.getTime() + day).toISOString();
+
+    // Under test the build has no commit time, so a fix from the future is "in the build": record it
+    // through the service with a build time before it to see "fix ready" first.
+    await updateFeedbackReport(reportId, { status: "resolved", fixCommitSha: "abcdef1", fixCommittedAt: committedAt }, now);
+    await prisma.feedbackReport.update({ where: { id: reportId }, data: { deliveredAt: null } });
+
+    const waitingForRelease = await getMyFeedback(owner.id, reportId, now);
+    assert.equal(waitingForRelease.canReopen, false);
+    assert.equal(waitingForRelease.reopenUntil, null);
+
+    await deliverFeedbackFixes(now, new Date(now.getTime() - day));
+    assert.equal((await getFeedbackReport(reportId)).deliveredAt, null, "an older build does not deliver it");
+    assert.ok((await deliverFeedbackFixes(now, new Date(now.getTime() + 2 * day))) >= 1);
+
+    const done = await getMyFeedback(owner.id, reportId, now);
+    assert.equal(done.status, "done");
+    assert.equal(done.canComment, false);
+    assert.equal(done.canReopen, true);
+    assert.deepEqual(done.reopenUntil, new Date(now.getTime() + 30 * day));
+
+    await assert.rejects(commentOnMyFeedback(owner.id, reportId, "Thanks"), /feedback-closed/);
+    await assert.rejects(
+      reopenMyFeedback(owner.id, reportId, "Late", new Date(now.getTime() + 31 * day)),
+      /feedback-not-reopenable/
+    );
+
+    const reopened = await reopenMyFeedback(owner.id, reportId, "Still slow", now);
+    assert.equal(reopened.status, "new");
+    assert.equal(reopened.comments.at(-1)?.kind, "reopened");
+
+    const report = await getFeedbackReport(reportId);
+    assert.equal(report.fixCommitSha, null);
+    assert.equal(report.closedAt, null);
+    assert.equal(report.deliveredAt, null);
+  });
+
+  test("a fix commit must be well formed, and the internal note is not the reporter's to read", async () => {
+    const { admin } = await createAdmin();
+    const { owner, reportId } = await sendReport("conversation-note");
+
+    assert.deepEqual(
+      await updateFeedbackAs(admin.id, reportId, { status: "resolved", fixCommitSha: "nope", fixCommittedAt: "x" }),
+      { ok: false, error: "invalid-fix-commit" }
+    );
+    await updateFeedbackAs(admin.id, reportId, { adminNote: "Reporter is the owner's neighbour" });
+
+    assert.equal((await getFeedbackReport(reportId)).adminNote, "Reporter is the owner's neighbour");
+    assert.equal(JSON.stringify(await getMyFeedback(owner.id, reportId)).includes("neighbour"), false);
+  });
+
+  test("over MCP a reporter follows their report and an administrator comments", async () => {
+    const { workspace, admin } = await createAdmin();
+    const { owner, workspace: reporterWorkspace, reportId } = await sendReport("conversation-mcp");
+
+    const adminToken = await createTestToken(admin.id, workspace.id, { access: "read-write" });
+    const adminClient = await connect(adminToken.value);
+    const commented = await adminClient.callTool({
+      name: "admin_comment_feedback",
+      arguments: { feedbackId: reportId, body: "Can you send a screenshot?" }
+    });
+    assert.ok(!commented.isError, JSON.stringify(commented));
+    assert.equal((commented.structuredContent as { status: string }).status, "waiting");
+    await adminClient.close();
+
+    // Following one's own report is allowed on a read-only connection, like sending it.
+    const reporterToken = await createTestToken(owner.id, reporterWorkspace.id, { access: "read-only" });
+    const client = await connect(reporterToken.value);
+
+    const listed = await client.callTool({ name: "list_my_feedback", arguments: {} });
+    assert.ok(!listed.isError, JSON.stringify(listed));
+    const page = listed.structuredContent as { reports: Array<{ id: string; status: string }>; total: number };
+    assert.deepEqual(page.reports.map((report) => [report.id, report.status]), [[reportId, "waiting"]]);
+    assert.equal(page.total, 1);
+
+    const answered = await client.callTool({
+      name: "comment_on_my_feedback",
+      arguments: { feedbackId: reportId, body: "Attached below." }
+    });
+    assert.ok(!answered.isError, JSON.stringify(answered));
+
+    const got = await client.callTool({ name: "get_my_feedback", arguments: { feedbackId: reportId } });
+    const detail = got.structuredContent as { comments: Array<{ author: string }>; canReopen: boolean };
+    assert.deepEqual(detail.comments.map((comment) => comment.author), ["admin", "reporter"]);
+    assert.equal(detail.canReopen, false);
+
+    const refused = await client.callTool({ name: "reopen_my_feedback", arguments: { feedbackId: reportId, body: "x" } });
+    assert.equal(refused.isError, true);
+
+    const other = await client.callTool({ name: "get_my_feedback", arguments: { feedbackId: "missing" } });
+    assert.equal(other.isError, true);
+    await client.close();
+  });
+});

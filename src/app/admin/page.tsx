@@ -139,7 +139,7 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
           </div>
           <Link
             className="inline-flex min-h-9 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-            href={newFeedback > 0 ? "/admin/feedback?status=new" : "/admin/feedback"}
+            href={newFeedback > 0 ? "/admin/feedback?attention=1" : "/admin/feedback"}
           >
             {copy.openFeedback}
           </Link>

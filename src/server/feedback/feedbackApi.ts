@@ -4,9 +4,23 @@ import { implementUserOperation } from "@/server/api/execute";
 import { requireInstanceAdminActor } from "@/server/admin/instanceAdmin";
 
 import {
+  addAdminFeedbackComment,
+  commentOnMyFeedback,
+  getMyFeedback,
+  listMyFeedback,
+  reopenMyFeedback,
+  type MyFeedbackDetail,
+  type MyFeedbackSummary
+} from "./feedbackConversation";
+import {
+  adminCommentFeedbackOperation,
   adminGetFeedbackOperation,
   adminListFeedbackOperation,
   adminUpdateFeedbackOperation,
+  commentOnMyFeedbackOperation,
+  getMyFeedbackOperation,
+  listMyFeedbackOperation,
+  reopenMyFeedbackOperation,
   sendFeedbackOperation
 } from "./feedbackOperations";
 import {
@@ -14,6 +28,7 @@ import {
   listFeedbackReports,
   submitFeedback,
   updateFeedbackReport,
+  type FeedbackCommentView,
   type FeedbackReportDetail,
   type FeedbackReportSummary
 } from "./feedbackReports";
@@ -33,8 +48,13 @@ export function toFeedbackSummaryOutput(report: FeedbackReportSummary) {
     createdAt: report.createdAt.toISOString(),
     updatedAt: report.updatedAt.toISOString(),
     reporter: report.reporter,
-    workspace: report.workspace
+    workspace: report.workspace,
+    lastCommentBy: report.lastCommentBy
   };
+}
+
+function toCommentOutput(comment: FeedbackCommentView) {
+  return { ...comment, createdAt: comment.createdAt.toISOString() };
 }
 
 export function toFeedbackDetailOutput(report: FeedbackReportDetail) {
@@ -42,7 +62,36 @@ export function toFeedbackDetailOutput(report: FeedbackReportDetail) {
     ...toFeedbackSummaryOutput(report),
     path: report.path,
     appVersion: report.appVersion,
-    context: report.context
+    context: report.context,
+    adminNote: report.adminNote,
+    fixCommitSha: report.fixCommitSha,
+    fixCommittedAt: report.fixCommittedAt?.toISOString() ?? null,
+    deliveredAt: report.deliveredAt?.toISOString() ?? null,
+    reporterStatus: report.reporterStatus,
+    followable: report.followable,
+    comments: report.comments.map(toCommentOutput)
+  };
+}
+
+function toMyFeedbackSummaryOutput(report: MyFeedbackSummary) {
+  return {
+    id: report.id,
+    kind: report.kind,
+    message: report.message,
+    status: report.status,
+    createdAt: report.createdAt.toISOString(),
+    updatedAt: report.updatedAt.toISOString(),
+    lastCommentBy: report.lastCommentBy
+  };
+}
+
+function toMyFeedbackOutput(report: MyFeedbackDetail) {
+  return {
+    ...toMyFeedbackSummaryOutput(report),
+    comments: report.comments.map(toCommentOutput),
+    canComment: report.canComment,
+    canReopen: report.canReopen,
+    reopenUntil: report.reopenUntil?.toISOString() ?? null
   };
 }
 
@@ -51,7 +100,11 @@ export const adminListFeedbackImplementation = implementUserOperation(
   async (actor, input) => {
     await requireInstanceAdminActor(actor, { write: false });
 
-    const { reports, total } = await listFeedbackReports({ status: input.status, limit: input.limit });
+    const { reports, total } = await listFeedbackReports({
+      status: input.status,
+      needsAttention: input.needsAttention,
+      limit: input.limit
+    });
 
     return { reports: reports.map(toFeedbackSummaryOutput), total };
   }
@@ -71,10 +124,45 @@ export const adminUpdateFeedbackImplementation = implementUserOperation(
   async (actor, input) => {
     await requireInstanceAdminActor(actor, { write: true });
 
+    const { feedbackId, ...update } = input;
+
+    return toFeedbackDetailOutput(await updateFeedbackReport(feedbackId, update));
+  }
+);
+
+export const adminCommentFeedbackImplementation = implementUserOperation(
+  adminCommentFeedbackOperation,
+  async (actor, input) => {
+    await requireInstanceAdminActor(actor, { write: true });
+
     return toFeedbackDetailOutput(
-      await updateFeedbackReport(input.feedbackId, { status: input.status, issueUrl: input.issueUrl })
+      await addAdminFeedbackComment(input.feedbackId, actor.user.id, { body: input.body, status: input.status })
     );
   }
+);
+
+/**
+ * The reporter's own reports (#514), for the connection's user. Any connection may read, comment and
+ * reopen, a read-only one too, as any may send feedback (`send_feedback`): it is the user talking
+ * to the people who run OSO, not a change to a workspace.
+ */
+export const listMyFeedbackImplementation = implementUserOperation(listMyFeedbackOperation, async (actor, input) => {
+  const { reports, total } = await listMyFeedback(actor.user.id, { limit: input.limit });
+
+  return { reports: reports.map(toMyFeedbackSummaryOutput), total };
+});
+
+export const getMyFeedbackImplementation = implementUserOperation(getMyFeedbackOperation, async (actor, input) =>
+  toMyFeedbackOutput(await getMyFeedback(actor.user.id, input.feedbackId))
+);
+
+export const commentOnMyFeedbackImplementation = implementUserOperation(
+  commentOnMyFeedbackOperation,
+  async (actor, input) => toMyFeedbackOutput(await commentOnMyFeedback(actor.user.id, input.feedbackId, input.body))
+);
+
+export const reopenMyFeedbackImplementation = implementUserOperation(reopenMyFeedbackOperation, async (actor, input) =>
+  toMyFeedbackOutput(await reopenMyFeedback(actor.user.id, input.feedbackId, input.body))
 );
 
 /**

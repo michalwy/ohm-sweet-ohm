@@ -28,7 +28,7 @@ export type Operation<
   /**
    * The permission key the actor must hold, or `null` for an operation any authenticated actor may
    * call: `whoami` (it describes the caller itself), `send_feedback` (anyone may send feedback, as
-   * in the app, #352), and the `admin_…` operations, which check the instance administrator
+   * in the app, #352) and the reporter's own-report operations (`…_my_feedback`, #514), and the `admin_…` operations, which check the instance administrator
    * themselves.
    */
   permission: TPermission;

@@ -41,6 +41,34 @@ account. See [API and MCP](api-and-mcp.md#what-is-available).
 ## What happens next
 
 Reports go to the instance's administrator, who reads them in
-[Instance administration](admin.md#feedback). There is no reply in the app, and you cannot read a
-report back after sending it. To keep the form from being misused, each account (or, when not signed
-in, each network address) can send at most 5 reports in 10 minutes.
+[Instance administration](admin.md#feedback). To keep the form from being misused, each account (or,
+when not signed in, each network address) can send at most 5 reports in 10 minutes.
+
+## Following your feedback
+
+What you send **signed in** is listed under **My feedback** — in the workspace sidebar under
+**Send feedback**, on the **Workspaces** screen, and in the confirmation after sending. A report sent
+without signing in cannot be followed.
+
+Each report shows its status:
+
+| Status | Means |
+|---|---|
+| New | not looked at yet |
+| Accepted | it was read and is on the list of things to do |
+| In progress | someone works on it |
+| Waiting on you | you were asked something: answer in the report |
+| Fix ready, awaiting release | it is fixed, and the fix reaches this instance with its next update |
+| Done | the fix runs on this instance now |
+| Closed without change | nothing will change, for example because it is not a problem |
+
+Open a report to read the conversation and write a comment; **New reply** in the list marks a report
+with an answer you have not seen. A comment you write is read by the administrator like a new
+report, and answering a question returns the report to where it was.
+
+A report that is **Done** or **Closed without change** takes no more comments, but you can
+**Reopen** it within 30 days, saying what is still wrong: it starts again as **New**. After that,
+send new feedback that mentions the old one.
+
+An assistant can do the same through MCP: `list_my_feedback`, `get_my_feedback`,
+`comment_on_my_feedback` and `reopen_my_feedback`, on a read-only connection too.

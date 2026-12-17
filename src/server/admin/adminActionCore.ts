@@ -8,7 +8,8 @@ import {
 } from "@/server/auth/signUpInvitations";
 
 import type { FeedbackStatus } from "@/server/feedback/feedbackPolicy";
-import { updateFeedbackReport } from "@/server/feedback/feedbackReports";
+import { addAdminFeedbackComment } from "@/server/feedback/feedbackConversation";
+import { updateFeedbackReport, type FeedbackUpdate } from "@/server/feedback/feedbackReports";
 
 import {
   deleteAdminUser,
@@ -49,6 +50,9 @@ export type AdminActionError =
   | "user-deleted"
   | "feedback-not-found"
   | "invalid-issue-url"
+  | "invalid-fix-commit"
+  | "invalid-comment"
+  | "feedback-not-followable"
   | "workspace-not-found"
   | "workspace-already-archived"
   | "workspace-not-archived"
@@ -75,6 +79,9 @@ const knownErrors = new Set<string>([
   "user-deleted",
   "feedback-not-found",
   "invalid-issue-url",
+  "invalid-fix-commit",
+  "invalid-comment",
+  "feedback-not-followable",
   "workspace-not-found",
   "workspace-already-archived",
   "workspace-not-archived",
@@ -152,16 +159,29 @@ export function deleteUserDataAs(
   return asInstanceAdmin(actingUserId, (adminId) => deleteAdminUserData(adminId, userId));
 }
 
-/** Triage a feedback report (#325): its status and the GitHub issue it became. */
+/** Triage a feedback report (#325, #514): its status, issue, note and fix. */
 export function updateFeedbackAs(
   actingUserId: string | null,
   feedbackId: string,
-  input: { status?: FeedbackStatus; issueUrl?: string }
+  input: FeedbackUpdate
 ): Promise<AdminActionResult<{ status: FeedbackStatus; issueUrl: string | null }>> {
   return asInstanceAdmin(actingUserId, async () => {
     const report = await updateFeedbackReport(feedbackId, input);
 
     return { status: report.status, issueUrl: report.issueUrl };
+  });
+}
+
+/** Comment on a feedback report as the administrator (#514). */
+export function commentFeedbackAs(
+  actingUserId: string | null,
+  feedbackId: string,
+  input: { body: string; status?: FeedbackStatus }
+): Promise<AdminActionResult<{ status: FeedbackStatus }>> {
+  return asInstanceAdmin(actingUserId, async (adminId) => {
+    const report = await addAdminFeedbackComment(feedbackId, adminId, input);
+
+    return { status: report.status };
   });
 }
 

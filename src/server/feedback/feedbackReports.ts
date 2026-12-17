@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { getAppVersion } from "@/lib/version";
+import { getAppVersion, getBuildCommitDate } from "@/lib/version";
 import { prisma } from "@/server/db/prisma";
 
 import {
@@ -9,19 +9,26 @@ import {
   FEEDBACK_RATE_LIMIT,
   feedbackContextSchema,
   feedbackSubmissionSchema,
+  isClosingStatus,
+  isFixInBuild,
   normalizeFeedbackUpdate,
+  normalizeFixCommit,
+  reporterStatus,
+  type FeedbackCommentAuthor,
   redactFeedbackPath,
   type FeedbackContext,
   type FeedbackKind,
   type FeedbackSource,
-  type FeedbackStatus
+  type FeedbackStatus,
+  type ReporterStatus
 } from "./feedbackPolicy";
 import { notifyNewFeedback } from "./feedbackNotify";
 
 /**
  * In-app feedback (#325): saving a report from anyone, signed in or not, and reading and triaging
  * reports for instance administrators. Callers check the administrator (`adminActionCore.ts`,
- * `feedbackApi.ts`); a submitter gets nothing back but whether the report was saved.
+ * `feedbackApi.ts`). Saving answers only whether the report was saved; what a signed-in reporter
+ * reads back is in `feedbackConversation.ts` (#514).
  */
 
 const allowReport = createFixedWindowLimiter(FEEDBACK_RATE_LIMIT);
@@ -92,12 +99,32 @@ export type FeedbackReportSummary = {
   updatedAt: Date;
   reporter: { userId: string; email: string } | null;
   workspace: { id: string; slug: string; name: string } | null;
+  /** Who wrote last in the conversation (#514); null when nobody has. */
+  lastCommentBy: FeedbackCommentAuthor | null;
+};
+
+export type FeedbackCommentView = {
+  id: string;
+  author: FeedbackCommentAuthor;
+  kind: "comment" | "reopened";
+  body: string;
+  createdAt: Date;
 };
 
 export type FeedbackReportDetail = FeedbackReportSummary & {
   path: string | null;
   appVersion: string;
   context: Omit<FeedbackContext, "path">;
+  adminNote: string | null;
+  fixCommitSha: string | null;
+  fixCommittedAt: Date | null;
+  closedAt: Date | null;
+  deliveredAt: Date | null;
+  /** The status the reporter sees on this instance (#514). */
+  reporterStatus: ReporterStatus;
+  /** Whether the report has a conversation: it was sent signed in and the account still exists. */
+  followable: boolean;
+  comments: FeedbackCommentView[];
 };
 
 const reportInclude = {
@@ -105,7 +132,16 @@ const reportInclude = {
   workspace: { select: { id: true, slug: true, name: true } }
 } as const;
 
+const detailInclude = {
+  ...reportInclude,
+  comments: {
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }] as Prisma.FeedbackCommentOrderByWithRelationInput[],
+    select: { id: true, author: true, kind: true, body: true, createdAt: true }
+  }
+} satisfies Prisma.FeedbackReportInclude;
+
 type ReportRow = Prisma.FeedbackReportGetPayload<{ include: typeof reportInclude }>;
+type DetailRow = Prisma.FeedbackReportGetPayload<{ include: typeof detailInclude }>;
 
 function toSummary(row: ReportRow): FeedbackReportSummary {
   return {
@@ -117,27 +153,49 @@ function toSummary(row: ReportRow): FeedbackReportSummary {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     reporter: row.user ? { userId: row.user.id, email: row.user.email } : null,
-    workspace: row.workspace
+    workspace: row.workspace,
+    lastCommentBy: row.lastCommentBy
   };
 }
 
-function toDetail(row: ReportRow): FeedbackReportDetail {
+function toDetail(row: DetailRow): FeedbackReportDetail {
   // The page is stored in its own column, redacted; a `path` in the JSON is never shown.
   const context: Omit<FeedbackContext, "path"> = feedbackContextSchema.parse(row.context ?? {});
   delete (context as FeedbackContext).path;
 
-  return { ...toSummary(row), path: row.path, appVersion: row.appVersion, context };
+  return {
+    ...toSummary(row),
+    path: row.path,
+    appVersion: row.appVersion,
+    context,
+    adminNote: row.adminNote,
+    fixCommitSha: row.fixCommitSha,
+    fixCommittedAt: row.fixCommittedAt,
+    closedAt: row.closedAt,
+    deliveredAt: row.deliveredAt,
+    reporterStatus: reporterStatus(row, getBuildCommitDate()),
+    followable: row.userId !== null,
+    comments: row.comments
+  };
 }
 
-/** Reports, newest first, optionally of one status; `total` counts every match. */
+/**
+ * Reports, newest first, optionally of one status, or only those that need attention (#514): new,
+ * or whose reporter wrote last. `total` counts every match.
+ */
 export async function listFeedbackReports({
   status,
+  needsAttention = false,
   limit = 50
 }: {
   status?: FeedbackStatus;
+  needsAttention?: boolean;
   limit?: number;
 } = {}): Promise<{ reports: FeedbackReportSummary[]; total: number }> {
-  const where = status ? { status } : {};
+  const where: Prisma.FeedbackReportWhereInput = {
+    ...(status ? { status } : {}),
+    ...(needsAttention ? { OR: [{ status: "new" }, { lastCommentBy: "reporter" }] } : {})
+  };
   const [rows, total] = await Promise.all([
     prisma.feedbackReport.findMany({
       where,
@@ -151,14 +209,14 @@ export async function listFeedbackReports({
   return { reports: rows.map(toSummary), total };
 }
 
-/** How many reports have the status `new`. */
+/** How many reports need attention: new, or the reporter wrote last (#514). */
 export function countNewFeedbackReports(): Promise<number> {
-  return prisma.feedbackReport.count({ where: { status: "new" } });
+  return prisma.feedbackReport.count({ where: { OR: [{ status: "new" }, { lastCommentBy: "reporter" }] } });
 }
 
-/** One report with its context; throws `feedback-not-found`. */
+/** One report with its context and conversation; throws `feedback-not-found`. */
 export async function getFeedbackReport(id: string): Promise<FeedbackReportDetail> {
-  const row = await prisma.feedbackReport.findUnique({ where: { id }, include: reportInclude });
+  const row = await prisma.feedbackReport.findUnique({ where: { id }, include: detailInclude });
 
   if (!row) {
     throw new Error("feedback-not-found");
@@ -167,22 +225,116 @@ export async function getFeedbackReport(id: string): Promise<FeedbackReportDetai
   return toDetail(row);
 }
 
-/**
- * Sets a report's status and the GitHub issue it became. An omitted field keeps its value; an
- * empty `issueUrl` clears it. Throws `feedback-not-found` or `invalid-issue-url`.
- */
-export async function updateFeedbackReport(
-  id: string,
-  input: { status?: FeedbackStatus; issueUrl?: string }
-): Promise<FeedbackReportDetail> {
-  const data = normalizeFeedbackUpdate(input);
-  const existing = await prisma.feedbackReport.findUnique({ where: { id }, select: { id: true } });
+type LifecycleRow = {
+  status: FeedbackStatus;
+  closedAt: Date | null;
+  deliveredAt: Date | null;
+  fixCommittedAt: Date | null;
+};
 
-  if (!existing) {
-    throw new Error("feedback-not-found");
+/**
+ * `closedAt` and `deliveredAt` after a change of status or fix (#514): a report that becomes
+ * resolved or dismissed is closed now (and keeps its time while it stays so); a resolved one is
+ * delivered once this instance's build contains its fix — at once without one — and keeps that time
+ * while nothing about the fix changes. Any other status clears both.
+ */
+export function lifecycleAfter(
+  before: LifecycleRow,
+  after: { status: FeedbackStatus; fixCommittedAt: Date | null },
+  now: Date,
+  buildCommittedAt: Date | null = getBuildCommitDate()
+): { closedAt: Date | null; deliveredAt: Date | null } {
+  if (!isClosingStatus(after.status)) {
+    return { closedAt: null, deliveredAt: null };
   }
 
-  const row = await prisma.feedbackReport.update({ where: { id }, data, include: reportInclude });
+  const closedAt = before.status === after.status && before.closedAt ? before.closedAt : now;
 
-  return toDetail(row);
+  if (after.status !== "resolved") {
+    return { closedAt, deliveredAt: null };
+  }
+
+  const fixUnchanged =
+    before.status === "resolved" && (before.fixCommittedAt?.getTime() ?? null) === (after.fixCommittedAt?.getTime() ?? null);
+  const deliveredAt =
+    fixUnchanged && before.deliveredAt
+      ? before.deliveredAt
+      : isFixInBuild(after.fixCommittedAt, buildCommittedAt)
+        ? now
+        : null;
+
+  return { closedAt, deliveredAt };
+}
+
+export type FeedbackUpdate = {
+  status?: FeedbackStatus;
+  issueUrl?: string;
+  adminNote?: string;
+  fixCommitSha?: string;
+  fixCommittedAt?: string;
+};
+
+/**
+ * Changes a report (#325, #514): its status, the GitHub issue it became, the triager's note and the
+ * fix's commit. An omitted field keeps its value; an empty `issueUrl` or `adminNote` clears it, and
+ * an empty SHA with an empty time clears the fix. Throws `feedback-not-found`, `invalid-issue-url`
+ * or `invalid-fix-commit`.
+ */
+export async function updateFeedbackReport(id: string, input: FeedbackUpdate, now: Date = new Date()): Promise<FeedbackReportDetail> {
+  const data: Prisma.FeedbackReportUpdateInput = {
+    ...normalizeFeedbackUpdate({ status: input.status, issueUrl: input.issueUrl })
+  };
+  const fix = normalizeFixCommit({ sha: input.fixCommitSha, committedAt: input.fixCommittedAt });
+
+  if (input.adminNote !== undefined) {
+    data.adminNote = input.adminNote.trim() === "" ? null : input.adminNote.trim();
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.feedbackReport.findUnique({
+      where: { id },
+      select: { status: true, closedAt: true, deliveredAt: true, fixCommittedAt: true }
+    });
+
+    if (!existing) {
+      throw new Error("feedback-not-found");
+    }
+
+    const status = input.status ?? existing.status;
+    const fixCommittedAt = fix ? fix.fixCommittedAt : existing.fixCommittedAt;
+
+    await tx.feedbackReport.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(fix ?? {}),
+        ...lifecycleAfter(existing, { status, fixCommittedAt }, now),
+        // A status set by hand ends any question waiting to be answered.
+        ...(input.status !== undefined && input.status !== "waiting" ? { resumeStatus: null } : {})
+      }
+    });
+  });
+
+  return getFeedbackReport(id);
+}
+
+/**
+ * Marks resolved reports whose fix this instance's build contains as delivered (#514, ADR 0041).
+ * The worker runs it when it starts — a deploy starts it — and daily, so a report becomes "Done"
+ * here once the release with its fix runs here. Returns how many reports it marked.
+ */
+export async function deliverFeedbackFixes(
+  now: Date = new Date(),
+  buildCommittedAt: Date | null = getBuildCommitDate()
+): Promise<number> {
+  const { count } = await prisma.feedbackReport.updateMany({
+    where: {
+      status: "resolved",
+      deliveredAt: null,
+      ...(buildCommittedAt ? { OR: [{ fixCommittedAt: null }, { fixCommittedAt: { lte: buildCommittedAt } }] } : {})
+    },
+    data: { deliveredAt: now }
+  });
+
+  return count;
 }
