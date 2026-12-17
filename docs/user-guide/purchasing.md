@@ -65,6 +65,8 @@ and the list's estimated total, in the workspace's primary currency:
 
 In both cases the original shopping list items remain on the list and show an **On order** badge.
 
+A conversion is all or nothing, and it holds when two of them overlap — the same conversion sent twice from two tabs, or by an assistant or API client that retries: one goes through and the other is refused with "already on an order" (`items-already-on-order`), exactly as when the second is sent after the first. A conversion into an existing order that is being marked as ordered, reverted, cancelled or deleted at the same moment sees the order as it is once that change is done: the items are added only if it is still a draft, and refused with "order not in draft" (`order-not-in-draft`) otherwise. An item added to an order from a shopping list item stops the list item counting as planned once, however many orders are made from it at the same time.
+
 ## Manage Purchase Orders
 
 Use **Purchase Orders** to track formal orders sent to a supplier.
