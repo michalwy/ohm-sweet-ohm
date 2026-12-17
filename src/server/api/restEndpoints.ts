@@ -140,6 +140,7 @@ import {
 import {
   createPartFromSupplierOperation,
   createPartOperation,
+  createPartsOperation,
   deletePartOperation,
   getPartOperation,
   listLowStockPartsOperation,
@@ -280,6 +281,7 @@ export const restEndpoints: RestEndpoint[] = [
   // Parts (#277)
   { method: "get", path: "/parts", summary: "List parts", tag: "Parts", operation: listPartsOperation },
   { method: "post", path: "/parts", summary: "Create a part", tag: "Parts", operation: createPartOperation },
+  { method: "post", path: "/parts/batch", summary: "Create up to 50 parts, each on its own", tag: "Parts", operation: createPartsOperation },
   { method: "post", path: "/parts/from-supplier", summary: "Create a part from a supplier catalog number", tag: "Parts", operation: createPartFromSupplierOperation },
   // Supplier price list (#421)
   { method: "get", path: "/parts/{id}/prices", summary: "A part's supplier price list", tag: "Parts", operation: getPartPricesOperation },

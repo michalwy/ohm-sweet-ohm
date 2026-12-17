@@ -44,6 +44,11 @@
   the result with exactly that catalog number and chooses targets as the dialog's
   `applySuggestedTargetAttributes` does. Keep the two in step: a change to how the dialog maps a
   supplier part is a change here too.
+- **`create_parts`** (#511, `createPartsImplementation` in `partsApi.ts`) runs each item through
+  `executeOperation` with the `create_part` or `create_part_from_supplier` implementation, so a
+  supplier item sends exactly what one `create_part_from_supplier` call sends (one search each, at
+  most 50 a call). Its item schema only names `fromSupplier` and refers to the two tools, to keep
+  the MCP tool list within its budget; each item is still checked against its tool's full input.
 
 ## Prices (#421)
 

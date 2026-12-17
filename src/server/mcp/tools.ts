@@ -37,6 +37,7 @@ import * as purchaseOrderApi from "@/server/purchase-orders/purchaseOrderApi";
 import * as shoppingListApi from "@/server/shopping-lists/shoppingListApi";
 import * as unitApi from "@/server/units/unitApi";
 import {
+  createPartsImplementation,
   createPartFromSupplierImplementation,
   createPartImplementation,
   deletePartImplementation,
@@ -162,6 +163,8 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Create a part", createPartImplementation, { readOnly: false, destructive: false }),
   // #510: searches DigiKey or TME, as the add-part dialog does
   defineMcpTool("Create a part from a supplier number", createPartFromSupplierImplementation, { readOnly: false, destructive: false, openWorld: true }),
+  // #511: items from a supplier search DigiKey or TME, one search each
+  defineMcpTool("Create parts", createPartsImplementation, { readOnly: false, destructive: false, openWorld: true }),
   defineMcpTool("Change a part", updatePartImplementation, {
     readOnly: false,
     destructive: true,

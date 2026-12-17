@@ -165,7 +165,9 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
      so it is no longer proposed, and clears the choice. Anyone who may edit parts can do this.
    - The remembered mappings can also be listed, set up ahead of time and deleted through the API
      and MCP ([API and MCP](api-and-mcp.md)), and a part can be created there from a supplier
-     catalog number with them, as this dialog would create it.
+     catalog number with them, as this dialog would create it, or up to 50 parts at once (for
+     example when importing old supplier invoices), each created on its own so that a duplicate does
+     not stop the rest.
 4. Check the rest of the form (unit, categories, attribute values, default location) and save.
 
 Searching needs the **parts:write** permission. If the supplier cannot be reached, the dialog says

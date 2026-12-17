@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { WorkspaceActor } from "@/server/access-control/actor";
-import { implementOperation } from "@/server/api/execute";
+import { executeOperation, implementOperation } from "@/server/api/execute";
 import { prisma } from "@/server/db/prisma";
 import type { OperationInput } from "@/server/api/operations";
 import { getPartsListPage, type PartsListItem } from "@/server/parts/getParts";
@@ -16,6 +16,7 @@ import {
   type SupplierMatchingPayload
 } from "@/server/parts/partMutations";
 import {
+  createPartsOperation,
   createPartFromSupplierOperation,
   createPartOperation,
   deletePartOperation,
@@ -83,6 +84,51 @@ export const createPartImplementation = implementOperation(
 export const createPartFromSupplierImplementation = implementOperation(
   createPartFromSupplierOperation,
   (actor, input) => createPartFromSupplierForActor(actor, input)
+);
+
+/**
+ * Up to 50 parts in one call (#511). Each item runs as its own `create_part` or
+ * `create_part_from_supplier` call — permission, input check, its own transaction, the same error
+ * codes — so an item that fails leaves the others as they are.
+ */
+export const createPartsImplementation = implementOperation(
+  createPartsOperation,
+  async (actor, input) => {
+    const results = [];
+    let created = 0;
+
+    for (const [index, item] of input.items.entries()) {
+      const { fromSupplier, ...fields } = item;
+      const outcome = fromSupplier
+        ? await executeOperation(actor, createPartFromSupplierImplementation, fields)
+        : await executeOperation(actor, createPartImplementation, fields);
+
+      if (outcome.ok) {
+        const partId = "partId" in outcome.data ? outcome.data.partId : outcome.data.id;
+        created += partId ? 1 : 0;
+        results.push({
+          index,
+          ok: true,
+          partId,
+          ...("warnings" in outcome.data ? { warnings: outcome.data.warnings } : {})
+        });
+        continue;
+      }
+
+      results.push({
+        index,
+        ok: false,
+        partId: null,
+        error: { code: outcome.error.code, message: outcome.error.message }
+      });
+
+      if (input.stopOnError) {
+        break;
+      }
+    }
+
+    return { created, results };
+  }
 );
 
 export const updatePartImplementation = implementOperation(
