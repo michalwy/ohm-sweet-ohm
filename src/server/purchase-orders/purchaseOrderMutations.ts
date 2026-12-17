@@ -26,6 +26,7 @@ import { computeAllocatedUnitCosts } from "@/lib/purchaseOrderCostAllocation";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
+import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 
 /**
  * An order's status (#408): DRAFT → ORDERED → RECEIVED (every item in full), or CLOSED (ended after a
@@ -855,6 +856,7 @@ export async function deletePurchaseOrder(input: {
     });
     // The list items' locks before any part's row, in the order adding an item takes them (#458).
     await lockShoppingListItems(tx, items.map((item) => item.sourceShoppingListItemId));
+    await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     await tx.purchaseOrder.delete({ where: { id: input.orderId } });
 
@@ -904,6 +906,7 @@ export async function revertOrderToDraft(input: {
     // The currency is fixed once the order exists, so the rate looked up before still applies; no
     // rate is ever fetched inside a transaction (#411).
     const lockedRate = rate;
+    await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     const items = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId },
@@ -1040,6 +1043,8 @@ export async function addOrderItem(input: {
     if (input.sourceShoppingListItemId && !sourceListItem) {
       throw new Error("shopping-list-item-not-found");
     }
+    // The item's part and the list item's, in one statement, in id order (#463).
+    await lockPartsInIdOrder(tx, input.workspaceId, [input.partId ?? null, sourceListItem?.partId ?? null]);
 
     const item = await tx.purchaseOrderItem.create({
       data: {
@@ -1208,6 +1213,10 @@ export async function removeOrderItem(input: {
     });
     // The list item's lock before the part's row, in the order adding an item takes them (#458).
     await lockShoppingListItems(tx, [item.sourceShoppingListItemId]);
+    const sourceListItem = item.sourceShoppingListItemId
+      ? await tx.shoppingListItem.findUnique({ where: { id: item.sourceShoppingListItemId }, select: { partId: true } })
+      : null;
+    await lockPartsInIdOrder(tx, input.workspaceId, [item.partId, sourceListItem?.partId ?? null]);
 
     await tx.purchaseOrderItem.delete({ where: { id: input.itemId } });
 
@@ -1344,6 +1353,7 @@ export async function markOrdered(input: {
     // The currency is fixed once the order exists, so the rate looked up before still applies; no
     // rate is ever fetched inside a transaction (#411).
     const lockedRate = rate;
+    await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     const lockedItems = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId },
@@ -1553,6 +1563,7 @@ export async function receiveItems(input: {
   return prisma.$transaction(async (tx) => {
     const orderPricing = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderReceivable(orderPricing.status);
+    await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     const additionalCostRows = await tx.purchaseOrderAdditionalCost.findMany({
       where: { purchaseOrderId: input.orderId },
@@ -1769,6 +1780,7 @@ export async function closeOrder(input: { workspaceId: string; orderId: string }
     if (!(await hasReceivedAnything(tx, input.orderId))) {
       throw new Error("order-nothing-received");
     }
+    await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     const items = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId, partId: { not: null } },
@@ -1800,6 +1812,7 @@ export async function cancelOrder(input: { workspaceId: string; orderId: string 
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderReceivable(locked.status);
     await assertNothingReceived(tx, input.orderId);
+    await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     const items = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId, partId: { not: null } },
@@ -2169,6 +2182,26 @@ export async function lockPurchaseOrder(tx: Prisma.TransactionClient, workspaceI
       orderedAt: true
     }
   });
+}
+
+/**
+ * Locks every part an order's change can touch — its items' parts and those of the shopping list
+ * items they were made from — in one statement, in id order, after the order's lock (#463). Two
+ * requests on two orders that hold the same parts in a different item order then wait for each
+ * other instead of deadlocking.
+ */
+async function lockOrderParts(tx: Prisma.TransactionClient, workspaceId: string, orderId: string) {
+  const rows = await tx.$queryRaw<Array<{ partId: string }>>`
+    SELECT i."partId" AS "partId"
+    FROM "PurchaseOrderItem" i
+    WHERE i."purchaseOrderId" = ${orderId} AND i."partId" IS NOT NULL
+    UNION
+    SELECT s."partId"
+    FROM "PurchaseOrderItem" i
+    JOIN "ShoppingListItem" s ON s.id = i."sourceShoppingListItemId"
+    WHERE i."purchaseOrderId" = ${orderId}
+  `;
+  await lockPartsInIdOrder(tx, workspaceId, rows.map((row) => row.partId));
 }
 
 /**

@@ -15,6 +15,7 @@ import {
   type OperationError
 } from "@/server/api/operations";
 import { errorStatusForCode } from "@/server/api/errorStatus";
+import { retryableErrorCode } from "@/server/db/retryableErrors";
 import { stockRuleErrorCode } from "@/server/db/stockRules";
 import { addRecordUrls } from "@/server/api/recordLinks";
 
@@ -154,7 +155,8 @@ const domainErrorCode = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export function toOperationFailure(error: unknown): OperationFailure {
   // The database's stock rules (#381) are mapped by the client already; this keeps them mapped
   // should an error reach here unmapped.
-  const code = stockRuleErrorCode(error) ?? getDomainErrorCode(error);
+  // So are requests the database aborted as overlapping another (#463).
+  const code = stockRuleErrorCode(error) ?? retryableErrorCode(error) ?? getDomainErrorCode(error);
 
   if (code === null) {
     console.error("Unexpected error in an API operation", error);

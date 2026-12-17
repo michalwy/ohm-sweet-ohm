@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
+import { toRetryableError } from "@/server/db/retryableErrors";
 import { toStockRuleError } from "@/server/db/stockRules";
 
 const connectionString =
@@ -11,7 +12,9 @@ const adapter = new PrismaPg({ connectionString });
 /**
  * The client, with every query's failure passed through the stock rules (#381): a write that
  * breaks one of the database's stock rules fails with that rule's fixed error code
- * (`stockRules.ts`), wherever it was made, in a transaction or not.
+ * (`stockRules.ts`), wherever it was made, in a transaction or not; a query the database aborted
+ * as a deadlock or serialization failure fails with `concurrent-change-try-again`
+ * (`retryableErrors.ts`, #463).
  *
  * A query extension changes no method or result type, so the client keeps the plain
  * `PrismaClient` type the code base is written against (`Prisma.TransactionClient` parameters);
@@ -24,7 +27,7 @@ function createClient(): PrismaClient {
         try {
           return await query(args);
         } catch (error) {
-          throw toStockRuleError(error);
+          throw toRetryableError(toStockRuleError(error));
         }
       }
     }

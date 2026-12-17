@@ -136,6 +136,7 @@ export type BuildsCopy = {
   allocationTotalMismatch: string;
   invalidAllocationQuantity: string;
   fractionalQuantityNotAllowed: string;
+  concurrentChangeTryAgain: string;
   perDesignator: string;
   partDoesNotMatchSpec: string;
   changePart: string;
@@ -220,6 +221,7 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "allocation-total-mismatch": return copy.allocationTotalMismatch;
     case "invalid-allocation-quantity": return copy.invalidAllocationQuantity;
     case "fractional-quantity-not-allowed": return copy.fractionalQuantityNotAllowed;
+    case "concurrent-change-try-again": return copy.concurrentChangeTryAgain;
     case "part-does-not-match-spec": return copy.partDoesNotMatchSpec;
     case "build-has-no-finished-units": return copy.buildHasNoFinishedUnits;
     case "no-units-to-receive": return copy.noUnitsToReceive;

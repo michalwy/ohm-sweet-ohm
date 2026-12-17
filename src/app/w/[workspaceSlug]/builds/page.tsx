@@ -78,6 +78,8 @@ const copy: BuildsCopy = {
   invalidAllocationQuantity:
     "Each entry needs a positive quantity that covers whole designators: a multiple of the line's quantity per designator.",
   fractionalQuantityNotAllowed: "This part is not divisible: it cannot take a fractional quantity.",
+  concurrentChangeTryAgain:
+    "Someone changed the same records at the same moment. Nothing was saved: try again.",
   perDesignator: "{quantity} per designator",
   partDoesNotMatchSpec: "That part does not match this line's spec.",
   changePart: "Change part",

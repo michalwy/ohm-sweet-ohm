@@ -127,6 +127,8 @@ const copy = {
   locationRequired: "Choose a location.",
   invalidInput: "Check the fields and try again.",
   fractionalQuantityNotAllowed: "This part is not divisible: enter a whole quantity.",
+  concurrentChangeTryAgain:
+    "Someone changed the same records at the same moment. Nothing was saved: try again.",
   orderNumberTaken: "This order number is already used by another order.",
   permissionDenied: "You do not have permission to perform this action.",
   databaseUnavailable: "Database is not available.",
