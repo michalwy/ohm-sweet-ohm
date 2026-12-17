@@ -1,5 +1,6 @@
 "use server";
 
+import { requireActorPermission } from "@/server/access-control/actor";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
   addShoppingListItem,
@@ -215,6 +216,8 @@ export async function convertShoppingListToOrderForWorkspace(input: {
 }): Promise<ShoppingListActionResult<{ purchaseOrderId: string }>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "shopping-lists:write");
+    // The conversion creates or extends a purchase order.
+    requireActorPermission(context, "purchase-orders:write");
     const order = await convertShoppingListToOrder({
       workspaceId: context.workspace.id,
       listId: input.listId,

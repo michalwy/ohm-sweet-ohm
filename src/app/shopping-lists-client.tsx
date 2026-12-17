@@ -175,6 +175,8 @@ type Copy = {
 
 type ShoppingListsClientProps = {
   canWrite: boolean;
+  /** Converting items needs purchase-orders:write as well (it creates or extends an order). */
+  canConvert: boolean;
   copy: Copy;
   initialPage: ListPage<ShoppingListSummary>;
   initialSelectedListId?: string;
@@ -189,6 +191,7 @@ const columnHelper = createColumnHelper<ShoppingListSummary>();
 
 export function ShoppingListsClient({
   canWrite,
+  canConvert,
   copy,
   initialPage,
   initialSelectedListId,
@@ -902,7 +905,7 @@ export function ShoppingListsClient({
                   {selectedItemIds.size > 0 ? (
                     <button
                       className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                      disabled={!canWrite}
+                      disabled={!canConvert}
                       type="button"
                       onClick={openConvertDialog}
                     >

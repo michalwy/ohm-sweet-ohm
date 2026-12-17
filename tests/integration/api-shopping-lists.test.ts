@@ -480,6 +480,56 @@ describe("REST /api/v1/shopping-lists", () => {
     assert.equal(await prisma.purchaseOrder.count({ where: { workspaceId: workspace.id } }), 0);
   });
 
+  test("converting needs purchase-orders:write as well as shopping-lists:write", async () => {
+    const { workspace, owner } = await createApiTestWorkspace("sl-convert-permission");
+    const listsOnly = await createTestToken(owner.id, workspace.id, {
+      access: "custom",
+      permissions: ["shopping-lists:read", "shopping-lists:write", "purchase-orders:read", "parts:read"]
+    });
+    const part = await seedPart(workspace.id);
+    const supplier = await seedSupplier(workspace.id);
+    const list = await seedList(workspace.id);
+    const item = await prisma.shoppingListItem.create({
+      data: { shoppingListId: list.id, partId: part.id, quantity: "3" }
+    });
+    const ordersBefore = await prisma.purchaseOrder.count({ where: { workspaceId: workspace.id } });
+
+    const denied = await convertToOrder(
+      jsonRequest(`${base}/shopping-lists/${list.id}/convert-to-purchase-order`, "POST", listsOnly.value, {
+        itemIds: [item.id],
+        supplierId: supplier.id
+      }),
+      params({ listId: list.id })
+    );
+
+    assert.equal(denied.status, 403);
+    assert.equal(await errorCode(denied), "permission-denied");
+
+    const client = await connect(listsOnly.value);
+    const viaMcp = await client.callTool({
+      name: "convert_shopping_list_to_purchase_order",
+      arguments: { listId: list.id, itemIds: [item.id], supplierId: supplier.id }
+    });
+
+    assert.equal(viaMcp.isError, true);
+    assert.match(JSON.stringify(viaMcp.content), /permission-denied/);
+    await client.close();
+
+    assert.equal(await prisma.purchaseOrder.count({ where: { workspaceId: workspace.id } }), ordersBefore);
+    assert.equal(await prisma.purchaseOrderItem.count({ where: { sourceShoppingListItemId: item.id } }), 0);
+
+    // The same token can still change the list itself.
+    const added = await addItem(
+      jsonRequest(`${base}/shopping-lists/${list.id}/items`, "POST", listsOnly.value, {
+        partId: part.id,
+        quantity: "1"
+      }),
+      params({ listId: list.id })
+    );
+
+    assert.equal(added.status, 200);
+  });
+
   test("a token for workspace A neither sees nor changes workspace B's lists", async () => {
     const a = await setup("sl-iso-a");
     const b = await setup("sl-iso-b");
