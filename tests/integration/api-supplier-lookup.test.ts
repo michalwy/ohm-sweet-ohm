@@ -4,6 +4,7 @@ import { after, before, describe, test } from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
+import { POST as createPartFromSupplier } from "../../src/app/api/v1/parts/from-supplier/route";
 import { POST as createPart } from "../../src/app/api/v1/parts/route";
 import { POST as matchingSuggestions } from "../../src/app/api/v1/supplier-matching-suggestions/route";
 import { GET as supplierAttributes } from "../../src/app/api/v1/supplier-parts/attributes/route";
@@ -621,6 +622,169 @@ describe("TME search attributes (#533)", () => {
     );
 
     await client.close();
+  });
+});
+
+describe("the manufacturer's part number as the part number (#534)", () => {
+  const tmeProduct = (symbol: string, originalSymbol: string, producer = "DIOTEC SEMICONDUCTOR") => ({
+    symbol,
+    original_symbol: originalSymbol,
+    producer,
+    description: "Diode: rectifying",
+    category: { id: 3 }
+  });
+
+  function fromSupplier(token: string, body: Record<string, unknown>) {
+    return createPartFromSupplier(
+      new Request(`${base}/parts/from-supplier`, {
+        method: "POST",
+        headers: { ...bearer(token), "content-type": "application/json" },
+        body: JSON.stringify(body)
+      })
+    );
+  }
+
+  type FromSupplierAnswer = {
+    partId: string | null;
+    part: { catalogNumber: string; manufacturerName: string };
+    warnings: Array<{ reason: string; source: string; value: string | null }>;
+  };
+
+  test("TME: the part takes the original symbol, found by symbol or by MPN, and sends the dialog's requests", async () => {
+    const ws = await createSupplierWorkspace("supplier-tme-mpn", "tme");
+
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: { elements: [tmeProduct("1N4007-DIO", "1N4007")] },
+        parameters: { elements: [] },
+        counters: { total: 1 }
+      }
+    };
+
+    for (const asked of ["1N4007-DIO", "1n4007"]) {
+      const { result, requests } = await takeRecorded(() =>
+        fromSupplier(ws.readWrite, { catalogNumber: asked, unitId: ws.unitId, dryRun: true })
+      );
+
+      assert.equal(result.status, 200, await result.clone().text());
+
+      const body = (await result.json()) as FromSupplierAnswer;
+
+      assert.equal(body.part.catalogNumber, "1N4007");
+      assert.equal(body.part.manufacturerName, "DIOTEC SEMICONDUCTOR");
+      assert.deepEqual(body.warnings.filter((warning) => warning.reason === "close-match"), []);
+
+      // Unchanged requests: the dialog's search for the number as given, and the parameter lookup
+      // for TME's own symbol, never the manufacturer's part number.
+      const search = requests.find((request) => request.url.startsWith("https://api.tme.eu/products/search"));
+      const lookup = requests.find((request) => request.url.startsWith("https://api.tme.eu/products/parameters"));
+
+      assert.equal(new URL(search?.url ?? "https://invalid").searchParams.get("phrase"), asked);
+      assert.equal(new URL(search?.url ?? "https://invalid").searchParams.get("limit"), "10");
+      assert.deepEqual(new URL(lookup?.url ?? "https://invalid").searchParams.getAll("symbols[]"), ["1N4007-DIO"]);
+    }
+
+    // Overrides win, and the part is created with them.
+    const overridden = await fromSupplier(ws.readWrite, {
+      catalogNumber: "1N4007-DIO",
+      unitId: ws.unitId,
+      partCatalogNumber: "1N4007-E3",
+      manufacturerName: "Diotec"
+    });
+
+    assert.equal(overridden.status, 200, await overridden.clone().text());
+
+    const created = (await overridden.json()) as FromSupplierAnswer;
+    const part = await prisma.part.findUniqueOrThrow({
+      where: { id: created.partId ?? "" },
+      select: { catalogNumber: true, manufacturer: { select: { name: true } } }
+    });
+
+    assert.deepEqual([part.catalogNumber, part.manufacturer.name], ["1N4007-E3", "Diotec"]);
+
+    // The search answer has no original symbol: the supplier's number stays the part's.
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: { elements: [{ symbol: "NE555P", producer: "TEXAS INSTRUMENTS", description: "Timer", category: { id: 3 } }] },
+        parameters: { elements: [] },
+        counters: { total: 1 }
+      }
+    };
+
+    const plain = await fromSupplier(ws.readWrite, { catalogNumber: "NE555P", unitId: ws.unitId, dryRun: true });
+
+    assert.equal(((await plain.json()) as FromSupplierAnswer).part.catalogNumber, "NE555P");
+  });
+
+  test("TME: an old symbol is a close match with a warning only when one symbol extends it", async () => {
+    const ws = await createSupplierWorkspace("supplier-tme-close", "tme");
+
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: {
+          elements: [tmeProduct("MBB02070C4701FCT00", "MBB02070C4701FC100", "VISHAY")]
+        },
+        parameters: { elements: [] },
+        counters: { total: 1 }
+      }
+    };
+
+    const close = await fromSupplier(ws.readWrite, {
+      catalogNumber: "MBB02070C4701FCT",
+      unitId: ws.unitId,
+      dryRun: true
+    });
+
+    assert.equal(close.status, 200, await close.clone().text());
+
+    const body = (await close.json()) as FromSupplierAnswer;
+
+    assert.equal(body.part.catalogNumber, "MBB02070C4701FC100");
+    assert.deepEqual(
+      body.warnings.filter((warning) => warning.reason === "close-match").map((warning) => [warning.source, warning.value]),
+      [["MBB02070C4701FCT", "MBB02070C4701FCT00"]]
+    );
+
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: {
+          elements: [
+            tmeProduct("MBB02070C4701FCT00", "MBB02070C4701FC100", "VISHAY"),
+            tmeProduct("MBB02070C4701FCT01", "MBB02070C4701FC101", "VISHAY")
+          ]
+        },
+        parameters: { elements: [] },
+        counters: { total: 2 }
+      }
+    };
+
+    const several = await fromSupplier(ws.readWrite, {
+      catalogNumber: "MBB02070C4701FCT",
+      unitId: ws.unitId,
+      dryRun: true
+    });
+
+    assert.equal(several.status, 404);
+
+    const error = ((await several.json()) as { error: { code: string; details?: Record<string, string> } }).error;
+
+    assert.equal(error.code, "supplier-part-not-found");
+    assert.equal(error.details?.closeMatches, "MBB02070C4701FCT00, MBB02070C4701FCT01");
+  });
+
+  test("DigiKey: the manufacturer product number stays the part number, with no close match", async () => {
+    const ws = await createSupplierWorkspace("supplier-digikey-mpn", "digikey");
+    const exact = await fromSupplier(ws.readWrite, { catalogNumber: "NE555P", unitId: ws.unitId, dryRun: true });
+
+    assert.equal(((await exact.json()) as FromSupplierAnswer).part.catalogNumber, "NE555P");
+
+    const prefix = await fromSupplier(ws.readWrite, { catalogNumber: "NE555", unitId: ws.unitId, dryRun: true });
+
+    assert.equal(prefix.status, 404);
   });
 });
 

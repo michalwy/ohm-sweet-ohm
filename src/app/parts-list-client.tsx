@@ -2395,7 +2395,9 @@ export function PartsListClient({
                       clearPartFieldError(setDialogFieldErrors, "unitId");
                     }}
                     onSupplierSuggestionSelect={editingPart ? () => {} : (suggestion) => {
-                      setDialogCatalogNumber(suggestion.catalogNumber);
+                      // The manufacturer's part number is the part's number (#534); the supplier's
+                      // number still names the part in the parameter lookup below.
+                      setDialogCatalogNumber(getPartNumberFromSupplierResult(suggestion));
                       setDialogManufacturerName(suggestion.manufacturerName);
                       setDialogDescription(suggestion.description);
                       void (async () => {
@@ -2983,6 +2985,17 @@ function applySuggestedTargetAttributes({
   });
 }
 
+/**
+ * The part number a supplier result fills in: the manufacturer's part number when the supplier
+ * gives it, else the supplier's number (the owner, 2026-12-17, #534). The field stays editable.
+ */
+function getPartNumberFromSupplierResult(result: {
+  catalogNumber: string;
+  manufacturerPartNumber: string | null;
+}) {
+  return result.manufacturerPartNumber ?? result.catalogNumber;
+}
+
 /** What a suggestion row proposes (#509): its attribute, `MATCHING_IGNORE`, or "" for nothing. */
 function getSuggestedTarget(row: { suggestedTargetAttributeId: string | null; ignored: boolean }) {
   return row.ignored ? MATCHING_IGNORE : (row.suggestedTargetAttributeId ?? "");
@@ -3303,6 +3316,7 @@ function PartDetailsFields({
   onSupplierSuggestionSelect: (suggestion: {
     manufacturerName: string;
     catalogNumber: string;
+    manufacturerPartNumber: string | null;
     description: string;
     sourceCategory: string | null;
     sourceAttributes: Array<{ name: string; value: string; unit: string | null }>;
@@ -3454,11 +3468,12 @@ function PartDetailsFields({
   function selectDigiKeyResult(result: {
     manufacturerName: string;
     catalogNumber: string;
+    manufacturerPartNumber: string | null;
     description: string;
     sourceCategory: string | null;
     sourceAttributes: Array<{ name: string; value: string; unit: string | null }>;
   }) {
-    onCatalogNumberChange(result.catalogNumber);
+    onCatalogNumberChange(getPartNumberFromSupplierResult(result));
     onManufacturerNameChange(result.manufacturerName);
     onDescriptionChange(result.description);
     onSupplierSuggestionSelect(result);
@@ -3601,7 +3616,12 @@ function PartDetailsFields({
                           >
                             <span className="flex items-center justify-between gap-3">
                               <span className="font-mono text-[var(--color-text-primary)]">
-                                {result.catalogNumber}
+                                {getPartNumberFromSupplierResult(result)}
+                                {getPartNumberFromSupplierResult(result) !== result.catalogNumber ? (
+                                  <span className="ml-2 text-xs text-[var(--color-text-muted)]">
+                                    {result.catalogNumber}
+                                  </span>
+                                ) : null}
                               </span>
                               <span className="truncate text-xs font-medium uppercase tracking-wide text-[var(--color-text-muted)]">
                                 {result.manufacturerName}

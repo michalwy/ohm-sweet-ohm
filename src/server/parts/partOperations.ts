@@ -267,11 +267,13 @@ export const createPartFromSupplierOperation = defineOperation({
       .string()
       .trim()
       .min(1)
-      .describe("The supplier's catalog number, matched exactly."),
+      .describe("The supplier's number or the manufacturer's part number; an old TME symbol may close-match (warning)."),
     supplierManufacturer: z
       .string()
       .optional()
       .describe("The supplier's manufacturer name, when results share the number."),
+    partCatalogNumber: z.string().optional().describe("Instead of the manufacturer's part number."),
+    manufacturerName: z.string().optional().describe("Instead of the matched manufacturer."),
     unitId: partWriteFields.unitId,
     primaryCategoryId: partWriteFields.primaryCategoryId
       .optional()
@@ -307,6 +309,7 @@ export const createPartFromSupplierOperation = defineOperation({
       .array(
         z.object({
           reason: z.enum([
+            "close-match",
             "unmapped-category",
             "category-unavailable",
             "unmapped-attribute",

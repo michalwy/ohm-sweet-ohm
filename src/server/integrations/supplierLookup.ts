@@ -286,6 +286,7 @@ function getE2ESupplierSearchFixture(input: {
     {
       manufacturerName: "Texas Instruments",
       catalogNumber: "E2E-NE555A",
+      manufacturerPartNumber: "E2E-NE555A",
       description: "E2E 555 timer fixture A",
       sourceCategory:
         "Integrated Circuits (ICs) » Clock/Timing » Programmable Timers and Oscillators",
@@ -297,6 +298,7 @@ function getE2ESupplierSearchFixture(input: {
     {
       manufacturerName: "Texas Instruments",
       catalogNumber: "E2E-NE555B",
+      manufacturerPartNumber: "E2E-NE555B",
       description: "E2E 555 timer fixture B",
       sourceCategory:
         "Integrated Circuits (ICs) » Clock/Timing » Programmable Timers and Oscillators",
