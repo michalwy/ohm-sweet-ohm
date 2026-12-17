@@ -1,0 +1,38 @@
+// Isomorphic: safe to import from both client and server components.
+
+/**
+ * The most digits a quantity, price, amount or rate may have before its decimal point (#456).
+ * Fifteen digits (below a quadrillion) is far beyond any workshop figure, and keeps every sum and
+ * product the application stores (a line total is quantity × price, converted at a rate) inside the
+ * database's columns, so an oversized number is refused as invalid input instead of failing on write.
+ */
+export const MAX_INTEGER_DIGITS = 15;
+
+const PLAIN_DECIMAL_PATTERN = /^-?(?:(\d+)(?:\.\d*)?|\.\d+)$/;
+
+/**
+ * Reads a **plain decimal number** (#456): digits with an optional decimal part (`10`, `2.5`, `.5`,
+ * `5.`), optionally preceded by a minus; surrounding spaces are ignored. Everything else — `NaN`,
+ * `Infinity`, exponent notation (`1e3`), other bases (`0x10`), a plus sign, a decimal comma, or more
+ * than {@link MAX_INTEGER_DIGITS} digits before the point — is not a plain decimal, and the answer is
+ * `null`. Whether a minus or zero is acceptable is the caller's rule.
+ *
+ * The decimal library the server parses numbers with takes all of those forms, and `NaN` then passes
+ * every comparison with zero, so every number the application takes is read through this first.
+ */
+export function readPlainDecimal(raw: string): string | null {
+  const text = raw.trim();
+  const match = PLAIN_DECIMAL_PATTERN.exec(text);
+
+  if (!match) {
+    return null;
+  }
+
+  const integerDigits = (match[1] ?? "").replace(/^0+/, "");
+
+  if (integerDigits.length > MAX_INTEGER_DIGITS) {
+    return null;
+  }
+
+  return text;
+}

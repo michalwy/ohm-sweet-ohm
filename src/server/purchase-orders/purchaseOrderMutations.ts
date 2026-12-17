@@ -5,6 +5,7 @@ import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/in
 import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
+import { parseDecimalInput } from "@/server/numbers";
 import {
   calendarDay,
   dayToDate,
@@ -603,8 +604,9 @@ export async function getPurchaseOrderDetail(
       manufacturerName: item.part?.manufacturer.name ?? null,
       description: item.description,
       sourceShoppingListItemId: item.sourceShoppingListItemId,
-      quantity: item.quantity.toString(),
-      receivedQuantity: item.receivedQuantity.toString(),
+      // Plain notation (never 1e-8), so a form that sends it back sends a plain decimal (#456).
+      quantity: item.quantity.toFixed(),
+      receivedQuantity: item.receivedQuantity.toFixed(),
       supplierSku: item.supplierSku,
       unitPrice: item.unitPrice?.toString() ?? null,
       lineNetValue: item.lineNetValue?.toFixed(2) ?? null,
@@ -978,6 +980,8 @@ export async function addOrderItem(input: {
   }
 
   const quantity = parseQuantity(input.quantity);
+  // Read before the unit price, which the API may have derived from it (#456).
+  const lineNetTotal = input.lineNetTotal ? parseLineNetTotal(input.lineNetTotal) : null;
   const unitPrice = input.unitPrice ? parseUnitPrice(input.unitPrice) : null;
   const itemTaxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
   const effectiveTaxRate = itemTaxRate ?? order.taxRate ?? new Prisma.Decimal(0);
@@ -993,8 +997,8 @@ export async function addOrderItem(input: {
     // Prefer submitted lineNetTotal to avoid division→multiplication rounding drift.
     // When user enters a line total directly (e.g. 10 for qty 3), the UI sends that
     // exact value; using unitPrice × quantity here would give 3.33 × 3 = 9.99.
-    if (input.lineNetTotal) {
-      lineNetValue = parseLineNetTotal(input.lineNetTotal); // already rounded to 2dp
+    if (lineNetTotal) {
+      lineNetValue = lineNetTotal; // already rounded to 2dp
       lineGrossValue = lineNetValue.mul(new Prisma.Decimal(1).plus(effectiveTaxRate.div(100))).toDecimalPlaces(2);
     } else {
       const totals = computeItemLineTotals(unitPrice, quantity, effectiveTaxRate, null);
@@ -1089,6 +1093,8 @@ export async function updateOrderItem(input: {
   await assertItemBelongsToOrder(input.orderId, input.itemId);
 
   const newQuantity = parseQuantity(input.quantity);
+  // Read before the unit price, which the API may have derived from it (#456).
+  const lineNetTotal = input.lineNetTotal ? parseLineNetTotal(input.lineNetTotal) : null;
   const unitPrice = input.unitPrice ? parseUnitPrice(input.unitPrice) : null;
   const newTaxRate = input.taxRate !== undefined ? (input.taxRate ? parseTaxRate(input.taxRate) : null) : undefined;
 
@@ -1107,8 +1113,8 @@ export async function updateOrderItem(input: {
   let lineGrossValuePrimary: Prisma.Decimal | null = null;
 
   if (unitPrice) {
-    if (input.lineNetTotal) {
-      lineNetValue = parseLineNetTotal(input.lineNetTotal); // already rounded to 2dp
+    if (lineNetTotal) {
+      lineNetValue = lineNetTotal; // already rounded to 2dp
       lineGrossValue = lineNetValue.mul(new Prisma.Decimal(1).plus(effectiveTaxRate.div(100))).toDecimalPlaces(2);
     } else {
       const totals = computeItemLineTotals(unitPrice, newQuantity, effectiveTaxRate, null);
@@ -1678,7 +1684,8 @@ export async function receiveItems(input: {
           workspaceId: input.workspaceId,
           partId: orderItem.partId,
           entryType: "RECEIPT",
-          quantity: qty.toString(),
+          // Plain notation: the movement reads its quantity as a plain decimal (#456).
+          quantity: qty.toFixed(),
           toLocationId: locationId,
           createdByUserId: input.createdByUserId,
           unitCost,
@@ -2232,12 +2239,7 @@ function parseQuantity(rawValue: string) {
   const normalized = rawValue.trim();
   if (!normalized) throw new Error("missing-required-fields");
 
-  let quantity: Prisma.Decimal;
-  try {
-    quantity = new Prisma.Decimal(normalized);
-  } catch {
-    throw new Error("invalid-quantity");
-  }
+  const quantity = parseDecimalInput(normalized, "invalid-quantity");
 
   if (quantity.lessThanOrEqualTo(0)) throw new Error("invalid-quantity");
   return quantity;
@@ -2247,12 +2249,7 @@ function parseUnitPrice(rawValue: string) {
   const normalized = rawValue.trim();
   if (!normalized) return null;
 
-  let price: Prisma.Decimal;
-  try {
-    price = new Prisma.Decimal(normalized);
-  } catch {
-    throw new Error("invalid-unit-price");
-  }
+  const price = parseDecimalInput(normalized, "invalid-unit-price");
 
   if (price.lessThan(0)) throw new Error("invalid-unit-price");
   // Unit prices keep 4 decimals (#414); a price worked out from a line total is rounded here.
@@ -2263,12 +2260,7 @@ function parseLineNetTotal(rawValue: string): Prisma.Decimal {
   const normalized = rawValue.trim();
   if (!normalized) throw new Error("invalid-line-total");
 
-  let value: Prisma.Decimal;
-  try {
-    value = new Prisma.Decimal(normalized);
-  } catch {
-    throw new Error("invalid-line-total");
-  }
+  const value = parseDecimalInput(normalized, "invalid-line-total");
 
   if (value.lessThan(0)) throw new Error("invalid-line-total");
   return value.toDecimalPlaces(2);
@@ -2278,27 +2270,18 @@ function parseAdditionalCostAmount(rawValue: string): Prisma.Decimal {
   const normalized = rawValue.trim();
   if (!normalized) throw new Error("invalid-additional-cost-amount");
 
-  let value: Prisma.Decimal;
-  try {
-    value = new Prisma.Decimal(normalized);
-  } catch {
-    throw new Error("invalid-additional-cost-amount");
-  }
+  // Rounded to the cents it is stored with first, so an amount stored as zero is refused (#456).
+  const value = parseDecimalInput(normalized, "invalid-additional-cost-amount", 2);
 
   if (value.lessThanOrEqualTo(0)) throw new Error("invalid-additional-cost-amount");
-  return value.toDecimalPlaces(2);
+  return value;
 }
 
 function parseTaxRate(rawValue: string) {
   const normalized = rawValue.trim();
   if (!normalized) return null;
 
-  let rate: Prisma.Decimal;
-  try {
-    rate = new Prisma.Decimal(normalized);
-  } catch {
-    throw new Error("invalid-tax-rate");
-  }
+  const rate = parseDecimalInput(normalized, "invalid-tax-rate");
 
   if (rate.lessThan(0) || rate.greaterThanOrEqualTo(100)) throw new Error("invalid-tax-rate");
   return rate;

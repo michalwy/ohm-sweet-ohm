@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
+import { parseDecimalInput } from "@/server/numbers";
 import { getPurchaseOrderCreateDefaults, withGeneratedOrderNumber } from "@/server/purchase-orders/purchaseOrderMutations";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import {
@@ -307,7 +308,8 @@ export async function getShoppingListDetail(
       partCatalogNumber: item.part.catalogNumber,
       partDescription: item.part.description,
       manufacturerName: item.part.manufacturer.name,
-      quantity: item.quantity.toString(),
+      // Plain notation (never 1e-8), so a form that sends it back sends a plain decimal (#456).
+      quantity: item.quantity.toFixed(),
       description: item.description,
       orderedInPurchaseOrderId: item.purchaseOrderItems[0]?.purchaseOrderId ?? null,
       orderedInPurchaseOrderNumber: item.purchaseOrderItems[0]?.purchaseOrder.orderNumber ?? null,
@@ -440,7 +442,7 @@ export async function addShoppingListItems(input: {
   for (const item of input.items) {
     const existing = existingByPartId.get(item.partId);
     if (existing) {
-      const mergedQty = parseQuantity(item.quantity).plus(existing.quantity).toString();
+      const mergedQty = parseQuantity(item.quantity).plus(existing.quantity).toFixed();
       await updateShoppingListItem({
         workspaceId: input.workspaceId,
         listId: input.listId,
@@ -645,12 +647,8 @@ function parseQuantity(rawValue: string) {
   const normalized = rawValue.trim();
   if (!normalized) throw new Error("missing-required-fields");
 
-  let quantity: Prisma.Decimal;
-  try {
-    quantity = new Prisma.Decimal(normalized);
-  } catch {
-    throw new Error("invalid-quantity");
-  }
+  // A plain decimal only (#456); a quantity too small to be stored is zero.
+  const quantity = parseDecimalInput(normalized, "invalid-quantity");
 
   if (quantity.lessThanOrEqualTo(0)) throw new Error("invalid-quantity");
 

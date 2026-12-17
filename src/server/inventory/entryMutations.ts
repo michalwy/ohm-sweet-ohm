@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { groupByAmount } from "@/server/db/groupByAmount";
 import { prisma } from "@/server/db/prisma";
+import { parseDecimalInput } from "@/server/numbers";
 import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import {
   adjustmentReasonFitsQuantity,
@@ -243,12 +244,8 @@ function parseQuantity(rawValue: string, entryType: InventoryEntryType) {
     throw new Error("missing-required-fields");
   }
 
-  let quantity: Prisma.Decimal;
-  try {
-    quantity = new Prisma.Decimal(normalized);
-  } catch {
-    throw new Error("invalid-quantity");
-  }
+  // A plain decimal only (#456); a quantity too small to be stored is zero.
+  const quantity = parseDecimalInput(normalized, "invalid-quantity");
 
   if (quantity.equals(0)) {
     throw new Error("invalid-quantity");
