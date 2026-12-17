@@ -31,6 +31,7 @@ export {
   adminCardClass,
   adminFilterClass,
   adminNumericClass,
+  adminPageClass,
   adminTableClass,
   adminTdClass,
   adminThClass

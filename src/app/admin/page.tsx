@@ -6,6 +6,7 @@ import {
   AdminHeader,
   adminCardClass,
   adminNumericClass,
+  adminPageClass,
   adminTableClass,
   adminTdClass,
   adminThClass
@@ -50,7 +51,7 @@ export default async function AdminPage() {
 
   return (
     <main className="min-h-screen bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
-      <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-6 py-6">
+      <div className={adminPageClass}>
         <AdminHeader backHref="/workspaces" backLabel={copy.backToWorkspaces} />
 
         <div className="py-6">
