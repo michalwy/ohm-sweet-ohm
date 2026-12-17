@@ -1,0 +1,122 @@
+/**
+ * Files attached to a feedback report (#515, ADR 0042): the limits, and what a file is. Pure, so the
+ * dialog checks the same limits before sending and unit tests can load it.
+ */
+
+export const FEEDBACK_ATTACHMENT_MAX_FILES = 5;
+export const FEEDBACK_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
+export const FEEDBACK_ATTACHMENT_NAME_MAX = 200;
+
+/** The types a file is shown as an image under; anything else is only downloaded. */
+export const FEEDBACK_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+export type FeedbackImageType = (typeof FEEDBACK_IMAGE_TYPES)[number];
+
+export const FEEDBACK_DOWNLOAD_TYPE = "application/octet-stream";
+
+/** The header the dialog's upload sends; a cross-site form cannot set it without a preflight. */
+export const FEEDBACK_UPLOAD_HEADER = "x-oso-feedback";
+
+export type FeedbackAttachmentError =
+  | "feedback-attachments-too-many"
+  | "feedback-attachment-too-large"
+  | "feedback-attachments-too-large"
+  | "feedback-attachment-empty";
+
+/**
+ * Whether files of these sizes may be sent with one report: at most 5, none empty or over 10 MB, at
+ * most 20 MB together. The first rule broken, or null.
+ */
+export function attachmentLimitError(sizes: readonly number[]): FeedbackAttachmentError | null {
+  if (sizes.length > FEEDBACK_ATTACHMENT_MAX_FILES) {
+    return "feedback-attachments-too-many";
+  }
+
+  if (sizes.some((size) => size <= 0)) {
+    return "feedback-attachment-empty";
+  }
+
+  if (sizes.some((size) => size > FEEDBACK_ATTACHMENT_MAX_BYTES)) {
+    return "feedback-attachment-too-large";
+  }
+
+  if (sizes.reduce((sum, size) => sum + size, 0) > FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES) {
+    return "feedback-attachments-too-large";
+  }
+
+  return null;
+}
+
+function startsWith(bytes: Uint8Array, prefix: readonly number[], offset = 0) {
+  return bytes.length >= offset + prefix.length && prefix.every((byte, index) => bytes[offset + index] === byte);
+}
+
+const ascii = (text: string) => [...text].map((char) => char.charCodeAt(0));
+
+/**
+ * The image type the bytes are, by their signature, or null. What the browser or the file name says
+ * is never asked: a file is an image only when its content is one, so an SVG, an HTML page or a
+ * file with a false type is never shown as an image.
+ */
+export function detectImageType(bytes: Uint8Array): FeedbackImageType | null {
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+    return "image/png";
+  }
+
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) {
+    return "image/jpeg";
+  }
+
+  if (startsWith(bytes, ascii("GIF87a")) || startsWith(bytes, ascii("GIF89a"))) {
+    return "image/gif";
+  }
+
+  if (startsWith(bytes, ascii("RIFF")) && startsWith(bytes, ascii("WEBP"), 8)) {
+    return "image/webp";
+  }
+
+  return null;
+}
+
+/** The type a stored file is served as: its image type, or a download. */
+export function servedContentType(bytes: Uint8Array): string {
+  return detectImageType(bytes) ?? FEEDBACK_DOWNLOAD_TYPE;
+}
+
+/**
+ * A file name safe to store and to offer back: the last path segment, without control characters,
+ * at most 200 characters; "attachment" when nothing is left.
+ */
+export function safeAttachmentName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "";
+  const clean = base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+
+  return clean.slice(0, FEEDBACK_ATTACHMENT_NAME_MAX) || "attachment";
+}
+
+/**
+ * A `Content-Disposition` header for a stored file: `inline` for an image, `attachment` otherwise,
+ * with the name as RFC 6266 / RFC 5987 parameters (an ASCII fallback and the UTF-8 name).
+ */
+export function contentDisposition(name: string, inline: boolean): string {
+  const fallback = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+
+  return `${inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+/** Headers every attachment answer carries, so nothing a reporter sent renders as a page of OSO. */
+export const ATTACHMENT_RESPONSE_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+  "Cross-Origin-Resource-Policy": "same-origin",
+  "Cache-Control": "private, max-age=300",
+  "Referrer-Policy": "no-referrer"
+} as const;
+
+/** The key an anonymous reporter is rate-limited by: the first forwarded hop, when present. */
+export function feedbackClientKey(requestHeaders: Headers): string {
+  const forwarded = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim();
+
+  return forwarded || requestHeaders.get("x-real-ip")?.trim() || "unknown";
+}

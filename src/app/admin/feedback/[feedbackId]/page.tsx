@@ -5,6 +5,7 @@ import { AdminHeader, adminCardClass, adminPageClass } from "@/app/admin/admin-h
 import { FeedbackCommentForm, FeedbackTriageForm } from "@/app/admin/feedback-triage-form";
 import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
+import { feedbackAttachmentPath } from "@/server/feedback/feedbackAttachmentPaths";
 import { getFeedbackReport } from "@/server/feedback/feedbackReports";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,47 @@ export default async function AdminFeedbackReportPage({ params }: { params: Prom
               </h2>
               <p className="text-sm leading-6 whitespace-pre-wrap text-[var(--color-text-primary)]">{report.message}</p>
             </section>
+
+            {report.attachments.length > 0 ? (
+              <section aria-labelledby="feedback-attachments-heading" className={adminCardClass}>
+                <h2 id="feedback-attachments-heading" className="mb-1 text-lg font-semibold">
+                  {copy.attachmentsTitle}
+                </h2>
+                <p className="mb-3 text-xs text-[var(--color-text-muted)]">{copy.attachmentsNote}</p>
+                <ul className="grid gap-3">
+                  {report.attachments.map((file) => {
+                    const href = feedbackAttachmentPath(report.id, file.id);
+                    const image = file.type.startsWith("image/");
+
+                    return (
+                      <li key={file.id} className="grid gap-2">
+                        {image ? (
+                          <a href={href} rel="noreferrer" target="_blank">
+                            {/* eslint-disable-next-line @next/next/no-img-element -- a stored upload, served as is */}
+                            <img
+                              alt={file.name}
+                              className="max-h-80 max-w-full rounded-md border border-[var(--color-border)]"
+                              src={href}
+                            />
+                          </a>
+                        ) : null}
+                        <a
+                          className="text-sm font-medium underline-offset-2 hover:underline"
+                          download={image ? undefined : file.name}
+                          href={href}
+                        >
+                          {file.name}
+                        </a>
+                        <span className="text-xs text-[var(--color-text-muted)]">
+                          {copy.attachmentSize(file.size)}
+                          {image ? "" : ` · ${copy.attachmentDownloadOnly}`}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
 
             <section aria-labelledby="feedback-conversation-heading" className={adminCardClass}>
               <h2 id="feedback-conversation-heading" className="mb-3 text-lg font-semibold">

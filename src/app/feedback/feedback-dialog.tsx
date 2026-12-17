@@ -14,7 +14,12 @@ import {
   openDialog
 } from "@/app/dialog-shell";
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
-import { submitFeedbackAction } from "@/server/feedback/feedbackActions";
+import { submitFeedbackAction, type SubmitFeedbackResult } from "@/server/feedback/feedbackActions";
+import {
+  attachmentLimitError,
+  FEEDBACK_ATTACHMENT_MAX_FILES,
+  FEEDBACK_UPLOAD_HEADER
+} from "@/server/feedback/feedbackAttachmentPolicy";
 import {
   FEEDBACK_KINDS,
   FEEDBACK_MESSAGE_MAX,
@@ -71,6 +76,27 @@ function collectContext() {
   };
 }
 
+function formatSize(bytes: number) {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** A report with files goes to the upload route (#515): server actions take at most 1 MB. */
+async function sendWithFiles(submission: object, files: File[]): Promise<SubmitFeedbackResult> {
+  const form = new FormData();
+  form.set("submission", JSON.stringify(submission));
+  for (const file of files) {
+    form.append("files", file, file.name);
+  }
+
+  const response = await fetch("/api/feedback", {
+    method: "POST",
+    headers: { [FEEDBACK_UPLOAD_HEADER]: "1" },
+    body: form
+  });
+
+  return (await response.json().catch(() => ({ ok: false, error: "unavailable" }))) as SubmitFeedbackResult;
+}
+
 const sidebarButtonClass =
   "mb-2 flex min-h-10 w-full items-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-left text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2";
 const linkButtonClass =
@@ -92,6 +118,8 @@ export function FeedbackButton({
   const titleId = useId();
   const kindId = useId();
   const messageId = useId();
+  const filesId = useId();
+  const [files, setFiles] = useState<File[]>([]);
   const [kind, setKind] = useState<FeedbackKind>("problem");
   const [message, setMessage] = useState("");
   const [context, setContext] = useState<ReturnType<typeof collectContext> | null>(null);
@@ -101,8 +129,11 @@ export function FeedbackButton({
   useEffect(listenForErrors, []);
 
   const mutation = useMutation({
-    mutationFn: () =>
-      submitFeedbackAction({ kind, message, workspaceSlug, context: context ?? collectContext() }),
+    mutationFn: () => {
+      const submission = { kind, message, workspaceSlug, context: context ?? collectContext() };
+
+      return files.length > 0 ? sendWithFiles(submission, files) : submitFeedbackAction(submission);
+    },
     onSuccess: (result) => {
       if (!result.ok) {
         setErrorMsg(copy.errors[result.error] ?? copy.errors.unavailable);
@@ -111,6 +142,7 @@ export function FeedbackButton({
 
       setSent(true);
       setMessage("");
+      setFiles([]);
     },
     onError: () => setErrorMsg(copy.errors.unavailable)
   });
@@ -129,7 +161,9 @@ export function FeedbackButton({
     }
   }
 
-  const canSend = message.trim().length > 0 && message.length <= FEEDBACK_MESSAGE_MAX && !mutation.isPending;
+  const filesError = attachmentLimitError(files.map((file) => file.size));
+  const canSend =
+    message.trim().length > 0 && message.length <= FEEDBACK_MESSAGE_MAX && !filesError && !mutation.isPending;
 
   return (
     <>
@@ -215,6 +249,44 @@ export function FeedbackButton({
                     value={message}
                     onChange={(event) => setMessage(event.target.value)}
                   />
+                </div>
+                <div className="grid gap-1.5">
+                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor={filesId}>
+                    {copy.filesLabel}
+                  </label>
+                  <input
+                    className="text-sm text-[var(--color-text-secondary)] file:mr-3 file:rounded-md file:border file:border-[var(--color-border-strong)] file:bg-[var(--color-bg-elevated)] file:px-3 file:py-1 file:text-sm"
+                    disabled={mutation.isPending || files.length >= FEEDBACK_ATTACHMENT_MAX_FILES}
+                    id={filesId}
+                    multiple
+                    type="file"
+                    onChange={(event) => {
+                      const chosen = [...(event.target.files ?? [])];
+                      event.target.value = "";
+                      setFiles((current) => [...current, ...chosen]);
+                    }}
+                  />
+                  <p className="text-xs text-[var(--color-text-muted)]">{copy.filesHelp}</p>
+                  {files.length > 0 ? (
+                    <ul className="grid gap-1">
+                      {files.map((file, index) => (
+                        <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="truncate text-[var(--color-text-secondary)]">
+                            {file.name} · {formatSize(file.size)}
+                          </span>
+                          <button
+                            className={linkButtonClass}
+                            disabled={mutation.isPending}
+                            type="button"
+                            onClick={() => setFiles((current) => current.filter((_, at) => at !== index))}
+                          >
+                            {copy.fileRemove}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {filesError ? <p className="text-xs text-[var(--color-error)]">{copy.errors[filesError]}</p> : null}
                 </div>
                 <div className="text-xs leading-5 text-[var(--color-text-muted)]">
                   <p>{copy.contextNote}</p>

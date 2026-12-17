@@ -151,6 +151,9 @@ the fix's commit, then **Done**.
   **My feedback**; it makes the report **Waiting on reporter** unless you pick another status, and the
   reporter's answer returns it to the status it had. A report sent anonymously, or whose reporter's
   account is gone, has no conversation.
+- **Attachments**: files sent with the report. Pictures (PNG, JPEG, WebP, GIF, recognised by their
+  content, not their name) are shown; any other file, including SVG, HTML or PDF, is only offered as
+  a download. Only administrators can open them; anyone else gets "page not found".
 - A reporter can **reopen** a report within 30 days of it being done or closed: it becomes **New**
   again, its fix commit is cleared, and their reason appears in the conversation marked *Reopened*.
 
@@ -211,6 +214,7 @@ administrator: `admin_list_users` (`state`: active, deleted or all), `admin_get_
 `admin_get_stock_integrity` (`workspaceId` for one workspace), `admin_get_registration`, `admin_set_registration_open`,
 `admin_list_invitations`, `admin_create_invitation` (returns the link once), `admin_revoke_invitation`, and for feedback `admin_list_feedback`
 (`status` for one status, `needsAttention` for those to look at), `admin_get_feedback`, `admin_update_feedback`
-(status, issue URL, internal note, fix commit) and `admin_comment_feedback`. The tools that change something need a
+(status, issue URL, internal note, fix commit), `admin_comment_feedback` and `admin_get_feedback_attachment`
+(a picture as image content, any other file as an embedded resource). The tools that change something need a
 **read-write** token or connection; a read-only one can only look. There are no REST endpoints for
 them. See [API and MCP](api-and-mcp.md).

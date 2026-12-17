@@ -13,6 +13,7 @@ import {
   FEEDBACK_STATUSES,
   REPORTER_STATUSES
 } from "./feedbackPolicy";
+import { FEEDBACK_ATTACHMENT_MAX_FILES, FEEDBACK_ATTACHMENT_NAME_MAX } from "./feedbackAttachmentPolicy";
 
 /**
  * The feedback operations: `send_feedback` for everyone (#352, at the end of this file), and the
@@ -69,6 +70,13 @@ const commentSchema = z.object({
   createdAt: z.iso.datetime()
 });
 
+const attachmentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  size: z.number().int().describe("Bytes."),
+  type: z.string().describe("An image type, or application/octet-stream.")
+});
+
 export const feedbackDetailSchema = feedbackSummarySchema.extend({
   path: z
     .string()
@@ -104,7 +112,21 @@ export const feedbackDetailSchema = feedbackSummarySchema.extend({
     .enum(REPORTER_STATUSES)
     .describe("What the reporter sees here; fix_ready while this instance's build lacks the fix."),
   followable: z.boolean().describe("Whether it has a conversation: sent signed in, account still there."),
-  comments: z.array(commentSchema).describe("The conversation, oldest first.")
+  comments: z.array(commentSchema).describe("The conversation, oldest first."),
+  attachments: z
+    .array(attachmentSchema)
+    .describe("Files sent with it; read one with admin_get_feedback_attachment.")
+});
+
+export const adminGetFeedbackAttachmentOperation = defineOperation({
+  name: "admin_get_feedback_attachment",
+  description: `${ADMIN_ONLY} One file sent with a report: an image as image content, any other file as an embedded resource. Never copy it, or personal data in it, to GitHub.`,
+  permission: null,
+  input: z.object({
+    feedbackId: feedbackIdInput,
+    attachmentId: z.string().min(1).max(64).describe("From admin_get_feedback.")
+  }),
+  output: attachmentSchema
 });
 
 export const adminListFeedbackOperation = defineOperation({
@@ -248,7 +270,12 @@ export const sendFeedbackOperation = defineOperation({
       .trim()
       .min(1)
       .max(FEEDBACK_MESSAGE_MAX)
-      .describe(`The feedback in the user's words, at most ${FEEDBACK_MESSAGE_MAX} characters.`)
+      .describe(`The feedback in the user's words, at most ${FEEDBACK_MESSAGE_MAX} characters.`),
+    attachments: z
+      .array(z.object({ name: z.string().min(1).max(FEEDBACK_ATTACHMENT_NAME_MAX), contentBase64: z.string() }))
+      .max(FEEDBACK_ATTACHMENT_MAX_FILES)
+      .optional()
+      .describe("Files, e.g. a screenshot: at most 5, 10 MB each, 20 MB together.")
   }),
   output: z.object({
     saved: z.literal(true).describe("The report was saved.")

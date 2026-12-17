@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 
 import { getCurrentSession } from "@/server/auth/currentContext";
 
+import { feedbackClientKey } from "./feedbackAttachmentPolicy";
 import { submitFeedback, type SubmitFeedbackError } from "./feedbackReports";
 
 /**
@@ -16,20 +17,13 @@ import { submitFeedback, type SubmitFeedbackError } from "./feedbackReports";
 
 export type SubmitFeedbackResult = { ok: true } | { ok: false; error: SubmitFeedbackError | "unavailable" };
 
-/** The address an anonymous reporter is rate-limited by: the first forwarded hop, when present. */
-function clientKeyFrom(requestHeaders: Headers) {
-  const forwarded = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim();
-
-  return forwarded || requestHeaders.get("x-real-ip")?.trim() || "unknown";
-}
-
 export async function submitFeedbackAction(submission: unknown): Promise<SubmitFeedbackResult> {
   try {
     const [session, requestHeaders] = await Promise.all([getCurrentSession(), headers()]);
 
     await submitFeedback({
       userId: session?.user.id ?? null,
-      clientKey: clientKeyFrom(requestHeaders),
+      clientKey: feedbackClientKey(requestHeaders),
       submission
     });
 

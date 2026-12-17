@@ -54,6 +54,9 @@ report for 30 days; it comes back as `new` with a comment marked `reopened`.
   theme, the reporter's clock, the page's recent script errors, the reporter's account and the
   workspace.
   With it come the conversation, the internal `adminNote`, the fix commit and what the reporter sees.
+- `admin_get_feedback_attachment` — one of a report's files (`attachments` in `admin_get_feedback`):
+  an image as image content, any other file as an embedded resource. Look at them to understand the
+  report; see the rules below.
 - `admin_update_feedback` — set `status`, `issueUrl` (`https://github.com/<owner>/<repo>/issues/<n>`),
   `adminNote` (internal, never shown to the reporter), and the fix: `fixCommitSha` with
   `fixCommittedAt` (the commit's committer time, ISO 8601), both or neither. An omitted field keeps its
@@ -98,6 +101,10 @@ and never paste links to the repository's issues: a reporter sees statuses, not 
 
 ## Rules
 
+- **Attachments never reach GitHub.** Never copy, upload, link or describe in detail a file a
+  reporter attached, or anything personal seen in one (names, addresses, emails, other people's
+  data in a screenshot). Write what it shows technically ("a screenshot of the parts list with an
+  empty quantity column"), nothing more.
 - **No personal data on GitHub.** Never copy the reporter's email, name, account id in full,
   workspace name or slug, or anything identifying from the message into an issue or comment.
   Paraphrase the message; quote only the technical part (an error text, a field name). If an id

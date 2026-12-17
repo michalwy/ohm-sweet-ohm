@@ -22,6 +22,13 @@ import {
   type FeedbackStatus,
   type ReporterStatus
 } from "./feedbackPolicy";
+import {
+  attachmentLimitError,
+  detectImageType,
+  type FeedbackAttachmentError,
+  FEEDBACK_DOWNLOAD_TYPE,
+  safeAttachmentName
+} from "./feedbackAttachmentPolicy";
 import { notifyNewFeedback } from "./feedbackNotify";
 
 /**
@@ -33,7 +40,7 @@ import { notifyNewFeedback } from "./feedbackNotify";
 
 const allowReport = createFixedWindowLimiter(FEEDBACK_RATE_LIMIT);
 
-export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited";
+export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited" | FeedbackAttachmentError;
 
 /**
  * Saves a report. `userId` is the signed-in reporter, or null when anonymous; `clientKey` names an
@@ -47,11 +54,20 @@ export async function submitFeedback(input: {
   clientKey: string;
   submission: unknown;
   source?: FeedbackSource;
+  /** Files sent with the report (#515): at most 5, 10 MB each, 20 MB together. */
+  attachments?: readonly FeedbackAttachmentUpload[];
 }): Promise<void> {
   const parsed = feedbackSubmissionSchema.safeParse(input.submission);
 
   if (!parsed.success) {
     throw new Error("invalid-feedback");
+  }
+
+  const attachments = input.attachments ?? [];
+  const attachmentError = attachmentLimitError(attachments.map((file) => file.bytes.byteLength));
+
+  if (attachmentError) {
+    throw new Error(attachmentError);
   }
 
   const rateKey = input.userId ? `user:${input.userId}` : `client:${input.clientKey}`;
@@ -81,7 +97,20 @@ export async function submitFeedback(input: {
       workspaceId: workspace?.id ?? null,
       path: redactFeedbackPath(path),
       appVersion: getAppVersion(),
-      context: stored as Prisma.InputJsonObject
+      context: stored as Prisma.InputJsonObject,
+      ...(attachments.length > 0
+        ? {
+            attachments: {
+              create: attachments.map((file) => ({
+                fileName: safeAttachmentName(file.name),
+                declaredType: file.declaredType?.slice(0, 100) || null,
+                contentType: detectImageType(file.bytes) ?? FEEDBACK_DOWNLOAD_TYPE,
+                size: file.bytes.byteLength,
+                data: new Uint8Array(file.bytes)
+              }))
+            }
+          }
+        : {})
     }
   });
 
@@ -101,6 +130,18 @@ export type FeedbackReportSummary = {
   workspace: { id: string; slug: string; name: string } | null;
   /** Who wrote last in the conversation (#514); null when nobody has. */
   lastCommentBy: FeedbackCommentAuthor | null;
+};
+
+/** A file as it arrives (#515): its name, what the sender declared it to be, and its bytes. */
+export type FeedbackAttachmentUpload = { name: string; declaredType?: string | null; bytes: Uint8Array };
+
+/** A stored file as a report lists it (#515); its bytes are read with `getFeedbackAttachment`. */
+export type FeedbackAttachmentView = {
+  id: string;
+  name: string;
+  size: number;
+  /** What it is served as: an image type, or application/octet-stream (a download). */
+  type: string;
 };
 
 export type FeedbackCommentView = {
@@ -125,6 +166,7 @@ export type FeedbackReportDetail = FeedbackReportSummary & {
   /** Whether the report has a conversation: it was sent signed in and the account still exists. */
   followable: boolean;
   comments: FeedbackCommentView[];
+  attachments: FeedbackAttachmentView[];
 };
 
 const reportInclude = {
@@ -137,6 +179,10 @@ const detailInclude = {
   comments: {
     orderBy: [{ createdAt: "asc" }, { id: "asc" }] as Prisma.FeedbackCommentOrderByWithRelationInput[],
     select: { id: true, author: true, kind: true, body: true, createdAt: true }
+  },
+  attachments: {
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }] as Prisma.FeedbackAttachmentOrderByWithRelationInput[],
+    select: { id: true, fileName: true, size: true, contentType: true }
   }
 } satisfies Prisma.FeedbackReportInclude;
 
@@ -175,8 +221,35 @@ function toDetail(row: DetailRow): FeedbackReportDetail {
     deliveredAt: row.deliveredAt,
     reporterStatus: reporterStatus(row, getBuildCommitDate()),
     followable: row.userId !== null,
-    comments: row.comments
+    comments: row.comments,
+    attachments: row.attachments.map((file) => ({
+      id: file.id,
+      name: file.fileName,
+      size: file.size,
+      type: file.contentType
+    }))
   };
+}
+
+/**
+ * One stored file of a report, with its bytes (#515), for an administrator; the caller checks that.
+ * Throws `feedback-attachment-not-found` when the report has no such file. The type is read from the
+ * bytes again, so a row can never serve as an image what is not one.
+ */
+export async function getFeedbackAttachment(reportId: string, attachmentId: string) {
+  const row = await prisma.feedbackAttachment.findFirst({
+    where: { id: attachmentId, reportId },
+    select: { id: true, fileName: true, size: true, data: true }
+  });
+
+  if (!row) {
+    throw new Error("feedback-attachment-not-found");
+  }
+
+  const bytes = new Uint8Array(row.data);
+  const image = detectImageType(bytes);
+
+  return { id: row.id, name: row.fileName, size: row.size, type: image ?? FEEDBACK_DOWNLOAD_TYPE, image: image !== null, bytes };
 }
 
 /**
