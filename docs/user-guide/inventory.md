@@ -208,6 +208,8 @@ The part detail panel's **Locations and stock** table shows both figures per loc
 
 If a **transfer** moves stock that a started build has reserved at the source location, OSO moves just enough of that reservation to the destination location along with it, so the source location's **Available** never goes negative and the reservation still points at real stock.
 
+A reservation moves a whole designator at a time, oldest first: a designator that takes 4 screws moves its 4 screws' reservation together. So a transfer is refused when it would leave either location holding less than builds have reserved there — with 10 screws at A, 8 of them reserved by two designators of 4 and 2 free, moving 3 to an empty B would leave B holding 3 for a designator that needs 4. The refusal says how much is free at the source and which build holds the rest; move only the free quantity, or enough to cover a whole designator (6 here: one designator's 4 follow, and both locations hold what they need).
+
 ## Stock Value
 
 **Stock Value** (under **Inventory** in the navigation) shows what the stock on hand is worth:

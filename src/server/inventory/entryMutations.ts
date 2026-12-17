@@ -117,7 +117,7 @@ export async function createInventoryEntryWithinTx(
       toLocationId: locations.toLocationId
     });
 
-    const reservationToRelocate =
+    const relocation =
       input.entryType === "TRANSFER" && locations.fromLocationId
         ? await computeReservationUnitsToRelocate(tx, {
             workspaceId: input.workspaceId,
@@ -125,7 +125,7 @@ export async function createInventoryEntryWithinTx(
             locationId: locations.fromLocationId,
             transferQuantity: quantity
           })
-        : new Prisma.Decimal(0);
+        : null;
 
     // Unit costs keep 4 decimals, as does the average they feed (#414).
     const unitCost = toUnitAmount(input.unitCost);
@@ -170,13 +170,15 @@ export async function createInventoryEntryWithinTx(
       toLocationId: locations.toLocationId
     });
 
-    if (reservationToRelocate.greaterThan(0) && locations.fromLocationId && locations.toLocationId) {
+    if (relocation && relocation.toRelocate.greaterThan(0) && locations.fromLocationId && locations.toLocationId) {
       await relocateReservationsForTransfer(tx, {
         workspaceId: input.workspaceId,
         partId: input.partId,
         fromLocationId: locations.fromLocationId,
         toLocationId: locations.toLocationId,
-        quantityToRelocate: reservationToRelocate
+        quantityToRelocate: relocation.toRelocate,
+        transferQuantity: quantity,
+        freeAtSource: relocation.free
       });
     }
 
@@ -1146,10 +1148,10 @@ async function computeReservationUnitsToRelocate(
   const deficit = input.transferQuantity.minus(available);
 
   if (deficit.lessThanOrEqualTo(0)) {
-    return new Prisma.Decimal(0);
+    return { toRelocate: new Prisma.Decimal(0), free: available };
   }
 
-  return deficit.greaterThan(reserved) ? reserved : deficit;
+  return { toRelocate: deficit.greaterThan(reserved) ? reserved : deficit, free: available };
 }
 
 /**
@@ -1157,6 +1159,12 @@ async function computeReservationUnitsToRelocate(
  * transfer that consumed reserved stock keeps the build's future assembly sourcing correct: whole
  * rows, oldest first, until they hold at least `quantityToRelocate` (a row of a divisible part may
  * hold a fraction, #418).
+ *
+ * A row follows whole (ADR 0036), so it may need more than the transfer brought: a transfer that
+ * would leave either location holding less than is reserved there is refused with
+ * `stock-reserved-by-build`, naming the free quantity at the source and the builds holding the rest
+ * (#460). It runs after the movement is booked, so the balances read are the new ones; the caller's
+ * transaction rolls back on the refusal, so nothing moves.
  */
 async function relocateReservationsForTransfer(
   db: Prisma.TransactionClient,
@@ -1166,6 +1174,8 @@ async function relocateReservationsForTransfer(
     fromLocationId: string;
     toLocationId: string;
     quantityToRelocate: Prisma.Decimal;
+    transferQuantity: Prisma.Decimal;
+    freeAtSource: Prisma.Decimal;
   }
 ) {
   const rows = await db.buildDesignatorAssignment.findMany({
@@ -1190,6 +1200,28 @@ async function relocateReservationsForTransfer(
 
   if (ids.length === 0) {
     return;
+  }
+
+  const [balances, reservedByLocation] = await Promise.all([
+    getPartLocationBalancesWithDb(db, input),
+    getReservedQuantitiesByLocationWithDb(db, input)
+  ]);
+  const zero = new Prisma.Decimal(0);
+  const sourceShort = (balances.get(input.fromLocationId) ?? zero).lessThan(
+    (reservedByLocation.get(input.fromLocationId) ?? zero).minus(moved)
+  );
+  const destinationShort = (balances.get(input.toLocationId) ?? zero).lessThan(
+    (reservedByLocation.get(input.toLocationId) ?? zero).plus(moved)
+  );
+
+  if (sourceShort || destinationShort) {
+    throw await createStockReservedError(db, {
+      workspaceId: input.workspaceId,
+      partId: input.partId,
+      locationId: input.fromLocationId,
+      requestedQuantity: input.transferQuantity,
+      freeQuantity: input.freeAtSource
+    });
   }
 
   await db.buildDesignatorAssignment.updateMany({

@@ -59,6 +59,17 @@ shopping list must be exact.
    on BOM lines and build lines; allocation entry quantities and build quantities stay JSON numbers,
    no longer integers **(reading)**, as the existing build API used numbers.
 
+### 2026-12-17 (#460): a transfer that would strand a reservation is refused
+
+Point 6's transfer moves whole rows, so a row may need more than the transfer brought: 3 moved to an
+empty location cannot cover a row of 4. Such a transfer is now **refused** with
+`stock-reserved-by-build` (the free quantity at the source and the builds holding the rest), and
+nothing moves: after any transfer, every location holds at least what started builds reserve there
+for the part. Decided under the owner's delegation of 2026-12-17 (recommended option). Rejected:
+splitting a row across two locations (point 5 keeps each designator on one source) and moving the
+reservation to a location that cannot cover it (the earlier behaviour). Which rows follow is
+unchanged: oldest first, until they cover the deficit.
+
 ## Consequences
 
 - A part that is not divisible behaves as before: every quantity derived from a line with the
