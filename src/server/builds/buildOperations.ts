@@ -459,7 +459,7 @@ export const closeBuildOperation = defineOperation({
 export const cancelBuildOperation = defineOperation({
   name: "cancel_build",
   description:
-    "Cancel a build that is not finished: its allocations and the reservations of designators not yet assembled are released; parts already assembled stay issued.",
+    "Cancel a build that is not finished: finished units not yet received are received first; its allocations and the reservations of designators not yet assembled are released; parts already assembled stay issued.",
   permission: "builds:write",
   input: z.object({ buildId: buildIdSchema }),
   output: buildStateResultSchema

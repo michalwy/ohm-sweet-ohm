@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 
 import { Prisma } from "../../src/generated/prisma/client";
 import { prisma } from "../../src/server/db/prisma";
+import { getStockIntegrityReport } from "../../src/server/admin/stockIntegrity";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
 import {
   ensureDefaultUnitsForWorkspace,
@@ -1870,6 +1871,64 @@ describe("receiving finished units one by one (#419)", () => {
     assert.equal(output.currentStock, "1");
     assert.equal(output.inProductionQty, "0");
     assert.equal((await partStock(scenario.workspaceId, scenario.buildLinePartId)).reservedQty, "0");
+  });
+
+  test("cancelling receives a finished unit that was not received yet (#459)", async () => {
+    const { scenario, buildId, scope, assemble, state } = await startedBuild(2);
+    await assemble(1);
+
+    const cancelled = await cancelBuild({ ...scope, buildId });
+    assert.ok(cancelled.ok, JSON.stringify(cancelled));
+    assert.equal(await state(), "CANCELLED");
+
+    const output = await partStock(scenario.workspaceId, scenario.outputPartId);
+    assert.equal(output.currentStock, "1");
+    assert.equal(output.inProductionQty, "0");
+    const atOutput = await prisma.partLocationStock.findUniqueOrThrow({
+      where: { partId_locationId: { partId: scenario.outputPartId, locationId: scenario.outputLocationId } },
+      select: { quantity: true }
+    });
+    assert.equal(atOutput.quantity.toString(), "1");
+    const receipts = await prisma.inventoryEntry.findMany({
+      where: { partId: scenario.outputPartId, entryType: "RECEIPT" },
+      select: { quantity: true, unitCostPrimary: true, toLocationId: true }
+    });
+    assert.deepEqual(
+      receipts.map((entry) => [entry.quantity.toString(), entry.unitCostPrimary?.toString(), entry.toLocationId]),
+      [["1", "1.2", scenario.outputLocationId]],
+      "one receipt at the unit's cost (3 × 0.40)"
+    );
+    assert.equal(await prisma.buildUnitReceipt.count({ where: { buildId } }), 1);
+
+    const component = await partStock(scenario.workspaceId, scenario.buildLinePartId);
+    assert.equal(component.currentStock, "3", "unit 1's parts stay consumed");
+    assert.equal(component.reservedQty, "0", "unit 2's reservation is released");
+
+    const report = await getStockIntegrityReport({ workspaceId: scenario.workspaceId });
+    assert.equal(report.consistent, true, JSON.stringify(report));
+  });
+
+  test("cancelling is refused when a finished unit cannot be received, and nothing changes (#459)", async () => {
+    const { scenario, buildId, scope, assemble, state } = await startedBuild(2);
+    await assemble(1);
+    await prisma.storageLocation.update({ where: { id: scenario.outputLocationId }, data: { isArchived: true } });
+    const before = {
+      output: await partStock(scenario.workspaceId, scenario.outputPartId),
+      component: await partStock(scenario.workspaceId, scenario.buildLinePartId)
+    };
+
+    const cancelled = await cancelBuild({ ...scope, buildId });
+    assert.deepEqual(cancelled, { ok: false, error: "location-archived" });
+
+    assert.equal(await state(), "IN_PROGRESS");
+    assert.deepEqual(
+      {
+        output: await partStock(scenario.workspaceId, scenario.outputPartId),
+        component: await partStock(scenario.workspaceId, scenario.buildLinePartId)
+      },
+      before
+    );
+    assert.equal(await prisma.buildUnitReceipt.count({ where: { buildId } }), 0);
   });
 
   test("REST and MCP: receive_build_units and close_build", async () => {
