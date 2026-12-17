@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
 import type {
+  SupplierItemPrices,
   SupplierPartSearchInput,
   SupplierPartSearchItem,
   SupplierPartSearchProvider,
@@ -12,6 +13,9 @@ import type {
 const TME_TOKEN_ENDPOINT = "https://api.tme.eu/auth/token";
 const TME_SEARCH_ENDPOINT = "https://api.tme.eu/products/search";
 const TME_CATEGORY_LIST_ENDPOINT = "https://api.tme.eu/products/categories/list";
+const TME_PRODUCT_DATA_ENDPOINT = "https://api.tme.eu/products/data";
+/** TME answers `/products/data` for at most 50 symbols at once. */
+const TME_PRODUCT_DATA_MAX_SYMBOLS = 50;
 const TME_CATEGORY_CACHE_TTL_MS = 10 * 24 * 60 * 60 * 1000;
 const TME_DEFAULT_COUNTRY = "PL";
 
@@ -238,6 +242,128 @@ export async function fetchTmeProductParameters(input: {
     : [];
 
   return mapParameterRowsToSourceAttributes(parameterRows);
+}
+
+/**
+ * TME's prices for its products (#483): `GET /products/data` with `scope[]=prices` for the given
+ * TME symbols (at most 50), in the country the search uses and TME's default currency for it.
+ * Answers each symbol's net quantity breaks (`data.elements[].prices.elements[]`: `amount`,
+ * `price`) with the currency TME names and the symbol as the supplier SKU; a symbol TME does not
+ * price is left out. Sent only by `refreshPartSupplierPrices` under the owner's rules (#421, #483).
+ * Never throws: no credentials, a failed request or an unexpected answer give an empty map.
+ */
+export async function fetchTmeProductPrices(input: {
+  workspaceId: string;
+  symbols: string[];
+}): Promise<Map<string, SupplierItemPrices>> {
+  const prices = new Map<string, SupplierItemPrices>();
+  const symbols = [...new Set(input.symbols.map((symbol) => symbol.trim()).filter(Boolean))].slice(
+    0,
+    TME_PRODUCT_DATA_MAX_SYMBOLS
+  );
+
+  if (symbols.length === 0) {
+    return prices;
+  }
+
+  try {
+    const config = await getWorkspaceTmeIntegration(input.workspaceId);
+    if (!config) {
+      return prices;
+    }
+
+    const token = await fetchTmeAccessToken(config.clientId, config.clientSecret);
+    if (!token) {
+      return prices;
+    }
+
+    const params = new URLSearchParams();
+    params.set("country", TME_DEFAULT_COUNTRY);
+    params.append("scope[]", "prices");
+    for (const symbol of symbols) {
+      params.append("symbols[]", symbol);
+    }
+
+    const response = await fetch(`${TME_PRODUCT_DATA_ENDPOINT}?${params.toString()}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Accept-Language": "en"
+      },
+      cache: "no-store"
+    });
+
+    if (!response.ok) {
+      return prices;
+    }
+
+    const payload = (await response.json()) as {
+      status?: string;
+      data?: { currency?: unknown; elements?: unknown[] };
+    };
+
+    if (payload.status && payload.status !== "OK") {
+      return prices;
+    }
+
+    const wanted = new Map(symbols.map((symbol) => [symbol.toLowerCase(), symbol]));
+
+    for (const element of Array.isArray(payload.data?.elements) ? payload.data.elements : []) {
+      const parsed = parseTmeProductPrices(element, payload.data?.currency);
+      const symbol = parsed && wanted.get(parsed.symbol.toLowerCase());
+
+      if (parsed && symbol) {
+        prices.set(symbol, { currency: parsed.currency, supplierSku: parsed.symbol, breaks: parsed.breaks });
+      }
+    }
+  } catch (error) {
+    console.error("[tme] Asking TME for prices failed:", error);
+  }
+
+  return prices;
+}
+
+function parseTmeProductPrices(element: unknown, fallbackCurrency: unknown) {
+  if (typeof element !== "object" || element === null) {
+    return null;
+  }
+
+  const record = element as Record<string, unknown>;
+  const symbol = getStringValue(record, "symbol", "Symbol");
+  const priceBlock =
+    typeof record.prices === "object" && record.prices !== null
+      ? (record.prices as Record<string, unknown>)
+      : null;
+  const currencyValue = priceBlock?.currency ?? record.currency ?? fallbackCurrency;
+  const currency = typeof currencyValue === "string" ? currencyValue.trim().toUpperCase() : "";
+  const rows = Array.isArray(priceBlock?.elements) ? priceBlock.elements : [];
+
+  if (!symbol || !/^[A-Z]{3}$/.test(currency)) {
+    return null;
+  }
+
+  const breaks: SupplierItemPrices["breaks"] = [];
+  const seen = new Set<number>();
+
+  for (const row of rows) {
+    if (typeof row !== "object" || row === null) {
+      continue;
+    }
+
+    const amount = Number((row as Record<string, unknown>).amount);
+    const price = Number((row as Record<string, unknown>).price);
+
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(price) || price < 0 || seen.has(amount)) {
+      continue;
+    }
+
+    seen.add(amount);
+    breaks.push({ minQuantity: String(amount), unitPrice: String(price) });
+  }
+
+  breaks.sort((a, b) => Number(a.minQuantity) - Number(b.minQuantity));
+
+  return breaks.length > 0 ? { symbol, currency, breaks } : null;
 }
 
 async function fetchTmeAccessToken(clientId: string, clientSecret: string) {

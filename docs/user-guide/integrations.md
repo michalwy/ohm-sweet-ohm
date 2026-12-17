@@ -23,4 +23,7 @@ answer is a yes or no per provider, never any part of a credential.
 DigiKey's search answers carry prices, and OSO saves them to the parts' supplier price lists
 ([Supplier Prices](parts.md#supplier-prices)). Beyond the searches you make, OSO asks DigiKey for a
 part's prices only when the part is opened or its prices are refreshed, never for many parts at
-once, and not again within 24 hours for the same part. TME is not asked for prices yet.
+once, and not again within 24 hours for the same part. TME's search answers carry no prices, so OSO
+asks TME for prices on the same occasions and under the same limits: when a part is opened or
+refreshed, at most once a day per part, it searches TME for the part's catalog number and asks for
+the prices of the TME product with that number.

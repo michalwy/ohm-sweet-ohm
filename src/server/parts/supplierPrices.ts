@@ -8,6 +8,11 @@ import {
 } from "@/server/access-control/actor";
 import { prisma } from "@/server/db/prisma";
 import { getWorkspaceDigiKeyIntegration, searchDigiKeyParts } from "@/server/integrations/digikey";
+import {
+  fetchTmeProductPrices,
+  getWorkspaceTmeIntegration,
+  searchTmeParts
+} from "@/server/integrations/tme";
 import type { SupplierItemPrices } from "@/server/integrations/types";
 import {
   ensureOrganizationWithRole,
@@ -16,15 +21,16 @@ import {
 
 /**
  * The supplier price list of a part (#421, the owner's decision Q18): per supplier, quantity breaks
- * in one currency with the date they were recorded. Typed in by hand, or saved from what a DigiKey
- * lookup answers (its keyword search carries prices), replacing that supplier's earlier entry.
+ * in one currency with the date they were recorded. Typed in by hand, or saved from what DigiKey
+ * or TME answers, replacing that supplier's earlier entry.
  *
  * DigiKey and TME are asked for prices only under the owner's rules of 2026-12-16 (recorded on
- * #421): prices are read from the answers OSO already receives; an extra request is sent only when
- * a part is opened or the user asks to refresh its prices, never in bulk; and a part is not asked
- * again within 24 hours (`PartSupplierPriceCheck`). The extra request is the same keyword search
- * the add-part dialog sends. TME's search answer has no prices and its price request is not built
- * yet, so TME prices are entered by hand for now.
+ * #421, extended to TME on 2026-12-17 in #483): prices are read from the answers OSO already
+ * receives; an extra request is sent only when a part is opened or the user asks to refresh its
+ * prices, never in bulk; and a part is not asked again within 24 hours (`PartSupplierPriceCheck`,
+ * per supplier). For DigiKey the extra request is the same keyword search the add-part dialog
+ * sends, whose answer carries prices. TME's search answer has none, so for TME it is the dialog's
+ * search followed by TME's price request (`/products/data`) for the symbols that match the part.
  */
 
 export const PRICE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -47,6 +53,8 @@ export type PartSupplierPrices = {
   prices: PartSupplierPriceEntry[];
   /** When the part was last asked of DigiKey; null when never. */
   digikeyCheckedAt: string | null;
+  /** When the part was last asked of TME; null when never. */
+  tmeCheckedAt: string | null;
 };
 
 const LOOKUP_SUPPLIER_NAMES = { DIGIKEY: "DigiKey", TME: "TME" } as const;
@@ -88,22 +96,25 @@ export async function getPartSupplierPrices(
   requireActorPermission(actor, "parts:read");
   await assertPart(actor.workspace.id, partId);
 
-  const [prices, check] = await Promise.all([
+  const [prices, checks] = await Promise.all([
     prisma.partSupplierPrice.findMany({
       where: { workspaceId: actor.workspace.id, partId },
       orderBy: { supplier: { name: "asc" } },
       select: priceSelect
     }),
-    prisma.partSupplierPriceCheck.findUnique({
-      where: { partId_provider: { partId, provider: "DIGIKEY" } },
-      select: { checkedAt: true }
+    prisma.partSupplierPriceCheck.findMany({
+      where: { partId },
+      select: { provider: true, checkedAt: true }
     })
   ]);
+  const checkedAt = (provider: "DIGIKEY" | "TME") =>
+    checks.find((check) => check.provider === provider)?.checkedAt.toISOString() ?? null;
 
   return {
     partId,
     prices: prices.map(toEntry),
-    digikeyCheckedAt: check?.checkedAt.toISOString() ?? null
+    digikeyCheckedAt: checkedAt("DIGIKEY"),
+    tmeCheckedAt: checkedAt("TME")
   };
 }
 
@@ -248,13 +259,15 @@ export async function savePricesFromLookup(input: {
 }
 
 /**
- * Asks DigiKey for a part's prices when the part is opened or its prices are refreshed (#421):
- * only when the workspace has DigiKey set up and the part was not asked within 24 hours. The
- * request is the add-part dialog's keyword search for the part's catalog number. The check is
- * recorded whether or not a price came back, so a part DigiKey does not sell is not asked again
- * for a day. Only a member who may add parts (`parts:write`, which a supplier search needs) makes
- * DigiKey be asked; for anyone else it reads the stored list. Returns the price list as it stands
- * afterwards.
+ * Asks DigiKey and TME for a part's prices when the part is opened or its prices are refreshed
+ * (#421, #483): each supplier only when the workspace has it set up and the part was not asked of
+ * it within 24 hours. DigiKey gets the add-part dialog's keyword search for the part's catalog
+ * number; TME gets the dialog's search and then its price request for the TME symbols whose
+ * catalog number is the part's. Each check is recorded whether or not a price came back, so a part
+ * a supplier does not sell is not asked again for a day. Only a member who may add parts
+ * (`parts:write`, which a supplier search needs) makes a supplier be asked; for anyone else it
+ * reads the stored list. Returns the price list as it stands afterwards; `asked` says whether any
+ * supplier was asked.
  */
 export async function refreshPartSupplierPrices(
   actor: WorkspaceActor,
@@ -265,43 +278,95 @@ export async function refreshPartSupplierPrices(
 
   const workspaceId = actor.workspace.id;
   const part = await assertPart(workspaceId, partId);
-  const [integration, check] = await Promise.all([
-    getWorkspaceDigiKeyIntegration(workspaceId),
-    prisma.partSupplierPriceCheck.findUnique({
-      where: { partId_provider: { partId, provider: "DIGIKEY" } },
-      select: { checkedAt: true }
-    })
-  ]);
-  const fresh = check && now.getTime() - check.checkedAt.getTime() < PRICE_CHECK_INTERVAL_MS;
-  let asked = false;
 
-  if (integration && !fresh && actorHasPermission(actor, "parts:write")) {
-    asked = true;
-    // Recorded before asking, so two opens at once do not both ask.
-    await recordCheck(workspaceId, partId, "DIGIKEY", now);
-
-    try {
-      const result = await searchDigiKeyParts({
-        workspaceId,
-        query: part.catalogNumber,
-        limit: 10
-      });
-
-      if (result.ok) {
-        await savePricesFromLookup({
-          workspaceId,
-          provider: "DIGIKEY",
-          items: result.page.items,
-          onlyPartId: partId,
-          now
-        });
-      }
-    } catch (error) {
-      console.error("[supplierPrices] Asking DigiKey for a part's prices failed:", error);
-    }
+  if (!actorHasPermission(actor, "parts:write")) {
+    return { ...(await getPartSupplierPrices(actor, partId)), asked: false };
   }
 
-  return { ...(await getPartSupplierPrices(actor, partId)), asked };
+  const [digikey, tme, checks] = await Promise.all([
+    getWorkspaceDigiKeyIntegration(workspaceId),
+    getWorkspaceTmeIntegration(workspaceId),
+    prisma.partSupplierPriceCheck.findMany({
+      where: { partId },
+      select: { provider: true, checkedAt: true }
+    })
+  ]);
+  const due = (provider: "DIGIKEY" | "TME") => {
+    const check = checks.find((row) => row.provider === provider);
+    return !check || now.getTime() - check.checkedAt.getTime() >= PRICE_CHECK_INTERVAL_MS;
+  };
+  const askDigiKey = Boolean(digikey) && due("DIGIKEY");
+  const askTme = Boolean(tme) && due("TME");
+
+  // Recorded before asking, so two opens at once do not both ask.
+  if (askDigiKey) await recordCheck(workspaceId, partId, "DIGIKEY", now);
+  if (askTme) await recordCheck(workspaceId, partId, "TME", now);
+
+  await Promise.all([
+    askDigiKey ? askDigiKeyForPrices(workspaceId, part, now) : null,
+    askTme ? askTmeForPrices(workspaceId, part, now) : null
+  ]);
+
+  return { ...(await getPartSupplierPrices(actor, partId)), asked: askDigiKey || askTme };
+}
+
+async function askDigiKeyForPrices(
+  workspaceId: string,
+  part: { id: string; catalogNumber: string },
+  now: Date
+) {
+  try {
+    const result = await searchDigiKeyParts({ workspaceId, query: part.catalogNumber, limit: 10 });
+
+    if (result.ok) {
+      await savePricesFromLookup({
+        workspaceId,
+        provider: "DIGIKEY",
+        items: result.page.items,
+        onlyPartId: part.id,
+        now
+      });
+    }
+  } catch (error) {
+    console.error("[supplierPrices] Asking DigiKey for a part's prices failed:", error);
+  }
+}
+
+async function askTmeForPrices(
+  workspaceId: string,
+  part: { id: string; catalogNumber: string },
+  now: Date
+) {
+  try {
+    const result = await searchTmeParts({ workspaceId, query: part.catalogNumber, limit: 10 });
+
+    if (!result.ok) {
+      return;
+    }
+
+    const candidates = result.page.items.filter(
+      (item) => item.catalogNumber.toLowerCase() === part.catalogNumber.toLowerCase()
+    );
+
+    if (candidates.length === 0) {
+      return;
+    }
+
+    const prices = await fetchTmeProductPrices({
+      workspaceId,
+      symbols: candidates.map((item) => item.catalogNumber)
+    });
+
+    await savePricesFromLookup({
+      workspaceId,
+      provider: "TME",
+      items: candidates.map((item) => ({ ...item, prices: prices.get(item.catalogNumber) ?? null })),
+      onlyPartId: part.id,
+      now
+    });
+  } catch (error) {
+    console.error("[supplierPrices] Asking TME for a part's prices failed:", error);
+  }
 }
 
 /** The break that prices `quantity`: the largest from-quantity not above it, else the smallest. */

@@ -18,9 +18,10 @@ function failure(error: unknown): { ok: false; error: string } {
 }
 
 /**
- * The part panel's price list (#421). Opening a part, or its "Refresh prices", asks DigiKey for
- * the part's prices when the workspace has DigiKey set up and the part was not asked within 24
- * hours (the owner's rules of 2026-12-16, recorded on #421); otherwise it only reads.
+ * The part panel's price list (#421, #483). Opening a part, or its "Refresh prices", asks DigiKey
+ * and TME for the part's prices, each when the workspace has it set up and the part was not asked
+ * of it within 24 hours (the owner's rules of 2026-12-16 on #421, extended to TME on #483);
+ * otherwise it only reads.
  */
 export async function getPartPricesOnOpenForWorkspace(input: {
   workspaceSlug: string;

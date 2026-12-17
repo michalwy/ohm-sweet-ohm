@@ -18,9 +18,9 @@ import type {
 } from "@/server/parts/supplierPrices";
 
 /**
- * The part details panel's supplier price list (#421). Opening the part asks DigiKey for its
- * prices when DigiKey is set up and the part was not asked within 24 hours; "Refresh prices" does
- * the same on demand. Prices can be typed in by hand per supplier.
+ * The part details panel's supplier price list (#421, #483). Opening the part asks DigiKey and TME
+ * for its prices, each when set up and not asked for this part within 24 hours; "Refresh prices"
+ * does the same on demand. Prices can be typed in by hand per supplier.
  */
 
 const copy = {
@@ -32,8 +32,9 @@ const copy = {
   breaks: "Price breaks",
   recorded: "Recorded",
   refresh: "Refresh prices",
-  refreshHint: "DigiKey is asked at most once a day per part.",
+  refreshHint: "DigiKey and TME are each asked at most once a day per part.",
   checked: "DigiKey checked",
+  tmeChecked: "TME checked",
   add: "Add price",
   edit: "Edit",
   manual: "typed in",
@@ -160,6 +161,11 @@ export function PartSupplierPrices({
       {query.data?.digikeyCheckedAt ? (
         <p className="text-xs text-[var(--color-text-muted)]">
           {copy.checked} <DateTimeDisplay relative value={query.data.digikeyCheckedAt} />
+        </p>
+      ) : null}
+      {query.data?.tmeCheckedAt ? (
+        <p className="text-xs text-[var(--color-text-muted)]">
+          {copy.tmeChecked} <DateTimeDisplay relative value={query.data.tmeCheckedAt} />
         </p>
       ) : null}
       <PriceDialog

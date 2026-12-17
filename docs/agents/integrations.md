@@ -42,5 +42,11 @@
   size 10), so DigiKey sees nothing new. Prices are read from
   `Products[].ProductVariations[].StandardPricing[]` (`BreakQuantity`, `UnitPrice`) in
   `SearchLocaleUsed.Currency`.
-- TME's `/products/search` answer has no prices, and its price endpoint is not built, so TME prices
-  are typed in by hand until it is (a TME price request is a new request: guardrail).
+- TME's `/products/search` answer has no prices. The owner extended the rules to TME on 2026-12-17
+  (recorded on #483): on part open or refresh, under the same 24-hour check (per supplier), OSO
+  sends the dialog's TME search for the catalog number and then `GET /products/data`
+  (`country=PL`, `scope[]=prices`, `symbols[]` = the TME symbols equal to the part's catalog number;
+  no `currency`, so TME's default for the country) — `fetchTmeProductPrices` in `tme.ts`. Prices
+  are read from `data.elements[].prices.elements[]` (`amount`, `price`, net) in
+  `prices.currency`. `tests/integration/supplier-prices.test.ts` records these requests. Any other
+  TME request stays a guardrail.
