@@ -162,7 +162,7 @@ function integritySection<T extends z.ZodType>(row: T, what: string) {
 
 export const adminGetStockIntegrityOperation = defineOperation({
   name: "admin_get_stock_integrity",
-  description: `${ADMIN_ONLY} Read-only stock integrity report: each stored quantity (part stock, on order, planned, allocated, reserved, in production; stock per location) against the value recomputed from movements, orders, shopping lists and builds, only where they differ; plus negative location balances and orders fully received but not marked received.`,
+  description: `${ADMIN_ONLY} Read-only stock integrity report: each stored quantity (part stock, on order, planned, allocated, reserved, in production; stock per location) against the value recomputed from movements, orders, shopping lists and builds, only where they differ; plus negative location balances, orders fully received but not marked received, NaN values, over-reserved locations and reservations without a location.`,
   permission: null,
   input: z.object({
     workspaceId: z
@@ -209,6 +209,33 @@ export const adminGetStockIntegrityOperation = defineOperation({
         itemCount: z.number().int().describe("How many items the order has.")
       }),
       "Orders whose items are all received but that are not marked received"
+    ),
+    notANumber: integritySection(
+      z.object({
+        workspaceId: z.string().describe("The workspace's id."),
+        workspaceName: z.string().describe("The workspace's name."),
+        workspaceSlug: z.string().describe("The workspace's slug."),
+        record: z.string().describe("The table, e.g. Part."),
+        recordId: z.string().describe("The row's id."),
+        field: z.string().describe("The column.")
+      }),
+      "Stored numbers that are NaN"
+    ),
+    overReservedLocations: integritySection(
+      z.object({
+        ...integrityLocationSchema,
+        reserved: z.string().describe("Reserved there by started builds."),
+        stored: z.string().describe("The stored balance there.")
+      }),
+      "Locations holding less than started builds reserve there"
+    ),
+    unlocatedReservations: integritySection(
+      z.object({
+        ...integrityPartSchema,
+        buildId: z.string().describe("The build's id."),
+        reserved: z.string().describe("Reserved without a location.")
+      }),
+      "Started builds' reservations without a source location"
     )
   })
 });

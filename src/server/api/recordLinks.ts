@@ -29,11 +29,7 @@ export function linkedRecord<TShape extends z.ZodRawShape>(
   schema: z.ZodObject<TShape>
 ) {
   const linked = schema.extend({
-    url: z
-      .string()
-      .describe(
-        "Address of this record in the app: open it to show the record. Built from the instance's public URL."
-      )
+    url: z.string().describe("The record's address in the app.")
   });
 
   linkedKinds.set(linked, kind);

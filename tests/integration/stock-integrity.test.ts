@@ -194,7 +194,7 @@ async function createBusyWorkspace() {
   const assembled = await assembleBuildUnit({ userId, workspaceId, buildId: started, unitIndex: 1 });
   assert.ok(assembled.ok, JSON.stringify(assembled));
 
-  return { workspaceId, part, outputPartId, shelfA, shelfB, draft, ordered, done };
+  return { workspaceId, part, outputPartId, shelfA, shelfB, draft, ordered, done, started };
 }
 
 function partDrift(report: StockIntegrityReport) {
@@ -328,6 +328,10 @@ describe("stock integrity report (#422)", () => {
       result.data.partQuantities.rows.map((row) => [row.partId, row.field, row.stored, row.expected]),
       [[part.id, "onOrderQty", "4", "1"]]
     );
+    // The sections added by #462 come through the tool too.
+    assert.deepEqual(result.data.notANumber, { rows: [], total: 0 });
+    assert.deepEqual(result.data.overReservedLocations, { rows: [], total: 0 });
+    assert.deepEqual(result.data.unlocatedReservations, { rows: [], total: 0 });
 
     const ownerToken = await createTestToken(owner.userId, workspaceId, { access: "read-write" });
     const ownerActor = await resolveTokenActor(ownerToken.value);
@@ -335,5 +339,108 @@ describe("stock integrity report (#422)", () => {
     const refused = await executeOperation(ownerActor, adminGetStockIntegrityImplementation, { workspaceId });
     assert.equal(refused.ok, false);
     assert.equal(!refused.ok && refused.error.code, "permission-denied");
+  });
+});
+
+describe("stock integrity report: NaN values and build reservations (#462)", () => {
+  test("lists stored numbers that are not a number, by table, row and column", async () => {
+    const { workspaceId, part, shelfA, ordered } = await createBusyWorkspace();
+    const orderItem = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: ordered.id } });
+    // Written directly: the application refuses such values (#456), the database does not yet (#467).
+    await prisma.$executeRaw`UPDATE "Part" SET "avgNetCostPrimary" = 'NaN' WHERE id = ${part.id}`;
+    await prisma.$executeRaw`UPDATE "PartLocationStock" SET "quantity" = 'NaN' WHERE "partId" = ${part.id} AND "locationId" = ${shelfA.id}`;
+    await prisma.$executeRaw`UPDATE "PurchaseOrderItem" SET "unitPrice" = 'NaN' WHERE id = ${orderItem.id}`;
+
+    const report = await getStockIntegrityReport({ workspaceId });
+
+    assert.deepEqual(
+      report.notANumber.rows.map((row) => [row.record, row.recordId, row.field]),
+      [
+        ["Part", part.id, "avgNetCostPrimary"],
+        ["PartLocationStock", `${part.id}:${shelfA.id}`, "quantity"],
+        ["PurchaseOrderItem", orderItem.id, "unitPrice"]
+      ]
+    );
+    assert.equal(report.notANumber.total, 3);
+    assert.ok(report.notANumber.rows.every((row) => row.workspaceId === workspaceId));
+    assert.equal(report.consistent, false);
+  });
+
+  test("lists a location holding less than started builds reserve there", async () => {
+    const { workspaceId, part, shelfA } = await createBusyWorkspace();
+    // The started build's unit 2 reserves its three designators at shelf A.
+    await prisma.partLocationStock.update({
+      where: { partId_locationId: { partId: part.id, locationId: shelfA.id } },
+      data: { quantity: 1 }
+    });
+
+    const report = await getStockIntegrityReport({ workspaceId });
+
+    assert.deepEqual(
+      report.overReservedLocations.rows.map((row) => [row.partId, row.locationId, row.reserved, row.stored]),
+      [[part.id, shelfA.id, "3", "1"]]
+    );
+    assert.equal(report.consistent, false);
+  });
+
+  test("lists a started build's reservation without a location", async () => {
+    const { workspaceId, part, started } = await createBusyWorkspace();
+    const open = await prisma.buildDesignatorAssignment.findFirstOrThrow({
+      where: { buildLineItem: { buildId: started }, assembled: false },
+      orderBy: [{ unitIndex: "asc" }, { designator: "asc" }]
+    });
+    await prisma.buildDesignatorAssignment.update({ where: { id: open.id }, data: { sourceLocationId: null } });
+
+    const report = await getStockIntegrityReport({ workspaceId });
+
+    assert.deepEqual(
+      report.unlocatedReservations.rows.map((row) => [row.buildId, row.partId, row.reserved]),
+      [[started, part.id, "1"]]
+    );
+    assert.deepEqual(report.overReservedLocations.rows, []);
+    assert.equal(report.consistent, false);
+  });
+
+  test("the new sections are empty for a consistent workspace, and the statement count does not grow with parts", async () => {
+    const { workspaceId, unitId } = await createWorkspace(uniqueSuffix());
+    const maker = await prisma.organization.create({
+      data: { workspaceId, name: `Maker ${uniqueSuffix()}`, normalizedName: `maker-${uniqueSuffix()}` }
+    });
+
+    const original = prisma.$queryRaw;
+    let statements = 0;
+    const counted = async () => {
+      statements = 0;
+      (prisma as unknown as { $queryRaw: unknown }).$queryRaw = (...args: Parameters<typeof original>) => {
+        statements += 1;
+        return original.apply(prisma, args);
+      };
+      try {
+        return { report: await getStockIntegrityReport({ workspaceId }), statements };
+      } finally {
+        (prisma as unknown as { $queryRaw: unknown }).$queryRaw = original;
+      }
+    };
+
+    await prisma.part.create({ data: { workspaceId, unitId, manufacturerId: maker.id, catalogNumber: `ONE-${uniqueSuffix()}` } });
+    const few = await counted();
+    await prisma.part.createMany({
+      data: Array.from({ length: 40 }, (_, index) => ({
+        workspaceId,
+        unitId,
+        manufacturerId: maker.id,
+        catalogNumber: `MANY-${index}-${uniqueSuffix()}`
+      }))
+    });
+    const many = await counted();
+
+    assert.equal(few.statements, 7);
+    assert.equal(many.statements, few.statements);
+    for (const { report } of [few, many]) {
+      assert.deepEqual(report.notANumber.rows, []);
+      assert.deepEqual(report.overReservedLocations.rows, []);
+      assert.deepEqual(report.unlocatedReservations.rows, []);
+      assert.equal(report.consistent, true);
+    }
   });
 });

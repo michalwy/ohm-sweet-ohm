@@ -31,7 +31,7 @@ const lockedAfterReceiptSchema = z
 const statusSchema = z
   .enum(["DRAFT", "ORDERED", "RECEIVED", "CLOSED", "CANCELLED"])
   .describe(
-    "DRAFT while being put together; ORDERED once marked ordered (its parts count as on order); RECEIVED once every item is received in full; CLOSED when ended after a partial delivery; CANCELLED when ended with nothing received. The last three are final."
+    "DRAFT, ORDERED (counts as on order), RECEIVED (all received), CLOSED (ended after a partial delivery) or CANCELLED (ended with nothing received); the last three are final."
   );
 
 const orderIdSchema = z.string().min(1).describe("The purchase order's id.");

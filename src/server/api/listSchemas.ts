@@ -12,7 +12,7 @@ export const listPageInputShape = {
   cursor: z
     .string()
     .nullish()
-    .describe("Opaque cursor from the previous page's nextCursor; omit for the first page."),
+    .describe("The previous page's nextCursor; omit for the first page."),
   pageSize: z
     .number()
     .int()
@@ -26,11 +26,11 @@ export const listPageInputShape = {
 /** The page every list operation returns, for an item schema. */
 export function listPageOutputSchema<TItem extends z.ZodType>(item: TItem) {
   return z.object({
-    items: z.array(item).describe("The items of this page, in the requested order."),
+    items: z.array(item).describe("This page's items, in order."),
     nextCursor: z
       .string()
       .nullable()
-      .describe("Pass as cursor to get the next page; null on the last page."),
+      .describe("The cursor of the next page; null on the last."),
     totalCount: z.number().int().describe("Items in the workspace before any filter."),
     filteredCount: z.number().int().describe("Items matching the filters.")
   });

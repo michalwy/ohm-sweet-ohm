@@ -151,6 +151,15 @@ many there are.
 - **Negative balances** — stored balances below zero at a location.
 - **Orders received but not closed** — purchase orders whose items are all received while the order
   is not marked received.
+- **Values that are not a number** — stored quantities, prices, amounts, rates and average costs
+  holding "not a number" (NaN), by table, row and column. Such a value equals itself, so it passes
+  the comparisons above (a part whose stock and movements are both NaN shows no difference) and
+  every database rule; it switches off the stock checks for that part.
+- **Locations holding less than is reserved** — per part and location, what started builds reserve
+  there (designators not assembled yet) against the stored balance, where the balance is smaller:
+  those builds cannot be assembled from that location.
+- **Reservations without a location** — per started build and part, what designators reserve
+  without naming a location to take it from; they can never be assembled.
 
 The report says *No differences found* when every section is empty. Workspace members do not see
 it; the administrator also gets it from Claude as `admin_get_stock_integrity` (below).

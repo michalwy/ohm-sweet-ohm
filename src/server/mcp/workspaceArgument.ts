@@ -40,9 +40,10 @@ const sourceWording: Record<WorkspaceChoiceSource, { caller: string; where: stri
 /**
  * Written into every workspace tool's input schema, so it is kept short: ~120 tools carry it, and
  * each character costs ~120 in the tool list's size budget (#347, #408). That it is optional shows
- * in the schema (it is never required), and the server's instructions say when to name one.
+ * in the schema (it is never required), and the server's instructions say when to name one and that
+ * whoami lists them (#462).
  */
-export const WORKSPACE_ARGUMENT_DESCRIPTION = "Workspace slug or id (whoami).";
+export const WORKSPACE_ARGUMENT_DESCRIPTION = "Workspace slug or id.";
 
 type WorkspaceChoice = { id: string; name: string; slug: string };
 

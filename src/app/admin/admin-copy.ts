@@ -113,6 +113,15 @@ export const adminCopy = {
   integrityNegativeNote: "Stored balances below zero at a location.",
   integrityOrdersTitle: "Orders received but not closed",
   integrityOrdersNote: "Purchase orders whose items are all received while the order is not marked received.",
+  integrityNotANumberTitle: "Values that are not a number",
+  integrityNotANumberNote:
+    "Stored quantities, prices, amounts, rates and average costs that hold NaN. Such a value passes every comparison above and every database rule, so it is listed here by table and column.",
+  integrityOverReservedTitle: "Locations holding less than is reserved",
+  integrityOverReservedNote:
+    "What started builds reserve at a location (designators not assembled yet) against the stored balance there: the build cannot be assembled from it.",
+  integrityUnlocatedTitle: "Reservations without a location",
+  integrityUnlocatedNote:
+    "Designators of started builds that reserve a part but name no location to take it from, so they can never be assembled.",
   integrityNone: "None.",
   integrityShown: (shown: number, total: number) =>
     shown === total ? `${total} row${total === 1 ? "" : "s"}.` : `The first ${shown} of ${total} rows.`,
@@ -125,6 +134,11 @@ export const adminCopy = {
   columnOrder: "Order",
   columnSupplier: "Supplier",
   columnItems: "Items",
+  columnTable: "Table",
+  columnRecord: "Row",
+  columnField: "Column",
+  columnReserved: "Reserved",
+  columnBuild: "Build",
   noOrderNumber: "(no number)",
   integrityField: {
     currentStock: "Stock",
