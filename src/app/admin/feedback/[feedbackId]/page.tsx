@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { adminCopy as copy } from "@/app/admin/admin-copy";
-import { AdminHeader, adminCardClass } from "@/app/admin/admin-header";
+import { AdminHeader, adminCardClass, adminPageClass } from "@/app/admin/admin-header";
 import { FeedbackTriageForm } from "@/app/admin/feedback-triage-form";
 import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
@@ -39,7 +39,7 @@ export default async function AdminFeedbackReportPage({ params }: { params: Prom
 
   return (
     <main className="min-h-screen bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
-      <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-6 py-6">
+      <div className={adminPageClass}>
         <AdminHeader backHref="/admin/feedback" backLabel={copy.backToFeedback} />
 
         <div className="py-6">

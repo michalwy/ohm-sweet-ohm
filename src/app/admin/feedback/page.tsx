@@ -2,7 +2,14 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { adminCopy as copy } from "@/app/admin/admin-copy";
-import { AdminHeader, adminCardClass, adminTableClass, adminTdClass, adminThClass } from "@/app/admin/admin-header";
+import {
+  AdminHeader,
+  adminCardClass,
+  adminPageClass,
+  adminTableClass,
+  adminTdClass,
+  adminThClass
+} from "@/app/admin/admin-header";
 import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { FEEDBACK_STATUSES } from "@/server/feedback/feedbackPolicy";
@@ -44,7 +51,7 @@ export default async function AdminFeedbackPage({
 
   return (
     <main className="min-h-screen bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
-      <div className="mx-auto flex min-h-screen w-full max-w-6xl flex-col px-6 py-6">
+      <div className={adminPageClass}>
         <AdminHeader backHref="/admin" backLabel={copy.backToAdmin} />
 
         <div className="py-6">
