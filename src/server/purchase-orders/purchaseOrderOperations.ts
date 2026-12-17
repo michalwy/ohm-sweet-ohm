@@ -35,6 +35,14 @@ const statusSchema = z
   );
 
 const orderIdSchema = z.string().min(1).describe("The purchase order's id.");
+
+const timeZoneSchema = z
+  .string()
+  .max(64)
+  .nullish()
+  .describe("Your IANA time zone, e.g. Europe/Warsaw: today's rate is your calendar day's. UTC if left out.");
+
+const rateSourceSchema = z.enum(["PROVIDER", "MANUAL"]).describe("PROVIDER (ECB reference rates) or MANUAL (typed by hand).");
 const itemIdSchema = z.string().min(1).describe("The purchase order item's id.");
 const costIdSchema = z.string().min(1).describe("The additional cost's id.");
 const partIdSchema = z.string().min(1).describe("The part's id.");
@@ -164,6 +172,16 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   additionalCostsLocked: z
     .boolean()
     .describe("True once anything was received: additional costs can no longer change."),
+  estimatedExchangeRate: z
+    .object({
+      rate: z.string().describe("1 of the order's currency in the primary currency."),
+      source: rateSourceSchema,
+      date: z.string().describe("The day the rate is for, YYYY-MM-DD.")
+    })
+    .nullable()
+    .describe(
+      "An estimate, for an order in another currency than the primary one: the latest known rate up to its order date (today for a draft). Receipts are costed at their own day's rate."
+    ),
   lockedAfterReceipt: lockedAfterReceiptSchema,
   items: z.array(purchaseOrderItemSchema).describe("The order's items, oldest first.")
 }));
@@ -407,7 +425,7 @@ export const markPurchaseOrderOrderedOperation = defineOperation({
   description:
     "Mark a draft purchase order with at least one item as ordered, today: its parts move from planned to on order, and prices are converted to the primary currency at today's rate. Fails with exchange-rate-unavailable (details: from, to, date) when no rate is known; save one with save_exchange_rate and retry.",
   permission: "purchase-orders:write",
-  input: z.object({ orderId: orderIdSchema }),
+  input: z.object({ orderId: orderIdSchema, timeZone: timeZoneSchema }),
   output: purchaseOrderSchema
 });
 
@@ -432,7 +450,15 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
         })
       )
       .min(1)
-      .describe("The items received in this delivery.")
+      .describe("The items received in this delivery."),
+    timeZone: timeZoneSchema,
+    exchangeRate: z
+      .string()
+      .regex(DECIMAL_PATTERN)
+      .nullish()
+      .describe(
+        "A rate typed for this receipt (1 of the order's currency in the primary one), stored as MANUAL; else today's rate is used (exchange-rate-unavailable if none)."
+      )
   }),
   output: z.object({
     overDeliveries: z
@@ -565,25 +591,27 @@ export const lookupSupplierItemOperation = defineOperation({
 const rateFields = {
   from: currencySchema.describe("The currency converted from, e.g. \"USD\"."),
   to: currencySchema.describe("The currency converted to, e.g. \"EUR\"."),
-  date: z.string().regex(DATE_PATTERN).describe("The day, YYYY-MM-DD (UTC).")
+  date: z.string().regex(DATE_PATTERN).describe("The day, YYYY-MM-DD.")
 };
 
 export const getExchangeRateOperation = defineOperation({
   name: "get_exchange_rate",
   description:
-    "The exchange rate the app uses to convert 1 unit of from into to on a day: a saved rate, else one fetched from the European Central Bank's reference rates and saved. rate is null when none is known; save one with save_exchange_rate.",
-  permission: "purchase-orders:read",
+    "The exchange rate the workspace uses to convert 1 unit of from into to on a day: its manual rate, else the European Central Bank's reference rate (fetched and cached when needed). rate is null when none is known; save one with save_exchange_rate.",
+  permission: "purchase-orders:write",
   input: z.object(rateFields),
   output: z.object({
     ...rateFields,
-    rate: z.string().nullable().describe("1 from in to, as a decimal string; null when unknown.")
+    rate: z.string().nullable().describe("1 from in to, as a decimal string; null when unknown."),
+    source: rateSourceSchema.nullable(),
+    rateDate: z.string().nullable().describe("The day the figure is for; earlier than date on a weekend or holiday.")
   })
 });
 
 export const saveExchangeRateOperation = defineOperation({
   name: "save_exchange_rate",
   description:
-    "Save a manual exchange rate for converting from into to on a day, replacing any rate saved for that day. Exchange rates are shared by every workspace of this instance.",
+    "Save this workspace's manual exchange rate for converting from into to on a day, replacing its earlier one for that day. It applies to this workspace only and wins over the provider's rate.",
   permission: "purchase-orders:write",
   input: z.object({
     ...rateFields,

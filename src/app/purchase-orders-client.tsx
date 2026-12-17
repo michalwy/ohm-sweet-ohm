@@ -534,6 +534,12 @@ type Copy = {
   exchangeRateUnavailableTitle: string;
   exchangeRateUnavailableBody: string;
   manualRateLabel: string;
+  estimatedRate: string;
+  rateSourceProvider: string;
+  rateSourceManual: string;
+  receiptRateLabel: string;
+  receiptRateHelp: string;
+  receiptRateInvalid: string;
   manualRateSubmit: string;
   multiAdd: MultiAddToPOCopy;
   nonInventoryItem: string;
@@ -662,6 +668,7 @@ export function PurchaseOrdersClient({
   const [markOrderedPending, setMarkOrderedPending] = useState(false);
   const [revertToDraftPending, setRevertToDraftPending] = useState(false);
   const [endOrderMode, setEndOrderMode] = useState<"close" | "cancel" | null>(null);
+  const [receiptRate, setReceiptRate] = useState("");
   const [itemDialogMode, setItemDialogMode] = useState<"create" | "edit" | null>(null);
   const [editingItem, setEditingItem] = useState<PurchaseOrderItem | null>(null);
   const [itemType, setItemType] = useState<"part" | "other">("part");
@@ -673,7 +680,7 @@ export function PurchaseOrdersClient({
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
   const [orderFormErrors, setOrderFormErrors] = useState<Record<string, string>>({});
   const [itemFormErrors, setItemFormErrors] = useState<Record<string, string>>({});
-  const [, setReceiveFormErrors] = useState<Record<string, string>>({});
+  const [receiveFormErrors, setReceiveFormErrors] = useState<Record<string, string>>({});
   const [receiveMissingLocationIds, setReceiveMissingLocationIds] = useState<Set<string>>(new Set());
   const [itemUnitPrice, setItemUnitPrice] = useState("");
   const [itemLineTotal, setItemLineTotal] = useState("");
@@ -1070,7 +1077,16 @@ export function PurchaseOrdersClient({
   const receiveItemsMutation = useMutation({
     mutationFn: receiveItemsForWorkspace,
     onSuccess: (result, variables) => {
-      if (!result.ok) { setReceiveFormErrors({ submit: getErrorMsg(copy, result.error) }); return; }
+      if (!result.ok) {
+        if (result.error === "exchange-rate-unavailable" && result.errorDetails) {
+          // No rate for today: type one (saved as the workspace's manual rate), then receive again.
+          closeReceiveDialog();
+          openRateDialog(result.errorDetails, () => receiveItemsMutation.mutate(variables));
+          return;
+        }
+        setReceiveFormErrors({ submit: getErrorMsg(copy, result.error) });
+        return;
+      }
       closeReceiveDialog();
       addToast(copy.receivedToast);
       if (result.data.overDeliveries.length > 0) {
@@ -1276,6 +1292,7 @@ export function PurchaseOrdersClient({
       }
     }
     setReceiveRows(rows);
+    setReceiptRate("");
     setReceiveFormErrors({});
     setReceiveMissingLocationIds(new Set());
     setDialogFormKey((k) => k + 1);
@@ -1452,7 +1469,17 @@ export function PurchaseOrdersClient({
     setReceiveMissingLocationIds(new Set());
     if (itemsToReceive.length === 0) { setReceiveFormErrors({ submit: copy.quantityRequired }); return; }
 
-    receiveItemsMutation.mutate({ workspaceSlug, orderId: selectedOrderId, items: itemsToReceive });
+    const exchangeRate = receiptRate.trim();
+    if (exchangeRate && !(Number(exchangeRate) > 0)) { setReceiveFormErrors({ submit: copy.receiptRateInvalid }); return; }
+
+    receiveItemsMutation.mutate({
+      workspaceSlug,
+      orderId: selectedOrderId,
+      items: itemsToReceive,
+      // The receipt's day is the user's calendar day; its rate costs the receipt (#411).
+      timeZone: browserTimeZone(),
+      exchangeRate: exchangeRate || null
+    });
   }
 
   function addToast(message: string) {
@@ -2179,6 +2206,19 @@ export function PurchaseOrdersClient({
                         {showPrimary ? <div className="font-mono text-xs text-[var(--color-text-placeholder)]">≈{totalGrossValuePrimary} {primaryCurrency}</div> : null}
                       </div>
                     </div>
+                    {detail.estimatedExchangeRate && detail.currency ? (
+                      // An estimate: receipts are costed at their own day's rate (#411).
+                      <p className="text-xs text-[var(--color-text-muted)]">
+                        {copy.estimatedRate
+                          .replace("{from}", detail.currency)
+                          .replace("{rate}", detail.estimatedExchangeRate.rate)
+                          .replace("{to}", primaryCurrency)}{" "}
+                        ({(detail.estimatedExchangeRate.source === "MANUAL" ? copy.rateSourceManual : copy.rateSourceProvider).replace(
+                          "{date}",
+                          detail.estimatedExchangeRate.date
+                        )})
+                      </p>
+                    ) : null}
                   </div>
                 );
               })()}
@@ -2758,9 +2798,29 @@ export function PurchaseOrdersClient({
                 </div>
               )}
             </DialogBody>
+            {detail?.currency && detail.currency !== primaryCurrency ? (
+              <div className="grid gap-1 px-6 pb-2">
+                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-receipt-rate">
+                  {copy.receiptRateLabel}
+                </label>
+                <input
+                  id="po-receipt-rate"
+                  type="text"
+                  inputMode="decimal"
+                  value={receiptRate}
+                  placeholder={detail.estimatedExchangeRate?.rate ?? ""}
+                  onChange={(e) => setReceiptRate(e.target.value)}
+                  className="w-40 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                />
+                <p className="text-xs text-[var(--color-text-muted)]">
+                  {copy.receiptRateHelp.replace("{from}", detail.currency).replace("{to}", primaryCurrency)}
+                </p>
+              </div>
+            ) : null}
             <DialogActions
               actionLabel={copy.receiveItems}
               disabled={isMutating || assignableLocations.length === 0}
+              error={receiveFormErrors.submit}
               onAction={handleReceiveSubmit}
             />
           </div>
@@ -2886,7 +2946,7 @@ export function PurchaseOrdersClient({
               actionLabel={copy.confirm}
               disabled={isMutating}
               onAction={() => {
-                if (selectedOrderId) markOrderedMutation.mutate({ workspaceSlug, orderId: selectedOrderId });
+                if (selectedOrderId) markOrderedMutation.mutate({ workspaceSlug, orderId: selectedOrderId, timeZone: browserTimeZone() });
               }}
             />
           </div>
@@ -3047,6 +3107,11 @@ export function PurchaseOrdersClient({
       <ToastNotice messages={toastMessages} onDismiss={(id) => setToastMessages((msgs) => msgs.filter((m) => m.id !== id))} />
     </>
   );
+}
+
+/** The browser's IANA time zone, whose calendar day picks the exchange rate (#411). */
+function browserTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 /** Received, closed and cancelled orders are final: nothing on them changes (#408). */

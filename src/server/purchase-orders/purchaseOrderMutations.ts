@@ -4,9 +4,14 @@ import { Prisma } from "@/generated/prisma/client";
 import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
 import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
 import {
-  convertToWorkspacePrimary,
-  getExchangeRate,
-  getExchangeRateOrThrow
+  calendarDay,
+  dayToDate,
+  ExchangeRateUnavailableError,
+  findLatestStoredExchangeRate,
+  parsePositiveRate,
+  resolveExchangeRate,
+  resolveExchangeRateOrThrow,
+  type ResolvedExchangeRate
 } from "@/server/currency/exchangeRates";
 import {
   decodeListCursor,
@@ -80,6 +85,12 @@ export type PurchaseOrderDetail = {
   totalGrossValuePrimary: string | null;
   additionalCosts: PurchaseOrderAdditionalCost[];
   additionalCostsLocked: boolean;
+  /**
+   * For an order in another currency than the primary one: the latest stored rate up to its order
+   * date (today for a draft), shown as an estimate; receipts are costed at their own day's rate
+   * (#411, the owner's decision Q10). Read only, never fetched.
+   */
+  estimatedExchangeRate: { rate: string; source: "PROVIDER" | "MANUAL"; date: string } | null;
   /**
    * True once anything on the order was received: only its notes and the supplier's order number
    * can change any more (#407).
@@ -532,6 +543,17 @@ export async function getPurchaseOrderDetail(
 
   if (!order) return null;
 
+  const primaryCurrency = await getWorkspacePrimaryCurrency(workspaceId);
+  const estimate =
+    order.currency && order.currency !== primaryCurrency
+      ? await findLatestStoredExchangeRate(
+          workspaceId,
+          order.currency,
+          primaryCurrency,
+          calendarDay(order.orderedAt ?? new Date())
+        )
+      : null;
+
   return {
     id: order.id,
     supplierId: order.supplier.id,
@@ -565,6 +587,9 @@ export async function getPurchaseOrderDetail(
     additionalCostsLocked: order.items.some((item) =>
       new Prisma.Decimal(item.receivedQuantity).greaterThan(0)
     ),
+    estimatedExchangeRate: estimate
+      ? { rate: estimate.rate.toString(), source: estimate.source, date: estimate.date }
+      : null,
     lockedAfterReceipt: order.items.some((item) =>
       new Prisma.Decimal(item.receivedQuantity).greaterThan(0)
     ),
@@ -721,7 +746,7 @@ export async function updatePurchaseOrder(input: {
   if (needsRateRecompute || taxRateChanged) {
     const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
     const rateDate = (needsRateRecompute ? input.orderedAt : order.orderedAt) ?? new Date();
-    rate = await resolvePrimaryRate(order.currency, primaryCurrency, rateDate, !needsRateRecompute);
+    rate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, rateDate, !needsRateRecompute);
   }
 
   return rethrowOrderNumberConflict(() => prisma.$transaction(async (tx) => {
@@ -857,7 +882,7 @@ export async function revertOrderToDraft(input: {
   const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
   const now = new Date();
   // Resolved before the transaction: it may call the exchange rate service.
-  const rate = await resolvePrimaryRate(order.currency, primaryCurrency, now, true);
+  const rate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, now, true);
 
   await prisma.$transaction(async (tx) => {
     // Re-check under the order's lock, so an overlapping revert, receive or delete is refused
@@ -869,10 +894,9 @@ export async function revertOrderToDraft(input: {
     // What was received stays received: only an order with nothing received goes back to draft,
     // so its whole quantity moves from on order back to planned (#407).
     await assertNothingReceived(tx, input.orderId);
-    const lockedRate =
-      locked.currency === order.currency
-        ? rate
-        : await resolvePrimaryRate(locked.currency, primaryCurrency, now, true);
+    // The currency is fixed once the order exists, so the rate looked up before still applies; no
+    // rate is ever fetched inside a transaction (#411).
+    const lockedRate = rate;
 
     const items = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId },
@@ -980,7 +1004,7 @@ export async function addOrderItem(input: {
     if (effectiveCurrency === order.currency) {
       const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
       const rateDate = order.orderedAt ?? new Date();
-      const primaryRate = await resolvePrimaryRate(order.currency, primaryCurrency, rateDate, false);
+      const primaryRate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, rateDate, false);
       lineNetValuePrimary = primaryRate ? lineNetValue.mul(primaryRate).toDecimalPlaces(2) : null;
       lineGrossValuePrimary = primaryRate ? lineGrossValue.mul(primaryRate).toDecimalPlaces(2) : null;
     }
@@ -1093,7 +1117,7 @@ export async function updateOrderItem(input: {
     if (effectiveCurrency === order.currency) {
       const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
       const rateDate = order.orderedAt ?? new Date();
-      const primaryRate = await resolvePrimaryRate(order.currency, primaryCurrency, rateDate, false);
+      const primaryRate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, rateDate, false);
       lineNetValuePrimary = primaryRate ? lineNetValue.mul(primaryRate).toDecimalPlaces(2) : null;
       lineGrossValuePrimary = primaryRate ? lineGrossValue.mul(primaryRate).toDecimalPlaces(2) : null;
     }
@@ -1268,6 +1292,8 @@ export async function deleteAdditionalCost(input: {
 export async function markOrdered(input: {
   workspaceId: string;
   orderId: string;
+  /** The user's time zone: its calendar day is the order's day, whose rate prices it (#411). */
+  timeZone?: string | null;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
 
@@ -1286,7 +1312,7 @@ export async function markOrdered(input: {
   const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
   const now = new Date();
   // Resolved before the transaction: it may call the exchange rate service.
-  const rate = await resolvePrimaryRate(order.currency, primaryCurrency, now, false);
+  const rate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, now, false, input.timeZone);
 
   await prisma.$transaction(async (tx) => {
     // The checks above ran without a lock. Repeat them under the order's lock, so a second,
@@ -1295,10 +1321,9 @@ export async function markOrdered(input: {
     if (locked.status !== "DRAFT") {
       throw new Error("order-not-in-draft");
     }
-    const lockedRate =
-      locked.currency === order.currency
-        ? rate
-        : await resolvePrimaryRate(locked.currency, primaryCurrency, now, false);
+    // The currency is fixed once the order exists, so the rate looked up before still applies; no
+    // rate is ever fetched inside a transaction (#411).
+    const lockedRate = rate;
 
     const lockedItems = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId },
@@ -1444,6 +1469,10 @@ export async function receiveItems(input: {
   orderId: string;
   createdByUserId: string;
   items: ReceiveItemInput[];
+  /** The receiver's time zone: its calendar day is the receipt's day, whose rate applies (#411). */
+  timeZone?: string | null;
+  /** A rate typed by hand for this receipt: 1 of the order's currency in the primary one (#411). */
+  exchangeRate?: string | null;
 }) {
   if (input.items.length === 0) {
     throw new Error("no-items-to-receive");
@@ -1455,34 +1484,34 @@ export async function receiveItems(input: {
 
   const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
 
-  // Exchange rates can come from an outside service, so they are looked up before the
-  // transaction, which then only reads them (#370). A rate the transaction needs but was not
-  // looked up here (the order changed in between) is still looked up there.
+  // The receipt's day governs the cost (the owner, 2026-12-16, Q10, #411): each foreign currency's
+  // rate for that day — the receipt's own rate when one is typed, else the workspace's manual rate,
+  // else the provider's — is looked up here, before the transaction, which never fetches. A cost
+  // that needs a rate nobody could give fails the whole receipt with exchange-rate-unavailable.
+  const receiptDay = calendarDay(new Date(), input.timeZone);
+  const override = input.exchangeRate ? parsePositiveRate(input.exchangeRate) : null;
+  const orderCurrency = order.currency ?? primaryCurrency;
+  if (override && orderCurrency === primaryCurrency) {
+    throw new Error("exchange-rate-not-needed");
+  }
   const rateCurrencies = await prisma.purchaseOrderItem.findMany({
     where: { purchaseOrderId: input.orderId },
     select: { currency: true }
   });
-  const rates = new Map<string, Prisma.Decimal | null>();
-  if (order.orderedAt) {
-    const currencies = new Set(
-      [order.currency, ...rateCurrencies.map((item) => item.currency)].filter(
-        (currency): currency is string => Boolean(currency) && currency !== primaryCurrency
-      )
+  const rates = new Map<string, ResolvedExchangeRate | null>();
+  const currencies = new Set(
+    [orderCurrency, ...rateCurrencies.map((item) => item.currency)].filter(
+      (currency): currency is string => Boolean(currency) && currency !== primaryCurrency
+    )
+  );
+  for (const currency of currencies) {
+    rates.set(
+      currency,
+      override && currency === orderCurrency
+        ? { rate: override, source: "MANUAL", date: receiptDay }
+        : await resolveExchangeRate(input.workspaceId, currency, primaryCurrency, receiptDay)
     );
-    for (const currency of currencies) {
-      rates.set(
-        rateKey(currency, order.orderedAt),
-        await getExchangeRate(currency, primaryCurrency, order.orderedAt)
-      );
-    }
   }
-  const toPrimary = async (amount: Prisma.Decimal, currency: string, date: Date) => {
-    if (currency === primaryCurrency) return amount;
-    const key = rateKey(currency, date);
-    if (!rates.has(key)) return convertToWorkspacePrimary(amount, currency, primaryCurrency, date);
-    const rate = rates.get(key);
-    return rate ? amount.mul(rate) : null;
-  };
 
   // One transaction for the whole delivery: the order row is locked first, every item is
   // validated against what is in the database now, and only then is anything written, so a
@@ -1507,7 +1536,7 @@ export async function receiveItems(input: {
         unitPrice: true,
         currency: true,
         lineNetValue: true,
-        lineGrossValuePrimary: true,
+        lineGrossValue: true,
         part: { select: { divisible: true } }
       }
     });
@@ -1598,42 +1627,35 @@ export async function receiveItems(input: {
       const allocatedPerUnit = allocatedPerUnitNetRaw !== 0 ? new Prisma.Decimal(allocatedPerUnitNetRaw.toFixed(10)) : null;
       const allocatedPerUnitGross = allocatedPerUnitGrossRaw !== 0 ? new Prisma.Decimal(allocatedPerUnitGrossRaw.toFixed(10)) : null;
 
+      const hasCost = orderItem.unitPrice != null || allocatedPerUnit !== null;
+      const hasGrossCost = orderItem.lineGrossValue != null || allocatedPerUnitGross !== null;
+      // An order without a currency is priced in the primary currency, as its totals are (#373).
+      const costCurrency =
+        hasCost || hasGrossCost ? (orderItem.currency ?? orderPricing.currency ?? primaryCurrency) : null;
+      let usedRate: ResolvedExchangeRate | null = null;
+      // A free-text item books nothing, so it needs no rate.
+      if (costCurrency && costCurrency !== primaryCurrency && orderItem.partId !== null) {
+        usedRate = rates.get(costCurrency) ?? null;
+        if (!usedRate) throw new ExchangeRateUnavailableError(costCurrency, primaryCurrency, receiptDay);
+      }
+      const toPrimary = (amount: Prisma.Decimal) => (usedRate ? amount.mul(usedRate.rate) : amount);
+
       let unitCost: Prisma.Decimal | null = null;
-      let costCurrency: string | null = null;
       let unitCostPrimary: Prisma.Decimal | null = null;
       let unitGrossCostPrimary: Prisma.Decimal | null = null;
-      let allocatedPerUnitGrossPrimary: Prisma.Decimal | null = null;
-      if (orderItem.unitPrice != null || allocatedPerUnit) {
+      if (hasCost) {
         unitCost = (orderItem.unitPrice ?? new Prisma.Decimal(0)).plus(allocatedPerUnit ?? new Prisma.Decimal(0));
-        // An order without a currency is priced in the primary currency, as its totals are (#373).
-        costCurrency = orderItem.currency ?? orderPricing.currency ?? primaryCurrency;
-        if (costCurrency) {
-          if (costCurrency === primaryCurrency) {
-            unitCostPrimary = unitCost;
-          } else if (orderPricing.orderedAt) {
-            unitCostPrimary = await toPrimary(unitCost, costCurrency, orderPricing.orderedAt);
-          }
-        }
+        unitCostPrimary = toPrimary(unitCost);
       }
-      if (allocatedPerUnitGross) {
-        costCurrency = costCurrency ?? orderItem.currency ?? orderPricing.currency ?? primaryCurrency;
-        if (costCurrency) {
-          if (costCurrency === primaryCurrency) {
-            allocatedPerUnitGrossPrimary = allocatedPerUnitGross;
-          } else if (orderPricing.orderedAt) {
-            allocatedPerUnitGrossPrimary = await toPrimary(allocatedPerUnitGross, costCurrency, orderPricing.orderedAt);
-          }
-        }
-      }
-      if (orderItem.lineGrossValuePrimary != null || allocatedPerUnitGrossPrimary) {
+      if (hasGrossCost) {
         const orderedQty = new Prisma.Decimal(orderItem.quantity);
         if (!orderedQty.isZero()) {
-          const baseGrossPerUnit = orderItem.lineGrossValuePrimary
-            ? orderItem.lineGrossValuePrimary.div(orderedQty)
+          const baseGrossPerUnit = orderItem.lineGrossValue
+            ? orderItem.lineGrossValue.div(orderedQty)
             : new Prisma.Decimal(0);
-          unitGrossCostPrimary = baseGrossPerUnit
-            .plus(allocatedPerUnitGrossPrimary ?? new Prisma.Decimal(0))
-            .toDecimalPlaces(8);
+          unitGrossCostPrimary = toPrimary(
+            baseGrossPerUnit.plus(allocatedPerUnitGross ?? new Prisma.Decimal(0))
+          ).toDecimalPlaces(8);
         }
       }
 
@@ -1661,7 +1683,10 @@ export async function receiveItems(input: {
           unitCost,
           costCurrency,
           unitCostPrimary,
-          unitGrossCostPrimary
+          unitGrossCostPrimary,
+          exchangeRate: usedRate
+            ? { rate: usedRate.rate, source: usedRate.source, date: dayToDate(usedRate.date) }
+            : null
         });
 
         if (!covered.isZero()) {
@@ -1771,10 +1796,6 @@ function assertOrderOpen(status: string) {
   if (status === "RECEIVED") throw new Error("order-already-received");
   if (status === "CLOSED") throw new Error("order-closed");
   if (status === "CANCELLED") throw new Error("order-cancelled");
-}
-
-function rateKey(currency: string, date: Date) {
-  return `${currency}@${date.toISOString()}`;
 }
 
 export type SupplierLookupResult =
@@ -1998,15 +2019,23 @@ async function applyRateToAllItems(
   await recomputeOrderTotalsFromItems(tx, orderId);
 }
 
+/**
+ * The rate converting the order's currency into the primary one on `rateDate`'s calendar day (in
+ * `timeZone`, UTC when not given): the workspace's manual rate, else the provider's (#411). Never
+ * called inside a transaction. Lenient callers get null instead of `exchange-rate-unavailable`.
+ */
 async function resolvePrimaryRate(
+  workspaceId: string,
   orderCurrency: string | null,
   primaryCurrency: string,
   rateDate: Date,
-  lenient: boolean
+  lenient: boolean,
+  timeZone?: string | null
 ): Promise<Prisma.Decimal | null> {
   if (!orderCurrency || orderCurrency === primaryCurrency) return new Prisma.Decimal(1);
-  if (lenient) return getExchangeRate(orderCurrency, primaryCurrency, rateDate);
-  return getExchangeRateOrThrow(orderCurrency, primaryCurrency, rateDate);
+  const day = calendarDay(rateDate, timeZone);
+  if (lenient) return (await resolveExchangeRate(workspaceId, orderCurrency, primaryCurrency, day))?.rate ?? null;
+  return (await resolveExchangeRateOrThrow(workspaceId, orderCurrency, primaryCurrency, day)).rate;
 }
 
 function computeItemLineTotals(
@@ -2043,7 +2072,7 @@ async function computeAdditionalCostAmounts(
 }> {
   const primaryCurrency = await getWorkspacePrimaryCurrency(workspaceId);
   const rateDate = order.orderedAt ?? new Date();
-  const primaryRate = await resolvePrimaryRate(order.currency, primaryCurrency, rateDate, false);
+  const primaryRate = await resolvePrimaryRate(workspaceId, order.currency, primaryCurrency, rateDate, false);
   const totals = computeItemLineTotals(amount, new Prisma.Decimal(1), effectiveTaxRate, primaryRate);
   return {
     grossAmount: totals.lineGrossValue,

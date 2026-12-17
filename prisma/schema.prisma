@@ -361,6 +361,12 @@ model InventoryEntry {
   costCurrency         String?
   unitCostPrimary      Decimal?
   unitGrossCostPrimary Decimal?                   @db.Decimal
+  /// A receipt priced in another currency than the primary one keeps the rate that converted its
+  /// cost: 1 costCurrency in the primary currency, where it came from, and the day it is for (the
+  /// provider's own date, which can be earlier than the receipt's day) (#411).
+  exchangeRate         Decimal?
+  exchangeRateSource   ExchangeRateSource?
+  exchangeRateDate     DateTime?                  @db.Date
   createdByUserId      String?
   createdAt            DateTime                   @default(now())
 
@@ -633,8 +639,9 @@ model User {
   apiTokens               ApiToken[]
   oauthGrants             OAuthGrant[]
   feedbackReports         FeedbackReport[]
-  invitationsCreated      SignUpInvitation[] @relation("SignUpInvitationCreatedBy")
-  invitationsUsed         SignUpInvitation[] @relation("SignUpInvitationUsedBy")
+  exchangeRatesSet        WorkspaceExchangeRate[]
+  invitationsCreated      SignUpInvitation[]      @relation("SignUpInvitationCreatedBy")
+  invitationsUsed         SignUpInvitation[]      @relation("SignUpInvitationUsedBy")
 }
 
 /// A personal API token (ADR 0030, #273): it belongs to one user and is bound to one workspace and
@@ -768,6 +775,7 @@ model Workspace {
   supplierManufacturerMappingStats SupplierManufacturerMappingStat[]
   shoppingLists                    ShoppingList[]
   purchaseOrders                   PurchaseOrder[]
+  exchangeRates                    WorkspaceExchangeRate[]
   designs                          Design[]
   designRevisions                  DesignRevision[]
   bomLineItems                     BomLineItem[]
@@ -782,16 +790,46 @@ model Workspace {
   @@index([archivedAt])
 }
 
+/// Where an exchange rate came from (#411): the rate provider (the European Central Bank's reference
+/// rates), or a rate typed by hand (a workspace's manual rate, or one receipt's override).
+enum ExchangeRateSource {
+  PROVIDER
+  MANUAL
+}
+
+/// The rate provider's rates, shared by every workspace of the instance: a cache. `date` is the day a
+/// rate is looked up for, `providerDate` the day the provider's figure is for — earlier on a weekend
+/// or holiday. A day the provider has not published yet is never stored (#411).
 model ExchangeRate {
+  id            String    @id @default(cuid())
+  baseCurrency  String
+  quoteCurrency String
+  date          DateTime  @db.Date
+  rate          Decimal
+  providerDate  DateTime? @db.Date
+  fetchedAt     DateTime  @default(now())
+
+  @@unique([baseCurrency, quoteCurrency, date])
+  @@index([baseCurrency, quoteCurrency, date])
+}
+
+/// A rate typed by hand for one workspace (#411, the owner's decision Q10): it applies to that
+/// workspace only, wins over the provider's rate for its day, and records who set it.
+model WorkspaceExchangeRate {
   id            String   @id @default(cuid())
+  workspaceId   String
   baseCurrency  String
   quoteCurrency String
   date          DateTime @db.Date
   rate          Decimal
-  fetchedAt     DateTime @default(now())
+  setByUserId   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  @@unique([baseCurrency, quoteCurrency, date])
-  @@index([baseCurrency, quoteCurrency, date])
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  setByUser User?     @relation(fields: [setByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, baseCurrency, quoteCurrency, date])
 }
 
 enum SupplierProvider {

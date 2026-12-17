@@ -3,7 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import { implementOperation } from "@/server/api/execute";
-import { getExchangeRate, saveManualExchangeRate } from "@/server/currency/exchangeRates";
+import { resolveExchangeRate, saveManualExchangeRate } from "@/server/currency/exchangeRates";
 import { getSupplierOrganizationsForWorkspace } from "@/server/organizations/organizations";
 import {
   addAdditionalCost,
@@ -330,7 +330,7 @@ export const deleteAdditionalCostImplementation = implementOperation(
 export const markPurchaseOrderOrderedImplementation = implementOperation(
   markPurchaseOrderOrderedOperation,
   async (actor, input) => {
-    await markOrdered({ workspaceId: actor.workspace.id, orderId: input.orderId });
+    await markOrdered({ workspaceId: actor.workspace.id, orderId: input.orderId, timeZone: input.timeZone });
 
     return readPurchaseOrder(actor, input.orderId);
   }
@@ -343,7 +343,9 @@ export const receivePurchaseOrderItemsImplementation = implementOperation(
       workspaceId: actor.workspace.id,
       orderId: input.orderId,
       createdByUserId: actor.user.id,
-      items: input.items
+      items: input.items,
+      timeZone: input.timeZone,
+      exchangeRate: input.exchangeRate
     });
 
     return { overDeliveries, purchaseOrder: await readPurchaseOrder(actor, input.orderId) };
@@ -419,17 +421,33 @@ export const lookupSupplierItemImplementation = implementOperation(
 
 export const getExchangeRateImplementation = implementOperation(
   getExchangeRateOperation,
-  async (_actor, input) => {
-    const rate = await getExchangeRate(input.from, input.to, parseRateDate(input.date));
+  async (actor, input) => {
+    parseRateDate(input.date);
+    const resolved = await resolveExchangeRate(actor.workspace.id, input.from, input.to, input.date);
 
-    return { from: input.from, to: input.to, date: input.date, rate: rate?.toString() ?? null };
+    return {
+      from: input.from,
+      to: input.to,
+      date: input.date,
+      rate: resolved?.rate.toString() ?? null,
+      source: resolved?.source ?? null,
+      rateDate: resolved?.date ?? null
+    };
   }
 );
 
 export const saveExchangeRateImplementation = implementOperation(
   saveExchangeRateOperation,
-  async (_actor, input) => {
-    const rate = await saveManualExchangeRate(input.from, input.to, parseRateDate(input.date), input.rate);
+  async (actor, input) => {
+    parseRateDate(input.date);
+    const rate = await saveManualExchangeRate({
+      workspaceId: actor.workspace.id,
+      userId: actor.user.id,
+      from: input.from,
+      to: input.to,
+      day: input.date,
+      rate: input.rate
+    });
 
     return { from: input.from, to: input.to, date: input.date, rate: rate.toString() };
   }

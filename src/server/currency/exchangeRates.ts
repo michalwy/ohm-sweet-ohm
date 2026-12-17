@@ -3,88 +3,75 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
 
-type FrankfurterResponse = {
-  rates: Record<string, number>;
+/**
+ * Exchange rates (#411, the owner's decision Q10, ADR 0015).
+ *
+ * A rate converts 1 unit of `from` into `to` on a day. For a workspace it is, in this order:
+ *
+ * 1. the workspace's own manual rate for that day (`WorkspaceExchangeRate`), set by a member and
+ *    applying to that workspace only;
+ * 2. the rate provider's rate for that day, cached for every workspace (`ExchangeRate`);
+ * 3. fetched from the provider — the European Central Bank's reference rates through Frankfurter
+ *    (`api.frankfurter.dev/v2`) — with a time limit, and cached.
+ *
+ * The provider answers a day it has not published yet (a weekend, a holiday, today before the
+ * afternoon release) with its latest earlier figure. That figure is kept under its own day, and
+ * under the day asked for only when that day is over, so a day never keeps an earlier day's rate
+ * once its own is published. Fetching happens outside database transactions: callers look rates up
+ * first and pass them in.
+ *
+ * Days are calendar days, `YYYY-MM-DD`. "Today" is the caller's calendar day (`calendarDay` with
+ * their time zone), not the UTC date.
+ */
+
+export type ExchangeRateSourceValue = "PROVIDER" | "MANUAL";
+
+/** A rate and where it came from: `date` is the day the figure is for (the provider's own date). */
+export type ResolvedExchangeRate = {
+  rate: Prisma.Decimal;
+  source: ExchangeRateSourceValue;
+  date: string;
 };
 
-function formatDate(date: Date): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(date.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+const PROVIDER_URL = "https://api.frankfurter.dev/v2/rate";
+const DEFAULT_PROVIDER_TIMEOUT_MS = 5_000;
+
+function providerTimeoutMs() {
+  const configured = Number(process.env.OSO_EXCHANGE_RATE_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_PROVIDER_TIMEOUT_MS;
 }
 
-function toDateOnly(date: Date): Date {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-}
-
-/**
- * Returns the exchange rate to convert 1 unit of `from` to `to` on the given date.
- * Checks the DB cache first; fetches from the Frankfurter API (ECB data) on a miss.
- * Returns null if the currencies match or if the lookup fails.
- */
-export async function getExchangeRate(
-  from: string,
-  to: string,
-  date: Date
-): Promise<Prisma.Decimal | null> {
-  if (from === to) return new Prisma.Decimal(1);
-
-  const dateOnly = toDateOnly(date);
-
-  const cached = await prisma.exchangeRate.findUnique({
-    where: { baseCurrency_quoteCurrency_date: { baseCurrency: from, quoteCurrency: to, date: dateOnly } },
-    select: { rate: true }
-  });
-
-  if (cached) return cached.rate;
-
-  const dateStr = formatDate(dateOnly);
-
-  let rate: number;
-  try {
-    const res = await fetch(`https://api.frankfurter.app/${dateStr}?from=${from}&to=${to}`);
-    if (!res.ok) {
-      console.error(`[exchangeRates] Frankfurter responded ${res.status} for ${from}→${to} on ${dateStr}`);
-      return null;
+/** The calendar day of `date` in `timeZone` (an IANA name; UTC when left out or unknown). */
+export function calendarDay(date: Date, timeZone?: string | null): string {
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).format(date);
+    } catch {
+      // An unknown time zone falls back to UTC.
     }
-    const body = (await res.json()) as FrankfurterResponse;
-    rate = body.rates[to];
-    if (rate == null) {
-      console.error(`[exchangeRates] No rate for ${to} in Frankfurter response for ${dateStr}`);
-      return null;
-    }
-  } catch (err) {
-    console.error(`[exchangeRates] Fetch failed for ${from}→${to} on ${dateStr}:`, err);
-    return null;
   }
-
-  const decimalRate = new Prisma.Decimal(rate);
-
-  await prisma.exchangeRate.upsert({
-    where: { baseCurrency_quoteCurrency_date: { baseCurrency: from, quoteCurrency: to, date: dateOnly } },
-    create: { baseCurrency: from, quoteCurrency: to, date: dateOnly, rate: decimalRate },
-    update: { rate: decimalRate, fetchedAt: new Date() }
-  });
-
-  return decimalRate;
+  return date.toISOString().slice(0, 10);
 }
 
-/**
- * Converts an amount from `fromCurrency` to the workspace's `primaryCurrency` using the rate
- * on the given date. Returns the amount unchanged if currencies are the same.
- * Returns null if the rate cannot be determined.
- */
-export async function convertToWorkspacePrimary(
-  amount: Prisma.Decimal,
-  fromCurrency: string,
-  primaryCurrency: string,
-  date: Date
-): Promise<Prisma.Decimal | null> {
-  if (fromCurrency === primaryCurrency) return amount;
-  const rate = await getExchangeRate(fromCurrency, primaryCurrency, date);
-  if (!rate) return null;
-  return amount.mul(rate);
+/** A real calendar day written `YYYY-MM-DD` (`invalid-date` otherwise). */
+export function assertDay(day: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || dayToDate(day).toISOString().slice(0, 10) !== day) {
+    throw new Error("invalid-date");
+  }
+}
+
+/** A `YYYY-MM-DD` day as the `@db.Date` value Prisma stores for it. */
+export function dayToDate(day: string): Date {
+  return new Date(`${day}T00:00:00.000Z`);
+}
+
+function dateToDay(date: Date): string {
+  return date.toISOString().slice(0, 10);
 }
 
 export class ExchangeRateUnavailableError extends Error {
@@ -104,37 +91,194 @@ export class ExchangeRateUnavailableError extends Error {
   }
 }
 
-export async function getExchangeRateOrThrow(
+const ONE: ResolvedExchangeRate["rate"] = new Prisma.Decimal(1);
+
+/**
+ * The stored rate for a workspace, pair and day — its manual rate, else the provider's cached one —
+ * without asking the provider. Null when neither is stored.
+ */
+export async function findStoredExchangeRate(
+  workspaceId: string,
   from: string,
   to: string,
-  date: Date
-): Promise<Prisma.Decimal> {
-  if (from === to) return new Prisma.Decimal(1);
-  const rate = await getExchangeRate(from, to, date);
-  if (!rate) throw new ExchangeRateUnavailableError(from, to, formatDate(toDateOnly(date)));
-  return rate;
+  day: string
+): Promise<ResolvedExchangeRate | null> {
+  if (from === to) return { rate: ONE, source: "PROVIDER", date: day };
+
+  const date = dayToDate(day);
+  const manual = await prisma.workspaceExchangeRate.findUnique({
+    where: {
+      workspaceId_baseCurrency_quoteCurrency_date: { workspaceId, baseCurrency: from, quoteCurrency: to, date }
+    },
+    select: { rate: true }
+  });
+  if (manual) return { rate: manual.rate, source: "MANUAL", date: day };
+
+  const cached = await prisma.exchangeRate.findUnique({
+    where: { baseCurrency_quoteCurrency_date: { baseCurrency: from, quoteCurrency: to, date } },
+    select: { rate: true, providerDate: true }
+  });
+  if (cached) {
+    return { rate: cached.rate, source: "PROVIDER", date: cached.providerDate ? dateToDay(cached.providerDate) : day };
+  }
+  return null;
 }
 
-export async function saveManualExchangeRate(
+/**
+ * The latest stored rate on or before `day` — a manual rate of the workspace or a provider rate,
+ * whichever is for the later day (the manual one on a tie) — without asking the provider. What an
+ * order shows as its estimated rate (#411).
+ */
+export async function findLatestStoredExchangeRate(
+  workspaceId: string,
   from: string,
   to: string,
-  date: Date,
-  rateStr: string
-): Promise<Prisma.Decimal> {
-  let decimal: Prisma.Decimal;
-  try {
-    decimal = new Prisma.Decimal(rateStr.trim());
-  } catch {
-    throw new Error("invalid-exchange-rate");
-  }
-  if (decimal.lessThanOrEqualTo(0)) throw new Error("invalid-exchange-rate");
+  day: string
+): Promise<ResolvedExchangeRate | null> {
+  if (from === to) return { rate: ONE, source: "PROVIDER", date: day };
 
-  const dateOnly = toDateOnly(date);
-  await prisma.exchangeRate.upsert({
-    where: { baseCurrency_quoteCurrency_date: { baseCurrency: from, quoteCurrency: to, date: dateOnly } },
-    create: { baseCurrency: from, quoteCurrency: to, date: dateOnly, rate: decimal },
-    update: { rate: decimal, fetchedAt: new Date() }
+  const date = dayToDate(day);
+  const [manual, cached] = await Promise.all([
+    prisma.workspaceExchangeRate.findFirst({
+      where: { workspaceId, baseCurrency: from, quoteCurrency: to, date: { lte: date } },
+      orderBy: { date: "desc" },
+      select: { rate: true, date: true }
+    }),
+    prisma.exchangeRate.findFirst({
+      where: { baseCurrency: from, quoteCurrency: to, date: { lte: date } },
+      orderBy: { date: "desc" },
+      select: { rate: true, date: true, providerDate: true }
+    })
+  ]);
+
+  const providerDay = cached ? dateToDay(cached.providerDate ?? cached.date) : null;
+  if (manual && (!providerDay || dateToDay(manual.date) >= providerDay)) {
+    return { rate: manual.rate, source: "MANUAL", date: dateToDay(manual.date) };
+  }
+  return cached && providerDay ? { rate: cached.rate, source: "PROVIDER", date: providerDay } : null;
+}
+
+/**
+ * The rate for a workspace, pair and day: stored, else fetched from the provider (and cached).
+ * Null when none can be had — the provider did not answer in time, or has no such rate. Never call
+ * it inside a database transaction.
+ */
+export async function resolveExchangeRate(
+  workspaceId: string,
+  from: string,
+  to: string,
+  day: string
+): Promise<ResolvedExchangeRate | null> {
+  const stored = await findStoredExchangeRate(workspaceId, from, to, day);
+  if (stored) return stored;
+
+  const fetched = await fetchProviderRate(from, to, day);
+  if (!fetched) return null;
+
+  const rate = new Prisma.Decimal(fetched.rate);
+  const providerDate = dayToDate(fetched.date);
+  const cache = (cacheDay: string) =>
+    prisma.exchangeRate.upsert({
+      where: {
+        baseCurrency_quoteCurrency_date: { baseCurrency: from, quoteCurrency: to, date: dayToDate(cacheDay) }
+      },
+      create: { baseCurrency: from, quoteCurrency: to, date: dayToDate(cacheDay), rate, providerDate },
+      update: { rate, providerDate, fetchedAt: new Date() }
+    });
+
+  // The figure is kept under its own day, which is published; under the day asked for only when it
+  // is that day's own figure or that day is over (the provider will not publish one for it later).
+  await cache(fetched.date);
+  if (fetched.date !== day && day < calendarDay(new Date())) {
+    await cache(day);
+  }
+
+  return { rate, source: "PROVIDER", date: fetched.date };
+}
+
+/** As `resolveExchangeRate`, but failing with `exchange-rate-unavailable` instead of null. */
+export async function resolveExchangeRateOrThrow(
+  workspaceId: string,
+  from: string,
+  to: string,
+  day: string
+): Promise<ResolvedExchangeRate> {
+  const resolved = await resolveExchangeRate(workspaceId, from, to, day);
+  if (!resolved) throw new ExchangeRateUnavailableError(from, to, day);
+  return resolved;
+}
+
+/**
+ * One rate from the provider, with the day its figure is for, or null. Bounded by a time limit
+ * (`OSO_EXCHANGE_RATE_TIMEOUT_MS`, 5 s by default), so a slow provider cannot hold up a request.
+ */
+async function fetchProviderRate(from: string, to: string, day: string): Promise<{ rate: number; date: string } | null> {
+  const url = `${PROVIDER_URL}/${from.toLowerCase()}/${to.toLowerCase()}?date=${day}&providers=ecb`;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(providerTimeoutMs()) });
+    if (!res.ok) {
+      console.error(`[exchangeRates] The rate provider answered ${res.status} for ${from}→${to} on ${day}`);
+      return null;
+    }
+    const body = (await res.json()) as { date?: unknown; rate?: unknown };
+    if (typeof body.rate !== "number" || !(body.rate > 0) || typeof body.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) {
+      console.error(`[exchangeRates] No usable rate in the provider's answer for ${from}→${to} on ${day}`);
+      return null;
+    }
+    // A figure for a later day than asked would not be that day's rate.
+    if (body.date > day) return null;
+    return { rate: body.rate, date: body.date };
+  } catch (err) {
+    console.error(`[exchangeRates] Fetching ${from}→${to} on ${day} failed:`, err);
+    return null;
+  }
+}
+
+/**
+ * Saves a workspace's manual rate for a pair and day, replacing its earlier one for that day. It
+ * applies to that workspace only and records who set it (#411, the owner's decision Q10).
+ */
+export async function saveManualExchangeRate(input: {
+  workspaceId: string;
+  userId: string;
+  from: string;
+  to: string;
+  day: string;
+  rate: string;
+}): Promise<Prisma.Decimal> {
+  assertDay(input.day);
+  const decimal = parsePositiveRate(input.rate);
+  const date = dayToDate(input.day);
+  await prisma.workspaceExchangeRate.upsert({
+    where: {
+      workspaceId_baseCurrency_quoteCurrency_date: {
+        workspaceId: input.workspaceId,
+        baseCurrency: input.from,
+        quoteCurrency: input.to,
+        date
+      }
+    },
+    create: {
+      workspaceId: input.workspaceId,
+      baseCurrency: input.from,
+      quoteCurrency: input.to,
+      date,
+      rate: decimal,
+      setByUserId: input.userId
+    },
+    update: { rate: decimal, setByUserId: input.userId }
   });
   return decimal;
 }
 
+/** A rate typed by hand: a decimal above 0 (`invalid-exchange-rate` otherwise). */
+export function parsePositiveRate(raw: string): Prisma.Decimal {
+  let decimal: Prisma.Decimal;
+  try {
+    decimal = new Prisma.Decimal(raw.trim());
+  } catch {
+    throw new Error("invalid-exchange-rate");
+  }
+  if (!decimal.isFinite() || decimal.lessThanOrEqualTo(0)) throw new Error("invalid-exchange-rate");
+  return decimal;
+}

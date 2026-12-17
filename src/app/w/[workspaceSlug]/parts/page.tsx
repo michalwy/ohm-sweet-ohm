@@ -236,6 +236,8 @@ const copy = {
   noHistoryForReason: "No adjustments with this reason.",
   historyColDate: "Date",
   historyColAuthor: "Author",
+  historyColExchangeRate: "Exchange rate",
+  historyRateManual: "manual",
   poHistory: "Purchase Orders",
   noPurchaseOrders: "No purchase orders for this part.",
   poHistoryColOrder: "Order",
