@@ -646,13 +646,13 @@ describe("REST /api/v1/purchase-orders", () => {
       await getRate(getRequest(`${base}/exchange-rates?from=USD&to=EUR&date=${today}`, readWrite))
     );
 
-    assert.deepEqual(read, { from: "USD", to: "EUR", date: today, rate: "0.5" });
+    assert.deepEqual(read, { from: "USD", to: "EUR", date: today, rate: "0.5", source: "MANUAL", rateDate: today });
 
     const same = await json(
       await getRate(getRequest(`${base}/exchange-rates?from=EUR&to=EUR&date=${today}`, readWrite))
     );
 
-    assert.deepEqual(same, { from: "EUR", to: "EUR", date: today, rate: "1" });
+    assert.deepEqual(same, { from: "EUR", to: "EUR", date: today, rate: "1", source: "PROVIDER", rateDate: today });
 
     const badDate = await getRate(getRequest(`${base}/exchange-rates?from=USD&to=EUR&date=2026-02-31`, readWrite));
 
@@ -857,7 +857,9 @@ describe("REST /api/v1/purchase-orders", () => {
       await cancelOrder(jsonRequest(`${orderPath}/cancel`, "POST", readOnly), orderParams),
       await saveRate(
         jsonRequest(`${base}/exchange-rates`, "PUT", readOnly, { from: "USD", to: "EUR", date: today, rate: "9" })
-      )
+      ),
+      // Reading a rate can fetch it from the provider, so it needs write too (#411).
+      await getRate(getRequest(`${base}/exchange-rates?from=USD&to=EUR&date=${today}`, readOnly))
     ];
 
     for (const response of responses) {

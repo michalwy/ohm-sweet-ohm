@@ -143,3 +143,36 @@ The decisions above stand, but these statements no longer describe the code. The
   supplier's order number change after the first receipt, and the order can no longer be reverted to draft or deleted. The
   allocation is still not a snapshot, but nothing it is computed from can change once a receipt has
   used it, so every receipt of an order carries the same share.
+
+### 2026-12-17 (#411): exchange rates follow the receipt (the owner, 2026-12-16, Q10)
+
+These replace the "Exchange Rates" section and the `orderedAt` rule for `unitCostPrimary` above.
+
+- **The receipt's day governs the cost.** A receipt converts its unit cost into the primary currency
+  at the rate of the day it is received (the receiver's calendar day, from the time zone the UI or an
+  API caller sends; UTC otherwise), not at the order's rate. The order's own primary-currency totals
+  are still priced at its order day's rate; they are an estimate of what the receipts will cost.
+- **The receipt keeps the rate it used**: `InventoryEntry.exchangeRate`, `exchangeRateSource`
+  (`PROVIDER` or `MANUAL`) and `exchangeRateDate` (the day the figure is for). The movement history
+  shows it.
+- **A receipt can carry a rate typed for it** (`exchangeRate` on receive). It applies to the order's
+  currency, is stored on the receipt as `MANUAL`, and is not saved as the workspace's rate. It is
+  refused (`exchange-rate-not-needed`) on an order in the primary currency.
+- **Manual rates belong to a workspace**: `WorkspaceExchangeRate`, keyed by workspace, pair and day,
+  with who set it. A workspace's manual rate wins over the provider's for that workspace only.
+  `ExchangeRate` stays the provider's cache, shared by every workspace; rows saved by hand before
+  this change stay there as cached figures (the migration only adds).
+- **Order of lookup:** the workspace's manual rate for the day, then the provider's cached rate, then
+  the provider (ECB reference rates through Frankfurter v2,
+  `api.frankfurter.dev/v2/rate/{from}/{to}?date=…&providers=ecb`) with a time limit
+  (`OSO_EXCHANGE_RATE_TIMEOUT_MS`, 5 s). Fetching happens before the receipt's transaction, never
+  inside it. A receipt whose part needs a rate nobody can give fails as a whole with
+  `exchange-rate-unavailable` (with the pair and day), and nothing is received.
+- **Unpublished days are not frozen.** The provider answers a day it has not published (a weekend, a
+  holiday, today before the release) with an earlier figure. That figure is cached under its own day
+  (`providerDate`), and under the requested day only once that day is over, so today never keeps
+  yesterday's rate after today's is published.
+- **An order shows its estimated rate**: the latest stored rate on or before its order day (today for a
+  draft), manual or provider, without fetching.
+- `get_exchange_rate` may fetch and cache, so it needs `purchase-orders:write`; it returns the figure's
+  `source` and `rateDate`.

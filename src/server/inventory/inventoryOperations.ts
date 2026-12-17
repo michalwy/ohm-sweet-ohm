@@ -47,7 +47,16 @@ export const inventoryEntrySchema = z.object({
   authorName: z
     .string()
     .nullable()
-    .describe("Who recorded it; null when it was recorded by the system or the user is gone.")
+    .describe("Who recorded it; null when it was recorded by the system or the user is gone."),
+  exchangeRate: z
+    .object({
+      rate: z.string().describe("1 currency in the primary currency."),
+      currency: z.string().describe("The cost's currency."),
+      source: z.enum(["PROVIDER", "MANUAL"]).describe("PROVIDER (ECB reference rates) or MANUAL (typed by hand)."),
+      date: z.string().describe("The day the rate is for, YYYY-MM-DD.")
+    })
+    .nullable()
+    .describe("For a receipt costed in another currency: the rate that converted its cost; else null.")
 });
 
 export const createInventoryEntryOperation = defineOperation({

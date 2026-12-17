@@ -302,6 +302,8 @@ type Copy = {
   noHistoryForReason: string;
   historyColDate: string;
   historyColAuthor: string;
+  historyColExchangeRate: string;
+  historyRateManual: string;
   poHistory: string;
   noPurchaseOrders: string;
   poHistoryColOrder: string;

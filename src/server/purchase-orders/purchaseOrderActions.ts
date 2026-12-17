@@ -33,7 +33,12 @@ import {
   updateOrderItem,
   updatePurchaseOrder
 } from "@/server/purchase-orders/purchaseOrderMutations";
-import { ExchangeRateUnavailableError, getExchangeRate, saveManualExchangeRate } from "@/server/currency/exchangeRates";
+import {
+  assertDay,
+  ExchangeRateUnavailableError,
+  resolveExchangeRate,
+  saveManualExchangeRate
+} from "@/server/currency/exchangeRates";
 import type { ListPage } from "@/server/pagination";
 import { getSupplierOrganizationsForWorkspace, type SupplierSummary } from "@/server/organizations/organizations";
 
@@ -367,10 +372,11 @@ export async function deleteAdditionalCostForWorkspace(input: {
 export async function markOrderedForWorkspace(input: {
   workspaceSlug: string;
   orderId: string;
+  timeZone?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
-    await markOrdered({ workspaceId: context.workspace.id, orderId: input.orderId });
+    await markOrdered({ workspaceId: context.workspace.id, orderId: input.orderId, timeZone: input.timeZone });
     return success(null);
   } catch (error) {
     return failure(error);
@@ -381,6 +387,8 @@ export async function receiveItemsForWorkspace(input: {
   workspaceSlug: string;
   orderId: string;
   items: ReceiveItemInput[];
+  timeZone?: string | null;
+  exchangeRate?: string | null;
 }): Promise<PurchaseOrderActionResult<{ overDeliveries: OverDelivery[] }>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
@@ -389,7 +397,9 @@ export async function receiveItemsForWorkspace(input: {
         workspaceId: context.workspace.id,
         orderId: input.orderId,
         createdByUserId: context.user.id,
-        items: input.items
+        items: input.items,
+        timeZone: input.timeZone,
+        exchangeRate: input.exchangeRate
       })
     );
   } catch (error) {
@@ -441,11 +451,15 @@ export async function getExchangeRateForWorkspace(input: {
   from: string;
   to: string;
   date: string;
-}): Promise<PurchaseOrderActionResult<{ rate: string } | null>> {
+}): Promise<PurchaseOrderActionResult<{ rate: string; source: string; rateDate: string } | null>> {
   try {
-    await getAuthorizedContext(input.workspaceSlug, "purchase-orders:read");
-    const rate = await getExchangeRate(input.from, input.to, new Date(input.date));
-    return success(rate ? { rate: rate.toString() } : null);
+    // It may fetch the provider's rate and cache it, so it needs write access (#411).
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    assertDay(input.date);
+    const resolved = await resolveExchangeRate(context.workspace.id, input.from, input.to, input.date);
+    return success(
+      resolved ? { rate: resolved.rate.toString(), source: resolved.source, rateDate: resolved.date } : null
+    );
   } catch (error) {
     return failure(error);
   }
@@ -516,8 +530,15 @@ export async function saveManualExchangeRateForWorkspace(input: {
   rate: string;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
-    await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
-    await saveManualExchangeRate(input.from, input.to, new Date(input.date), input.rate);
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    await saveManualExchangeRate({
+      workspaceId: context.workspace.id,
+      userId: context.user.id,
+      from: input.from,
+      to: input.to,
+      day: input.date,
+      rate: input.rate
+    });
     return success(null);
   } catch (error) {
     return failure(error);

@@ -39,6 +39,8 @@ export type CreateInventoryEntryInput = {
   costCurrency?: string | null;
   unitCostPrimary?: Prisma.Decimal | null;
   unitGrossCostPrimary?: Prisma.Decimal | null;
+  /** The rate that converted a receipt's cost into the primary currency, kept with it (#411). */
+  exchangeRate?: { rate: Prisma.Decimal; source: "PROVIDER" | "MANUAL"; date: Date } | null;
 };
 
 export async function createInventoryEntry(input: CreateInventoryEntryInput) {
@@ -132,7 +134,10 @@ export async function createInventoryEntryWithinTx(
         unitCost: input.unitCost ?? null,
         costCurrency: input.costCurrency ?? null,
         unitCostPrimary: input.unitCostPrimary ?? null,
-        unitGrossCostPrimary: input.unitGrossCostPrimary ?? null
+        unitGrossCostPrimary: input.unitGrossCostPrimary ?? null,
+        exchangeRate: input.exchangeRate?.rate ?? null,
+        exchangeRateSource: input.exchangeRate?.source ?? null,
+        exchangeRateDate: input.exchangeRate?.date ?? null
       }
     });
 
@@ -1133,7 +1138,32 @@ export type InventoryHistoryItem = {
   note: string | null;
   createdAt: string;
   authorName: string | null;
+  /** The rate a receipt's foreign-currency cost was converted at (#411); null otherwise. */
+  exchangeRate: ReceiptExchangeRate | null;
 };
+
+/** 1 `currency` in the primary currency, where the rate came from, and the day it is for (#411). */
+export type ReceiptExchangeRate = {
+  rate: string;
+  currency: string;
+  source: "PROVIDER" | "MANUAL";
+  date: string;
+};
+
+function toReceiptExchangeRate(entry: {
+  exchangeRate: Prisma.Decimal | null;
+  exchangeRateSource: "PROVIDER" | "MANUAL" | null;
+  exchangeRateDate: Date | null;
+  costCurrency: string | null;
+}): ReceiptExchangeRate | null {
+  if (!entry.exchangeRate || !entry.exchangeRateSource || !entry.costCurrency) return null;
+  return {
+    rate: entry.exchangeRate.toString(),
+    currency: entry.costCurrency,
+    source: entry.exchangeRateSource,
+    date: entry.exchangeRateDate?.toISOString().slice(0, 10) ?? ""
+  };
+}
 
 /**
  * A part's latest 50 movements, newest first — what the movement-history dialog shows. With
@@ -1159,6 +1189,10 @@ export async function getPartInventoryHistory(input: {
       adjustmentReason: true,
       note: true,
       createdAt: true,
+      costCurrency: true,
+      exchangeRate: true,
+      exchangeRateSource: true,
+      exchangeRateDate: true,
       fromLocation: { select: { name: true } },
       toLocation: { select: { name: true } },
       createdByUser: { select: { name: true } }
@@ -1174,7 +1208,8 @@ export async function getPartInventoryHistory(input: {
     adjustmentReason: entry.adjustmentReason,
     note: entry.note,
     createdAt: entry.createdAt.toISOString(),
-    authorName: entry.createdByUser?.name ?? null
+    authorName: entry.createdByUser?.name ?? null,
+    exchangeRate: toReceiptExchangeRate(entry)
   }));
 }
 
@@ -1262,6 +1297,7 @@ export type InventoryEntryDetail = {
   note: string | null;
   createdAt: string;
   authorName: string | null;
+  exchangeRate: ReceiptExchangeRate | null;
 };
 
 const inventoryEntryDetailSelect = {
@@ -1274,6 +1310,10 @@ const inventoryEntryDetailSelect = {
   adjustmentReason: true,
   note: true,
   createdAt: true,
+  costCurrency: true,
+  exchangeRate: true,
+  exchangeRateSource: true,
+  exchangeRateDate: true,
   fromLocation: { select: { name: true } },
   toLocation: { select: { name: true } },
   createdByUser: { select: { name: true } }
@@ -1294,7 +1334,8 @@ function toInventoryEntryDetail(
     adjustmentReason: entry.adjustmentReason,
     note: entry.note,
     createdAt: entry.createdAt.toISOString(),
-    authorName: entry.createdByUser?.name ?? null
+    authorName: entry.createdByUser?.name ?? null,
+    exchangeRate: toReceiptExchangeRate(entry)
   };
 }
 

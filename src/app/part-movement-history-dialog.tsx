@@ -52,6 +52,8 @@ type Copy = {
   adjustmentReasonLabels: Record<InventoryAdjustmentReason, string>;
   historyColDate: string;
   historyColAuthor: string;
+  historyColExchangeRate: string;
+  historyRateManual: string;
   configureList: string;
   visibleColumns: string;
 };
@@ -115,7 +117,8 @@ export function PartMovementHistoryDialog({
       { id: "reason", label: copy.historyColReason, defaultWidth: 120, minWidth: 80, sortable: true },
       { id: "note", label: copy.historyColNote, defaultWidth: 200, minWidth: 120, sortable: true },
       { id: "date", label: copy.historyColDate, defaultWidth: 130, minWidth: 90, sortable: true },
-      { id: "author", label: copy.historyColAuthor, defaultWidth: 140, minWidth: 100, sortable: true }
+      { id: "author", label: copy.historyColAuthor, defaultWidth: 140, minWidth: 100, sortable: true },
+      { id: "exchangeRate", label: copy.historyColExchangeRate, defaultWidth: 170, minWidth: 100, sortable: false }
     ],
     [
       copy.historyColType,
@@ -125,7 +128,8 @@ export function PartMovementHistoryDialog({
       copy.historyColReason,
       copy.historyColNote,
       copy.historyColDate,
-      copy.historyColAuthor
+      copy.historyColAuthor,
+      copy.historyColExchangeRate
     ]
   );
 
@@ -222,6 +226,22 @@ export function PartMovementHistoryDialog({
           cell: (info) => (
             <span className="text-[var(--color-text-secondary)]">{info.getValue() || null}</span>
           )
+        }),
+        // The rate a foreign-currency receipt was costed at, with its day and source (#411).
+        columnHelper.accessor("exchangeRate", {
+          id: "exchangeRate",
+          header: () => copy.historyColExchangeRate,
+          enableSorting: false,
+          cell: (info) => {
+            const rate = info.getValue();
+            if (!rate) return null;
+            return (
+              <span className="whitespace-nowrap font-mono text-xs text-[var(--color-text-secondary)]">
+                1 {rate.currency} = {rate.rate} · {rate.date}
+                {rate.source === "MANUAL" ? ` · ${copy.historyRateManual}` : ""}
+              </span>
+            );
+          }
         })
       ],
       [
@@ -233,7 +253,9 @@ export function PartMovementHistoryDialog({
         copy.adjustmentReasonLabels,
         copy.historyColNote,
         copy.historyColDate,
-        copy.historyColAuthor
+        copy.historyColAuthor,
+        copy.historyColExchangeRate,
+        copy.historyRateManual
       ]
     ),
     state: {
