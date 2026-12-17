@@ -98,7 +98,9 @@ describe("stored per-location stock", () => {
     assert.deepEqual(toPlain(stored), toPlain(await sumMovements(partId)));
     assert.deepEqual(toPlain(stored), { [a]: "27", [b]: "9", [c]: "0" });
 
-    // From there on the application books into it as usual.
+    // From there on the application books into it as usual. The seeded history bypassed the part's
+    // total, so it is set to match first (the database refuses a total below zero, #381).
+    await prisma.part.update({ where: { id: partId }, data: { currentStock: 36 } });
     await createInventoryEntry({ workspaceId, partId, entryType: "ISSUE", quantity: "9", fromLocationId: b });
     assert.deepEqual(toPlain(await getPartLocationBalances({ workspaceId, partId })), toPlain(await sumMovements(partId)));
   });

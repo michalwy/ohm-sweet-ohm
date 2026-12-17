@@ -359,6 +359,9 @@ describe("shopping lists — convert to order", () => {
     const directItem = await prisma.purchaseOrderItem.create({
       data: { purchaseOrderId: existingOrder.id, partId, quantity: "1" }
     });
+    // A draft item counts in Planned, as adding it through the app does; marking the order as
+    // ordered moves it to On order (the database refuses Planned below zero, #381).
+    await prisma.part.update({ where: { id: partId }, data: { plannedQty: { increment: 1 } } });
     await markOrdered({ workspaceId, orderId: existingOrder.id });
 
     const list = await createShoppingList({ workspaceId, name: "Existing Ordered SL" });

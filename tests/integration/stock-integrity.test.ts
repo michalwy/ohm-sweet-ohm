@@ -232,21 +232,29 @@ describe("stock integrity report (#422)", () => {
       where: { id: part.id },
       data: {
         currentStock: { increment: 10 },
-        onOrderQty: { decrement: 2 },
+        onOrderQty: { increment: 2 },
         plannedQty: { increment: 1 },
         allocatedQty: { increment: 4 },
         reservedQty: { decrement: 1 }
       }
     });
     await prisma.part.update({ where: { id: outputPartId }, data: { inProductionQty: { increment: 5 } } });
-    // Shelf A's stored balance drifts upwards; shelf B's is pushed below zero.
+    // Shelf A's stored balance drifts upwards; shelf B's downwards. Below zero it cannot go: the
+    // database refuses that since #381, so the report's negative-balance section stays empty.
     await prisma.partLocationStock.update({
       where: { partId_locationId: { partId: part.id, locationId: shelfA.id } },
       data: { quantity: { increment: "0.5" } }
     });
+    await assert.rejects(
+      prisma.partLocationStock.update({
+        where: { partId_locationId: { partId: part.id, locationId: shelfB.id } },
+        data: { quantity: -4 }
+      }),
+      { message: "stock-quantity-below-zero" }
+    );
     await prisma.partLocationStock.update({
       where: { partId_locationId: { partId: part.id, locationId: shelfB.id } },
-      data: { quantity: -4 }
+      data: { quantity: 2 }
     });
     // Every item of the ordered order received by hand, while the order still says ordered.
     await prisma.purchaseOrderItem.updateMany({
@@ -261,8 +269,8 @@ describe("stock integrity report (#422)", () => {
       "allocatedQty:7->3",
       "currentStock:39->29",
       "inProductionQty:7->2",
-      // The order's remainder is now 0, and the stored value was lowered by 2 from 1.
-      "onOrderQty:-1->0",
+      // The order's remainder is now 0, and the stored value was raised by 2 from 1.
+      "onOrderQty:3->0",
       "plannedQty:13->12",
       "reservedQty:2->3"
     ]);
@@ -274,14 +282,11 @@ describe("stock integrity report (#422)", () => {
       report.locationStock.rows.map((row) => [row.locationId, row.stored, row.expected]),
       [
         [shelfA.id, "23.5", "23"],
-        [shelfB.id, "-4", "6"]
+        [shelfB.id, "2", "6"]
       ]
     );
 
-    assert.deepEqual(
-      report.negativeLocationBalances.rows.map((row) => [row.locationId, row.quantity]),
-      [[shelfB.id, "-4"]]
-    );
+    assert.deepEqual(report.negativeLocationBalances.rows, []);
     assert.deepEqual(
       report.unclosedReceivedOrders.rows.map((row) => [row.orderId, row.status, row.itemCount]),
       [[ordered.id, "ORDERED", 1]]

@@ -15,6 +15,7 @@ import {
   type OperationError
 } from "@/server/api/operations";
 import { errorStatusForCode } from "@/server/api/errorStatus";
+import { stockRuleErrorCode } from "@/server/db/stockRules";
 import { addRecordUrls } from "@/server/api/recordLinks";
 
 /**
@@ -151,7 +152,9 @@ const domainErrorCode = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * is unexpected and is reported as `internal-error` without its message, which could carry internals.
  */
 export function toOperationFailure(error: unknown): OperationFailure {
-  const code = getDomainErrorCode(error);
+  // The database's stock rules (#381) are mapped by the client already; this keeps them mapped
+  // should an error reach here unmapped.
+  const code = stockRuleErrorCode(error) ?? getDomainErrorCode(error);
 
   if (code === null) {
     console.error("Unexpected error in an API operation", error);
