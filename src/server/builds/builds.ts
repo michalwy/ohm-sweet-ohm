@@ -2274,14 +2274,11 @@ async function assembleAssignmentsWithinTx(
   });
   if (marked.count !== assignments.length) throw new BuildActionError("designator-already-assembled");
 
-  const issuedByPart = new Map<string, Prisma.Decimal>();
-  for (const assignment of assignments) {
-    addAmount(issuedByPart, assignment.partId as string, assignment.quantity);
-  }
-
+  // The issue releases the reservation it consumes in the same statement (#381).
   await issueQuantitiesWithinTx(tx, {
     workspaceId,
     createdByUserId: userId,
+    releaseReserved: true,
     issues: assignments.map((assignment) => ({
       partId: assignment.partId as string,
       fromLocationId: assignment.sourceLocationId as string,
@@ -2289,14 +2286,6 @@ async function assembleAssignmentsWithinTx(
       note: `Build ${build.id} — designator ${assignment.designator} (unit ${assignment.unitIndex})`
     }))
   });
-
-  // The parts are locked by the issue above.
-  for (const { amount, keys } of groupByAmount(issuedByPart)) {
-    await tx.part.updateMany({
-      where: { workspaceId, id: { in: keys } },
-      data: { reservedQty: { decrement: amount } }
-    });
-  }
 }
 
 /**

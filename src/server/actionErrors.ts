@@ -1,3 +1,5 @@
+import { stockRuleErrorCode } from "./db/stockRules";
+
 /**
  * The error code an action hands back for something it threw (#379). Domain code throws
  * `new Error("<code>")`, a fixed kebab-case code (some older ones carry an underscore, passed on in
@@ -9,6 +11,12 @@
  * `toOperationFailure` (`src/server/api/execute.ts`).
  */
 export function toActionErrorCode(error: unknown, fallback: string): string {
+  const stockRule = stockRuleErrorCode(error);
+
+  if (stockRule) {
+    return stockRule;
+  }
+
   if (error instanceof Error && actionErrorCode.test(error.message)) {
     return error.message.replaceAll("_", "-");
   }

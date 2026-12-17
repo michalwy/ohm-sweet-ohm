@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
+import { toStockRuleError } from "@/server/db/stockRules";
 
 const connectionString =
   process.env.DATABASE_URL ??
@@ -7,11 +8,36 @@ const connectionString =
 
 const adapter = new PrismaPg({ connectionString });
 
+/**
+ * The client, with every query's failure passed through the stock rules (#381): a write that
+ * breaks one of the database's stock rules fails with that rule's fixed error code
+ * (`stockRules.ts`), wherever it was made, in a transaction or not.
+ *
+ * A query extension changes no method or result type, so the client keeps the plain
+ * `PrismaClient` type the code base is written against (`Prisma.TransactionClient` parameters);
+ * at run time the transaction clients it hands out carry the extension too.
+ */
+function createClient(): PrismaClient {
+  const client = new PrismaClient({ adapter }).$extends({
+    query: {
+      async $allOperations({ args, query }) {
+        try {
+          return await query(args);
+        } catch (error) {
+          throw toStockRuleError(error);
+        }
+      }
+    }
+  });
+
+  return client as unknown as PrismaClient;
+}
+
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
 };
 
-export const prisma = globalForPrisma.prisma ?? new PrismaClient({ adapter });
+export const prisma = globalForPrisma.prisma ?? createClient();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

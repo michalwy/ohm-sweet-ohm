@@ -124,7 +124,11 @@ client for your language. It always describes the version of OSO you are running
   recover: `exchange-rate-unavailable`, for example, names the `from` and `to` currencies and the
   `date` of the rate to save, and `stock-reserved-by-build` (an issue, a negative adjustment or a
   build start that would take stock a started build holds) gives the `freeQuantity` at the
-  location and the `builds` holding the rest.
+  location and the `builds` holding the rest. Two codes come from the database's own stock rules
+  and mean a write was refused that would have left a quantity below zero
+  (`stock-quantity-below-zero`) or a part's reserved quantity above its stock
+  (`stock-reserved-above-stock`); the app checks these first, so seeing one is worth reporting as a
+  bug.
 
   | Status | Meaning |
   | --- | --- |

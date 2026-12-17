@@ -725,15 +725,16 @@ export async function applyMovementToLocationStock(
   }
 ) {
   for (const { locationId, delta } of getLocationStockDeltas(input)) {
-    await tx.partLocationStock.upsert({
+    // The row is made at 0 if missing, then the change applied: an upsert would check its proposed
+    // insert (the bare delta) against the database's stock rules (#381) before finding the row,
+    // and so refuse taking stock out of a row that holds it.
+    await tx.partLocationStock.createMany({
+      data: [{ workspaceId: input.workspaceId, partId: input.partId, locationId, quantity: 0 }],
+      skipDuplicates: true
+    });
+    await tx.partLocationStock.update({
       where: { partId_locationId: { partId: input.partId, locationId } },
-      create: {
-        workspaceId: input.workspaceId,
-        partId: input.partId,
-        locationId,
-        quantity: delta
-      },
-      update: { quantity: { increment: delta } }
+      data: { quantity: { increment: delta } }
     });
   }
 }
@@ -835,6 +836,12 @@ export async function issueQuantitiesWithinTx(
       quantity: Prisma.Decimal;
       note: string | null;
     }>;
+    /**
+     * The issues consume stock reserved for them (a build's assembly): reserved goes down with the
+     * stock in the same statement, so reserved never stands above stock, not even in between
+     * (the database's rule, #381).
+     */
+    releaseReserved?: boolean;
   }
 ) {
   if (input.issues.length === 0) return;
@@ -921,7 +928,9 @@ export async function issueQuantitiesWithinTx(
   for (const { amount, keys } of groupByAmount(perPart)) {
     await tx.part.updateMany({
       where: { workspaceId: input.workspaceId, id: { in: keys } },
-      data: { currentStock: { decrement: amount } }
+      data: input.releaseReserved
+        ? { currentStock: { decrement: amount }, reservedQty: { decrement: amount } }
+        : { currentStock: { decrement: amount } }
     });
   }
 }
