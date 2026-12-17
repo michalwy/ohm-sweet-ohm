@@ -1,6 +1,7 @@
 "use server";
 
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import { prisma } from "@/server/db/prisma";
 import { getPartCategories } from "@/server/parts/categories";
@@ -185,11 +186,7 @@ function getPartFormFields(formData: FormData): PartFields | null {
 
 /** A domain error code as the dialog shows it; anything unexpected is "database-unavailable". */
 function getPartFormError(error: unknown) {
-  if (error instanceof Error && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(error.message)) {
-    return error.message;
-  }
-
-  return "database-unavailable";
+  return toActionErrorCode(error, "database-unavailable");
 }
 
 async function getPartResult(id: string, workspaceId: string) {

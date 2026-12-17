@@ -1,5 +1,6 @@
 "use server";
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
   getPartPreview,
@@ -52,6 +53,5 @@ export async function getShoppingListPreviewForWorkspace(input: {
 }
 
 function failure(error: unknown): { ok: false; error: string } {
-  if (!(error instanceof Error)) return { ok: false, error: "database-unavailable" };
-  return { ok: false, error: error.message.replaceAll("_", "-") };
+  return { ok: false, error: toActionErrorCode(error, "database-unavailable") };
 }

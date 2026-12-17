@@ -365,12 +365,16 @@ export async function updateShoppingList(input: {
 
   await assertListBelongsToWorkspace(input.workspaceId, input.listId);
 
-  return prisma.shoppingList.update({
-    where: { id: input.listId },
-    data: {
-      name,
-      description: normalizeOptionalText(input.description)
-    }
+  return prisma.$transaction(async (tx) => {
+    // A list deleted at the same moment answers not found, not a server error (#498).
+    await lockShoppingList(tx, input.workspaceId, input.listId);
+    return tx.shoppingList.update({
+      where: { id: input.listId },
+      data: {
+        name,
+        description: normalizeOptionalText(input.description)
+      }
+    });
   });
 }
 
@@ -432,6 +436,8 @@ export async function addShoppingListItem(input: {
   assertQuantityFitsPart(quantity, part);
 
   return prisma.$transaction(async (tx) => {
+    // A list deleted at the same moment answers not found, not a server error (#498).
+    await lockShoppingList(tx, input.workspaceId, input.listId);
     const item = await tx.shoppingListItem.create({
       data: {
         shoppingListId: input.listId,
@@ -451,43 +457,67 @@ export async function addShoppingListItem(input: {
 }
 
 /**
- * Adds several parts to a list at once, as the UI's bulk add does: a part already on the list gets
- * its quantity added to that line (keeping the line's description); any other part gets a new line.
- * Shared by the server action and the API (#281).
+ * Adds several parts to a list at once, as the UI's bulk add, the low-stock list and the shortage
+ * add do: a part already on the list, on a line not yet put on an order, gets its quantity added to
+ * that line (keeping the line's description); any other part gets a new line. Shared by the server
+ * action and the API (#281).
+ *
+ * All rows or none, in one transaction under the list's lock (#489): a part named twice in one call
+ * ends as one line holding the sum, and each quantity is added to what the line holds when it is
+ * applied, so overlapping bulk adds each add theirs.
  */
 export async function addShoppingListItems(input: {
   workspaceId: string;
   listId: string;
   items: Array<{ partId: string; quantity: string }>;
 }): Promise<{ addedCount: number }> {
-  const list = await getShoppingListDetail(input.workspaceId, input.listId, { estimates: false });
-  if (!list) throw new Error("shopping-list-not-found");
-
-  const existingByPartId = new Map(list.items.map((item) => [item.partId, item]));
+  await assertListBelongsToWorkspace(input.workspaceId, input.listId);
 
   // Every quantity is checked before anything is added, so one bad row adds nothing (#456, #461).
   await assertBulkQuantities(input.workspaceId, input.items);
+  const quantityByPartId = sumBulkRowsByPartId(input.items);
 
-  for (const item of input.items) {
-    const existing = existingByPartId.get(item.partId);
-    if (existing) {
-      const mergedQty = parseQuantity(item.quantity).plus(existing.quantity).toFixed();
-      await updateShoppingListItem({
-        workspaceId: input.workspaceId,
-        listId: input.listId,
-        itemId: existing.id,
-        quantity: mergedQty,
-        description: existing.description
-      });
-    } else {
-      await addShoppingListItem({
-        workspaceId: input.workspaceId,
-        listId: input.listId,
-        partId: item.partId,
-        quantity: item.quantity
+  await prisma.$transaction(async (tx) => {
+    // The list's lock, then its lines', read after taking them: an overlapping bulk add, conversion
+    // or deletion of the list runs before or after this one (#458, #489).
+    await lockShoppingList(tx, input.workspaceId, input.listId);
+    const partIds = [...quantityByPartId.keys()];
+    const candidates = await tx.shoppingListItem.findMany({
+      where: { shoppingListId: input.listId, partId: { in: partIds } },
+      select: { id: true }
+    });
+    await lockShoppingListItems(tx, candidates.map((item) => item.id));
+    const openLines = await tx.shoppingListItem.findMany({
+      where: { shoppingListId: input.listId, partId: { in: partIds }, purchaseOrderItems: { none: {} } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, partId: true }
+    });
+    const openLineByPartId = new Map<string, string>();
+    for (const line of openLines) {
+      if (!openLineByPartId.has(line.partId)) openLineByPartId.set(line.partId, line.id);
+    }
+
+    // Every part it changes, in one statement, in id order (#463).
+    await lockPartsInIdOrder(tx, input.workspaceId, partIds);
+
+    for (const [partId, quantity] of quantityByPartId) {
+      const lineId = openLineByPartId.get(partId);
+      if (lineId) {
+        await tx.shoppingListItem.update({
+          where: { id: lineId },
+          data: { quantity: { increment: quantity } }
+        });
+      } else {
+        await tx.shoppingListItem.create({
+          data: { shoppingListId: input.listId, partId, quantity }
+        });
+      }
+      await tx.part.update({
+        where: { id: partId },
+        data: { plannedQty: { increment: quantity } }
       });
     }
-  }
+  });
 
   return { addedCount: input.items.length };
 }
@@ -506,7 +536,8 @@ export async function updateShoppingListItem(input: {
   return prisma.$transaction(async (tx) => {
     // Read under the item's lock: an overlapping edit or conversion runs before or after (#458).
     await lockShoppingListItems(tx, [input.itemId]);
-    const oldItem = await tx.shoppingListItem.findUniqueOrThrow({
+    // An item removed at the same moment answers not found, not a server error (#498).
+    const oldItem = await tx.shoppingListItem.findUnique({
       where: { id: input.itemId },
       select: {
         partId: true,
@@ -515,6 +546,7 @@ export async function updateShoppingListItem(input: {
         purchaseOrderItems: { select: { id: true }, take: 1 }
       }
     });
+    if (!oldItem) throw new Error("shopping-list-item-not-found");
     // A fraction already stored (before #461) may stay while the description is edited.
     if (!newQuantity.equals(oldItem.quantity)) {
       assertQuantityFitsPart(newQuantity, oldItem.part);
@@ -552,10 +584,12 @@ export async function removeShoppingListItem(input: {
   await prisma.$transaction(async (tx) => {
     // Read under the item's lock: an overlapping edit or conversion runs before or after (#458).
     await lockShoppingListItems(tx, [input.itemId]);
-    const item = await tx.shoppingListItem.findUniqueOrThrow({
+    // An item removed at the same moment answers not found, not a server error (#498).
+    const item = await tx.shoppingListItem.findUnique({
       where: { id: input.itemId },
       select: { partId: true, quantity: true, purchaseOrderItems: { select: { id: true }, take: 1 } }
     });
+    if (!item) throw new Error("shopping-list-item-not-found");
 
     await tx.shoppingListItem.delete({ where: { id: input.itemId } });
 
@@ -720,6 +754,16 @@ async function assertBulkQuantities(workspaceId: string, items: Array<{ partId: 
     if (!part) throw new Error("part-not-found");
     assertQuantityFitsPart(quantity, part);
   }
+}
+
+/** The rows of a bulk add summed per part, in the order each part is first named (#489). */
+function sumBulkRowsByPartId(items: Array<{ partId: string; quantity: string }>): Map<string, Prisma.Decimal> {
+  const result = new Map<string, Prisma.Decimal>();
+  for (const item of items) {
+    const quantity = parseQuantity(item.quantity);
+    result.set(item.partId, (result.get(item.partId) ?? new Prisma.Decimal(0)).plus(quantity));
+  }
+  return result;
 }
 
 /**

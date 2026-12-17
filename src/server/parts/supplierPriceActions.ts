@@ -1,5 +1,6 @@
 "use server";
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
   refreshPartSupplierPrices,
@@ -13,7 +14,7 @@ export type SupplierPriceActionResult<T> = { ok: true; data: T } | { ok: false; 
 function failure(error: unknown): { ok: false; error: string } {
   return {
     ok: false,
-    error: error instanceof Error ? error.message.replaceAll("_", "-") : "database-unavailable"
+    error: toActionErrorCode(error, "database-unavailable")
   };
 }
 

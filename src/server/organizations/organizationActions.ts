@@ -1,5 +1,6 @@
 "use server";
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import type { z } from "zod";
 
 import type { PermissionKey } from "@/server/access-control/permissions";
@@ -147,7 +148,5 @@ function success<T>(data: T): OrganizationActionResult<T> {
 }
 
 function failure(error: unknown): OrganizationActionResult<never> {
-  if (!(error instanceof Error))
-    return { ok: false, error: "database-unavailable", submittedAt: Date.now() };
-  return { ok: false, error: error.message.replaceAll("_", "-"), submittedAt: Date.now() };
+  return { ok: false, error: toActionErrorCode(error, "database-unavailable"), submittedAt: Date.now() };
 }

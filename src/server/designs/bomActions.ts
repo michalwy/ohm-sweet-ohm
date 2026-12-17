@@ -1,5 +1,6 @@
 "use server";
 
+import { toActionErrorCode } from "@/server/actionErrors";
 import { actorHasPermission } from "@/server/access-control/actor";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
@@ -195,7 +196,5 @@ function success<T>(data: T): BomActionResult<T> {
 }
 
 function failure(error: unknown): BomActionResult<never> {
-  if (!(error instanceof Error))
-    return { ok: false, error: "database-unavailable", submittedAt: Date.now() };
-  return { ok: false, error: error.message.replaceAll("_", "-"), submittedAt: Date.now() };
+  return { ok: false, error: toActionErrorCode(error, "database-unavailable"), submittedAt: Date.now() };
 }

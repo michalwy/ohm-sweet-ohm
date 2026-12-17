@@ -36,7 +36,7 @@ export async function submitFeedbackAction(submission: unknown): Promise<SubmitF
     return { ok: true };
   } catch (error) {
     if (error instanceof Error && (error.message === "invalid-feedback" || error.message === "feedback-rate-limited")) {
-      return { ok: false, error: error.message };
+      return { ok: false, error: error.message === "invalid-feedback" ? "invalid-feedback" : "feedback-rate-limited" };
     }
 
     console.error("Feedback could not be saved", error);
