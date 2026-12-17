@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useMutation } from "@tanstack/react-query";
 
 import {
@@ -79,10 +80,13 @@ const fieldClass =
 
 export function FeedbackButton({
   variant,
-  workspaceSlug
+  workspaceSlug,
+  signedIn = false
 }: {
   variant: "sidebar" | "link";
   workspaceSlug?: string;
+  /** A signed-in reporter can follow the report in My feedback (#514). */
+  signedIn?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -150,7 +154,18 @@ export function FeedbackButton({
         {sent ? (
           <>
             <DialogBody>
-              <p className="text-sm leading-6 text-[var(--color-text-secondary)]">{copy.sent}</p>
+              <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+                {signedIn ? (
+                  <>
+                    {copy.sentFollow}{" "}
+                    <Link className="font-medium underline underline-offset-2" href="/feedback">
+                      {copy.myFeedback}
+                    </Link>
+                  </>
+                ) : (
+                  copy.sent
+                )}
+              </p>
             </DialogBody>
             <DialogFooter>
               <DialogPrimaryButton type="button" onClick={() => closeDialog(dialogRef.current)}>

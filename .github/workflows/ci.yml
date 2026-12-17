@@ -279,6 +279,11 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
 
+      # The commit's committer time for OSO_COMMIT_DATE (ADR 0041): which feedback fixes the image contains.
+      - name: Read the commit time
+        id: commit
+        run: echo "date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
+
       - name: Build and push ${{ matrix.platform }} by digest
         id: build
         uses: docker/build-push-action@v7.3.0
@@ -289,6 +294,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             OSO_VERSION=${{ steps.meta.outputs.version }}
+            OSO_COMMIT_DATE=${{ steps.commit.outputs.date }}
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=image-${{ matrix.slug }}
           cache-to: type=gha,scope=image-${{ matrix.slug }},mode=max

@@ -1,5 +1,6 @@
 import { ACCOUNT_PURGE_CRON, ACCOUNT_PURGE_JOB, purgeDeletedAccounts } from "@/server/admin/accountPurge";
 import { getPgBoss } from "@/server/db/pgBoss";
+import { deliverFeedbackFixes } from "@/server/feedback/feedbackReports";
 import { executeWorkspaceDeletion } from "@/server/workspaces/deletionMutations";
 import {
   WORKSPACE_DELETION_JOB,
@@ -33,6 +34,17 @@ async function main() {
     const purged = await purgeDeletedAccounts();
     console.log(JSON.stringify({ event: "account-purge-complete", purgedCount: purged.length }));
   });
+
+  // Feedback fixes this build contains become "Done" for their reporters (#514, ADR 0041): once
+  // when the worker starts, which every deploy does, and daily after that.
+  const FEEDBACK_DELIVERY_JOB = "feedback-fix-delivery";
+  await boss.createQueue(FEEDBACK_DELIVERY_JOB);
+  await boss.schedule(FEEDBACK_DELIVERY_JOB, "45 2 * * *", {});
+  await boss.work(FEEDBACK_DELIVERY_JOB, async () => {
+    const delivered = await deliverFeedbackFixes();
+    console.log(JSON.stringify({ event: "feedback-fix-delivery-complete", deliveredCount: delivered }));
+  });
+  await boss.send(FEEDBACK_DELIVERY_JOB, {});
 
   const allJobs = await boss.findJobs<WorkspaceDeletionJobData>(WORKSPACE_DELETION_JOB);
   const failedIds = allJobs.filter((j) => j.state === "failed").map((j) => j.id);

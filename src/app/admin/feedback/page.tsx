@@ -31,11 +31,14 @@ function excerpt(message: string) {
   return line.length > 120 ? `${line.slice(0, 119)}…` : line;
 }
 
-/** Feedback reports in the instance admin panel (#325), newest first, by status. Administrators only. */
+/**
+ * Feedback reports in the instance admin panel (#325), newest first, by status or needing attention
+ * (new, or the reporter wrote last; #514). Administrators only.
+ */
 export default async function AdminFeedbackPage({
   searchParams
 }: {
-  searchParams?: Promise<{ status?: string }>;
+  searchParams?: Promise<{ status?: string; attention?: string }>;
 }) {
   if (!(await getCurrentSession())) {
     redirect("/sign-in");
@@ -45,9 +48,10 @@ export default async function AdminFeedbackPage({
     notFound();
   }
 
-  const requested = (await searchParams)?.status;
-  const status = FEEDBACK_STATUSES.find((value) => value === requested);
-  const { reports, total } = await listFeedbackReports({ status, limit: LIMIT });
+  const params = await searchParams;
+  const status = FEEDBACK_STATUSES.find((value) => value === params?.status);
+  const needsAttention = !status && params?.attention === "1";
+  const { reports, total } = await listFeedbackReports({ status, needsAttention, limit: LIMIT });
 
   return (
     <main className="min-h-screen bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
@@ -64,8 +68,19 @@ export default async function AdminFeedbackPage({
             {copy.feedbackTitle}
           </h2>
           <nav aria-label={copy.columnStatus} className="mb-3 flex items-center gap-1">
-            <Link aria-current={!status ? "page" : undefined} className={filterClass(!status)} href="/admin/feedback">
+            <Link
+              aria-current={!status && !needsAttention ? "page" : undefined}
+              className={filterClass(!status && !needsAttention)}
+              href="/admin/feedback"
+            >
               {copy.feedbackFilterAll}
+            </Link>
+            <Link
+              aria-current={needsAttention ? "page" : undefined}
+              className={filterClass(needsAttention)}
+              href="/admin/feedback?attention=1"
+            >
+              {copy.feedbackFilterAttention}
             </Link>
             {FEEDBACK_STATUSES.map((value) => (
               <Link
@@ -103,7 +118,14 @@ export default async function AdminFeedbackPage({
                       {report.createdAt.toISOString().slice(0, 16).replace("T", " ")}
                     </td>
                     <td className={adminTdClass}>{copy.feedbackKind[report.kind]}</td>
-                    <td className={adminTdClass}>{copy.feedbackStatus[report.status]}</td>
+                    <td className={adminTdClass}>
+                      {copy.feedbackStatus[report.status]}
+                      {report.lastCommentBy === "reporter" ? (
+                        <span className="ml-2 rounded bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-xs font-medium">
+                          {copy.reporterWroteLast}
+                        </span>
+                      ) : null}
+                    </td>
                     <td className={adminTdClass}>
                       <Link
                         className="font-medium text-[var(--color-text-primary)] underline-offset-2 hover:underline"

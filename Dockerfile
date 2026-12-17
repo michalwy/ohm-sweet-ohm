@@ -38,6 +38,10 @@ ENV npm_config_verify_deps_before_run=false
 # Release version, injected by CI from the git tag; shown in the app UI.
 ARG OSO_VERSION=dev
 ENV OSO_VERSION=$OSO_VERSION
+# The committer time of the commit built (ISO 8601), injected by CI; empty outside a release. Tells
+# a feedback reporter whether this build contains their fix (ADR 0041).
+ARG OSO_COMMIT_DATE=
+ENV OSO_COMMIT_DATE=$OSO_COMMIT_DATE
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/pnpm-workspace.yaml ./pnpm-workspace.yaml
 COPY --from=build /app/.next ./.next

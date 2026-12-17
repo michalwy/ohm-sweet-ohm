@@ -13,7 +13,7 @@ import {
   designRevisionSchema,
   designSchema
 } from "@/server/designs/designOperations";
-import { feedbackDetailSchema } from "@/server/feedback/feedbackOperations";
+import { feedbackDetailSchema, myFeedbackSchema } from "@/server/feedback/feedbackOperations";
 import { supplierSourceAttributeSchema } from "@/server/integrations/supplierOperations";
 import { inventoryEntrySchema } from "@/server/inventory/inventoryOperations";
 import { locationSchema } from "@/server/inventory/locationOperations";
@@ -177,6 +177,7 @@ export const sharedShapes: readonly SharedShape[] = [
     describedBy: "admin_get_feedback",
     schema: feedbackDetailSchema
   },
+  { noun: "Your feedback report", describedBy: "get_my_feedback", schema: myFeedbackSchema },
   { noun: "An account", describedBy: "admin_get_user", schema: adminUserSchema },
   { noun: "A workspace, as the administrator sees it", describedBy: "admin_get_workspace", schema: adminWorkspaceSchema },
   {

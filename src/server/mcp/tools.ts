@@ -109,6 +109,10 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Update my display preferences", workspaceApi.updateDisplayPreferencesImplementation, { readOnly: false, destructive: true, idempotent: true }),
   // Feedback, API tokens, connected apps and supplier set-up status (#352)
   defineMcpTool("Send feedback", feedbackApi.sendFeedbackImplementation, { readOnly: false, destructive: false }),
+  defineMcpTool("List my feedback", feedbackApi.listMyFeedbackImplementation, { readOnly: true }),
+  defineMcpTool("Get my feedback", feedbackApi.getMyFeedbackImplementation, { readOnly: true }),
+  defineMcpTool("Comment on my feedback", feedbackApi.commentOnMyFeedbackImplementation, { readOnly: false, destructive: false }),
+  defineMcpTool("Reopen my feedback", feedbackApi.reopenMyFeedbackImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("List my API tokens", apiTokenApi.listApiTokensImplementation, { readOnly: true }),
   defineMcpTool("Revoke an API token", apiTokenApi.revokeApiTokenImplementation, { readOnly: false, destructive: true }),
   defineMcpTool("List my connected apps", connectedAppApi.listConnectedAppsImplementation, { readOnly: true }),
@@ -368,5 +372,9 @@ export const adminMcpTools: readonly McpTool[] = [
     readOnly: false,
     destructive: false,
     idempotent: true
+  }),
+  defineMcpTool("Comment on feedback (admin)", feedbackApi.adminCommentFeedbackImplementation, {
+    readOnly: false,
+    destructive: false
   })
 ];

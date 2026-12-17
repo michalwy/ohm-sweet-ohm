@@ -22,6 +22,7 @@ import {
   restoreUserAs,
   setRegistrationOpenAs,
   updateFeedbackAs,
+  commentFeedbackAs,
   type AdminActionResult
 } from "./adminActionCore";
 import type { AdminDeletionResult, AdminUser } from "./adminUsers";
@@ -71,16 +72,38 @@ export async function deleteUserDataAction(userId: string): Promise<AdminActionR
   return revalidateOnSuccess(await deleteUserDataAs(await sessionUserId(), String(userId)));
 }
 
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
 export async function updateFeedbackAction(
   feedbackId: string,
-  input: { status: FeedbackStatus; issueUrl: string }
+  input: { status: FeedbackStatus; issueUrl: string; adminNote?: string; fixCommitSha?: string; fixCommittedAt?: string }
 ): Promise<AdminActionResult<{ status: FeedbackStatus; issueUrl: string | null }>> {
   const status = FEEDBACK_STATUSES.find((value) => value === input?.status);
 
   return revalidateOnSuccess(
     await updateFeedbackAs(await sessionUserId(), String(feedbackId), {
       status,
-      issueUrl: typeof input?.issueUrl === "string" ? input.issueUrl : undefined
+      issueUrl: optionalString(input?.issueUrl),
+      adminNote: optionalString(input?.adminNote),
+      fixCommitSha: optionalString(input?.fixCommitSha),
+      fixCommittedAt: optionalString(input?.fixCommittedAt)
+    })
+  );
+}
+
+/** An administrator's comment on a report, optionally with the status to set instead of waiting (#514). */
+export async function commentFeedbackAction(
+  feedbackId: string,
+  input: { body: string; status?: FeedbackStatus }
+): Promise<AdminActionResult<{ status: FeedbackStatus }>> {
+  const status = FEEDBACK_STATUSES.find((value) => value === input?.status);
+
+  return revalidateOnSuccess(
+    await commentFeedbackAs(await sessionUserId(), String(feedbackId), {
+      body: optionalString(input?.body) ?? "",
+      status
     })
   );
 }

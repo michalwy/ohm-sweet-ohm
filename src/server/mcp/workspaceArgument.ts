@@ -37,17 +37,15 @@ const sourceWording: Record<WorkspaceChoiceSource, { caller: string; where: stri
   }
 };
 
-/**
- * Written into every workspace tool's input schema, so it is kept short: ~120 tools carry it, and
- * each character costs ~120 in the tool list's size budget (#347, #408). That it is optional shows
- * in the schema (it is never required), and the server's instructions say when to name one and that
- * whoami lists them (#462).
- */
-export const WORKSPACE_ARGUMENT_DESCRIPTION = "Workspace slug or id.";
-
 type WorkspaceChoice = { id: string; name: string; slug: string };
 
-/** An MCP tool's input schema with the optional `workspace` argument added as its last property. */
+/**
+ * An MCP tool's input schema with the optional `workspace` argument added as its last property. It
+ * carries no description: ~125 tools have it, so each character costs ~125 in the tool list's size
+ * budget (#347, #408), and the server's instructions already say that it takes a workspace's slug or
+ * id, when to name one and that whoami lists them (#462); a wrong value is answered with
+ * workspace-not-found, "no workspace with that slug or id" (#514). It is optional: never required.
+ */
 export function withWorkspaceArgument(inputSchema: Record<string, unknown>): Record<string, unknown> {
   const properties = (inputSchema.properties ?? {}) as Record<string, unknown>;
 
@@ -59,7 +57,7 @@ export function withWorkspaceArgument(inputSchema: Record<string, unknown>): Rec
     ...inputSchema,
     properties: {
       ...properties,
-      [WORKSPACE_ARGUMENT]: { type: "string", minLength: 1, description: WORKSPACE_ARGUMENT_DESCRIPTION }
+      [WORKSPACE_ARGUMENT]: { type: "string", minLength: 1 }
     }
   };
 }

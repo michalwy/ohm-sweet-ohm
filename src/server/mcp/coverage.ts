@@ -53,6 +53,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     deleteUserPermanentlyAction: { tool: "admin_delete_user" },
     deleteUserDataAction: { tool: "admin_delete_user_data" },
     updateFeedbackAction: { tool: "admin_update_feedback" },
+    commentFeedbackAction: { tool: "admin_comment_feedback" },
     archiveWorkspaceAction: { tool: "admin_archive_workspace" },
     restoreWorkspaceAction: { tool: "admin_restore_workspace" },
     deleteWorkspaceAction: { tool: "admin_delete_workspace" },
@@ -64,6 +65,10 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   },
   "src/server/feedback/feedbackActions.ts": {
     submitFeedbackAction: { tool: "send_feedback" }
+  },
+  "src/server/feedback/myFeedbackActions.ts": {
+    commentOnMyFeedbackAction: { tool: "comment_on_my_feedback" },
+    reopenMyFeedbackAction: { tool: "reopen_my_feedback" }
   },
   "src/server/api-tokens/apiTokenActions.ts": {
     createApiTokenAction: { excluded: NO_TOKEN_CREATION },
@@ -325,6 +330,8 @@ export const pageCoverage: PageCoverageMap = {
   "src/app/admin/feedback/page.tsx": { tools: ["admin_list_feedback"] },
   "src/app/admin/stock-integrity/page.tsx": { tools: ["admin_get_stock_integrity"] },
   "src/app/admin/feedback/[feedbackId]/page.tsx": { tools: ["admin_get_feedback"] },
+  "src/app/feedback/page.tsx": { tools: ["list_my_feedback"] },
+  "src/app/feedback/[feedbackId]/page.tsx": { tools: ["get_my_feedback"] },
   "src/app/w/[workspaceSlug]/parts/page.tsx": {
     tools: [
       "list_parts",

@@ -18,9 +18,56 @@ export const feedbackCopy = {
   cancel: "Cancel",
   close: "Close",
   sent: "Thank you. Your feedback was sent.",
+  sentFollow: "Thank you. Your feedback was sent. You can follow it in",
   errors: {
     "invalid-feedback": "Write a message of at most 4000 characters.",
     "feedback-rate-limited": "Too much feedback was sent from here just now. Try again in a few minutes.",
     unavailable: "The feedback could not be sent. Try again."
+  } as Record<string, string>,
+  myFeedback: "My feedback",
+  myFeedbackIntro:
+    "The feedback you sent while signed in, latest activity first. The people who run OhmSweetOhm may ask you something here; you can answer, and reopen a report within 30 days of it being done or closed.",
+  backToWorkspaces: "Workspaces",
+  backToMyFeedback: "My feedback",
+  noReports: "You have not sent any feedback while signed in.",
+  columnSent: "Sent",
+  columnKind: "Kind",
+  columnStatus: "Status",
+  columnMessage: "Message",
+  newReply: "New reply",
+  reportTitle: (kind: string) => `Your ${kind.toLowerCase()}`,
+  yourMessage: "What you sent",
+  conversation: "Conversation",
+  noComments: "No replies yet.",
+  author: { reporter: "You", admin: "OhmSweetOhm" } as Record<string, string>,
+  reopenedMark: "Reopened",
+  status: {
+    new: "New",
+    accepted: "Accepted",
+    in_progress: "In progress",
+    waiting: "Waiting on you",
+    fix_ready: "Fix ready, awaiting release",
+    done: "Done",
+    closed: "Closed without change"
+  } as Record<string, string>,
+  statusHelp: {
+    waiting: "They asked you something: answer below.",
+    fix_ready: "A fix is ready and reaches this instance with its next update.",
+    done: "The fix runs here now.",
+    closed: "Closed without a change."
+  } as Record<string, string>,
+  commentLabel: "Your comment",
+  commentSend: "Send comment",
+  reopenLabel: "What is still wrong?",
+  reopenSend: "Reopen",
+  reopenUntil: (date: string) => `You can reopen it until ${date}.`,
+  reopenExpired: "It can no longer be reopened. Send new feedback that mentions this one.",
+  actionErrors: {
+    "not-signed-in": "Sign in again.",
+    "feedback-not-found": "This report no longer exists.",
+    "invalid-comment": "Write at most 4000 characters.",
+    "feedback-closed": "This report is done or closed; reopen it instead.",
+    "feedback-not-reopenable": "This report can no longer be reopened.",
+    unavailable: "That did not work. Try again."
   } as Record<string, string>
 };

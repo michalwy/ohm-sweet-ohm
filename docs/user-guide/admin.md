@@ -132,12 +132,27 @@ only; give them a workspace with **Attach an account** (above), or they create t
 ## Feedback
 
 Reports people send with **Send feedback** (see [Sending feedback](feedback.md)) are listed under
-**Feedback** in the panel — the card shows how many are **new**. The list shows each report's time,
+**Feedback** in the panel — the card shows how many **need attention**: new reports, and those whose
+reporter wrote last (marked **Reporter replied** in the list). The list shows each report's time,
 kind (problem, idea, question), status, message, reporter (or *Anonymous*) and the GitHub issue it
-became; filter it by **New** or **Triaged**. Open a report to read the whole message and the
-diagnostic context sent with it (a report an assistant sent with the `send_feedback` MCP tool says
-**Sent through: MCP** and has no page or browser details), and in **Triage** set its status and the **GitHub issue URL**
-(`https://github.com/<owner>/<repo>/issues/<n>`; leave it empty to clear it).
+became; filter it by **Needs attention** or by status. Open a report to read the whole message and
+the diagnostic context sent with it (a report an assistant sent with the `send_feedback` MCP tool
+says **Sent through: MCP** and has no page or browser details).
+
+The statuses are **New**, **Accepted** (an issue exists), **In progress**, **Waiting on reporter**,
+**Resolved** and **Closed without change**. The report shows what the reporter sees, which differs
+for a resolved report: **Fix ready, awaiting release** until this instance runs a build that contains
+the fix's commit, then **Done**.
+
+- **Triage** sets the status, the **GitHub issue URL** (`https://github.com/<owner>/<repo>/issues/<n>`;
+  empty clears it), an **internal note** the reporter never sees, and the **fix commit**: its SHA on
+  `main` and its committer time (ISO 8601), both or neither.
+- **Conversation** lists your comments and the reporter's. A comment is read by the reporter under
+  **My feedback**; it makes the report **Waiting on reporter** unless you pick another status, and the
+  reporter's answer returns it to the status it had. A report sent anonymously, or whose reporter's
+  account is gone, has no conversation.
+- A reporter can **reopen** a report within 30 days of it being done or closed: it becomes **New**
+  again, its fix commit is cleared, and their reason appears in the conversation marked *Reopened*.
 
 Deleting the reporter's account or the workspace keeps the report, without the link to them.
 
@@ -195,7 +210,7 @@ administrator: `admin_list_users` (`state`: active, deleted or all), `admin_get_
 `admin_detach_user`, `admin_get_storage_usage`,
 `admin_get_stock_integrity` (`workspaceId` for one workspace), `admin_get_registration`, `admin_set_registration_open`,
 `admin_list_invitations`, `admin_create_invitation` (returns the link once), `admin_revoke_invitation`, and for feedback `admin_list_feedback`
-(`status` to show only new or triaged reports), `admin_get_feedback` and `admin_update_feedback`
-(status and issue URL). The tools that change something need a
+(`status` for one status, `needsAttention` for those to look at), `admin_get_feedback`, `admin_update_feedback`
+(status, issue URL, internal note, fix commit) and `admin_comment_feedback`. The tools that change something need a
 **read-write** token or connection; a read-only one can only look. There are no REST endpoints for
 them. See [API and MCP](api-and-mcp.md).

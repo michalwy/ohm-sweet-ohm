@@ -7,7 +7,11 @@ import { z } from "zod";
  */
 
 export const FEEDBACK_KINDS = ["problem", "idea", "question"] as const;
-export const FEEDBACK_STATUSES = ["new", "triaged"] as const;
+/**
+ * The stored statuses (#325, #514). `new` and `triaged` keep their values; the reporter sees them
+ * under other names (`REPORTER_STATUSES`).
+ */
+export const FEEDBACK_STATUSES = ["new", "triaged", "in_progress", "waiting", "resolved", "dismissed"] as const;
 
 /**
  * How a report reached OSO (#352): the app's "Send feedback" dialog, or the `send_feedback` MCP
@@ -18,6 +22,137 @@ export const FEEDBACK_SOURCES = ["app", "mcp"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 export type FeedbackSource = (typeof FEEDBACK_SOURCES)[number];
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
+
+export const FEEDBACK_COMMENT_AUTHORS = ["reporter", "admin"] as const;
+export type FeedbackCommentAuthor = (typeof FEEDBACK_COMMENT_AUTHORS)[number];
+
+/**
+ * The status as the reporter sees it (#514), never stored: `accepted` is `triaged`; a `resolved`
+ * report is `fix_ready` until this instance runs a build that contains its fix, then `done`;
+ * `closed` is `dismissed`.
+ */
+export const REPORTER_STATUSES = ["new", "accepted", "in_progress", "waiting", "fix_ready", "done", "closed"] as const;
+export type ReporterStatus = (typeof REPORTER_STATUSES)[number];
+
+/** Days after a report is done (here) or closed during which its reporter may reopen it (#514). */
+export const FEEDBACK_REOPEN_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether a build contains a fix (#514, ADR 0041): `main` takes rebase merges only, so its history
+ * is linear and committer times only grow — a commit is in a build of `main` exactly when its time
+ * is not later than the build's. A build without a commit time (a local checkout) is taken to
+ * contain every fix; a resolution without a fix is delivered at once.
+ */
+export function isFixInBuild(fixCommittedAt: Date | null, buildCommittedAt: Date | null): boolean {
+  return fixCommittedAt === null || buildCommittedAt === null || fixCommittedAt.getTime() <= buildCommittedAt.getTime();
+}
+
+type ReporterView = {
+  status: FeedbackStatus;
+  deliveredAt: Date | null;
+  closedAt: Date | null;
+  fixCommittedAt: Date | null;
+};
+
+/** The reporter's status of a report on an instance whose build is `buildCommittedAt` (#514). */
+export function reporterStatus(report: ReporterView, buildCommittedAt: Date | null): ReporterStatus {
+  switch (report.status) {
+    case "new":
+      return "new";
+    case "triaged":
+      return "accepted";
+    case "in_progress":
+      return "in_progress";
+    case "waiting":
+      return "waiting";
+    case "dismissed":
+      return "closed";
+    case "resolved":
+      return report.deliveredAt || isFixInBuild(report.fixCommittedAt, buildCommittedAt) ? "done" : "fix_ready";
+  }
+}
+
+/**
+ * Until when the reporter may reopen a report (#514): 30 days after it became done here
+ * (`deliveredAt`) or was closed without change (`closedAt`); null while it is open or its fix has
+ * not reached this instance yet.
+ */
+export function reopenUntil(report: ReporterView): Date | null {
+  const from = report.status === "dismissed" ? report.closedAt : report.status === "resolved" ? report.deliveredAt : null;
+
+  return from ? new Date(from.getTime() + FEEDBACK_REOPEN_DAYS * DAY_MS) : null;
+}
+
+/** What a reporter may do with their own report now (#514). */
+export function reporterActions(report: ReporterView, buildCommittedAt: Date | null, now: Date) {
+  const status = reporterStatus(report, buildCommittedAt);
+  const until = reopenUntil(report);
+  const finished = status === "done" || status === "closed";
+
+  return {
+    status,
+    canComment: !finished,
+    canReopen: finished && until !== null && now.getTime() <= until.getTime(),
+    reopenUntil: until
+  };
+}
+
+/**
+ * The status a report moves to when an administrator comments (#514): the one named, or `waiting`
+ * (on the reporter). When it becomes `waiting`, the status it had is remembered to return to.
+ */
+export function statusAfterAdminComment(current: FeedbackStatus, named: FeedbackStatus | undefined) {
+  const status = named ?? "waiting";
+
+  return {
+    status,
+    resumeStatus: status === "waiting" ? (current === "waiting" ? undefined : current) : null
+  };
+}
+
+/** The status a report returns to when its reporter answers (#514): the one a question interrupted. */
+export function statusAfterReporterComment(current: FeedbackStatus, resumeStatus: FeedbackStatus | null): FeedbackStatus {
+  return current === "waiting" ? (resumeStatus ?? "triaged") : current;
+}
+
+/** Whether a status closes a report (#514): resolved or dismissed. */
+export function isClosingStatus(status: FeedbackStatus): boolean {
+  return status === "resolved" || status === "dismissed";
+}
+
+export const FEEDBACK_COMMENT_MAX = 4000;
+export const FEEDBACK_NOTE_MAX = 4000;
+
+const COMMIT_SHA = /^[0-9a-f]{7,40}$/;
+
+/**
+ * A fix's commit (#514): a hexadecimal SHA (7–40 characters, lower-cased) and an ISO 8601 committer
+ * time, both or neither; two empty strings clear it. Throws `invalid-fix-commit`.
+ */
+export function normalizeFixCommit(input: { sha?: string; committedAt?: string }):
+  | { fixCommitSha: string | null; fixCommittedAt: Date | null }
+  | undefined {
+  if (input.sha === undefined && input.committedAt === undefined) {
+    return undefined;
+  }
+
+  const sha = (input.sha ?? "").trim().toLowerCase();
+  const committedAt = (input.committedAt ?? "").trim();
+
+  if (sha === "" && committedAt === "") {
+    return { fixCommitSha: null, fixCommittedAt: null };
+  }
+
+  const time = Date.parse(committedAt);
+
+  if (!COMMIT_SHA.test(sha) || !/^\d{4}-\d{2}-\d{2}T/.test(committedAt) || Number.isNaN(time)) {
+    throw new Error("invalid-fix-commit");
+  }
+
+  return { fixCommitSha: sha, fixCommittedAt: new Date(time) };
+}
 
 export const FEEDBACK_MESSAGE_MAX = 4000;
 export const FEEDBACK_ISSUE_URL_MAX = 300;

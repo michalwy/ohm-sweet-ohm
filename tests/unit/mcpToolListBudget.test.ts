@@ -126,4 +126,10 @@ describe("MCP tool list size (#347)", () => {
 
     assert.deepEqual(findRepeatedShapes(withCopy), [["get_build#output", "copy_build#output"]]);
   });
+
+  test("result schemas do not close their objects (#509)", () => {
+    const outputs = JSON.stringify(recordedTools.map((tool) => tool.outputSchema ?? {}));
+
+    assert.equal(outputs.includes('"additionalProperties":false'), false);
+  });
 });

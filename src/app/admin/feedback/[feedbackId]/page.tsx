@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { adminCopy as copy } from "@/app/admin/admin-copy";
 import { AdminHeader, adminCardClass, adminPageClass } from "@/app/admin/admin-header";
-import { FeedbackTriageForm } from "@/app/admin/feedback-triage-form";
+import { FeedbackCommentForm, FeedbackTriageForm } from "@/app/admin/feedback-triage-form";
 import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getFeedbackReport } from "@/server/feedback/feedbackReports";
@@ -18,7 +18,10 @@ function ContextRow({ label, value }: { label: string; value: string | null | un
   );
 }
 
-/** One feedback report in the instance admin panel (#325): the message, its context and triage. */
+/**
+ * One feedback report in the instance admin panel (#325): the message, its context, triage, and the
+ * conversation with its reporter (#514).
+ */
 export default async function AdminFeedbackReportPage({ params }: { params: Promise<{ feedbackId: string }> }) {
   if (!(await getCurrentSession())) {
     redirect("/sign-in");
@@ -50,6 +53,9 @@ export default async function AdminFeedbackReportPage({ params }: { params: Prom
             {report.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC ·{" "}
             {report.reporter?.email ?? copy.anonymous} · {copy.feedbackStatus[report.status]}
           </p>
+          <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
+            {copy.reporterSeesTitle}: {copy.reporterStatus[report.reporterStatus]}
+          </p>
         </div>
 
         <div className="grid grid-cols-[2fr_1fr] gap-6">
@@ -59,6 +65,38 @@ export default async function AdminFeedbackReportPage({ params }: { params: Prom
                 {copy.feedbackMessage}
               </h2>
               <p className="text-sm leading-6 whitespace-pre-wrap text-[var(--color-text-primary)]">{report.message}</p>
+            </section>
+
+            <section aria-labelledby="feedback-conversation-heading" className={adminCardClass}>
+              <h2 id="feedback-conversation-heading" className="mb-3 text-lg font-semibold">
+                {copy.conversationTitle}
+              </h2>
+              {!report.followable ? (
+                <p className="text-sm text-[var(--color-text-muted)]">{copy.conversationNotFollowable}</p>
+              ) : (
+                <>
+                  {report.comments.length === 0 ? (
+                    <p className="text-sm text-[var(--color-text-muted)]">{copy.conversationEmpty}</p>
+                  ) : (
+                    <ol className="mb-4 grid gap-3">
+                      {report.comments.map((comment) => (
+                        <li
+                          key={comment.id}
+                          className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3"
+                        >
+                          <p className="mb-1 text-xs text-[var(--color-text-muted)]">
+                            {copy.commentAuthor[comment.author]}
+                            {comment.kind === "reopened" ? ` · ${copy.commentReopened}` : ""} ·{" "}
+                            {comment.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC
+                          </p>
+                          <p className="text-sm leading-6 whitespace-pre-wrap">{comment.body}</p>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  <FeedbackCommentForm feedbackId={report.id} />
+                </>
+              )}
             </section>
 
             <section aria-labelledby="feedback-context-heading" className={adminCardClass}>
@@ -100,7 +138,14 @@ export default async function AdminFeedbackReportPage({ params }: { params: Prom
             <h2 id="feedback-triage-heading" className="mb-3 text-lg font-semibold">
               {copy.triageTitle}
             </h2>
-            <FeedbackTriageForm feedbackId={report.id} status={report.status} issueUrl={report.issueUrl ?? ""} />
+            <FeedbackTriageForm
+              adminNote={report.adminNote ?? ""}
+              feedbackId={report.id}
+              fixCommitSha={report.fixCommitSha ?? ""}
+              fixCommittedAt={report.fixCommittedAt?.toISOString() ?? ""}
+              issueUrl={report.issueUrl ?? ""}
+              status={report.status}
+            />
           </section>
         </div>
       </div>
