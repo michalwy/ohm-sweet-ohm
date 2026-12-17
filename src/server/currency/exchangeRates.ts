@@ -197,6 +197,36 @@ export async function resolveExchangeRate(
   return { rate, source: "PROVIDER", date: fetched.date };
 }
 
+/**
+ * The pairs this server has asked the provider about while a list was read, and for which day
+ * (#500). Kept in memory: one entry per pair, so it stays small, and a restart only means one more
+ * request.
+ */
+const providerAskedForReading = new Map<string, string>();
+
+/**
+ * The rate for showing an estimate (a shopping list read, #500): stored, else fetched from the
+ * provider at most once a day per pair, whether the provider answered, failed or had no rate. A
+ * later read the same day that finds nothing stored answers null at once instead of waiting for the
+ * provider again. Orders and receipts use `resolveExchangeRate`, which always asks.
+ */
+export async function resolveExchangeRateForReading(
+  workspaceId: string,
+  from: string,
+  to: string,
+  day: string
+): Promise<ResolvedExchangeRate | null> {
+  const stored = await findStoredExchangeRate(workspaceId, from, to, day);
+  if (stored) return stored;
+
+  const pair = `${from}>${to}`;
+  if (providerAskedForReading.get(pair) === day) return null;
+  // Marked before asking, so reads at the same moment do not ask as well.
+  providerAskedForReading.set(pair, day);
+
+  return resolveExchangeRate(workspaceId, from, to, day);
+}
+
 /** As `resolveExchangeRate`, but failing with `exchange-rate-unavailable` instead of null. */
 export async function resolveExchangeRateOrThrow(
   workspaceId: string,

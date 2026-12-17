@@ -5,7 +5,7 @@ import { prisma } from "@/server/db/prisma";
 import {
   calendarDay,
   findLatestStoredExchangeRate,
-  resolveExchangeRate
+  resolveExchangeRateForReading
 } from "@/server/currency/exchangeRates";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { selectPriceBreak } from "@/server/parts/supplierPrices";
@@ -106,7 +106,7 @@ export async function estimateShoppingListLines(
     if (rates.has(currency)) continue;
     const rate =
       (await findLatestStoredExchangeRate(workspaceId, currency, primary, day)) ??
-      (await resolveExchangeRate(workspaceId, currency, primary, day));
+      (await resolveExchangeRateForReading(workspaceId, currency, primary, day));
     rates.set(currency, rate?.rate ?? null);
   }
 
