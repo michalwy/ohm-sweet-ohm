@@ -1,7 +1,7 @@
 import "server-only";
 
 import { requireActorPermission, type WorkspaceActor } from "@/server/access-control/actor";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { normalizeSourceManufacturerKey } from "@/server/integrations/matchingKeys";
 import {
   getSupplierMatchingSuggestions,
@@ -376,7 +376,7 @@ function acceptSuggestions(rows: SupplierAttributeDraft[], offered: Set<string>)
 }
 
 async function isAssignableCategory(workspaceId: string, categoryId: string) {
-  const category = await prisma.partCategory.findFirst({
+  const category = await workspaceDb(workspaceId).partCategory.findFirst({
     where: { id: categoryId, workspaceId, isAssignable: true },
     select: { id: true }
   });
@@ -386,7 +386,7 @@ async function isAssignableCategory(workspaceId: string, categoryId: string) {
 
 /** A dry run answers `duplicate-part` where the creation would. */
 async function assertNotDuplicate(workspaceId: string, catalogNumber: string, manufacturerName: string) {
-  const existing = await prisma.part.findFirst({
+  const existing = await workspaceDb(workspaceId).part.findFirst({
     where: {
       workspaceId,
       catalogNumber,

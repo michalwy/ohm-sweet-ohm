@@ -13,7 +13,7 @@ import {
   setMemberRolesAs
 } from "../../src/server/admin/adminActionCore";
 import { getAdminWorkspace, listAdminWorkspaces, listAttachableWorkspaces } from "../../src/server/admin/adminWorkspaces";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 /** The admin panel's workspaces (#437) and memberships (#438), and their MCP tools. */

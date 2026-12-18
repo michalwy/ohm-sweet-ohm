@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   calendarDay,
   findLatestStoredExchangeRate,
@@ -65,7 +65,7 @@ export async function estimateShoppingListLines(
   lines: readonly Line[],
   today = new Date()
 ): Promise<{ lines: Map<string, ShoppingListLineEstimate>; list: ShoppingListEstimate }> {
-  const workspace = await prisma.workspace.findUniqueOrThrow({
+  const workspace = await workspaceDb(workspaceId).workspace.findUniqueOrThrow({
     where: { id: workspaceId },
     select: { primaryCurrency: true }
   });
@@ -77,7 +77,7 @@ export async function estimateShoppingListLines(
     partIds.length === 0
       ? [[], []]
       : await Promise.all([
-          prisma.partSupplierPrice.findMany({
+          workspaceDb(workspaceId).partSupplierPrice.findMany({
             where: { workspaceId, partId: { in: partIds } },
             select: {
               partId: true,
@@ -88,7 +88,7 @@ export async function estimateShoppingListLines(
               breaks: { select: { minQuantity: true, unitPrice: true } }
             }
           }),
-          prisma.purchaseOrderItem.findMany({
+          workspaceDb(workspaceId).purchaseOrderItem.findMany({
             where: {
               partId: { in: partIds },
               purchaseOrder: { workspaceId, status: { in: ["ORDERED", "RECEIVED", "CLOSED"] } }

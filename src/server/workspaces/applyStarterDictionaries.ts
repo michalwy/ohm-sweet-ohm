@@ -1,7 +1,6 @@
 import "server-only";
 
-import type { PrismaClient } from "@/generated/prisma/client";
-
+import type { WorkspaceDb } from "@/server/db/prisma";
 import { ensureStarterDictionaryUnitsForWorkspace } from "@/server/units/defaultUnits";
 
 import { applyDictionaryFixture } from "./applyDemoPreset";
@@ -21,7 +20,7 @@ export type ApplyStarterDictionariesResult = {
  * workspace at any time, not just at creation.
  */
 export async function applyStarterDictionaries(
-  prisma: PrismaClient,
+  prisma: WorkspaceDb,
   workspaceId: string
 ): Promise<ApplyStarterDictionariesResult> {
   const { attributesCreated, categoriesCreated, organizationsCreated } = await applyDictionaryFixture(

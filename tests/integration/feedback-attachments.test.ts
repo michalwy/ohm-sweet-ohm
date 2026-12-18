@@ -7,7 +7,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { POST as feedbackPost } from "../../src/app/api/feedback/route";
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { auth } from "../../src/server/auth/auth";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { serveFeedbackAttachment } from "../../src/server/feedback/feedbackAttachmentServing";
 import {
   FEEDBACK_ATTACHMENT_PENDING_MAX_BYTES,

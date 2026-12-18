@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { defaultWorkspaceRoles } from "../../src/server/access-control/permissions";
 import { createApiToken, type CreateApiTokenInput } from "../../src/server/api-tokens/apiTokens";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";

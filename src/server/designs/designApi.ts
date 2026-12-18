@@ -2,7 +2,7 @@ import "server-only";
 
 import { actorHasPermission, type WorkspaceActor } from "@/server/access-control/actor";
 import { implementOperation } from "@/server/api/execute";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   createBomLineItem,
   deleteBomLineItem,
@@ -96,7 +96,7 @@ async function readDesign(actor: WorkspaceActor, designId: string) {
 }
 
 async function readRevision(actor: WorkspaceActor, revisionId: string) {
-  const revision = await prisma.designRevision.findFirst({
+  const revision = await workspaceDb(actor.workspace.id).designRevision.findFirst({
     where: { id: revisionId, workspaceId: actor.workspace.id },
     select: { id: true, revisionNumber: true, notes: true, createdAt: true, updatedAt: true }
   });
@@ -109,7 +109,7 @@ async function readRevision(actor: WorkspaceActor, revisionId: string) {
 }
 
 async function readLineItem(actor: WorkspaceActor, lineItemId: string) {
-  const line = await prisma.bomLineItem.findFirst({
+  const line = await workspaceDb(actor.workspace.id).bomLineItem.findFirst({
     where: { id: lineItemId, workspaceId: actor.workspace.id },
     select: { revisionId: true }
   });
@@ -171,7 +171,7 @@ export const getDesignImplementation = implementOperation(getDesignOperation, as
 );
 
 export const createDesignImplementation = implementOperation(createDesignOperation, async (actor, input) => {
-  const unitId = await getDefaultPartUnitId(prisma, actor.workspace.id);
+  const unitId = await getDefaultPartUnitId(workspaceDb(actor.workspace.id), actor.workspace.id);
 
   if (!unitId) {
     throw new Error("no-default-unit");

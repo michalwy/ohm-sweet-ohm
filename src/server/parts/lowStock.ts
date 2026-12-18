@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { requireActorPermission, type WorkspaceActor } from "@/server/access-control/actor";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   decodeListCursor,
   encodeListCursor,
@@ -53,8 +53,8 @@ export async function getLowStockPartsPage(
   const where = lowStockWhere(workspaceId);
 
   const [count, parts] = await Promise.all([
-    prisma.part.count({ where }),
-    prisma.part.findMany({
+    workspaceDb(workspaceId).part.count({ where }),
+    workspaceDb(workspaceId).part.findMany({
       where: cursor ? { AND: [where, afterCursor(cursor)] } : where,
       orderBy: [{ manufacturer: { name: "asc" } }, { catalogNumber: "asc" }, { id: "asc" }],
       take: pageSize + 1,
@@ -125,7 +125,7 @@ export async function addLowStockToShoppingList(
 ): Promise<{ addedCount: number; skippedPartIds: string[] }> {
   requireActorPermission(actor, "shopping-lists:write");
 
-  const list = await prisma.shoppingList.findFirst({
+  const list = await workspaceDb(actor.workspace.id).shoppingList.findFirst({
     where: { id: input.listId, workspaceId: actor.workspace.id },
     select: { id: true }
   });
@@ -135,7 +135,7 @@ export async function addLowStockToShoppingList(
   }
 
   const partIds = [...new Set(input.partIds)];
-  const parts = await prisma.part.findMany({
+  const parts = await workspaceDb(actor.workspace.id).part.findMany({
     where: { ...lowStockWhere(actor.workspace.id), id: { in: partIds } },
     select: { id: true, lowStockGapQty: true }
   });

@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import type {
   SupplierItemPrices,
   SupplierPartSearchInput,
@@ -46,7 +46,7 @@ type TmeSearchResponse = {
 };
 
 export async function getWorkspaceTmeIntegration(workspaceId: string) {
-  return prisma.workspaceTmeIntegration.findUnique({
+  return workspaceDb(workspaceId).workspaceTmeIntegration.findUnique({
     where: {
       workspaceId
     },
@@ -66,7 +66,7 @@ export async function upsertWorkspaceTmeIntegration(input: {
 }) {
   const now = new Date();
 
-  return prisma.workspaceTmeIntegration.upsert({
+  return workspaceDb(input.workspaceId).workspaceTmeIntegration.upsert({
     where: {
       workspaceId: input.workspaceId
     },
@@ -712,7 +712,7 @@ async function getOrRefreshTmeCategoryPathById(input: {
   token: string;
   country: string;
 }) {
-  const cached = await prisma.workspaceTmeCategoryCache.findUnique({
+  const cached = await workspaceDb(input.workspaceId).workspaceTmeCategoryCache.findUnique({
     where: {
       workspaceId_country: {
         workspaceId: input.workspaceId,
@@ -740,7 +740,7 @@ async function getOrRefreshTmeCategoryPathById(input: {
   });
 
   if (refreshed.length > 0) {
-    await prisma.workspaceTmeCategoryCache.upsert({
+    await workspaceDb(input.workspaceId).workspaceTmeCategoryCache.upsert({
       where: {
         workspaceId_country: {
           workspaceId: input.workspaceId,

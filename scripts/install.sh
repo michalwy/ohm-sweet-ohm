@@ -13,7 +13,9 @@
 # pre-filled as defaults, so you can adjust individual settings; only the keys
 # you change are written and any other keys in .env are preserved. It also
 # downloads the current compose files, so re-running it once moves an older
-# installation to the separate migration step (#550).
+# installation to the separate migration step (#550). That step also creates
+# the app's restricted database role (#554), on a new installation and on an
+# update alike.
 #
 # The interview uses whiptail (a native dialog UI, preinstalled on Raspberry Pi
 # OS / Debian) when available, and falls back to a pure-bash arrow-key menu
@@ -322,6 +324,8 @@ main() {
     db_hint="If PostgreSQL runs on this host outside Docker, use host.docker.internal as the host."
   fi
 
+  # The role in DATABASE_URL owns the database; the migration step creates the
+  # app's own restricted role from it (#554), so nothing else is asked here.
   ui_prompt database_url "External DATABASE_URL
 
 $db_hint" "$(dflt DATABASE_URL "")"
@@ -376,7 +380,7 @@ $db_hint" "$(dflt DATABASE_URL "")"
   info "Pulling images..."
   compose pull
   info "Migrating the database..."
-  compose run --rm -T migrate || die "The database migration failed; nothing else was changed. See its output above."
+  compose run --rm -T migrate || die "The database migration failed; nothing else was changed. See its output above. If it could not create the app's database role, the deployment guide's \"Database roles\" section has the manual route."
   info "Starting stack..."
   compose up -d --remove-orphans
 

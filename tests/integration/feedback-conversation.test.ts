@@ -5,7 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { commentFeedbackAs, updateFeedbackAs } from "../../src/server/admin/adminActionCore";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import {
   addAdminFeedbackComment,
   commentOnMyFeedback,

@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { moveApiTokensOffWorkspace } from "@/server/api-tokens/apiTokens";
 import { moveOAuthGrantsOffWorkspace } from "@/server/oauth/oauthServer";
 
@@ -9,7 +9,7 @@ export async function executeWorkspaceDeletion(
   workspaceId: string,
   triggeredBy: string
 ): Promise<void> {
-  const workspace = await prisma.workspace.findUnique({
+  const workspace = await workspaceDb(workspaceId).workspace.findUnique({
     where: { id: workspaceId },
     select: { deletionScheduledAt: true }
   });
@@ -30,7 +30,7 @@ export async function executeWorkspaceDeletion(
 
   const start = performance.now();
 
-  await prisma.$transaction((tx) => deleteWorkspaceRows(tx, workspaceId));
+  await workspaceDb(workspaceId).$transaction((tx) => deleteWorkspaceRows(tx, workspaceId));
 
   const durationMs = Math.round(performance.now() - start);
   console.log(

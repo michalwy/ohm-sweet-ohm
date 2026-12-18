@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import {
   decodeListCursor,
@@ -44,7 +44,7 @@ export type DesignSortBy = "name" | "catalogNumber" | "createdAt";
 type DesignCursor = { key: string; id: string };
 
 export async function getNextDesignCatalogNumber(workspaceId: string): Promise<string> {
-  const count = await prisma.design.count({ where: { workspaceId } });
+  const count = await workspaceDb(workspaceId).design.count({ where: { workspaceId } });
   return `DESIGN-${String(count + 1).padStart(4, "0")}`;
 }
 
@@ -71,7 +71,7 @@ export async function getDesignsForWorkspace({
 
   const limit = getListPageSize(pageSize);
   const baseWhere: Prisma.DesignWhereInput = { workspaceId };
-  const totalCount = await prisma.design.count({ where: baseWhere });
+  const totalCount = await workspaceDb(workspaceId).design.count({ where: baseWhere });
 
   const whereClauses: Prisma.DesignWhereInput[] = [baseWhere];
   if (searchQuery) {
@@ -92,7 +92,7 @@ export async function getDesignsForWorkspace({
   const hasFilters = whereClauses.length > 1;
 
   const filteredCount = hasFilters
-    ? await prisma.design.count({ where: filteredWhere })
+    ? await workspaceDb(workspaceId).design.count({ where: filteredWhere })
     : totalCount;
 
   const decoded = decodeListCursor<DesignCursor>(cursor);
@@ -132,7 +132,7 @@ export async function getDesignsForWorkspace({
     };
   }
 
-  const rows = await prisma.design.findMany({
+  const rows = await workspaceDb(workspaceId).design.findMany({
     where: decoded ? { AND: [filteredWhere, cursorWhere(decoded)] } : filteredWhere,
     orderBy,
     take: limit + 1,
@@ -201,7 +201,7 @@ export async function getDesignDetail({
 }): Promise<DesignDetail | null> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:read" });
 
-  const row = await prisma.design.findUnique({
+  const row = await workspaceDb(workspaceId).design.findUnique({
     where: { id: designId },
     select: {
       id: true,
@@ -229,7 +229,7 @@ export async function getDesignDetail({
   if (!row || row.outputPart === null) return null;
 
   // Verify ownership
-  const design = await prisma.design.findFirst({
+  const design = await workspaceDb(workspaceId).design.findFirst({
     where: { id: designId, workspaceId },
     select: { id: true }
   });
@@ -284,7 +284,7 @@ export async function createDesign({
 
   const catalogNumberTrimmed = catalogNumber.trim();
 
-  const existingPart = await prisma.part.findUnique({
+  const existingPart = await workspaceDb(workspaceId).part.findUnique({
     where: {
       workspaceId_manufacturerId_catalogNumber: {
         workspaceId,
@@ -296,7 +296,7 @@ export async function createDesign({
   });
   if (existingPart) return { ok: false, error: "catalog_number_taken" };
 
-  const design = await prisma.$transaction(async (tx) => {
+  const design = await workspaceDb(workspaceId).$transaction(async (tx) => {
     const part = await tx.part.create({
       data: {
         workspaceId,
@@ -344,13 +344,13 @@ export async function updateDesign({
 
   if (!name.trim()) return { ok: false, error: "name_required" };
 
-  const existing = await prisma.design.findFirst({
+  const existing = await workspaceDb(workspaceId).design.findFirst({
     where: { id: designId, workspaceId },
     select: { id: true }
   });
   if (!existing) return { ok: false, error: "not_found" };
 
-  await prisma.design.update({
+  await workspaceDb(workspaceId).design.update({
     where: { id: designId },
     data: { name: name.trim(), description: description?.trim() || null }
   });
@@ -369,7 +369,7 @@ export async function deleteDesign({
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:write" });
 
-  const design = await prisma.design.findFirst({
+  const design = await workspaceDb(workspaceId).design.findFirst({
     where: { id: designId, workspaceId },
     select: {
       id: true,
@@ -391,7 +391,7 @@ export async function deleteDesign({
     return { ok: false, error: "output_part_has_inventory_history" };
   }
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
     await tx.design.delete({ where: { id: designId } });
     await tx.part.delete({ where: { id: design.outputPartId } });
   });
@@ -412,7 +412,7 @@ export async function addRevisionToDesign({
 }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:write" });
 
-  const design = await prisma.design.findFirst({
+  const design = await workspaceDb(workspaceId).design.findFirst({
     where: { id: designId, workspaceId },
     select: {
       id: true,
@@ -427,7 +427,7 @@ export async function addRevisionToDesign({
 
   const nextRevisionNumber = (design.revisions[0]?.revisionNumber ?? 0) + 1;
 
-  const revision = await prisma.designRevision.create({
+  const revision = await workspaceDb(workspaceId).designRevision.create({
     data: {
       designId,
       workspaceId,
@@ -453,13 +453,13 @@ export async function updateDesignRevision({
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:write" });
 
-  const revision = await prisma.designRevision.findFirst({
+  const revision = await workspaceDb(workspaceId).designRevision.findFirst({
     where: { id: revisionId, workspaceId },
     select: { id: true }
   });
   if (!revision) return { ok: false, error: "not_found" };
 
-  await prisma.designRevision.update({
+  await workspaceDb(workspaceId).designRevision.update({
     where: { id: revisionId },
     data: { notes: notes?.trim() || null }
   });

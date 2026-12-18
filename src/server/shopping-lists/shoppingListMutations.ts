@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 import {
@@ -108,13 +108,13 @@ export async function getShoppingLists(
     whereClauses.length > 1 ? { AND: whereClauses } : baseWhere;
   const hasFilters = whereClauses.length > 1;
 
-  const totalCount = await prisma.shoppingList.count({ where: baseWhere });
+  const totalCount = await workspaceDb(workspaceId).shoppingList.count({ where: baseWhere });
   const filteredCount = hasFilters
-    ? await prisma.shoppingList.count({ where: filteredWhere })
+    ? await workspaceDb(workspaceId).shoppingList.count({ where: filteredWhere })
     : totalCount;
 
   if (input.pinnedId) {
-    const list = await prisma.shoppingList.findFirst({
+    const list = await workspaceDb(workspaceId).shoppingList.findFirst({
       where: { id: input.pinnedId, workspaceId },
       select: selectShape
     });
@@ -152,7 +152,7 @@ export async function getShoppingLists(
     const offset = cursor?.offset ?? 0;
 
     // Sorted with the id as the tie-break, so every page sees the same order (#464).
-    const all = await prisma.shoppingList.findMany({
+    const all = await workspaceDb(workspaceId).shoppingList.findMany({
       where: filteredWhere,
       orderBy: { id: "asc" },
       select: selectShape
@@ -176,7 +176,7 @@ export async function getShoppingLists(
   if (sortBy === "name") {
     const cursor = decodeListCursor<NameCursor>(input.cursor);
 
-    const rows = await prisma.shoppingList.findMany({
+    const rows = await workspaceDb(workspaceId).shoppingList.findMany({
       where: {
         ...filteredWhere,
         ...(cursor
@@ -208,7 +208,7 @@ export async function getShoppingLists(
   const cursor = decodeListCursor<CreatedAtCursor>(input.cursor);
   const createdAtDir = dir === "asc" ? "asc" : "desc";
 
-  const rows = await prisma.shoppingList.findMany({
+  const rows = await workspaceDb(workspaceId).shoppingList.findMany({
     where: {
       ...filteredWhere,
       ...(cursor
@@ -255,7 +255,7 @@ export async function getShoppingListDetail(
   listId: string,
   options: { estimates?: boolean } = {}
 ): Promise<ShoppingListDetail | null> {
-  const list = await prisma.shoppingList.findFirst({
+  const list = await workspaceDb(workspaceId).shoppingList.findFirst({
     where: { id: listId, workspaceId },
     select: {
       id: true,
@@ -344,7 +344,7 @@ export async function createShoppingList(input: {
   const name = input.name.trim();
   if (!name) throw new Error("name-required");
 
-  return prisma.shoppingList.create({
+  return workspaceDb(input.workspaceId).shoppingList.create({
     data: {
       workspaceId: input.workspaceId,
       name,
@@ -365,7 +365,7 @@ export async function updateShoppingList(input: {
 
   await assertListBelongsToWorkspace(input.workspaceId, input.listId);
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // A list deleted at the same moment answers not found, not a server error (#498).
     await lockShoppingList(tx, input.workspaceId, input.listId);
     return tx.shoppingList.update({
@@ -384,7 +384,7 @@ export async function deleteShoppingList(input: {
 }) {
   await assertListBelongsToWorkspace(input.workspaceId, input.listId);
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // The orders made from the list (deleting it unlinks them), the list's lock, then its items',
     // before reading which still count as planned (#458).
     await lockPurchaseOrdersMadeFromList(tx, input.listId);
@@ -435,7 +435,7 @@ export async function addShoppingListItem(input: {
   const part = await assertPartBelongsToWorkspace(input.workspaceId, input.partId);
   assertQuantityFitsPart(quantity, part);
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // A list deleted at the same moment answers not found, not a server error (#498).
     await lockShoppingList(tx, input.workspaceId, input.listId);
     const item = await tx.shoppingListItem.create({
@@ -477,7 +477,7 @@ export async function addShoppingListItems(input: {
   await assertBulkQuantities(input.workspaceId, input.items);
   const quantityByPartId = sumBulkRowsByPartId(input.items);
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // The list's lock, then its lines', read after taking them: an overlapping bulk add, conversion
     // or deletion of the list runs before or after this one (#458, #489).
     await lockShoppingList(tx, input.workspaceId, input.listId);
@@ -533,7 +533,7 @@ export async function updateShoppingListItem(input: {
 
   const newQuantity = parseQuantity(input.quantity);
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Read under the item's lock: an overlapping edit or conversion runs before or after (#458).
     await lockShoppingListItems(tx, [input.itemId]);
     // An item removed at the same moment answers not found, not a server error (#498).
@@ -581,7 +581,7 @@ export async function removeShoppingListItem(input: {
 }) {
   await assertItemBelongsToList(input.workspaceId, input.listId, input.itemId);
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Read under the item's lock: an overlapping edit or conversion runs before or after (#458).
     await lockShoppingListItems(tx, [input.itemId]);
     // An item removed at the same moment answers not found, not a server error (#498).
@@ -658,7 +658,7 @@ export async function convertShoppingListToOrder(input: {
 
   if (input.existingOrderId) {
     const existingOrderId = input.existingOrderId;
-    return prisma.$transaction(async (tx) => {
+    return workspaceDb(input.workspaceId).$transaction(async (tx) => {
       // The order's lock first, as every other item change and transition of an order takes it:
       // the items are added to the order as it is now, a draft or refused (#370, #458).
       const order = await lockPurchaseOrder(tx, input.workspaceId, existingOrderId);
@@ -673,7 +673,7 @@ export async function convertShoppingListToOrder(input: {
     });
   }
 
-  const supplier = await prisma.organization.findFirst({
+  const supplier = await workspaceDb(input.workspaceId).organization.findFirst({
     where: { id: input.supplierId!, workspaceId: input.workspaceId }
   });
   if (!supplier) throw new Error("supplier-not-found");
@@ -685,7 +685,7 @@ export async function convertShoppingListToOrder(input: {
   // One transaction per attempt: a clashing order number aborts it, and the next attempt takes
   // the items' locks again.
   return withGeneratedOrderNumber(input.workspaceId, (orderNumber) =>
-    prisma.$transaction(async (tx) => {
+    workspaceDb(input.workspaceId).$transaction(async (tx) => {
       const newItems = await takeItems(tx);
       return tx.purchaseOrder.create({
         data: {
@@ -705,7 +705,7 @@ export async function convertShoppingListToOrder(input: {
 }
 
 async function assertListBelongsToWorkspace(workspaceId: string, listId: string) {
-  const list = await prisma.shoppingList.findFirst({
+  const list = await workspaceDb(workspaceId).shoppingList.findFirst({
     where: { id: listId, workspaceId },
     select: { id: true }
   });
@@ -717,7 +717,7 @@ async function assertItemBelongsToList(
   listId: string,
   itemId: string
 ) {
-  const item = await prisma.shoppingListItem.findFirst({
+  const item = await workspaceDb(workspaceId).shoppingListItem.findFirst({
     where: {
       id: itemId,
       shoppingListId: listId,
@@ -729,7 +729,7 @@ async function assertItemBelongsToList(
 }
 
 export async function assertPartBelongsToWorkspace(workspaceId: string, partId: string) {
-  const part = await prisma.part.findFirst({
+  const part = await workspaceDb(workspaceId).part.findFirst({
     where: { id: partId, workspaceId },
     select: { id: true, divisible: true }
   });
@@ -742,7 +742,7 @@ export async function assertPartBelongsToWorkspace(workspaceId: string, partId: 
  * (#456), whole unless its part is divisible (#461), and each part one of the workspace's.
  */
 async function assertBulkQuantities(workspaceId: string, items: Array<{ partId: string; quantity: string }>) {
-  const parts = await prisma.part.findMany({
+  const parts = await workspaceDb(workspaceId).part.findMany({
     where: { workspaceId, id: { in: [...new Set(items.map((item) => item.partId))] } },
     select: { id: true, divisible: true }
   });
@@ -817,7 +817,7 @@ export async function getPartShoppingListMembership(input: {
   workspaceId: string;
   partId: string;
 }): Promise<PartShoppingListMembershipItem[]> {
-  const items = await prisma.shoppingListItem.findMany({
+  const items = await workspaceDb(input.workspaceId).shoppingListItem.findMany({
     where: {
       partId: input.partId,
       shoppingList: { workspaceId: input.workspaceId }

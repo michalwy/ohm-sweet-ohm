@@ -7,7 +7,7 @@ import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { updateFeedbackAs } from "../../src/server/admin/adminActionCore";
 import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { executeOperation } from "../../src/server/api/execute";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { adminListFeedbackImplementation } from "../../src/server/feedback/feedbackApi";
 import { notifyNewFeedback } from "../../src/server/feedback/feedbackNotify";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";

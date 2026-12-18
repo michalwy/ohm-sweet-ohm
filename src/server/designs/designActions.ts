@@ -4,7 +4,7 @@ import { toActionErrorCode } from "@/server/actionErrors";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import { getDefaultPartUnitId } from "@/server/units/defaultUnits";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import type { ListPage } from "@/server/pagination";
 import {
   addRevisionToDesign,
@@ -92,7 +92,7 @@ export async function createDesignAction(input: {
 }): Promise<DesignActionResult<{ id: string }>> {
   try {
     const context = await getContext(input.workspaceSlug, "designs:write");
-    const unitId = await getDefaultPartUnitId(prisma, context.workspace.id);
+    const unitId = await getDefaultPartUnitId(workspaceDb(context.workspace.id), context.workspace.id);
     if (!unitId) throw new Error("no_default_unit");
     const result = await createDesign({
       userId: context.user.id,

@@ -137,8 +137,10 @@ jobs:
       - name: Generate Prisma client
         run: pnpm prisma:generate
 
+      # The whole migration step, as an installation runs it (#554): the migrations, the job
+      # queue's tables, and the app's restricted database role, which the tests then connect with.
       - name: Apply database migrations
-        run: pnpm exec prisma migrate deploy
+        run: pnpm migrate
 
       - name: Run integration tests
         run: pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test 'tests/integration/**/*.test.ts'

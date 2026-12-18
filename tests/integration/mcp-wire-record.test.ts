@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 
 import { getAppVersion } from "../../src/lib/version";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
 

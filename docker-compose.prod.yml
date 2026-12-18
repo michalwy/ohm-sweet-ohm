@@ -16,9 +16,17 @@
 # finishes the requests it is serving, the worker the jobs it has in hand (#550).
 
 services:
-  # The migration step: applies the database migrations of this image and exits.
+  # The migration step: applies the database migrations of this image, makes
+  # sure the app's own database role exists with its rights, and exits.
   # The app does not migrate when it starts, and reports ready
   # (/api/health/ready) only against a schema that has them.
+  #
+  # Database roles: DATABASE_URL names the role that owns the database, and only
+  # this step connects with it. The app and the worker connect with a second
+  # role that can read and write rows and nothing else; this step creates it
+  # (named after the database, with _app added) and no setting is needed for
+  # that. Where the owner may not create roles, or to name the role yourself,
+  # see docs/user-guide/deployment.md, "Database roles".
   migrate:
     image: ghcr.io/michalwy/ohm-sweet-ohm:${OSO_IMAGE_TAG:-latest}
     command: ["pnpm", "migrate"]

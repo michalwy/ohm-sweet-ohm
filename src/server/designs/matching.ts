@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   normalizeDictionaryName,
   type AttributeValueType
@@ -109,7 +109,7 @@ export async function findMatchingPartsForSpecs({
 
   const [pinnedParts, unpinnedMatches] = await Promise.all([
     pinnedIds.size > 0
-      ? prisma.part.findMany({
+      ? workspaceDb(workspaceId).part.findMany({
           where: { workspaceId, id: { in: [...pinnedIds] }, isArchived: false },
           select: matchingPartSelect
         })
@@ -167,7 +167,7 @@ async function resolveUnpinnedSpecs(
   ]);
 
   // Candidate part ids per spec, one statement for all specs.
-  const candidateRows = await prisma.$queryRaw<Array<{ specIndex: number; partId: string }>>`
+  const candidateRows = await workspaceDb(workspaceId).$queryRaw<Array<{ specIndex: number; partId: string }>>`
     ${Prisma.join(
       specs.map(([, spec], index) =>
         candidateQuery(workspaceId, index, spec, categoryIdsByRoot, textValuesByAttribute)
@@ -189,7 +189,7 @@ async function resolveUnpinnedSpecs(
   const matcherAttributeIds = [
     ...new Set(specs.flatMap(([, spec]) => spec.matchers.map((matcher) => matcher.attributeId)))
   ];
-  const parts = await prisma.part.findMany({
+  const parts = await workspaceDb(workspaceId).part.findMany({
     where: { workspaceId, id: { in: [...allCandidateIds] } },
     select: {
       ...matchingPartSelect,
@@ -270,7 +270,7 @@ async function getCategorySubtrees(
   const roots = [...new Set(categoryIds)];
   const subtrees = new Map<string, Set<string>>(roots.map((id) => [id, new Set([id])]));
   if (roots.length > 0) {
-    const closures = await prisma.partCategoryClosure.findMany({
+    const closures = await workspaceDb(workspaceId).partCategoryClosure.findMany({
       where: { workspaceId, ancestorId: { in: roots } },
       select: { ancestorId: true, descendantId: true }
     });
@@ -289,7 +289,7 @@ async function getStoredTextValues(
   const byAttribute = new Map<string, string[]>();
   const ids = [...new Set(attributeIds)];
   if (ids.length === 0) return byAttribute;
-  const rows = await prisma.partAttributeValue.groupBy({
+  const rows = await workspaceDb(workspaceId).partAttributeValue.groupBy({
     by: ["attributeId", "textValue"],
     where: { workspaceId, attributeId: { in: ids }, textValue: { not: null } }
   });

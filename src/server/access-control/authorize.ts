@@ -1,7 +1,7 @@
 import "server-only";
 
-import { actorHasPermission, resolveMemberActor } from "@/server/access-control/actor";
-import type { PermissionKey } from "@/server/access-control/permissions";
+import { ADMIN_PERMISSION, type PermissionKey } from "@/server/access-control/permissions";
+import { workspaceDb } from "@/server/db/prisma";
 
 type WorkspacePermissionInput = {
   userId: string;
@@ -16,18 +16,30 @@ type WorkspacePermissionInput = {
  * knows nothing of API tokens, so it is never the authorization of a request: the adapter in front
  * of the domain function — a server action, a REST endpoint, an MCP tool — checks the request's
  * `WorkspaceActor` first (ADR 0030, `docs/agents/architecture.md`).
+ *
+ * The caller names the workspace it already acts in, so the permissions of the roles the user holds
+ * there are read acting for that workspace, in one statement (#554): `admin` grants everything
+ * (ADR 0005), and a user who is no member holds no role.
  */
 export async function hasWorkspacePermission({
   userId,
   workspaceId,
   permission
 }: WorkspacePermissionInput) {
-  const actor = await resolveMemberActor(
-    { userId, workspace: { id: workspaceId } },
-    { allowArchived: true }
-  );
+  if (!userId || !workspaceId) {
+    return false;
+  }
 
-  return actor !== null && actorHasPermission(actor, permission);
+  const held = await workspaceDb(workspaceId).rolePermission.findMany({
+    where: {
+      permissionKey: { in: [ADMIN_PERMISSION, permission] },
+      role: { members: { some: { workspaceMember: { userId } } } }
+    },
+    select: { permissionKey: true },
+    take: 1
+  });
+
+  return held.length > 0;
 }
 
 export async function authorizeWorkspacePermission(

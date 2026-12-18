@@ -7,7 +7,7 @@ import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { POST as fromSupplier } from "../../src/app/api/v1/parts/from-supplier/route";
 import { GET as searchSupplierParts } from "../../src/app/api/v1/supplier-parts/route";
 import { GET as listMatchings, PUT as saveMatching } from "../../src/app/api/v1/supplier-matchings/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
 import {

@@ -3,7 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 /**
  * Request ids that make a repeated call harmless (#469). A caller that got no answer (a timeout, a
@@ -67,7 +67,7 @@ function replayOf<T>(key: AppliedRequestKey, stored: StoredRequest): T {
  */
 export async function findAppliedRequest<T>(key: AppliedRequestKey): Promise<{ result: T } | null> {
   if (!key.requestId) return null;
-  const stored = await prisma.appliedRequest.findFirst({
+  const stored = await workspaceDb(key.workspaceId).appliedRequest.findFirst({
     where: {
       workspaceId: key.workspaceId,
       requestId: key.requestId,
@@ -88,10 +88,10 @@ export async function bookOnce<T extends Prisma.InputJsonValue>(
   options?: { maxWait?: number; timeout?: number }
 ): Promise<T> {
   const requestId = key.requestId;
-  if (!requestId) return prisma.$transaction(book, options);
+  if (!requestId) return workspaceDb(key.workspaceId).$transaction(book, options);
 
   const requestHash = hashRequest(key.operation, key.request);
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(key.workspaceId).$transaction(async (tx) => {
     // Expired ids first, so an id older than the retention is claimed afresh.
     await tx.$executeRaw`
       DELETE FROM "AppliedRequest"

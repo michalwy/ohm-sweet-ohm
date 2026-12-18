@@ -1,4 +1,4 @@
-import { prisma } from "../../../src/server/db/prisma";
+import { prisma } from "../ownerPrisma";
 
 /**
  * Every row that belongs to one workspace (#551): the workspace itself, every table with a

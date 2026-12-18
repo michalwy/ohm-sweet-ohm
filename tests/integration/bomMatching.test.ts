@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
 import {
   ensureDefaultUnitsForWorkspace,

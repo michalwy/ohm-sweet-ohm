@@ -4,7 +4,7 @@ import { afterEach, describe, test } from "node:test";
 
 import { Prisma } from "../../src/generated/prisma/client";
 import { calendarDay, ExchangeRateUnavailableError, saveManualExchangeRate } from "../../src/server/currency/exchangeRates";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import {
   addAdditionalCost,
   addOrderItem,

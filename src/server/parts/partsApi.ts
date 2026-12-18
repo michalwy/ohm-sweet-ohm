@@ -2,7 +2,7 @@ import "server-only";
 
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import { executeOperation, implementOperation } from "@/server/api/execute";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import type { OperationInput } from "@/server/api/operations";
 import { getPartsListPage, type PartsListItem } from "@/server/parts/getParts";
 import { IGNORE_SUPPLIER_ATTRIBUTE } from "@/server/integrations/matchingKeys";
@@ -182,7 +182,7 @@ async function withAttributeNames(actor: WorkspaceActor, items: PartsListItem[])
   const attributes =
     attributeIds.length === 0
       ? []
-      : await prisma.attribute.findMany({
+      : await workspaceDb(actor.workspace.id).attribute.findMany({
           where: { id: { in: attributeIds }, workspaceId: actor.workspace.id },
           select: { id: true, name: true }
         });

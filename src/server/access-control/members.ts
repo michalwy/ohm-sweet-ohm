@@ -1,14 +1,17 @@
 import "server-only";
 
 import { ADMIN_PERMISSION } from "@/server/access-control/permissions";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 type AssignMemberRolesInput = {
+  /** The member's workspace: the roles are read and written in a session that acts for it (#554). */
+  workspaceId: string;
   workspaceMemberId: string;
   roleIds: string[];
 };
 
 export async function assignWorkspaceMemberRoles({
+  workspaceId,
   workspaceMemberId,
   roleIds
 }: AssignMemberRolesInput) {
@@ -18,7 +21,8 @@ export async function assignWorkspaceMemberRoles({
     throw new Error("member-requires-role");
   }
 
-  const member = await prisma.workspaceMember.findUniqueOrThrow({
+  const db = workspaceDb(workspaceId);
+  const member = await db.workspaceMember.findUniqueOrThrow({
     where: { id: workspaceMemberId },
     include: {
       roles: {
@@ -33,7 +37,7 @@ export async function assignWorkspaceMemberRoles({
     }
   });
 
-  const roles = await prisma.role.findMany({
+  const roles = await db.role.findMany({
     where: {
       id: { in: uniqueRoleIds },
       workspaceId: member.workspaceId
@@ -48,7 +52,7 @@ export async function assignWorkspaceMemberRoles({
   const currentlyHasAdmin = member.roles.some(({ role }) =>
     role.permissions.some(({ permissionKey }) => permissionKey === ADMIN_PERMISSION)
   );
-  const willHaveAdmin = await prisma.role.findFirst({
+  const willHaveAdmin = await db.role.findFirst({
     where: {
       id: { in: uniqueRoleIds },
       permissions: {
@@ -64,7 +68,7 @@ export async function assignWorkspaceMemberRoles({
     await assertWorkspaceKeepsAdminMember(member.workspaceId, member.id);
   }
 
-  return prisma.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     await tx.workspaceMemberRole.deleteMany({
       where: { workspaceMemberId }
     });
@@ -82,7 +86,7 @@ async function assertWorkspaceKeepsAdminMember(
   workspaceId: string,
   excludedWorkspaceMemberId: string
 ) {
-  const otherAdminMember = await prisma.workspaceMember.findFirst({
+  const otherAdminMember = await workspaceDb(workspaceId).workspaceMember.findFirst({
     where: {
       workspaceId,
       id: {

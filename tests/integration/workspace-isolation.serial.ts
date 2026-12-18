@@ -10,7 +10,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { REST_API_BASE_PATH, restEndpoints, type RestEndpoint } from "../../src/server/api/restEndpoints";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { adminMcpTools, mcpTools, type McpTool } from "../../src/server/mcp/tools";
 import { WORKSPACE_ARGUMENT, WORKSPACE_HEADER } from "../../src/server/mcp/workspaceArgument";
 import { scanServerActions, sourceFiles } from "../support/serverActionScan";

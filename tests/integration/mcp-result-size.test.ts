@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { POST as createPart } from "../../src/app/api/v1/parts/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { createStorageLocation } from "../../src/server/inventory/locationMutations";
 import { MCP_DEFAULT_LIST_PAGE_SIZE } from "../../src/server/mcp/listPageSize";
 import {

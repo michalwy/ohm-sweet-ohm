@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { actorHasPermission } from "../../src/server/access-control/actor";
 import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { defaultWorkspaceRoles } from "../../src/server/access-control/permissions";

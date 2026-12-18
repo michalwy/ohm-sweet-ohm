@@ -3,7 +3,7 @@
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { toActionErrorCode } from "@/server/actionErrors";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import type { ListPage } from "@/server/pagination";
 import {
   assembleBuildUnit,
@@ -78,7 +78,7 @@ export async function searchDesignsForWorkspace(input: {
 }): Promise<BuildActionResult<DesignOption[]>> {
   try {
     const context = await getContext(input.workspaceSlug, "builds:read");
-    const rows = await prisma.design.findMany({
+    const rows = await workspaceDb(context.workspace.id).design.findMany({
       where: {
         workspaceId: context.workspace.id,
         ...(input.searchQuery

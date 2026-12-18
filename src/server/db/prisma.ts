@@ -1,15 +1,30 @@
 import "@/server/db/decimalConfig";
 
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@/generated/prisma/client";
+import { type Prisma, PrismaClient } from "@/generated/prisma/client";
+import { getAppDatabaseUrl } from "@/server/db/databaseRoles";
 import { toRetryableError } from "@/server/db/retryableErrors";
 import { toStockRuleError } from "@/server/db/stockRules";
 
-const connectionString =
-  process.env.DATABASE_URL ??
-  "postgresql://oso:oso_dev_password@localhost:5432/ohm_sweet_ohm?schema=public";
-
-const adapter = new PrismaPg({ connectionString });
+/**
+ * The app's database handles (#554, ADR 0047).
+ *
+ * The web process and the worker connect with the app's restricted role (`databaseRoles.ts`), and
+ * the database lets that role see a workspace's rows only in a session that acts for the workspace
+ * (row-level security). So there is no handle that "just queries": every query goes through one of
+ *
+ * - `workspaceDb(workspaceId)` — acts for one workspace; the only handle that can write its rows;
+ * - `userDb(userId)` — reads one person's own memberships and the workspaces behind them;
+ * - `instanceTaskDb(task)` — one of the named tasks that read across workspaces;
+ * - `prisma` — the instance's own tables (accounts, sessions, settings and the like). Workspace
+ *   rows are invisible through it, and its type does not offer their models.
+ *
+ * A handle sets who the session acts for with `set_config(…, true)` as the first statement of a
+ * transaction: the setting ends with the transaction, so it cannot leak to the next user of a pooled
+ * connection, with or without a connection pooler in front of the database. An operation made
+ * straight on a handle (`workspaceDb(id).part.findMany(…)`) is therefore a short transaction of its
+ * own; `handle.$transaction(fn)` runs several in one.
+ */
 
 /**
  * The client, with every query's failure passed through the stock rules (#381): a write that
@@ -19,11 +34,10 @@ const adapter = new PrismaPg({ connectionString });
  * (`retryableErrors.ts`, #463).
  *
  * A query extension changes no method or result type, so the client keeps the plain
- * `PrismaClient` type the code base is written against (`Prisma.TransactionClient` parameters);
- * at run time the transaction clients it hands out carry the extension too.
+ * `PrismaClient` type; at run time the transaction clients it hands out carry the extension too.
  */
-function createClient(): PrismaClient {
-  const client = new PrismaClient({ adapter }).$extends({
+export function createPrismaClient(connectionString: string): PrismaClient {
+  const client = new PrismaClient({ adapter: new PrismaPg({ connectionString }) }).$extends({
     query: {
       async $allOperations({ args, query }) {
         try {
@@ -42,10 +56,11 @@ const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
 };
 
-export const prisma = globalForPrisma.prisma ?? createClient();
+/** The one client of the process, on the app's role. Not exported: queries go through a handle. */
+const client = globalForPrisma.prisma ?? createPrismaClient(getAppDatabaseUrl());
 
 if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+  globalForPrisma.prisma = client;
 }
 
 /**
@@ -55,3 +70,267 @@ if (process.env.NODE_ENV !== "production") {
  * slower hardware (a Raspberry Pi) and very large builds or deliveries.
  */
 export const LARGE_TRANSACTION_OPTIONS = { timeout: 30_000 } as const;
+
+/**
+ * Limits of the transaction around one operation made straight on a handle. A plain query had
+ * none — it waited for a connection and ran until it was done — so these are set far beyond
+ * anything a query takes: they exist only because a transaction must have them. Also for a read
+ * that was one query and is now two statements under two scopes (a request's membership).
+ */
+export const SINGLE_OPERATION_OPTIONS = { maxWait: 120_000, timeout: 600_000 } as const;
+
+export type TransactionOptions = {
+  maxWait?: number;
+  timeout?: number;
+  isolationLevel?: Prisma.TransactionIsolationLevel;
+};
+
+/**
+ * The session settings the policies read (`current_setting('oso.…', true)`); each handle sets
+ * exactly one. The names are part of the migration that creates the policies.
+ */
+type ScopeSetting = "oso.workspace_id" | "oso.user_id" | "oso.instance_task";
+
+async function setScope(tx: Pick<Prisma.TransactionClient, "$executeRaw">, setting: ScopeSetting, value: string) {
+  await tx.$executeRaw`SELECT set_config(${setting}, ${value}, true)`;
+}
+
+type AnyFunction = (...args: unknown[]) => unknown;
+
+/**
+ * A handle whose every operation runs in a transaction that first sets `setting` to `value`. It has
+ * the shape of a transaction client, so the code written against `Prisma.TransactionClient` takes
+ * it as it is.
+ *
+ * A proxy and not a client extension: an extension cannot put two statements on one connection
+ * outside a transaction, and Prisma batches the `findUnique` calls of one tick into one statement
+ * whatever each caller's scope is.
+ */
+function scopedHandle<Handle extends object>(setting: ScopeSetting, value: string): Handle {
+  if (!value) {
+    throw new Error(`A database handle needs a value for ${setting}.`);
+  }
+
+  const run = <T>(fn: (tx: Prisma.TransactionClient) => Promise<T>, options?: TransactionOptions) =>
+    client.$transaction(async (tx) => {
+      await setScope(tx, setting, value);
+
+      return fn(tx);
+    }, options);
+
+  const delegates = new Map<string, object>();
+
+  return new Proxy({} as Handle, {
+    get(_target, property) {
+      // A handle is not a promise: `await handle` must give the handle back.
+      if (typeof property !== "string" || property === "then") {
+        return undefined;
+      }
+
+      if (property === "$transaction") {
+        return (fn: unknown, options?: TransactionOptions) => {
+          if (typeof fn !== "function") {
+            throw new Error("A scoped handle runs a transaction from a function, not from a list of queries.");
+          }
+
+          return run(fn as (tx: Prisma.TransactionClient) => Promise<unknown>, options);
+        };
+      }
+
+      if (property.startsWith("$")) {
+        return (...args: unknown[]) =>
+          run(
+            (tx) => (tx as unknown as Record<string, AnyFunction>)[property](...args) as Promise<unknown>,
+            SINGLE_OPERATION_OPTIONS
+          );
+      }
+
+      let delegate = delegates.get(property);
+
+      if (!delegate) {
+        delegate = new Proxy(
+          {},
+          {
+            get(_delegate, operation) {
+              if (typeof operation !== "string") {
+                return undefined;
+              }
+
+              const member = (client as unknown as Record<string, Record<string, unknown>>)[property]?.[operation];
+
+              // `fields` and the like: a description of the model, not a query.
+              if (typeof member !== "function") {
+                return member;
+              }
+
+              return (...args: unknown[]) =>
+                run(
+                  (tx) =>
+                    (tx as unknown as Record<string, Record<string, AnyFunction>>)[property][operation](
+                      ...args
+                    ) as Promise<unknown>,
+                  SINGLE_OPERATION_OPTIONS
+                );
+            }
+          }
+        );
+        delegates.set(property, delegate);
+      }
+
+      return delegate;
+    }
+  });
+}
+
+/** A handle that acts for one workspace; `$transaction` hands out a plain transaction client. */
+export type WorkspaceDb = Prisma.TransactionClient & {
+  $transaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>, options?: TransactionOptions): Promise<T>;
+};
+
+/**
+ * Acts for one workspace: reads and writes that workspace's rows and no other's. The instance's own
+ * tables are reachable too, so one transaction can touch both.
+ */
+export function workspaceDb(workspaceId: string): WorkspaceDb {
+  return scopedHandle<WorkspaceDb>("oso.workspace_id", workspaceId);
+}
+
+/** The models without a workspace: the instance's own tables. `docs/decisions/0047` gives each one's reason. */
+type InstanceModel =
+  | "user"
+  | "account"
+  | "session"
+  | "verification"
+  | "rateLimit"
+  | "rateLimitWindow"
+  | "spentWorkspaceGrant"
+  | "permission"
+  | "exchangeRate"
+  | "instanceSettings"
+  | "signUpInvitation"
+  | "apiToken"
+  | "apiTokenWorkspace"
+  | "oAuthClient"
+  | "oAuthGrant"
+  | "oAuthGrantWorkspace"
+  | "oAuthAuthorizationCode"
+  | "oAuthToken"
+  | "feedbackReport"
+  | "feedbackComment"
+  | "feedbackAttachment";
+
+type RawOperation = "$queryRaw" | "$queryRawUnsafe" | "$executeRaw" | "$executeRawUnsafe";
+
+/** A transaction on the instance's own tables. */
+export type InstanceTransaction = Pick<Prisma.TransactionClient, InstanceModel | RawOperation>;
+
+export type InstanceDb = InstanceTransaction & {
+  $transaction<T>(fn: (tx: InstanceTransaction) => Promise<T>, options?: TransactionOptions): Promise<T>;
+};
+
+/**
+ * The instance's own tables: accounts, sessions, tokens, settings, feedback. It acts for no
+ * workspace, so the database shows it no workspace's rows — also through a relation or a raw query —
+ * and refuses its writes to them.
+ */
+export const prisma: InstanceDb = client as unknown as InstanceDb;
+
+/**
+ * Makes an open transaction on the instance's tables act for one workspace from here on, until it
+ * ends or enters another: for the few jobs that are one transaction over an account and its
+ * workspaces (purging an account deletes the workspaces only that account owned, one by one).
+ */
+export async function enterWorkspace(tx: InstanceTransaction, workspaceId: string): Promise<Prisma.TransactionClient> {
+  if (!workspaceId) {
+    throw new Error("A database handle needs a value for oso.workspace_id.");
+  }
+
+  await setScope(tx, "oso.workspace_id", workspaceId);
+
+  return tx as Prisma.TransactionClient;
+}
+
+/**
+ * Lets an open transaction read as one person for the length of `fn`, whatever else it acts for:
+ * deleting a workspace has to find another workspace of a token's owner to move the token to. Only
+ * reads are open to a person's scope (policy `user_scope`), and the scope is taken back afterwards.
+ */
+export async function withUserScope<T>(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  fn: (tx: UserTransaction) => Promise<T>
+): Promise<T> {
+  if (!userId) {
+    throw new Error("A database handle needs a value for oso.user_id.");
+  }
+
+  await setScope(tx, "oso.user_id", userId);
+
+  const result = await fn(tx);
+
+  // After a failure the transaction is over, and the setting with it.
+  await setScope(tx, "oso.user_id", "");
+
+  return result;
+}
+
+type ReadOperation = "findMany" | "findFirst" | "findUnique" | "findFirstOrThrow" | "findUniqueOrThrow" | "count";
+
+type ReadOnly<Model extends keyof Prisma.TransactionClient> = {
+  [M in Model]: Pick<Prisma.TransactionClient[M], ReadOperation & keyof Prisma.TransactionClient[M]>;
+};
+
+/**
+ * What a person's own scope reads: their memberships and the workspaces behind them — next to the
+ * instance's own tables, whose rows about that person (tokens, connected apps) point at those
+ * workspaces. Not the roles they hold there: those are the workspace's own rows, read acting for it
+ * (`enterWorkspace`, once the membership is read).
+ */
+export type UserTransaction = InstanceTransaction & ReadOnly<"workspace" | "workspaceMember">;
+
+export type UserDb = UserTransaction & {
+  $transaction<T>(fn: (tx: UserTransaction) => Promise<T>, options?: TransactionOptions): Promise<T>;
+};
+
+/**
+ * Acts for one person, before a workspace is chosen: reads that person's memberships and the
+ * workspaces they are a member of. Nothing else of any workspace, and no writes (policy
+ * `user_scope`).
+ */
+export function userDb(userId: string): UserDb {
+  return scopedHandle<UserDb>("oso.user_id", userId);
+}
+
+/**
+ * The named tasks that read across workspaces. Each is a policy of its own in the database, which
+ * says what the task may read; none may write.
+ *
+ * - `workspace-directory`: the workspaces with their members and the members' roles, for the
+ *   administration panel: its lists of workspaces and accounts, and what an account owns before it
+ *   is deleted.
+ * - `workspace-address`: whether an address is taken, before a workspace is created at an address
+ *   someone else chose (the provider's grant, ADR 0045 § 6). The workspaces' own rows, nothing
+ *   inside them.
+ * - `retention-sweep`: the worker's search for archived workspaces whose retention has run out.
+ *   Archived workspaces' own rows only.
+ */
+type InstanceTaskTransactions = {
+  "workspace-directory": InstanceTransaction &
+    ReadOnly<"workspace" | "workspaceMember" | "workspaceMemberRole" | "role">;
+  "workspace-address": ReadOnly<"workspace">;
+  "retention-sweep": ReadOnly<"workspace">;
+};
+
+export type InstanceTask = keyof InstanceTaskTransactions;
+
+export type InstanceTaskDb<Task extends InstanceTask> = InstanceTaskTransactions[Task] & {
+  $transaction<T>(
+    fn: (tx: InstanceTaskTransactions[Task]) => Promise<T>,
+    options?: TransactionOptions
+  ): Promise<T>;
+};
+
+/** Reads across workspaces for one named task, and only what that task's policy shows. */
+export function instanceTaskDb<Task extends InstanceTask>(task: Task): InstanceTaskDb<Task> {
+  return scopedHandle<InstanceTaskDb<Task>>("oso.instance_task", task);
+}

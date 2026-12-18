@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomBytes } from "crypto";
 
-import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 
 import {
   defaultWorkspaceRoles,
@@ -10,42 +10,102 @@ import {
   permissionDescriptions,
   PERMISSIONS
 } from "@/server/access-control/permissions";
-import { prisma } from "@/server/db/prisma";
+import { prisma, workspaceDb } from "@/server/db/prisma";
 import { ensureDefaultUnitsForWorkspace } from "@/server/units/defaultUnits";
 
-type DatabaseClient = PrismaClient | Prisma.TransactionClient;
-
 type CreateWorkspaceInput = {
+  /** The workspace's id, made by the caller: the transaction acts for it before its row exists. */
+  id: string;
   name: string;
   slug: string;
   primaryCurrency: string;
 };
 
-export async function createWorkspaceWithDefaultRoles(input: CreateWorkspaceInput) {
-  return prisma.$transaction((tx) => createWorkspaceWithDefaultRolesTx(tx, input));
+const SLUG_ATTEMPTS = 10;
+
+/**
+ * An id for a new workspace, in the shape of the ids the database client makes for every other
+ * row. The app makes this one itself because the creating transaction has to act for the workspace
+ * (#554): the database accepts a workspace's rows only from a session that does, the row of the
+ * workspace itself included.
+ */
+export function newWorkspaceId() {
+  let value = BigInt(`0x${randomBytes(16).toString("hex")}`).toString(36);
+
+  while (value.length < 24) {
+    value = `0${value}`;
+  }
+
+  return `c${value.slice(-24)}`;
 }
 
+/** True when a write was refused because another workspace already has that address. */
+export function isWorkspaceSlugConflict(error: unknown) {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002" &&
+    JSON.stringify(error.meta ?? {}).includes("slug")
+  );
+}
+
+/**
+ * Creates a workspace owned by the user, at an address made from its name. When another workspace
+ * has that address already, the creation is tried again with a random ending. The other workspaces
+ * are not searched first: a session that acts for the new workspace cannot see them (#554), and the
+ * unique index is what decides in any case.
+ */
 export async function createWorkspaceForOwner(input: {
   userId: string;
   name: string;
   primaryCurrency: string;
 }) {
-  return prisma.$transaction(async (tx) => {
-    const slug = await generateUniqueWorkspaceSlug(tx, input.name);
-    return createOwnedWorkspaceTx(tx, { ...input, slug });
-  });
+  const baseSlug = slugifyWorkspaceName(input.name);
+  let slug = baseSlug;
+
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await createOwnedWorkspace({ ...input, slug });
+    } catch (error) {
+      if (!isWorkspaceSlugConflict(error)) {
+        throw error;
+      }
+
+      if (attempt >= SLUG_ATTEMPTS) {
+        throw new Error("workspace-slug-unavailable");
+      }
+
+      slug = `${baseSlug}-${createSlugSuffix()}`;
+    }
+  }
 }
 
 /**
- * Creates a workspace under `slug` with its default roles and the user as its owner, inside the
- * caller's transaction. The slug is the caller's: generated from the name (local mode) or fixed by
- * the provider's grant (external mode, ADR 0045 § 6).
+ * Creates a workspace under `slug` with its default roles and the user as its owner, in one
+ * transaction that acts for the new workspace. The slug is the caller's: generated from the name
+ * (local mode) or fixed by the provider's grant (external mode, ADR 0045 § 6).
+ *
+ * `first` runs in the same transaction before anything is created: what has to stand or fall with
+ * the workspace, such as recording a grant as spent.
  */
-export async function createOwnedWorkspaceTx(
-  tx: DatabaseClient,
-  input: { userId: string; name: string; slug: string; primaryCurrency: string }
+export async function createOwnedWorkspace(
+  input: { userId: string; name: string; slug: string; primaryCurrency: string },
+  first?: (tx: Prisma.TransactionClient) => Promise<unknown>
+) {
+  const id = newWorkspaceId();
+
+  return workspaceDb(id).$transaction(async (tx) => {
+    await first?.(tx);
+
+    return createOwnedWorkspaceTx(tx, { ...input, id });
+  });
+}
+
+async function createOwnedWorkspaceTx(
+  tx: Prisma.TransactionClient,
+  input: { id: string; userId: string; name: string; slug: string; primaryCurrency: string }
 ) {
   const workspace = await createWorkspaceWithDefaultRolesTx(tx, {
+    id: input.id,
     name: input.name,
     slug: input.slug,
     primaryCurrency: input.primaryCurrency
@@ -81,12 +141,11 @@ export async function createOwnedWorkspaceTx(
   return workspace;
 }
 
-export async function createWorkspaceWithDefaultRolesTx(
-  tx: DatabaseClient,
-  input: CreateWorkspaceInput
-) {
+/** The workspace's row, its default roles and units, in a transaction that acts for `input.id`. */
+async function createWorkspaceWithDefaultRolesTx(tx: Prisma.TransactionClient, input: CreateWorkspaceInput) {
   const workspace = await tx.workspace.create({
     data: {
+      id: input.id,
       name: input.name,
       slug: input.slug,
       primaryCurrency: input.primaryCurrency
@@ -115,7 +174,7 @@ export async function createWorkspaceWithDefaultRolesTx(
   return workspace;
 }
 
-export async function ensurePermissions(tx: DatabaseClient = prisma) {
+export async function ensurePermissions(tx: Pick<Prisma.TransactionClient, "permission"> = prisma) {
   for (const permission of PERMISSIONS) {
     await tx.permission.upsert({
       where: { key: permission },
@@ -128,30 +187,6 @@ export async function ensurePermissions(tx: DatabaseClient = prisma) {
       }
     });
   }
-}
-
-async function generateUniqueWorkspaceSlug(tx: DatabaseClient, name: string) {
-  const baseSlug = slugifyWorkspaceName(name);
-  let candidate = baseSlug;
-
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const existing = await tx.workspace.findUnique({
-      where: {
-        slug: candidate
-      },
-      select: {
-        id: true
-      }
-    });
-
-    if (!existing) {
-      return candidate;
-    }
-
-    candidate = `${baseSlug}-${createSlugSuffix()}`;
-  }
-
-  throw new Error("workspace-slug-unavailable");
 }
 
 function slugifyWorkspaceName(name: string) {

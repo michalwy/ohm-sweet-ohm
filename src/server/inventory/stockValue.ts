@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import {
   buildStorageLocationPaths,
@@ -83,11 +83,11 @@ export async function getStockValueReport(input: {
   const { workspaceId } = input;
 
   const [workspace, partRows, locationRows, categories, locations] = await Promise.all([
-    prisma.workspace.findUniqueOrThrow({
+    workspaceDb(workspaceId).workspace.findUniqueOrThrow({
       where: { id: workspaceId },
       select: { primaryCurrency: true }
     }),
-    prisma.part.findMany({
+    workspaceDb(workspaceId).part.findMany({
       where: { workspaceId, currentStock: { gt: 0 } },
       select: {
         id: true,
@@ -99,7 +99,7 @@ export async function getStockValueReport(input: {
         manufacturer: { select: { name: true } }
       }
     }),
-    prisma.partLocationStock.findMany({
+    workspaceDb(workspaceId).partLocationStock.findMany({
       where: { workspaceId, quantity: { gt: 0 } },
       select: { partId: true, locationId: true, quantity: true }
     }),

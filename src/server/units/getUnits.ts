@@ -1,6 +1,6 @@
 import "server-only";
 
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 export type UnitListItem = {
   id: string;
@@ -12,7 +12,7 @@ export type UnitListItem = {
 export async function getUnitsForWorkspace(
   workspaceId: string
 ): Promise<UnitListItem[]> {
-  return prisma.unit.findMany({
+  return workspaceDb(workspaceId).unit.findMany({
     where: {
       workspaceId
     },

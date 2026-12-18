@@ -17,7 +17,7 @@ import {
   hashApiTokenValue,
   isWellFormedApiToken
 } from "@/server/api-tokens/apiTokenValue";
-import { prisma } from "@/server/db/prisma";
+import { prisma, userDb, withUserScope } from "@/server/db/prisma";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 /**
@@ -135,9 +135,10 @@ const summarySelect = {
   createdAt: true,
   expiresAt: true,
   lastUsedAt: true,
+  // Which workspaces, not what they are: a workspace's row is read as the token's owner (#554).
   workspaces: {
     orderBy: [{ createdAt: "asc" }, { workspaceId: "asc" }],
-    select: { workspace: { select: { id: true, name: true, slug: true, archivedAt: true } } }
+    select: { workspaceId: true }
   }
 } satisfies Prisma.ApiTokenSelect;
 
@@ -215,7 +216,7 @@ export async function createApiToken(
   const chosen = input.allWorkspaces
     ? []
     : [...new Set([...(input.workspaceId ? [input.workspaceId] : []), ...input.workspaceIds])];
-  const memberships = await prisma.workspaceMember.findMany({
+  const memberships = await userDb(userId).workspaceMember.findMany({
     where: {
       userId,
       workspace: { archivedAt: null },
@@ -287,21 +288,30 @@ async function summarizeTokens(
   tokens: TokenRow[],
   now: Date
 ): Promise<ApiTokenSummary[]> {
-  const memberships = await prisma.workspaceMember.findMany({
+  const memberships = await userDb(userId).workspaceMember.findMany({
     where: { userId },
-    select: { workspaceId: true, workspace: { select: { archivedAt: true } } }
+    select: { workspaceId: true, workspace: { select: { id: true, name: true, slug: true, archivedAt: true } } }
   });
   const archivedByMembership = new Map(
     memberships.map(({ workspaceId, workspace }) => [workspaceId, workspace.archivedAt !== null])
   );
+  const workspaceOfMembership = new Map(
+    memberships.map(({ workspaceId, workspace }) => [
+      workspaceId,
+      { id: workspace.id, name: workspace.name, slug: workspace.slug }
+    ])
+  );
 
   return tokens.map((token) => {
-    const workspaces = token.workspaces.map(({ workspace }) => ({
-      id: workspace.id,
-      name: workspace.name,
-      slug: workspace.slug
-    }));
-    const scope = token.allWorkspaces ? [...archivedByMembership.keys()] : workspaces.map(({ id }) => id);
+    // The chosen workspaces the user is still a member of: the others are no longer theirs to see.
+    const workspaces = token.workspaces.flatMap(({ workspaceId }) => {
+      const workspace = workspaceOfMembership.get(workspaceId);
+
+      return workspace ? [workspace] : [];
+    });
+    const scope = token.allWorkspaces
+      ? [...archivedByMembership.keys()]
+      : token.workspaces.map(({ workspaceId }) => workspaceId);
     const memberOf = scope.filter((id) => archivedByMembership.has(id));
     let status: ApiTokenStatus = "active";
 
@@ -408,11 +418,14 @@ export async function moveApiTokensOffWorkspace(tx: Prisma.TransactionClient, wo
 
   for (const token of tokens) {
     const next = token.allWorkspaces
-      ? await tx.workspaceMember.findFirst({
-          where: { userId: token.userId, workspaceId: { not: workspaceId } },
-          orderBy: { createdAt: "asc" },
-          select: { workspaceId: true }
-        })
+      ? // The owner's other workspaces are theirs to see, not the deleted workspace's (#554).
+        await withUserScope(tx, token.userId, (asUser) =>
+          asUser.workspaceMember.findFirst({
+            where: { userId: token.userId, workspaceId: { not: workspaceId } },
+            orderBy: { createdAt: "asc" },
+            select: { workspaceId: true }
+          })
+        )
       : await tx.apiTokenWorkspace.findFirst({
           where: { tokenId: token.id, workspaceId: { not: workspaceId } },
           orderBy: { createdAt: "asc" },

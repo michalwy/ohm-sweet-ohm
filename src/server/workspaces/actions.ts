@@ -11,7 +11,7 @@ import {
   WORKSPACE_GRANT_COOKIE,
   WORKSPACE_GRANT_PATH
 } from "@/server/auth/workspaceGrantPolicy";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { applyStarterDictionaries } from "@/server/workspaces/applyStarterDictionaries";
 import {
   archiveWorkspace as archiveWorkspaceMutation,
@@ -273,7 +273,7 @@ export async function loadStarterDictionaries(
     return { ok: false, error: "workspace-permission-denied" };
   }
 
-  await applyStarterDictionaries(prisma, context.workspace.id);
+  await applyStarterDictionaries(workspaceDb(context.workspace.id), context.workspace.id);
 
   return { ok: true };
 }

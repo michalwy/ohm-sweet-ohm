@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { wipeDomainData } from "../../src/server/workspaces/resetMutations";
 import { applyDemoPreset } from "../../src/server/workspaces/applyDemoPreset";
 import { DEMO_PRESET_FIXTURE } from "../../src/server/workspaces/demoPresetFixture";

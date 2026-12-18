@@ -9,7 +9,7 @@ import {
 } from "@/server/access-control/actor";
 import type { EffectivePermissions } from "@/server/access-control/effectivePermissions";
 import type { PermissionKey } from "@/server/access-control/permissions";
-import { prisma } from "@/server/db/prisma";
+import { userDb } from "@/server/db/prisma";
 
 /**
  * Where a scoped credential may act (ADR 0032 § 3): a connected app's grant (#348) or a personal
@@ -42,7 +42,7 @@ function inScope(credential: ScopedCredential, workspaceId: string) {
  * workspaces a call with the credential can act in now.
  */
 export async function listScopeWorkspaces(credential: ScopedCredential): Promise<WorkspaceSummary[]> {
-  const memberships = await prisma.workspaceMember.findMany({
+  const memberships = await userDb(credential.user.id).workspaceMember.findMany({
     where: {
       userId: credential.user.id,
       workspace: { archivedAt: null },

@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 
 import { PgBoss } from "pg-boss";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { archiveWorkspace } from "../../src/server/workspaces/archiveMutations";
 import { enqueueWorkspaceDeletion } from "../../src/server/workspaces/deletionQueue";
 import { executeWorkspaceDeletion } from "../../src/server/workspaces/deletionMutations";

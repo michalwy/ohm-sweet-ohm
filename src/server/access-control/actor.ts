@@ -7,7 +7,7 @@ import {
   type EffectivePermissions
 } from "@/server/access-control/effectivePermissions";
 import { PERMISSIONS, type PermissionKey } from "@/server/access-control/permissions";
-import { prisma } from "@/server/db/prisma";
+import { enterWorkspace, SINGLE_OPERATION_OPTIONS, userDb } from "@/server/db/prisma";
 
 const actorWorkspaceSelect = {
   id: true,
@@ -52,29 +52,42 @@ export type ActorResolveOptions = {
 
 const permissionKeys = new Set<string>(PERMISSIONS);
 
+/**
+ * The person's membership of the workspace, and the permissions of the roles they hold there.
+ *
+ * One transaction in two steps (#554, ADR 0047): the membership is read as the person, which is all
+ * a person's own scope shows of a workspace; the roles are the workspace's own rows, read acting for
+ * the workspace the membership has just proven.
+ */
 function loadMembership(
   userId: string,
   workspace: { id: string } | { slug: string }
 ) {
-  return prisma.workspaceMember.findFirst({
-    where: {
-      userId,
-      workspace: "id" in workspace ? { id: workspace.id } : { slug: workspace.slug }
-    },
-    select: {
-      user: true,
-      workspace: { select: actorWorkspaceSelect },
-      roles: {
-        select: {
-          role: {
-            select: {
-              permissions: { select: { permissionKey: true } }
-            }
-          }
-        }
+  return userDb(userId).$transaction(async (asUser) => {
+    const membership = await asUser.workspaceMember.findFirst({
+      where: {
+        userId,
+        workspace: "id" in workspace ? { id: workspace.id } : { slug: workspace.slug }
+      },
+      select: {
+        id: true,
+        user: true,
+        workspace: { select: actorWorkspaceSelect }
       }
+    });
+
+    if (!membership) {
+      return null;
     }
-  });
+
+    const inWorkspace = await enterWorkspace(asUser, membership.workspace.id);
+    const permissions = await inWorkspace.rolePermission.findMany({
+      where: { role: { members: { some: { workspaceMemberId: membership.id } } } },
+      select: { permissionKey: true }
+    });
+
+    return { user: membership.user, workspace: membership.workspace, permissions };
+  }, SINGLE_OPERATION_OPTIONS);
 }
 
 /**
@@ -106,11 +119,9 @@ export async function resolveMemberActor(
     return null;
   }
 
-  const rolePermissions = membership.roles.flatMap(({ role }) =>
-    role.permissions
-      .map(({ permissionKey }) => permissionKey)
-      .filter((key): key is PermissionKey => permissionKeys.has(key))
-  );
+  const rolePermissions = membership.permissions
+    .map(({ permissionKey }) => permissionKey)
+    .filter((key): key is PermissionKey => permissionKeys.has(key));
 
   return {
     source: tokenPermissions === null ? "session" : "token",

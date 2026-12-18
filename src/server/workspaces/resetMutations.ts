@@ -1,9 +1,9 @@
 import "server-only";
 
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 export async function wipeDomainData(workspaceId: string): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
     // Items that RESTRICT deletion of Part and Organization
     await tx.purchaseOrderItem.deleteMany({ where: { purchaseOrder: { workspaceId } } });
     await tx.shoppingListItem.deleteMany({ where: { shoppingList: { workspaceId } } });

@@ -9,7 +9,7 @@ import {
   isRegistrationOpen,
   setRegistrationOpen
 } from "../../src/server/auth/registration";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 
 const suffix = randomBytes(4).toString("hex");
 const originalSetting = process.env.OSO_AUTH_ALLOW_SIGN_UP;

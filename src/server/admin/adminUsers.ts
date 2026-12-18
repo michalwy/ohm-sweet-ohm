@@ -1,7 +1,7 @@
 import "server-only";
 
 import { OWNER_ROLE_NAME } from "@/server/access-control/permissions";
-import { prisma } from "@/server/db/prisma";
+import { enterWorkspace, instanceTaskDb, prisma } from "@/server/db/prisma";
 import { deleteWorkspaceRows } from "@/server/workspaces/deletionMutations";
 
 import {
@@ -96,7 +96,8 @@ function toAdminUserWorkspace(userId: string, membership: MembershipRow): AdminU
 }
 
 async function loadUsers(where: { id?: string }): Promise<AdminUser[]> {
-  const users = await prisma.user.findMany({
+  // Accounts with their workspaces, whoever's they are: the administration panel's directory.
+  const users = await instanceTaskDb("workspace-directory").user.findMany({
     where,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
@@ -177,7 +178,7 @@ export async function deleteAdminUserData(actingUserId: string, userId: string):
   await prisma.$transaction(
     async (tx) => {
       for (const workspace of doomed) {
-        await deleteWorkspaceRows(tx, workspace.id);
+        await deleteWorkspaceRows(await enterWorkspace(tx, workspace.id), workspace.id);
       }
     },
     { timeout: DELETION_TIMEOUT_MS }
@@ -273,8 +274,9 @@ export async function purgeAccount(userId: string): Promise<{ id: string; name: 
 
   await prisma.$transaction(
     async (tx) => {
+      // One transaction over the account and its workspaces: it acts for each workspace in turn.
       for (const workspace of doomed) {
-        await deleteWorkspaceRows(tx, workspace.id);
+        await deleteWorkspaceRows(await enterWorkspace(tx, workspace.id), workspace.id);
       }
 
       await tx.user.delete({ where: { id: userId } });

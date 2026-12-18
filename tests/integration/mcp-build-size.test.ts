@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { createBomLineItem } from "../../src/server/designs/bomLineItems";
 import { createDesign } from "../../src/server/designs/designs";
 import { createInventoryEntry } from "../../src/server/inventory/entryMutations";

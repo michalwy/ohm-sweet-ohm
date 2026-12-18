@@ -13,7 +13,7 @@ import { POST as revokePost } from "../../src/app/api/oauth/revoke/route";
 import { POST as tokenPost } from "../../src/app/api/oauth/token/route";
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { GET as meGet } from "../../src/app/api/v1/me/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import {
   decideAuthorization,
   disconnectConnectedApp,

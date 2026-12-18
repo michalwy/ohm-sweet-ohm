@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 
 import { auth } from "@/server/auth/auth";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
-import { prisma } from "@/server/db/prisma";
+import { prisma, userDb } from "@/server/db/prisma";
 
 export async function getCurrentSession() {
   return auth.api.getSession({
@@ -33,7 +33,7 @@ export async function getCurrentWorkspace() {
     return null;
   }
 
-  const membership = await prisma.workspaceMember.findFirst({
+  const membership = await userDb(user.id).workspaceMember.findFirst({
     where: {
       userId: user.id
     },
@@ -55,7 +55,7 @@ export async function getCurrentUserWorkspaces() {
     return null;
   }
 
-  return prisma.workspaceMember.findMany({
+  return userDb(session.user.id).workspaceMember.findMany({
     where: {
       userId: session.user.id,
       workspace: { archivedAt: null }
@@ -84,7 +84,7 @@ export async function getCurrentUserArchivedWorkspaces() {
     return null;
   }
 
-  return prisma.workspaceMember.findMany({
+  return userDb(session.user.id).workspaceMember.findMany({
     where: {
       userId: session.user.id,
       workspace: { archivedAt: { not: null } }
@@ -113,7 +113,7 @@ export async function getCurrentWorkspaceContext() {
     return null;
   }
 
-  const membership = await prisma.workspaceMember.findFirst({
+  const membership = await userDb(session.user.id).workspaceMember.findFirst({
     where: {
       userId: session.user.id
     },

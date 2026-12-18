@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission, hasWorkspacePermission } from "@/server/access-control/authorize";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
 
@@ -221,11 +221,11 @@ export async function analyzeShortage({
 
   if (buildId !== undefined) {
     if (!showHolders) throw new Error("workspace-permission-denied");
-    const build = await prisma.build.findFirst({ where: { id: buildId, workspaceId }, select: { id: true } });
+    const build = await workspaceDb(workspaceId).build.findFirst({ where: { id: buildId, workspaceId }, select: { id: true } });
     if (!build) throw new Error("build-not-found");
   }
 
-  const revision = await prisma.designRevision.findFirst({
+  const revision = await workspaceDb(workspaceId).designRevision.findFirst({
     where: { id: revisionId, workspaceId },
     select: { id: true, design: { select: { id: true, name: true } } }
   });
@@ -233,7 +233,7 @@ export async function analyzeShortage({
 
   // Map each Design output part to its design + latest revision so matched parts that are
   // themselves assembled products can be exploded recursively.
-  const designs = await prisma.design.findMany({
+  const designs = await workspaceDb(workspaceId).design.findMany({
     where: { workspaceId },
     select: {
       id: true,
@@ -267,7 +267,7 @@ export async function analyzeShortage({
     const missing = [...new Set(partIds)].filter((id) => !onHandPool.has(id));
     if (missing.length === 0) return;
     const [parts, holdings] = await Promise.all([
-      prisma.part.findMany({
+      workspaceDb(workspaceId).part.findMany({
         where: { workspaceId, id: { in: missing } },
         select: { id: true, currentStock: true, reservedQty: true, inProductionQty: true, onOrderQty: true }
       }),
@@ -318,12 +318,12 @@ export async function analyzeShortage({
    */
   async function loadBuildHoldings(ids: string[]): Promise<Map<string, Map<string, BuildHolding>>> {
     const [allocations, reservations] = await Promise.all([
-      prisma.buildLineAllocation.groupBy({
+      workspaceDb(workspaceId).buildLineAllocation.groupBy({
         by: ["buildLineItemId", "partId", "sourceLocationId"],
         where: { workspaceId, partId: { in: ids }, buildLineItem: { build: { state: "ALLOCATING" } } },
         _sum: { quantity: true }
       }),
-      prisma.buildDesignatorAssignment.groupBy({
+      workspaceDb(workspaceId).buildDesignatorAssignment.groupBy({
         by: ["buildLineItemId", "partId"],
         where: {
           workspaceId,
@@ -340,7 +340,7 @@ export async function analyzeShortage({
     const lineItems =
       lineItemIds.length === 0
         ? []
-        : await prisma.buildLineItem.findMany({
+        : await workspaceDb(workspaceId).buildLineItem.findMany({
             where: { workspaceId, id: { in: lineItemIds }, build: { state: { in: holdingStates } } },
             select: {
               id: true,
@@ -429,7 +429,7 @@ export async function analyzeShortage({
     visited: Set<string>,
     visitedPath: string[]
   ): Promise<void> {
-    const rows = await prisma.bomLineItem.findMany({
+    const rows = await workspaceDb(workspaceId).bomLineItem.findMany({
       where: { revisionId: currentRevisionId, workspaceId },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       select: {

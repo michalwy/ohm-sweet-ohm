@@ -7,7 +7,7 @@ import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { GET as getMe } from "../../src/app/api/v1/me/route";
 import { GET as listParts } from "../../src/app/api/v1/parts/route";
 import { requireInstanceAdminActor } from "../../src/server/admin/instanceAdmin";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { REPORTER_TEXT_NOTICE } from "../../src/server/feedback/feedbackApi";
 import { submitFeedback } from "../../src/server/feedback/feedbackReports";
 import { setRateLimitNamespace } from "../../src/server/db/rateLimits";

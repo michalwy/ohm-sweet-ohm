@@ -83,10 +83,13 @@ The script downloads `docker-compose.prod.yml`, interviews you for configuration
 local `.env`, and starts the app against your external database. There is no automatic
 updater: after a release, update from the install directory with
 `docker compose pull && docker compose run --rm migrate && docker compose up -d --remove-orphans`
-(migrations are a step of their own; the app can also run as several copies). See the
+(migrations are a step of their own; the app can also run as several copies). The app connects
+to the database with a restricted role of its own, which that step creates, and the database keeps
+each workspace's rows apart (row-level security). See the
 [Deployment guide](docs/user-guide/deployment.md),
-[ADR 0022](docs/decisions/0022-self-hosted-deployment.md) and
-[ADR 0046](docs/decisions/0046-several-copies-and-updates-without-a-stop.md) for details.
+[ADR 0022](docs/decisions/0022-self-hosted-deployment.md),
+[ADR 0046](docs/decisions/0046-several-copies-and-updates-without-a-stop.md) and
+[ADR 0047](docs/decisions/0047-workspace-isolation-in-the-database.md) for details.
 
 `docker-compose.yml` is for **local use** (builds the image and runs its own database).
 `docker-compose.prod.yml` is for **real servers** (pulls a prebuilt image from GHCR and

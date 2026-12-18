@@ -25,9 +25,16 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   after them, one at a time; see *Workspace isolation*), use `node:test` (not `@playwright/test`),
   and run against the isolated PostgreSQL service in `docker-compose.e2e.yml` — never the
   development database.
-- `pnpm test:integration` (`scripts/test-integration.sh`) starts this worktree's own container, applies
-  pending migrations, and runs the tests. It does **not** reset or re-seed the database; the next run
-  from the same worktree reuses the container (data on tmpfs).
+- `pnpm test:integration` (`scripts/test-integration.sh`) starts this worktree's own container, runs
+  the migration step (`pnpm migrate`: pending migrations, the job queue's tables, the app's
+  restricted database role), and runs the tests. It does **not** reset or re-seed the database; the
+  next run from the same worktree reuses the container (data on tmpfs).
+- **Two database clients** (#554, ADR 0047). The code under test connects as an installation's app
+  does: with the restricted role, through the scoped handles of `src/server/db/prisma.ts`, so the
+  database's policies bind every call a test makes into the app. A test's own reads and writes
+  (fixtures, assertions across workspaces) use `import { prisma } from "./ownerPrisma"`, a plain
+  client on the migration role, which the policies do not bind. Never import the app's `prisma`
+  into a test to build a fixture: it shows no workspace rows, and its type does not offer them.
 - `tests/integration/tsconfig.json` with its `server-only` shim is required — do not remove it.
 - Add or update integration coverage when changing inventory mutations, concurrency-sensitive logic,
   or other server-side domain rules.
@@ -138,9 +145,50 @@ until it gets an entry:
   parent key, a table with no workspace rows in `TABLES_WITHOUT_WORKSPACE_ROWS` with the reason. Then
   give workspace B a row in it in the fixture.
 
-The suite takes about 35 seconds. To see it catch a leak, drop `workspaceId` from the `where` of one
-mutation (for example `updateUnit` in `src/server/units/unitMutations.ts`): the server-action sweep
-and the row comparison fail.
+The suite takes about 35 seconds. It and the database's policies (§ *Row-level security*) are two
+nets under the same code: with `workspaceId` dropped from the `where` of one mutation (for example
+`updateUnit` in `src/server/units/unitMutations.ts`) the suite stays green, because the database
+refuses the write. To see the suite itself catch that leak, open the second net too: run it with
+`OSO_APP_DATABASE_URL` set to the test database's `DATABASE_URL`, so that the app connects as the
+tables' owner, and the server-action sweep and the row comparison fail.
+
+### Row-level security
+
+**`row-security.serial.ts` asks the database itself** (#554, ADR 0047): it connects with the app's
+restricted role and plain SQL, no app code in between, and checks for **every** protected table
+that a session acting for no workspace reads nothing and cannot insert, update or delete; that a
+session acting for workspace A sees A's rows only and cannot write B's or move a row to B; each
+named way through (`user_scope`, `workspace_directory`, `workspace_address`, `retention_sweep`) one
+by one, with what it shows and that it cannot write; and what the role may not do at all (create,
+alter, drop, `TRUNCATE`, change a policy, write the migration history, bypass row security).
+
+Its **coverage check** reads the catalog and fails when a table is in none of its lists, when a
+listed table has no row-level security or no `workspace_scope` policy, and when the database holds a
+policy the file does not name. So:
+
+- **a new table with a workspace's data** enables row-level security and creates its
+  `workspace_scope` policy **in the migration that creates the table** (copy the form from
+  `prisma/migrations/20261218180000_row_level_security`: the equality on `workspaceId`, or the
+  `EXISTS` on the parent for a child table), and is added to `WORKSPACE_TABLES` or `CHILD_TABLES`
+  in that file; the isolation fixture gives both workspaces a row (*Adding a path* above);
+- **a new table of the instance's own** goes in `INSTANCE_TABLES` with its reason, in ADR 0047's
+  table, and in the `InstanceModel` type of `src/server/db/prisma.ts`;
+- **a new way through** (a read that is not one workspace's) is a named read-only policy with its
+  own test and its row in ADR 0047, never a wider existing one. First try to restructure the read
+  so that it needs none.
+
+`database-roles.serial.ts` covers the roles on a server that several installations share: it
+creates a second installation in its own database with an ordinary migration role and differently
+named roles, runs `pnpm migrate` there, checks that neither installation's roles can connect to the
+other's database, and runs this file and the isolation suite inside it; then the manual route (a
+migration role that may not create roles) and an update from the previous schema (the policies and
+the role arrive, the owner's connection keeps working, no row changes). It creates and drops
+databases and roles named `oso_bench_…`, `oso_manual_…` and `oso_update_…` on the test server, and
+takes about two minutes.
+
+To see the direct test catch a hole, drop one policy as the owner
+(`DROP POLICY workspace_scope ON "Unit"`) or create a table with a `workspaceId` and no policy: the
+coverage check and that table's tests fail.
 
 ### Parallel worktrees
 
@@ -153,13 +201,14 @@ worktrees with the same basename would have shared one database. Now the script:
 - names the Compose project `oso-it-<cksum of the worktree's absolute path>`, so each worktree has
   its own container, and the same worktree always finds its own again;
 - lets Docker pick the host port (`127.0.0.1:0`) and reads it back with `docker compose port`, then
-  exports that `DATABASE_URL` for `prisma migrate deploy` and the tests. It prints the project and
-  the address on its first line.
+  exports that `DATABASE_URL` for `pnpm migrate` and the tests. It prints the project and the
+  address on its first line.
 
 Nothing to set up: run `pnpm test:integration` from any worktree. Also:
 
 - `pnpm test:db:up` starts this worktree's database and prints its `DATABASE_URL` — for running a
-  single test file by hand with that variable set.
+  single test file by hand with that variable set. On a fresh container run `pnpm migrate` with it
+  first: the tests connect with the app's role, which that step creates.
 - `pnpm test:db:down` stops and removes this worktree's database. *(Local-only.)* Run it when your
   task is merged; never stop another worktree's `oso-it-*` container.
 - `OSO_TEST_DB_PORT=5433 pnpm test:integration` pins the host port, if you need a fixed one; two
@@ -198,6 +247,13 @@ A generated migration that contains statements you did not ask for is drift: fix
 issue, not by deleting the lines silently. Hand-written SQL must use the names and types Prisma
 derives from the schema — or the schema must say what the SQL does (for example `@db.Decimal`
 without precision for an unconstrained `NUMERIC`), never the other way round.
+
+**A table for a workspace's data gets its row-level security policy in the migration that creates
+it** (#554, ADR 0047; § *Row-level security* above). Prisma does not write it: add the `ALTER TABLE
+… ENABLE ROW LEVEL SECURITY` and `CREATE POLICY workspace_scope …` lines by hand. Policies are not
+part of the Prisma schema, so the drift check above does not see them; the direct database test
+does. **No migration creates, names or grants to a role**: roles are the installation's, and the
+migration step gives the app's role its rights on new tables (default privileges).
 
 ### Expand first, contract later
 

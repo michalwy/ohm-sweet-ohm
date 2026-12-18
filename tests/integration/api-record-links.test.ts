@@ -6,7 +6,7 @@ import { GET as getPart } from "../../src/app/api/v1/parts/[id]/route";
 import { GET as listParts } from "../../src/app/api/v1/parts/route";
 import { GET as listShoppingLists } from "../../src/app/api/v1/shopping-lists/route";
 import { GET as listPurchaseOrders } from "../../src/app/api/v1/purchase-orders/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 /** Links from results to the record in the app (#354); the origin is a placeholder. */

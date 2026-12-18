@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { resolveMemberActor } from "../../src/server/access-control/actor";
 import { executeOperation } from "../../src/server/api/execute";
 import { createPartImplementation, updatePartImplementation } from "../../src/server/parts/partsApi";

@@ -4,7 +4,7 @@ import { afterEach, describe, test } from "node:test";
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { POST as feedbackPost } from "../../src/app/api/feedback/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { serveFeedbackAttachment } from "../../src/server/feedback/feedbackAttachmentServing";
 import { commentOnMyFeedback, listMyFeedback } from "../../src/server/feedback/feedbackConversation";
 import { getFeedbackReport, listFeedbackReports, submitFeedback } from "../../src/server/feedback/feedbackReports";

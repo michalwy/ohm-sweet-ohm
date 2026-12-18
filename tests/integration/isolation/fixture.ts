@@ -8,7 +8,7 @@ import { resolveMemberActor } from "../../../src/server/access-control/actor";
 import { createApiToken } from "../../../src/server/api-tokens/apiTokens";
 import { executeOperation } from "../../../src/server/api/execute";
 import { auth } from "../../../src/server/auth/auth";
-import { prisma } from "../../../src/server/db/prisma";
+import { prisma } from "../ownerPrisma";
 import { adminMcpTools, mcpTools } from "../../../src/server/mcp/tools";
 import { decideAuthorization, getOAuthBaseUrl } from "../../../src/server/oauth/oauthServer";
 import { oauthUrls, pkceS256Challenge } from "../../../src/server/oauth/oauthValues";

@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
+import { prisma as appPrisma } from "../../src/server/db/prisma";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
 import {
   ensureDefaultUnitsForWorkspace,
@@ -202,7 +203,7 @@ async function storedStock(workspaceId: string, partIds: string[]) {
 
 describe("large builds (#379)", () => {
   test("the app's Prisma client is the counting one", () => {
-    assert.equal(prisma, queryCountingPrisma);
+    assert.equal(appPrisma, queryCountingPrisma);
   });
 
   test("a build of 6,000 designator-units starts and a unit of 600 designators assembles, with the same results", async () => {

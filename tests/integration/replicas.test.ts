@@ -8,7 +8,7 @@ import { after, before, describe, test } from "node:test";
 
 import { PgBoss } from "pg-boss";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
 import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
@@ -161,6 +161,7 @@ async function waitFor(what: string, check: () => boolean | Promise<boolean>, ti
 }
 
 let freshDatabase: string | undefined;
+let freshAppRole: string | undefined;
 
 before(async () => {
   await run("node", [...NEXT, "build"], {
@@ -180,6 +181,10 @@ after(async () => {
   if (freshDatabase) {
     await prisma.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${freshDatabase}" WITH (FORCE)`);
   }
+
+  if (freshAppRole) {
+    await prisma.$executeRawUnsafe(`DROP ROLE IF EXISTS "${freshAppRole}"`);
+  }
 });
 
 describe("several copies against one database (#550)", () => {
@@ -189,6 +194,10 @@ describe("several copies against one database (#550)", () => {
 
     const url = new URL(databaseUrl);
     url.pathname = `/${freshDatabase}`;
+
+    // A second database on the same server is a second installation, with an app role of its own,
+    // named after the database (#554): the migration step creates it, and this file removes it.
+    freshAppRole = `${freshDatabase}_app`;
 
     const web = await startWeb("web on an empty database", url.toString());
 

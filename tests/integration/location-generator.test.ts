@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
 import type { LocationGeneratorLevel } from "../../src/lib/locationGenerator";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { generateStorageLocations } from "../../src/server/inventory/locationMutations";
 
 function level(overrides: Partial<LocationGeneratorLevel> = {}): LocationGeneratorLevel {

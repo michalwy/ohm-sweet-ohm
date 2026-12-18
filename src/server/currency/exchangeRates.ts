@@ -3,7 +3,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { prisma, workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 
 /**
@@ -109,7 +109,7 @@ export async function findStoredExchangeRate(
   if (from === to) return { rate: ONE, source: "PROVIDER", date: day };
 
   const date = dayToDate(day);
-  const manual = await prisma.workspaceExchangeRate.findUnique({
+  const manual = await workspaceDb(workspaceId).workspaceExchangeRate.findUnique({
     where: {
       workspaceId_baseCurrency_quoteCurrency_date: { workspaceId, baseCurrency: from, quoteCurrency: to, date }
     },
@@ -142,7 +142,7 @@ export async function findLatestStoredExchangeRate(
 
   const date = dayToDate(day);
   const [manual, cached] = await Promise.all([
-    prisma.workspaceExchangeRate.findFirst({
+    workspaceDb(workspaceId).workspaceExchangeRate.findFirst({
       where: { workspaceId, baseCurrency: from, quoteCurrency: to, date: { lte: date } },
       orderBy: { date: "desc" },
       select: { rate: true, date: true }
@@ -312,7 +312,7 @@ export async function saveManualExchangeRate(input: {
   assertDay(input.day);
   const decimal = parsePositiveRate(input.rate);
   const date = dayToDate(input.day);
-  await prisma.workspaceExchangeRate.upsert({
+  await workspaceDb(input.workspaceId).workspaceExchangeRate.upsert({
     where: {
       workspaceId_baseCurrency_quoteCurrency_date: {
         workspaceId: input.workspaceId,

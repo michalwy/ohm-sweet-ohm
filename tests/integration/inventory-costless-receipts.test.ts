@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 import { Prisma } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { GET as listEntries } from "../../src/app/api/v1/inventory/entries/route";
 import {

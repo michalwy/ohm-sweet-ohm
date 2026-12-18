@@ -3,7 +3,7 @@
 
 import { toActionErrorCode } from "@/server/actionErrors";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { getPartCategories } from "@/server/parts/categories";
 import type { PartsListItem } from "@/server/parts/getParts";
 import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
@@ -330,7 +330,7 @@ async function getPartListItem({
   workspaceId: string;
 }) {
   const [part, categories] = await Promise.all([
-    prisma.part.findFirst({
+    workspaceDb(workspaceId).part.findFirst({
       where: {
         id,
         workspaceId

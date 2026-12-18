@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { after, describe, test } from "node:test";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { consumeRateLimit, setRateLimitNamespace } from "../../src/server/db/rateLimits";
 import { uniqueSuffix } from "./apiFixtures";
 

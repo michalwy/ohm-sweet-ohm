@@ -19,7 +19,7 @@ import {
   startBuild
 } from "../../src/server/builds/builds";
 import { Prisma } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { createBomLineItem } from "../../src/server/designs/bomLineItems";
 import { createDesign } from "../../src/server/designs/designs";
 import { createInventoryEntry, getPartInventoryHistory } from "../../src/server/inventory/entryMutations";
@@ -552,18 +552,25 @@ describe("stock integrity report: NaN values and build reservations (#462)", () 
       data: { workspaceId, name: `Maker ${uniqueSuffix()}`, normalizedName: `maker-${uniqueSuffix()}` }
     });
 
-    const original = prisma.$queryRaw;
+    // The report runs on the app's own client (its restricted role, #554), inside the transaction
+    // that acts for the workspace: that client is the one counted, and each statement keeps its
+    // transaction (`this`).
+    const appClient = (globalThis as unknown as { prisma: typeof prisma }).prisma;
+    const original = appClient.$queryRaw;
     let statements = 0;
     const counted = async () => {
       statements = 0;
-      (prisma as unknown as { $queryRaw: unknown }).$queryRaw = (...args: Parameters<typeof original>) => {
+      (appClient as unknown as { $queryRaw: unknown }).$queryRaw = function (
+        this: typeof prisma,
+        ...args: Parameters<typeof original>
+      ) {
         statements += 1;
-        return original.apply(prisma, args);
+        return original.apply(this, args);
       };
       try {
         return { report: await getStockIntegrityReport({ workspaceId }), statements };
       } finally {
-        (prisma as unknown as { $queryRaw: unknown }).$queryRaw = original;
+        (appClient as unknown as { $queryRaw: unknown }).$queryRaw = original;
       }
     };
 

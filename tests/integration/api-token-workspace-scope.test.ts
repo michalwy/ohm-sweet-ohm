@@ -15,7 +15,7 @@ import { GET as getWorkspaceRoute } from "../../src/app/api/v1/workspace/route";
 import { GET as listWorkspacesRoute } from "../../src/app/api/v1/workspaces/route";
 import { POST as archiveWorkspaceRoute } from "../../src/app/api/v1/workspaces/[id]/archive/route";
 import { restEndpoints } from "../../src/server/api/restEndpoints";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { adminMcpTools, mcpTools } from "../../src/server/mcp/tools";
 import {
   ApiTokenDomainError,

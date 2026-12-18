@@ -50,6 +50,9 @@ Introduce a **self-hosting deployment path** built from boring, well-supported t
    *Amended by [ADR 0046](0046-several-copies-and-updates-without-a-stop.md) (#550):* the
    migrations are a step of their own, the `migrate` service (`pnpm migrate`), and the app no
    longer migrates when it starts.
+   *Amended by [ADR 0047](0047-workspace-isolation-in-the-database.md) (#554):* `DATABASE_URL`
+   names the role that owns the schema, and only the migration step connects with it; the step
+   creates a second, restricted role in that database, which the app and the worker connect with.
 
 4. **Config only via `.env`.** A committed, never-edited `docker-compose.prod.yml` reads
    every tunable and secret from a sibling `.env` (git-ignored). Operators never edit the

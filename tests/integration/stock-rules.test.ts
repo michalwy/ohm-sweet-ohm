@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { toOperationFailure } from "../../src/server/api/execute";
 import { STOCK_QUANTITY_BELOW_ZERO, STOCK_RESERVED_ABOVE_STOCK } from "../../src/server/db/stockRules";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";

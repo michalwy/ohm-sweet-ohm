@@ -46,7 +46,7 @@ Start the development app and database with hot reload:
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 ```
 
-The development override mounts the repository into the app container, installs dependencies in a named volume, generates the Prisma client, applies committed database migrations, seeds the local owner account, and starts the Next.js development server with webpack.
+The development override mounts the repository into the app container, installs dependencies in a named volume, generates the Prisma client, runs the migration step (committed database migrations, the job queue's tables, the app's restricted database role), seeds the local owner account, and starts the Next.js development server with webpack.
 Use webpack mode for containerized development because the default Turbopack dev server can hang while compiling inside the bind-mounted container workspace.
 
 ## Native Development
@@ -64,13 +64,19 @@ Start only the database:
 docker compose up db
 ```
 
-Apply migrations and generate the Prisma client:
+Apply migrations, create the app's database role and generate the Prisma client:
 
 ```bash
 pnpm prisma:migrate
+pnpm migrate
 pnpm prisma:generate
 pnpm db:seed:dev
 ```
+
+`pnpm migrate` is the migration step an installation runs: it applies committed migrations (none
+left after the line above), installs the job queue's tables and creates the restricted database
+role the app connects with (`ohm_sweet_ohm_app` for the default database; ADR 0047). Run it again
+after adding a migration; `pnpm dev` cannot connect until it has run once.
 
 Start the app:
 

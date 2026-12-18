@@ -10,7 +10,7 @@ import {
   GET as getPart,
   PATCH as updatePart
 } from "../../src/app/api/v1/parts/[id]/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { createStorageLocation } from "../../src/server/inventory/locationMutations";
 import { mcpTools } from "../../src/server/mcp/tools";
 import {

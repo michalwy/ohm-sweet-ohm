@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { readPlainDecimal } from "@/lib/plainDecimal";
-import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
+import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
 import { STORED_DECIMAL_PLACES } from "@/server/numbers";
 import {
   assertMovementLocations,
@@ -99,7 +99,7 @@ type StockTakeInput = {
 
 /** The differences a count would post, and the problems that would block it. Writes nothing. */
 export async function previewStockTake(input: StockTakeInput): Promise<StockTakeResult> {
-  const lines = await getStockTakeLines(prisma, input);
+  const lines = await getStockTakeLines(workspaceDb(input.workspaceId), input);
 
   return { posted: false, adjustmentCount: countAdjustments(lines), lines };
 }
@@ -114,7 +114,7 @@ export async function previewStockTake(input: StockTakeInput): Promise<StockTake
 export async function postStockTake(
   input: StockTakeInput & { note?: string | null; createdByUserId: string | null }
 ): Promise<StockTakeResult> {
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     const partIds = [...new Set(input.counts.map((count) => count.partId))];
 
     // In id order, as every multi-part movement locks them, so two writers cannot deadlock.
@@ -165,7 +165,7 @@ function countAdjustments(lines: StockTakeLine[]) {
  * since refuses the whole stock-take (`StockChangedDuringCountError`, #488).
  */
 async function getStockTakeLines(
-  db: Prisma.TransactionClient | typeof prisma,
+  db: Prisma.TransactionClient,
   input: StockTakeInput
 ): Promise<StockTakeLine[]> {
   if (input.counts.length === 0) {

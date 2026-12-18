@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import {
   LAST_WORKSPACE_COOKIE_NAME
 } from "@/lib/lastWorkspaceCookie";
-import { prisma } from "@/server/db/prisma";
+import { userDb } from "@/server/db/prisma";
 
 export async function clearLastWorkspaceSlug() {
   const cookieStore = await cookies();
@@ -21,7 +21,7 @@ export async function getLastWorkspaceRedirectPath(userId: string) {
     return "/workspaces";
   }
 
-  const membership = await prisma.workspaceMember.findFirst({
+  const membership = await userDb(userId).workspaceMember.findFirst({
     where: {
       userId,
       workspace: {
