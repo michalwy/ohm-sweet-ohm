@@ -21,8 +21,10 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
 
 ## Integration tests
 
-- They live in `tests/integration/`, use `node:test` (not `@playwright/test`), and run against the
-  isolated PostgreSQL service in `docker-compose.e2e.yml` — never the development database.
+- They live in `tests/integration/` as `*.test.ts` (run in parallel) or, rarely, `*.serial.ts` (run
+  after them, one at a time; see *Workspace isolation*), use `node:test` (not `@playwright/test`),
+  and run against the isolated PostgreSQL service in `docker-compose.e2e.yml` — never the
+  development database.
 - `pnpm test:integration` (`scripts/test-integration.sh`) starts this worktree's own container, applies
   pending migrations, and runs the tests. It does **not** reset or re-seed the database; the next run
   from the same worktree reuses the container (data on tmpfs).
@@ -62,9 +64,17 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
 
 ### Workspace isolation
 
-**`workspace-isolation.test.ts` proves that nothing a person can call reaches a workspace they do
+**`workspace-isolation.serial.ts` proves that nothing a person can call reaches a workspace they do
 not belong to** (#551). It runs in `pnpm test:integration` (so in CI's `Integration tests`) and
 fails CI both when a call crosses workspaces and when a path has no isolation test.
+
+It is a **serial suite**: files named `*.serial.ts` run after all `*.test.ts` files, one at a time
+(a second step of `scripts/test-integration.sh` and of CI's `Integration tests` job). The `*.test.ts`
+files run in parallel, and a suite that creates records of every kind — feedback reports among them
+— made a parallel file that counts across the whole database (feedback needing attention) fail. Give
+a new suite that suffix only for that reason; to run it alone: `pnpm exec tsx --tsconfig
+tests/integration/tsconfig.json --test tests/integration/workspace-isolation.serial.ts` with this
+worktree's `DATABASE_URL` (`pnpm test:db:up`).
 
 **What it does.** `isolation/fixture.ts` signs up two people and gives each a workspace of their own
 (A and B) from the "parts and orders" preset, plus a record of every kind a probe can name:

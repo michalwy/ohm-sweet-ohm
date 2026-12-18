@@ -31,7 +31,7 @@ import type { ProbeContext } from "./operationProbes";
 
 /**
  * The isolation probes of every server action (#551): what the browser calls, with the person's
- * session. `workspace-isolation.test.ts` fails when an exported function of a `"use server"` module
+ * session. `workspace-isolation.serial.ts` fails when an exported function of a `"use server"` module
  * has no entry here. A server action resolves its own actor from the session and the workspace slug
  * and calls the domain functions itself, so it is probed on its own, not through its MCP tool.
  *

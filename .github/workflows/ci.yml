@@ -143,6 +143,11 @@ jobs:
       - name: Run integration tests
         run: pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test 'tests/integration/**/*.test.ts'
 
+      # After the others, one at a time (#551): these suites create records of every kind, which a
+      # parallel file counting across the whole database (feedback needing attention) would see.
+      - name: Run serial integration tests
+        run: pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test --test-concurrency=1 'tests/integration/**/*.serial.ts'
+
   closing-references:
     name: Closing reference check
     runs-on: ubuntu-latest

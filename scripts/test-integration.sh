@@ -13,7 +13,7 @@
 # The container is reused by the next run from the same worktree, as before (data on tmpfs, not
 # reset or re-seeded). See docs/agents/testing.md § Integration tests.
 #
-#   scripts/test-integration.sh          start the database, migrate, run tests/integration/**
+#   scripts/test-integration.sh          start the database, migrate, run tests/integration/** (*.test.ts, then *.serial.ts)
 #   scripts/test-integration.sh up       start the database and print its DATABASE_URL
 #   scripts/test-integration.sh down     stop and remove this worktree's database
 #
@@ -46,6 +46,8 @@ case "${1:-run}" in
     echo "test-integration: $COMPOSE_PROJECT_NAME on ${DATABASE_URL#*@}"
     pnpm exec prisma migrate deploy
     pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test 'tests/integration/**/*.test.ts'
+    # Then, one at a time, the suites whose records parallel files would see (#551; testing.md).
+    pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test --test-concurrency=1 'tests/integration/**/*.serial.ts'
     ;;
   up)
     up
