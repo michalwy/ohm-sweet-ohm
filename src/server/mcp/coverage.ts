@@ -309,6 +309,8 @@ export const pageCoverage: PageCoverageMap = {
     showsNoData: "Redirects to the last workspace used (or to sign-in); it shows nothing of its own."
   },
   "src/app/sign-in/page.tsx": { excluded: AUTH },
+  "src/app/sign-in/refused/page.tsx": { excluded: AUTH },
+  "src/app/signed-out/page.tsx": { excluded: AUTH },
   "src/app/sign-up/page.tsx": { excluded: AUTH },
   "src/app/oauth/authorize/page.tsx": { excluded: OAUTH_CONSENT },
   "src/app/workspaces/page.tsx": { tools: ["list_workspaces"] },

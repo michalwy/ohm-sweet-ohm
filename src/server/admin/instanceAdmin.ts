@@ -4,6 +4,7 @@ import type { User } from "@/generated/prisma/client";
 import type { UserActor } from "@/server/access-control/actor";
 import { actorHasPermission } from "@/server/access-control/actor";
 import { getCurrentSession } from "@/server/auth/currentContext";
+import { isExternalIdentity } from "@/server/auth/identitySource";
 import { prisma } from "@/server/db/prisma";
 
 import { isInstanceAdministrator } from "./instanceAdminPolicy";
@@ -12,6 +13,10 @@ import { isInstanceAdministrator } from "./instanceAdminPolicy";
  * Who administers the instance (#324). An instance administrator is not a workspace role: it sees
  * every account and every workspace, and is checked here, in server-side code, before any admin
  * panel page, server action or admin MCP tool does anything.
+ *
+ * In external identity mode nobody is (ADR 0045 § 9): the flag is not read and "the first account
+ * is the administrator" does not apply, so the panel is not found and the admin tools are neither
+ * listed nor callable. Such an installation is administered outside the app.
  */
 export async function isInstanceAdmin(userId: string): Promise<boolean> {
   return (await getInstanceAdminChecker())(userId);
@@ -19,6 +24,10 @@ export async function isInstanceAdmin(userId: string): Promise<boolean> {
 
 /** One read of who administers the instance, then a check per user (for listings). */
 export async function getInstanceAdminChecker(): Promise<(userId: string) => boolean> {
+  if (isExternalIdentity()) {
+    return () => false;
+  }
+
   const [flagged, oldest] = await Promise.all([
     prisma.user.findMany({ where: { isInstanceAdmin: true }, select: { id: true, isInstanceAdmin: true } }),
     prisma.user.findFirst({

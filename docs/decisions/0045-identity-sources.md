@@ -514,6 +514,37 @@ By the owner, 2026-12-18:
 identity tables of this one (`User`, `Account`, `Session`, `Verification`, the spent grants) are
 among them.
 
+## As built by #552
+
+#552 built its parts of this ADR. Where it had to choose, it chose as follows (readings, recorded in
+its pull request):
+
+- **A sign-in starts at `/sign-in/start`**, a route of the app that asks the library for the
+  provider's address and passes the browser on with the library's state cookie. The library's own
+  `/sign-in/social` is not served in external mode, so no caller chooses the provider, the return
+  address, or a sign-in by a bare ID token. `/sign-in` only passes the browser on to it.
+- **A page visit without a session cookie** is sent there by the proxy with the page as `next`, so
+  the person comes back to it. A cookie whose session has ended is refused by the page, which sends
+  the person through sign-in to the usual landing page.
+- **The admission rule runs twice at a sign-in**: first when the library asks the app for the
+  person's details (`getUserInfo`, after the ID token is verified), before the library looks the
+  person up and before the stale address step writes anything, so that a refusal writes nothing at
+  all; then in `user.validateUserInfo`, before a row is created or a session made. Its refusals reach
+  the refusal page as `oso_no_access` and `oso_email_not_verified`; every other error code there is
+  *sign-in did not complete*.
+- **The stale address step (§ 3) touches only rows that sign in through the provider.** A local row
+  holding the address is left as it is, so that setting the source back restores it (§ 11); the
+  arriving person then gets *sign-in did not complete*, as the library cannot join a row by email.
+- **Recovery when discovery failed at start (§ 5)**: before a sign-in, a callback or a sign-out,
+  `ensureExternalProvider` registers the provider again by running the plugin's own start-up on the
+  running library, at most once in 30 seconds, until discovery succeeds. Readiness is unchanged.
+- **`BETTER_AUTH_URL` and the account address** must be absolute `http` or `https` addresses; only
+  the issuer must be `https` (or `http` on a loopback address).
+- **The workspace picker** shows no creation form in external mode, and a *New workspace* link to
+  `OSO_OIDC_NEW_WORKSPACE_URL` when it is set. `OSO_OIDC_API_AUDIENCE` is read and checked with the
+  rest of the configuration and used by #555.
+- **`jose` is 6.3.1**, its latest release on 2026-12-18; the library keeps its own copy.
+
 ## External facts, checked on 2026-12-18
 
 They move; an issue that builds on one re-checks it against the version it installs and records any

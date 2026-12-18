@@ -25,7 +25,8 @@ import {
 const workspaceCopy = {
   missingName: "missing-name",
   missingCurrency: "missing-currency",
-  unavailable: "workspace-unavailable"
+  unavailable: "workspace-unavailable",
+  grantRequired: "workspace-grant-required"
 };
 
 export async function createWorkspace(formData: FormData) {
@@ -58,8 +59,10 @@ export async function createWorkspace(formData: FormData) {
     });
 
     workspaceSlug = workspace.slug;
-  } catch {
-    redirect(`/workspaces?error=${workspaceCopy.unavailable}`);
+  } catch (error) {
+    redirect(
+      `/workspaces?error=${error instanceof Error && error.message === "workspace-grant-required" ? workspaceCopy.grantRequired : workspaceCopy.unavailable}`
+    );
   }
 
   if (!workspaceSlug) {

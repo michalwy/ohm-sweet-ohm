@@ -6,6 +6,7 @@ import type { UserActor, WorkspaceActor } from "@/server/access-control/actor";
 import type { ScopedConnection } from "@/server/access-control/workspaceScope";
 import { resolveApiTokenConnection } from "@/server/api-tokens/apiTokenAccess";
 import { readBearerToken } from "@/server/api/bearer";
+import { isExternalIdentity } from "@/server/auth/identitySource";
 import { errorStatusForCode } from "@/server/api/errorStatus";
 import {
   executeOperation,
@@ -56,7 +57,9 @@ export const unauthorizedFailure: OperationFailure = {
 export async function authenticateApiRequest(request: Request): Promise<ScopedConnection | null> {
   const token = readBearerToken(request.headers);
 
-  if (!token) {
+  // In external identity mode the app's own tokens are not accepted, and the provider's access
+  // tokens arrive with a later issue (ADR 0045 § 7): until then every call is refused.
+  if (!token || isExternalIdentity()) {
     return null;
   }
 

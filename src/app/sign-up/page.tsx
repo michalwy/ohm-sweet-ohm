@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { FeedbackButton } from "@/app/feedback/feedback-dialog";
 import { ReportIssueLink } from "@/app/feedback/report-issue-link";
@@ -8,6 +8,7 @@ import { signUpWithPassword } from "@/server/auth/actions";
 import { canCreateAccount } from "@/server/auth/registration";
 import { isSignUpInvitationUsable } from "@/server/auth/signUpInvitations";
 import { getCurrentSession } from "@/server/auth/currentContext";
+import { isExternalIdentity } from "@/server/auth/identitySource";
 import { getLastWorkspaceRedirectPath } from "@/server/workspaces/lastWorkspace";
 
 export const dynamic = "force-dynamic";
@@ -43,6 +44,11 @@ type SignUpPageProps = {
 };
 
 export default async function SignUpPage({ searchParams }: SignUpPageProps) {
+  // External identity mode has no registration and no sign-up invitations (ADR 0045 § 5, § 9).
+  if (isExternalIdentity()) {
+    notFound();
+  }
+
   const session = await getCurrentSession();
 
   if (session) {

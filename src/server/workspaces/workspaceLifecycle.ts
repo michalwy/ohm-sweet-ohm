@@ -1,6 +1,7 @@
 import "server-only";
 
 import { actorHasPermission, resolveMemberActor } from "@/server/access-control/actor";
+import { isExternalIdentity } from "@/server/auth/identitySource";
 import { prisma } from "@/server/db/prisma";
 import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "@/server/units/defaultUnits";
 import { applyDemoPreset } from "@/server/workspaces/applyDemoPreset";
@@ -19,13 +20,21 @@ import type { WorkspaceCreationPreset } from "@/server/workspaces/workspaceOptio
  * actions of the workspace picker and Settings → General, and the API, share these.
  */
 
-/** Creates a workspace owned by the user and fills it as the chosen preset says. */
+/**
+ * Creates a workspace owned by the user and fills it as the chosen preset says. In external identity
+ * mode a workspace is created only with the provider's grant (ADR 0045 § 6, #553), so every way of
+ * creating one refuses here with `workspace-grant-required`.
+ */
 export async function createWorkspaceWithPreset(input: {
   userId: string;
   name: string;
   primaryCurrency: string;
   preset: WorkspaceCreationPreset;
 }) {
+  if (isExternalIdentity()) {
+    throw new Error("workspace-grant-required");
+  }
+
   const workspace = await createWorkspaceForOwner({
     userId: input.userId,
     name: input.name,

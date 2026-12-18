@@ -3,7 +3,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/server/auth/auth";
+import { auth, ensureExternalProvider } from "@/server/auth/auth";
+import { isExternalIdentity } from "@/server/auth/identitySource";
 import { canCreateAccount } from "@/server/auth/registration";
 import {
   claimSignUpInvitation,
@@ -27,6 +28,11 @@ const signInCopy = {
 };
 
 export async function signInWithPassword(formData: FormData) {
+  // External identity mode has no passwords (ADR 0045 § 5); refused here, not only hidden.
+  if (isExternalIdentity()) {
+    redirect("/sign-in");
+  }
+
   const email = getRequiredFormValue(formData, "email");
   const password = getRequiredFormValue(formData, "password");
   // An OAuth authorization request to return to (#322); any other value is dropped.
@@ -71,6 +77,11 @@ export async function signInWithPassword(formData: FormData) {
 }
 
 export async function signUpWithPassword(formData: FormData) {
+  // External identity mode has no registration (ADR 0045 § 5); refused here, not only hidden.
+  if (isExternalIdentity()) {
+    redirect("/sign-in");
+  }
+
   // An invitation link (#439) lets one person register while registration is closed.
   const invitation = getRequiredFormValue(formData, "invitation");
   const invitationQuery = invitation ? `&invitation=${encodeURIComponent(invitation)}` : "";
@@ -129,6 +140,20 @@ export async function signUpWithPassword(formData: FormData) {
 }
 
 export async function signOut() {
+  if (isExternalIdentity()) {
+    await ensureExternalProvider();
+
+    // Ends the app's session, then signs the person out at the provider with the stored ID token
+    // as the hint, coming back to `/signed-out` (ADR 0045 § 5). A provider without a sign-out
+    // endpoint leaves its own session running, and the signed-out page says so.
+    const result = await auth.api.signOut({
+      body: { callbackURL: "/signed-out" },
+      headers: await headers()
+    });
+
+    redirect(result.url ?? "/signed-out?provider-session=kept");
+  }
+
   await auth.api.signOut({
     headers: await headers()
   });
