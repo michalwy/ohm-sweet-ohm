@@ -32,41 +32,53 @@ export async function createWorkspaceForOwner(input: {
 }) {
   return prisma.$transaction(async (tx) => {
     const slug = await generateUniqueWorkspaceSlug(tx, input.name);
-    const workspace = await createWorkspaceWithDefaultRolesTx(tx, {
-      name: input.name,
-      slug,
-      primaryCurrency: input.primaryCurrency
-    });
-    const ownerRole = await tx.role.findUniqueOrThrow({
-      where: {
-        workspaceId_name: {
-          workspaceId: workspace.id,
-          name: OWNER_ROLE_NAME
-        }
-      },
-      select: {
-        id: true
-      }
-    });
-    const member = await tx.workspaceMember.create({
-      data: {
-        userId: input.userId,
-        workspaceId: workspace.id
-      },
-      select: {
-        id: true
-      }
-    });
-
-    await tx.workspaceMemberRole.create({
-      data: {
-        workspaceMemberId: member.id,
-        roleId: ownerRole.id
-      }
-    });
-
-    return workspace;
+    return createOwnedWorkspaceTx(tx, { ...input, slug });
   });
+}
+
+/**
+ * Creates a workspace under `slug` with its default roles and the user as its owner, inside the
+ * caller's transaction. The slug is the caller's: generated from the name (local mode) or fixed by
+ * the provider's grant (external mode, ADR 0045 § 6).
+ */
+export async function createOwnedWorkspaceTx(
+  tx: DatabaseClient,
+  input: { userId: string; name: string; slug: string; primaryCurrency: string }
+) {
+  const workspace = await createWorkspaceWithDefaultRolesTx(tx, {
+    name: input.name,
+    slug: input.slug,
+    primaryCurrency: input.primaryCurrency
+  });
+  const ownerRole = await tx.role.findUniqueOrThrow({
+    where: {
+      workspaceId_name: {
+        workspaceId: workspace.id,
+        name: OWNER_ROLE_NAME
+      }
+    },
+    select: {
+      id: true
+    }
+  });
+  const member = await tx.workspaceMember.create({
+    data: {
+      userId: input.userId,
+      workspaceId: workspace.id
+    },
+    select: {
+      id: true
+    }
+  });
+
+  await tx.workspaceMemberRole.create({
+    data: {
+      workspaceMemberId: member.id,
+      roleId: ownerRole.id
+    }
+  });
+
+  return workspace;
 }
 
 export async function createWorkspaceWithDefaultRolesTx(

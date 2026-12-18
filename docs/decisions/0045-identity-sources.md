@@ -545,6 +545,47 @@ its pull request):
   rest of the configuration and used by #555.
 - **`jose` is 6.3.1**, its latest release on 2026-12-18; the library keeps its own copy.
 
+## As built by #553
+
+#553 built § 6 and the grant as a ground for admission. Where it had to choose, it chose as follows
+(readings, recorded in its pull request):
+
+- **The proxy takes the grant out of the address.** A `GET /workspaces/new?grant=…` is answered by a
+  redirect that stores the grant in the cookie `oso_workspace_grant` (HTTP-only, `SameSite=Lax` so
+  that it comes back with the provider's redirect to the callback, path `/`, secure when the public
+  address is `https`) and leaves it out of the address bar: to `/workspaces/new` for a browser with a
+  session cookie, otherwise through sign-in with `/workspaces/new` as the page to return to. The
+  cookie lives until the grant's end plus the clock tolerance, never longer than 11 minutes; the
+  proxy decodes the grant only to size the cookie and trusts nothing in it.
+- **The grant is checked whole wherever it is used**: as a ground for admission (both runs of the
+  rule at a sign-in), on the page and again when the form is submitted. Each time it is verified
+  against the provider's keys and must be for the arriving or signed-in person, not spent, and for
+  a slug no workspace here has, archived ones included. A grant that is no longer usable is no ground
+  for admission.
+- **The provider's keys** are read from the `jwks_uri` its discovery document names, with `jose`'s
+  remote key set: kept ten minutes, fetched again at once for an unknown key but at most once in
+  30 seconds (`src/server/auth/providerKeys.ts`, written so that § 7 can share it). The algorithms
+  are those of § 7. A grant that cannot be checked because the provider does not answer is refused
+  as not valid.
+- **One transaction records the spent `jti` and creates the workspace, its roles and the owner's
+  membership.** The starting data is filled in after it, as in local mode, where it is not inside the
+  creation's transaction either: a demo preset is too large for one. Two requests with one grant
+  meet at the spent identifier's unique key and the second is refused as spent. Ended rows are
+  removed before each creation from a grant.
+- **The person's `sub`** for comparison with the grant comes from their account row: the key of § 3
+  for the configured issuer.
+- **A name the grant carries wins over the form**, and the page shows it fixed. A blank name in the
+  grant counts as none.
+- **Refusals have their own codes** (`workspace-grant-invalid`, `-expired`, `-other-person`, `-spent`,
+  `workspace-slug-taken`, and `workspace-grant-required` without a grant), each with plain words on
+  the page and a link to `OSO_OIDC_NEW_WORKSPACE_URL` to start again when it is set. A signature,
+  issuer, audience, type, missing claim, slug shape or lifetime that is wrong are all *not valid*:
+  saying which would help nobody but someone probing.
+- **Over the REST API and MCP** `create_workspace` answers `workspace-grant-required` with a message
+  that says a workspace is created only in the browser here. Until #555 every call there is refused
+  before it runs, as #552 left it.
+- **In local mode** `/workspaces/new` sends the browser to the picker, and grants mean nothing.
+
 ## External facts, checked on 2026-12-18
 
 They move; an issue that builds on one re-checks it against the version it installs and records any

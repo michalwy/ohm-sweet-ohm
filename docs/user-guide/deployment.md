@@ -70,9 +70,10 @@ applications). Then:
 
 - there is no registration, no sign-in form and no password in OSO: opening it sends the browser to
   the provider, and after signing in there the person comes back to the page they asked for;
-- only a person who is a **member of a workspace** in this installation is let in. Anyone else sees a
-  plain *No access* page and no account is created for them. An email address the provider has not
-  verified is refused too;
+- only a person who is a **member of a workspace** in this installation, or who arrives with the
+  provider's **grant to create a workspace** (below), is let in. Anyone else sees a plain *No access*
+  page and no account is created for them. An email address the provider has not verified is refused
+  too;
 - a person's account row is kept in step with the name and email the provider reports, at each
   sign-in. An **Account** link beside *Sign out* leads to the person's account at the provider;
 - a session lasts **24 hours** from sign-in and is then renewed by going through the provider again
@@ -80,8 +81,8 @@ applications). Then:
 - the **instance administration** panel, sign-up invitations and the registration switch do not
   exist, and nobody is the instance administrator: such an installation is administered outside the
   app;
-- creating a workspace is not offered in the app, and the API and MCP server refuse every call. Both
-  need more from the provider than sign-in, and arrive in later versions.
+- a workspace is created only with a **grant** from the provider (below). The API and MCP server
+  refuse every call: they need access tokens from the provider, which arrive in a later version.
 
 A plain provider therefore signs in people who are already members, and nothing more. Configure it in
 `.env`:
@@ -98,6 +99,31 @@ At the provider, register OSO as a confidential client using the authorization c
 scopes `openid email profile`, the redirect address `<BETTER_AUTH_URL>/api/auth/callback/oidc` and the
 sign-out return address `<BETTER_AUTH_URL>/signed-out`. ID tokens must be signed with the provider's
 published keys and carry `email` and `email_verified`.
+
+### Creating a workspace with a grant
+
+The provider decides who may create a workspace and under which address. It sends the person's
+browser to `<BETTER_AUTH_URL>/workspaces/new?grant=<grant>`, where the grant is a token it signs with
+one of its published keys (the ones at its `jwks_uri`, as for ID tokens), with:
+
+| Where | Value |
+| --- | --- |
+| header `typ` | `oso-workspace-grant+jwt` |
+| `iss` | the provider's issuer address, as in `OSO_OIDC_ISSUER` |
+| `aud` | OSO's client id at the provider (`OSO_OIDC_CLIENT_ID`) |
+| `sub` | the person it is for, as in their ID tokens |
+| `iat`, `exp` | when it was issued and when it ends; at most 10 minutes apart |
+| `jti` | an identifier unique at the provider |
+| `oso_workspace_slug` | the workspace's address: lower-case letters and digits, single hyphens between them, 63 characters at most |
+| `oso_workspace_name` | optional: the workspace's name; without it the person chooses one |
+
+OSO keeps the grant in a cookie while it signs the person in when needed (a grant lets in a person who
+is not a member of anything yet), shows the address and the name, and creates the workspace when the
+person has chosen its currency and starting data. It refuses, creating nothing, a grant whose
+signature, issuer, audience or type does not match, one that has ended or lives longer than
+10 minutes, one for someone other than the signed-in person, one used before, and an address already
+taken in this installation. Clocks may differ by a minute. `OSO_OIDC_NEW_WORKSPACE_URL` is where
+**New workspace** sends a person to ask the provider for a grant.
 
 A missing or unknown setting stops OSO at start with a message naming the setting; it never falls back
 to local accounts. If the provider cannot be reached when OSO starts, OSO keeps trying and sign-in

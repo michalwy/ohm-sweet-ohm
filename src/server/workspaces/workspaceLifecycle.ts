@@ -22,8 +22,9 @@ import type { WorkspaceCreationPreset } from "@/server/workspaces/workspaceOptio
 
 /**
  * Creates a workspace owned by the user and fills it as the chosen preset says. In external identity
- * mode a workspace is created only with the provider's grant (ADR 0045 § 6, #553), so every way of
- * creating one refuses here with `workspace-grant-required`.
+ * mode a workspace is created only with the provider's grant (ADR 0045 § 6, #553), which only
+ * `createGrantedWorkspace` takes, so every other way of creating one (the picker's form, the
+ * `create_workspace` tool, `POST /api/v1/workspaces`) refuses here with `workspace-grant-required`.
  */
 export async function createWorkspaceWithPreset(input: {
   userId: string;
@@ -41,21 +42,22 @@ export async function createWorkspaceWithPreset(input: {
     primaryCurrency: input.primaryCurrency
   });
 
-  if (input.preset === "starter-dictionaries") {
-    await applyStarterDictionaries(prisma, workspace.id);
-  } else if (input.preset !== "empty") {
-    const unitId = await getDefaultPartUnitId(prisma, workspace.id);
-    await applyDemoPreset(
-      prisma,
-      workspace.id,
-      unitId,
-      input.preset,
-      DEMO_PRESET_FIXTURE,
-      workspace.primaryCurrency
-    );
-  }
+  await fillWorkspaceWithPreset(workspace, input.preset);
 
   return workspace;
+}
+
+/** Fills a new workspace with its starting data, as the chosen preset says. */
+export async function fillWorkspaceWithPreset(
+  workspace: { id: string; primaryCurrency: string },
+  preset: WorkspaceCreationPreset
+) {
+  if (preset === "starter-dictionaries") {
+    await applyStarterDictionaries(prisma, workspace.id);
+  } else if (preset !== "empty") {
+    const unitId = await getDefaultPartUnitId(prisma, workspace.id);
+    await applyDemoPreset(prisma, workspace.id, unitId, preset, DEMO_PRESET_FIXTURE, workspace.primaryCurrency);
+  }
 }
 
 /**
