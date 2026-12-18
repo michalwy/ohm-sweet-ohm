@@ -37,7 +37,9 @@ commands; this file has the rules.
   keep that mapping's `${OSO_HTTP_PORT}:3000` shape, and keep the installer from validating the
   value as a bare number.
 - There is no automatic updater: deployments track the image's `latest` tag and the operator updates
-  with `docker compose pull && docker compose up -d --remove-orphans`. Watchtower and the
+  with `docker compose pull && docker compose run --rm migrate && docker compose up -d
+  --remove-orphans` (#550; the shorter `pull && up -d --remove-orphans` still works, with the app
+  down for the migration). Watchtower and the
   `autoupdate` profile were removed (the owner, 2026-11-23, #250); a leftover
   `COMPOSE_PROFILES=autoupdate` in an old `.env` starts nothing, and the installer clears it.
 
@@ -50,11 +52,21 @@ commands; this file has the rules.
   `scripts/check-self-hosted-runners.mjs` (in `Unit tests`) fails any workflow that names
   `self-hosted` or whose `runs-on` is not a GitHub-hosted label. A change to it, or to the release
   workflow, crosses the deploy / CI-trigger guardrail in `merge-checklist.md`.
-- What a deployment relies on is the image's contract: `app` runs the migrations at start and has
-  the health check, `worker` (`pnpm worker`) runs the same image without one, the image reports its
-  release in `OSO_VERSION` and its commit in the `org.opencontainers.image.revision` label, and the
-  configuration is the `.env` of `.env.prod.example`. Change any of these → say so in the release
-  notes.
+- What a deployment relies on is the image's contract (#550, ADR 0046): `pnpm migrate` is the
+  migration step (Prisma, then the job queue's tables) and exits; the default command runs the web
+  process (`node node_modules/next/dist/bin/next start`), which never migrates, finishes its
+  requests on `SIGTERM`, and has `/api/health/live` and `/api/health/ready`; the worker
+  (`pnpm worker`, or `node node_modules/tsx/dist/cli.mjs --tsconfig scripts/tsconfig.json
+  scripts/workspace-deletion-worker.ts` to receive signals) runs the same image without a health
+  check and finishes its jobs on `SIGTERM`; `pnpm prisma:migrate:deploy && pnpm start` still works
+  for a compose file that predates the step; the image reports its release in `OSO_VERSION` and its
+  commit in the `org.opencontainers.image.revision` label, and the configuration is the `.env` of
+  `.env.prod.example`. Change any of these → say so in the release notes.
+- **Several copies** (#550, ADR 0046): nothing a request relies on may live only in one process's
+  memory. A limit, a counter, a lock or a key that copies must agree on goes in the database
+  (`src/server/db/rateLimits.ts`) or is derived from `BETTER_AUTH_SECRET`
+  (`src/server/auth/authSecret.ts`); a per-process cache or memory guard is fine and is listed in
+  ADR 0046 with its reason. No file the app needs later is written to the container's disk.
 - The optional overlay `docker-compose.network.yml` (appended to `COMPOSE_FILE`, network named by
   `OSO_DB_NETWORK`) attaches the app and worker to a pre-existing external Docker network for a
   port-less database.

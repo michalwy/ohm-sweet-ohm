@@ -1,6 +1,7 @@
 import "server-only";
 
 import { auth } from "@/server/auth/auth";
+import { consumeRateLimit } from "@/server/db/rateLimits";
 
 import {
   attachmentLimitError,
@@ -12,15 +13,22 @@ import {
   feedbackClientKey,
   readBoundedBody
 } from "./feedbackAttachmentPolicy";
-import { createFixedWindowLimiter, FEEDBACK_RATE_LIMIT } from "./feedbackPolicy";
+import { FEEDBACK_RATE_LIMIT } from "./feedbackPolicy";
 import { submitFeedback, type FeedbackAttachmentUpload, type SubmitFeedbackError } from "./feedbackReports";
 import { FEEDBACK_DISABLED, isFeedbackEnabled } from "./feedbackSetting";
 
 /** Room for the form's own text and the multipart boundaries around 20 MB of files. */
 const MAX_REQUEST_BYTES = FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES + 1024 * 1024;
 
-/** Uploads read per account, asked before a body is read (#536); `submitFeedback` counts reports. */
-const allowUpload = createFixedWindowLimiter(FEEDBACK_RATE_LIMIT);
+/**
+ * Uploads read per account, asked before a body is read (#536); `submitFeedback` counts reports.
+ * Counted in the database, shared by every copy of the app (#550).
+ */
+const allowUpload = (key: string) => consumeRateLimit(`feedback-upload:${key}`, FEEDBACK_RATE_LIMIT);
+/**
+ * Uploads this process reads at once (#536). Deliberately per process (#550): it bounds this
+ * process's memory, so each copy has its own.
+ */
 const reading = createConcurrencyGate(FEEDBACK_UPLOAD_CONCURRENCY);
 
 export type FeedbackUploadResult = {
@@ -66,6 +74,7 @@ export async function submitFeedbackUpload(request: Request): Promise<FeedbackUp
   }
 
   let userId: string;
+  let allowed: boolean;
 
   try {
     const session = await auth.api.getSession({ headers: request.headers });
@@ -75,12 +84,13 @@ export async function submitFeedbackUpload(request: Request): Promise<FeedbackUp
     }
 
     userId = session.user.id;
+    allowed = await allowUpload(`user:${userId}`);
   } catch (error) {
     console.error("Feedback could not be saved", error);
     return { status: 500, body: { ok: false, error: "unavailable" } };
   }
 
-  if (!allowUpload(`user:${userId}`)) {
+  if (!allowed) {
     return { status: 429, body: { ok: false, error: "feedback-rate-limited" } };
   }
 

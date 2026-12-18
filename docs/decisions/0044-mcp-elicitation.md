@@ -46,6 +46,9 @@ with no session and no stream that outlives it (ADR 0030, ADR 0032).
    it carries are values the client could send as answers anyway; the signature keeps them to the
    user and the call they were given in. No secret or setting is added: after a restart, a call in
    the middle of its questions is refused (`Invalid or expired requestState`) and is made again.
+   *Amended by [ADR 0046](0046-several-copies-and-updates-without-a-stop.md) (#550):* the key is
+   now derived from `BETTER_AUTH_SECRET` (HKDF), still with no new setting, so that every copy of
+   the app accepts what another signed and a restart no longer drops a call in progress.
 
 Rejected: asking 2025-era clients through MCP sessions (it gives up the stateless server of ADR
 0030 and ADR 0032); an exchange-rate argument on every tool that converts prices (it changes many

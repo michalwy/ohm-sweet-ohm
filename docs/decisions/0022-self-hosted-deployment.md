@@ -47,6 +47,9 @@ Introduce a **self-hosting deployment path** built from boring, well-supported t
    reachable PostgreSQL via `DATABASE_URL`. OSO does not manage, migrate the server, or
    back up that database beyond applying its own schema migrations
    (`prisma migrate deploy`, owned by the `app` container at startup, as in the local stack).
+   *Amended by [ADR 0046](0046-several-copies-and-updates-without-a-stop.md) (#550):* the
+   migrations are a step of their own, the `migrate` service (`pnpm migrate`), and the app no
+   longer migrates when it starts.
 
 4. **Config only via `.env`.** A committed, never-edited `docker-compose.prod.yml` reads
    every tunable and secret from a sibling `.env` (git-ignored). Operators never edit the
@@ -63,6 +66,9 @@ Introduce a **self-hosting deployment path** built from boring, well-supported t
 6. **Updates are manual** (since #250). The operator updates after a release with
    `docker compose pull && docker compose up -d --remove-orphans`; because the app container
    runs `prisma migrate deploy` on start, an update applies new migrations on its own.
+   *Amended by ADR 0046 (#550):* the recommended update is `docker compose pull && docker
+   compose run --rm migrate && docker compose up -d --remove-orphans`, which migrates while the
+   running version still serves; the shorter command still works.
    *Superseded:* this point first shipped an optional Watchtower service under the
    `autoupdate` compose profile, which polled GHCR and restarted label-enabled app/worker
    containers. Watchtower is unmaintained (archived in December 2025), and the owner's

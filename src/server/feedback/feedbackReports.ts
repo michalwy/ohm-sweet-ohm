@@ -3,9 +3,9 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { getAppVersion, getBuildCommitDate } from "@/lib/version";
 import { prisma } from "@/server/db/prisma";
+import { consumeRateLimit } from "@/server/db/rateLimits";
 
 import {
-  createFixedWindowLimiter,
   FEEDBACK_ANONYMOUS_RATE_LIMIT,
   FEEDBACK_RATE_LIMIT,
   feedbackContextSchema,
@@ -42,9 +42,12 @@ import { requireFeedbackEnabled } from "./feedbackSetting";
  * reads back is in `feedbackConversation.ts` (#514).
  */
 
-const allowReport = createFixedWindowLimiter(FEEDBACK_RATE_LIMIT);
-const allowAnonymousReport = createFixedWindowLimiter(FEEDBACK_ANONYMOUS_RATE_LIMIT);
-const ANONYMOUS = "anonymous";
+/**
+ * How many reports one reporter, and all anonymous reporters together, may send (#536). Counted in
+ * the database, so every copy of the app shares the counts (#550).
+ */
+const allowReport = (rateKey: string) => consumeRateLimit(`feedback-report:${rateKey}`, FEEDBACK_RATE_LIMIT);
+const allowAnonymousReport = () => consumeRateLimit("feedback-report:anonymous", FEEDBACK_ANONYMOUS_RATE_LIMIT);
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -108,7 +111,7 @@ export async function submitFeedback(input: {
 
   const rateKey = input.userId ? `user:${input.userId}` : `client:${input.clientKey}`;
 
-  if ((!input.userId && !allowAnonymousReport(ANONYMOUS)) || !allowReport(rateKey)) {
+  if ((!input.userId && !(await allowAnonymousReport())) || !(await allowReport(rateKey))) {
     throw new Error("feedback-rate-limited");
   }
 

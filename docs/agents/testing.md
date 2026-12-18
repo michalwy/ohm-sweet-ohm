@@ -29,6 +29,12 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
 - `tests/integration/tsconfig.json` with its `server-only` shim is required — do not remove it.
 - Add or update integration coverage when changing inventory mutations, concurrency-sensitive logic,
   or other server-side domain rules.
+- **Several copies** (#550, ADR 0046): `replicas.test.ts` builds the app once into `.next-e2e`
+  (about a minute) and starts production web processes and worker copies
+  (`fixtures/worker-copy.ts`) as separate processes against the test database: shared limits, the
+  ready address before and after `pnpm migrate`, a request finished while its copy stops, no job lost
+  or done twice. Limits are counted in the database, so a test file that sends feedback calls
+  `setRateLimitNamespace` once to keep its counts to itself, as they were when they lived in memory.
 - **The MCP wire record** (#345): `mcp-wire-record.test.ts` compares what `/api/mcp` answers on the
   wire — the complete `tools/list` for a member and for an instance administrator, `initialize`, the
   unknown-tool error, the protocol revisions served and, on revision 2026-07-28 (#346),

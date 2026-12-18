@@ -17,8 +17,9 @@ Compose, and connects to a **PostgreSQL database that you provide and own**.
   recommended (the project develops against Postgres 18).
 - The public URL or address where the app will be reachable.
 
-> OSO applies its own schema migrations automatically on start. You only need to provide an
-> empty (or existing OSO) database and a connection string.
+> OSO applies its own schema migrations, in a step of their own that runs before the app starts
+> (see [Updates](#updates)). You only need to provide an empty (or existing OSO) database and a
+> connection string.
 
 ## Install
 
@@ -39,7 +40,7 @@ The script will:
    - **Public app URL** (`BETTER_AUTH_URL`).
    - **Host port** to expose (default `3000`).
    - **Auth secret** — it can generate a strong `BETTER_AUTH_SECRET` for you.
-5. Pull the image and start the app and background worker.
+5. Pull the image, migrate the database, and start the app and background worker.
 
 When it finishes, open the app at the URL you configured and create your account on the
 sign-up screen.
@@ -84,8 +85,8 @@ Run these from the install directory. They read the compose file list from `.env
 # View logs
 docker compose logs -f
 
-# Apply configuration changes / pull the latest image
-docker compose pull && docker compose up -d --remove-orphans
+# Apply configuration changes / update to the latest image
+docker compose pull && docker compose run --rm migrate && docker compose up -d --remove-orphans
 
 # Stop everything
 docker compose down
@@ -94,7 +95,8 @@ docker compose down
 Re-running the installer is safe and doubles as a reconfigure step: it re-runs the interview
 with your current `.env` values pre-filled as defaults, so you can change individual settings
 (or press Enter/OK to keep each one). Only the keys you change are written — any other keys in
-`.env` are preserved — and then it refreshes the compose files and restarts the stack.
+`.env` are preserved — and then it refreshes the compose files, migrates the database and restarts
+the stack.
 
 ## Connecting to a Database on a Shared Docker Network
 
@@ -126,13 +128,38 @@ Under the hood this enables an optional overlay (`docker-compose.network.yml`) b
 
 New images are published only when a new **release** is tagged, so `latest` always points at
 the newest release (never at an in-progress `main` commit). The deployment tracks `latest`, so
-you update on your own schedule with the `pull && up -d` command above.
+you update on your own schedule with the update command above:
+
+```bash
+docker compose pull && docker compose run --rm migrate && docker compose up -d --remove-orphans
+```
 
 The running version is shown in the app's left sidebar (e.g. `OSO v1.4.0`), so you can see at a
 glance which release is deployed.
 
-Because migrations run on start, an update applies any new database changes on its own. To
-hear about new releases, watch the repository's releases on GitHub (*Watch → Custom →
+An update applies any new database changes on its own, in three steps:
+
+1. **`pull`** downloads the new image; nothing running changes yet.
+2. **`run --rm migrate`** applies the new version's database migrations and exits, while the
+   running app keeps serving: a migration only adds to the schema, so the version before it works
+   against the new one. If it fails, the `&&` stops there and the running version stays as it was.
+3. **`up -d`** replaces the app and the worker. Each old container is stopped cleanly: the app
+   takes no new requests and finishes the ones it is serving, the worker finishes the jobs it has
+   in hand (or gives them back to the queue after 25 seconds). The app is unreachable only while
+   the new one starts, a few seconds.
+
+The shorter `docker compose pull && docker compose up -d --remove-orphans` also works: the
+`migrate` service runs before the new app and worker start, but Compose stops the old ones first,
+so the app is down for the whole migration.
+
+The app does not migrate the database when it starts, and it reports itself ready only once the
+schema has every migration it needs (see [Running more than one copy](#running-more-than-one-copy)).
+
+**Installations from an earlier installer** keep updating with the command they always used: their
+compose file still migrates when the app starts. Re-run the installer once (it keeps your `.env`)
+to switch to the separate migration step and the shorter stop.
+
+To hear about new releases, watch the repository's releases on GitHub (*Watch → Custom →
 Releases*).
 
 **There are no automatic updates.** Earlier installs could switch on a
@@ -143,11 +170,41 @@ starts anything, and you can clear it. The first `docker compose up -d --remove-
 re-run of the installer, which also clears the setting) removes the old Watchtower container;
 without `--remove-orphans`, Compose only warns that it found it.
 
+## Running More Than One Copy
+
+The app can run as several copies against one database — two web processes behind one address, two
+workers, or the old and the new version side by side during an update. The stack above runs one of
+each; running more is up to you (your own compose file, several servers, or an orchestrator such as
+Kubernetes). What OSO provides for it:
+
+- **Two health addresses**, which need no sign-in and say nothing beyond the status:
+  - `GET /api/health/live` answers `200 {"status":"alive"}` while the process is up. Restart a
+    copy that stops answering.
+  - `GET /api/health/ready` answers `200 {"status":"ready"}` once the database answers and has
+    every migration this version needs, and `503 {"status":"not-ready"}` otherwise. Send requests
+    to a copy only while it is ready. The stack's health check uses it.
+- **The migration step is a command of the image**: `pnpm migrate` (the `migrate` service). Run
+  it once per update, before the new version starts; it is safe to run again.
+- **A clean stop.** On `SIGTERM` the web process takes no new requests and finishes the ones it is
+  serving; the worker takes no new jobs, finishes the ones in hand within 25 seconds
+  (`OSO_WORKER_STOP_TIMEOUT_MS`) and gives back any still running, which another copy then does.
+  Give the containers time to stop: the compose file allows 30 seconds for the app and 40 for the
+  worker.
+- **Nothing a request relies on lives in one copy's memory.** Sign-in and feedback limits are
+  counted in the database; what one copy signs (sessions, MCP questions in progress), any other
+  copy with the same `BETTER_AUTH_SECRET` accepts. What stays per copy is only a cache or a
+  safeguard of that process's own memory.
+- **All configuration comes from the environment**, and nothing that must survive is written to
+  the container's disk. Give every copy the same `.env` — above all the same `DATABASE_URL` and
+  `BETTER_AUTH_SECRET`.
+
 ## Rolling Back
 
 Pin a specific image instead of `latest` by setting `OSO_IMAGE_TAG` in `.env` to a specific
 build — either a version tag (e.g. `1.4.0`) or a commit tag (e.g. `sha-a1b2c3d`) — then run
-`up -d`. The pin holds until you change it.
+`up -d`. The pin holds until you change it. The previous release works against the schema the
+newer one left, because a release's migrations only add to it; its migration step finds nothing
+to do.
 
 ## HTTPS with a Reverse Proxy
 

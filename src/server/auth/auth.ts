@@ -5,6 +5,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 
+import { getAuthSecret } from "@/server/auth/authSecret";
 import { canCreateAccount } from "@/server/auth/registration";
 import { hasClaimedInvitation } from "@/server/auth/signUpInvitations";
 import { prisma } from "@/server/db/prisma";
@@ -29,6 +30,12 @@ export const auth = betterAuth({
   },
   emailAndPassword: {
     enabled: true
+  },
+  // Better Auth's own limits (on in production) are counted in the database, so every copy of the
+  // app counts the same requests (#550, ADR 0046); its default is the process's memory.
+  rateLimit: {
+    storage: "database",
+    modelName: "RateLimit"
   },
   databaseHooks: {
     user: {
@@ -58,17 +65,3 @@ export const auth = betterAuth({
   },
   plugins: [nextCookies()]
 });
-
-function getAuthSecret() {
-  const secret = process.env.BETTER_AUTH_SECRET;
-
-  if (secret) {
-    return secret;
-  }
-
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("BETTER_AUTH_SECRET is required in production.");
-  }
-
-  return "ohm-sweet-ohm-local-development-auth-secret";
-}

@@ -272,7 +272,10 @@ export function normalizeFeedbackUpdate(input: { status?: FeedbackStatus; issueU
   return update;
 }
 
-/** How many reports one reporter (an account, or an address when anonymous) may send per window. */
+/**
+ * How many reports one reporter (an account, or an address when anonymous) may send per window.
+ * Counted in the database (`src/server/db/rateLimits.ts`), shared by every copy of the app (#550).
+ */
 export const FEEDBACK_RATE_LIMIT = { limit: 5, windowMs: 10 * 60 * 1000 } as const;
 
 /**
@@ -280,52 +283,6 @@ export const FEEDBACK_RATE_LIMIT = { limit: 5, windowMs: 10 * 60 * 1000 } as con
  * claims: the per-address limit holds only as far as the address can be trusted.
  */
 export const FEEDBACK_ANONYMOUS_RATE_LIMIT = { limit: 20, windowMs: 60 * 60 * 1000 } as const;
-
-/**
- * A fixed-window counter per key, in memory. It returns whether one more event is allowed for the
- * key now, and counts it when it is. Old windows are dropped as keys are seen. When `maxKeys` keys
- * hold a current window, a new key is refused (#536) rather than the map cleared: clearing it would
- * reset every key's count, so many keys would buy a reporter a fresh limit.
- */
-export function createFixedWindowLimiter({
-  limit,
-  windowMs,
-  maxKeys = 10_000
-}: {
-  limit: number;
-  windowMs: number;
-  maxKeys?: number;
-}) {
-  const windows = new Map<string, { start: number; count: number }>();
-
-  return function allow(key: string, now: number = Date.now()): boolean {
-    const current = windows.get(key);
-
-    if (!current || now - current.start >= windowMs) {
-      if (!current && windows.size >= maxKeys) {
-        for (const [seen, window] of windows) {
-          if (now - window.start >= windowMs) {
-            windows.delete(seen);
-          }
-        }
-
-        if (windows.size >= maxKeys) {
-          return false;
-        }
-      }
-
-      windows.set(key, { start: now, count: 1 });
-      return true;
-    }
-
-    if (current.count >= limit) {
-      return false;
-    }
-
-    current.count += 1;
-    return true;
-  };
-}
 
 /**
  * Characters a reader cannot see (#537): C0 and C1 controls other than tab and line breaks,

@@ -82,9 +82,11 @@ curl -fsSL https://raw.githubusercontent.com/michalwy/ohm-sweet-ohm/main/scripts
 The script downloads `docker-compose.prod.yml`, interviews you for configuration, writes a
 local `.env`, and starts the app against your external database. There is no automatic
 updater: after a release, update from the install directory with
-`docker compose pull && docker compose up -d --remove-orphans`. See the
-[Deployment guide](docs/user-guide/deployment.md) and
-[ADR 0022](docs/decisions/0022-self-hosted-deployment.md) for details.
+`docker compose pull && docker compose run --rm migrate && docker compose up -d --remove-orphans`
+(migrations are a step of their own; the app can also run as several copies). See the
+[Deployment guide](docs/user-guide/deployment.md),
+[ADR 0022](docs/decisions/0022-self-hosted-deployment.md) and
+[ADR 0046](docs/decisions/0046-several-copies-and-updates-without-a-stop.md) for details.
 
 `docker-compose.yml` is for **local use** (builds the image and runs its own database).
 `docker-compose.prod.yml` is for **real servers** (pulls a prebuilt image from GHCR and
