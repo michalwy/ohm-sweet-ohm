@@ -34,7 +34,10 @@ type ApiTokensClientProps = {
   initialTokens: ApiTokenSummary[];
   permissionOptions: Array<{ key: PermissionKey; description: string }>;
   workspaces: Array<{ id: string; name: string }>;
-  /** Whether the user may create a feedback triage token (#537): an instance administrator. */
+  /**
+   * Whether the user may create a feedback triage token (#537): an instance administrator, while
+   * in-app feedback is on (#546).
+   */
   canCreateFeedbackTriage?: boolean;
 };
 
@@ -50,6 +53,8 @@ function errorMessage(copy: ApiTokensCopy, error: string) {
       return copy.errorExpiry;
     case "api-token-feedback-triage-admin-only":
       return copy.errorFeedbackTriage;
+    case "api-token-feedback-triage-disabled":
+      return copy.errorFeedbackTriageDisabled;
     case "workspace-not-found":
       return copy.errorWorkspace;
     case "api-token-not-found":

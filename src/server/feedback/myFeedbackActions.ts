@@ -21,11 +21,12 @@ export type MyFeedbackActionError =
   | "invalid-comment"
   | "feedback-closed"
   | "feedback-not-reopenable"
+  | "feedback-disabled"
   | "unavailable";
 
 export type MyFeedbackActionResult = { ok: true } | { ok: false; error: MyFeedbackActionError };
 
-const known = new Set<string>(["feedback-not-found", "invalid-comment", "feedback-closed", "feedback-not-reopenable"]);
+const known = new Set<string>(["feedback-not-found", "invalid-comment", "feedback-closed", "feedback-not-reopenable", "feedback-disabled"]);
 
 async function asReporter(
   feedbackId: string,

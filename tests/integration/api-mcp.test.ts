@@ -16,6 +16,10 @@ import { handleMcpRequest } from "../../src/server/mcp/server";
 import { adminMcpTools, defineMcpTool, mcpTools, type McpTool } from "../../src/server/mcp/tools";
 import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
 
+// In-app feedback is on here (#546), so the full tool catalogue is offered; with it off, the
+// feedback tools are left out (feedback-setting.test.ts).
+process.env.OSO_FEEDBACK_ENABLED = "1";
+
 const endpoint = new URL("http://localhost/api/mcp");
 
 /**

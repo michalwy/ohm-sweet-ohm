@@ -50,6 +50,7 @@ import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getAppVersion } from "@/lib/version";
 import {
   adminMcpTools,
+  isFeedbackTool,
   isFeedbackTriageTool,
   mcpTools,
   type McpTool,
@@ -87,6 +88,7 @@ import {
   withWorkspaceArgument,
   workspaceNotFoundError
 } from "@/server/mcp/workspaceArgument";
+import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 /**
  * The MCP server at `/api/mcp` (#275): Streamable HTTP, inside the app (ADR 0030, ADR 0032).
@@ -155,14 +157,16 @@ export async function handleMcpRequest(
 
   // The admin tools (#324) are offered to an instance administrator only; each checks it again.
   // A feedback triage token (#537) is offered the feedback administration tools and nothing else.
+  // While in-app feedback is off (#546), no feedback tool is offered, so a triage token gets none.
   const isAdmin = await isInstanceAdmin(connection.userActor.user.id);
-  const offered = connection.userActor.feedbackTriageOnly
+  const all = connection.userActor.feedbackTriageOnly
     ? isAdmin
       ? adminTools.filter(isFeedbackTriageTool)
       : []
     : isAdmin
       ? [...tools, ...adminTools]
       : tools;
+  const offered = isFeedbackEnabled() ? all : all.filter((tool) => !isFeedbackTool(tool));
   const caller: McpCaller = { ...connection, tools: offered, skills: await getMcpSkills() };
 
   if (await isLegacyRequest(request)) {

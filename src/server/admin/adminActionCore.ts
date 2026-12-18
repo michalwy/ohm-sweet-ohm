@@ -53,6 +53,7 @@ export type AdminActionError =
   | "invalid-fix-commit"
   | "invalid-comment"
   | "feedback-not-followable"
+  | "feedback-disabled"
   | "workspace-not-found"
   | "workspace-already-archived"
   | "workspace-not-archived"
@@ -82,6 +83,7 @@ const knownErrors = new Set<string>([
   "invalid-fix-commit",
   "invalid-comment",
   "feedback-not-followable",
+  "feedback-disabled",
   "workspace-not-found",
   "workspace-already-archived",
   "workspace-not-archived",

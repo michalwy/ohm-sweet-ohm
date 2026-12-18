@@ -33,6 +33,7 @@ import {
   safeAttachmentName
 } from "./feedbackAttachmentPolicy";
 import { notifyNewFeedback } from "./feedbackNotify";
+import { requireFeedbackEnabled } from "./feedbackSetting";
 
 /**
  * In-app feedback (#325): saving a report from anyone, signed in or not, and reading and triaging
@@ -86,6 +87,8 @@ export async function submitFeedback(input: {
   /** Files sent with the report (#515): at most 5, 10 MB each, 20 MB together. */
   attachments?: readonly FeedbackAttachmentUpload[];
 }): Promise<void> {
+  requireFeedbackEnabled();
+
   const parsed = feedbackSubmissionSchema.safeParse(input.submission);
 
   if (!parsed.success) {
@@ -276,6 +279,8 @@ function toDetail(row: DetailRow): FeedbackReportDetail {
  * bytes again, so a row can never serve as an image what is not one.
  */
 export async function getFeedbackAttachment(reportId: string, attachmentId: string) {
+  requireFeedbackEnabled();
+
   const row = await prisma.feedbackAttachment.findFirst({
     where: { id: attachmentId, reportId },
     select: { id: true, fileName: true, size: true, data: true }
@@ -304,6 +309,8 @@ export async function listFeedbackReports({
   needsAttention?: boolean;
   limit?: number;
 } = {}): Promise<{ reports: FeedbackReportSummary[]; total: number }> {
+  requireFeedbackEnabled();
+
   const where: Prisma.FeedbackReportWhereInput = {
     ...(status ? { status } : {}),
     ...(needsAttention ? { OR: [{ status: "new" }, { lastCommentBy: "reporter" }] } : {})
@@ -328,6 +335,8 @@ export function countNewFeedbackReports(): Promise<number> {
 
 /** One report with its context and conversation; throws `feedback-not-found`. */
 export async function getFeedbackReport(id: string): Promise<FeedbackReportDetail> {
+  requireFeedbackEnabled();
+
   const row = await prisma.feedbackReport.findUnique({ where: { id }, include: detailInclude });
 
   if (!row) {
@@ -393,6 +402,8 @@ export type FeedbackUpdate = {
  * or `invalid-fix-commit`.
  */
 export async function updateFeedbackReport(id: string, input: FeedbackUpdate, now: Date = new Date()): Promise<FeedbackReportDetail> {
+  requireFeedbackEnabled();
+
   const data: Prisma.FeedbackReportUpdateInput = {
     ...normalizeFeedbackUpdate({ status: input.status, issueUrl: input.issueUrl })
   };

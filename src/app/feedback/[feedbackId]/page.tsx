@@ -5,6 +5,7 @@ import { MyFeedbackActions } from "@/app/feedback/my-feedback-actions";
 import { MyFeedbackLayout, myFeedbackCardClass } from "@/app/feedback/my-feedback-layout";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getMyFeedback } from "@/server/feedback/feedbackConversation";
+import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,11 @@ export const dynamic = "force-dynamic";
  * conversation, and a comment box or Reopen. Anybody else's report is "page not found".
  */
 export default async function MyFeedbackReportPage({ params }: { params: Promise<{ feedbackId: string }> }) {
+  // Off (#546), feedback pages do not exist; stored reports are kept for when it is turned on.
+  if (!isFeedbackEnabled()) {
+    notFound();
+  }
+
   const session = await getCurrentSession();
 
   if (!session) {

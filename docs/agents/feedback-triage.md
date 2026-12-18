@@ -6,6 +6,12 @@ report is stored in the instance's database with diagnostic context attached aut
 read by the instance administrator in the admin panel (`/admin/feedback`) or with the `admin_…`
 feedback MCP tools. This file is the brief of the agent that triages them.
 
+**Triage exists only where in-app feedback is turned on** (#546): it is a setting of the installation,
+`OSO_FEEDBACK_ENABLED=1`, off by default. Off, nothing can be sent, the feedback tools are not
+offered (a triage token gets none) and the app links to the project's GitHub issues instead, so there
+is nothing to triage. If `admin_list_feedback` is missing on an instance where it should be on, say
+that the setting is off; do not work around it.
+
 ## How triage starts
 
 Nobody has to watch the admin panel (#326). After a report is saved, the instance fires the

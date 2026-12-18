@@ -24,6 +24,7 @@ import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getRegistrationState } from "@/server/auth/registration";
 import { listUsableSignUpInvitations } from "@/server/auth/signUpInvitations";
+import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
 
@@ -43,11 +44,12 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
 
   const requested = (await searchParams)?.users;
   const userFilter = ACCOUNT_FILTERS.find((value) => value === requested) ?? "active";
+  const feedbackEnabled = isFeedbackEnabled();
   const [users, storage, registration, newFeedback, workspaces, invitations] = await Promise.all([
     listAdminUsers(userFilter),
     getStorageUsage(),
     getRegistrationState(),
-    countNewFeedbackReports(),
+    feedbackEnabled ? countNewFeedbackReports() : 0,
     countAdminWorkspaces(),
     listUsableSignUpInvitations()
   ]);
@@ -127,23 +129,26 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
           </Link>
         </section>
 
-        <section
-          aria-labelledby="admin-feedback-heading"
-          className={`${adminCardClass} mt-6 flex items-center justify-between gap-4`}
-        >
-          <div>
-            <h2 id="admin-feedback-heading" className="text-lg font-semibold">
-              {copy.feedbackTitle}
-            </h2>
-            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{copy.feedbackSummary(newFeedback)}</p>
-          </div>
-          <Link
-            className="inline-flex min-h-9 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-            href={newFeedback > 0 ? "/admin/feedback?attention=1" : "/admin/feedback"}
+        {/* Off (#546), feedback administration is hidden; stored reports are kept. */}
+        {feedbackEnabled ? (
+          <section
+            aria-labelledby="admin-feedback-heading"
+            className={`${adminCardClass} mt-6 flex items-center justify-between gap-4`}
           >
-            {copy.openFeedback}
-          </Link>
-        </section>
+            <div>
+              <h2 id="admin-feedback-heading" className="text-lg font-semibold">
+                {copy.feedbackTitle}
+              </h2>
+              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{copy.feedbackSummary(newFeedback)}</p>
+            </div>
+            <Link
+              className="inline-flex min-h-9 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+              href={newFeedback > 0 ? "/admin/feedback?attention=1" : "/admin/feedback"}
+            >
+              {copy.openFeedback}
+            </Link>
+          </section>
+        ) : null}
 
         <section
           aria-labelledby="admin-integrity-heading"

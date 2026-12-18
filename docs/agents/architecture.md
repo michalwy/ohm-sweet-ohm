@@ -115,6 +115,15 @@ the decision — fix this file.
   page or browser context; `submitFeedback` stores `context.source = "mcp"` for it, set by the
   server only (a `source` the browser sends is dropped). The triage
   persona is [`feedback-triage.md`](feedback-triage.md).
+- **In-app feedback is a setting of the installation (#546)**, `OSO_FEEDBACK_ENABLED=1`, off by
+  default, read from the environment at each call (`feedbackSetting.ts`; not an admin-panel setting,
+  not asked by the installer). Off: every domain function that sends, reads or changes a report
+  throws `feedback-disabled` (`requireFeedbackEnabled`), `POST /api/feedback` answers 404, the
+  feedback pages are not found, the MCP server offers no feedback tool (`isFeedbackTool` in
+  `tools.ts`; a triage token gets none), a triage token cannot be created, and the screens show
+  `ReportIssueLink` (the project's GitHub new-issue page, nothing pre-filled) instead of the dialog
+  and *My feedback*. Stored reports are never touched. Tests that need it on set it at the top of
+  their file; `feedback-setting.test.ts` covers the off state against the recorded tool lists.
 - Registration and routing (ADR 0007): sign-up creates only a global user; sign-in returns users to
   their last accessible workspace when remembered; users choose or create workspaces at
   `/workspaces`; workspace URLs use `/w/[workspaceSlug]/...`; slug resolution must still authorize by

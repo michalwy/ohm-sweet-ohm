@@ -14,6 +14,9 @@ import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
 import { getFeedbackReport, listFeedbackReports, submitFeedback } from "../../src/server/feedback/feedbackReports";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
+// In-app feedback is on for this suite (#546); the off state has its own suite, feedback-setting.test.ts.
+process.env.OSO_FEEDBACK_ENABLED = "1";
+
 /** In-app feedback (#325): saving reports, the admin panel's triage and the admin MCP tools. */
 
 const endpoint = new URL("http://localhost/api/mcp");

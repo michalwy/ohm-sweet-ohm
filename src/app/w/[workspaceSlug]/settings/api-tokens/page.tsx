@@ -12,6 +12,7 @@ import {
   getCurrentUserWorkspaces,
   getCurrentWorkspaceContextBySlug
 } from "@/server/auth/currentContext";
+import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +57,7 @@ export default async function ApiTokensSettingsPage({ params }: ApiTokensPagePro
       <ApiTokensClient
         copy={copy}
         currentWorkspaceId={context.workspace.id}
-        canCreateFeedbackTriage={admin}
+        canCreateFeedbackTriage={admin && isFeedbackEnabled()}
         initialTokens={tokens}
         permissionOptions={API_TOKEN_PERMISSION_KEYS.map((key) => ({
           key,

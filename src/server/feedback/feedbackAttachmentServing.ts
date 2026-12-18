@@ -4,6 +4,7 @@ import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
 
 import { ATTACHMENT_RESPONSE_HEADERS, contentDisposition } from "./feedbackAttachmentPolicy";
 import { getFeedbackAttachment } from "./feedbackReports";
+import { isFeedbackEnabled } from "./feedbackSetting";
 
 function notFound() {
   return new Response("Not found", {
@@ -23,7 +24,7 @@ export async function serveFeedbackAttachment(
   reportId: string,
   attachmentId: string
 ): Promise<Response> {
-  if (!userId || !(await isInstanceAdmin(userId))) {
+  if (!isFeedbackEnabled() || !userId || !(await isInstanceAdmin(userId))) {
     return notFound();
   }
 

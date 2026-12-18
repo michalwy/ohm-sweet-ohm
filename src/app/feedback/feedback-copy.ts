@@ -1,6 +1,8 @@
 /** User-facing copy of "Send feedback" (#325), in one place so it can be localized later. */
 export const feedbackCopy = {
   open: "Send feedback",
+  /** Shown instead of every feedback entry point while in-app feedback is off (#546). */
+  reportIssue: "Report an issue on GitHub",
   title: "Send feedback",
   description: "Tell the people who build OhmSweetOhm about a problem, an idea or a question.",
   kindLabel: "What is it?",
@@ -32,6 +34,7 @@ export const feedbackCopy = {
     "feedback-attachments-sign-in": "Sign in to attach files.",
     "feedback-attachments-quota":
       "No more files can be taken right now. Send your message without files, or try again tomorrow.",
+    "feedback-disabled": "Feedback is not taken here. Report the issue on GitHub instead.",
     unavailable: "The feedback could not be sent. Try again."
   } as Record<string, string>,
   myFeedback: "My feedback",
@@ -78,6 +81,7 @@ export const feedbackCopy = {
     "invalid-comment": "Write at most 4000 characters.",
     "feedback-closed": "This report is done or closed; reopen it instead.",
     "feedback-not-reopenable": "This report can no longer be reopened.",
+    "feedback-disabled": "Feedback is not taken here any more.",
     unavailable: "That did not work. Try again."
   } as Record<string, string>
 };

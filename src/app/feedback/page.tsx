@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
 import { MyFeedbackLayout, myFeedbackCardClass } from "@/app/feedback/my-feedback-layout";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { listMyFeedback } from "@/server/feedback/feedbackConversation";
+import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,11 @@ function excerpt(message: string) {
 
 /** "My feedback" (#514): the signed-in user's own reports, latest activity first. */
 export default async function MyFeedbackPage() {
+  // Off (#546), feedback pages do not exist; stored reports are kept for when it is turned on.
+  if (!isFeedbackEnabled()) {
+    notFound();
+  }
+
   const session = await getCurrentSession();
 
   if (!session) {
