@@ -51,6 +51,7 @@ import {
   getLocationStockOperation,
   postStockTakeOperation,
   getPartStockBalancesOperation,
+  getStockIntegrityReportOperation,
   getStockValueReportOperation,
   listInventoryEntriesOperation
 } from "@/server/inventory/inventoryOperations";
@@ -441,6 +442,13 @@ export const restEndpoints: RestEndpoint[] = [
     summary: "The stock value report",
     tag: "Inventory",
     operation: getStockValueReportOperation
+  },
+  {
+    method: "get",
+    path: "/inventory/stock-integrity",
+    summary: "The stock integrity report",
+    tag: "Inventory",
+    operation: getStockIntegrityReportOperation
   },
   // Purchase orders (#282)
   { method: "get", path: "/purchase-orders", summary: "List purchase orders", tag: "Purchase orders", operation: listPurchaseOrdersOperation },

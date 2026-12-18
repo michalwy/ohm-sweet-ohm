@@ -11,6 +11,7 @@ import {
   getLocationStockImplementation,
   postStockTakeImplementation,
   getPartStockBalancesImplementation,
+  getStockIntegrityReportImplementation,
   getStockValueReportImplementation,
   listInventoryEntriesImplementation
 } from "@/server/inventory/inventoryApi";
@@ -279,6 +280,7 @@ export const mcpTools: McpTool[] = [
     destructive: false
   }),
   defineMcpTool("Stock value report", getStockValueReportImplementation, { readOnly: true }),
+  defineMcpTool("Stock integrity report", getStockIntegrityReportImplementation, { readOnly: true }),
   defineMcpTool("Record a stock movement", createInventoryEntryImplementation, {
     readOnly: false,
     destructive: false
@@ -335,9 +337,6 @@ export const adminMcpTools: readonly McpTool[] = [
     destructive: true
   }),
   defineMcpTool("Storage used (admin)", adminApi.adminGetStorageUsageImplementation, { readOnly: true }),
-  defineMcpTool("Stock integrity report (admin)", adminApi.adminGetStockIntegrityImplementation, {
-    readOnly: true
-  }),
   defineMcpTool("Registration setting (admin)", adminApi.adminGetRegistrationImplementation, {
     readOnly: true
   }),

@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 
 import { Prisma } from "../../src/generated/prisma/client";
 import { prisma } from "../../src/server/db/prisma";
-import { getStockIntegrityReport } from "../../src/server/admin/stockIntegrity";
+import { getStockIntegrityReport } from "../../src/server/inventory/stockIntegrity";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
 import {
   ensureDefaultUnitsForWorkspace,

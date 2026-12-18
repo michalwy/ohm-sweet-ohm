@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { prisma } from "../../src/server/db/prisma";
-import { getStockIntegrityReport } from "../../src/server/admin/stockIntegrity";
+import { getStockIntegrityReport } from "../../src/server/inventory/stockIntegrity";
 import { toOperationFailure } from "../../src/server/api/execute";
 import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
 import { postStockTake } from "../../src/server/inventory/stockTake";

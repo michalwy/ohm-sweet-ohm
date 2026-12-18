@@ -93,8 +93,8 @@ the decision — fix this file.
   `WorkspaceMember` with the workspace's own roles, refuse an archived workspace, and keep at least
   one member whose roles hold `admin` (detaching the last member included). This is the instance
   administrator's tool, not workspace member management (#58).
-- **Stock integrity report (#422)** — `getStockIntegrityReport` (`src/server/admin/stockIntegrity.ts`,
-  page `/admin/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
+- **Stock integrity report (#422; a workspace's since #547)** — `getStockIntegrityReport`
+  (`src/server/inventory/stockIntegrity.ts`, page `/w/<slug>/settings/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
   only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,
   `reservedQty`, `inProductionQty`, `PartLocationStock.quantity`, plus negative stored location
   balances and draft/ordered orders whose items are all received; since #462 also stored numbers
@@ -104,8 +104,11 @@ the decision — fix this file.
   definition of each quantity; **a change to what a mutation adds to or takes from one of these
   quantities (a new order status, partial build receipts, fractional reservations…) changes that
   definition too, in the same task**, or the report lists every row of the new kind as drift.
-  Read-only and for the instance administrator only: the panel page and the read-only admin MCP tool
-  `admin_get_stock_integrity` (no REST); a repair would rewrite data and needs the owner's decision.
+  It reads one workspace's rows only, and only for that workspace's administrators, as its settings
+  are (the owner, 2026-12-18, #547: it left the instance administration panel): the settings page
+  (session `admin`), `GET /inventory/stock-integrity` and the MCP tool `get_stock_integrity_report`
+  (token `workspace:read` and the user's administrative role, `workspace-requires-admin`). Read-only;
+  a repair would rewrite data and needs the owner's decision.
 - **In-app feedback (#325)** lives in `src/server/feedback/`. `FeedbackReport` is instance-wide, not
   a workspace resource (it carries an optional `workspaceId` for context, `SetNull`, and is counted
   in that workspace's storage figure): anyone may create one through `submitFeedbackAction`, signed
