@@ -38,17 +38,17 @@ export const designRevisionSchema = z.object({
   updatedAt: z.iso.datetime().describe("When the revision last changed (ISO 8601, UTC).")
 });
 
+export const designOutputPartSchema = z.object({
+  id: z.string().describe("The output part's id."),
+  catalogNumber: z.string().describe("The output part's catalog number (the design's catalog number)."),
+  currentStock: z.string().describe("The output part's current stock, as a decimal string.")
+});
+
 const designSummaryShape = {
   id: z.string().describe("The design's id."),
   name: z.string().describe("The design's name."),
   description: z.string().nullable().describe("The design's description; null when unset."),
-  outputPart: z
-    .object({
-      id: z.string().describe("The output part's id."),
-      catalogNumber: z.string().describe("The output part's catalog number (the design's catalog number)."),
-      currentStock: z.string().describe("The output part's current stock, as a decimal string.")
-    })
-    .describe("The part the design produces: made by the workspace's internal organization when the design is created."),
+  outputPart: designOutputPartSchema.describe("The part the design produces: made by the workspace's internal organization when the design is created."),
   revisionCount: z.number().int().describe("How many revisions the design has."),
   latestRevisionNumber: z.number().int().nullable().describe("The newest revision's number; null when none."),
   createdAt: z.iso.datetime().describe("When the design was created (ISO 8601, UTC)."),

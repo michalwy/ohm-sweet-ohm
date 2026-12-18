@@ -174,7 +174,10 @@ export async function recordSignUpInvitationUse(invitationId: string, email: str
   await prisma.signUpInvitation.update({ where: { id: invitationId }, data: { usedByUserId: user?.id ?? null } });
 }
 
-/** Runs `create` as the sign-up of a claimed invitation: the closed-registration hook lets it through. */
+/**
+ * Runs `create` as the sign-up of a claimed invitation — a sign-up invitation, or a workspace
+ * invitation link (#58), claimed by its own module: the closed-registration hook lets it through.
+ */
 export function runWithInvitation<T>(invitationId: string, create: () => Promise<T>): Promise<T> {
   return claimed.run({ invitationId }, create);
 }

@@ -25,6 +25,7 @@ type WorkspaceNavItem =
   | "attributes"
   | "units"
   | "settings-general"
+  | "settings-members"
   | "settings-integrations"
   | "settings-ordering"
   | "settings-inventory"
@@ -66,6 +67,7 @@ const copy = {
   attributes: "Attributes",
   units: "Units",
   general: "General",
+  members: "Members",
   integrations: "Integrations",
   ordering: "Ordering",
   inventoryDefaults: "Inventory",
@@ -219,6 +221,15 @@ export function WorkspaceShell({
               }
             >
               {copy.general}
+            </Link>
+            <Link
+              className={getNavLinkClass(activeNavItem === "settings-members")}
+              href={`/w/${workspaceSlug}/settings/members`}
+              aria-current={
+                activeNavItem === "settings-members" ? "page" : undefined
+              }
+            >
+              {copy.members}
             </Link>
             <Link
               className={getNavLinkClass(activeNavItem === "settings-integrations")}

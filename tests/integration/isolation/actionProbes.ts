@@ -12,6 +12,7 @@ import * as settingsActions from "../../../src/server/integrations/settingsActio
 import * as supplierActions from "../../../src/server/integrations/supplierActions";
 import * as entryActions from "../../../src/server/inventory/entryActions";
 import * as locationActions from "../../../src/server/inventory/locationActions";
+import * as memberActions from "../../../src/server/members/memberActions";
 import * as connectedAppActions from "../../../src/server/oauth/connectedAppActions";
 import * as organizationActions from "../../../src/server/organizations/organizationActions";
 import * as attributeActions from "../../../src/server/parts/attributeActions";
@@ -1144,6 +1145,38 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
     deleteUnitForWorkspace: probe(unitActions.deleteUnitForWorkspace, ({ id }, workspaceSlug) => [
       { workspaceSlug, unitId: id("unitId") }
     ])
+  },
+  "src/server/members/memberActions.ts": {
+    getWorkspaceMembersForSettings: probe(memberActions.getWorkspaceMembersForSettings, (_c, workspaceSlug) => [
+      { workspaceSlug }
+    ]),
+    inviteWorkspaceMemberAction: probe(memberActions.inviteWorkspaceMemberAction, ({ fresh }, workspaceSlug) => [
+      { workspaceSlug, email: `${fresh("invitee").replaceAll(" ", ".")}@example.test`, roles: ["reader"] }
+    ]),
+    cancelWorkspaceInvitationAction: probe(
+      memberActions.cancelWorkspaceInvitationAction,
+      ({ id }, workspaceSlug) => [{ workspaceSlug, invitationId: id("invitationId") }]
+    ),
+    setWorkspaceMemberRolesAction: probe(
+      memberActions.setWorkspaceMemberRolesAction,
+      ({ id }, workspaceSlug) => [{ workspaceSlug, userId: id("userId"), roles: ["reader"] }]
+    ),
+    removeWorkspaceMemberAction: probe(memberActions.removeWorkspaceMemberAction, ({ id }, workspaceSlug) => [
+      { workspaceSlug, userId: id("userId") }
+    ]),
+    // The invitee's actions act for the signed-in person and name no workspace; they answer with a
+    // redirect that carries the refusal's code.
+    acceptInvitationLink: userProbe(memberActions.acceptInvitationLink, () => [form({ token: "A".repeat(43) })]),
+    acceptWorkspaceInvitation: userProbe(
+      memberActions.acceptWorkspaceInvitation,
+      ({ id }) => [form({ invitationId: id("invitationId") })],
+      { refusals: { "redirect /workspaces?invitationError=invitation-not-found": "an invitation to another address" } }
+    ),
+    declineWorkspaceInvitation: userProbe(
+      memberActions.declineWorkspaceInvitation,
+      ({ id }) => [form({ invitationId: id("invitationId") })],
+      { refusals: { "redirect /workspaces?invitationError=invitation-not-found": "an invitation to another address" } }
+    )
   },
   "src/server/user/displayPreferences.ts": {
     updateUserDisplayPreferences: userProbe(displayPreferences.updateUserDisplayPreferences, () => [

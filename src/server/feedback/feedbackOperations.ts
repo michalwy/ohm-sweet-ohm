@@ -27,20 +27,22 @@ const ADMIN_ONLY = "Instance administrators only.";
 
 const feedbackIdInput = z.string().min(1).max(64).describe("The report's id, from admin_list_feedback.");
 
-const reporterSchema = z
-  .object({
-    userId: z.string().describe("The reporter's account id."),
-    email: z.string().describe("The reporter's email address.")
-  })
+export const feedbackReporterSchema = z.object({
+  userId: z.string().describe("The reporter's account id."),
+  email: z.string().describe("The reporter's email address.")
+});
+
+const reporterSchema = feedbackReporterSchema
   .nullable()
   .describe("The signed-in reporter; null when the report was sent anonymously or the account was deleted.");
 
-const workspaceSchema = z
-  .object({
-    id: z.string().describe("The workspace's id."),
-    slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>."),
-    name: z.string().describe("The workspace's name.")
-  })
+export const feedbackWorkspaceSchema = z.object({
+  id: z.string().describe("The workspace's id."),
+  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>."),
+  name: z.string().describe("The workspace's name.")
+});
+
+const workspaceSchema = feedbackWorkspaceSchema
   .nullable()
   .describe("The workspace the reporter was in; null when none (or it was deleted).");
 
@@ -62,7 +64,7 @@ export const feedbackSummarySchema = z.object({
     .describe("Who wrote last; reporter: an answer is due.")
 });
 
-const commentSchema = z.object({
+export const feedbackCommentSchema = z.object({
   id: z.string(),
   author: z.enum(FEEDBACK_COMMENT_AUTHORS),
   kind: z.enum(["comment", "reopened"]).describe("reopened: the reason for reopening."),
@@ -70,7 +72,7 @@ const commentSchema = z.object({
   createdAt: z.iso.datetime()
 });
 
-const attachmentSchema = z.object({
+export const feedbackAttachmentSchema = z.object({
   id: z.string(),
   name: z.string(),
   size: z.number().int().describe("Bytes."),
@@ -112,9 +114,9 @@ export const feedbackDetailSchema = feedbackSummarySchema.extend({
     .enum(REPORTER_STATUSES)
     .describe("What the reporter sees here; fix_ready while this instance's build lacks the fix."),
   followable: z.boolean().describe("Whether it has a conversation: sent signed in, account still there."),
-  comments: z.array(commentSchema).describe("The conversation, oldest first."),
+  comments: z.array(feedbackCommentSchema).describe("The conversation, oldest first."),
   attachments: z
-    .array(attachmentSchema)
+    .array(feedbackAttachmentSchema)
     .describe("Files sent with it; read one with admin_get_feedback_attachment.")
 });
 
@@ -126,7 +128,7 @@ export const adminGetFeedbackAttachmentOperation = defineOperation({
     feedbackId: feedbackIdInput,
     attachmentId: z.string().min(1).max(64).describe("From admin_get_feedback.")
   }),
-  output: attachmentSchema
+  output: feedbackAttachmentSchema
 });
 
 export const adminListFeedbackOperation = defineOperation({
@@ -200,7 +202,7 @@ const myFeedbackSummarySchema = z.object({
 });
 
 export const myFeedbackSchema = myFeedbackSummarySchema.extend({
-  comments: z.array(commentSchema).describe("The conversation, oldest first."),
+  comments: z.array(feedbackCommentSchema).describe("The conversation, oldest first."),
   canComment: z.boolean(),
   canReopen: z.boolean(),
   reopenUntil: z.iso.datetime().nullable().describe("Reopenable until; null while open.")

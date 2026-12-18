@@ -158,7 +158,7 @@ tables' owner, and the server-action sweep and the row comparison fail.
 restricted role and plain SQL, no app code in between, and checks for **every** protected table
 that a session acting for no workspace reads nothing and cannot insert, update or delete; that a
 session acting for workspace A sees A's rows only and cannot write B's or move a row to B; each
-named way through (`user_scope`, `workspace_directory`, `workspace_address`, `retention_sweep`) one
+named way through (`user_scope`, `workspace_directory`, `workspace_address`, `retention_sweep`, `workspace_invitation`) one
 by one, with what it shows and that it cannot write; and what the role may not do at all (create,
 alter, drop, `TRUNCATE`, change a policy, write the migration history, bypass row security).
 

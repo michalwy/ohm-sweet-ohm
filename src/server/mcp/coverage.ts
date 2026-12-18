@@ -46,6 +46,8 @@ const NO_TOKEN_CREATION =
 const GRANTED_WORKSPACE =
   "In external identity mode a workspace is created only with the sign-in provider's grant (the owner, 2026-12-18, ADR 0045 § 6), and a grant is presented only in the browser, so creating a workspace from one has no tool; create_workspace refuses there with workspace-grant-required.";
 const UI_HELPER = "the owner, 2026-11-24, ADR 0030: UI-only helpers are not tools unless an agent needs them";
+const INVITEE =
+  "Accepting or declining a workspace invitation is the invited person's own step in the browser: the owner's scope for MCP and REST is listing, inviting, cancelling, setting roles and removing (the owner, 2026-12-18, #58).";
 
 export const serverActionCoverage: ServerActionCoverageMap = {
   "src/server/admin/adminActions.ts": {
@@ -75,6 +77,16 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   "src/server/api-tokens/apiTokenActions.ts": {
     createApiTokenAction: { excluded: NO_TOKEN_CREATION },
     revokeApiTokenAction: { tool: "revoke_api_token" }
+  },
+  "src/server/members/memberActions.ts": {
+    getWorkspaceMembersForSettings: { tool: "list_workspace_members" },
+    inviteWorkspaceMemberAction: { tool: "invite_workspace_member" },
+    cancelWorkspaceInvitationAction: { tool: "cancel_workspace_invitation" },
+    setWorkspaceMemberRolesAction: { tool: "set_workspace_member_roles" },
+    removeWorkspaceMemberAction: { tool: "remove_workspace_member" },
+    acceptInvitationLink: { excluded: INVITEE },
+    acceptWorkspaceInvitation: { excluded: INVITEE },
+    declineWorkspaceInvitation: { excluded: INVITEE }
   },
   "src/server/oauth/connectedAppActions.ts": {
     disconnectConnectedAppAction: { tool: "disconnect_connected_app" }
@@ -316,7 +328,9 @@ export const pageCoverage: PageCoverageMap = {
   "src/app/signed-out/page.tsx": { excluded: AUTH },
   "src/app/sign-up/page.tsx": { excluded: AUTH },
   "src/app/oauth/authorize/page.tsx": { excluded: OAUTH_CONSENT },
+  // The invitations addressed to the account are the invited person's own (INVITEE).
   "src/app/workspaces/page.tsx": { tools: ["list_workspaces"] },
+  "src/app/join/[token]/page.tsx": { excluded: INVITEE },
   "src/app/workspaces/new/page.tsx": { excluded: GRANTED_WORKSPACE },
   "src/app/admin/page.tsx": {
     tools: [
@@ -376,6 +390,7 @@ export const pageCoverage: PageCoverageMap = {
   "src/app/w/[workspaceSlug]/builds/[buildId]/pick-list/page.tsx": { tools: ["get_build_pick_list"] },
   "src/app/w/[workspaceSlug]/builds/[buildId]/assembly-list/page.tsx": { tools: ["get_build_assembly_list"] },
   "src/app/w/[workspaceSlug]/settings/general/page.tsx": { tools: ["get_workspace"] },
+  "src/app/w/[workspaceSlug]/settings/members/page.tsx": { tools: ["list_workspace_members"] },
   "src/app/w/[workspaceSlug]/settings/display/page.tsx": { tools: ["get_display_preferences"] },
   "src/app/w/[workspaceSlug]/settings/inventory/page.tsx": { tools: ["get_workspace", "list_locations"] },
   "src/app/w/[workspaceSlug]/settings/stock-integrity/page.tsx": { tools: ["get_stock_integrity_report"] },

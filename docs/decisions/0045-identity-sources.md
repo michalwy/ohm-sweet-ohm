@@ -586,6 +586,24 @@ its pull request):
   before it runs, as #552 left it.
 - **In local mode** `/workspaces/new` sends the browser to the picker, and grants mean nothing.
 
+## As built by #58
+
+#58 built workspace invitations, the second ground of § 4, for both modes. Where it had to choose,
+it chose as follows (readings, recorded in its pull request):
+
+- **An invitation names an email (lower-cased) and one or more of the workspace's roles**, lives 7
+  days, and is used once. In external mode it has no link: the arrival's verified email is compared
+  with pending invitations to workspaces that are not archived.
+- **An invitation is accepted when its invitee has no membership yet**: right after the session is
+  created (the sign-in library's session hook), every pending invitation for the person's verified
+  email becomes a membership. A person who already belongs to a workspace is admitted on that
+  membership and sees further invitations on the workspace picker, where they accept or decline
+  them; joining is then a choice, not a side effect of signing in.
+- **The picker shows an invitation in external mode only when the account's email is verified**;
+  in local mode it shows invitations for the account's email as it stands (local accounts are not
+  verified by OSO), and the link itself is the credential that matters there.
+- **The app sends no email in either mode** (the owner, 2026-12-18, #58).
+
 ## External facts, checked on 2026-12-18
 
 They move; an issue that builds on one re-checks it against the version it installs and records any

@@ -9,6 +9,8 @@ import { canCreateAccount } from "@/server/auth/registration";
 import { isSignUpInvitationUsable } from "@/server/auth/signUpInvitations";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { isExternalIdentity } from "@/server/auth/identitySource";
+import { joinPath } from "@/server/members/invitationPolicy";
+import { findInvitationByToken } from "@/server/members/workspaceInvitations";
 import { getLastWorkspaceRedirectPath } from "@/server/workspaces/lastWorkspace";
 
 export const dynamic = "force-dynamic";
@@ -34,12 +36,17 @@ const copy = {
   invitationAccepted: "You were invited: create your account below. The invitation works once.",
   invitationInvalid:
     "This invitation can no longer be used: it was used, withdrawn or has expired. Ask the administrator for a new one.",
+  joinAccepted: (workspaceName: string) =>
+    `You were invited to the workspace ${workspaceName}: create your account below and you join it. The invitation works once.`,
+  joinInvalid:
+    "This invitation can no longer be used: it was used, cancelled or has expired. Ask whoever invited you for a new one."
 };
 
 type SignUpPageProps = {
   searchParams?: Promise<{
     error?: string;
     invitation?: string;
+    join?: string;
   }>;
 };
 
@@ -57,10 +64,17 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
 
   const resolvedSearchParams = await searchParams;
   const error = resolvedSearchParams?.error;
+  // A workspace invitation link (#58) opens the form too, whatever the registration setting.
+  const join = resolvedSearchParams?.invitation ? null : resolvedSearchParams?.join?.trim().slice(0, 200) || null;
+  const joinInvitation = join ? await findInvitationByToken(join) : null;
   // An invitation link (#439) opens the form for one person while registration is closed.
   const invitation = resolvedSearchParams?.invitation?.trim().slice(0, 200) || null;
   const invitationUsable = invitation ? await isSignUpInvitationUsable(invitation) : false;
-  const registrationOpen = invitation ? invitationUsable : await canCreateAccount();
+  const registrationOpen = invitation
+    ? invitationUsable
+    : join
+      ? joinInvitation !== null
+      : await canCreateAccount();
 
   return (
     <main className="grid min-h-screen place-items-center bg-[var(--color-bg-page)] px-4 py-8 text-[var(--color-text-primary)]">
@@ -91,7 +105,7 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
 
         {!registrationOpen ? (
           <p className="mt-4 rounded-md border border-[var(--color-error-border)] bg-[var(--color-error-soft)] px-3 py-2 text-sm text-[var(--color-error)]">
-            {invitation ? copy.invitationInvalid : copy.registrationClosed}
+            {invitation ? copy.invitationInvalid : join ? copy.joinInvalid : copy.registrationClosed}
           </p>
         ) : null}
 
@@ -99,15 +113,22 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
           <p className="mt-4 text-sm text-[var(--color-text-secondary)]">{copy.invitationAccepted}</p>
         ) : null}
 
+        {registrationOpen && joinInvitation ? (
+          <p className="mt-4 text-sm text-[var(--color-text-secondary)]">
+            {copy.joinAccepted(joinInvitation.workspaceName)}
+          </p>
+        ) : null}
+
         {registrationOpen && error ? (
           <p className="mt-4 rounded-md border border-[var(--color-error-border)] bg-[var(--color-error-soft)] px-3 py-2 text-sm text-[var(--color-error)]">
-            {getErrorMessage(error)}
+            {error === "invitation-invalid" && join ? copy.joinInvalid : getErrorMessage(error)}
           </p>
         ) : null}
 
         {registrationOpen ? (
           <form action={signUpWithPassword} className="mt-6 grid gap-4">
             {invitation ? <input name="invitation" type="hidden" value={invitation} /> : null}
+            {join ? <input name="join" type="hidden" value={join} /> : null}
             <label className="grid gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
               {copy.name}
               <input
@@ -157,7 +178,7 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
           {copy.signInPrompt}{" "}
           <Link
             className="font-semibold text-[var(--color-accent)] underline"
-            href="/sign-in"
+            href={join ? `/sign-in?next=${encodeURIComponent(joinPath(join))}` : "/sign-in"}
           >
             {copy.signIn}
           </Link>

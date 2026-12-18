@@ -282,6 +282,8 @@ describe("MCP elicitation (#357)", () => {
       const args: Record<string, Record<string, unknown>> = {
         revoke_api_token: { tokenId: missing },
         disconnect_connected_app: { connectedAppId: missing },
+        remove_workspace_member: { userId: missing },
+        cancel_workspace_invitation: { invitationId: missing },
         delete_organization: { id: missing },
         delete_part_category: { categoryId: missing },
         delete_attribute: { attributeId: missing },

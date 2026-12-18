@@ -21,6 +21,7 @@ import {
 import { canCreateAccount } from "@/server/auth/registration";
 import { hasClaimedInvitation } from "@/server/auth/signUpInvitations";
 import { prisma } from "@/server/db/prisma";
+import { acceptInvitationsOnArrival } from "@/server/members/workspaceInvitations";
 
 /**
  * The sign-in library (ADR 0006), configured when the process starts for the installation's identity
@@ -75,7 +76,8 @@ const localOptions = {
     user: {
       create: {
         // Registration is closed by default (#323); this guards the sign-up API as well as the page.
-        // A sign-up the page runs for a claimed invitation (#439) is let through.
+        // A sign-up the page runs for a claimed invitation (#439, or a workspace invitation link,
+        // #58) is let through.
         before: async () => {
           if (!hasClaimedInvitation() && !(await canCreateAccount())) {
             throw new APIError("FORBIDDEN", { message: "Registration is closed." });
@@ -262,7 +264,17 @@ function externalOptions(config: ExternalIdentityConfig) {
     databaseHooks: {
       session: {
         create: {
-          before: refuseDeletedAccountSession
+          before: refuseDeletedAccountSession,
+          // A person admitted because of a workspace invitation becomes a member at this arrival
+          // (#58, ADR 0045 § 4). A failure leaves the invitation on the workspace picker; it never
+          // undoes the sign-in.
+          after: async (session) => {
+            try {
+              await acceptInvitationsOnArrival(session.userId);
+            } catch (error) {
+              console.error("Workspace invitations could not be accepted at sign-in", error);
+            }
+          }
         }
       }
     },

@@ -67,6 +67,7 @@ const WORKSPACE_TABLES = [
   "WorkspaceAttribute",
   "WorkspaceDigiKeyIntegration",
   "WorkspaceExchangeRate",
+  "WorkspaceInvitation",
   "WorkspaceMember",
   "WorkspaceTmeCategoryCache",
   "WorkspaceTmeIntegration"
@@ -81,7 +82,8 @@ const CHILD_TABLES: Record<string, { foreignKey: string; parent: string }> = {
   PurchaseOrderItem: { foreignKey: "purchaseOrderId", parent: "PurchaseOrder" },
   RolePermission: { foreignKey: "roleId", parent: "Role" },
   ShoppingListItem: { foreignKey: "shoppingListId", parent: "ShoppingList" },
-  WorkspaceMemberRole: { foreignKey: "workspaceMemberId", parent: "WorkspaceMember" }
+  WorkspaceMemberRole: { foreignKey: "workspaceMemberId", parent: "WorkspaceMember" },
+  WorkspaceInvitationRole: { foreignKey: "invitationId", parent: "WorkspaceInvitation" }
 };
 
 const PROTECTED_TABLES: readonly string[] = ["Workspace", ...WORKSPACE_TABLES, ...Object.keys(CHILD_TABLES)];
@@ -131,7 +133,10 @@ const WAYS_THROUGH: readonly (readonly [table: string, policy: string])[] = [
   // Whether an address is taken, before a workspace is created at it (workspace-address).
   ["Workspace", "workspace_address"],
   // The worker's search for archived workspaces whose retention has run out (retention-sweep).
-  ["Workspace", "retention_sweep"]
+  ["Workspace", "retention_sweep"],
+  // An invited person's invitations, and the workspace behind one (workspace-invitation, #58).
+  ["WorkspaceInvitation", "workspace_invitation"],
+  ["Workspace", "workspace_invitation"]
 ];
 
 const RLS_REFUSED = "42501";
@@ -612,6 +617,60 @@ describe("the ways through, one by one", () => {
       });
     } finally {
       await prisma.workspace.update({ where: { id: b.ids.workspaceId }, data: { archivedAt: null } });
+    }
+  });
+
+  test("workspace_invitation: the invitations and the workspaces behind them; nothing in them, not their roles", async () => {
+    const invitations = await prisma.workspaceInvitation.count();
+    const behind = await prisma.workspace.count({ where: { invitations: { some: {} } } });
+    const without = await prisma.workspace.create({
+      data: { name: "RLS no invitation", slug: `rls-no-invitation-${Date.now()}` },
+      select: { id: true }
+    });
+
+    try {
+      await asApp({ task: "workspace-invitation" }, async (client) => {
+        const counts = await visible(client);
+        const { rows } = await client.query<{ id: string }>(`SELECT "id" FROM "Workspace"`);
+
+        assert.ok(invitations >= 2, "both workspaces have an invitation");
+        assert.equal(await count(client, `SELECT count(*) AS count FROM "WorkspaceInvitation"`), invitations);
+        assert.equal(await count(client, `SELECT count(*) AS count FROM "WorkspaceInvitationRole"`), 0, "not their roles");
+        assert.equal(counts.Workspace, behind);
+        assert.ok(rows.some(({ id }) => id === b.ids.workspaceId));
+        assert.ok(!rows.some(({ id }) => id === without.id), "a workspace without an invitation is not shown");
+        assert.deepEqual({ ...counts, Workspace: 0 }, {
+          Workspace: 0,
+          WorkspaceMember: 0,
+          WorkspaceMemberRole: 0,
+          Role: 0,
+          RolePermission: 0,
+          Part: 0,
+          Unit: 0
+        });
+        await assertReadOnly(client);
+
+        const column = await firstColumn("WorkspaceInvitation");
+        assert.deepEqual(
+          await attempt(client, `UPDATE "WorkspaceInvitation" t SET ${column} = t.${column}`),
+          { rows: 0, code: null },
+          "no update"
+        );
+        assert.deepEqual(await attempt(client, `DELETE FROM "WorkspaceInvitation"`), { rows: 0, code: null }, "no delete");
+        assert.equal(
+          (
+            await attempt(
+              client,
+              `INSERT INTO "WorkspaceInvitation" ("id", "workspaceId", "email", "expiresAt") VALUES ('c-new', $1, 'x@example.test', now())`,
+              [b.ids.workspaceId]
+            )
+          ).code,
+          RLS_REFUSED,
+          "nobody invites themselves"
+        );
+      });
+    } finally {
+      await prisma.workspace.delete({ where: { id: without.id } });
     }
   });
 

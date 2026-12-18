@@ -302,8 +302,8 @@ question from OSO, and no others:
   location, you choose one for each such line, with the part's default location (or the
   workspace's) preselected.
 - **Confirming what cannot be undone**: before a call that deletes something (a part, a location, a
-  purchase order, a token, …) or ends it for good (closing or cancelling a purchase order or a
-  build), you are asked to confirm. If you decline, nothing is changed.
+  purchase order, a token, a workspace member, …) or ends it for good (closing or cancelling a purchase order or a
+  build, cancelling an invitation), you are asked to confirm. If you decline, nothing is changed.
 
 Declining a question never leaves anything half done. A client that cannot ask works as before: the
 call fails with the missing rate or location, and the assistant asks you in the conversation.
@@ -470,6 +470,7 @@ complete, exact reference for the version you run.
 | Area | REST endpoints | MCP tools |
 | --- | --- | --- |
 | Workspace | `GET /me`, `GET /workspace`, `PATCH /workspace` (ordering defaults, the default storage location and the supplier catalogue; only the fields you send change), `POST /workspace/starter-dictionaries`, `GET` / `PATCH /me/display-preferences` (yours, in every workspace); your workspaces: `GET /workspaces` (`includeArchived`), `POST /workspaces`, `POST /workspaces/{id}/archive`, `POST /workspaces/{id}/restore` — changing settings, loading the starter dictionaries, archiving and restoring need you to be an administrator of the workspace, and a workspace you create is reached by a token for **All workspaces**, not by one with chosen workspaces (create a token for it) | `whoami`, `get_workspace`, `update_workspace_settings`, `load_starter_dictionaries`, `get_display_preferences`, `update_display_preferences`, `list_workspaces`, `create_workspace`, `archive_workspace`, `restore_workspace` |
+| Members and invitations | `GET /workspace/members` (members, pending invitations and the roles that can be given), `POST /workspace/invitations` (`email`, `roles` by name; with OSO's own accounts the answer holds the single-use link, `url`, shown only then), `DELETE /workspace/invitations/{invitationId}`, `PUT /workspace/members/{userId}/roles` (replaces them), `DELETE /workspace/members/{userId}` — as **Settings → Members**: listing needs a role that can read members, the rest one that can manage them; administrative roles and members who hold one are changed only by an administrator, and the last administrator can be neither removed nor demoted (`last-administrator`) | `list_workspace_members`, `invite_workspace_member`, `cancel_workspace_invitation`, `set_workspace_member_roles`, `remove_workspace_member` |
 | Your API tokens and connected apps | MCP only | `list_api_tokens` and `revoke_api_token`, `list_connected_apps` and `disconnect_connected_app` — yours, from every workspace, as **Settings → API tokens** and **Settings → Connected apps** list them. A token's value is never shown, and **no tool creates a token**: you create tokens in the app. Revoking and disconnecting work at once and need a connection that may write; revoking the token, or disconnecting the app, that the assistant itself uses ends its connection |
 | Feedback (only with in-app feedback on, [Sending feedback](feedback.md#only-where-it-is-turned-on)) | MCP only | `send_feedback` — what **Send feedback** does in the app: a problem, an idea or a question, sent as you, from the connection's workspace (none, when it reaches several). An assistant has no page or browser to describe, so the report carries none of that context and is marked as sent through MCP; `attachments` adds up to 5 files as base64 (10 MB each, 20 MB together, within your daily quota) ([Sending feedback](feedback.md#attaching-files)). `list_my_feedback`, `get_my_feedback`, `comment_on_my_feedback` and `reopen_my_feedback` follow your own reports: their status, the conversation with the administrator, your comments, and reopening within 30 days ([Following your feedback](feedback.md#following-your-feedback)) |
 | Organizations (manufacturers and suppliers) | `GET /organizations` (`searchQuery`, `roleFilter`), `POST /organizations`, `GET /organizations/{id}`, `PATCH /organizations/{id}` (only the fields you send change), `DELETE /organizations/{id}` | `list_organizations`, `get_organization`, `create_organization`, `update_organization`, `delete_organization` |
@@ -501,7 +502,9 @@ changing, deleting included — **except**:
   is allowed, and sends them what the app itself sends;
 - **creating an API token**: a token can never create a token, so you create them in the app
   (listing and revoking them is available);
-- **members and roles**, which are not part of the API yet;
+- **answering an invitation you received** (accepting or declining it on **Workspaces**, or
+  opening an invitation link), which is done in the browser, like signing in;
+- **creating or changing roles** themselves (members' roles are available, see the table);
 - **creating a workspace in an installation that signs you in through its own identity provider**:
   there a workspace is created only in the browser, with a grant from the provider, and
   `create_workspace` / `POST /workspaces` answer `workspace-grant-required`.

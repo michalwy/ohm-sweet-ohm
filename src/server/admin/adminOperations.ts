@@ -46,7 +46,7 @@ export const adminUserSchema = z.object({
   workspaces: z.array(adminUserWorkspaceSchema).describe("The workspaces the user is a member of.")
 });
 
-const workspaceRefSchema = z.object({
+export const workspaceRefSchema = z.object({
   id: z.string().describe("The workspace's id."),
   name: z.string().describe("The workspace's name."),
   slug: z.string().describe("The workspace's slug.")

@@ -410,6 +410,11 @@ export const startBuildOperation = defineOperation({
   output: buildStateResultSchema
 });
 
+/** What assembling a designator or a unit returns. */
+export const assembledResultSchema = buildStateResultSchema.extend({
+  completed: z.boolean().describe("Whether this completed the build.")
+});
+
 export const assembleBuildDesignatorOperation = defineOperation({
   name: "assemble_build_designator",
   description:
@@ -419,9 +424,7 @@ export const assembleBuildDesignatorOperation = defineOperation({
     buildId: buildIdSchema,
     assignmentId: z.string().min(1).describe("The designator assignment's id.")
   }),
-  output: buildStateResultSchema.extend({
-    completed: z.boolean().describe("Whether this completed the build.")
-  })
+  output: assembledResultSchema
 });
 
 export const assembleBuildUnitOperation = defineOperation({
@@ -433,9 +436,7 @@ export const assembleBuildUnitOperation = defineOperation({
     buildId: buildIdSchema,
     unitIndex: z.number().int().min(1).describe("The physical unit, from 1.")
   }),
-  output: buildStateResultSchema.extend({
-    completed: z.boolean().describe("Whether this completed the build.")
-  })
+  output: assembledResultSchema
 });
 
 export const receiveBuildUnitsOperation = defineOperation({
