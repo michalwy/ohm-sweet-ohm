@@ -2,7 +2,7 @@ import type { WorkspaceIds } from "./fixture";
 
 /**
  * The isolation probes of every operation (#551): every MCP tool and, through the same operation,
- * every REST endpoint. `workspace-isolation.test.ts` fails when a tool has no entry here.
+ * every REST endpoint. `workspace-isolation.serial.ts` fails when a tool has no entry here.
  *
  * A probe builds the input of one call from identifiers it asks for with `id(...)`. The suite runs
  * each probe as the first person (who belongs to workspace A only):
