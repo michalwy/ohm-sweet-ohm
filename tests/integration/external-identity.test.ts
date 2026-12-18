@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
-import { TestIssuer, type IssuerPerson } from "./testIssuer";
+import { NextRequest } from "next/server";
+
+import { TestIssuer, type GrantOptions, type IssuerPerson } from "./testIssuer";
 
 /**
  * External identity mode (#552, ADR 0045) against the test issuer. The installation is configured
@@ -19,7 +21,7 @@ type App = Awaited<ReturnType<typeof loadApp>>;
 let app: App;
 
 async function loadApp() {
-  const [auth, admission, identity, routes, start, prisma, instanceAdmin, registration, invitations, lifecycle, rest, fixtures, actions] =
+  const [auth, admission, identity, routes, start, prisma, instanceAdmin, registration, invitations, lifecycle, rest, fixtures, actions, granted, grantChecks, proxy, execute, workspaceApi, actor, workspacesRoute] =
     await Promise.all([
       import("../../src/server/auth/auth"),
       import("../../src/server/auth/admission"),
@@ -33,7 +35,14 @@ async function loadApp() {
       import("../../src/server/workspaces/workspaceLifecycle"),
       import("../../src/server/api/rest"),
       import("./apiFixtures"),
-      import("../../src/server/auth/actions")
+      import("../../src/server/auth/actions"),
+      import("../../src/server/workspaces/grantedWorkspace"),
+      import("../../src/server/auth/workspaceGrant"),
+      import("../../src/proxy"),
+      import("../../src/server/api/execute"),
+      import("../../src/server/workspaces/workspaceApi"),
+      import("../../src/server/access-control/actor"),
+      import("../../src/app/api/v1/workspaces/route")
     ]);
 
   return {
@@ -49,7 +58,14 @@ async function loadApp() {
     ...lifecycle,
     ...rest,
     ...fixtures,
-    ...actions
+    ...actions,
+    ...granted,
+    ...grantChecks,
+    proxy: proxy.proxy,
+    ...execute,
+    ...workspaceApi,
+    ...actor,
+    workspacesRoute
   };
 }
 
@@ -77,9 +93,9 @@ function cookieHeader(jar: Map<string, string>) {
  * Runs a whole sign-in as a browser would: `/sign-in/start`, the provider's authorization endpoint
  * and the callback. Returns where the callback sends the browser and the cookies it holds then.
  */
-async function signIn(person: IssuerPerson | null, next?: string) {
+async function signIn(person: IssuerPerson | null, next?: string, cookies: Record<string, string> = {}) {
   issuer.person = person;
-  const jar = new Map<string, string>();
+  const jar = new Map<string, string>(Object.entries(cookies));
   const startUrl = `${PUBLIC_URL}/sign-in/start${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   const started = await app.startSignIn(new Request(startUrl));
   collectCookies(started, jar);
@@ -471,8 +487,253 @@ describe("the admission rule's grounds (ADR 0045 § 4)", () => {
     assert.deepEqual(asked, []);
   });
 
-  test("the default grounds admit nobody until invitations and grants exist", async () => {
+  test("the default grounds admit nobody who presents neither an invitation nor a grant", async () => {
     assert.equal(await app.defaultAdmissionGrounds.hasPendingInvitation(arrival(person("default"))), false);
     assert.equal(await app.defaultAdmissionGrounds.hasValidGrant(arrival(person("default"))), false);
+  });
+});
+
+describe("creating a workspace from the provider's grant (#553, ADR 0045 § 6)", () => {
+  const GRANT_COOKIE = "oso_workspace_grant";
+  const slugFor = (label: string) => `granted-${label}-${suffix}`;
+  const grantFor = (who: IssuerPerson, slug: string, options?: GrantOptions) => issuer.signGrant(who, slug, options);
+
+  async function workspaceCount(slug: string) {
+    return app.prisma.workspace.count({ where: { slug } });
+  }
+
+  async function create(userId: string, grant: string, name = "Bench from the form") {
+    return app.createGrantedWorkspace({ userId, grant, name, primaryCurrency: "EUR", preset: "empty" });
+  }
+
+  test("a person with no account row arrives with a grant, is let in, and creates the workspace under the granted slug", async () => {
+    const newcomer = person("grant-newcomer");
+    const slug = slugFor("newcomer");
+    const grant = await grantFor(newcomer, slug, { claims: { oso_workspace_name: "Granted bench" } });
+
+    const result = await signIn(newcomer, "/workspaces/new", { [GRANT_COOKIE]: grant });
+
+    assert.equal(result.status, 302);
+    assert.equal(result.location, "/workspaces/new");
+    const session = await sessionOf(result.jar);
+    assert.ok(session, "the grant admitted the person");
+    assert.equal(await app.providerSubjectOf(session.user.id), newcomer.sub);
+
+    const workspace = await app.createGrantedWorkspace({
+      userId: session.user.id,
+      grant,
+      name: "Not the granted name",
+      primaryCurrency: "USD",
+      preset: "starter-dictionaries"
+    });
+
+    assert.equal(workspace.slug, slug);
+    assert.equal(workspace.name, "Granted bench", "a name the grant fixes wins over the form");
+    assert.equal(workspace.primaryCurrency, "USD");
+    const membership = await app.prisma.workspaceMember.findFirstOrThrow({
+      where: { userId: session.user.id, workspaceId: workspace.id },
+      select: { roles: { select: { role: { select: { name: true } } } } }
+    });
+    assert.deepEqual(membership.roles.map(({ role }) => role.name), ["owner"]);
+    assert.ok(await app.prisma.role.count({ where: { workspaceId: workspace.id } }) > 1, "the default roles exist");
+    assert.ok(await app.prisma.partCategory.count({ where: { workspaceId: workspace.id } }) > 0, "the starting data is filled in");
+    assert.ok(await app.prisma.spentWorkspaceGrant.findFirst({ where: { expiresAt: { gt: new Date() } } }));
+
+    const again = await signIn(newcomer);
+    assert.equal((await sessionOf(again.jar))?.user.id, session.user.id, "the new membership admits the person from now on");
+  });
+
+  test("a member with a grant creates a workspace named from the form when the grant names none", async () => {
+    const member = person("grant-member");
+    const { user } = await createMember(member, "grant-member");
+    const slug = slugFor("member");
+
+    const workspace = await create(user.id, await grantFor(member, slug), "  Second bench  ");
+
+    assert.equal(workspace.slug, slug);
+    assert.equal(workspace.name, "Second bench");
+  });
+
+  test("each refusal creates nothing", async () => {
+    const owner = person("grant-refusals");
+    const { user } = await createMember(owner, "grant-refusals");
+    const someoneElse = person("grant-someone-else");
+    const { workspace: existing } = await app.createApiTestWorkspace("taken");
+
+    const cases: Array<[string, () => Promise<string>, string, string]> = [
+      ["no grant", async () => "", slugFor("none"), "workspace-grant-required"],
+      ["not a token", async () => "not-a-grant", slugFor("garbage"), "workspace-grant-invalid"],
+      [
+        "past its end",
+        () => grantFor(owner, slugFor("expired"), { issuedAt: -700, lifetime: 300 }),
+        slugFor("expired"),
+        "workspace-grant-expired"
+      ],
+      [
+        "living longer than ten minutes",
+        () => grantFor(owner, slugFor("long"), { lifetime: 15 * 60 }),
+        slugFor("long"),
+        "workspace-grant-invalid"
+      ],
+      ["for someone else", () => grantFor(someoneElse, slugFor("other")), slugFor("other"), "workspace-grant-other-person"],
+      ["of another type", () => grantFor(owner, slugFor("typ"), { typ: "JWT" }), slugFor("typ"), "workspace-grant-invalid"],
+      [
+        "signed with a key the provider does not publish",
+        () => grantFor(owner, slugFor("forged"), { unpublishedKey: true }),
+        slugFor("forged"),
+        "workspace-grant-invalid"
+      ],
+      [
+        "for another audience",
+        () => grantFor(owner, slugFor("aud"), { claims: { aud: "another-client" } }),
+        slugFor("aud"),
+        "workspace-grant-invalid"
+      ],
+      [
+        "from another issuer",
+        () => grantFor(owner, slugFor("iss"), { claims: { iss: "https://elsewhere.example.test" } }),
+        slugFor("iss"),
+        "workspace-grant-invalid"
+      ],
+      [
+        "without an identifier",
+        () => grantFor(owner, slugFor("jti"), { claims: { jti: undefined } }),
+        slugFor("jti"),
+        "workspace-grant-invalid"
+      ],
+      ["with a slug of the wrong shape", () => grantFor(owner, "Not_A-Slug"), "Not_A-Slug", "workspace-grant-invalid"],
+      ["for a slug already taken here", () => grantFor(owner, existing.slug), existing.slug, "workspace-slug-taken"]
+    ];
+
+    for (const [label, makeGrant, slug, code] of cases) {
+      const before = await workspaceCount(slug);
+      const grant = await makeGrant();
+      await assert.rejects(() => create(user.id, grant), new RegExp(`^Error: ${code}$`), label);
+      assert.equal(await workspaceCount(slug), before, `${label}: nothing is created`);
+    }
+
+    assert.equal(await app.prisma.workspaceMember.count({ where: { userId: user.id } }), 1, "the owner gained no membership");
+  });
+
+  test("a grant is used once, even when two copies of the app accept it at the same moment", async () => {
+    const member = person("grant-once");
+    const { user } = await createMember(member, "grant-once");
+    const slug = slugFor("once");
+    const grant = await grantFor(member, slug);
+
+    const results = await Promise.allSettled([create(user.id, grant), create(user.id, grant)]);
+
+    assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
+    const refused = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    assert.match(String(refused?.reason), /workspace-grant-spent/);
+    assert.equal(await workspaceCount(slug), 1);
+
+    await assert.rejects(() => create(user.id, grant), /workspace-grant-spent/);
+    assert.equal((await app.checkWorkspaceGrantForUser(grant, user.id)).ok, false);
+  });
+
+  test("a grant that is not valid is no ground for admission", async () => {
+    const stranger = person("grant-stranger");
+    const someoneElse = person("grant-stranger-other");
+
+    for (const grant of [
+      await grantFor(stranger, slugFor("stranger-expired"), { issuedAt: -700, lifetime: 300 }),
+      await grantFor(someoneElse, slugFor("stranger-other")),
+      await grantFor(stranger, slugFor("stranger-forged"), { unpublishedKey: true })
+    ]) {
+      const result = await signIn(stranger, "/workspaces/new", { [GRANT_COOKIE]: grant });
+
+      assert.equal(refusal(result.location), "oso_no_access");
+      assert.equal(await sessionOf(result.jar), null);
+    }
+
+    const spentFor = person("grant-spent-arrival");
+    const { user } = await createMember(spentFor, "grant-spent-arrival");
+    const spent = await grantFor(spentFor, slugFor("spent-arrival"));
+    await create(user.id, spent);
+    assert.equal(
+      await app.hasPresentedWorkspaceGrant({
+        issuer: issuer.issuer,
+        subject: spentFor.sub,
+        email: spentFor.email!,
+        emailVerified: true,
+        requestHeaders: new Headers({ cookie: `${GRANT_COOKIE}=${spent}` })
+      }),
+      false,
+      "a spent grant admits nobody"
+    );
+    assert.equal(await rowCount(stranger), 0);
+  });
+
+  test("the grant arriving in the address is moved into a cookie scripts cannot read, through sign-in when needed", async () => {
+    const who = person("grant-proxy");
+    const grant = await grantFor(who, slugFor("proxy"));
+
+    const anonymous = app.proxy(new NextRequest(`${PUBLIC_URL}/workspaces/new?grant=${grant}`));
+    assert.equal(anonymous.status, 307);
+    assert.equal(anonymous.headers.get("location"), `${PUBLIC_URL}/sign-in?next=%2Fworkspaces%2Fnew`);
+    const cookie = anonymous.headers.getSetCookie().find((value) => value.startsWith(`${GRANT_COOKIE}=`));
+    assert.ok(cookie, "the grant is kept in a cookie");
+    assert.ok(cookie.startsWith(`${GRANT_COOKIE}=${grant};`));
+    assert.match(cookie, /HttpOnly/i);
+    assert.match(cookie, /SameSite=lax/i);
+    assert.match(cookie, /Path=\//);
+    const maxAge = Number(/Max-Age=(\d+)/i.exec(cookie)?.[1]);
+    assert.ok(maxAge > 0 && maxAge <= 360, `the cookie ends with the grant: ${maxAge}`);
+
+    const signedIn = app.proxy(
+      new NextRequest(`${PUBLIC_URL}/workspaces/new?grant=${grant}`, {
+        headers: { cookie: "better-auth.session_token=some-session" }
+      })
+    );
+    assert.equal(signedIn.headers.get("location"), `${PUBLIC_URL}/workspaces/new`, "the grant leaves the address bar");
+    assert.ok(signedIn.headers.getSetCookie().some((value) => value.startsWith(`${GRANT_COOKIE}=${grant};`)));
+  });
+
+  test("without a grant nothing is created over the screen, MCP or the REST API", async () => {
+    const member = person("grant-none");
+    const { workspace, user } = await createMember(member, "grant-none");
+    const before = await app.prisma.workspaceMember.count({ where: { userId: user.id } });
+
+    await assert.rejects(() => create(user.id, ""), /workspace-grant-required/);
+    await assert.rejects(
+      () => app.createWorkspaceWithPreset({ userId: user.id, name: "Bench", primaryCurrency: "EUR", preset: "empty" }),
+      /workspace-grant-required/
+    );
+
+    // MCP and the REST API run the same operation: it refuses, with a message that says why.
+    const actor = await app.resolveMemberActor({ userId: user.id, workspace: { id: workspace.id } });
+    assert.ok(actor);
+    const result = await app.executeOperation(actor, app.createWorkspaceImplementation, {
+      name: "Bench over the API",
+      primaryCurrency: "EUR"
+    });
+    assert.equal(result.ok, false);
+    assert.ok(!result.ok);
+    assert.equal(result.error.code, "workspace-grant-required");
+    assert.equal(result.status, 400);
+    assert.match(result.error.message, /only in the browser/);
+
+    // And no bearer token of the app's own is accepted at all in external mode.
+    const { value } = await app.createTestToken(user.id, workspace.id, { access: "read-write" });
+    const response = await app.workspacesRoute.POST(
+      new Request(`${PUBLIC_URL}/api/v1/workspaces`, {
+        method: "POST",
+        headers: { ...app.bearer(value), "content-type": "application/json" },
+        body: JSON.stringify({ name: "Bench over REST", primaryCurrency: "EUR" })
+      })
+    );
+    assert.equal(response.status, 401);
+
+    assert.equal(await app.prisma.workspaceMember.count({ where: { userId: user.id } }), before);
+  });
+
+  test("spent grants are removed once they have ended", async () => {
+    const ended = `ended-${suffix}`;
+    await app.prisma.spentWorkspaceGrant.create({ data: { jti: ended, expiresAt: new Date(Date.now() - 5 * 60_000) } });
+
+    await app.removeEndedSpentGrants();
+
+    assert.equal(await app.prisma.spentWorkspaceGrant.count({ where: { jti: ended } }), 0);
   });
 });

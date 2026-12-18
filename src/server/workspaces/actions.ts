@@ -1,10 +1,16 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { actorHasPermission } from "@/server/access-control/actor";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import { getCurrentSession } from "@/server/auth/currentContext";
+import {
+  isWorkspaceGrantError,
+  WORKSPACE_GRANT_COOKIE,
+  WORKSPACE_GRANT_PATH
+} from "@/server/auth/workspaceGrantPolicy";
 import { prisma } from "@/server/db/prisma";
 import { applyStarterDictionaries } from "@/server/workspaces/applyStarterDictionaries";
 import {
@@ -13,6 +19,7 @@ import {
 } from "@/server/workspaces/archiveMutations";
 import { enqueueWorkspaceDeletion } from "@/server/workspaces/deletionQueue";
 import { getPgBoss } from "@/server/db/pgBoss";
+import { createGrantedWorkspace } from "@/server/workspaces/grantedWorkspace";
 import {
   createWorkspaceWithPreset,
   resetWorkspaceWithPreset
@@ -69,6 +76,52 @@ export async function createWorkspace(formData: FormData) {
     redirect(`/workspaces?error=${workspaceCopy.unavailable}`);
   }
 
+  redirect(`/w/${encodeURIComponent(workspaceSlug)}/parts`);
+}
+
+/**
+ * Creates a workspace from the provider's grant (external identity mode, ADR 0045 § 6, #553): the
+ * grant is the one the browser holds in its cookie, and is verified and spent again here, whatever
+ * the page showed. Once the workspace exists the cookie is cleared.
+ */
+export async function createWorkspaceWithGrant(formData: FormData) {
+  const session = await getCurrentSession();
+
+  if (!session) {
+    redirect(`/sign-in?next=${encodeURIComponent(WORKSPACE_GRANT_PATH)}`);
+  }
+
+  const cookieStore = await cookies();
+  const grant = cookieStore.get(WORKSPACE_GRANT_COOKIE)?.value ?? "";
+  let workspaceSlug = "";
+  let errorCode = "";
+
+  try {
+    const workspace = await createGrantedWorkspace({
+      userId: session.user.id,
+      grant,
+      name: getRequiredFormValue(formData, "name"),
+      primaryCurrency: getRequiredFormValue(formData, "currency").toUpperCase(),
+      preset: toWorkspaceCreationPreset(getRequiredFormValue(formData, "preset"))
+    });
+
+    workspaceSlug = workspace.slug;
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    const known = isWorkspaceGrantError(code) || code === "missing-name" || code === "missing-currency";
+
+    if (!known) {
+      console.error("A workspace could not be created from a grant", error);
+    }
+
+    errorCode = known ? code : workspaceCopy.unavailable;
+  }
+
+  if (!workspaceSlug) {
+    redirect(`${WORKSPACE_GRANT_PATH}?error=${encodeURIComponent(errorCode || workspaceCopy.unavailable)}`);
+  }
+
+  cookieStore.delete(WORKSPACE_GRANT_COOKIE);
   redirect(`/w/${encodeURIComponent(workspaceSlug)}/parts`);
 }
 

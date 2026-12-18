@@ -91,6 +91,34 @@ export class TestIssuer {
     }
   }
 
+  /**
+   * A workspace creation grant (ADR 0045 § 6) for `who` and `slug`, signed with the issuer's
+   * published key: a valid one by default, broken in the way `options` says.
+   */
+  async signGrant(who: { sub: string }, slug: string, options: GrantOptions = {}) {
+    const now = Math.floor(Date.now() / 1000) + (options.issuedAt ?? 0);
+    const claims: Record<string, unknown> = {
+      iss: this.issuer,
+      aud: this.clientId,
+      sub: who.sub,
+      iat: now,
+      exp: now + (options.lifetime ?? 300),
+      jti: randomBytes(12).toString("base64url"),
+      oso_workspace_slug: slug,
+      ...options.claims
+    };
+
+    for (const [name, value] of Object.entries(claims)) {
+      if (value === undefined) {
+        delete claims[name];
+      }
+    }
+
+    return new SignJWT(claims)
+      .setProtectedHeader({ alg: "RS256", kid: "test-key-1", typ: options.typ ?? "oso-workspace-grant+jwt" })
+      .sign(options.unpublishedKey ? this.strayKey! : this.keys!.privateKey);
+  }
+
   private async handle(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? "/", this.issuer);
 
@@ -213,6 +241,19 @@ export class TestIssuer {
     });
   }
 }
+
+export type GrantOptions = {
+  /** The grant's header `typ`; the right one by default. */
+  typ?: string;
+  /** Overrides or removes (with `undefined`) claims of the grant. */
+  claims?: Record<string, unknown>;
+  /** Seconds from now the grant was issued; 0 by default. */
+  issuedAt?: number;
+  /** Seconds from issue to end; 300 by default. */
+  lifetime?: number;
+  /** Signs with a key that is not published (a forged grant). */
+  unpublishedKey?: boolean;
+};
 
 function json(response: ServerResponse, body: unknown) {
   response.setHeader("content-type", "application/json");

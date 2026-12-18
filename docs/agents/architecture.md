@@ -61,8 +61,9 @@ the decision — fix this file.
   instance administrator: each of them has a rule for external mode there. **Ask
   `isExternalIdentity()` / `getExternalIdentityConfig()` (`src/server/auth/identitySource.ts`), the
   one place that answers it**; never read the variable elsewhere. #552 built sign-in, admission
-  (`admission.ts`), sign-out and what external mode switches off; #553 (grant), #58 (invitation as a
-  ground) and #555 (provider access tokens) build the rest. The external-mode suite is
+  (`admission.ts`), sign-out and what external mode switches off; #553 the workspace creation grant
+  (`workspaceGrant.ts`, `grantedWorkspace.ts`; the provider's keys in `providerKeys.ts`, which #555
+  reuses); #58 (invitation as a ground) and #555 (provider access tokens) build the rest. The external-mode suite is
   `tests/integration/external-identity.test.ts` against the test issuer `tests/integration/testIssuer.ts`;
   it sets the environment before it loads the app, since the source is read once per process.
 - Registration is closed by default (#323): `src/server/auth/registration.ts` is the one place that

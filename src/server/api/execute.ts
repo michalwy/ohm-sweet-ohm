@@ -201,8 +201,15 @@ function getDomainErrorCode(error: unknown): string | null {
   return domainErrorCode.test(candidate) ? candidate : null;
 }
 
+/** Codes whose generic description would not tell the caller what to do. */
+const domainErrorMessages: Record<string, string> = {
+  // External identity mode (ADR 0045 § 6): a grant is presented only in the browser.
+  "workspace-grant-required":
+    "This installation creates a workspace only in the browser, with a grant from its sign-in provider; it cannot be created through the API or MCP."
+};
+
 function describeDomainError(code: string) {
-  return `The operation failed: ${code.replaceAll("-", " ")}.`;
+  return domainErrorMessages[code] ?? `The operation failed: ${code.replaceAll("-", " ")}.`;
 }
 
 export function internalErrorFailure(): OperationFailure {

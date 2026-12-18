@@ -1154,6 +1154,11 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
     createWorkspace: userProbe(workspaceActions.createWorkspace, ({ fresh }) => [
       form({ name: fresh("Workspace"), currency: "EUR", preset: "empty" })
     ]),
+    // In local mode, where this suite runs, no grant is valid and nothing is created; external mode's
+    // grants are covered by external-identity.test.ts.
+    createWorkspaceWithGrant: userProbe(workspaceActions.createWorkspaceWithGrant, ({ fresh }) => [
+      form({ name: fresh("Workspace"), currency: "EUR", preset: "empty" })
+    ]),
     archiveWorkspace: probe(workspaceActions.archiveWorkspace, (_c, workspaceSlug) => [workspaceSlug], {
       notInOwnWorkspace: "it would archive the first workspace"
     }),

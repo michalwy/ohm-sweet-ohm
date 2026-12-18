@@ -19,6 +19,16 @@ After sign-in, you land on **Workspaces**. This is your entry point to everythin
 - open an existing workspace
 - sign out from the header
 
+If your installation signs you in through its own identity provider, a new workspace is not created
+here. **New workspace** (when the installation offers it) takes you to your account at the provider,
+which chooses the workspace's address and sends you back to OSO with a one-time link. OSO then shows
+that address, and the name when the provider chose one too; you pick the primary currency and the
+starting data below and press **Create workspace**. You become its owner, as always. If you were not
+signed in, OSO signs you in first, even if you are not a member of any workspace yet. The link works
+once, only for the account it was made for, and only for a few minutes; otherwise OSO says why it
+cannot use it and you start again from your account. Creating a workspace through the API or MCP is
+not possible in such an installation.
+
 Think of a workspace as one workshop environment with its own parts, categories, attributes, locations, and settings.
 
 ### Starting Data Presets

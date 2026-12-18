@@ -501,7 +501,10 @@ changing, deleting included — **except**:
   is allowed, and sends them what the app itself sends;
 - **creating an API token**: a token can never create a token, so you create them in the app
   (listing and revoking them is available);
-- **members and roles**, which are not part of the API yet.
+- **members and roles**, which are not part of the API yet;
+- **creating a workspace in an installation that signs you in through its own identity provider**:
+  there a workspace is created only in the browser, with a grant from the provider, and
+  `create_workspace` / `POST /workspaces` answer `workspace-grant-required`.
 
 Webhooks are not offered either.
 

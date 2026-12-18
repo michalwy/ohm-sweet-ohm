@@ -6,6 +6,7 @@ import { prisma } from "@/server/db/prisma";
 
 import { decideAdmission, type AdmissionDecision } from "./admissionPolicy";
 import { EXTERNAL_PROVIDER_ID, externalAccountKey } from "./identitySource";
+import { hasPresentedWorkspaceGrant } from "./workspaceGrant";
 
 /**
  * The admission rule of external mode (ADR 0045 § 4) with its live inputs. It runs at every
@@ -25,8 +26,9 @@ export type Arrival = {
 };
 
 /**
- * The two grounds other issues build (ADR 0045 § *Who builds what*). Until they land, each says
- * no: #58 brings workspace invitations, #553 the workspace creation grant.
+ * The two grounds other issues build (ADR 0045 § *Who builds what*): #553 the workspace creation
+ * grant, presented in its cookie with the arrival; #58 workspace invitations, which say no until it
+ * lands.
  */
 export type AdmissionGrounds = {
   /** A pending workspace invitation for the arrival's verified email (#58). */
@@ -37,7 +39,7 @@ export type AdmissionGrounds = {
 
 export const defaultAdmissionGrounds: AdmissionGrounds = {
   hasPendingInvitation: async () => false,
-  hasValidGrant: async () => false
+  hasValidGrant: hasPresentedWorkspaceGrant
 };
 
 /** Decides whether `arrival` is let in. Reads only. */

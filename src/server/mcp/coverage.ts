@@ -43,6 +43,8 @@ const CREDENTIALS =
   "DigiKey and TME credentials are never readable or settable through the API or MCP (the owner, 2026-11-24, #79; confirmed 2026-12-16, ADR 0032).";
 const NO_TOKEN_CREATION =
   "A token can never create a token: API tokens are created only by the signed-in user in the app (the owner, 2026-12-16, ADR 0032 § 6, #352).";
+const GRANTED_WORKSPACE =
+  "In external identity mode a workspace is created only with the sign-in provider's grant (the owner, 2026-12-18, ADR 0045 § 6), and a grant is presented only in the browser, so creating a workspace from one has no tool; create_workspace refuses there with workspace-grant-required.";
 const UI_HELPER = "the owner, 2026-11-24, ADR 0030: UI-only helpers are not tools unless an agent needs them";
 
 export const serverActionCoverage: ServerActionCoverageMap = {
@@ -274,6 +276,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   },
   "src/server/workspaces/actions.ts": {
     createWorkspace: { tool: "create_workspace" },
+    createWorkspaceWithGrant: { excluded: GRANTED_WORKSPACE },
     archiveWorkspace: { tool: "archive_workspace" },
     restoreWorkspaceFromPicker: { tool: "restore_workspace" },
     scheduleWorkspaceDeletion: {
@@ -314,6 +317,7 @@ export const pageCoverage: PageCoverageMap = {
   "src/app/sign-up/page.tsx": { excluded: AUTH },
   "src/app/oauth/authorize/page.tsx": { excluded: OAUTH_CONSENT },
   "src/app/workspaces/page.tsx": { tools: ["list_workspaces"] },
+  "src/app/workspaces/new/page.tsx": { excluded: GRANTED_WORKSPACE },
   "src/app/admin/page.tsx": {
     tools: [
       "admin_list_users",
