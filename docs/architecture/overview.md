@@ -100,6 +100,42 @@ MCP coverage (#276): `src/server/mcp/coverage.ts` maps every server action to it
 exclusion with a reason, or to the area issue still pending; a unit test reads the `"use server"`
 modules and fails on an action without an entry.
 
+## Identity sources
+
+Decided, not built yet ([ADR 0045](../decisions/0045-identity-sources.md), 2026-12-18): what this
+document describes above is the **local** identity source, which is all the app has today and stays
+the default. An installation keeps its own accounts, signs people in with email and password, is its
+own OAuth authorization server and issues its own API tokens.
+
+An installation will be able to choose a second source by configuration
+(`OSO_IDENTITY_SOURCE=external`, read at start; a wrong configuration stops the process rather than
+falling back to local). It then takes identity from one **external OpenID Connect provider**, of
+which the app knows an issuer address and nothing else:
+
+- **Who someone is** comes from the provider; **what they may do** stays with memberships and roles
+  in the app, in both modes.
+- **Accounts.** No registration, sign-in form or password in the app. A person's `User` row is a
+  local record made on arrival, found only by the provider's issuer and subject (never by email),
+  with the email and name the provider reports, refreshed at every sign-in.
+- **Admission.** Only a person with a membership here, a pending workspace invitation for the
+  verified email the provider reports, or a valid workspace creation grant is let in; anyone else is
+  refused and gets no row.
+- **Sessions** are the app's own, as in local mode, but live 24 hours and are not extended.
+  Sign-out also signs the person out at the provider.
+- **Workspaces** are created only with a signed, single-use grant from the provider that fixes the
+  slug; the app still creates the workspace itself.
+- **MCP and the REST API** accept the provider's short-lived signed access tokens, which name the
+  person, the workspaces reached (a list or all) and the access level; ADR 0032's rules apply to
+  them unchanged. The app's own authorization server and API tokens are off.
+- **Administration.** Nobody is the instance administrator through sign-in: the administration
+  panel and tools are not reachable, and the registration switch and sign-up invitations do not
+  apply. The person's account pages are the provider's; the app links to them and keeps display
+  preferences.
+
+The parts are built by #552 (sign-in, the row, admission, configuration), #553 (the grant), #58
+(invitations as a ground for admission) and #555 (tokens). An existing installation stays local
+with nothing to do.
+
 ## Intended Shape
 
 - `src/app`: Next.js App Router entry points and route-level UI.

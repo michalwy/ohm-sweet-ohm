@@ -5,7 +5,9 @@
 **Amended by:** [ADR 0031](0031-oauth-for-the-mcp-connector.md) (2026-11-27: OAuth for connected
 apps) and [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16: the SDK generation, the
 protocol revisions served, workspace scope, and what is exposed). Each amended statement below says
-so.
+so. Also amended by [ADR 0045](0045-identity-sources.md) (2026-12-18): personal API tokens are the
+*local* identity source's; in *external* mode the app issues none and both the REST API and MCP
+accept the provider's access tokens (ADR 0045 § 7), once #555 has built it.
 
 Decided by the owner on 2026-11-24 in the project conversation, recorded in the *Public API and
 MCP* milestone (tracking #79, issues #270–#287) and written down here by #270. Every decision below

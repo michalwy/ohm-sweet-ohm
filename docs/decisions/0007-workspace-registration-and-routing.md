@@ -2,7 +2,12 @@
 
 ## Status
 
-Accepted
+Accepted. Amended 2026-12-18 by [ADR 0045](0045-identity-sources.md): registration, and creating a
+workspace under a slug generated from its name, are the *local* identity source's. In *external*
+mode there is no registration in the app, a person is let in by ADR 0045's admission rule, and a
+workspace is created only with the provider's grant, which fixes the slug. Routing, the landing
+pages and authorization by `workspaceId` are the same in both. Until #552 and #553 merge, this ADR
+is all the app does.
 
 ## Context
 

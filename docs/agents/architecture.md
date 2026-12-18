@@ -55,6 +55,12 @@ the decision — fix this file.
   `src/server/parts/partValueSort.ts`). `tests/unit/serverActionModules.test.ts` fails when a
   `"use server"` module exports a function that takes a transaction client.
 - Authentication is Better Auth (ADR 0006); do not reintroduce development current-user shortcuts.
+- **Identity sources (ADR 0045, decided 2026-12-18, not built yet):** an installation is *local*
+  (today's accounts, the default) or *external* (one OpenID Connect provider, chosen by
+  `OSO_IDENTITY_SOURCE`). Read ADR 0045 before touching sign-in, registration, sessions, workspace
+  creation, the OAuth server, API tokens or the instance administrator: each of them has a rule for
+  external mode there, and #552, #553, #58 and #555 build them. Until those merge, the code has
+  only the local source.
 - Registration is closed by default (#323): `src/server/auth/registration.ts` is the one place that
   answers it (config default `OSO_AUTH_ALLOW_SIGN_UP=1` to open; the first account on an empty
   instance is always allowed; the admin panel's runtime setting, `InstanceSettings.registrationOpen`

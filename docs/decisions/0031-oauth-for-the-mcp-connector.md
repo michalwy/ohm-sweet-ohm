@@ -5,7 +5,10 @@
 **Amended by:** [ADR 0032](0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16: a grant reaches a
 chosen set of workspaces or all of them, and tools take a workspace), and #358 (2026-12-16: clients
 may identify themselves by a Client ID Metadata Document; a loopback redirect URI matches on any
-port). Each amended statement below says so.
+port). Each amended statement below says so. Also amended by
+[ADR 0045](0045-identity-sources.md) (2026-12-18): everything here is the *local* identity source's.
+In *external* mode this authorization server is off and MCP accepts the provider's access tokens
+(ADR 0045 § 7), once #555 has built it.
 
 The owner asked for this on 2026-11-27 (#322): the MCP server works as a claude.ai custom connector
 over Streamable HTTP at `<public URL>/api/mcp`, with OAuth 2.1 — dynamic client registration, PKCE,
@@ -21,6 +24,9 @@ of scope. Everything else below is #322's reading, not the owner's.
 The app is its own OAuth 2.1 authorization server and the MCP server its only protected resource,
 both on the public URL (`BETTER_AUTH_URL`, the one public URL setting); there is no new secret and
 no new setting.
+*Amended 2026-12-18 by [ADR 0045](0045-identity-sources.md) § 7: in local mode. In external mode
+the provider is the authorization server, every address in the table below but the protected
+resource metadata answers not found, and the REST API is a protected resource as well (#555).*
 
 | What | Where |
 | --- | --- |
