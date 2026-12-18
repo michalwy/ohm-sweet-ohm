@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/michalwy/ohm-sweet-ohm/security/policy
+    about: Never report a vulnerability in a public issue. Read the security policy and report it privately.

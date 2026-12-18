@@ -132,6 +132,8 @@ project conversation, never made or described here.
 - Database schema changes are product decisions. Migrations are generated with
   `pnpm exec prisma migrate dev --create-only --name <name>`; never run `prisma migrate dev`,
   `prisma migrate reset` or `prisma db push`. → `testing.md`
+- A schema change works with the code of the release before it: expand first (only add), contract
+  later (drop, rename or tighten in a later release). → `testing.md` § *Migrations*
 - Part attribute values survive category changes. → `architecture.md`
 - Dialogs are built on `src/app/dialog-shell.tsx`, and nothing inside one uses React `autoFocus` — it
   freezes the browser. → `ui.md`

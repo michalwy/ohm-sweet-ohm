@@ -70,6 +70,15 @@ If you are setting up a new workspace, this sequence usually works best:
   supplier, status and number of items for a purchase order; name, description and number of items
   for a shopping list. Click the icon to open that record.
 
+## Feedback And Support
+
+If you run your own installation and something does not work, or you have an idea, open an issue on
+GitHub with one of the [issue forms](https://github.com/michalwy/ohm-sweet-ohm/issues/new/choose).
+Include your OSO version and how it is installed, and never paste secrets or private data.
+
+To report a security vulnerability, do not open an issue. Follow the
+[security policy](../../SECURITY.md) and report it privately.
+
 ## Guide Sections
 
 - [Workspaces](workspaces.md) — sign in, create, archive, restore, delete workspaces

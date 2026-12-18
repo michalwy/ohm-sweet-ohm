@@ -1,0 +1,56 @@
+name: Bug report
+description: Something does not work as it should.
+labels: ["needs-triage", "bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Do not paste secrets or private data** (passwords, API tokens, keys,
+        supplier credentials, personal details) in this form or in attached logs; remove them first.
+        To report a security vulnerability, do not open an issue: see the
+        [security policy](https://github.com/michalwy/ohm-sweet-ohm/security/policy).
+  - type: input
+    id: version
+    attributes:
+      label: OSO version
+      description: The release tag (for example v0.24.0), or the commit if you run from source.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How OSO is installed
+      options:
+        - Prebuilt container image (docker-compose.prod.yml)
+        - Local Docker Compose (docker-compose.yml)
+        - From source (local development)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or error messages
+      description: Remove secrets and private data first.
+      render: text
