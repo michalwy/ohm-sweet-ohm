@@ -72,7 +72,9 @@ A tool can also point at an **MCP App view** (#355, [ADR 0033](../decisions/0033
 Apps render in the conversation — a read-only parts and stock table for `list_parts`, the design
 shortage for `analyze_shortage` (#359), which can add what is missing to a shopping list through
 `add_shopping_list_items`, and a build's pick list for `get_build_pick_list` (#360), whose ticks
-assemble designators through `assemble_build_designator`. Tool results are unchanged by them.
+assemble designators through `assemble_build_designator`, and a purchase order for
+`get_purchase_order` (#356), whose ticked lines are received through `receive_purchase_order_items`.
+Tool results are unchanged by them.
 
 [ADR 0032](../decisions/0032-mcp-sdk-v2-and-workspace-scope.md) (2026-12-16) moved the MCP server to the
 SDK's second generation, `@modelcontextprotocol/server` (#345), which serves protocol revision

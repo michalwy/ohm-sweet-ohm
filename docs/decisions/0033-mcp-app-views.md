@@ -149,6 +149,40 @@ assembling, by the owner's decision recorded in #360.
 - The view's pure part (`OsoBuildPickList`: grouping, progress, the assemble call's arguments) runs
   without a page; the integration suite runs it against a real started build.
 
+### 8. The purchase order receiving view (#356)
+
+`get_purchase_order` → `ui://ohm-sweet-ohm/purchase-order-receive`, a receiving form, by the owner's
+decision recorded in #356 (2026-12-16: "receive PO" is one of the three further views).
+
+- **What it shows** is the tool's order, as the app's **Receive items** dialog shows it: the open
+  lines (ordered minus received), each with a quantity (the open quantity) and a location. The
+  location is preselected as the dialog does: the part's default location, else the workspace's
+  default location (`get_workspace`); the choices are `list_locations`' assignable, unarchived
+  locations, by path. A free-text line has no location, as in the dialog.
+- **Receiving** calls `receive_purchase_order_items`, the tool behind the dialog, with exactly the
+  lines, quantities and locations the form shows when **Receive** is pressed, and the browser's
+  time zone (the receipt day, as the dialog sends it). The tool's rules apply (over-delivery,
+  divisible quantities, archived locations, the receipt day's exchange rate, permissions, the
+  connection's scope and access); the view checks only that a ticked line has a quantity above
+  zero and, for a part, a location. Then it reads `get_purchase_order` again.
+- **(reading)** Only **ticked** lines are received; changing a line's quantity or location ticks it,
+  and a header box ticks every line. The dialog receives every line with a quantity, but a form
+  prefilled with every open quantity would receive the whole order on one click; in the
+  conversation the user says what arrived.
+- **(reading)** **One call per ticked line**, each with its own `requestId`, so every line shows its
+  own result (received, an over-delivery, or the refusal) and a refused line does not hold back the
+  others. The tool is all or nothing per call; the dialog's all-or-nothing save is kept per line.
+  The id makes a line's retry by the host safe; a press of **Receive** again sends a new one.
+- **(reading)** No exchange-rate field: a missing rate is the tool's error, shown on the line; where
+  the host answers elicitation, the server asks for it (ADR 0044) as for any call.
+- **(reading)** Only an **Ordered** order can be received, as the tool allows; any other status is
+  shown with nothing to tick.
+- **(reading)** Only `get_purchase_order` points at the view: `receive_purchase_order_items` returns
+  the receipt, not the order, and `list_purchase_orders` lists many orders.
+- The view's pure part (`OsoPurchaseOrderReceive`: open lines, preselection, the receive call's
+  arguments) runs without a page; the integration suite runs it against a real ordered order and
+  receives through the tool what the form would send.
+
 ## Rejected
 
 - **Loading the SDK from a CDN** (Claude's quickstart does): a third party in the view's supply chain
@@ -167,7 +201,7 @@ assembling, by the owner's decision recorded in #360.
 - Adding a view (#356, #359, #360) is a `views.ts` entry, a script using `OsoMcpView`, and `view` on
   its tool. Views that change data need their own decision: the pilot's "read-only" is the pilot's
   (#359's decision: the shortage view adds to a shopping list, § 6; #360's: the pick list view
-  assembles ticked designators, § 7).
+  assembles ticked designators, § 7; #356's: the receiving view receives ticked lines, § 8).
 - A host that supports MCP Apps shows the table; every other client sees no change, except the
   `resources` capability and the tool's `_meta` in `tools/list` (`tests/integration/records/`).
 - An ext-apps update that changes the bundle's shape fails the unit tests.
@@ -194,3 +228,8 @@ assembling, by the owner's decision recorded in #360.
   view starts again from its HTML when it loads again, so anything to keep is stored on the server —
   why a tick is recorded by a tool (§ 7). They advise visible controls over menus, so the pick list
   view's filter is a pair of buttons, not a select. No difference that changes § 1–6.
+- Re-checked for #356 on 2026-12-18: ext-apps **2.2.0** was released on 2026-12-16 (npm's `latest`
+  tag now names it); this server stays on the pinned 2.1.0, whose bundle the unit tests check, and
+  moving to 2.2.0 is a dependency update of its own (its release notes were not read for this
+  view). The receiving view uses only what the other views use (`callServerTool`, `openLink`, the
+  tool result). No difference that changes § 1–7.

@@ -382,6 +382,34 @@ Assembling is the only change the view makes. It needs a connection that may wri
 role must allow it; otherwise the view shows the refusal. Claude Code and other clients that do not
 show such views get the same pick list as text, as before.
 
+#### Receiving a purchase order in the conversation
+
+When Claude opens a purchase order through the connector (for example *"The DigiKey order arrived,
+let's receive it"*), claude.ai and Claude Desktop can show it as an **interactive receiving form**,
+like the order's **Receive items** dialog in OSO:
+
+- **Open lines**: every line not yet received in full, with **Ordered**, **Received** so far and
+  **Open**. **Quantity** starts at what is open, and **Location** at the part's default location,
+  or the [workspace default location](inventory.md#workspace-default-location) when the part has
+  none. A free-text line (no part) is received without a location, as in OSO.
+- **Choose what arrived**: tick the lines that came, or tick the box in the header for all of them.
+  Changing a line's quantity or location ticks it. Lines you do not tick are not received.
+- **Receive N lines** receives each ticked line on its own: every line shows its own result, so a
+  line that is refused (for example a fraction of a part counted in whole units) does not hold back
+  the others; correct it and receive it again. More than is open is allowed and marked as an
+  [over-delivery](purchasing.md#receiving-items) before you receive.
+- After receiving, the view reloads the order: received lines move to **Received now**, and the
+  order becomes **Received** once every line is in. **Open in OhmSweetOhm** opens the order in OSO.
+- Only an **Ordered** order can be received. A draft shows that it must be marked ordered first;
+  a received, closed or cancelled order shows that nothing more can be received.
+
+Receiving is the only change the view makes, and it books exactly what the form showed: the same
+stock receipts, costs and exchange rate as receiving in OSO. When the rate for the order's currency
+on the receipt day is missing, the line shows the error, or Claude asks you for the rate where it
+can ([When OSO asks you during a call](#when-oso-asks-you-during-a-call)). It needs a connection
+that may write purchase orders, and your role must allow it; otherwise the view shows the refusal.
+Claude Code and other clients that do not show such views get the same order as text, as before.
+
 ### Claude plugin
 
 A **plugin** bundles the same connection with **skills**: short instructions that teach Claude
