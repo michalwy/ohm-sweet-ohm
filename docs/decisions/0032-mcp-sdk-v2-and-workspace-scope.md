@@ -144,6 +144,10 @@ server, stable tool names. This ADR keeps all of them.
 - **The scope is chosen on the consent screen**, with the access level, and shown in Settings →
   Connected apps. It lives on the grant, in the app's database; it is not encoded in the token or in
   an OAuth scope string, so changing a grant takes effect on the next call (reading).
+  *Amended 2026-12-18 by [ADR 0045](0045-identity-sources.md) § 7: in local mode. In external
+  identity mode the app holds no grant, so the scope and the access level travel in the provider's
+  access token, which lives an hour at most; everything else in this section applies to such a
+  token unchanged (#555).*
 - **Every workspace tool takes an optional `workspace`: the workspace's slug or id** (#348).
   - The connection reaches exactly one workspace: the argument may be left out. A connection made
     before #348 is such a connection and keeps working with no change on the client's side.

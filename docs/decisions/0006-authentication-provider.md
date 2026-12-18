@@ -2,7 +2,10 @@
 
 ## Status
 
-Accepted
+Accepted. Amended 2026-12-18 by [ADR 0045](0045-identity-sources.md): what this ADR describes is the
+*local* identity source, the default. An installation configured for the *external* source takes
+identity from an OpenID Connect provider and has no email and password authentication of its own.
+ADR 0045 decides that and builds nothing; until #552 merges, this ADR is all the app does.
 
 ## Context
 
