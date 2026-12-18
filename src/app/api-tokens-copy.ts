@@ -67,6 +67,7 @@ export const apiTokensCopy = {
   errorWorkspace: "Choose at least one of your active workspaces, or all of them.",
   errorExpiry: "The expiry must be in the future.",
   errorFeedbackTriage: "Only an instance administrator can create a feedback triage token.",
+  errorFeedbackTriageDisabled: "In-app feedback is off on this instance, so there is nothing for a feedback triage token to do.",
   errorNotFound: "This token no longer exists."
 };
 

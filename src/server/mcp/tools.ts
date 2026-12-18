@@ -412,3 +412,20 @@ const FEEDBACK_TRIAGE_TOOLS: ReadonlySet<string> = new Set([
 export function isFeedbackTriageTool(tool: McpTool): boolean {
   return FEEDBACK_TRIAGE_TOOLS.has(tool.implementation.operation.name);
 }
+
+/**
+ * Every feedback tool (#546): the member's (sending and following their own reports) and the
+ * administrator's. None is offered while in-app feedback is off (`feedbackSetting.ts`).
+ */
+const FEEDBACK_TOOLS: ReadonlySet<string> = new Set([
+  "send_feedback",
+  "list_my_feedback",
+  "get_my_feedback",
+  "comment_on_my_feedback",
+  "reopen_my_feedback",
+  ...FEEDBACK_TRIAGE_TOOLS
+]);
+
+export function isFeedbackTool(tool: McpTool): boolean {
+  return FEEDBACK_TOOLS.has(tool.implementation.operation.name);
+}

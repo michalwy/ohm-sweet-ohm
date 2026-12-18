@@ -14,6 +14,7 @@ import {
 } from "./feedbackAttachmentPolicy";
 import { createFixedWindowLimiter, FEEDBACK_RATE_LIMIT } from "./feedbackPolicy";
 import { submitFeedback, type FeedbackAttachmentUpload, type SubmitFeedbackError } from "./feedbackReports";
+import { FEEDBACK_DISABLED, isFeedbackEnabled } from "./feedbackSetting";
 
 /** Room for the form's own text and the multipart boundaries around 20 MB of files. */
 const MAX_REQUEST_BYTES = FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES + 1024 * 1024;
@@ -24,7 +25,7 @@ const reading = createConcurrencyGate(FEEDBACK_UPLOAD_CONCURRENCY);
 
 export type FeedbackUploadResult = {
   status: number;
-  body: { ok: true } | { ok: false; error: SubmitFeedbackError | "forbidden" | "unavailable" };
+  body: { ok: true } | { ok: false; error: SubmitFeedbackError | typeof FEEDBACK_DISABLED | "forbidden" | "unavailable" };
 };
 
 /**
@@ -34,13 +35,19 @@ export type FeedbackUploadResult = {
  * The request must carry the dialog's header and must not come from another site
  * (`Sec-Fetch-Site`), so another page cannot send a report as a signed-in user.
  *
- * Before a byte of the body is read (#536): a size the request announces must be within the limits;
+ * Refused with 404 `feedback-disabled` while in-app feedback is off (#546). Before a byte of the
+ * body is read (#536): a size the request announces must be within the limits;
  * the reporter must be signed in (an anonymous report is text only, through the server action) and
  * within their rate limit; and one of the few reading slots must be free. The body is then read
  * with its size counted as it arrives, so a body over the limit — announced or not — is cut off at
  * the limit, not buffered whole.
  */
 export async function submitFeedbackUpload(request: Request): Promise<FeedbackUploadResult> {
+  // Off (#546), the endpoint refuses before it looks at anything else.
+  if (!isFeedbackEnabled()) {
+    return { status: 404, body: { ok: false, error: FEEDBACK_DISABLED } };
+  }
+
   const site = request.headers.get("sec-fetch-site");
 
   if (request.headers.get(FEEDBACK_UPLOAD_HEADER) !== "1" || (site !== null && site !== "same-origin")) {

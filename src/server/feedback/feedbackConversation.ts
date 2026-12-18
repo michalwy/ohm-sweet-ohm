@@ -20,6 +20,7 @@ import {
   type FeedbackCommentView,
   type FeedbackReportDetail
 } from "./feedbackReports";
+import { requireFeedbackEnabled } from "./feedbackSetting";
 
 /**
  * The conversation on a feedback report (#514, ADR 0041): an administrator's comments, and what a
@@ -50,6 +51,8 @@ export async function addAdminFeedbackComment(
   input: { body: string; status?: FeedbackStatus },
   now: Date = new Date()
 ): Promise<FeedbackReportDetail> {
+  requireFeedbackEnabled();
+
   const body = commentBody(input.body);
 
   await prisma.$transaction(async (tx) => {
@@ -121,6 +124,8 @@ export async function listMyFeedback(
   userId: string,
   { limit = 50, now = new Date() }: { limit?: number; now?: Date } = {}
 ): Promise<{ reports: MyFeedbackSummary[]; total: number }> {
+  requireFeedbackEnabled();
+
   const build = getBuildCommitDate();
   const [rows, total] = await Promise.all([
     prisma.feedbackReport.findMany({
@@ -148,6 +153,8 @@ export async function listMyFeedback(
 
 /** One of the reporter's own reports with its conversation (#514); throws `feedback-not-found`. */
 export async function getMyFeedback(userId: string, reportId: string, now: Date = new Date()): Promise<MyFeedbackDetail> {
+  requireFeedbackEnabled();
+
   const row = await prisma.feedbackReport.findFirst({
     where: { id: reportId, userId },
     select: {
@@ -205,6 +212,8 @@ export async function commentOnMyFeedback(
   body: string,
   now: Date = new Date()
 ): Promise<MyFeedbackDetail> {
+  requireFeedbackEnabled();
+
   const text = commentBody(body);
 
   await prisma.$transaction(async (tx) => {
@@ -244,6 +253,8 @@ export async function reopenMyFeedback(
   body: string,
   now: Date = new Date()
 ): Promise<MyFeedbackDetail> {
+  requireFeedbackEnabled();
+
   const text = commentBody(body);
 
   await prisma.$transaction(async (tx) => {

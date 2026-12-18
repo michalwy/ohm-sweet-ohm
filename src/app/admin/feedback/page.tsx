@@ -14,6 +14,7 @@ import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { FEEDBACK_STATUSES } from "@/server/feedback/feedbackPolicy";
 import { listFeedbackReports } from "@/server/feedback/feedbackReports";
+import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,11 @@ export default async function AdminFeedbackPage({
 }: {
   searchParams?: Promise<{ status?: string; attention?: string }>;
 }) {
+  // Off (#546), feedback pages do not exist; stored reports are kept for when it is turned on.
+  if (!isFeedbackEnabled()) {
+    notFound();
+  }
+
   if (!(await getCurrentSession())) {
     redirect("/sign-in");
   }

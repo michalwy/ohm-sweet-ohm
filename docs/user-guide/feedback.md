@@ -4,8 +4,23 @@ title: Sending feedback
 
 # Sending feedback
 
-**Send feedback** tells the people who build OhmSweetOhm about a problem, an idea or a question,
-from wherever you are in the app.
+**Send feedback** tells the people who run your OhmSweetOhm installation about a problem, an idea or
+a question, from wherever you are in the app.
+
+## Only where it is turned on
+
+In-app feedback is a setting of the installation, and it is **off by default**
+(`OSO_FEEDBACK_ENABLED`, see the [Deployment guide](deployment.md#in-app-feedback)). A report sent in
+the app is stored in that installation's own database, so it helps only where the person who runs it
+reads and answers the reports.
+
+While it is off, there is no **Send feedback** and no **My feedback** anywhere in the app, and no
+feedback tool over MCP. In their place a plain **Report an issue on GitHub** link opens the project's
+[new-issue page](https://github.com/michalwy/ohm-sweet-ohm/issues/new); nothing is filled in and
+nothing is sent from the app. Reports sent while it was on are kept, and are there again when it is
+turned back on.
+
+The rest of this page describes an installation where it is on.
 
 ## Where to find it
 

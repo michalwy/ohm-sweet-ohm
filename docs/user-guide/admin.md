@@ -131,6 +131,12 @@ only; give them a workspace with **Attach an account** (above), or they create t
 
 ## Feedback
 
+Only while in-app feedback is turned on (`OSO_FEEDBACK_ENABLED=1`, see the
+[Deployment guide](deployment.md#in-app-feedback)); it is off by default. While it is off the panel has
+no **Feedback** section, the feedback pages and tools are gone, a **Feedback triage** token cannot be
+created and an existing one is offered no tool. Stored reports are kept and come back when it is
+turned on.
+
 Reports people send with **Send feedback** (see [Sending feedback](feedback.md)) are listed under
 **Feedback** in the panel — the card shows how many **need attention**: new reports, and those whose
 reporter wrote last (marked **Reporter replied** in the list). The list shows each report's time,

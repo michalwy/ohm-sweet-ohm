@@ -7,6 +7,9 @@ import { prisma } from "../../src/server/db/prisma";
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
 
+// In-app feedback is on for this suite (#546); the off state has its own suite, feedback-setting.test.ts.
+process.env.OSO_FEEDBACK_ENABLED = "1";
+
 /**
  * What an MCP client sees on the wire, recorded (#345).
  *

@@ -17,6 +17,9 @@ import { FEEDBACK_ANONYMOUS_RATE_LIMIT } from "../../src/server/feedback/feedbac
 import { getFeedbackReport, submitFeedback } from "../../src/server/feedback/feedbackReports";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
+// In-app feedback is on for this suite (#546); the off state has its own suite, feedback-setting.test.ts.
+process.env.OSO_FEEDBACK_ENABLED = "1";
+
 /** Files sent with feedback (#515): the upload, the limits, serving them, and the MCP tools. */
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);

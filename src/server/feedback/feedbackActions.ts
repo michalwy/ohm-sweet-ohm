@@ -8,6 +8,7 @@ import { getCurrentSession } from "@/server/auth/currentContext";
 
 import { feedbackClientKey } from "./feedbackAttachmentPolicy";
 import { submitFeedback, type SubmitFeedbackError } from "./feedbackReports";
+import { FEEDBACK_DISABLED } from "./feedbackSetting";
 
 /**
  * "Send feedback" (#325), for anyone: signed in, or anonymous on the sign-in and sign-up pages. The
@@ -15,7 +16,9 @@ import { submitFeedback, type SubmitFeedbackError } from "./feedbackReports";
  * says only whether the report was saved — nothing about any report can be read back here.
  */
 
-export type SubmitFeedbackResult = { ok: true } | { ok: false; error: SubmitFeedbackError | "unavailable" };
+export type SubmitFeedbackResult =
+  | { ok: true }
+  | { ok: false; error: SubmitFeedbackError | typeof FEEDBACK_DISABLED | "unavailable" };
 
 export async function submitFeedbackAction(submission: unknown): Promise<SubmitFeedbackResult> {
   try {
@@ -29,6 +32,10 @@ export async function submitFeedbackAction(submission: unknown): Promise<SubmitF
 
     return { ok: true };
   } catch (error) {
+    if (error instanceof Error && error.message === FEEDBACK_DISABLED) {
+      return { ok: false, error: FEEDBACK_DISABLED };
+    }
+
     if (error instanceof Error && (error.message === "invalid-feedback" || error.message === "feedback-rate-limited")) {
       return { ok: false, error: error.message === "invalid-feedback" ? "invalid-feedback" : "feedback-rate-limited" };
     }

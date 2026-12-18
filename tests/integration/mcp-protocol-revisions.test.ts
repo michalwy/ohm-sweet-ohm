@@ -15,6 +15,10 @@ import { decideAuthorization, getOAuthBaseUrl } from "../../src/server/oauth/oau
 import { oauthUrls, pkceS256Challenge } from "../../src/server/oauth/oauthValues";
 import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
 
+// In-app feedback is on here (#546), so the full tool catalogue is offered; with it off, the
+// feedback tools are left out (feedback-setting.test.ts).
+process.env.OSO_FEEDBACK_ENABLED = "1";
+
 /**
  * Both generations of the MCP protocol on one address (#346, ADR 0032 § 2).
  *

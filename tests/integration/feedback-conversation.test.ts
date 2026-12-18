@@ -23,6 +23,9 @@ import {
 } from "../../src/server/feedback/feedbackReports";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
+// In-app feedback is on for this suite (#546); the off state has its own suite, feedback-setting.test.ts.
+process.env.OSO_FEEDBACK_ENABLED = "1";
+
 /** Following a feedback report (#514): the conversation, the reporter's statuses, reopening, delivery. */
 
 const endpoint = new URL("http://localhost/api/mcp");

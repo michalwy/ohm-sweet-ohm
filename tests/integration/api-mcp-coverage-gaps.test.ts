@@ -23,6 +23,9 @@ import { decideAuthorization, getOAuthBaseUrl } from "../../src/server/oauth/oau
 import { oauthUrls, pkceS256Challenge } from "../../src/server/oauth/oauthValues";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
+// In-app feedback is on for this suite (#546); the off state has its own suite, feedback-setting.test.ts.
+process.env.OSO_FEEDBACK_ENABLED = "1";
+
 /**
  * The coverage gaps closed by #352: sending feedback, the API-token and connected-app lists with
  * revoking and disconnecting, and the supplier set-up status — each through a real MCP client

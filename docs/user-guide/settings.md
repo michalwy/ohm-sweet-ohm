@@ -29,7 +29,8 @@ Select **Create token** and fill in:
   - **Read-only** — read everything you can read in those workspaces;
   - **Read-write** — read and change everything you can in those workspaces;
   - **Custom** — only the permissions you tick;
-  - **Feedback triage** — offered to the instance's administrator only: for an assistant that
+  - **Feedback triage** — offered to the instance's administrator only, and only while in-app
+    feedback is on ([Sending feedback](feedback.md#only-where-it-is-turned-on)): for an assistant that
     triages in-app feedback. Over MCP it gets the feedback tools of
     [Instance administration](admin.md#from-claude-mcp) and nothing else — no workspace data, no
     other administration tool — and the REST API refuses it. The workspaces you choose make no

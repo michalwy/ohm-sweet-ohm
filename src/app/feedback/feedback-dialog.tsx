@@ -14,6 +14,7 @@ import {
   openDialog
 } from "@/app/dialog-shell";
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
+import { linkButtonClass, sidebarButtonClass } from "@/app/feedback/feedback-entry-classes";
 import { submitFeedbackAction, type SubmitFeedbackResult } from "@/server/feedback/feedbackActions";
 import {
   attachmentLimitError,
@@ -97,10 +98,6 @@ async function sendWithFiles(submission: object, files: File[]): Promise<SubmitF
   return (await response.json().catch(() => ({ ok: false, error: "unavailable" }))) as SubmitFeedbackResult;
 }
 
-const sidebarButtonClass =
-  "mb-2 flex min-h-10 w-full items-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-left text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2";
-const linkButtonClass =
-  "text-xs text-[var(--color-text-muted)] underline-offset-2 transition hover:text-[var(--color-text-secondary)] hover:underline focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)]";
 const fieldClass =
   "min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]";
 

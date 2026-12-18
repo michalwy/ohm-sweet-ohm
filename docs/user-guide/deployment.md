@@ -61,6 +61,20 @@ first account) can open or close registration at runtime in the
 An instance that already has accounts and is updated to this version starts with registration closed.
 Existing accounts, sessions and API tokens keep working.
 
+## In-app feedback
+
+In-app feedback ([Sending feedback](feedback.md)) is **off by default**. A report sent in the app is
+stored in this installation's own database: it reaches you, the operator, and nobody else. While it
+is off, the app shows a **Report an issue on GitHub** link to the project's issues instead, and
+`POST /api/feedback` and the feedback MCP tools are not there.
+
+Turn it on only if you read and answer the reports people send: add `OSO_FEEDBACK_ENABLED=1` to
+`.env` and apply it as described below. The install script does not ask about it.
+
+An installation that had feedback before this setting existed shows the GitHub link after it updates,
+until the setting is added. Its stored reports are kept, and are there again once it is on. Turning
+it off later keeps them the same way.
+
 ## Everyday Management
 
 Run these from the install directory. They read the compose file list from `.env`
@@ -161,7 +175,7 @@ the same setting: OSO builds its sign-in addresses for connected apps from `BETT
 claude.ai reaches them from the internet — `/api/mcp`, `/.well-known/…`, `/oauth/authorize` and
 `/api/oauth/…` must all be forwarded to the app, as a proxy forwarding everything does.
 
-Feedback from people who are not signed in is rate-limited by their network address, read from the
+With in-app feedback on, feedback from people who are not signed in is rate-limited by their network address, read from the
 **last** value of `X-Forwarded-For` — the one your proxy appends (`$proxy_add_x_forwarded_for` in
 the nginx example). A proxy that replaces the header instead, or none at all, leaves the per-address
 limit to whatever the client claims; the instance-wide limit on such reports still holds

@@ -21,6 +21,10 @@ import { prisma } from "../../src/server/db/prisma";
 import { adminMcpTools } from "../../src/server/mcp/tools";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
+// In-app feedback is on here (#546), so the full tool catalogue is offered; with it off, the
+// feedback tools are left out (feedback-setting.test.ts).
+process.env.OSO_FEEDBACK_ENABLED = "1";
+
 /** The instance admin panel and the admin MCP tools (#324). */
 
 const endpoint = new URL("http://localhost/api/mcp");

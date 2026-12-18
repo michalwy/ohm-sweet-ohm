@@ -7,6 +7,7 @@ import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { feedbackAttachmentPath } from "@/server/feedback/feedbackAttachmentPaths";
 import { getFeedbackReport } from "@/server/feedback/feedbackReports";
+import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,11 @@ function ContextRow({ label, value }: { label: string; value: string | null | un
  * conversation with its reporter (#514).
  */
 export default async function AdminFeedbackReportPage({ params }: { params: Promise<{ feedbackId: string }> }) {
+  // Off (#546), feedback pages do not exist; stored reports are kept for when it is turned on.
+  if (!isFeedbackEnabled()) {
+    notFound();
+  }
+
   if (!(await getCurrentSession())) {
     redirect("/sign-in");
   }

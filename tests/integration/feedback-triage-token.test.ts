@@ -12,6 +12,9 @@ import { REPORTER_TEXT_NOTICE } from "../../src/server/feedback/feedbackApi";
 import { submitFeedback } from "../../src/server/feedback/feedbackReports";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
+// In-app feedback is on for this suite (#546); the off state has its own suite, feedback-setting.test.ts.
+process.env.OSO_FEEDBACK_ENABLED = "1";
+
 /** A feedback triage token (#537): the feedback administration tools over MCP, and nothing else. */
 
 const endpoint = new URL("http://localhost/api/mcp");

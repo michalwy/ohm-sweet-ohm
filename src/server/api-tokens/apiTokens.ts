@@ -18,6 +18,7 @@ import {
   isWellFormedApiToken
 } from "@/server/api-tokens/apiTokenValue";
 import { prisma } from "@/server/db/prisma";
+import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 /**
  * Personal API tokens (ADR 0030, #273). A token belongs to one user, reaches a chosen set of that
@@ -77,6 +78,7 @@ export type ApiTokenError =
   | "api-token-invalid-permission"
   | "api-token-expiry-in-past"
   | "api-token-feedback-triage-admin-only"
+  | "api-token-feedback-triage-disabled"
   | "workspace-not-found"
   | "api-token-not-found";
 
@@ -192,6 +194,11 @@ export async function createApiToken(
     if (permissions.length === 0) {
       throw new ApiTokenDomainError("api-token-permissions-required");
     }
+  }
+
+  // No triage token while in-app feedback is off (#546): there would be no tool for it to use.
+  if (input.access === FEEDBACK_TRIAGE_ACCESS && !isFeedbackEnabled()) {
+    throw new ApiTokenDomainError("api-token-feedback-triage-disabled");
   }
 
   // Only an instance administrator triages feedback, so only one makes a triage token (#537).
