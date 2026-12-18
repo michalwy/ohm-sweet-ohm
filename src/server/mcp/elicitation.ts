@@ -16,7 +16,7 @@ import type { OperationError } from "@/server/api/operations";
 import { executeOperation } from "@/server/api/execute";
 import { deriveKey } from "@/server/auth/authSecret";
 import { parsePositiveRate, type SuppliedExchangeRate } from "@/server/currency/exchangeRates";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { listLocationsImplementation } from "@/server/inventory/locationApi";
 import { getPurchaseOrderImplementation } from "@/server/purchase-orders/purchaseOrderApi";
 
@@ -332,7 +332,7 @@ export async function fillReceivingLocations(
     };
   }
 
-  const workspace = await prisma.workspace.findUnique({
+  const workspace = await workspaceDb(actor.workspace.id).workspace.findUnique({
     where: { id: actor.workspace.id },
     select: { defaultLocationId: true }
   });

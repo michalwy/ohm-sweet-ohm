@@ -28,7 +28,7 @@ async function loadApp() {
       import("../../src/server/auth/identitySource"),
       import("../../src/app/api/auth/[...all]/route"),
       import("../../src/app/sign-in/start/route"),
-      import("../../src/server/db/prisma"),
+      import("./ownerPrisma"),
       import("../../src/server/admin/instanceAdmin"),
       import("../../src/server/auth/registration"),
       import("../../src/server/auth/signUpInvitations"),

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { Prisma } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import {
   createInventoryEntry,
   createInventoryEntryWithinTx,

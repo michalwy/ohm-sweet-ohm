@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { getPartCategories } from "@/server/parts/categories";
 import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
@@ -148,7 +148,7 @@ export async function getPartsListPage(
   const pageSize = getListPageSize(input.pageSize);
   const [categories, totalCount] = await Promise.all([
     getPartCategories(context.workspace.id),
-    prisma.part.count({
+    workspaceDb(context.workspace.id).part.count({
       where: {
         workspaceId: context.workspace.id,
         ...getArchivedWhere(input.archivedFilter)
@@ -160,7 +160,7 @@ export async function getPartsListPage(
   );
 
   if (input.pinnedId) {
-    const part = await prisma.part.findFirst({
+    const part = await workspaceDb(context.workspace.id).part.findFirst({
       where: { id: input.pinnedId, workspaceId: context.workspace.id },
       select: partListSelect
     });
@@ -382,7 +382,7 @@ export async function getPartsListPage(
       ? { AND: [baseWhere, getPartsCursorWhere(cursor)] }
       : baseWhere;
     const [parts, filteredCount] = await Promise.all([
-      prisma.part.findMany({
+      workspaceDb(context.workspace.id).part.findMany({
         where,
         orderBy: [
           { manufacturer: { name: "asc" } },
@@ -392,7 +392,7 @@ export async function getPartsListPage(
         take: pageSize + 1,
         select: partListSelect
       }),
-      prisma.part.count({ where: baseWhere })
+      workspaceDb(context.workspace.id).part.count({ where: baseWhere })
     ]);
     const pageParts = parts.slice(0, pageSize);
     const valueAttributeIdsByCategoryId = await getValueAttributeIdsByCategoryId({
@@ -515,13 +515,13 @@ async function getDecimalFieldSortedPartsListPage({
     : null;
   const where = cursorWhere ? { AND: [baseWhere, cursorWhere] } : baseWhere;
   const [parts, filteredCount] = await Promise.all([
-    prisma.part.findMany({
+    workspaceDb(workspaceId).part.findMany({
       where,
       orderBy: [{ [field]: sortDirection }, { id: "asc" }],
       take: pageSize + 1,
       select: partListSelect
     }),
-    prisma.part.count({ where: baseWhere })
+    workspaceDb(workspaceId).part.count({ where: baseWhere })
   ]);
   const pageParts = parts.slice(0, pageSize);
   const valueAttributeIdsByCategoryId = await getValueAttributeIdsByCategoryId({
@@ -588,13 +588,13 @@ async function getStringFieldSortedPartsListPage({
     : null;
   const where = cursorWhere ? { AND: [baseWhere, cursorWhere] } : baseWhere;
   const [parts, filteredCount] = await Promise.all([
-    prisma.part.findMany({
+    workspaceDb(workspaceId).part.findMany({
       where,
       orderBy: getStringFieldOrderBy({ field, sortDirection }),
       take: pageSize + 1,
       select: partListSelect
     }),
-    prisma.part.count({ where: baseWhere })
+    workspaceDb(workspaceId).part.count({ where: baseWhere })
   ]);
   const pageParts = parts.slice(0, pageSize);
   const valueAttributeIdsByCategoryId = await getValueAttributeIdsByCategoryId({
@@ -759,7 +759,7 @@ async function getAttributeFieldSortedPartsListPage({
   totalCount: number;
   workspaceId: string;
 }): Promise<ListPage<PartsListItem>> {
-  const attribute = await prisma.attribute.findFirst({
+  const attribute = await workspaceDb(workspaceId).attribute.findFirst({
     where: { id: attributeId, workspaceId },
     select: { type: true }
   });
@@ -781,8 +781,8 @@ async function getAttributeFieldSortedPartsListPage({
         : "displayValue";
 
   const [filteredIds, filteredCount] = await Promise.all([
-    prisma.part.findMany({ where: baseWhere, select: { id: true }, orderBy: [{ id: "asc" }] }),
-    prisma.part.count({ where: baseWhere })
+    workspaceDb(workspaceId).part.findMany({ where: baseWhere, select: { id: true }, orderBy: [{ id: "asc" }] }),
+    workspaceDb(workspaceId).part.count({ where: baseWhere })
   ]);
 
   const ids = filteredIds.map((p) => p.id);
@@ -800,7 +800,7 @@ async function getAttributeFieldSortedPartsListPage({
     const dirSql = Prisma.raw(sortDirection === "desc" ? "DESC" : "ASC");
 
     if (!decodedCursor) {
-      rows = await prisma.$queryRaw<RawRow[]>`
+      rows = await workspaceDb(workspaceId).$queryRaw<RawRow[]>`
         SELECT p.id, ${colSql}::text AS sort_val
         FROM "Part" p
         LEFT JOIN "PartAttributeValue" pav
@@ -810,7 +810,7 @@ async function getAttributeFieldSortedPartsListPage({
         LIMIT ${pageSize + 1}
       `;
     } else if (decodedCursor.value === null) {
-      rows = await prisma.$queryRaw<RawRow[]>`
+      rows = await workspaceDb(workspaceId).$queryRaw<RawRow[]>`
         SELECT p.id, ${colSql}::text AS sort_val
         FROM "Part" p
         LEFT JOIN "PartAttributeValue" pav
@@ -824,7 +824,7 @@ async function getAttributeFieldSortedPartsListPage({
     } else {
       const cursorVal = new Prisma.Decimal(decodedCursor.value);
       if (sortDirection === "asc") {
-        rows = await prisma.$queryRaw<RawRow[]>`
+        rows = await workspaceDb(workspaceId).$queryRaw<RawRow[]>`
           SELECT p.id, ${colSql}::text AS sort_val
           FROM "Part" p
           LEFT JOIN "PartAttributeValue" pav
@@ -839,7 +839,7 @@ async function getAttributeFieldSortedPartsListPage({
           LIMIT ${pageSize + 1}
         `;
       } else {
-        rows = await prisma.$queryRaw<RawRow[]>`
+        rows = await workspaceDb(workspaceId).$queryRaw<RawRow[]>`
           SELECT p.id, ${colSql}::text AS sort_val
           FROM "Part" p
           LEFT JOIN "PartAttributeValue" pav
@@ -861,7 +861,7 @@ async function getAttributeFieldSortedPartsListPage({
     const dirSql = Prisma.raw(sortDirection === "desc" ? "DESC" : "ASC");
 
     if (!decodedCursor) {
-      rows = await prisma.$queryRaw<RawRow[]>`
+      rows = await workspaceDb(workspaceId).$queryRaw<RawRow[]>`
         SELECT p.id, ${colSql} AS sort_val
         FROM "Part" p
         LEFT JOIN "PartAttributeValue" pav
@@ -871,7 +871,7 @@ async function getAttributeFieldSortedPartsListPage({
         LIMIT ${pageSize + 1}
       `;
     } else if (decodedCursor.value === null) {
-      rows = await prisma.$queryRaw<RawRow[]>`
+      rows = await workspaceDb(workspaceId).$queryRaw<RawRow[]>`
         SELECT p.id, ${colSql} AS sort_val
         FROM "Part" p
         LEFT JOIN "PartAttributeValue" pav
@@ -885,7 +885,7 @@ async function getAttributeFieldSortedPartsListPage({
     } else {
       const cv = decodedCursor.value;
       if (sortDirection === "asc") {
-        rows = await prisma.$queryRaw<RawRow[]>`
+        rows = await workspaceDb(workspaceId).$queryRaw<RawRow[]>`
           SELECT p.id, ${colSql} AS sort_val
           FROM "Part" p
           LEFT JOIN "PartAttributeValue" pav
@@ -900,7 +900,7 @@ async function getAttributeFieldSortedPartsListPage({
           LIMIT ${pageSize + 1}
         `;
       } else {
-        rows = await prisma.$queryRaw<RawRow[]>`
+        rows = await workspaceDb(workspaceId).$queryRaw<RawRow[]>`
           SELECT p.id, ${colSql} AS sort_val
           FROM "Part" p
           LEFT JOIN "PartAttributeValue" pav
@@ -921,7 +921,7 @@ async function getAttributeFieldSortedPartsListPage({
   const pageRows = rows.slice(0, pageSize);
   const pageIds = pageRows.map((r) => r.id);
 
-  const pageParts = await prisma.part.findMany({
+  const pageParts = await workspaceDb(workspaceId).part.findMany({
     where: { id: { in: pageIds } },
     select: partListSelect
   });
@@ -1071,7 +1071,7 @@ async function buildAttributeFilterConditions({
   const entries = Object.entries(attributeFilters).filter(([, v]) => v?.trim());
   if (!entries.length) return [];
 
-  const attributes = await prisma.attribute.findMany({
+  const attributes = await workspaceDb(workspaceId).attribute.findMany({
     where: { id: { in: entries.map(([id]) => id) }, workspaceId },
     select: { id: true, type: true, baseUnitSymbol: true }
   });

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { PART_CATEGORY_PATH_SEPARATOR } from "@/server/parts/categories";
 import type {
   SupplierPartSearchInput,
@@ -32,7 +32,7 @@ type SupplierItemPrices = NonNullable<SupplierPartSearchItem["prices"]>;
 export type DigiKeyPartSearchResult = SupplierPartSearchResult;
 
 export async function getWorkspaceDigiKeyIntegration(workspaceId: string) {
-  return prisma.workspaceDigiKeyIntegration.findUnique({
+  return workspaceDb(workspaceId).workspaceDigiKeyIntegration.findUnique({
     where: {
       workspaceId
     },
@@ -52,7 +52,7 @@ export async function upsertWorkspaceDigiKeyIntegration(input: {
 }) {
   const now = new Date();
 
-  return prisma.workspaceDigiKeyIntegration.upsert({
+  return workspaceDb(input.workspaceId).workspaceDigiKeyIntegration.upsert({
     where: {
       workspaceId: input.workspaceId
     },

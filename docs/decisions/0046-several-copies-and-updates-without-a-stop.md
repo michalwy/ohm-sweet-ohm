@@ -31,6 +31,10 @@ process:
    start only once it has succeeded. pg-boss still checks its tables when a process starts the queue,
    under a lock of its own — after the step it finds nothing to do, and an installation whose start
    command predates the step keeps working.
+   *Amended by [ADR 0047](0047-workspace-isolation-in-the-database.md) (#554):* the step's third
+   part creates and checks the app's restricted database role; a process no longer installs the
+   queue's tables (its role may not), it only checks them, and `pnpm prisma:migrate:deploy` runs
+   the whole step for the start commands that predate it.
 2. **The web process never migrates.** The image's default command is
    `node node_modules/next/dist/bin/next start`: node runs Next.js directly, with no shell or `pnpm`
    in between, so it receives `SIGTERM`.
@@ -68,7 +72,8 @@ process:
 6. **Configuration comes only from the environment** (`.env`, `.env.prod.example`), and the app
    writes nothing to the container's disk that must survive it: data, files of feedback reports
    and limits are in the database. Every copy gets the same `DATABASE_URL` and
-   `BETTER_AUTH_SECRET`.
+   `BETTER_AUTH_SECRET`. *Amended by ADR 0047 (#554):* a copy connects with the app's role, which
+   it derives from `DATABASE_URL` or reads from `OSO_APP_DATABASE_URL`.
 7. **A simple installation keeps working** with one copy of each. The update command it always used
    still works; the recommended one migrates first, while the running version still serves:
    `docker compose pull && docker compose run --rm migrate && docker compose up -d

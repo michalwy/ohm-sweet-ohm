@@ -45,6 +45,29 @@ the decision — fix this file.
   own lifecycle (`allowArchived`). The `{ userId, workspaceId }` checks inside domain functions
   (`authorizeWorkspacePermission`, `hasWorkspacePermission`) are role-only defence in depth: they
   cannot see a token's narrower set, so they never replace the actor check.
+- **The database enforces the workspace boundary too** (#554, ADR 0047): every table with a
+  workspace's data has row-level security, and the app connects with a role the policies bind. So
+  there is no client that "just queries" — every query goes through a handle of
+  `src/server/db/prisma.ts` that says who it acts for:
+  - `workspaceDb(workspaceId)` for anything in a workspace, once the actor is resolved (the only
+    handle that can write a workspace's rows). A domain function that takes a transaction client
+    keeps taking one: pass the handle, or the `tx` of `workspaceDb(id).$transaction(…)`.
+  - `userDb(userId)` for a person's own memberships and the workspaces behind them, before a
+    workspace is chosen. Roles and permissions are the workspace's rows: read them acting for the
+    workspace (`loadMembership` in `actor.ts` does both in one transaction).
+  - `instanceTaskDb(task)` for the few named reads across workspaces; each is a policy in the
+    database and a row in ADR 0047. Do not widen one; add a task only when the read cannot be
+    restructured (act for one workspace at a time, read as the person, let a unique index decide).
+  - `prisma` for the instance's own tables (accounts, sessions, tokens, settings, feedback). It
+    sees **no workspace rows**, also through a relation or a raw query: a `select` that follows a
+    relation from an instance table into a workspace table (`feedbackReport.workspace`,
+    `apiTokenWorkspace.workspace`) comes back null or empty there, and the types do not say so —
+    read it through the handle that may see it.
+
+  Keep the `workspaceId` filter in every query: the policy is the safety net, and the planner uses
+  the filter. Each operation made straight on a handle is a transaction of its own (three more
+  round trips), so several reads that belong together go in one `handle.$transaction(…)`. A new
+  table gets its policy in the migration that creates it (`testing.md` § *Row-level security*).
 - **A `"use server"` module exports only server actions.** Next.js publishes every exported async
   function of such a module as an action the browser can call directly, past any authorization its
   caller performs. An internal helper that a server action calls — one that takes a transaction or a

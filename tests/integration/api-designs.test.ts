@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { createBuild } from "../../src/server/builds/builds";
 import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
 import { createPartCategory } from "../../src/server/parts/categories";

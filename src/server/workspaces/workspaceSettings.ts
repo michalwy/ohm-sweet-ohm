@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 
 /**
@@ -35,7 +35,7 @@ export async function updateWorkspaceOrderingDefaultsForWorkspace(
   workspaceId: string,
   input: { defaultPriceEntryMode: PriceEntryMode; defaultTaxRate: Prisma.Decimal | null }
 ) {
-  await prisma.workspace.update({
+  await workspaceDb(workspaceId).workspace.update({
     where: { id: workspaceId },
     data: {
       defaultPriceEntryMode: input.defaultPriceEntryMode,
@@ -55,7 +55,7 @@ export async function updateWorkspaceDefaultLocationForWorkspace(
   defaultLocationId: string | null
 ) {
   if (defaultLocationId !== null) {
-    const location = await prisma.storageLocation.findFirst({
+    const location = await workspaceDb(workspaceId).storageLocation.findFirst({
       where: { id: defaultLocationId, workspaceId, isArchived: false },
       select: { id: true }
     });
@@ -65,7 +65,7 @@ export async function updateWorkspaceDefaultLocationForWorkspace(
     }
   }
 
-  await prisma.workspace.update({
+  await workspaceDb(workspaceId).workspace.update({
     where: { id: workspaceId },
     data: { defaultLocationId }
   });

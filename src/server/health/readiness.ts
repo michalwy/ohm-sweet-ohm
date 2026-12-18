@@ -11,11 +11,16 @@ import { prisma } from "@/server/db/prisma";
  * schema with migrations this build does not know (a newer version beside it, during an update) is
  * ready: migrations only add before they take away (docs/agents/testing.md § *Expand first,
  * contract later*). Never throws.
+ *
+ * It is also not ready while it is connected with a role that row-level security does not bind
+ * (#554, ADR 0047): a superuser, a role with `BYPASSRLS`, or one that holds the rights of the
+ * tables' owner. Such a process would serve with the database's isolation switched off, so it serves
+ * nothing until it is given the app's own role.
  */
 export async function isReady(): Promise<boolean> {
   try {
     if (!schemaReady) {
-      schemaReady = await hasRequiredMigrations();
+      schemaReady = (await hasRequiredMigrations()) && (await connectedAsRestrictedRole());
     } else {
       await prisma.$queryRaw`SELECT 1`;
     }
@@ -53,3 +58,36 @@ async function hasRequiredMigrations(): Promise<boolean> {
 
   return needed.length > 0 && needed.every((name) => applied.has(name));
 }
+
+/** Whether the policies bind the role this process is connected with. */
+async function connectedAsRestrictedRole(): Promise<boolean> {
+  const rows = await prisma.$queryRaw<{ role: string; unbound: boolean }[]>`
+    SELECT current_user::text AS role,
+           (r.rolsuper OR r.rolbypassrls OR EXISTS (
+              SELECT 1 FROM pg_class c
+              WHERE c.relnamespace = current_schema()::regnamespace
+                AND c.relname = 'Workspace'
+                AND (NOT c.relrowsecurity OR pg_has_role(current_user, c.relowner, 'USAGE'))
+            )) AS unbound
+    FROM pg_roles r WHERE r.rolname = current_user`;
+  const row = rows[0];
+
+  if (!row || row.unbound) {
+    if (!reportedUnbound) {
+      reportedUnbound = true;
+      console.error(
+        JSON.stringify({
+          event: "database-role-not-restricted",
+          role: row?.role ?? null,
+          hint: "The app must connect with its own restricted role; see docs/user-guide/deployment.md, Database roles."
+        })
+      );
+    }
+
+    return false;
+  }
+
+  return true;
+}
+
+let reportedUnbound = false;

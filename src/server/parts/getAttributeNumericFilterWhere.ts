@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { parseQuantityValue, parseNumberValue } from "@/lib/quantityParsing";
 
@@ -33,7 +33,7 @@ export async function getAttributeNumericFilterWhere({
   const parsed = deserializeNumericFilter(serializedFilter);
   if (!parsed) return null;
 
-  const attribute = await prisma.attribute.findFirst({
+  const attribute = await workspaceDb(workspaceId).attribute.findFirst({
     where: { id: attributeId, workspaceId },
     select: { type: true, baseUnitSymbol: true }
   });

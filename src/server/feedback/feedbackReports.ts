@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { getAppVersion, getBuildCommitDate } from "@/lib/version";
-import { prisma } from "@/server/db/prisma";
+import { instanceTaskDb, prisma, userDb } from "@/server/db/prisma";
 import { consumeRateLimit } from "@/server/db/rateLimits";
 
 import {
@@ -124,7 +124,7 @@ export async function submitFeedback(input: {
   const { kind, message, workspaceSlug, context } = parsed.data;
   const workspace =
     input.userId && workspaceSlug
-      ? await prisma.workspace.findFirst({
+      ? await userDb(input.userId).workspace.findFirst({
           where: { slug: workspaceSlug, members: { some: { userId: input.userId } } },
           select: { id: true }
         })
@@ -318,8 +318,9 @@ export async function listFeedbackReports({
     ...(status ? { status } : {}),
     ...(needsAttention ? { OR: [{ status: "new" }, { lastCommentBy: "reporter" }] } : {})
   };
+  // An administrator's list names the workspace each report came from: the directory's way through.
   const [rows, total] = await Promise.all([
-    prisma.feedbackReport.findMany({
+    instanceTaskDb("workspace-directory").feedbackReport.findMany({
       where,
       include: reportInclude,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -340,7 +341,11 @@ export function countNewFeedbackReports(): Promise<number> {
 export async function getFeedbackReport(id: string): Promise<FeedbackReportDetail> {
   requireFeedbackEnabled();
 
-  const row = await prisma.feedbackReport.findUnique({ where: { id }, include: detailInclude });
+  // The report names its workspace, which only the administrators' directory may read by itself.
+  const row = await instanceTaskDb("workspace-directory").feedbackReport.findUnique({
+    where: { id },
+    include: detailInclude
+  });
 
   if (!row) {
     throw new Error("feedback-not-found");

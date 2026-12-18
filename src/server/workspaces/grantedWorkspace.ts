@@ -3,7 +3,7 @@ import "server-only";
 import { GRANT_CLOCK_TOLERANCE_SECONDS } from "@/server/auth/workspaceGrantPolicy";
 import { checkWorkspaceGrantForUser } from "@/server/auth/workspaceGrant";
 import { prisma } from "@/server/db/prisma";
-import { createOwnedWorkspaceTx } from "@/server/workspaces/createWorkspace";
+import { createOwnedWorkspace } from "@/server/workspaces/createWorkspace";
 import { fillWorkspaceWithPreset } from "@/server/workspaces/workspaceLifecycle";
 import { isSupportedWorkspaceCurrency, type WorkspaceCreationPreset } from "@/server/workspaces/workspaceOptions";
 
@@ -45,19 +45,14 @@ export async function createGrantedWorkspace(input: {
 
   await removeEndedSpentGrants();
 
-  let workspace: Awaited<ReturnType<typeof createOwnedWorkspaceTx>>;
+  let workspace: Awaited<ReturnType<typeof createOwnedWorkspace>>;
 
   try {
-    workspace = await prisma.$transaction(async (tx) => {
-      await tx.spentWorkspaceGrant.create({ data: { jti: grant.jti, expiresAt: grant.expiresAt } });
-
-      return createOwnedWorkspaceTx(tx, {
-        userId: input.userId,
-        name,
-        slug: grant.slug,
-        primaryCurrency: input.primaryCurrency
-      });
-    });
+    workspace = await createOwnedWorkspace(
+      { userId: input.userId, name, slug: grant.slug, primaryCurrency: input.primaryCurrency },
+      // In the creating transaction: spending the grant and creating the workspace stand or fall together.
+      (tx) => tx.spentWorkspaceGrant.create({ data: { jti: grant.jti, expiresAt: grant.expiresAt } })
+    );
   } catch (error) {
     if (!isUniqueViolation(error)) {
       throw error;

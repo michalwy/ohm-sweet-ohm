@@ -12,7 +12,7 @@ import {
 } from "../../src/app/api/v1/design-revisions/[revisionId]/bom-lines/route";
 import { PUT as updateBomLineRoute } from "../../src/app/api/v1/bom-lines/[lineItemId]/route";
 import { POST as createEntryRoute } from "../../src/app/api/v1/inventory/entries/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { createDesign } from "../../src/server/designs/designs";
 import { analyzeShortage } from "../../src/server/designs/shortageAnalysis";
 import { createPartCategory } from "../../src/server/parts/categories";

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { prisma } from "@/server/db/prisma";
+import { instanceTaskDb, prisma, workspaceDb } from "@/server/db/prisma";
 
 /**
  * Storage used, for the admin panel (#324). OhmSweetOhm keeps everything in PostgreSQL — there are
@@ -14,6 +14,9 @@ import { prisma } from "@/server/db/prisma";
  *   add up to less than the database size;
  * - a user: the sum over the workspaces they are a member of, so a shared workspace counts for each
  *   of its members (as in Darkroom and Stamporama).
+ *
+ * A workspace's rows are read in a session that acts for that workspace (#554): the figures are
+ * taken one workspace at a time, and no session ever reads the rows of two.
  */
 
 /** Tables without `workspaceId` that belong to a workspace through a parent table that has it. */
@@ -40,46 +43,61 @@ function quoteIdentifier(name: string) {
   return `"${name.replaceAll('"', '""')}"`;
 }
 
-/** Bytes of row data per workspace id. */
-async function measureWorkspaceBytes(): Promise<Map<string, number>> {
+/** The statement that sums one workspace's row data; `$1` is the workspace's id. */
+async function workspaceBytesStatement(): Promise<string> {
   const tables = await prisma.$queryRaw<{ table_name: string }[]>`
     SELECT table_name FROM information_schema.columns
     WHERE table_schema = current_schema() AND column_name = 'workspaceId'
     ORDER BY table_name`;
 
   const parts = [
-    `SELECT w."id" AS "workspaceId", pg_column_size(w.*)::bigint AS bytes FROM "Workspace" w`,
+    `SELECT pg_column_size(w.*)::bigint AS bytes FROM "Workspace" w WHERE w."id" = $1`,
     ...tables.map(
       ({ table_name }) =>
-        `SELECT t."workspaceId", SUM(pg_column_size(t.*))::bigint FROM ${quoteIdentifier(table_name)} t GROUP BY 1`
+        `SELECT SUM(pg_column_size(t.*))::bigint FROM ${quoteIdentifier(table_name)} t WHERE t."workspaceId" = $1`
     ),
     ...CHILD_TABLES.map(
       ({ table, foreignKey, parent }) =>
-        `SELECT p."workspaceId", SUM(pg_column_size(c.*))::bigint FROM ${quoteIdentifier(table)} c JOIN ${quoteIdentifier(parent)} p ON p."id" = c.${quoteIdentifier(foreignKey)} GROUP BY 1`
+        `SELECT SUM(pg_column_size(c.*))::bigint FROM ${quoteIdentifier(table)} c JOIN ${quoteIdentifier(parent)} p ON p."id" = c.${quoteIdentifier(foreignKey)} WHERE p."workspaceId" = $1`
     )
   ];
 
   // Identifiers come from the database's own catalog and the constant list above, never from input.
-  const rows = await prisma.$queryRawUnsafe<{ workspaceId: string; bytes: bigint }[]>(
-    `SELECT "workspaceId", SUM(bytes)::bigint AS bytes FROM (${parts.join(" UNION ALL ")}) s GROUP BY 1`
-  );
+  return `SELECT COALESCE(SUM(bytes), 0)::bigint AS bytes FROM (${parts.join(" UNION ALL ")}) s`;
+}
 
-  return new Map(rows.map((row) => [row.workspaceId, Number(row.bytes)]));
+async function measureWorkspaceBytes(statement: string, workspaceId: string): Promise<number> {
+  const rows = await workspaceDb(workspaceId).$queryRawUnsafe<{ bytes: bigint }[]>(statement, workspaceId);
+
+  return Number(rows[0]?.bytes ?? 0);
+}
+
+/** Bytes of row data of one workspace. */
+export async function getWorkspaceBytes(workspaceId: string): Promise<number> {
+  return measureWorkspaceBytes(await workspaceBytesStatement(), workspaceId);
 }
 
 export async function getStorageUsage(): Promise<StorageUsage> {
-  const [[database], bytesByWorkspace, workspaces, users] = await Promise.all([
+  const directory = instanceTaskDb("workspace-directory");
+  const [[database], statement, workspaces, users] = await Promise.all([
     prisma.$queryRaw<{ bytes: bigint }[]>`SELECT pg_database_size(current_database())::bigint AS bytes`,
-    measureWorkspaceBytes(),
-    prisma.workspace.findMany({
+    workspaceBytesStatement(),
+    directory.workspace.findMany({
       select: { id: true, name: true, slug: true },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }]
     }),
-    prisma.user.findMany({
+    directory.user.findMany({
       select: { id: true, email: true, memberships: { select: { workspaceId: true } } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }]
     })
   ]);
+
+  // One workspace at a time, each in a session of its own.
+  const bytesByWorkspace = new Map<string, number>();
+
+  for (const workspace of workspaces) {
+    bytesByWorkspace.set(workspace.id, await measureWorkspaceBytes(statement, workspace.id));
+  }
 
   const workspaceBytes = (id: string) => bytesByWorkspace.get(id) ?? 0;
 

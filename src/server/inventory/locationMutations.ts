@@ -9,7 +9,7 @@ import {
   validateLocationGeneratorLevels,
   type LocationGeneratorLevel
 } from "@/lib/locationGenerator";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 export type StorageLocationListItem = {
   id: string;
@@ -22,7 +22,7 @@ export type StorageLocationListItem = {
 export const STORAGE_LOCATION_PATH_SEPARATOR = " / ";
 
 export async function getStorageLocations(workspaceId: string) {
-  return prisma.storageLocation.findMany({
+  return workspaceDb(workspaceId).storageLocation.findMany({
     where: {
       workspaceId
     },
@@ -81,7 +81,7 @@ export async function createStorageLocation(input: {
   const normalizedName = normalizeLocationName(input.name);
   await assertParentLocation(input.workspaceId, input.parentId ?? null);
 
-  const duplicate = await prisma.storageLocation.findFirst({
+  const duplicate = await workspaceDb(input.workspaceId).storageLocation.findFirst({
     where: {
       workspaceId: input.workspaceId,
       parentId: input.parentId ?? null,
@@ -96,7 +96,7 @@ export async function createStorageLocation(input: {
     throw new Error("duplicate-location-name");
   }
 
-  return prisma.storageLocation.create({
+  return workspaceDb(input.workspaceId).storageLocation.create({
     data: {
       workspaceId: input.workspaceId,
       parentId: input.parentId ?? null,
@@ -122,7 +122,7 @@ export async function updateStorageLocation(input: {
   isAssignable: boolean;
   isArchived: boolean;
 }) {
-  const current = await prisma.storageLocation.findFirst({
+  const current = await workspaceDb(input.workspaceId).storageLocation.findFirst({
     where: {
       id: input.locationId,
       workspaceId: input.workspaceId
@@ -145,7 +145,7 @@ export async function updateStorageLocation(input: {
   );
 
   const normalizedName = normalizeLocationName(input.name);
-  const duplicate = await prisma.storageLocation.findFirst({
+  const duplicate = await workspaceDb(input.workspaceId).storageLocation.findFirst({
     where: {
       workspaceId: input.workspaceId,
       parentId: input.parentId ?? null,
@@ -163,7 +163,7 @@ export async function updateStorageLocation(input: {
     throw new Error("duplicate-location-name");
   }
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // The row is locked before its stock is read (#499): a movement into it holds it `FOR SHARE`
     // until it commits (`assertMovementLocations`), so the stock read here includes it, and a
     // movement that comes later waits and then sees the location archived.
@@ -234,7 +234,7 @@ export async function patchStorageLocation(input: {
   isAssignable?: boolean;
   isArchived?: boolean;
 }) {
-  const current = await prisma.storageLocation.findFirst({
+  const current = await workspaceDb(input.workspaceId).storageLocation.findFirst({
     where: { id: input.id, workspaceId: input.workspaceId },
     select: { parentId: true, name: true, isAssignable: true, isArchived: true }
   });
@@ -308,7 +308,7 @@ export async function deleteStorageLocation(input: {
   workspaceId: string;
   locationId: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Locked first (#499): a movement into it in flight holds it `FOR SHARE` and is counted below
     // once it commits; one that comes later waits, then finds no location.
     const [locked] = await tx.$queryRaw<Array<{ id: string }>>`
@@ -398,7 +398,7 @@ export async function generateStorageLocations(input: {
   const plan = planLocationHierarchy(input.levels);
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await workspaceDb(input.workspaceId).$transaction(async (tx) => {
       if (input.parentId) {
         const parent = await tx.storageLocation.findFirst({
           where: { id: input.parentId, workspaceId: input.workspaceId },
@@ -500,7 +500,7 @@ async function assertParentLocation(
     throw new Error("location-parent-cycle");
   }
 
-  const parent = await prisma.storageLocation.findFirst({
+  const parent = await workspaceDb(workspaceId).storageLocation.findFirst({
     where: {
       id: parentId,
       workspaceId
@@ -517,7 +517,7 @@ async function assertParentLocation(
   // Moving a location under one of its own descendants would cut the subtree off the tree (#280:
   // the API reaches this without the form's picker, which only offers valid parents).
   if (locationId) {
-    const locations = await prisma.storageLocation.findMany({
+    const locations = await workspaceDb(workspaceId).storageLocation.findMany({
       where: { workspaceId },
       select: { id: true, parentId: true }
     });

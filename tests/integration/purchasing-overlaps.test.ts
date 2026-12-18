@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 import { Prisma } from "../../src/generated/prisma/client";
 import { getStockIntegrityReport } from "../../src/server/inventory/stockIntegrity";
 import { toOperationFailure } from "../../src/server/api/execute";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import {
   addAdditionalCost,
   addOrderItem,

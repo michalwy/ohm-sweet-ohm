@@ -16,7 +16,7 @@ import {
   releaseSignUpInvitation,
   runWithInvitation
 } from "../../src/server/auth/signUpInvitations";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
 
 /** Sign-up invitations (#439). */

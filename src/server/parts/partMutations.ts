@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { requireActorPermission, type WorkspaceActor } from "@/server/access-control/actor";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 import { learnSupplierMatching } from "@/server/integrations/matchingLearning";
 import type { SupplierProviderKey } from "@/server/integrations/types";
@@ -121,7 +121,7 @@ export async function createPartForActor(
   const supplierMatching = input.supplierMatching ?? null;
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    return await workspaceDb(workspaceId).$transaction(async (tx) => {
       const part = await tx.part.create({
         data: {
           workspaceId,
@@ -183,7 +183,7 @@ export async function updatePartForActor(
   requireActorPermission(actor, "parts:write");
 
   const workspaceId = actor.workspace.id;
-  const current = await prisma.part.findFirst({
+  const current = await workspaceDb(workspaceId).part.findFirst({
     where: { id: input.id, workspaceId },
     select: {
       unitId: true,
@@ -249,7 +249,7 @@ export async function updatePartForActor(
   });
 
   try {
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await workspaceDb(workspaceId).$transaction(async (tx) => {
       const result = await tx.part.updateMany({
         where: { id: input.id, workspaceId },
         data: {
@@ -320,7 +320,7 @@ export async function setPartArchivedForActor(
 ): Promise<{ id: string }> {
   requireActorPermission(actor, "parts:write");
 
-  const result = await prisma.part.updateMany({
+  const result = await workspaceDb(actor.workspace.id).part.updateMany({
     where: { id, workspaceId: actor.workspace.id },
     data: { isArchived }
   });
@@ -367,7 +367,7 @@ export async function deletePartForActor(actor: WorkspaceActor, id: string): Pro
   requireActorPermission(actor, "parts:write");
 
   const workspaceId = actor.workspace.id;
-  const part = await prisma.part.findFirst({
+  const part = await workspaceDb(workspaceId).part.findFirst({
     where: { id, workspaceId },
     select: {
       currentStock: true,
@@ -388,7 +388,7 @@ export async function deletePartForActor(actor: WorkspaceActor, id: string): Pro
   }
 
   try {
-    const result = await prisma.part.deleteMany({ where: { id, workspaceId } });
+    const result = await workspaceDb(workspaceId).part.deleteMany({ where: { id, workspaceId } });
 
     if (result.count === 0) {
       throw new Error("part-not-found");
@@ -468,7 +468,7 @@ async function validatePartCategoryAssignment({
     return;
   }
 
-  const assignableCategories = await prisma.partCategory.findMany({
+  const assignableCategories = await workspaceDb(workspaceId).partCategory.findMany({
     where: { id: { in: categoryIds }, workspaceId, isAssignable: true },
     select: { id: true }
   });
@@ -479,7 +479,7 @@ async function validatePartCategoryAssignment({
 }
 
 async function validatePartUnit({ workspaceId, unitId }: { workspaceId: string; unitId: string }) {
-  const unit = await prisma.unit.findFirst({
+  const unit = await workspaceDb(workspaceId).unit.findFirst({
     where: { id: unitId, workspaceId },
     select: { id: true, allowsFraction: true }
   });
@@ -498,7 +498,7 @@ async function validatePartUnit({ workspaceId, unitId }: { workspaceId: string; 
  * that order line in full. `part-has-fractional-stock` otherwise.
  */
 async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: string; partId: string }) {
-  const rows = await prisma.$queryRaw<Array<{ found: boolean }>>`
+  const rows = await workspaceDb(workspaceId).$queryRaw<Array<{ found: boolean }>>`
     SELECT (
       EXISTS (
         SELECT 1 FROM "PartLocationStock"
@@ -541,7 +541,7 @@ async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: s
  * nor unpinned (the owner's delegated decision, 2026-12-17).
  */
 async function assertNoFractionalPinnedBomLine({ workspaceId, partId }: { workspaceId: string; partId: string }) {
-  const rows = await prisma.$queryRaw<Array<{ found: boolean }>>`
+  const rows = await workspaceDb(workspaceId).$queryRaw<Array<{ found: boolean }>>`
     SELECT EXISTS (
       SELECT 1 FROM "BomLineItem"
       WHERE "workspaceId" = ${workspaceId} AND "pinnedPartId" = ${partId}
@@ -565,7 +565,7 @@ async function validateDefaultLocation({
     return;
   }
 
-  const location = await prisma.storageLocation.findFirst({
+  const location = await workspaceDb(workspaceId).storageLocation.findFirst({
     where: { id: defaultLocationId, workspaceId, isArchived: false },
     select: { id: true }
   });

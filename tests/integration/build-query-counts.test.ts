@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
+import { prisma as appPrisma } from "../../src/server/db/prisma";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
 import {
   ensureDefaultUnitsForWorkspace,
@@ -172,7 +173,7 @@ async function measure(matchingParts: number) {
 
 describe("build and shortage query counts (#380)", () => {
   test("the app's Prisma client is the counting one", () => {
-    assert.equal(prisma, queryCountingPrisma);
+    assert.equal(appPrisma, queryCountingPrisma);
   });
 
   test("opening a build, creating one and analysing a shortage send no queries per candidate part", async () => {

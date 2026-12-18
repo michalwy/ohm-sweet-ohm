@@ -8,12 +8,10 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../../src/generated/prisma/client";
+import { getAppDatabaseUrl } from "../../src/server/db/databaseRoles";
 
-const adapter = new PrismaPg({
-  connectionString:
-    process.env.DATABASE_URL ??
-    "postgresql://oso:oso_dev_password@localhost:5432/ohm_sweet_ohm?schema=public"
-});
+// The app's own connection: its restricted role (#554), as `src/server/db/prisma` would connect.
+const adapter = new PrismaPg({ connectionString: getAppDatabaseUrl() });
 
 export const queryCountingPrisma = new PrismaClient({
   adapter,

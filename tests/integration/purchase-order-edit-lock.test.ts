@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
 import { Prisma } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import {
   addAdditionalCost,
   addOrderItem,

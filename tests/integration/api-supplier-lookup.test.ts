@@ -9,7 +9,7 @@ import { POST as createPart } from "../../src/app/api/v1/parts/route";
 import { POST as matchingSuggestions } from "../../src/app/api/v1/supplier-matching-suggestions/route";
 import { GET as supplierAttributes } from "../../src/app/api/v1/supplier-parts/attributes/route";
 import { GET as searchSupplierParts } from "../../src/app/api/v1/supplier-parts/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import {
   searchDigiKeyParts,
   upsertWorkspaceDigiKeyIntegration

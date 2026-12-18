@@ -8,7 +8,7 @@ import { POST as createPart } from "../../src/app/api/v1/parts/route";
 import { PATCH as updatePart } from "../../src/app/api/v1/parts/[id]/route";
 import { GET as listLowStock } from "../../src/app/api/v1/parts/low-stock/route";
 import { resolveMemberActor } from "../../src/server/access-control/actor";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { getPartsListPage } from "../../src/server/parts/getParts";
 import { addLowStockToShoppingList } from "../../src/server/parts/lowStock";
 import {

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 /**
  * The stock integrity report of a workspace (#422; moved from the instance administration panel to
@@ -239,7 +239,7 @@ export async function getStockIntegrityReport(
     unlocatedRows,
     orderItemRows
   ] = await Promise.all([
-    prisma.$queryRaw<
+    workspaceDb(options.workspaceId).$queryRaw<
       Array<{
         partId: string;
         catalogNumber: string;
@@ -345,7 +345,7 @@ export async function getStockIntegrityReport(
       ORDER BY drift."catalogNumber", drift."partId", drift.field
       LIMIT ${limit}`,
 
-    prisma.$queryRaw<
+    workspaceDb(options.workspaceId).$queryRaw<
       Array<{
         partId: string;
         catalogNumber: string;
@@ -398,7 +398,7 @@ export async function getStockIntegrityReport(
       ORDER BY p."catalogNumber", p."id", loc."name", loc."id"
       LIMIT ${limit}`,
 
-    prisma.$queryRaw<
+    workspaceDb(options.workspaceId).$queryRaw<
       Array<{
         partId: string;
         catalogNumber: string;
@@ -423,7 +423,7 @@ export async function getStockIntegrityReport(
 
     // Draft and ordered orders only: those are the statuses a fully received order should have
     // left (a status added later is not assumed to be one of them).
-    prisma.$queryRaw<
+    workspaceDb(options.workspaceId).$queryRaw<
       Array<{
         orderId: string;
         orderNumber: string | null;
@@ -448,7 +448,7 @@ export async function getStockIntegrityReport(
       ORDER BY o."createdAt", o."id"
       LIMIT ${limit}`,
 
-    prisma.$queryRaw<
+    workspaceDb(options.workspaceId).$queryRaw<
       Array<{
         record: string;
         recordId: string;
@@ -464,7 +464,7 @@ export async function getStockIntegrityReport(
 
     // What unassembled designator rows of started builds reserve per part and location, against
     // the location's stored balance (#460, #462).
-    prisma.$queryRaw<
+    workspaceDb(options.workspaceId).$queryRaw<
       Array<{
         partId: string;
         catalogNumber: string;
@@ -501,7 +501,7 @@ export async function getStockIntegrityReport(
 
     // Unassembled designator rows of started builds without a source location: they can never be
     // assembled (#465, #462). One row per build and part.
-    prisma.$queryRaw<
+    workspaceDb(options.workspaceId).$queryRaw<
       Array<{
         partId: string;
         catalogNumber: string;
@@ -527,7 +527,7 @@ export async function getStockIntegrityReport(
 
     // Order items whose received quantity differs from the receipts that name them (#468). Only
     // items with at least one such receipt are compared: receipts booked before #468 name no item.
-    prisma.$queryRaw<
+    workspaceDb(options.workspaceId).$queryRaw<
       Array<{
         partId: string;
         catalogNumber: string;

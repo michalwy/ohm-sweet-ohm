@@ -1,8 +1,7 @@
 import "server-only";
 
-import type { Prisma } from "@/generated/prisma/client";
 import { getBuildCommitDate } from "@/lib/version";
-import { prisma } from "@/server/db/prisma";
+import { prisma, type InstanceTransaction } from "@/server/db/prisma";
 
 import { notifyNewFeedback } from "./feedbackNotify";
 import {
@@ -187,7 +186,7 @@ export async function getMyFeedback(userId: string, reportId: string, now: Date 
   };
 }
 
-async function loadOwn(tx: Prisma.TransactionClient, userId: string, reportId: string) {
+async function loadOwn(tx: InstanceTransaction, userId: string, reportId: string) {
   const row = await tx.feedbackReport.findFirst({
     where: { id: reportId, userId },
     select: { status: true, resumeStatus: true, closedAt: true, deliveredAt: true, fixCommittedAt: true }

@@ -5,7 +5,7 @@ import { actorHasPermission, type UserActor } from "@/server/access-control/acto
 import type { EffectivePermissions } from "@/server/access-control/effectivePermissions";
 import { implementOperation, implementUserOperation } from "@/server/api/execute";
 import { API_TOKEN_PERMISSION_KEYS } from "@/server/api-tokens/apiTokenPermissions";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { setWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 import {
@@ -249,7 +249,7 @@ export const updateWorkspaceSettingsImplementation = implementOperation(
     }
 
     return toWorkspaceDetails(
-      await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })
+      await workspaceDb(actor.workspace.id).workspace.findUniqueOrThrow({ where: { id: workspace.id } })
     );
   }
 );
@@ -258,7 +258,7 @@ export const loadStarterDictionariesImplementation = implementOperation(
   loadStarterDictionariesOperation,
   async (actor) => {
     await requireUserWorkspaceAdmin(actor.user.id, actor.workspace.id);
-    return applyStarterDictionaries(prisma, actor.workspace.id);
+    return applyStarterDictionaries(workspaceDb(actor.workspace.id), actor.workspace.id);
   }
 );
 

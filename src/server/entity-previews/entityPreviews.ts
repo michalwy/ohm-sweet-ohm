@@ -1,6 +1,6 @@
 import "server-only";
 
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 // The few key fields an entity link shows on hover (#123). Each query is scoped to the workspace
 // and selects only what the preview shows, so hovering a link stays cheap.
@@ -28,7 +28,7 @@ export type ShoppingListPreview = {
 };
 
 export async function getPartPreview(workspaceId: string, partId: string): Promise<PartPreview | null> {
-  const part = await prisma.part.findFirst({
+  const part = await workspaceDb(workspaceId).part.findFirst({
     where: { id: partId, workspaceId },
     select: {
       id: true,
@@ -50,7 +50,7 @@ export async function getPurchaseOrderPreview(
   workspaceId: string,
   orderId: string
 ): Promise<PurchaseOrderPreview | null> {
-  const order = await prisma.purchaseOrder.findFirst({
+  const order = await workspaceDb(workspaceId).purchaseOrder.findFirst({
     where: { id: orderId, workspaceId },
     select: {
       id: true,
@@ -74,7 +74,7 @@ export async function getShoppingListPreview(
   workspaceId: string,
   listId: string
 ): Promise<ShoppingListPreview | null> {
-  const list = await prisma.shoppingList.findFirst({
+  const list = await workspaceDb(workspaceId).shoppingList.findFirst({
     where: { id: listId, workspaceId },
     select: {
       id: true,

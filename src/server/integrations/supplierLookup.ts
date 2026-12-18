@@ -1,6 +1,6 @@
 import "server-only";
 
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   buildSourceAttributeKey,
   formatSourceAttributeDisplay,
@@ -159,12 +159,12 @@ export async function getSupplierMatchingSuggestions(input: {
   const sourceManufacturerKey = normalizeSourceManufacturerKey(input.sourceManufacturerName);
 
   const [categoryCandidates, attributeCandidates, ignoreCandidates, manufacturerCandidates] = await Promise.all([
-    prisma.supplierCategoryMappingStat.findMany({
+    workspaceDb(input.workspaceId).supplierCategoryMappingStat.findMany({
       where: { workspaceId: input.workspaceId, provider: input.provider, sourceCategoryKey },
       orderBy: [{ score: "desc" }, { lastUsedAt: "desc" }, { createdAt: "desc" }],
       select: { targetCategoryId: true, score: true, lastUsedAt: true }
     }),
-    prisma.supplierAttributeMappingStat.findMany({
+    workspaceDb(input.workspaceId).supplierAttributeMappingStat.findMany({
       where: {
         workspaceId: input.workspaceId,
         provider: input.provider,
@@ -180,7 +180,7 @@ export async function getSupplierMatchingSuggestions(input: {
         createdAt: true
       }
     }),
-    prisma.supplierAttributeIgnoreStat.findMany({
+    workspaceDb(input.workspaceId).supplierAttributeIgnoreStat.findMany({
       where: {
         workspaceId: input.workspaceId,
         provider: input.provider,
@@ -189,7 +189,7 @@ export async function getSupplierMatchingSuggestions(input: {
       },
       select: { sourceAttributeKey: true, score: true, lastUsedAt: true, createdAt: true }
     }),
-    prisma.supplierManufacturerMappingStat.findMany({
+    workspaceDb(input.workspaceId).supplierManufacturerMappingStat.findMany({
       where: { workspaceId: input.workspaceId, provider: input.provider, sourceManufacturerKey },
       orderBy: [{ score: "desc" }, { lastUsedAt: "desc" }, { createdAt: "desc" }],
       select: { targetManufacturer: { select: { name: true } } }

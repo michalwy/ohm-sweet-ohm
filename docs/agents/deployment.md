@@ -52,15 +52,21 @@ commands; this file has the rules.
   `scripts/check-self-hosted-runners.mjs` (in `Unit tests`) fails any workflow that names
   `self-hosted` or whose `runs-on` is not a GitHub-hosted label. A change to it, or to the release
   workflow, crosses the deploy / CI-trigger guardrail in `merge-checklist.md`.
-- What a deployment relies on is the image's contract (#550, ADR 0046): `pnpm migrate` is the
-  migration step (Prisma, then the job queue's tables) and exits; the default command runs the web
+- What a deployment relies on is the image's contract (#550, ADR 0046; #554, ADR 0047):
+  `pnpm migrate` is the migration step (Prisma, then the job queue's tables, then the app's
+  restricted database role and its rights) and exits; `DATABASE_URL` names the role that owns the
+  schema and only that step connects with it, while the web process and the worker connect with the
+  app's role (derived from `DATABASE_URL` as `<database>_app`, renamed by `OSO_APP_DATABASE_ROLE`,
+  or given whole in `OSO_APP_DATABASE_URL`) and report not ready with any role that row-level
+  security does not bind; the default command runs the web
   process (`node node_modules/next/dist/bin/next start`), which never migrates, finishes its
   requests on `SIGTERM`, and has `/api/health/live` and `/api/health/ready`; the worker
   (`pnpm worker`, or `node node_modules/tsx/dist/cli.mjs --tsconfig scripts/tsconfig.json
   scripts/workspace-deletion-worker.ts` to receive signals) runs the same image without a health
   check and finishes its jobs on `SIGTERM`; `pnpm prisma:migrate:deploy && pnpm start` still works
-  for a compose file that predates the step; the image reports its release in `OSO_VERSION` and its
-  commit in the `org.opencontainers.image.revision` label, and the configuration is the `.env` of
+  for a compose file that predates the step (`prisma:migrate:deploy` runs the whole step); the
+  image reports its release in `OSO_VERSION` and its commit in the
+  `org.opencontainers.image.revision` label, and the configuration is the `.env` of
   `.env.prod.example`. Change any of these → say so in the release notes.
 - **Several copies** (#550, ADR 0046): nothing a request relies on may live only in one process's
   memory. A limit, a counter, a lock or a key that copies must agree on goes in the database
@@ -72,6 +78,13 @@ commands; this file has the rules.
   port-less database.
 - The release version is baked into the image through the `OSO_VERSION` build argument and shown in
   the workspace sidebar through `getAppVersion()` in `src/lib/version.ts`.
+
+- **Database roles** (#554, ADR 0047): no migration creates, names or grants to a role, and no
+  name is fixed in code — several installations may share one PostgreSQL server, each with its own
+  database and its own two roles. `src/server/db/databaseRoles.ts` reads the configuration,
+  `provisionDatabaseRoles.ts` is the step. The local stacks (`docker-compose.yml`, the dev overlay)
+  get the role the same way, from their start command; without Docker, run `pnpm migrate` once
+  before `pnpm dev`.
 
 **Keep these in sync** when changing runtime environment variables, the worker command,
 migrations-on-start behavior, or the Dockerfile `runner` target: the prod compose file, the env

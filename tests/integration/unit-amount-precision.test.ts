@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { describe, test } from "node:test";
 
 import { Prisma } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
 import { getStockValueReport } from "../../src/server/inventory/stockValue";
 import { getPartsListPage } from "../../src/server/parts/getParts";

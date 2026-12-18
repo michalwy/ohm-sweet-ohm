@@ -9,7 +9,7 @@ import { POST as registerPost } from "../../src/app/api/oauth/register/route";
 import { POST as tokenPost } from "../../src/app/api/oauth/token/route";
 import { getAppVersion } from "../../src/lib/version";
 import { revokeApiToken } from "../../src/server/api-tokens/apiTokens";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { mcpTools } from "../../src/server/mcp/tools";
 import { decideAuthorization, getOAuthBaseUrl } from "../../src/server/oauth/oauthServer";
 import { oauthUrls, pkceS256Challenge } from "../../src/server/oauth/oauthValues";

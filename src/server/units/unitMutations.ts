@@ -1,18 +1,13 @@
 import "server-only";
 
-import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { Prisma } from "@/generated/prisma/client";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   decodeListCursor,
   encodeListCursor,
   getListPageSize,
   type ListPage
 } from "@/server/pagination";
-
-type PrismaTransaction = Omit<
-  PrismaClient,
-  "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends"
->;
 
 export type UnitListItem = {
   id: string;
@@ -29,7 +24,7 @@ const unitListSelect = {
 } satisfies Prisma.UnitSelect;
 
 export async function getWorkspaceUnits(workspaceId: string) {
-  return prisma.unit.findMany({
+  return workspaceDb(workspaceId).unit.findMany({
     where: {
       workspaceId
     },
@@ -63,14 +58,14 @@ export async function getUnitsPageForWorkspace({
   const where: Prisma.UnitWhereInput = { workspaceId };
 
   const [items, totalCount] = await Promise.all([
-    prisma.unit.findMany({
+    workspaceDb(workspaceId).unit.findMany({
       where,
       orderBy: [{ [sortBy]: dir }, { id: dir }],
       skip: offset,
       take: resolvedPageSize,
       select: unitListSelect
     }),
-    prisma.unit.count({ where })
+    workspaceDb(workspaceId).unit.count({ where })
   ]);
   const nextOffset = offset + items.length;
 
@@ -93,7 +88,7 @@ export async function createUnit(input: {
 }) {
   assertUnitFields(input);
 
-  return prisma.unit.create({
+  return workspaceDb(input.workspaceId).unit.create({
     data: {
       workspaceId: input.workspaceId,
       name: input.name.trim(),
@@ -114,7 +109,7 @@ export async function updateUnit(input: {
 }) {
   assertUnitFields(input);
 
-  const updated = await prisma.unit.updateMany({
+  const updated = await workspaceDb(input.workspaceId).unit.updateMany({
     where: {
       id: input.unitId,
       workspaceId: input.workspaceId
@@ -131,7 +126,7 @@ export async function updateUnit(input: {
     throw new Error("unit-not-found");
   }
 
-  return prisma.unit.findUniqueOrThrow({
+  return workspaceDb(input.workspaceId).unit.findUniqueOrThrow({
     where: {
       id: input.unitId
     },
@@ -143,7 +138,7 @@ export async function deleteUnit(input: {
   workspaceId: string;
   unitId: string;
 }) {
-  const tx = prisma as PrismaTransaction;
+  const tx = workspaceDb(input.workspaceId);
   const deleted = await tx.unit.deleteMany({
     where: {
       id: input.unitId,

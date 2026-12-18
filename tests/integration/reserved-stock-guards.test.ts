@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { POST as createEntry } from "../../src/app/api/v1/inventory/entries/route";
 import { POST as startBuildRoute } from "../../src/app/api/v1/builds/[buildId]/start/route";
 import {

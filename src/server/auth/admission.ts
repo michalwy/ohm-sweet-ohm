@@ -2,7 +2,7 @@ import "server-only";
 
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { prisma } from "@/server/db/prisma";
+import { prisma, userDb } from "@/server/db/prisma";
 
 import { decideAdmission, type AdmissionDecision } from "./admissionPolicy";
 import { EXTERNAL_PROVIDER_ID, externalAccountKey } from "./identitySource";
@@ -58,10 +58,16 @@ export async function checkAdmission(
         accountId: externalAccountKey(arrival.issuer, arrival.subject)
       }
     },
-    select: { user: { select: { deletedAt: true, _count: { select: { memberships: true } } } } }
+    select: { user: { select: { id: true, deletedAt: true } } }
   });
+  // A person's memberships are read as that person (#554).
   const row = account
-    ? { deleted: account.user.deletedAt !== null, membershipCount: account.user._count.memberships }
+    ? {
+        deleted: account.user.deletedAt !== null,
+        membershipCount: await userDb(account.user.id).workspaceMember.count({
+          where: { userId: account.user.id }
+        })
+      }
     : null;
 
   // The grounds that need a lookup are asked only when the cheaper ones have not decided.

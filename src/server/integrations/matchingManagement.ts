@@ -1,6 +1,6 @@
 import "server-only";
 
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   getTargetCategoryScopeKey,
   IGNORE_SUPPLIER_ATTRIBUTE,
@@ -86,11 +86,11 @@ export async function listSupplierMatchings(
 /** Every matching of the workspace, by supplier, then source, then kind, then target. */
 async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRow[]> {
   const [categories, attributes, ignores, manufacturers, partCategories] = await Promise.all([
-    prisma.supplierCategoryMappingStat.findMany({
+    workspaceDb(workspaceId).supplierCategoryMappingStat.findMany({
       where: { workspaceId },
       select: { provider: true, sourceCategoryKey: true, targetCategoryId: true, score: true }
     }),
-    prisma.supplierAttributeMappingStat.findMany({
+    workspaceDb(workspaceId).supplierAttributeMappingStat.findMany({
       where: { workspaceId },
       select: {
         provider: true,
@@ -101,7 +101,7 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
         attribute: { select: { id: true, name: true } }
       }
     }),
-    prisma.supplierAttributeIgnoreStat.findMany({
+    workspaceDb(workspaceId).supplierAttributeIgnoreStat.findMany({
       where: { workspaceId },
       select: {
         provider: true,
@@ -111,7 +111,7 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
         score: true
       }
     }),
-    prisma.supplierManufacturerMappingStat.findMany({
+    workspaceDb(workspaceId).supplierManufacturerMappingStat.findMany({
       where: { workspaceId },
       select: {
         provider: true,
@@ -227,7 +227,7 @@ export async function saveSupplierMatching(
         })
       : null;
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
     let saved = 0;
     let removed = 0;
     const scopeWhere = { workspaceId, provider, sourceCategoryKey, targetCategoryScopeKey };
@@ -368,7 +368,7 @@ export async function deleteSupplierMatchings(
 
   if (input.kind === "manufacturer") {
     const sourceManufacturerKey = normalizeSourceManufacturerKey(input.sourceKey);
-    const result = await prisma.supplierManufacturerMappingStat.deleteMany({
+    const result = await workspaceDb(workspaceId).supplierManufacturerMappingStat.deleteMany({
       where: { workspaceId, provider, sourceManufacturerKey }
     });
 
@@ -388,7 +388,7 @@ export async function deleteSupplierMatchings(
       : {})
   };
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
     let deleted = 0;
 
     if (input.kind === "category" || input.kind === "all") {
@@ -417,7 +417,7 @@ export async function assertTargetsInWorkspace(
   targets: { categoryId: string | null; attributeIds: string[] }
 ) {
   if (targets.categoryId) {
-    const category = await prisma.partCategory.findFirst({
+    const category = await workspaceDb(workspaceId).partCategory.findFirst({
       where: { id: targets.categoryId, workspaceId },
       select: { id: true }
     });
@@ -429,7 +429,7 @@ export async function assertTargetsInWorkspace(
 
   const attributeIds = [...new Set(targets.attributeIds)];
   const attributeCount = attributeIds.length
-    ? await prisma.attribute.count({ where: { id: { in: attributeIds }, workspaceId } })
+    ? await workspaceDb(workspaceId).attribute.count({ where: { id: { in: attributeIds }, workspaceId } })
     : 0;
 
   if (attributeCount !== attributeIds.length) {

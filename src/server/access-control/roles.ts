@@ -5,7 +5,7 @@ import {
   PERMISSIONS,
   type PermissionKey
 } from "@/server/access-control/permissions";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 const permissionSet = new Set<string>(PERMISSIONS);
 
@@ -16,7 +16,7 @@ type RoleInput = {
 };
 
 export async function getWorkspaceRoles(workspaceId: string) {
-  return prisma.role.findMany({
+  return workspaceDb(workspaceId).role.findMany({
     where: { workspaceId },
     orderBy: { name: "asc" },
     select: {
@@ -36,7 +36,7 @@ export async function getWorkspaceRoles(workspaceId: string) {
 export async function createWorkspaceRole(input: RoleInput) {
   const permissions = validateRoleInput(input);
 
-  return prisma.role.create({
+  return workspaceDb(input.workspaceId).role.create({
     data: {
       workspaceId: input.workspaceId,
       name: input.name.trim(),
@@ -49,15 +49,10 @@ export async function createWorkspaceRole(input: RoleInput) {
   });
 }
 
-export async function updateWorkspaceRole(
-  roleId: string,
-  input: Omit<RoleInput, "workspaceId">
-) {
-  const permissions = validateRoleInput({
-    workspaceId: "unused",
-    ...input
-  });
-  const role = await prisma.role.findUniqueOrThrow({
+export async function updateWorkspaceRole(roleId: string, input: RoleInput) {
+  const permissions = validateRoleInput(input);
+  const db = workspaceDb(input.workspaceId);
+  const role = await db.role.findUniqueOrThrow({
     where: { id: roleId },
     include: {
       permissions: true
@@ -71,7 +66,7 @@ export async function updateWorkspaceRole(
     await assertWorkspaceKeepsAnotherAdmin(role.workspaceId, role.id);
   }
 
-  return prisma.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     await tx.rolePermission.deleteMany({
       where: { roleId }
     });
@@ -90,8 +85,9 @@ export async function updateWorkspaceRole(
   });
 }
 
-export async function deleteWorkspaceRole(roleId: string) {
-  const role = await prisma.role.findUniqueOrThrow({
+export async function deleteWorkspaceRole(workspaceId: string, roleId: string) {
+  const db = workspaceDb(workspaceId);
+  const role = await db.role.findUniqueOrThrow({
     where: { id: roleId },
     include: {
       permissions: true
@@ -108,7 +104,7 @@ export async function deleteWorkspaceRole(roleId: string) {
     await assertWorkspaceKeepsAnotherAdmin(role.workspaceId, role.id);
   }
 
-  await prisma.role.delete({
+  await db.role.delete({
     where: { id: roleId }
   });
 }
@@ -138,7 +134,7 @@ async function assertWorkspaceKeepsAnotherAdmin(
   workspaceId: string,
   excludedRoleId: string
 ) {
-  const otherAdminMember = await prisma.workspaceMember.findFirst({
+  const otherAdminMember = await workspaceDb(workspaceId).workspaceMember.findFirst({
     where: {
       workspaceId,
       roles: {

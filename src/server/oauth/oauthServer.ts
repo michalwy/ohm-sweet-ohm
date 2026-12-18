@@ -3,7 +3,7 @@ import "server-only";
 import type { Prisma, User } from "@/generated/prisma/client";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { resolveApiTokenPermissions } from "@/server/api-tokens/apiTokenPermissions";
-import { prisma } from "@/server/db/prisma";
+import { prisma, userDb, withUserScope, type InstanceTransaction } from "@/server/db/prisma";
 import { loadClientMetadata } from "@/server/oauth/clientMetadataFetch";
 import { isClientIdUrlForm } from "@/server/oauth/clientMetadataValues";
 import {
@@ -369,7 +369,7 @@ export async function decideAuthorization(
   }
 
   // The user's active workspaces, oldest membership first: every chosen one must be among them.
-  const memberships = await prisma.workspaceMember.findMany({
+  const memberships = await userDb(userId).workspaceMember.findMany({
     where: {
       userId,
       workspace: { archivedAt: null },
@@ -441,7 +441,7 @@ export async function decideAuthorization(
  * approval refreshes its name and return addresses from the document just fetched. Its row then
  * serves the token and revocation endpoints exactly as a registered client's does.
  */
-async function storedClientId(tx: Prisma.TransactionClient, client: ValidatedAuthorization["client"]) {
+async function storedClientId(tx: InstanceTransaction, client: ValidatedAuthorization["client"]) {
   if (!client.metadataDocument) {
     if (!client.id) {
       throw new Error("A registered client has an id.");
@@ -785,11 +785,14 @@ export async function moveOAuthGrantsOffWorkspace(tx: Prisma.TransactionClient, 
 
   for (const grant of grants) {
     const next = grant.allWorkspaces
-      ? await tx.workspaceMember.findFirst({
-          where: { userId: grant.userId, workspaceId: { not: workspaceId } },
-          orderBy: { createdAt: "asc" },
-          select: { workspaceId: true }
-        })
+      ? // The owner's other workspaces are theirs to see, not the deleted workspace's (#554).
+        await withUserScope(tx, grant.userId, (asUser) =>
+          asUser.workspaceMember.findFirst({
+            where: { userId: grant.userId, workspaceId: { not: workspaceId } },
+            orderBy: { createdAt: "asc" },
+            select: { workspaceId: true }
+          })
+        )
       : await tx.oAuthGrantWorkspace.findFirst({
           where: { grantId: grant.id, workspaceId: { not: workspaceId } },
           orderBy: { createdAt: "asc" },
@@ -840,7 +843,7 @@ export async function listConnectedApps(userId: string): Promise<ConnectedApp[]>
       workspaces: { select: { workspaceId: true } }
     }
   });
-  const memberships = await prisma.workspaceMember.findMany({
+  const memberships = await userDb(userId).workspaceMember.findMany({
     where: { userId },
     orderBy: { createdAt: "asc" },
     select: { workspace: { select: { id: true, name: true, slug: true } } }

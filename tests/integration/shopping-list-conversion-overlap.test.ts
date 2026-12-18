@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { getStockIntegrityReport } from "../../src/server/inventory/stockIntegrity";
 import {
   addOrderItem,

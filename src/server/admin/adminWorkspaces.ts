@@ -2,13 +2,13 @@ import "server-only";
 
 import { ADMIN_PERMISSION } from "@/server/access-control/permissions";
 import { assignWorkspaceMemberRoles } from "@/server/access-control/members";
-import { prisma } from "@/server/db/prisma";
+import { instanceTaskDb, prisma, workspaceDb } from "@/server/db/prisma";
 import { getPgBoss } from "@/server/db/pgBoss";
 import { archiveWorkspace, restoreWorkspace } from "@/server/workspaces/archiveMutations";
 import { enqueueWorkspaceDeletion } from "@/server/workspaces/deletionQueue";
 import { getRetentionDays } from "@/server/workspaces/retentionConfig";
 
-import { getStorageUsage } from "./adminStorage";
+import { getStorageUsage, getWorkspaceBytes } from "./adminStorage";
 import { adminWorkspaceState, type AdminWorkspaceState } from "./instanceAdminPolicy";
 
 /**
@@ -108,7 +108,7 @@ async function workspaceBytes(): Promise<Map<string, number>> {
 /** Every workspace, oldest first; `active` leaves archived ones out, `archived` shows only them. */
 export async function listAdminWorkspaces(filter: AdminWorkspaceFilter = "all"): Promise<AdminWorkspaceSummary[]> {
   const [rows, bytes] = await Promise.all([
-    prisma.workspace.findMany({
+    instanceTaskDb("workspace-directory").workspace.findMany({
       where: filter === "active" ? { archivedAt: null } : filter === "archived" ? { archivedAt: { not: null } } : {},
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: workspaceSelect
@@ -121,9 +121,10 @@ export async function listAdminWorkspaces(filter: AdminWorkspaceFilter = "all"):
 
 /** How many workspaces are active and how many archived (deletion in progress included). */
 export async function countAdminWorkspaces(): Promise<{ active: number; archived: number }> {
+  const directory = instanceTaskDb("workspace-directory");
   const [active, archived] = await Promise.all([
-    prisma.workspace.count({ where: { archivedAt: null } }),
-    prisma.workspace.count({ where: { archivedAt: { not: null } } })
+    directory.workspace.count({ where: { archivedAt: null } }),
+    directory.workspace.count({ where: { archivedAt: { not: null } } })
   ]);
 
   return { active, archived };
@@ -133,7 +134,7 @@ export async function countAdminWorkspaces(): Promise<{ active: number; archived
 export async function listAttachableWorkspaces(
   userId: string
 ): Promise<{ id: string; name: string; slug: string; roles: string[] }[]> {
-  const rows = await prisma.workspace.findMany({
+  const rows = await instanceTaskDb("workspace-directory").workspace.findMany({
     where: { archivedAt: null, members: { none: { userId } } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, name: true, slug: true, roles: { select: { name: true }, orderBy: { name: "asc" } } }
@@ -144,7 +145,7 @@ export async function listAttachableWorkspaces(
 
 /** One workspace with its members and roles; throws `workspace-not-found`. */
 export async function getAdminWorkspace(workspaceId: string): Promise<AdminWorkspace> {
-  const row = await prisma.workspace.findUnique({
+  const row = await workspaceDb(workspaceId).workspace.findUnique({
     where: { id: workspaceId },
     select: {
       ...workspaceSelect,
@@ -166,10 +167,8 @@ export async function getAdminWorkspace(workspaceId: string): Promise<AdminWorks
     throw new Error("workspace-not-found");
   }
 
-  const bytes = await workspaceBytes();
-
   return {
-    ...toSummary(row, bytes.get(row.id) ?? 0),
+    ...toSummary(row, await getWorkspaceBytes(row.id)),
     roles: row.roles.map(({ name }) => name),
     members: row.members.map((member) => ({
       userId: member.user.id,
@@ -186,7 +185,7 @@ export async function getAdminWorkspace(workspaceId: string): Promise<AdminWorks
 }
 
 async function loadLifecycle(workspaceId: string) {
-  const workspace = await prisma.workspace.findUnique({
+  const workspace = await workspaceDb(workspaceId).workspace.findUnique({
     where: { id: workspaceId },
     select: { id: true, archivedAt: true, deletionScheduledAt: true }
   });
@@ -273,7 +272,7 @@ async function resolveRoleIds(workspaceId: string, roleNames: readonly string[])
     throw new Error("member-requires-role");
   }
 
-  const roles = await prisma.role.findMany({ where: { workspaceId, name: { in: names } }, select: { id: true } });
+  const roles = await workspaceDb(workspaceId).role.findMany({ where: { workspaceId, name: { in: names } }, select: { id: true } });
 
   if (roles.length !== names.length) {
     throw new Error("role-not-in-workspace");
@@ -323,7 +322,7 @@ export async function adminAttachUser(
 
   const user = await findUser(input);
   const roleIds = await resolveRoleIds(workspace.id, input.roleNames);
-  const existing = await prisma.workspaceMember.findUnique({
+  const existing = await workspaceDb(input.workspaceId).workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId: workspace.id, userId: user.id } },
     select: { id: true }
   });
@@ -332,7 +331,7 @@ export async function adminAttachUser(
     throw new Error("already-member");
   }
 
-  await prisma.workspaceMember.create({
+  await workspaceDb(input.workspaceId).workspaceMember.create({
     data: {
       workspaceId: workspace.id,
       userId: user.id,
@@ -351,7 +350,7 @@ async function loadMember(workspaceId: string, userId: string) {
     throw new Error("workspace-archived");
   }
 
-  const member = await prisma.workspaceMember.findUnique({
+  const member = await workspaceDb(workspaceId).workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId, userId } },
     select: {
       id: true,
@@ -378,7 +377,7 @@ export async function adminSetMemberRoles(
   const member = await loadMember(input.workspaceId, input.userId);
   const roleIds = await resolveRoleIds(input.workspaceId, input.roleNames);
 
-  await assignWorkspaceMemberRoles({ workspaceMemberId: member.id, roleIds });
+  await assignWorkspaceMemberRoles({ workspaceId: input.workspaceId, workspaceMemberId: member.id, roleIds });
   log("admin-member-roles-set", actingUserId, { workspaceId: input.workspaceId, userId: input.userId });
 
   return getAdminWorkspace(input.workspaceId);
@@ -394,7 +393,7 @@ export async function adminDetachUser(
   input: { workspaceId: string; userId: string }
 ): Promise<AdminWorkspace> {
   const member = await loadMember(input.workspaceId, input.userId);
-  const otherAdministrators = await prisma.workspaceMember.count({
+  const otherAdministrators = await workspaceDb(input.workspaceId).workspaceMember.count({
     where: {
       workspaceId: input.workspaceId,
       id: { not: member.id },
@@ -408,7 +407,7 @@ export async function adminDetachUser(
     throw new Error("workspace-requires-admin");
   }
 
-  await prisma.workspaceMember.delete({ where: { id: member.id } });
+  await workspaceDb(input.workspaceId).workspaceMember.delete({ where: { id: member.id } });
   log("admin-member-detached", actingUserId, { workspaceId: input.workspaceId, userId: input.userId });
 
   return getAdminWorkspace(input.workspaceId);

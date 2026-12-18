@@ -18,7 +18,7 @@ import * as valueAttributeRoute from "../../src/app/api/v1/part-categories/[cate
 import * as unitsRoute from "../../src/app/api/v1/units/route";
 import * as unitRoute from "../../src/app/api/v1/units/[unitId]/route";
 import * as workspaceAttributesRoute from "../../src/app/api/v1/workspace/attributes/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 /**

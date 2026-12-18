@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
-import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
+import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
@@ -328,13 +328,13 @@ export async function getPurchaseOrders(
     whereClauses.length > 1 ? { AND: whereClauses } : baseWhere;
   const hasFilters = whereClauses.length > 1;
 
-  const totalCount = await prisma.purchaseOrder.count({ where: baseWhere });
+  const totalCount = await workspaceDb(workspaceId).purchaseOrder.count({ where: baseWhere });
   const filteredCount = hasFilters
-    ? await prisma.purchaseOrder.count({ where: filteredWhere })
+    ? await workspaceDb(workspaceId).purchaseOrder.count({ where: filteredWhere })
     : totalCount;
 
   if (input.pinnedId) {
-    const order = await prisma.purchaseOrder.findFirst({
+    const order = await workspaceDb(workspaceId).purchaseOrder.findFirst({
       where: { id: input.pinnedId, workspaceId },
       select: orderSelectShape
     });
@@ -352,7 +352,7 @@ export async function getPurchaseOrders(
 
     // Read in id order and sorted with id as the tie-break, so every page sees the same order and
     // equal rows neither repeat nor drop out between pages (#464).
-    const all = await prisma.purchaseOrder.findMany({
+    const all = await workspaceDb(workspaceId).purchaseOrder.findMany({
       where: filteredWhere,
       orderBy: { id: "asc" },
       select: orderSelectShape
@@ -377,7 +377,7 @@ export async function getPurchaseOrders(
     const offset = cursor?.offset ?? 0;
     const col = sortBy as "totalNetValue" | "totalGrossValue" | "totalNetValuePrimary" | "totalGrossValuePrimary";
 
-    const rows = await prisma.purchaseOrder.findMany({
+    const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
       where: filteredWhere,
       orderBy: [{ [col]: { sort: dir === "asc" ? "asc" : "desc", nulls: "last" } }, { id: "asc" }],
       skip: offset,
@@ -396,7 +396,7 @@ export async function getPurchaseOrders(
     const cursor = decodeListCursor<OffsetCursor>(input.cursor);
     const offset = cursor?.offset ?? 0;
 
-    const rows = await prisma.purchaseOrder.findMany({
+    const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
       where: filteredWhere,
       orderBy: [{ receivedAt: { sort: dir === "asc" ? "asc" : "desc", nulls: "last" } }, { id: "asc" }],
       skip: offset,
@@ -414,7 +414,7 @@ export async function getPurchaseOrders(
   if (sortBy === "supplierName") {
     const cursor = decodeListCursor<SupplierNameCursor>(input.cursor);
 
-    const rows = await prisma.purchaseOrder.findMany({
+    const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
       where: {
         ...filteredWhere,
         ...(cursor ? {
@@ -459,7 +459,7 @@ export async function getPurchaseOrders(
             ]
           : [{ orderNumber: { lt: cursor.orderNumber } }, { orderNumber: cursor.orderNumber, id: idAfter }];
 
-    const rows = await prisma.purchaseOrder.findMany({
+    const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
       where: cursor ? { AND: [filteredWhere, { OR: after }] } : filteredWhere,
       orderBy: [{ orderNumber: { sort: dir, nulls: dir === "asc" ? "last" : "first" } }, { id: dir }],
       take: size + 1,
@@ -480,7 +480,7 @@ export async function getPurchaseOrders(
   const cursor = decodeListCursor<CreatedAtCursor>(input.cursor);
   const createdAtDir = dir === "asc" ? "asc" : "desc";
 
-  const rows = await prisma.purchaseOrder.findMany({
+  const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
     where: {
       ...filteredWhere,
       ...(cursor ? {
@@ -510,7 +510,7 @@ export async function getPurchaseOrderDetail(
   workspaceId: string,
   orderId: string
 ): Promise<PurchaseOrderDetail | null> {
-  const order = await prisma.purchaseOrder.findFirst({
+  const order = await workspaceDb(workspaceId).purchaseOrder.findFirst({
     where: { id: orderId, workspaceId },
     select: {
       id: true,
@@ -662,7 +662,7 @@ export async function generateOrderNumber(workspaceId: string): Promise<string> 
   const year = new Date().getFullYear();
   const prefix = `PO-${year}-`;
   const pattern = `^PO-${year}-[0-9]{1,18}$`;
-  const rows = await prisma.$queryRaw<{ max: bigint | null }[]>`
+  const rows = await workspaceDb(workspaceId).$queryRaw<{ max: bigint | null }[]>`
     SELECT MAX(CAST(substring("orderNumber" FROM '([0-9]+)$') AS BIGINT)) AS max
     FROM "PurchaseOrder"
     WHERE "workspaceId" = ${workspaceId} AND "orderNumber" ~ ${pattern}
@@ -717,7 +717,7 @@ async function rethrowOrderNumberConflict<T>(run: () => Promise<T>): Promise<T> 
  * the spelling of its most recent order, for the order dialog's suggestions and the list filter.
  */
 export async function getPurchaseOrderPlatforms(workspaceId: string): Promise<string[]> {
-  const rows = await prisma.purchaseOrder.findMany({
+  const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
     where: { workspaceId, platform: { not: null } },
     orderBy: { createdAt: "desc" },
     distinct: ["platform"],
@@ -749,7 +749,7 @@ export async function createPurchaseOrder(input: {
   const currency = parseCurrency(input.currency);
   const taxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
   const create = (orderNumber: string) =>
-    prisma.purchaseOrder.create({
+    workspaceDb(input.workspaceId).purchaseOrder.create({
       data: {
         workspaceId: input.workspaceId,
         supplierId: input.supplierId,
@@ -810,7 +810,7 @@ export async function updatePurchaseOrder(input: {
     rate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, plan.rateDay, !plan.dayMoved);
   }
 
-  return rethrowOrderNumberConflict(() => prisma.$transaction(async (tx) => {
+  return rethrowOrderNumberConflict(() => workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so a tax-rate change cannot overlap a receive that reads the gross
     // values it changes (#370, #374).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -954,7 +954,7 @@ export async function deletePurchaseOrder(input: {
     throw new Error("received-orders-cannot-be-deleted");
   }
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // The status above may be stale: re-read it under the order's lock, so a delete that overlaps
     // a receive, a transition or another delete takes the quantities back exactly once (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -1006,7 +1006,7 @@ export async function revertOrderToDraft(input: {
   // Resolved before the transaction: it may call the exchange rate service.
   const rate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, calendarDay(now), true);
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Re-check under the order's lock, so an overlapping revert, receive or delete is refused
     // instead of moving the quantities twice (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -1052,7 +1052,7 @@ export type DraftPurchaseOrderOption = {
 };
 
 export async function getDraftPurchaseOrders(workspaceId: string): Promise<DraftPurchaseOrderOption[]> {
-  const orders = await prisma.purchaseOrder.findMany({
+  const orders = await workspaceDb(workspaceId).purchaseOrder.findMany({
     where: { workspaceId, status: "DRAFT" },
     orderBy: { createdAt: "desc" },
     select: {
@@ -1141,7 +1141,7 @@ export async function addOrderItem(input: {
     }
   }
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so the item change and the quantities it moves follow the order's
     // status as it is now, not as it was before an overlapping transition or receive (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -1221,7 +1221,7 @@ export async function updateOrderItem(input: {
 
   assertOrderOpen(order.status);
 
-  const item = await assertItemBelongsToOrder(input.orderId, input.itemId);
+  const item = await assertItemBelongsToOrder(input.workspaceId, input.orderId, input.itemId);
 
   const newQuantity = parseQuantity(input.quantity);
   // Read before the unit price, which the API may have derived from it (#456).
@@ -1231,7 +1231,7 @@ export async function updateOrderItem(input: {
   assertItemCurrency(input.currency, order.currency);
   const newTaxRate = input.taxRate !== undefined ? (input.taxRate ? parseTaxRate(input.taxRate) : null) : undefined;
 
-  const oldItem = await prisma.purchaseOrderItem.findUnique({
+  const oldItem = await workspaceDb(input.workspaceId).purchaseOrderItem.findUnique({
     where: { id: input.itemId },
     select: { taxRate: true, quantity: true }
   });
@@ -1274,7 +1274,7 @@ export async function updateOrderItem(input: {
     }
   }
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so the item change and the quantities it moves follow the order's
     // status as it is now, not as it was before an overlapping transition or receive (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -1328,9 +1328,9 @@ export async function removeOrderItem(input: {
 
   assertOrderOpen(order.status);
 
-  await assertItemBelongsToOrder(input.orderId, input.itemId);
+  await assertItemBelongsToOrder(input.workspaceId, input.orderId, input.itemId);
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so the item change and the quantities it moves follow the order's
     // status as it is now, not as it was before an overlapping transition or receive (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -1375,7 +1375,7 @@ export async function addAdditionalCost(input: {
   taxRate?: string | null;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertAdditionalCostsEditable(input.orderId, order.status);
+  await assertAdditionalCostsEditable(input.workspaceId, input.orderId, order.status);
 
   const label = normalizeOptionalText(input.label);
   if (!label) throw new Error("missing-required-fields");
@@ -1392,7 +1392,7 @@ export async function addAdditionalCost(input: {
     effectiveTaxRate
   );
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, order);
     const cost = await tx.purchaseOrderAdditionalCost.create({
       data: { purchaseOrderId: input.orderId, label, amount, taxRate, grossAmount, amountPrimary, grossAmountPrimary }
@@ -1411,8 +1411,8 @@ export async function updateAdditionalCost(input: {
   taxRate?: string | null;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertAdditionalCostsEditable(input.orderId, order.status);
-  await assertAdditionalCostBelongsToOrder(input.orderId, input.costId);
+  await assertAdditionalCostsEditable(input.workspaceId, input.orderId, order.status);
+  await assertAdditionalCostBelongsToOrder(input.workspaceId, input.orderId, input.costId);
 
   const label = normalizeOptionalText(input.label);
   if (!label) throw new Error("missing-required-fields");
@@ -1427,7 +1427,7 @@ export async function updateAdditionalCost(input: {
     effectiveTaxRate
   );
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, order, input.costId);
     await tx.purchaseOrderAdditionalCost.update({
       where: { id: input.costId },
@@ -1443,10 +1443,10 @@ export async function deleteAdditionalCost(input: {
   costId: string;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertAdditionalCostsEditable(input.orderId, order.status);
-  await assertAdditionalCostBelongsToOrder(input.orderId, input.costId);
+  await assertAdditionalCostsEditable(input.workspaceId, input.orderId, order.status);
+  await assertAdditionalCostBelongsToOrder(input.workspaceId, input.orderId, input.costId);
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, null, input.costId);
     await tx.purchaseOrderAdditionalCost.delete({ where: { id: input.costId } });
     await recomputeOrderTotalsFromItems(tx, input.orderId);
@@ -1465,7 +1465,7 @@ export async function markOrdered(input: {
     throw new Error("order-not-in-draft");
   }
 
-  const itemCount = await prisma.purchaseOrderItem.count({
+  const itemCount = await workspaceDb(input.workspaceId).purchaseOrderItem.count({
     where: { purchaseOrderId: input.orderId }
   });
 
@@ -1480,7 +1480,7 @@ export async function markOrdered(input: {
   const rateDay = calendarDay(now, input.timeZone);
   const rate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, rateDay, false);
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // The checks above ran without a lock. Repeat them under the order's lock, so a second,
     // overlapping "mark as ordered" is refused instead of moving planned to on-order twice (#370).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -1539,7 +1539,7 @@ export async function addOrderItems(input: {
   assertOrderOpen(order.status);
 
   // Every quantity is checked before anything is added, so one bad row adds nothing (#456, #461).
-  const parts = await prisma.part.findMany({
+  const parts = await workspaceDb(input.workspaceId).part.findMany({
     where: { workspaceId: input.workspaceId, id: { in: [...new Set(input.items.map((item) => item.partId))] } },
     select: { id: true, divisible: true }
   });
@@ -1557,7 +1557,7 @@ export async function addOrderItems(input: {
   // A priced item that grows needs the order's rate for its primary-currency figures. Resolved
   // before the transaction, which never waits for the rate service (#411); the transaction checks
   // that the order's rate day is still the one it was resolved for.
-  const needsRate = await prisma.purchaseOrderItem.findFirst({
+  const needsRate = await workspaceDb(input.workspaceId).purchaseOrderItem.findFirst({
     where: { purchaseOrderId: input.orderId, partId: { in: partIds }, unitPrice: { not: null } },
     select: { id: true }
   });
@@ -1566,7 +1566,7 @@ export async function addOrderItems(input: {
     ? await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, orderRateDay(order), false)
     : null;
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so the items and the quantities they move follow the order as it is
     // now (#370), and an overlapping bulk add runs before or after this one (#489).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -1632,11 +1632,11 @@ export async function getPurchaseOrderCreateDefaults(workspaceId: string, suppli
   await assertSupplierBelongsToWorkspace(workspaceId, supplierId);
 
   const [supplier, workspace] = await Promise.all([
-    prisma.organization.findUniqueOrThrow({
+    workspaceDb(workspaceId).organization.findUniqueOrThrow({
       where: { id: supplierId },
       select: { currency: true, defaultTaxRate: true, defaultPriceEntryMode: true }
     }),
-    prisma.workspace.findUniqueOrThrow({
+    workspaceDb(workspaceId).workspace.findUniqueOrThrow({
       where: { id: workspaceId },
       select: { primaryCurrency: true, defaultTaxRate: true, defaultPriceEntryMode: true }
     })
@@ -1708,7 +1708,7 @@ export async function receiveItems(input: {
   if (override && orderCurrency === primaryCurrency) {
     throw new Error("exchange-rate-not-needed");
   }
-  const rateCurrencies = await prisma.purchaseOrderItem.findMany({
+  const rateCurrencies = await workspaceDb(input.workspaceId).purchaseOrderItem.findMany({
     where: { purchaseOrderId: input.orderId },
     select: { currency: true }
   });
@@ -1948,7 +1948,7 @@ export async function receiveItems(input: {
  * delivered. An order with nothing received is cancelled instead (`cancelOrder`).
  */
 export async function closeOrder(input: { workspaceId: string; orderId: string }) {
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderReceivable(locked.status);
     if (!(await hasReceivedAnything(tx, input.orderId))) {
@@ -1986,7 +1986,7 @@ export async function closeOrder(input: { workspaceId: string; orderId: string }
  * converted again. The cancelled order keeps its lines for the record.
  */
 export async function cancelOrder(input: { workspaceId: string; orderId: string }) {
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderReceivable(locked.status);
     await assertNothingReceived(tx, input.orderId);
@@ -2041,14 +2041,14 @@ export async function lookupSupplierItem(input: {
   workspaceId: string;
   partId: string;
 }): Promise<SupplierLookupResult> {
-  const part = await prisma.part.findFirst({
+  const part = await workspaceDb(input.workspaceId).part.findFirst({
     where: { id: input.partId, workspaceId: input.workspaceId },
     select: { catalogNumber: true }
   });
 
   if (!part) return { ok: false, reason: "not-found" };
 
-  const workspace = await prisma.workspace.findUnique({
+  const workspace = await workspaceDb(input.workspaceId).workspace.findUnique({
     where: { id: input.workspaceId },
     select: { activeSupplierProvider: true }
   });
@@ -2351,7 +2351,7 @@ async function computeAdditionalCostAmounts(
 }
 
 async function getWorkspacePrimaryCurrency(workspaceId: string): Promise<string> {
-  const ws = await prisma.workspace.findUniqueOrThrow({
+  const ws = await workspaceDb(workspaceId).workspace.findUniqueOrThrow({
     where: { id: workspaceId },
     select: { primaryCurrency: true }
   });
@@ -2359,7 +2359,7 @@ async function getWorkspacePrimaryCurrency(workspaceId: string): Promise<string>
 }
 
 async function assertOrderBelongsToWorkspace(workspaceId: string, orderId: string) {
-  const order = await prisma.purchaseOrder.findFirst({
+  const order = await workspaceDb(workspaceId).purchaseOrder.findFirst({
     where: { id: orderId, workspaceId },
     select: { id: true, status: true, supplierId: true, currency: true, taxRate: true, orderedAt: true, rateDay: true }
   });
@@ -2468,8 +2468,8 @@ async function restorePlannedForShoppingListItems(
   }
 }
 
-async function assertItemBelongsToOrder(orderId: string, itemId: string) {
-  const item = await prisma.purchaseOrderItem.findFirst({
+async function assertItemBelongsToOrder(workspaceId: string, orderId: string, itemId: string) {
+  const item = await workspaceDb(workspaceId).purchaseOrderItem.findFirst({
     where: { id: itemId, purchaseOrderId: orderId },
     select: { id: true, part: { select: { divisible: true } } }
   });
@@ -2488,7 +2488,7 @@ function assertQuantityFitsPart(quantity: Prisma.Decimal, part: { divisible: boo
 }
 
 async function assertSupplierBelongsToWorkspace(workspaceId: string, supplierId: string) {
-  const org = await prisma.organization.findFirst({
+  const org = await workspaceDb(workspaceId).organization.findFirst({
     where: { id: supplierId, workspaceId },
     select: { id: true }
   });
@@ -2496,7 +2496,7 @@ async function assertSupplierBelongsToWorkspace(workspaceId: string, supplierId:
 }
 
 export async function assertPartBelongsToWorkspace(workspaceId: string, partId: string) {
-  const part = await prisma.part.findFirst({
+  const part = await workspaceDb(workspaceId).part.findFirst({
     where: { id: partId, workspaceId },
     select: { id: true, divisible: true }
   });
@@ -2504,8 +2504,8 @@ export async function assertPartBelongsToWorkspace(workspaceId: string, partId: 
   return part;
 }
 
-async function assertAdditionalCostBelongsToOrder(orderId: string, costId: string) {
-  const cost = await prisma.purchaseOrderAdditionalCost.findFirst({
+async function assertAdditionalCostBelongsToOrder(workspaceId: string, orderId: string, costId: string) {
+  const cost = await workspaceDb(workspaceId).purchaseOrderAdditionalCost.findFirst({
     where: { id: costId, purchaseOrderId: orderId },
     select: { id: true }
   });
@@ -2549,8 +2549,8 @@ async function lockAdditionalCostsForChange(
 }
 
 /** A quick refusal without a lock; `lockAdditionalCostsForChange` repeats it under the order's lock. */
-async function assertAdditionalCostsEditable(orderId: string, status: string) {
-  const receivedItem = await prisma.purchaseOrderItem.findFirst({
+async function assertAdditionalCostsEditable(workspaceId: string, orderId: string, status: string) {
+  const receivedItem = await workspaceDb(workspaceId).purchaseOrderItem.findFirst({
     where: { purchaseOrderId: orderId, receivedQuantity: { gt: 0 } },
     select: { id: true }
   });
@@ -2692,7 +2692,7 @@ export async function getPartPurchaseOrderHistory(input: {
   workspaceId: string;
   partId: string;
 }): Promise<PartPurchaseOrderHistoryItem[]> {
-  const items = await prisma.purchaseOrderItem.findMany({
+  const items = await workspaceDb(input.workspaceId).purchaseOrderItem.findMany({
     where: {
       partId: input.partId,
       purchaseOrder: { workspaceId: input.workspaceId }

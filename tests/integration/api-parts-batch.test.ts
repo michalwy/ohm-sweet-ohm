@@ -5,7 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { POST as createParts } from "../../src/app/api/v1/parts/batch/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
 import {

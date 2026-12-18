@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { getLocationPathBelow, getLocationSubtreeIds } from "@/lib/locationTree";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   getPartLocationKey,
   getReservedQuantitiesAtLocations
@@ -49,7 +49,7 @@ export async function getLocationStock(input: {
     return [];
   }
 
-  const parts = await prisma.part.findMany({
+  const parts = await workspaceDb(input.workspaceId).part.findMany({
     where: {
       workspaceId: input.workspaceId,
       id: { in: [...new Set(balances.map((balance) => balance.partId))] }
@@ -98,7 +98,7 @@ export async function getLocationStock(input: {
 
 /** Per part and location balance from the stored balances (#378), leaving out zero balances. */
 async function getBalancesAtLocations(workspaceId: string, locationIds: string[]) {
-  return prisma.partLocationStock.findMany({
+  return workspaceDb(workspaceId).partLocationStock.findMany({
     where: {
       workspaceId,
       locationId: { in: locationIds },

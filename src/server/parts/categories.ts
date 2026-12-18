@@ -4,7 +4,7 @@ import {
   authorizeWorkspacePermission,
   hasWorkspacePermission
 } from "@/server/access-control/authorize";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import type { PrismaClient } from "@/generated/prisma/client";
 
 export const PART_CATEGORY_PATH_SEPARATOR = " » ";
@@ -73,7 +73,7 @@ export async function getPartCategoriesForPartForm(
 }
 
 export async function getPartCategories(workspaceId: string) {
-  const categories = await prisma.partCategory.findMany({
+  const categories = await workspaceDb(workspaceId).partCategory.findMany({
     where: {
       workspaceId
     },
@@ -145,7 +145,7 @@ export function buildPartCategoryPaths(
 }
 
 export async function createPartCategory(input: PartCategoryInput) {
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     const name = input.name.trim();
 
     if (!name) {
@@ -185,7 +185,7 @@ export async function createPartCategoryPath({
   path: string;
   finalIsAssignable: boolean;
 }) {
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
     const pathSegments = getCategoryPathSegments(path);
 
     if (pathSegments.length === 0) {
@@ -310,7 +310,7 @@ export async function updatePartCategory({
 }: PartCategoryInput & {
   id: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     const name = input.name.trim();
 
     if (!name) {
@@ -384,7 +384,7 @@ export async function deletePartCategory({
   workspaceId: string;
   id: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
     const category = await tx.partCategory.findFirst({
       where: {
         id,

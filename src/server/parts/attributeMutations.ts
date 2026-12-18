@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
 import {
   decodeListCursor,
@@ -58,7 +58,7 @@ export type AttributeChoiceOptionUpdateInput = AttributeChoiceOptionInput & {
 };
 
 export async function getWorkspaceAttributes(workspaceId: string) {
-  return prisma.attribute.findMany({
+  return workspaceDb(workspaceId).attribute.findMany({
     where: {
       workspaceId
     },
@@ -92,14 +92,14 @@ export async function getWorkspaceAttributePage({
   const where: Prisma.AttributeWhereInput = { workspaceId };
 
   const [items, totalCount] = await Promise.all([
-    prisma.attribute.findMany({
+    workspaceDb(workspaceId).attribute.findMany({
       where,
       orderBy: getAttributeOrderBy(sortBy, dir),
       skip: offset,
       take: resolvedPageSize,
       select: attributeListSelect
     }),
-    prisma.attribute.count({ where })
+    workspaceDb(workspaceId).attribute.count({ where })
   ]);
   const nextOffset = offset + items.length;
 
@@ -153,7 +153,7 @@ export async function createAttribute({
   const normalizedChoiceOptions =
     type === "CHOICE" ? normalizeChoiceOptionInputs(choiceOptions) : [];
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
     const attribute = await tx.attribute.create({
       data: {
         workspaceId,
@@ -205,7 +205,7 @@ export async function updateAttribute({
   baseUnitSymbol?: string | null;
   choiceOptions?: AttributeChoiceOptionUpdateInput[];
 }) {
-  const existingAttribute = await prisma.attribute.findFirst({
+  const existingAttribute = await workspaceDb(workspaceId).attribute.findFirst({
     where: {
       id: attributeId,
       workspaceId
@@ -230,7 +230,7 @@ export async function updateAttribute({
     await assertCanChangeAttributeShape({ workspaceId, attributeId });
   }
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
     await tx.attribute.update({
       where: {
         id: attributeId
@@ -247,6 +247,7 @@ export async function updateAttribute({
     if (type === "CHOICE" && choiceOptions) {
       await syncChoiceOptions({
         tx,
+        workspaceId,
         attributeId,
         choiceOptions
       });
@@ -270,7 +271,7 @@ export async function deleteAttribute({
 }) {
   await assertCanDeleteAttribute({ workspaceId, attributeId });
 
-  await prisma.attribute.deleteMany({
+  await workspaceDb(workspaceId).attribute.deleteMany({
     where: {
       id: attributeId,
       workspaceId
@@ -291,7 +292,7 @@ export async function createChoiceOption({
 }) {
   await assertChoiceAttribute({ workspaceId, attributeId });
 
-  return prisma.attributeChoiceOption.create({
+  return workspaceDb(workspaceId).attributeChoiceOption.create({
     data: {
       attributeId,
       label: normalizeChoiceLabelInput(label),
@@ -315,7 +316,7 @@ export async function updateChoiceOption({
 }) {
   const option = await getChoiceOptionInWorkspace({ workspaceId, optionId });
 
-  return prisma.attributeChoiceOption.update({
+  return workspaceDb(workspaceId).attributeChoiceOption.update({
     where: {
       id: option.id
     },
@@ -337,8 +338,8 @@ export async function deleteChoiceOption({
 }) {
   const option = await getChoiceOptionInWorkspace({ workspaceId, optionId });
 
-  await assertCanDeleteChoiceOption({ optionId: option.id });
-  await prisma.attributeChoiceOption.delete({
+  await assertCanDeleteChoiceOption({ workspaceId, optionId: option.id });
+  await workspaceDb(workspaceId).attributeChoiceOption.delete({
     where: {
       id: option.id
     }
@@ -369,7 +370,7 @@ export async function attachOrOverrideCategoryAttribute({
     defaultValue
   });
 
-  return prisma.categoryAttribute.upsert({
+  return workspaceDb(workspaceId).categoryAttribute.upsert({
     where: {
       categoryId_attributeId: {
         categoryId: category.id,
@@ -407,7 +408,7 @@ export async function detachCategoryAttribute({
     attributeId
   });
 
-  await prisma.categoryAttribute.deleteMany({
+  await workspaceDb(workspaceId).categoryAttribute.deleteMany({
     where: {
       workspaceId,
       categoryId,
@@ -435,7 +436,7 @@ export async function setCategoryValueAttribute({
     });
   }
 
-  return prisma.$transaction(async (tx) => {
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
     await tx.partCategory.update({
       where: {
         id: category.id
@@ -494,7 +495,7 @@ export async function attachOrOverrideWorkspaceAttribute({
     defaultValue
   });
 
-  return prisma.workspaceAttribute.upsert({
+  return workspaceDb(workspaceId).workspaceAttribute.upsert({
     where: {
       workspaceId_attributeId: {
         workspaceId,
@@ -523,7 +524,7 @@ export async function detachWorkspaceAttribute({
   workspaceId: string;
   attributeId: string;
 }) {
-  await prisma.workspaceAttribute.deleteMany({
+  await workspaceDb(workspaceId).workspaceAttribute.deleteMany({
     where: {
       workspaceId,
       attributeId
@@ -704,7 +705,7 @@ async function getAttributeForDefaultParsing({
   workspaceId: string;
   attributeId: string;
 }) {
-  const attribute = await prisma.attribute.findFirst({
+  const attribute = await workspaceDb(workspaceId).attribute.findFirst({
     where: {
       id: attributeId,
       workspaceId
@@ -736,7 +737,7 @@ async function assertChoiceAttribute({
   workspaceId: string;
   attributeId: string;
 }) {
-  const attribute = await prisma.attribute.findFirst({
+  const attribute = await workspaceDb(workspaceId).attribute.findFirst({
     where: {
       id: attributeId,
       workspaceId,
@@ -759,7 +760,7 @@ async function getChoiceOptionInWorkspace({
   workspaceId: string;
   optionId: string;
 }) {
-  const option = await prisma.attributeChoiceOption.findFirst({
+  const option = await workspaceDb(workspaceId).attributeChoiceOption.findFirst({
     where: {
       id: optionId,
       attribute: {
@@ -785,7 +786,7 @@ async function getCategoryInWorkspace({
   workspaceId: string;
   categoryId: string;
 }) {
-  const category = await prisma.partCategory.findFirst({
+  const category = await workspaceDb(workspaceId).partCategory.findFirst({
     where: {
       id: categoryId,
       workspaceId
@@ -845,10 +846,12 @@ function normalizeChoiceOptionInputs(options: AttributeChoiceOptionInput[]) {
 
 async function syncChoiceOptions({
   tx,
+  workspaceId,
   attributeId,
   choiceOptions
 }: {
   tx: PrismaTransaction;
+  workspaceId: string;
   attributeId: string;
   choiceOptions: AttributeChoiceOptionUpdateInput[];
 }) {
@@ -880,7 +883,7 @@ async function syncChoiceOptions({
   }
 
   for (const deletedOptionId of deletedOptionIds) {
-    await assertCanDeleteChoiceOption({ optionId: deletedOptionId });
+    await assertCanDeleteChoiceOption({ workspaceId, optionId: deletedOptionId });
   }
 
   for (const deletedOptionId of deletedOptionIds) {

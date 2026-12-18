@@ -5,7 +5,7 @@ import { afterEach, describe, test } from "node:test";
 import { Client, StreamableHTTPClientTransport, type ElicitRequest, type ElicitResult } from "@modelcontextprotocol/client";
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { CONFIRMED_TOOLS } from "../../src/server/mcp/elicitation";
 import { adminMcpTools, mcpTools } from "../../src/server/mcp/tools";
 import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";

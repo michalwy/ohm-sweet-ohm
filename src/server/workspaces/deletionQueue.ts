@@ -2,7 +2,7 @@ import "server-only";
 
 import type { PgBoss } from "pg-boss";
 
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 
 export type DeletionTrigger = "manual" | "retention-expiry";
 
@@ -18,7 +18,7 @@ export async function enqueueWorkspaceDeletion(
   triggeredBy: DeletionTrigger,
   boss: PgBoss
 ): Promise<void> {
-  const workspace = await prisma.workspace.findUnique({
+  const workspace = await workspaceDb(workspaceId).workspace.findUnique({
     where: { id: workspaceId },
     select: { archivedAt: true, deletionScheduledAt: true }
   });
@@ -44,7 +44,7 @@ export async function enqueueWorkspaceDeletion(
     triggeredBy
   } satisfies WorkspaceDeletionJobData);
 
-  await prisma.workspace.update({
+  await workspaceDb(workspaceId).workspace.update({
     where: { id: workspaceId },
     data: { deletionScheduledAt: new Date() }
   });

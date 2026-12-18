@@ -17,7 +17,7 @@ import { getAdminUser } from "../../src/server/admin/adminUsers";
 import { isInstanceAdmin } from "../../src/server/admin/instanceAdmin";
 import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { executeOperation } from "../../src/server/api/execute";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { adminMcpTools } from "../../src/server/mcp/tools";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 

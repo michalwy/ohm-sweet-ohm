@@ -17,8 +17,8 @@
     "db:seed:dev": "tsx prisma/seed.dev.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:migrate:deploy": "prisma migrate deploy",
-    "migrate": "prisma migrate deploy && tsx --tsconfig scripts/tsconfig.json scripts/migrate-queue.ts",
+    "prisma:migrate:deploy": "pnpm migrate",
+    "migrate": "prisma migrate deploy && tsx --tsconfig scripts/tsconfig.json scripts/migrate-queue.ts && tsx --tsconfig scripts/tsconfig.json scripts/database-roles.ts",
     "worker": "tsx --tsconfig scripts/tsconfig.json scripts/workspace-deletion-worker.ts"
   },
   "dependencies": {

@@ -2,7 +2,7 @@ import "server-only";
 
 import { withDomainErrors } from "@/server/api/domainErrors";
 import { implementOperation } from "@/server/api/execute";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   createUnit,
   deleteUnit,
@@ -32,7 +32,7 @@ export const updateUnitImplementation = implementOperation(
   updateUnitOperation,
   (actor, { unitId, ...changes }) =>
     withDomainErrors(async () => {
-      const current = await prisma.unit.findFirst({
+      const current = await workspaceDb(actor.workspace.id).unit.findFirst({
         where: { id: unitId, workspaceId: actor.workspace.id },
         select: { name: true, symbol: true, allowsFraction: true }
       });

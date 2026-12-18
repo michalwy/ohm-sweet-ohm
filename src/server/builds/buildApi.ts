@@ -2,7 +2,7 @@ import "server-only";
 
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import { implementOperation } from "@/server/api/execute";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { MCP_DEFAULT_LIST_PAGE_SIZE } from "@/server/mcp/listPageSize";
 import { decodeListCursor, encodeListCursor, getListPageSize } from "@/server/pagination";
 import {
@@ -149,7 +149,7 @@ async function readBuild(
 }
 
 async function readBuildState(actor: WorkspaceActor, buildId: string) {
-  const build = await prisma.build.findFirst({
+  const build = await workspaceDb(actor.workspace.id).build.findFirst({
     where: { id: buildId, workspaceId: actor.workspace.id },
     select: { id: true, state: true }
   });
@@ -164,7 +164,7 @@ async function readBuildState(actor: WorkspaceActor, buildId: string) {
 async function assertLineOfBuild(actor: WorkspaceActor, buildId: string, lineIds: string[]) {
   await readBuildState(actor, buildId);
 
-  const found = await prisma.buildLineItem.count({
+  const found = await workspaceDb(actor.workspace.id).buildLineItem.count({
     where: { id: { in: lineIds }, buildId, workspaceId: actor.workspace.id }
   });
 
@@ -176,7 +176,7 @@ async function assertLineOfBuild(actor: WorkspaceActor, buildId: string, lineIds
 async function assertAssignmentOfBuild(actor: WorkspaceActor, buildId: string, assignmentId: string) {
   await readBuildState(actor, buildId);
 
-  const assignment = await prisma.buildDesignatorAssignment.findFirst({
+  const assignment = await workspaceDb(actor.workspace.id).buildDesignatorAssignment.findFirst({
     where: { id: assignmentId, workspaceId: actor.workspace.id, buildLineItem: { buildId } },
     select: { id: true }
   });

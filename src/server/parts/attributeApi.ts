@@ -3,7 +3,7 @@ import "server-only";
 import { WORKSPACE_ATTRIBUTE_SOURCE_ID } from "@/lib/part-attribute-sources";
 import { withDomainErrors } from "@/server/api/domainErrors";
 import { implementOperation } from "@/server/api/execute";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   attachOrOverrideCategoryAttribute,
   createAttribute,
@@ -132,7 +132,7 @@ export const updateAttributeImplementation = implementOperation(
   updateAttributeOperation,
   (actor, { attributeId, ...changes }) =>
     withDomainErrors(async () => {
-      const current = await prisma.attribute.findFirst({
+      const current = await workspaceDb(actor.workspace.id).attribute.findFirst({
         where: { id: attributeId, workspaceId: actor.workspace.id },
         select: { name: true, description: true, type: true, baseUnitSymbol: true }
       });
@@ -158,7 +158,7 @@ export const deleteAttributeImplementation = implementOperation(
   deleteAttributeOperation,
   (actor, { attributeId }) =>
     withDomainErrors(async () => {
-      const exists = await prisma.attribute.count({
+      const exists = await workspaceDb(actor.workspace.id).attribute.count({
         where: { id: attributeId, workspaceId: actor.workspace.id }
       });
 
@@ -184,7 +184,7 @@ export const updateChoiceOptionImplementation = implementOperation(
   updateChoiceOptionOperation,
   (actor, { optionId, ...changes }) =>
     withDomainErrors(async () => {
-      const current = await prisma.attributeChoiceOption.findFirst({
+      const current = await workspaceDb(actor.workspace.id).attributeChoiceOption.findFirst({
         where: { id: optionId, attribute: { workspaceId: actor.workspace.id } },
         select: { label: true, sortOrder: true }
       });

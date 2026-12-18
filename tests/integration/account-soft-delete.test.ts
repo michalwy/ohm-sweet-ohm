@@ -12,7 +12,7 @@ import { getAdminUser, listAdminUsers } from "../../src/server/admin/adminUsers"
 import { getAdminWorkspace } from "../../src/server/admin/adminWorkspaces";
 import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { auth } from "../../src/server/auth/auth";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 /** Soft deletion of accounts, their restore and their purge after 30 days (#513, ADR 0040). */

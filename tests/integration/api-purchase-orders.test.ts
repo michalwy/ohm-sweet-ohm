@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { toOperationFailure } from "../../src/server/api/execute";
 import { ExchangeRateUnavailableError } from "../../src/server/currency/exchangeRates";
 import { POST as mcpPost } from "../../src/app/api/mcp/route";

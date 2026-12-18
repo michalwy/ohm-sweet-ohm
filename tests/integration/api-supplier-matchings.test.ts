@@ -11,7 +11,7 @@ import {
   GET as listMatchings,
   PUT as saveMatching
 } from "../../src/app/api/v1/supplier-matchings/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { createAttribute } from "../../src/server/parts/attributeMutations";
 import { createPartCategory } from "../../src/server/parts/categories";
 import {

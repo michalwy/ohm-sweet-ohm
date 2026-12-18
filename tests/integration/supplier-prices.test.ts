@@ -11,7 +11,7 @@ import { POST as createList } from "../../src/app/api/v1/shopping-lists/route";
 import { GET as getList } from "../../src/app/api/v1/shopping-lists/[listId]/route";
 import { POST as addItem } from "../../src/app/api/v1/shopping-lists/[listId]/items/route";
 import { Prisma } from "../../src/generated/prisma/client";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
 import { upsertWorkspaceTmeIntegration } from "../../src/server/integrations/tme";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";

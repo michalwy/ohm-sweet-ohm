@@ -15,6 +15,9 @@ Compose, and connects to a **PostgreSQL database that you provide and own**.
 - A **PostgreSQL database** that already exists and is reachable from the server. OSO does
   not create, run, or back up this database — that is your responsibility. Postgres 16+ is
   recommended (the project develops against Postgres 18).
+- A **database role that owns that database** and may create one more role (`CREATEROLE`): OSO
+  makes a second, restricted role for the app itself. If you would rather create that role by hand,
+  see [Database roles](#database-roles).
 - The public URL or address where the app will be reachable.
 
 > OSO applies its own schema migrations, in a step of their own that runs before the app starts
@@ -35,8 +38,9 @@ The script will:
 2. Ask for an install directory (default `./ohm-sweet-ohm`).
 3. Download `docker-compose.prod.yml` and an environment template.
 4. Ask you a few questions and write a local `.env`:
-   - **DATABASE_URL** — your external PostgreSQL connection string. If Postgres runs on the
-     same host but outside Docker, use `host.docker.internal` as the host name.
+   - **DATABASE_URL** — your external PostgreSQL connection string, for the role that owns the
+     database (see [Database roles](#database-roles)). If Postgres runs on the same host but
+     outside Docker, use `host.docker.internal` as the host name.
    - **Public app URL** (`BETTER_AUTH_URL`).
    - **Host port** to expose (default `3000`).
    - **Auth secret** — it can generate a strong `BETTER_AUTH_SECRET` for you.
@@ -195,6 +199,85 @@ Under the hood this enables an optional overlay (`docker-compose.network.yml`) b
 `.env`. To toggle it on an existing install, edit those two keys in `.env` and run
 `docker compose up -d`. No database port is exposed to the host in this mode.
 
+## Database roles
+
+OSO uses **two database roles**, so that the running app holds as few rights as it can:
+
+- **The migration role** owns the tables. It is the role in `DATABASE_URL`. Only the migration
+  step (the `migrate` service) connects with it.
+- **The app's role** can read and write rows and nothing else. It cannot create, change or drop a
+  table, and the database itself shows it only the rows of the workspace a request is acting for
+  (row-level security), so one workspace's data stays apart from another's even if the app has a
+  defect. The app and the worker connect with it.
+
+**You normally do nothing.** The migration step creates the app's role the first time it runs —
+on a new installation and on the first update of an existing one — and checks it on every update.
+The role is named after your database with `_app` added (database `ohm_sweet_ohm` gives the role
+`ohm_sweet_ohm_app`), and its password is derived from the password in `DATABASE_URL`, so there is
+nothing new to store. If you change the password of the role in `DATABASE_URL`, the next run of the
+migration step brings the app's role back in step.
+
+The step also **closes the database to every other role of the server**: only the two roles above
+(and superusers) can connect to it. If you have another role that reads this database — for
+monitoring or backups — and it is not a superuser, grant it access again by name:
+`GRANT CONNECT ON DATABASE "<database>" TO "<role>";`.
+
+Optional settings in `.env`:
+
+| Setting | What it does |
+| --- | --- |
+| `OSO_APP_DATABASE_ROLE` | Another name for the app's role, in place of `<database>_app`. The password is still derived. |
+| `OSO_APP_DATABASE_URL` | A complete connection string for the app's role. You choose the name and the password; nothing is derived, and OSO never changes that role's password. |
+
+### Several installations on one PostgreSQL server
+
+Each installation needs **its own database**. Roles belong to the whole server, so each
+installation also gets **its own app role**: the default name follows the database's name, which
+the server keeps unique. The migration step refuses a role that already has access to another
+database of the server, and closes each database to the other installations' roles, so one
+installation's roles cannot connect to another's database.
+
+### Creating the app's role by hand
+
+If the role in `DATABASE_URL` may not create roles, the migration step stops with a message that
+names the role it wanted to create, and nothing else changes: the running version keeps working.
+Create the role yourself, as a role that may (a superuser, for example):
+
+```sql
+CREATE ROLE "ohm_sweet_ohm_app" LOGIN PASSWORD 'a-long-random-password';
+```
+
+Then put its connection string in `.env` — the same host, port and database as `DATABASE_URL`,
+with the new role's name and password — and run the migration step again:
+
+```bash
+OSO_APP_DATABASE_URL=postgresql://ohm_sweet_ohm_app:a-long-random-password@db-host:5432/ohm_sweet_ohm?schema=public
+```
+
+```bash
+docker compose run --rm migrate && docker compose up -d --remove-orphans
+```
+
+The step gives the role its rights (you do not grant anything yourself) and checks it. It refuses a
+role that could get around the restrictions: a superuser, a role with `BYPASSRLS`, the role of
+`DATABASE_URL` itself or a member of it. Create the role with `LOGIN` and nothing else.
+
+If the role in `DATABASE_URL` is not the database's owner, the step cannot close the database to
+other roles and says so in its output (`database-open-to-other-roles`); everything else works. Run
+`REVOKE CONNECT ON DATABASE "<database>" FROM PUBLIC;` as the database's owner, then
+`GRANT CONNECT ON DATABASE "<database>" TO` the two roles.
+
+### Keeping the owner's password away from the app
+
+By default the app's containers still receive `DATABASE_URL` in their environment (they derive
+their own role's connection from it) but never connect with it. To keep the owner's credentials
+out of the running app altogether, set `OSO_APP_DATABASE_URL` and give `DATABASE_URL` only to the
+migration step — in your own compose file or orchestrator; the app and the worker start with
+`OSO_APP_DATABASE_URL` alone.
+
+The app reports itself **not ready** (`GET /api/health/ready`) while it is connected with a role
+that the restrictions do not bind, for example when `OSO_APP_DATABASE_URL` points at the owner.
+
 ## Updates
 
 New images are published only when a new **release** is tagged, so `latest` always points at
@@ -211,9 +294,10 @@ glance which release is deployed.
 An update applies any new database changes on its own, in three steps:
 
 1. **`pull`** downloads the new image; nothing running changes yet.
-2. **`run --rm migrate`** applies the new version's database migrations and exits, while the
-   running app keeps serving: a migration only adds to the schema, so the version before it works
-   against the new one. If it fails, the `&&` stops there and the running version stays as it was.
+2. **`run --rm migrate`** applies the new version's database migrations, makes sure the app's
+   database role is in place ([Database roles](#database-roles)) and exits, while the running app
+   keeps serving: a migration only adds to the schema, so the version before it works against the
+   new one. If it fails, the `&&` stops there and the running version stays as it was.
 3. **`up -d`** replaces the app and the worker. Each old container is stopped cleanly: the app
    takes no new requests and finishes the ones it is serving, the worker finishes the jobs it has
    in hand (or gives them back to the queue after 25 seconds). The app is unreachable only while
@@ -255,7 +339,9 @@ Kubernetes). What OSO provides for it:
     every migration this version needs, and `503 {"status":"not-ready"}` otherwise. Send requests
     to a copy only while it is ready. The stack's health check uses it.
 - **The migration step is a command of the image**: `pnpm migrate` (the `migrate` service). Run
-  it once per update, before the new version starts; it is safe to run again.
+  it once per update, before the new version starts; it is safe to run again. It also creates and
+  checks the app's database role ([Database roles](#database-roles)); it is the only thing that
+  connects as the role in `DATABASE_URL`.
 - **A clean stop.** On `SIGTERM` the web process takes no new requests and finishes the ones it is
   serving; the worker takes no new jobs, finishes the ones in hand within 25 seconds
   (`OSO_WORKER_STOP_TIMEOUT_MS`) and gives back any still running, which another copy then does.

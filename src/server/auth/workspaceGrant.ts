@@ -19,7 +19,7 @@ import {
   type WorkspaceGrant,
   type WorkspaceGrantError
 } from "@/server/auth/workspaceGrantPolicy";
-import { prisma } from "@/server/db/prisma";
+import { instanceTaskDb, prisma } from "@/server/db/prisma";
 
 /**
  * Verifying the provider's workspace creation grant (ADR 0045 § 6) and checking it against this
@@ -89,7 +89,8 @@ async function checkVerifiedGrant(grant: WorkspaceGrant, subject: string | null)
 
   const [spent, taken] = await Promise.all([
     prisma.spentWorkspaceGrant.findUnique({ where: { jti: grant.jti }, select: { jti: true } }),
-    prisma.workspace.findUnique({ where: { slug: grant.slug }, select: { id: true } })
+    // Whether the address is taken, by whichever workspace: a named read across workspaces (#554).
+    instanceTaskDb("workspace-address").workspace.findUnique({ where: { slug: grant.slug }, select: { id: true } })
   ]);
 
   if (spent) {

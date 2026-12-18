@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { groupByAmount } from "@/server/db/groupByAmount";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import {
@@ -53,7 +53,7 @@ export type CreateInventoryEntryInput = {
 };
 
 export async function createInventoryEntry(input: CreateInventoryEntryInput) {
-  return prisma.$transaction((tx) => createInventoryEntryWithinTx(tx, input));
+  return workspaceDb(input.workspaceId).$transaction((tx) => createInventoryEntryWithinTx(tx, input));
 }
 
 /**
@@ -240,7 +240,7 @@ export async function getPartLocationBalances(input: {
   workspaceId: string;
   partId: string;
 }) {
-  return getPartLocationBalancesWithDb(prisma, input);
+  return getPartLocationBalancesWithDb(workspaceDb(input.workspaceId), input);
 }
 
 /**
@@ -478,7 +478,7 @@ async function assertTakesOnlyFreeStock(
  * refusal path.
  */
 export async function createStockReservedError(
-  db: Prisma.TransactionClient | typeof prisma,
+  db: Prisma.TransactionClient,
   input: {
     workspaceId: string;
     partId: string;
@@ -675,7 +675,7 @@ function getPartStockDelta(input: {
  * location.
  */
 export async function getPartLocationBalancesWithDb(
-  db: Prisma.TransactionClient | typeof prisma,
+  db: Prisma.TransactionClient,
   input: {
     workspaceId: string;
     partId: string;
@@ -730,7 +730,7 @@ export function getLocationStockDeltas(input: {
  * this with the same movement.
  */
 export async function applyMovementToLocationStock(
-  tx: Prisma.TransactionClient | typeof prisma,
+  tx: Prisma.TransactionClient,
   input: {
     workspaceId: string;
     partId: string;
@@ -960,7 +960,7 @@ export async function issueQuantitiesWithinTx(
  * listed in the order stock first reached them. A part with no movements is absent.
  */
 export async function getLocationBalancesForParts(
-  db: Prisma.TransactionClient | typeof prisma,
+  db: Prisma.TransactionClient,
   input: { workspaceId: string; partIds: string[] }
 ) {
   const byPart = new Map<string, Map<string, Prisma.Decimal>>();
@@ -986,7 +986,7 @@ export async function getLocationBalancesForParts(
  * each location's balance minus the hard reservations held there.
  */
 export async function getLocationAvailableBalancesForParts(
-  db: Prisma.TransactionClient | typeof prisma,
+  db: Prisma.TransactionClient,
   input: { workspaceId: string; partIds: string[] }
 ) {
   const partIds = [...new Set(input.partIds)];
@@ -1034,7 +1034,7 @@ export async function getPartLocationAvailableBalances(input: {
   workspaceId: string;
   partId: string;
 }) {
-  return getPartLocationAvailableBalancesWithDb(prisma, input);
+  return getPartLocationAvailableBalancesWithDb(workspaceDb(input.workspaceId), input);
 }
 
 /**
@@ -1045,7 +1045,7 @@ export async function getPartLocationAvailableBalances(input: {
  * `IN_PROGRESS` — that link is what lets the aggregate be attributed back to a location.
  */
 export async function getPartLocationAvailableBalancesWithDb(
-  db: Prisma.TransactionClient | typeof prisma,
+  db: Prisma.TransactionClient,
   input: {
     workspaceId: string;
     partId: string;
@@ -1079,7 +1079,7 @@ export async function getReservedQuantitiesAtLocations(
     workspaceId: string;
     locationIds: string[];
   },
-  db: Prisma.TransactionClient | typeof prisma = prisma
+  db: Prisma.TransactionClient = workspaceDb(input.workspaceId)
 ) {
   const rows = await db.buildDesignatorAssignment.groupBy({
     by: ["partId", "sourceLocationId"],
@@ -1109,7 +1109,7 @@ export function getPartLocationKey(partId: string, locationId: string) {
 }
 
 async function getReservedQuantitiesByLocationWithDb(
-  db: Prisma.TransactionClient | typeof prisma,
+  db: Prisma.TransactionClient,
   input: {
     workspaceId: string;
     partId: string;
@@ -1338,7 +1338,7 @@ export async function getPartInventoryHistory(input: {
   partId: string;
   adjustmentReason?: InventoryAdjustmentReason | null;
 }): Promise<InventoryHistoryItem[]> {
-  const entries = await prisma.inventoryEntry.findMany({
+  const entries = await workspaceDb(input.workspaceId).inventoryEntry.findMany({
     where: {
       workspaceId: input.workspaceId,
       partId: input.partId,
@@ -1418,7 +1418,7 @@ async function lockPartRow(
 
 /** Throws `part-not-found` unless the part belongs to the workspace. */
 export async function assertPartInWorkspace(input: { workspaceId: string; partId: string }) {
-  const part = await prisma.part.findFirst({
+  const part = await workspaceDb(input.workspaceId).part.findFirst({
     where: { id: input.partId, workspaceId: input.workspaceId },
     select: { id: true }
   });
@@ -1524,7 +1524,7 @@ function toInventoryEntryDetail(
 
 /** One inventory entry of the workspace, with its locations' and author's names. */
 export async function getInventoryEntryDetail(input: { workspaceId: string; entryId: string }) {
-  const entry = await prisma.inventoryEntry.findFirst({
+  const entry = await workspaceDb(input.workspaceId).inventoryEntry.findFirst({
     where: { id: input.entryId, workspaceId: input.workspaceId },
     select: inventoryEntryDetailSelect
   });
@@ -1569,9 +1569,9 @@ export async function getPartInventoryHistoryPage(input: {
 
   const filtered = Boolean(input.adjustmentReason);
   const [totalCount, filteredCount, rows] = await Promise.all([
-    prisma.inventoryEntry.count({ where: partWhere }),
-    filtered ? prisma.inventoryEntry.count({ where: baseWhere }) : null,
-    prisma.inventoryEntry.findMany({
+    workspaceDb(input.workspaceId).inventoryEntry.count({ where: partWhere }),
+    filtered ? workspaceDb(input.workspaceId).inventoryEntry.count({ where: baseWhere }) : null,
+    workspaceDb(input.workspaceId).inventoryEntry.findMany({
       where: decoded
         ? {
             AND: [

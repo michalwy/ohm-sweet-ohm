@@ -2,7 +2,7 @@ import "server-only";
 
 import type { PgBoss } from "pg-boss";
 
-import { prisma } from "@/server/db/prisma";
+import { instanceTaskDb } from "@/server/db/prisma";
 import { enqueueWorkspaceDeletion } from "@/server/workspaces/deletionQueue";
 import { getRetentionDays } from "@/server/workspaces/retentionConfig";
 
@@ -10,7 +10,8 @@ export async function enqueueExpiredArchivedWorkspaces(boss: PgBoss): Promise<nu
   const retentionDays = getRetentionDays();
   const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
 
-  const expired = await prisma.workspace.findMany({
+  // The one read of the sweep: which archived workspaces are due. Nothing inside them (#554).
+  const expired = await instanceTaskDb("retention-sweep").workspace.findMany({
     where: {
       archivedAt: { not: null, lte: cutoff },
       deletionScheduledAt: null

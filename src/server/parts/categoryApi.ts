@@ -3,7 +3,7 @@ import "server-only";
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import { withDomainErrors } from "@/server/api/domainErrors";
 import { implementOperation } from "@/server/api/execute";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   createPartCategory,
   createPartCategoryPath,
@@ -42,7 +42,7 @@ async function changeCategory(
   categoryId: string,
   changes: { name?: string; parentId?: string | null; isAssignable?: boolean }
 ) {
-  const current = await prisma.partCategory.findFirst({
+  const current = await workspaceDb(actor.workspace.id).partCategory.findFirst({
     where: { id: categoryId, workspaceId: actor.workspace.id },
     select: { name: true, parentId: true, isAssignable: true }
   });

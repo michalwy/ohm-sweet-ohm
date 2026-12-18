@@ -1,6 +1,6 @@
 import "server-only";
 
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { WORKSPACE_ATTRIBUTE_SOURCE_ID } from "@/lib/part-attribute-sources";
 import { resolveEffectiveCategoryAttributes } from "@/server/parts/attributeInheritance";
 import type { AttributeValueType } from "@/server/parts/attributeValues";
@@ -50,7 +50,7 @@ export async function getEffectivePartCategoryAttributes({
   const categoryChain = await getCategoryChain({ workspaceId, categoryId });
   const categoryIds = categoryChain.map((category) => category.id);
   const [categoryAttributes, workspaceAttributes] = await Promise.all([
-    prisma.categoryAttribute.findMany({
+    workspaceDb(workspaceId).categoryAttribute.findMany({
       where: {
         workspaceId,
         categoryId: {
@@ -88,7 +88,7 @@ export async function getEffectivePartCategoryAttributes({
         }
       }
     }),
-    prisma.workspaceAttribute.findMany({
+    workspaceDb(workspaceId).workspaceAttribute.findMany({
       where: {
         workspaceId
       },
@@ -171,7 +171,7 @@ export async function getEffectiveWorkspaceAttributes({
 }: {
   workspaceId: string;
 }) {
-  const workspaceAttributes = await prisma.workspaceAttribute.findMany({
+  const workspaceAttributes = await workspaceDb(workspaceId).workspaceAttribute.findMany({
     where: {
       workspaceId
     },
@@ -259,7 +259,7 @@ export async function assertCanChangeAttributeShape({
   workspaceId: string;
   attributeId: string;
 }) {
-  const partValueCount = await prisma.partAttributeValue.count({
+  const partValueCount = await workspaceDb(workspaceId).partAttributeValue.count({
     where: {
       workspaceId,
       attributeId
@@ -272,8 +272,10 @@ export async function assertCanChangeAttributeShape({
 }
 
 export async function assertCanDeleteChoiceOption({
+  workspaceId,
   optionId
 }: {
+  workspaceId: string;
   optionId: string;
 }) {
   const [
@@ -281,17 +283,17 @@ export async function assertCanDeleteChoiceOption({
     categoryDefaultValueCount,
     workspaceDefaultValueCount
   ] = await Promise.all([
-    prisma.partAttributeValue.count({
+    workspaceDb(workspaceId).partAttributeValue.count({
       where: {
         choiceOptionId: optionId
       }
     }),
-    prisma.categoryAttribute.count({
+    workspaceDb(workspaceId).categoryAttribute.count({
       where: {
         defaultChoiceOptionId: optionId
       }
     }),
-    prisma.workspaceAttribute.count({
+    workspaceDb(workspaceId).workspaceAttribute.count({
       where: {
         defaultChoiceOptionId: optionId
       }
@@ -320,25 +322,25 @@ export async function assertCanDeleteAttribute({
     valueCategoryCount,
     partValueCount
   ] = await Promise.all([
-    prisma.categoryAttribute.count({
+    workspaceDb(workspaceId).categoryAttribute.count({
       where: {
         workspaceId,
         attributeId
       }
     }),
-    prisma.workspaceAttribute.count({
+    workspaceDb(workspaceId).workspaceAttribute.count({
       where: {
         workspaceId,
         attributeId
       }
     }),
-    prisma.partCategory.count({
+    workspaceDb(workspaceId).partCategory.count({
       where: {
         workspaceId,
         valueAttributeId: attributeId
       }
     }),
-    prisma.partAttributeValue.count({
+    workspaceDb(workspaceId).partAttributeValue.count({
       where: {
         workspaceId,
         attributeId
@@ -367,7 +369,7 @@ export async function assertCanDetachCategoryAttribute({
 }) {
   void _attributeId;
 
-  const category = await prisma.partCategory.findFirst({
+  const category = await workspaceDb(workspaceId).partCategory.findFirst({
     where: {
       workspaceId,
       id: categoryId
@@ -389,7 +391,7 @@ async function getCategoryChain({
   workspaceId: string;
   categoryId: string;
 }): Promise<CategoryChainItem[]> {
-  const closures = await prisma.partCategoryClosure.findMany({
+  const closures = await workspaceDb(workspaceId).partCategoryClosure.findMany({
     where: {
       workspaceId,
       descendantId: categoryId

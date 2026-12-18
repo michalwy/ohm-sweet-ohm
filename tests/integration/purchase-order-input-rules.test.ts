@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 
 import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { executeOperation } from "../../src/server/api/execute";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import {
   addPurchaseOrderItemImplementation,
   createPurchaseOrderImplementation,

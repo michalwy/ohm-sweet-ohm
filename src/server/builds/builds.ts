@@ -5,7 +5,7 @@ import { authorizeWorkspacePermission } from "@/server/access-control/authorize"
 import { toActionErrorCode } from "@/server/actionErrors";
 import { groupByAmount } from "@/server/db/groupByAmount";
 import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
-import { LARGE_TRANSACTION_OPTIONS, prisma } from "@/server/db/prisma";
+import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { parseDesignatorRange } from "@/lib/designators";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
@@ -360,10 +360,10 @@ export async function getBuildsForWorkspace({
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
 
   const baseWhere: Prisma.BuildWhereInput = { workspaceId };
-  const totalCount = await prisma.build.count({ where: baseWhere });
+  const totalCount = await workspaceDb(workspaceId).build.count({ where: baseWhere });
 
   if (pinnedId) {
-    const row = await prisma.build.findFirst({
+    const row = await workspaceDb(workspaceId).build.findFirst({
       where: { id: pinnedId, workspaceId },
       select: buildSummarySelect
     });
@@ -392,7 +392,7 @@ export async function getBuildsForWorkspace({
   const hasFilters = whereClauses.length > 1;
 
   const filteredCount = hasFilters
-    ? await prisma.build.count({ where: filteredWhere })
+    ? await workspaceDb(workspaceId).build.count({ where: filteredWhere })
     : totalCount;
 
   const limit = getListPageSize(pageSize);
@@ -469,7 +469,7 @@ export async function getBuildsForWorkspace({
     return item.createdAt.toISOString();
   }
 
-  const rows = await prisma.build.findMany({
+  const rows = await workspaceDb(workspaceId).build.findMany({
     where: decoded ? { AND: [filteredWhere, cursorWhere(decoded)] } : filteredWhere,
     orderBy,
     take: limit + 1,
@@ -532,7 +532,7 @@ export async function getPartBuildAllocations({
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
 
   const [allocatedRows, reservedRows] = await Promise.all([
-    prisma.build.findMany({
+    workspaceDb(workspaceId).build.findMany({
       where: {
         workspaceId,
         state: "ALLOCATING",
@@ -546,7 +546,7 @@ export async function getPartBuildAllocations({
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }]
     }),
-    prisma.build.findMany({
+    workspaceDb(workspaceId).build.findMany({
       where: {
         workspaceId,
         state: { in: ["STARTED", "IN_PROGRESS"] },
@@ -625,7 +625,7 @@ export async function getPartProductionBuilds({
 }): Promise<PartProductionBuildItem[]> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
 
-  const rows = await prisma.build.findMany({
+  const rows = await workspaceDb(workspaceId).build.findMany({
     where: {
       workspaceId,
       state: { in: ["STARTED", "IN_PROGRESS"] },
@@ -671,7 +671,7 @@ export async function getBuildDetail({
 }): Promise<BuildDetail | null> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
 
-  const build = await prisma.build.findFirst({
+  const build = await workspaceDb(workspaceId).build.findFirst({
     where: { id: buildId, workspaceId },
     select: {
       id: true,
@@ -769,7 +769,7 @@ export async function getBuildDetail({
         partIds.add(candidate.id);
       }
     }
-    const availableByPart = await getLocationAvailableBalancesForParts(prisma, {
+    const availableByPart = await getLocationAvailableBalancesForParts(workspaceDb(workspaceId), {
       workspaceId,
       partIds: [...partIds]
     });
@@ -833,7 +833,7 @@ export async function getBuildDetail({
   // the average a unit went into stock at. Receipts booked before #468 name none and are not read.
   const outputEntries =
     receivedUnits.size > 0
-      ? await prisma.inventoryEntry.findMany({
+      ? await workspaceDb(workspaceId).inventoryEntry.findMany({
           where: {
             workspaceId,
             buildId: build.id,
@@ -954,7 +954,7 @@ export async function getBuildPickList({
 }): Promise<BuildPickList | null> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
 
-  const build = await prisma.build.findFirst({
+  const build = await workspaceDb(workspaceId).build.findFirst({
     where: { id: buildId, workspaceId },
     select: {
       id: true,
@@ -1129,7 +1129,7 @@ export async function getBuildAssemblyList({
 }): Promise<BuildAssemblyList | null> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
 
-  const build = await prisma.build.findFirst({
+  const build = await workspaceDb(workspaceId).build.findFirst({
     where: { id: buildId, workspaceId },
     select: {
       id: true,
@@ -1277,7 +1277,7 @@ async function getAllocationWarnings(
 
   // Net of what started builds hold at each location, as `startBuild` checks it (#409).
   const shortLocationKeys = new Set<string>();
-  const balancesByPart = await getLocationAvailableBalancesForParts(prisma, {
+  const balancesByPart = await getLocationAvailableBalancesForParts(workspaceDb(workspaceId), {
     workspaceId,
     partIds: [...requiredByPartLocation.keys()].map((key) => splitPartLocationKey(key).partId)
   });
@@ -1319,7 +1319,7 @@ async function loadLineMatchSpecDisplays(
   const result = new Map<string, BuildLineMatchSpec>();
   if (bomLineItemIds.length === 0) return result;
 
-  const bomLines = await prisma.bomLineItem.findMany({
+  const bomLines = await workspaceDb(workspaceId).bomLineItem.findMany({
     where: { id: { in: bomLineItemIds }, workspaceId },
     select: {
       id: true,
@@ -1357,7 +1357,7 @@ async function loadLineSpecs(
   const result = new Map<string, MatchSpec>();
   if (bomLineItemIds.length === 0) return result;
 
-  const bomLines = await prisma.bomLineItem.findMany({
+  const bomLines = await workspaceDb(workspaceId).bomLineItem.findMany({
     where: { id: { in: bomLineItemIds }, workspaceId },
     select: {
       id: true,
@@ -1416,7 +1416,7 @@ async function getMatchCandidatesForLines(
     specs: specs.map(([, spec]) => spec)
   });
 
-  const availability = await prisma.part.findMany({
+  const availability = await workspaceDb(workspaceId).part.findMany({
     where: { id: { in: [...new Set(matchesBySpec.flat().map((m) => m.id))] }, workspaceId },
     select: {
       id: true,
@@ -1485,8 +1485,8 @@ async function loadSuggestionInputs(
 
   const partIds = [...new Set(matchIds.flat())];
   const [availableByPart, incomingParts, otherAllocations] = await Promise.all([
-    getLocationAvailableBalancesForParts(prisma, { workspaceId, partIds }),
-    prisma.part.findMany({
+    getLocationAvailableBalancesForParts(workspaceDb(workspaceId), { workspaceId, partIds }),
+    workspaceDb(workspaceId).part.findMany({
       where: { workspaceId, id: { in: partIds } },
       select: { id: true, onOrderQty: true, inProductionQty: true }
     }),
@@ -1494,7 +1494,7 @@ async function loadSuggestionInputs(
     // every allocation is another build's.
     partIds.length === 0
       ? []
-      : prisma.buildLineAllocation.groupBy({
+      : workspaceDb(workspaceId).buildLineAllocation.groupBy({
           by: ["partId", "sourceLocationId"],
           where: { workspaceId, partId: { in: partIds }, buildLineItem: { build: { state: "ALLOCATING" } } },
           _sum: { quantity: true }
@@ -1617,7 +1617,7 @@ export async function getBuildCreateOptions({
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
   const [designs, locations, workspace] = await Promise.all([
-    prisma.design.findMany({
+    workspaceDb(workspaceId).design.findMany({
       where: { workspaceId },
       orderBy: [{ name: "asc" }, { id: "asc" }],
       select: {
@@ -1631,7 +1631,7 @@ export async function getBuildCreateOptions({
       }
     }),
     getStorageLocations(workspaceId),
-    prisma.workspace.findUniqueOrThrow({
+    workspaceDb(workspaceId).workspace.findUniqueOrThrow({
       where: { id: workspaceId },
       select: { defaultLocationId: true }
     })
@@ -1677,7 +1677,7 @@ export async function createBuild({
     return { ok: false, error: "output-location-required" };
   }
 
-  const revision = await prisma.designRevision.findFirst({
+  const revision = await workspaceDb(workspaceId).designRevision.findFirst({
     where: { id: designRevisionId, workspaceId },
     select: {
       id: true,
@@ -1761,7 +1761,7 @@ export async function createBuild({
     }
   }
 
-  const build = await prisma.$transaction(async (tx) => {
+  const build = await workspaceDb(workspaceId).$transaction(async (tx) => {
     const created = await tx.build.create({
       data: {
         workspaceId,
@@ -1830,7 +1830,7 @@ export async function deleteBuild({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(async (tx) => {
+  return runBuildTransaction(workspaceId, async (tx) => {
     await lockBuildOrThrow(tx, workspaceId, buildId);
     await lockBuildParts(tx, workspaceId, buildId);
     const build = await tx.build.findFirstOrThrow({
@@ -1896,7 +1896,7 @@ export async function setBuildLineAllocations({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  const line = await prisma.buildLineItem.findFirst({
+  const line = await workspaceDb(workspaceId).buildLineItem.findFirst({
     where: { id: buildLineItemId, workspaceId },
     select: { id: true, buildId: true, quantityPerDesignator: true, build: { select: { state: true } } }
   });
@@ -1912,7 +1912,7 @@ export async function setBuildLineAllocations({
 
   // Everything that depends on the build's state or on its saved allocations is read after the
   // build row is locked, so a repeated or overlapping save sees the previous one's result (#371).
-  return runBuildTransaction(async (tx) => {
+  return runBuildTransaction(workspaceId, async (tx) => {
     await lockBuildOrThrow(tx, workspaceId, line.buildId);
     const build = await tx.build.findFirstOrThrow({
       where: { id: line.buildId, workspaceId },
@@ -2002,7 +2002,7 @@ export async function setBuildAllocations({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  const build = await prisma.build.findFirst({
+  const build = await workspaceDb(workspaceId).build.findFirst({
     where: { id: buildId, workspaceId },
     select: { id: true, state: true, lineItems: { select: { id: true, quantityPerDesignator: true } } }
   });
@@ -2028,7 +2028,7 @@ export async function setBuildAllocations({
 
   // The state and the previously saved rows are read after the build row is locked, so a repeated
   // or overlapping save diffs against the previous one's result instead of applying twice (#371).
-  return runBuildTransaction(async (tx) => {
+  return runBuildTransaction(workspaceId, async (tx) => {
     await lockBuildOrThrow(tx, workspaceId, buildId);
     const locked = await tx.build.findFirstOrThrow({
       where: { id: buildId, workspaceId },
@@ -2146,7 +2146,7 @@ export async function startBuild({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(
+  return runBuildTransaction(workspaceId, 
     async (tx) => {
       // The build row is locked before its state is read, so of two overlapping starts the second
       // sees STARTED and is refused instead of reserving twice (#371).
@@ -2530,7 +2530,7 @@ export async function receiveBuildUnits({
 }): Promise<ActionResult<{ received: number[]; completed: boolean }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(
+  return runBuildTransaction(workspaceId, 
     async (tx) => {
       await lockBuildOrThrow(tx, workspaceId, buildId);
       const build = await loadBuildForAssembly(tx, workspaceId, buildId);
@@ -2593,7 +2593,7 @@ export async function closeBuild({
 }): Promise<ActionResult<{ received: number[] }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(
+  return runBuildTransaction(workspaceId, 
     async (tx) => {
       await lockBuildOrThrow(tx, workspaceId, buildId);
       await lockBuildParts(tx, workspaceId, buildId);
@@ -2662,14 +2662,14 @@ export async function assembleDesignator({
 }): Promise<ActionResult<{ completed: boolean }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  const target = await prisma.buildDesignatorAssignment.findFirst({
+  const target = await workspaceDb(workspaceId).buildDesignatorAssignment.findFirst({
     where: { id: assignmentId, workspaceId },
     select: { buildLineItem: { select: { buildId: true } } }
   });
   if (!target) return { ok: false, error: "assignment-not-found" };
   const buildId = target.buildLineItem.buildId;
 
-  return runBuildTransaction(
+  return runBuildTransaction(workspaceId, 
     async (tx) => {
       // Lock the build, then read the row and the build state: of two overlapping requests for the
       // same row the second sees it assembled, and completion is decided by one request at a time
@@ -2727,7 +2727,7 @@ export async function assembleBuildUnit({
 }): Promise<ActionResult<{ completed: boolean }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(
+  return runBuildTransaction(workspaceId, 
     async (tx) => {
       // Lock the build before reading which rows are still unassembled, so an overlapping request
       // for the same unit finds none left instead of issuing them again (#371).
@@ -2804,7 +2804,7 @@ export async function reassignDesignatorAssignment({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  const assignment = await prisma.buildDesignatorAssignment.findFirst({
+  const assignment = await workspaceDb(workspaceId).buildDesignatorAssignment.findFirst({
     where: { id: assignmentId, workspaceId },
     select: {
       id: true,
@@ -2835,7 +2835,7 @@ export async function reassignDesignatorAssignment({
     return { ok: false, error: "source-location-required" };
   }
 
-  const newPart = await prisma.part.findFirst({
+  const newPart = await workspaceDb(workspaceId).part.findFirst({
     where: { id: partId, workspaceId },
     select: { id: true, divisible: true }
   });
@@ -2865,7 +2865,7 @@ export async function reassignDesignatorAssignment({
   const amount = assignment.quantity;
   const buildId = assignment.buildLineItem.buildId;
 
-  return runBuildTransaction(
+  return runBuildTransaction(workspaceId, 
     async (tx) => {
       // Re-read the row under the build lock: an assembly or another reassignment that ran in
       // between must not have its reservation moved a second time (#371).
@@ -2961,7 +2961,7 @@ export async function cancelBuild({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(async (tx) => {
+  return runBuildTransaction(workspaceId, async (tx) => {
     // The state and what remains held are read after the build row is locked, so of two
     // overlapping cancels the second sees CANCELLED and is refused instead of releasing twice (#371).
     await lockBuildOrThrow(tx, workspaceId, buildId);
@@ -3067,11 +3067,12 @@ class BuildActionError extends Error {
  * The transaction gets the longer limit for work that grows with the build.
  */
 async function runBuildTransaction<T>(
+  workspaceId: string,
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
   options: { fallbackError: string }
 ): Promise<ActionResult<T>> {
   try {
-    return { ok: true, data: await prisma.$transaction(fn, LARGE_TRANSACTION_OPTIONS) };
+    return { ok: true, data: await workspaceDb(workspaceId).$transaction(fn, LARGE_TRANSACTION_OPTIONS) };
   } catch (error) {
     if (error instanceof BuildActionError) return { ok: false, error: error.code };
     if (error instanceof StockReservedByBuildError) {
@@ -3243,7 +3244,7 @@ async function validateAllocationEntries(
     if (!quantity.div(quantityPerDesignator).isInteger()) {
       return { error: "invalid-allocation-quantity" };
     }
-    const part = await prisma.part.findFirst({
+    const part = await workspaceDb(workspaceId).part.findFirst({
       where: { id: entry.partId, workspaceId },
       select: { id: true, divisible: true }
     });
@@ -3345,7 +3346,7 @@ async function lockParts(
 export async function assertUsableLocation(
   workspaceId: string,
   locationId: string,
-  db: Prisma.TransactionClient | typeof prisma = prisma
+  db: Prisma.TransactionClient = workspaceDb(workspaceId)
 ): Promise<string | null> {
   const location = await db.storageLocation.findFirst({
     where: { id: locationId, workspaceId },

@@ -9,7 +9,7 @@ import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { POST as registerPost } from "../../src/app/api/oauth/register/route";
 import { POST as revokePost } from "../../src/app/api/oauth/revoke/route";
 import { POST as tokenPost } from "../../src/app/api/oauth/token/route";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import {
   clientMetadataNetwork,
   type ClientMetadataResponse,

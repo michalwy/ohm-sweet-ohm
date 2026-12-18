@@ -6,7 +6,7 @@ import {
   requireActorPermission,
   type WorkspaceActor
 } from "@/server/access-control/actor";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 import { getWorkspaceDigiKeyIntegration, searchDigiKeyParts } from "@/server/integrations/digikey";
 import { normalizeSourceManufacturerKey } from "@/server/integrations/matchingKeys";
@@ -100,12 +100,12 @@ export async function getPartSupplierPrices(
   await assertPart(actor.workspace.id, partId);
 
   const [prices, checks] = await Promise.all([
-    prisma.partSupplierPrice.findMany({
+    workspaceDb(actor.workspace.id).partSupplierPrice.findMany({
       where: { workspaceId: actor.workspace.id, partId },
       orderBy: { supplier: { name: "asc" } },
       select: priceSelect
     }),
-    prisma.partSupplierPriceCheck.findMany({
+    workspaceDb(actor.workspace.id).partSupplierPriceCheck.findMany({
       where: { partId },
       select: { provider: true, checkedAt: true }
     })
@@ -143,7 +143,7 @@ export async function setPartSupplierPrice(
   const workspaceId = actor.workspace.id;
   await assertPart(workspaceId, input.partId);
 
-  const supplier = await prisma.organization.findFirst({
+  const supplier = await workspaceDb(workspaceId).organization.findFirst({
     where: { id: input.supplierId, workspaceId },
     select: { id: true }
   });
@@ -153,7 +153,7 @@ export async function setPartSupplierPrice(
   }
 
   if (input.breaks.length === 0) {
-    await prisma.partSupplierPrice.deleteMany({
+    await workspaceDb(workspaceId).partSupplierPrice.deleteMany({
       where: { workspaceId, partId: input.partId, supplierId: supplier.id }
     });
   } else {
@@ -201,7 +201,7 @@ export async function savePricesFromLookup(input: {
       return [];
     }
 
-    const parts = await prisma.part.findMany({
+    const parts = await workspaceDb(input.workspaceId).part.findMany({
       where: {
         workspaceId: input.workspaceId,
         ...(input.onlyPartId ? { id: input.onlyPartId } : {}),
@@ -282,7 +282,7 @@ export async function refreshPartSupplierPrices(
   const [digikey, tme, checks] = await Promise.all([
     getWorkspaceDigiKeyIntegration(workspaceId),
     getWorkspaceTmeIntegration(workspaceId),
-    prisma.partSupplierPriceCheck.findMany({
+    workspaceDb(workspaceId).partSupplierPriceCheck.findMany({
       where: { partId },
       select: { provider: true, checkedAt: true }
     })
@@ -343,7 +343,7 @@ async function askTmeForPrices(
   now: Date
 ) {
   try {
-    const stored = await prisma.partSupplierPrice.findFirst({
+    const stored = await workspaceDb(workspaceId).partSupplierPrice.findFirst({
       where: { workspaceId, partId: part.id, source: "TME", supplierSku: { not: null } },
       select: { supplierSku: true }
     });
@@ -365,7 +365,7 @@ async function askTmeForPrices(
       return;
     }
 
-    const mappedManufacturerKeys = await prisma.supplierManufacturerMappingStat.findMany({
+    const mappedManufacturerKeys = await workspaceDb(workspaceId).supplierManufacturerMappingStat.findMany({
       where: { workspaceId, provider: "tme", targetManufacturerId: part.manufacturerId },
       select: { sourceManufacturerKey: true }
     });
@@ -453,7 +453,7 @@ type PartForPrices = {
 };
 
 async function assertPart(workspaceId: string, partId: string): Promise<PartForPrices> {
-  const part = await prisma.part.findFirst({
+  const part = await workspaceDb(workspaceId).part.findFirst({
     where: { id: partId, workspaceId },
     select: { id: true, catalogNumber: true, manufacturerId: true, manufacturer: { select: { name: true } } }
   });
@@ -525,7 +525,7 @@ async function writePrice(input: {
     unitPrice: new Prisma.Decimal(row.unitPrice).toDecimalPlaces(4)
   }));
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     const price = await tx.partSupplierPrice.upsert({
       where: { partId_supplierId: { partId: input.partId, supplierId: input.supplierId } },
       create: {
@@ -592,7 +592,7 @@ async function recordCheck(
   provider: "DIGIKEY" | "TME",
   checkedAt: Date
 ) {
-  await prisma.partSupplierPriceCheck.upsert({
+  await workspaceDb(workspaceId).partSupplierPriceCheck.upsert({
     where: { partId_provider: { partId, provider } },
     create: { workspaceId, partId, provider, checkedAt },
     update: { checkedAt }

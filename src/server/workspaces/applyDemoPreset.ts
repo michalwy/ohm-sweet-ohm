@@ -1,7 +1,8 @@
 import "server-only";
 
-import { Prisma, type PrismaClient } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 
+import type { WorkspaceDb } from "@/server/db/prisma";
 import { applyMovementToLocationStock } from "@/server/inventory/entryMutations";
 import { ensureInternalOrganizationForWorkspace } from "@/server/organizations/organizations";
 import { parseDesignatorRange } from "@/lib/designators";
@@ -47,7 +48,7 @@ export type DictionaryFixtureResult = {
  * manufacturer/supplier organizations. Idempotent via upsert-by-normalized-name.
  */
 export async function applyDictionaryFixture(
-  prisma: PrismaClient,
+  prisma: WorkspaceDb,
   workspaceId: string,
   fixture: DemoPresetFixture
 ): Promise<DictionaryFixtureResult> {
@@ -242,7 +243,7 @@ export async function applyDictionaryFixture(
 }
 
 export async function applyDemoPreset(
-  prisma: PrismaClient,
+  prisma: WorkspaceDb,
   workspaceId: string,
   unitId: string,
   preset: DemoPreset,
@@ -462,15 +463,15 @@ export async function applyDemoPreset(
         if (!partId) continue;
         // A list item not yet on an order counts toward its part's planned quantity, as adding one
         // through the shopping list service does (#487): the two writes go together.
-        await prisma.$transaction([
-          prisma.shoppingListItem.create({
+        await prisma.$transaction(async (tx) => {
+          await tx.shoppingListItem.create({
             data: { shoppingListId: created.id, partId, quantity: item.quantity }
-          }),
-          prisma.part.update({
+          });
+          await tx.part.update({
             where: { id: partId },
             data: { plannedQty: { increment: item.quantity } }
-          })
-        ]);
+          });
+        });
       }
     }
 

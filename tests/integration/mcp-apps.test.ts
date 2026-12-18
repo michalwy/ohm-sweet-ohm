@@ -12,7 +12,7 @@ import { createPartCategory } from "../../src/server/parts/categories";
 import { mcpAppViews } from "../../src/server/mcp/apps/views";
 import { mcpTools } from "../../src/server/mcp/tools";
 import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "../../src/server/units/defaultUnits";
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { getOAuthBaseUrl } from "../../src/server/oauth/oauthServer";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 import { readPluginSkills } from "../../src/server/plugin/pluginArchive";

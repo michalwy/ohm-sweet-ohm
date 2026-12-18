@@ -44,7 +44,9 @@ case "${1:-run}" in
     DATABASE_URL=$(db_url)
     export DATABASE_URL
     echo "test-integration: $COMPOSE_PROJECT_NAME on ${DATABASE_URL#*@}"
-    pnpm exec prisma migrate deploy
+    # The whole migration step, as an installation runs it: migrations, the queue's tables, and the
+    # app's restricted database role, which the tests then connect with (#554).
+    pnpm migrate
     pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test 'tests/integration/**/*.test.ts'
     # Then, one at a time, the suites whose records parallel files would see (#551; testing.md).
     pnpm exec tsx --tsconfig tests/integration/tsconfig.json --test --test-concurrency=1 'tests/integration/**/*.serial.ts'

@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 
 import { z } from "zod";
 
-import { prisma } from "../../src/server/db/prisma";
+import { prisma } from "./ownerPrisma";
 import { GET as getMe } from "../../src/app/api/v1/me/route";
 import { GET as getWorkspace } from "../../src/app/api/v1/workspace/route";
 import { GET as getOpenApi } from "../../src/app/api/v1/openapi.json/route";

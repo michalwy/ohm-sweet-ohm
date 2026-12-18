@@ -2,7 +2,7 @@ import "server-only";
 
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
 import { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import { parseDesignatorRange } from "@/lib/designators";
 import { readPlainDecimal } from "@/lib/plainDecimal";
 import { STORED_DECIMAL_PLACES } from "@/server/numbers";
@@ -126,7 +126,7 @@ async function resolveMatchers(
     }
     seen.add(matcher.attributeId);
 
-    const attribute = await prisma.attribute.findFirst({
+    const attribute = await workspaceDb(workspaceId).attribute.findFirst({
       where: { id: matcher.attributeId, workspaceId },
       select: {
         id: true,
@@ -211,7 +211,7 @@ async function validateLineItemReferences(
   const quantityPerDesignator = parsedQuantityPerDesignator ?? new Prisma.Decimal(1);
 
   if (input.categoryId) {
-    const category = await prisma.partCategory.findFirst({
+    const category = await workspaceDb(workspaceId).partCategory.findFirst({
       where: { id: input.categoryId, workspaceId },
       select: { id: true }
     });
@@ -219,7 +219,7 @@ async function validateLineItemReferences(
   }
 
   if (input.pinnedPartId) {
-    const part = await prisma.part.findFirst({
+    const part = await workspaceDb(workspaceId).part.findFirst({
       where: { id: input.pinnedPartId, workspaceId },
       select: { id: true, divisible: true }
     });
@@ -293,13 +293,13 @@ export async function getBomLineItems({
 }): Promise<BomLineItemSummary[]> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:read" });
 
-  const revision = await prisma.designRevision.findFirst({
+  const revision = await workspaceDb(workspaceId).designRevision.findFirst({
     where: { id: revisionId, workspaceId },
     select: { id: true }
   });
   if (!revision) return [];
 
-  const rows = await prisma.bomLineItem.findMany({
+  const rows = await workspaceDb(workspaceId).bomLineItem.findMany({
     where: { revisionId, workspaceId },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: {
@@ -433,7 +433,7 @@ export async function createBomLineItem({
 }): Promise<ActionResult<{ id: string }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:write" });
 
-  const revision = await prisma.designRevision.findFirst({
+  const revision = await workspaceDb(workspaceId).designRevision.findFirst({
     where: { id: revisionId, workspaceId },
     select: { id: true }
   });
@@ -449,14 +449,14 @@ export async function createBomLineItem({
     return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
   }
 
-  const last = await prisma.bomLineItem.findFirst({
+  const last = await workspaceDb(workspaceId).bomLineItem.findFirst({
     where: { revisionId, workspaceId },
     orderBy: { sortOrder: "desc" },
     select: { sortOrder: true }
   });
   const sortOrder = (last?.sortOrder ?? -1) + 1;
 
-  const created = await prisma.bomLineItem.create({
+  const created = await workspaceDb(workspaceId).bomLineItem.create({
     data: {
       workspaceId,
       revisionId,
@@ -500,7 +500,7 @@ export async function updateBomLineItem({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:write" });
 
-  const existing = await prisma.bomLineItem.findFirst({
+  const existing = await workspaceDb(workspaceId).bomLineItem.findFirst({
     where: { id: lineItemId, workspaceId },
     select: { id: true }
   });
@@ -516,7 +516,7 @@ export async function updateBomLineItem({
     return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
   }
 
-  await prisma.$transaction(async (tx) => {
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
     await tx.bomMatcher.deleteMany({ where: { lineItemId } });
     await tx.bomLineItem.update({
       where: { id: lineItemId },
@@ -558,13 +558,13 @@ export async function deleteBomLineItem({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:write" });
 
-  const existing = await prisma.bomLineItem.findFirst({
+  const existing = await workspaceDb(workspaceId).bomLineItem.findFirst({
     where: { id: lineItemId, workspaceId },
     select: { id: true }
   });
   if (!existing) return { ok: false, error: "line-item-not-found" };
 
-  await prisma.bomLineItem.delete({ where: { id: lineItemId } });
+  await workspaceDb(workspaceId).bomLineItem.delete({ where: { id: lineItemId } });
 
   return { ok: true, data: null };
 }

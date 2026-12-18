@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SupplierProvider } from "@/generated/prisma/enums";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 
 const supplierProviderToKey: Record<SupplierProvider, SupplierProviderKey> = {
@@ -19,7 +19,7 @@ const supplierKeyToProvider: Record<SupplierProviderKey, SupplierProvider> = {
 export async function getWorkspaceActiveSupplierProvider(
   workspaceId: string
 ): Promise<SupplierProviderKey | null> {
-  const workspace = await prisma.workspace.findUnique({
+  const workspace = await workspaceDb(workspaceId).workspace.findUnique({
     where: { id: workspaceId },
     select: { activeSupplierProvider: true }
   });
@@ -35,7 +35,7 @@ export async function setWorkspaceActiveSupplierProvider(input: {
   workspaceId: string;
   provider: SupplierProviderKey;
 }) {
-  return prisma.workspace.update({
+  return workspaceDb(input.workspaceId).workspace.update({
     where: { id: input.workspaceId },
     data: {
       activeSupplierProvider: supplierKeyToProvider[input.provider]
@@ -59,9 +59,9 @@ export async function getWorkspaceSupplierIntegrationStatus(workspaceId: string)
 }> {
   const credentialSelect = { clientId: true, clientSecret: true } as const;
   const [workspace, digikey, tme] = await Promise.all([
-    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { activeSupplierProvider: true } }),
-    prisma.workspaceDigiKeyIntegration.findUnique({ where: { workspaceId }, select: credentialSelect }),
-    prisma.workspaceTmeIntegration.findUnique({ where: { workspaceId }, select: credentialSelect })
+    workspaceDb(workspaceId).workspace.findUnique({ where: { id: workspaceId }, select: { activeSupplierProvider: true } }),
+    workspaceDb(workspaceId).workspaceDigiKeyIntegration.findUnique({ where: { workspaceId }, select: credentialSelect }),
+    workspaceDb(workspaceId).workspaceTmeIntegration.findUnique({ where: { workspaceId }, select: credentialSelect })
   ]);
   const isSet = (row: { clientId: string; clientSecret: string } | null) =>
     Boolean(row?.clientId.trim() && row.clientSecret.trim());

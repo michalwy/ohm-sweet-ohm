@@ -3,7 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
-import { prisma } from "@/server/db/prisma";
+import { workspaceDb } from "@/server/db/prisma";
 import {
   decodeListCursor,
   encodeListCursor,
@@ -84,24 +84,24 @@ export async function ensureOrganizationWithRole({
 
   const organization = await createdOnce(
     () =>
-      prisma.organization.upsert({
+      workspaceDb(workspaceId).organization.upsert({
         where: byName,
         update: {},
         create: { workspaceId, name: displayName, normalizedName },
         select: { id: true }
       }),
-    () => prisma.organization.findUniqueOrThrow({ where: byName, select: { id: true } })
+    () => workspaceDb(workspaceId).organization.findUniqueOrThrow({ where: byName, select: { id: true } })
   );
 
   const byRole = { organizationId_role: { organizationId: organization.id, role } };
   await createdOnce(
     () =>
-      prisma.organizationRole.upsert({
+      workspaceDb(workspaceId).organizationRole.upsert({
         where: byRole,
         update: {},
         create: { organizationId: organization.id, role }
       }),
-    () => prisma.organizationRole.findUniqueOrThrow({ where: byRole })
+    () => workspaceDb(workspaceId).organizationRole.findUniqueOrThrow({ where: byRole })
   );
 
   return organization;
@@ -160,15 +160,15 @@ export async function getOrganizationsForWorkspace({
     whereClauses.length > 1 ? { AND: whereClauses } : baseWhere;
   const hasFilters = whereClauses.length > 1;
 
-  const totalCount = await prisma.organization.count({ where: baseWhere });
+  const totalCount = await workspaceDb(workspaceId).organization.count({ where: baseWhere });
   const filteredCount = hasFilters
-    ? await prisma.organization.count({ where: filteredWhere })
+    ? await workspaceDb(workspaceId).organization.count({ where: filteredWhere })
     : totalCount;
 
   const decoded = decodeListCursor<NameCursor>(cursor);
   const dir = sortDir === "asc" ? "asc" : "desc";
 
-  const rows = await prisma.organization.findMany({
+  const rows = await workspaceDb(workspaceId).organization.findMany({
     where: decoded
       ? {
           AND: [
@@ -217,7 +217,7 @@ export async function getOrganizationForWorkspace({
     permission: "organizations:read"
   });
 
-  const row = await prisma.organization.findFirst({
+  const row = await workspaceDb(workspaceId).organization.findFirst({
     where: { id, workspaceId, isInternal: false },
     select: organizationSummarySelect
   });
@@ -258,7 +258,7 @@ export async function createOrganizationForWorkspace({
   const displayName = name.trim().replace(/\s+/g, " ");
   const normalizedName = normalizeOrganizationName(displayName);
 
-  const existing = await prisma.organization.findUnique({
+  const existing = await workspaceDb(workspaceId).organization.findUnique({
     where: { workspaceId_normalizedName: { workspaceId, normalizedName } },
     select: { id: true }
   });
@@ -271,7 +271,7 @@ export async function createOrganizationForWorkspace({
       ? new Prisma.Decimal(defaultTaxRate.trim())
       : null;
 
-  const org = await prisma.organization.create({
+  const org = await workspaceDb(workspaceId).organization.create({
     data: {
       workspaceId,
       name: displayName,
@@ -318,7 +318,7 @@ export async function updateOrganizationForWorkspace({
     permission: "organizations:write"
   });
 
-  const org = await prisma.organization.findUnique({
+  const org = await workspaceDb(workspaceId).organization.findUnique({
     where: { id },
     select: { workspaceId: true, isInternal: true }
   });
@@ -338,7 +338,7 @@ export async function updateOrganizationForWorkspace({
     const displayName = name.trim().replace(/\s+/g, " ");
     const normalizedName = normalizeOrganizationName(displayName);
 
-    const existing = await prisma.organization.findUnique({
+    const existing = await workspaceDb(workspaceId).organization.findUnique({
       where: { workspaceId_normalizedName: { workspaceId, normalizedName } },
       select: { id: true }
     });
@@ -355,8 +355,8 @@ export async function updateOrganizationForWorkspace({
         ? new Prisma.Decimal(defaultTaxRate.trim())
         : null;
 
-  await prisma.$transaction([
-    prisma.organization.update({
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
+    await tx.organization.update({
       where: { id },
       data: {
         ...nameData,
@@ -365,16 +365,15 @@ export async function updateOrganizationForWorkspace({
           defaultPriceEntryMode === undefined ? undefined : defaultPriceEntryMode || null,
         defaultTaxRate: parsedUpdateTaxRate
       }
-    }),
-    ...(roles === undefined
-      ? []
-      : [
-          prisma.organizationRole.deleteMany({ where: { organizationId: id } }),
-          prisma.organizationRole.createMany({
-            data: roles.map((role) => ({ organizationId: id, role }))
-          })
-        ])
-  ]);
+    });
+
+    if (roles !== undefined) {
+      await tx.organizationRole.deleteMany({ where: { organizationId: id } });
+      await tx.organizationRole.createMany({
+        data: roles.map((role) => ({ organizationId: id, role }))
+      });
+    }
+  });
 
   return { ok: true };
 }
@@ -394,7 +393,7 @@ export async function deleteOrganizationForWorkspace({
     permission: "organizations:write"
   });
 
-  const org = await prisma.organization.findUnique({
+  const org = await workspaceDb(workspaceId).organization.findUnique({
     where: { id },
     select: {
       workspaceId: true,
@@ -413,7 +412,7 @@ export async function deleteOrganizationForWorkspace({
     return { ok: false, error: "referenced_by_purchase_orders" };
   }
 
-  await prisma.organization.delete({ where: { id } });
+  await workspaceDb(workspaceId).organization.delete({ where: { id } });
   return { ok: true };
 }
 
@@ -440,7 +439,7 @@ export async function getSupplierOrganizationsForWorkspace({
     permission: "purchase-orders:read"
   });
 
-  const rows = await prisma.organization.findMany({
+  const rows = await workspaceDb(workspaceId).organization.findMany({
     where: {
       workspaceId,
       roles: { some: { role: ORGANIZATION_ROLE_SUPPLIER } },
@@ -473,7 +472,7 @@ export async function getManufacturerSuggestionsForPartForm({
     permission: "parts:read"
   });
 
-  return prisma.organization.findMany({
+  return workspaceDb(workspaceId).organization.findMany({
     where: {
       workspaceId,
       isInternal: false,
@@ -500,7 +499,7 @@ export async function ensureInternalOrganizationForWorkspace({
   workspaceId: string;
   workspaceName: string;
 }): Promise<{ id: string }> {
-  const existing = await prisma.organization.findFirst({
+  const existing = await workspaceDb(workspaceId).organization.findFirst({
     where: { workspaceId, isInternal: true },
     select: { id: true }
   });
@@ -509,7 +508,7 @@ export async function ensureInternalOrganizationForWorkspace({
   const displayName = workspaceName.trim().replace(/\s+/g, " ") || "Internal";
   const normalizedName = normalizeOrganizationName(displayName);
 
-  const org = await prisma.organization.create({
+  const org = await workspaceDb(workspaceId).organization.create({
     data: {
       workspaceId,
       name: displayName,

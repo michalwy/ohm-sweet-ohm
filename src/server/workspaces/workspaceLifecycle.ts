@@ -2,7 +2,7 @@ import "server-only";
 
 import { actorHasPermission, resolveMemberActor } from "@/server/access-control/actor";
 import { isExternalIdentity } from "@/server/auth/identitySource";
-import { prisma } from "@/server/db/prisma";
+import { userDb, workspaceDb } from "@/server/db/prisma";
 import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "@/server/units/defaultUnits";
 import { applyDemoPreset } from "@/server/workspaces/applyDemoPreset";
 import { applyStarterDictionaries } from "@/server/workspaces/applyStarterDictionaries";
@@ -53,10 +53,11 @@ export async function fillWorkspaceWithPreset(
   preset: WorkspaceCreationPreset
 ) {
   if (preset === "starter-dictionaries") {
-    await applyStarterDictionaries(prisma, workspace.id);
+    await applyStarterDictionaries(workspaceDb(workspace.id), workspace.id);
   } else if (preset !== "empty") {
-    const unitId = await getDefaultPartUnitId(prisma, workspace.id);
-    await applyDemoPreset(prisma, workspace.id, unitId, preset, DEMO_PRESET_FIXTURE, workspace.primaryCurrency);
+    const db = workspaceDb(workspace.id);
+    const unitId = await getDefaultPartUnitId(db, workspace.id);
+    await applyDemoPreset(db, workspace.id, unitId, preset, DEMO_PRESET_FIXTURE, workspace.primaryCurrency);
   }
 }
 
@@ -70,10 +71,11 @@ export async function resetWorkspaceWithPreset(input: {
   preset: "parts-only" | "parts-and-orders";
 }) {
   await wipeDomainData(input.workspaceId);
-  await ensureDefaultUnitsForWorkspace(prisma, input.workspaceId);
-  const unitId = await getDefaultPartUnitId(prisma, input.workspaceId);
+  const db = workspaceDb(input.workspaceId);
+  await ensureDefaultUnitsForWorkspace(db, input.workspaceId);
+  const unitId = await getDefaultPartUnitId(db, input.workspaceId);
   await applyDemoPreset(
-    prisma,
+    db,
     input.workspaceId,
     unitId,
     input.preset,
@@ -94,7 +96,7 @@ const userWorkspaceSelect = {
 
 /** Every workspace the user is a member of, oldest membership first; archived ones on request. */
 export async function listUserWorkspaces(userId: string, { includeArchived = false } = {}) {
-  const memberships = await prisma.workspaceMember.findMany({
+  const memberships = await userDb(userId).workspaceMember.findMany({
     where: {
       userId,
       ...(includeArchived ? {} : { workspace: { archivedAt: null } })
@@ -161,7 +163,7 @@ export async function restoreUserWorkspace(userId: string, workspaceId: string) 
 
 /** Reads one of the user's workspaces, archived or not. */
 export async function getUserWorkspace(userId: string, workspaceId: string) {
-  const membership = await prisma.workspaceMember.findFirst({
+  const membership = await userDb(userId).workspaceMember.findFirst({
     where: { userId, workspaceId },
     select: { workspace: { select: userWorkspaceSelect } }
   });
