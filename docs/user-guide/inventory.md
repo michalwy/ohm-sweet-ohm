@@ -247,9 +247,52 @@ value until it has a cost.
 
 The report is read-only and needs permission to read inventory.
 
+## Stock Integrity
+
+OSO stores a part's stock and its other quantities (on order, planned, allocated, reserved, in
+production, and the stock at each location) and updates them with every change. **Settings → Stock
+integrity** recomputes each of them from what it comes from and lists only where the stored value
+differs — a sign that something went wrong and the figures in the app can mislead. It covers this
+workspace only. It only reads; it changes nothing, and there is no repair from here. Each section
+shows at most its first 500 rows and says how many there are.
+
+- **Part quantities** — per part, the stored and the recomputed value of:
+  - **Stock**: the sum of the part's movements (receipts and adjustments add, issues subtract,
+    transfers do not change it);
+  - **On order**: what ordered purchase orders still await (ordered quantity minus received, per
+    item);
+  - **Planned**: shopping list items not yet put on an order, items of draft orders, and the target
+    quantity of allocating builds that produce the part;
+  - **Allocated**: allocations of builds that are still allocating;
+  - **Reserved**: designator units not yet assembled in started builds;
+  - **In production**: the target quantity of started builds that produce the part.
+- **Stock per location** — the stored balance at each location against the movements into and out
+  of it.
+- **Negative balances** — stored balances below zero at a location.
+- **Orders received but not closed** — purchase orders whose items are all received while the order
+  is not marked received.
+- **Values that are not a number** — stored quantities, prices, amounts, rates and average costs
+  holding "not a number" (NaN), by table, row and column. Such a value equals itself, so it passes
+  the comparisons above (a part whose stock and movements are both NaN shows no difference) and
+  switches off the stock checks for that part. The database refuses new ones; any listed here were
+  stored before it did.
+- **Locations holding less than is reserved** — per part and location, what started builds reserve
+  there (designators not assembled yet) against the stored balance, where the balance is smaller:
+  those builds cannot be assembled from that location.
+- **Reservations without a location** — per started build and part, what designators reserve
+  without naming a location to take it from; they can never be assembled.
+- **Order items and their receipts** — purchase order items whose received quantity differs from
+  the sum of the receipts that name them. Receipts recorded their order item only from the
+  movement-source change onward, so an item none of whose receipts names it is left out; one
+  received partly before that change shows the earlier part as a difference.
+
+The report says *No differences found* when every section is empty. Only the workspace's admins
+see it, as with its other settings; other members are told so. It is also available as
+`GET /inventory/stock-integrity` and the `get_stock_integrity_report` MCP tool, with the same rule.
+
 ## From An Assistant Or Script
 
 Locations — reading the tree, creating, changing, archiving, deleting and generating them — and
 stock movements, a part's stock per location and its movement history, what a location holds and
-the stock value report are also available through the API and the MCP server, with the same rules as these screens. See
+the stock value and stock integrity reports are also available through the API and the MCP server, with the same rules as these screens. See
 [API & MCP](api-and-mcp.md#what-is-available).

@@ -6,7 +6,6 @@ import { getRegistrationState, setRegistrationOpen, type RegistrationState } fro
 import {
   adminDeleteUserDataOperation,
   adminDeleteUserOperation,
-  adminGetStockIntegrityOperation,
   adminGetRegistrationOperation,
   adminGetStorageUsageOperation,
   adminGetUserOperation,
@@ -59,7 +58,6 @@ import {
   type AdminUser
 } from "./adminUsers";
 import { requireInstanceAdminActor } from "./instanceAdmin";
-import { getStockIntegrityReport } from "./stockIntegrity";
 
 /** The admin MCP tools' implementations (#324); each checks the instance administrator first. */
 
@@ -142,15 +140,6 @@ export const adminSetRegistrationOpenImplementation = implementUserOperation(
     await requireInstanceAdminActor(actor, { write: true });
 
     return toRegistrationOutput(await setRegistrationOpen(input.open, actor.user.id));
-  }
-);
-
-export const adminGetStockIntegrityImplementation = implementUserOperation(
-  adminGetStockIntegrityOperation,
-  async (actor, input) => {
-    await requireInstanceAdminActor(actor, { write: false });
-
-    return getStockIntegrityReport({ workspaceId: input.workspaceId });
   }
 );
 

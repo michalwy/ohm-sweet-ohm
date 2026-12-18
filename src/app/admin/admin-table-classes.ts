@@ -16,7 +16,7 @@ export function adminFilterClass(active: boolean) {
 
 /**
  * The column every admin page is laid out in: the full width of the window, with the page padding
- * (the owner, 2026-12-17, #512). Wide tables (accounts, workspaces, feedback, the integrity report)
- * need the room.
+ * (the owner, 2026-12-17, #512). Wide tables (accounts, workspaces, feedback) need the
+ * room.
  */
 export const adminPageClass = "flex min-h-screen w-full flex-col px-6 py-6";

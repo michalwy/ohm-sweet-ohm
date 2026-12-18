@@ -165,49 +165,6 @@ the fix's commit, then **Done**.
 
 Deleting the reporter's account or the workspace keeps the report, without the link to them.
 
-## Stock integrity
-
-OSO stores a part's stock and its other quantities (on order, planned, allocated, reserved, in
-production, and the stock at each location) and updates them with every change. **Stock integrity**
-in the panel (`/admin/stock-integrity`) recomputes each of them from what it comes from and lists
-only where the stored value differs — a sign that something went wrong and the figures in the app
-can mislead. It only reads; it changes nothing, and there is no repair from here. Filter it by
-workspace, or look at all of them at once. Each section shows at most its first 500 rows and says how
-many there are.
-
-- **Part quantities** — per part, the stored and the recomputed value of:
-  - **Stock**: the sum of the part's movements (receipts and adjustments add, issues subtract,
-    transfers do not change it);
-  - **On order**: what ordered purchase orders still await (ordered quantity minus received, per
-    item);
-  - **Planned**: shopping list items not yet put on an order, items of draft orders, and the target
-    quantity of allocating builds that produce the part;
-  - **Allocated**: allocations of builds that are still allocating;
-  - **Reserved**: designator units not yet assembled in started builds;
-  - **In production**: the target quantity of started builds that produce the part.
-- **Stock per location** — the stored balance at each location against the movements into and out
-  of it.
-- **Negative balances** — stored balances below zero at a location.
-- **Orders received but not closed** — purchase orders whose items are all received while the order
-  is not marked received.
-- **Values that are not a number** — stored quantities, prices, amounts, rates and average costs
-  holding "not a number" (NaN), by table, row and column. Such a value equals itself, so it passes
-  the comparisons above (a part whose stock and movements are both NaN shows no difference) and
-  switches off the stock checks for that part. The database refuses new ones; any listed here were
-  stored before it did.
-- **Locations holding less than is reserved** — per part and location, what started builds reserve
-  there (designators not assembled yet) against the stored balance, where the balance is smaller:
-  those builds cannot be assembled from that location.
-- **Reservations without a location** — per started build and part, what designators reserve
-  without naming a location to take it from; they can never be assembled.
-- **Order items and their receipts** — purchase order items whose received quantity differs from
-  the sum of the receipts that name them. Receipts recorded their order item only from the
-  movement-source change onward, so an item none of whose receipts names it is left out; one
-  received partly before that change shows the earlier part as a difference.
-
-The report says *No differences found* when every section is empty. Workspace members do not see
-it; the administrator also gets it from Claude as `admin_get_stock_integrity` (below).
-
 ## From Claude (MCP)
 
 The same operations are MCP tools, offered only when the token's or connected app's user is the
@@ -217,7 +174,7 @@ administrator: `admin_list_users` (`state`: active, deleted or all), `admin_get_
 `admin_restore_workspace`, `admin_delete_workspace` (`confirmSlug` repeats the slug), for members
 `admin_attach_user` (by `userId` or `email`, with `roleNames`), `admin_set_member_roles`,
 `admin_detach_user`, `admin_get_storage_usage`,
-`admin_get_stock_integrity` (`workspaceId` for one workspace), `admin_get_registration`, `admin_set_registration_open`,
+`admin_get_registration`, `admin_set_registration_open`,
 `admin_list_invitations`, `admin_create_invitation` (returns the link once), `admin_revoke_invitation`, and for feedback `admin_list_feedback`
 (`status` for one status, `needsAttention` for those to look at), `admin_get_feedback`, `admin_update_feedback`
 (status, issue URL, internal note, fix commit), `admin_comment_feedback` and `admin_get_feedback_attachment`

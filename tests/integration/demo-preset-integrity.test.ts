@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { describe, test } from "node:test";
 
-import { getStockIntegrityReport, type StockIntegrityReport } from "../../src/server/admin/stockIntegrity";
+import { getStockIntegrityReport, type StockIntegrityReport } from "../../src/server/inventory/stockIntegrity";
 import { prisma } from "../../src/server/db/prisma";
 import { markOrdered } from "../../src/server/purchase-orders/purchaseOrderMutations";
 import {

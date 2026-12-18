@@ -27,6 +27,7 @@ type WorkspaceNavItem =
   | "settings-integrations"
   | "settings-ordering"
   | "settings-inventory"
+  | "settings-stock-integrity"
   | "settings-display"
   | "settings-api-tokens"
   | "settings-connected-apps";
@@ -66,6 +67,7 @@ const copy = {
   integrations: "Integrations",
   ordering: "Ordering",
   inventoryDefaults: "Inventory",
+  stockIntegrity: "Stock integrity",
   display: "Display",
   apiTokens: "API tokens",
   connectedApps: "Connected apps"
@@ -239,6 +241,15 @@ export function WorkspaceShell({
               }
             >
               {copy.inventoryDefaults}
+            </Link>
+            <Link
+              className={getNavLinkClass(activeNavItem === "settings-stock-integrity")}
+              href={`/w/${workspaceSlug}/settings/stock-integrity`}
+              aria-current={
+                activeNavItem === "settings-stock-integrity" ? "page" : undefined
+              }
+            >
+              {copy.stockIntegrity}
             </Link>
             <Link
               className={getNavLinkClass(activeNavItem === "settings-display")}

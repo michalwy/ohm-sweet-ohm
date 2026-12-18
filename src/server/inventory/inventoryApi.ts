@@ -13,6 +13,7 @@ import {
   createInventoryEntryOperation,
   getLocationStockOperation,
   getPartStockBalancesOperation,
+  getStockIntegrityReportOperation,
   getStockValueReportOperation,
   listInventoryEntriesOperation,
   postStockTakeOperation
@@ -22,8 +23,10 @@ import {
   getStorageLocations
 } from "@/server/inventory/locationMutations";
 import { getLocationStock } from "@/server/inventory/locationStock";
+import { getStockIntegrityReport } from "@/server/inventory/stockIntegrity";
 import { getStockValueReport } from "@/server/inventory/stockValue";
 import { postStockTake, previewStockTake } from "@/server/inventory/stockTake";
+import { requireUserWorkspaceAdmin } from "@/server/workspaces/workspaceLifecycle";
 
 /**
  * The inventory operations (#280), over the same domain functions as the server actions in
@@ -100,6 +103,19 @@ export const getStockValueReportImplementation = implementOperation(
       workspaceId: actor.workspace.id,
       includeParts: input.includeParts ?? false
     })
+);
+
+/**
+ * The workspace's stock integrity report (#547): for the user's administrators of the workspace
+ * only, as its settings are (`workspace-requires-admin`); a token also needs `workspace:read`.
+ */
+export const getStockIntegrityReportImplementation = implementOperation(
+  getStockIntegrityReportOperation,
+  async (actor) => {
+    await requireUserWorkspaceAdmin(actor.user.id, actor.workspace.id);
+
+    return getStockIntegrityReport({ workspaceId: actor.workspace.id });
+  }
 );
 
 export const postStockTakeImplementation = implementOperation(

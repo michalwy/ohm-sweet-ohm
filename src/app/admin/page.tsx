@@ -32,7 +32,7 @@ function isoDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-/** The instance admin panel (#324): accounts, workspaces (#437), storage, registration and invitations (#439), feedback (#325) and the stock integrity report (#422). Administrators only. */
+/** The instance admin panel (#324): accounts, workspaces (#437), storage, registration and invitations (#439) and feedback (#325). Administrators only. */
 export default async function AdminPage({ searchParams }: { searchParams?: Promise<{ users?: string }> }) {
   if (!(await getCurrentSession())) {
     redirect("/sign-in");
@@ -149,24 +149,6 @@ export default async function AdminPage({ searchParams }: { searchParams?: Promi
             </Link>
           </section>
         ) : null}
-
-        <section
-          aria-labelledby="admin-integrity-heading"
-          className={`${adminCardClass} mt-6 flex items-center justify-between gap-4`}
-        >
-          <div>
-            <h2 id="admin-integrity-heading" className="text-lg font-semibold">
-              {copy.integrityTitle}
-            </h2>
-            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{copy.integritySummary}</p>
-          </div>
-          <Link
-            className="inline-flex min-h-9 shrink-0 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-            href="/admin/stock-integrity"
-          >
-            {copy.openIntegrity}
-          </Link>
-        </section>
 
         <section aria-labelledby="admin-users-heading" className={`${adminCardClass} mt-6`}>
           <h2 id="admin-users-heading" className="mb-3 text-lg font-semibold">

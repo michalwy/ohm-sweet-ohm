@@ -262,6 +262,109 @@ export const getStockValueReportOperation = defineOperation({
   })
 });
 
+// Short descriptions: these fields are written out in every section of the report (#468).
+const integrityPartShape = {
+  partId: z.string().describe("Part id."),
+  catalogNumber: z.string().describe("Catalog number."),
+  manufacturerName: z.string().describe("Manufacturer.")
+};
+
+const integrityLocationShape = {
+  ...integrityPartShape,
+  locationId: z.string().describe("Location id."),
+  locationName: z.string().describe("Location name.")
+};
+
+function integritySection<T extends z.ZodType>(row: T, what: string) {
+  return z.object({
+    rows: z.array(row).describe(`${what}, at most 500.`),
+    total: z.number().int().describe("Rows in all.")
+  });
+}
+
+/**
+ * The workspace's stock integrity report (#422, #547). Needs the user's administrative role in the
+ * workspace, as its settings do (`workspace-requires-admin`); it reads and never writes.
+ */
+export const getStockIntegrityReportOperation = defineOperation({
+  name: "get_stock_integrity_report",
+  description:
+    "Read-only check of the workspace's stored stock figures: each stored quantity (stock, on order, planned, allocated, reserved, in production; stock per location) against the value recomputed from movements, orders, shopping lists and builds, only where they differ; plus negative location balances, orders fully received but not marked received, NaN values, over-reserved locations, reservations without a location, and order items whose received quantity differs from their receipts. Needs the user's administrative role in the workspace (workspace-requires-admin).",
+  permission: "workspace:read",
+  input: z.object({}),
+  output: z.object({
+    consistent: z.boolean().describe("True when every section is empty."),
+    partQuantities: integritySection(
+      z.object({
+        ...integrityPartShape,
+        field: z
+          .enum(["currentStock", "onOrderQty", "plannedQty", "allocatedQty", "reservedQty", "inProductionQty"])
+          .describe("The stored quantity that differs."),
+        stored: z.string().describe("The stored value, as a decimal string."),
+        expected: z.string().describe("The value recomputed from its source, as a decimal string.")
+      }),
+      "Part quantities whose stored value differs from the recomputed one"
+    ),
+    locationStock: integritySection(
+      z.object({
+        ...integrityLocationShape,
+        stored: z.string().describe("The stored balance at the location."),
+        expected: z.string().describe("The sum of the movements into and out of the location.")
+      }),
+      "Per-location balances that differ from their movements"
+    ),
+    negativeLocationBalances: integritySection(
+      z.object({ ...integrityLocationShape, quantity: z.string().describe("The stored, negative balance.") }),
+      "Stored per-location balances below zero"
+    ),
+    unclosedReceivedOrders: integritySection(
+      z.object({
+        orderId: z.string().describe("Purchase order id."),
+        orderNumber: z.string().nullable().describe("The order number; null when it has none."),
+        supplierName: z.string().describe("The supplier."),
+        status: z.string().describe("The order's status (DRAFT or ORDERED)."),
+        itemCount: z.number().int().describe("How many items the order has.")
+      }),
+      "Orders whose items are all received but that are not marked received"
+    ),
+    notANumber: integritySection(
+      z.object({
+        record: z.string().describe("The table, e.g. Part."),
+        recordId: z.string().describe("The row's id."),
+        field: z.string().describe("The column.")
+      }),
+      "Stored numbers that are NaN"
+    ),
+    overReservedLocations: integritySection(
+      z.object({
+        ...integrityLocationShape,
+        reserved: z.string().describe("Reserved there by started builds."),
+        stored: z.string().describe("The stored balance there.")
+      }),
+      "Locations holding less than started builds reserve there"
+    ),
+    unlocatedReservations: integritySection(
+      z.object({
+        ...integrityPartShape,
+        buildId: z.string().describe("Build id."),
+        reserved: z.string().describe("Reserved without a location.")
+      }),
+      "Started builds' reservations without a source location"
+    ),
+    orderItemReceipts: integritySection(
+      z.object({
+        ...integrityPartShape,
+        orderId: z.string().describe("Purchase order id."),
+        orderNumber: z.string().nullable().describe("Order number; null when none."),
+        itemId: z.string().describe("Order item id."),
+        received: z.string().describe("Its received quantity."),
+        booked: z.string().describe("Sum of the receipts naming it.")
+      }),
+      "Order items whose received quantity differs from the receipts naming them"
+    )
+  })
+});
+
 export const STOCK_TAKE_PROBLEMS = [
   "invalid-quantity",
   "fractional-quantity-not-allowed",

@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { describe, test } from "node:test";
 
-import { adminGetStockIntegrityImplementation } from "../../src/server/admin/adminApi";
-import { getStockIntegrityReport, type StockIntegrityReport } from "../../src/server/admin/stockIntegrity";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
+import { POST as mcpPost } from "../../src/app/api/mcp/route";
+import { GET as getStockIntegrity } from "../../src/app/api/v1/inventory/stock-integrity/route";
+import { defaultWorkspaceRoles } from "../../src/server/access-control/permissions";
+import { getStockIntegrityReport, type StockIntegrityReport } from "../../src/server/inventory/stockIntegrity";
 import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
 import { executeOperation } from "../../src/server/api/execute";
 import {
@@ -19,7 +23,10 @@ import { prisma } from "../../src/server/db/prisma";
 import { createBomLineItem } from "../../src/server/designs/bomLineItems";
 import { createDesign } from "../../src/server/designs/designs";
 import { createInventoryEntry, getPartInventoryHistory } from "../../src/server/inventory/entryMutations";
-import { listInventoryEntriesImplementation } from "../../src/server/inventory/inventoryApi";
+import {
+  getStockIntegrityReportImplementation,
+  listInventoryEntriesImplementation
+} from "../../src/server/inventory/inventoryApi";
 import { postStockTake } from "../../src/server/inventory/stockTake";
 import {
   addOrderItem,
@@ -34,9 +41,26 @@ import {
 } from "../../src/server/shopping-lists/shoppingListMutations";
 import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "../../src/server/units/defaultUnits";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
-import { createTestToken } from "./apiFixtures";
+import { bearer, createTestToken } from "./apiFixtures";
 
-/** The admin stock integrity report (#422): read-only, empty when consistent, lists each drift. */
+/**
+ * The stock integrity report of a workspace (#422, #547): read-only, empty when consistent, lists
+ * each drift, and only the workspace's own.
+ */
+
+const base = "http://localhost/api/v1";
+
+async function connectMcp(token: string) {
+  const transport = new StreamableHTTPClientTransport(new URL("http://localhost/api/mcp"), {
+    requestInit: { headers: bearer(token) },
+    fetch: async (input, init) => mcpPost(new Request(input, init))
+  });
+  const client = new Client({ name: "oso-integration-test", version: "1.0.0" });
+
+  await client.connect(transport);
+
+  return client;
+}
 
 function uniqueSuffix() {
   return randomBytes(4).toString("hex");
@@ -324,49 +348,136 @@ describe("stock integrity report (#422)", () => {
     assert.deepEqual(after, before);
   });
 
-  test("a report for the whole instance includes every workspace's drift", async () => {
-    const { workspaceId, part } = await createBusyWorkspace();
-    await prisma.part.update({ where: { id: part.id }, data: { currentStock: { increment: 1 } } });
+  test("a difference planted in one workspace does not appear in another's report", async () => {
+    const a = await createBusyWorkspace();
+    const b = await createBusyWorkspace();
+    const doneItem = a.doneItem;
 
-    const report = await getStockIntegrityReport();
+    // One difference of each kind the database still lets through, all in workspace A. Shelf A's
+    // balance of 1 both differs from its movements and holds less than the started build
+    // reserves there.
+    await prisma.part.update({ where: { id: a.part.id }, data: { currentStock: { increment: 1 } } });
+    await prisma.partLocationStock.update({
+      where: { partId_locationId: { partId: a.part.id, locationId: a.shelfA.id } },
+      data: { quantity: 1 }
+    });
+    await prisma.purchaseOrderItem.updateMany({ where: { purchaseOrderId: a.ordered.id }, data: { receivedQuantity: 4 } });
+    await prisma.purchaseOrderItem.update({ where: { id: doneItem.id }, data: { receivedQuantity: 3 } });
+    await writeAroundNumberRule("Part", Prisma.sql`UPDATE "Part" SET "avgNetCostPrimary" = 'NaN' WHERE id = ${a.part.id}`);
+    const open = await prisma.buildDesignatorAssignment.findFirstOrThrow({
+      where: { buildLineItem: { buildId: a.started }, assembled: false },
+      orderBy: [{ unitIndex: "asc" }, { designator: "asc" }]
+    });
+    await prisma.buildDesignatorAssignment.update({ where: { id: open.id }, data: { sourceLocationId: null } });
 
-    assert.ok(
-      report.partQuantities.rows.some(
-        (row) => row.workspaceId === workspaceId && row.partId === part.id && row.field === "currentStock"
-      ) || report.partQuantities.total > report.partQuantities.rows.length
+    const reportA = await getStockIntegrityReport({ workspaceId: a.workspaceId });
+    const reportB = await getStockIntegrityReport({ workspaceId: b.workspaceId });
+
+    // Every section but the negative balances (the database refuses those since #381) lists A's rows.
+    const aParts = new Set([a.part.id, a.outputPartId]);
+    assert.equal(reportA.consistent, false);
+    for (const [name, rows] of [
+      ["partQuantities", reportA.partQuantities.rows],
+      ["locationStock", reportA.locationStock.rows],
+      ["overReservedLocations", reportA.overReservedLocations.rows],
+      ["unlocatedReservations", reportA.unlocatedReservations.rows],
+      ["orderItemReceipts", reportA.orderItemReceipts.rows]
+    ] as const) {
+      assert.ok(rows.length > 0, `${name} lists A's difference`);
+      assert.ok(rows.every((row) => aParts.has(row.partId)), `${name} lists only A's parts`);
+    }
+    assert.deepEqual(
+      reportA.unclosedReceivedOrders.rows.map((row) => row.orderId),
+      [a.ordered.id]
     );
+    assert.deepEqual(
+      reportA.notANumber.rows.map((row) => [row.record, row.recordId, row.field]),
+      [["Part", a.part.id, "avgNetCostPrimary"]]
+    );
+    // The ordered order's item, now said to be fully received, and the received order's item.
+    const orderedItem = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: a.ordered.id } });
+    assert.deepEqual(
+      reportA.orderItemReceipts.rows.map((row) => [row.itemId, row.received, row.booked]),
+      [
+        [orderedItem.id, "4", "3"],
+        [doneItem.id, "3", "2"]
+      ]
+    );
+
+    // B went through the same flows and sees none of it.
+    assert.equal(reportB.consistent, true);
+    for (const [name, section] of Object.entries(reportB)) {
+      if (name !== "consistent") {
+        assert.deepEqual(section, { rows: [], total: 0 }, name);
+      }
+    }
   });
 
-  test("admin_get_stock_integrity: an administrator gets the report, anyone else is refused", async () => {
+  test("get_stock_integrity_report: a workspace administrator gets it over MCP and REST, anyone else is refused", async () => {
     const { workspaceId, part } = await createBusyWorkspace();
     await prisma.part.update({ where: { id: part.id }, data: { onOrderQty: { increment: 3 } } });
-    const { userId: adminId, workspaceId: adminWorkspaceId } = await createWorkspace(uniqueSuffix());
-    await prisma.user.update({ where: { id: adminId }, data: { isInstanceAdmin: true } });
     const owner = await prisma.workspaceMember.findFirstOrThrow({ where: { workspaceId } });
 
-    const adminToken = await createTestToken(adminId, adminWorkspaceId, { access: "read-only" });
-    const adminActor = await resolveTokenActor(adminToken.value);
-    assert.ok(adminActor);
-    const result = await executeOperation(adminActor, adminGetStockIntegrityImplementation, { workspaceId });
-    assert.ok(result.ok, JSON.stringify(result));
-    assert.equal(result.data.consistent, false);
+    // The owner's read-only token is enough: the report reads and never writes.
+    const ownerToken = await createTestToken(owner.userId, workspaceId, { access: "read-only" });
+    const rest = await getStockIntegrity(
+      new Request(`${base}/inventory/stock-integrity`, { headers: bearer(ownerToken.value) })
+    );
+    const restBody = (await rest.json()) as StockIntegrityReport;
+    assert.equal(rest.status, 200, JSON.stringify(restBody));
+    assert.equal(restBody.consistent, false);
     assert.deepEqual(
-      result.data.partQuantities.rows.map((row) => [row.partId, row.field, row.stored, row.expected]),
+      restBody.partQuantities.rows.map((row) => [row.partId, row.field, row.stored, row.expected]),
       [[part.id, "onOrderQty", "4", "1"]]
     );
-    // The sections added by #462 come through the tool too.
-    assert.deepEqual(result.data.notANumber, { rows: [], total: 0 });
-    assert.deepEqual(result.data.overReservedLocations, { rows: [], total: 0 });
-    assert.deepEqual(result.data.unlocatedReservations, { rows: [], total: 0 });
-    // And the one added by #468.
-    assert.deepEqual(result.data.orderItemReceipts, { rows: [], total: 0 });
+    for (const name of ["notANumber", "overReservedLocations", "unlocatedReservations", "orderItemReceipts"] as const) {
+      assert.deepEqual(restBody[name], { rows: [], total: 0 }, name);
+    }
 
-    const ownerToken = await createTestToken(owner.userId, workspaceId, { access: "read-write" });
-    const ownerActor = await resolveTokenActor(ownerToken.value);
-    assert.ok(ownerActor);
-    const refused = await executeOperation(ownerActor, adminGetStockIntegrityImplementation, { workspaceId });
+    const client = await connectMcp(ownerToken.value);
+    try {
+      const result = await client.callTool({ name: "get_stock_integrity_report", arguments: {} });
+      assert.notEqual(result.isError, true, JSON.stringify(result.content));
+      assert.deepEqual(result.structuredContent, restBody);
+    } finally {
+      await client.close();
+    }
+
+    // A member without the administrative role is refused, with every read permission.
+    const reader = await prisma.user.create({
+      data: { email: `integrity-reader-${uniqueSuffix()}@ohmsweetohm.local`, emailVerified: true, name: "Reader" }
+    });
+    const readerRole = await prisma.role.create({
+      data: {
+        workspaceId,
+        name: "reader",
+        isSystem: true,
+        permissions: { create: defaultWorkspaceRoles[1].permissions.map((permissionKey) => ({ permissionKey })) }
+      }
+    });
+    await prisma.workspaceMember.create({
+      data: { userId: reader.id, workspaceId, roles: { create: { roleId: readerRole.id } } }
+    });
+    const readerToken = await createTestToken(reader.id, workspaceId, { access: "read-only" });
+    const readerActor = await resolveTokenActor(readerToken.value);
+    assert.ok(readerActor);
+    const refused = await executeOperation(readerActor, getStockIntegrityReportImplementation, {});
     assert.equal(refused.ok, false);
-    assert.equal(!refused.ok && refused.error.code, "permission-denied");
+    assert.equal(!refused.ok && refused.error.code, "workspace-requires-admin");
+    const readerRest = await getStockIntegrity(
+      new Request(`${base}/inventory/stock-integrity`, { headers: bearer(readerToken.value) })
+    );
+    assert.equal(readerRest.status, 403);
+
+    // And so is the owner's token without workspace:read.
+    const narrow = await createTestToken(owner.userId, workspaceId, {
+      access: "custom",
+      permissions: ["inventory:read"]
+    });
+    const narrowRest = await getStockIntegrity(
+      new Request(`${base}/inventory/stock-integrity`, { headers: bearer(narrow.value) })
+    );
+    assert.equal(narrowRest.status, 403);
   });
 });
 
@@ -397,7 +508,6 @@ describe("stock integrity report: NaN values and build reservations (#462)", () 
       ]
     );
     assert.equal(report.notANumber.total, 3);
-    assert.ok(report.notANumber.rows.every((row) => row.workspaceId === workspaceId));
     assert.equal(report.consistent, false);
   });
 
