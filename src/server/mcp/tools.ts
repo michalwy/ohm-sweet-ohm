@@ -291,7 +291,7 @@ export const mcpTools: McpTool[] = [
   }),
   // Purchase orders (#282)
   defineMcpTool("List purchase orders", purchaseOrderApi.listPurchaseOrdersImplementation, { readOnly: true }),
-  defineMcpTool("Get a purchase order", purchaseOrderApi.getPurchaseOrderImplementation, { readOnly: true }),
+  defineMcpTool("Get a purchase order", purchaseOrderApi.getPurchaseOrderImplementation, { readOnly: true }, { view: "purchase-order-receive" }),
   defineMcpTool("Create a purchase order", purchaseOrderApi.createPurchaseOrderImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("Update a purchase order", purchaseOrderApi.updatePurchaseOrderImplementation, { readOnly: false, destructive: true, idempotent: true }),
   defineMcpTool("Delete a purchase order", purchaseOrderApi.deletePurchaseOrderImplementation, { readOnly: false, destructive: true }),

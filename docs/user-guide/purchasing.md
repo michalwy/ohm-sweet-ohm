@@ -230,6 +230,8 @@ When parts arrive:
 2. For each item, enter the quantity received and choose a destination storage location using the tree picker. If the part has a default location set, the picker is pre-filled with that location; a part without one gets the [workspace default location](inventory.md#workspace-default-location), if set. The picker shows your full location hierarchy — click the arrow to expand a node, or type in the search box to filter by name.
 3. Save.
 
+With Claude connected to OSO, an order can also be received in the conversation, in a form like this dialog ([Receiving a purchase order in the conversation](api-and-mcp.md#receiving-a-purchase-order-in-the-conversation)).
+
 Each received item creates a **Receipt** inventory movement automatically. Items with a checkmark (✓) are fully received.
 
 When all items reach their full ordered quantity the order status advances to **Received** automatically.

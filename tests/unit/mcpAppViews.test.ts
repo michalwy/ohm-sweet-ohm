@@ -429,6 +429,174 @@ describe("MCP App build pick list view (#360)", () => {
   });
 });
 
+type ReceiveRow = {
+  itemId: string;
+  partId: string | null;
+  catalogNumber: string | null;
+  description: string | null;
+  ordered: string;
+  received: string;
+  open: string;
+  quantity: string;
+  locationId: string | null;
+  selected: boolean;
+};
+type ReceiveOrderItem = {
+  id: string;
+  partId: string | null;
+  partCatalogNumber: string | null;
+  partDescription: string | null;
+  manufacturerName: string | null;
+  description: string | null;
+  quantity: string;
+  receivedQuantity: string;
+  partDefaultLocationId: string | null;
+};
+type ReceiveLocation = { id: string; path: string; isAssignable: boolean; isArchived: boolean };
+type PurchaseOrderReceive = {
+  canReceive: (status: string) => boolean;
+  isQuantity: (text: string) => boolean;
+  subtract: (a: string, b: string) => string;
+  locationChoices: (locations: ReceiveLocation[]) => ReceiveLocation[];
+  openRows: (
+    order: { items: ReceiveOrderItem[] },
+    places?: { choices?: ReceiveLocation[]; defaultLocationId?: string | null }
+  ) => ReceiveRow[];
+  isOverDelivery: (row: ReceiveRow) => boolean;
+  receiveArguments: (input: { orderId: string; row: ReceiveRow; timeZone?: string; requestId?: string }) =>
+    | { ok: true; arguments: Record<string, unknown> }
+    | { ok: false; error: string };
+  isPurchaseOrder: (value: unknown) => boolean;
+};
+
+function loadPurchaseOrderReceive(): PurchaseOrderReceive {
+  const context = vm.createContext({});
+
+  vm.runInContext(readFileSync(path.join(APPS_DIRECTORY, "runtime.js"), "utf8"), context);
+  vm.runInContext(readFileSync(path.join(APPS_DIRECTORY, "purchase-order-receive.js"), "utf8"), context);
+
+  return (context as { OsoPurchaseOrderReceive: PurchaseOrderReceive }).OsoPurchaseOrderReceive;
+}
+
+describe("MCP App purchase order receiving view (#356)", () => {
+  const view = loadPurchaseOrderReceive();
+  const shelf = { id: "shelf", path: "Cabinet / Shelf", isAssignable: true, isArchived: false };
+  const drawer = { id: "drawer", path: "Cabinet / Drawer", isAssignable: true, isArchived: false };
+  const cabinet = { id: "cabinet", path: "Cabinet", isAssignable: false, isArchived: false };
+  const old = { id: "old", path: "Old box", isAssignable: true, isArchived: true };
+  const item = (id: string, data: Partial<ReceiveOrderItem>): ReceiveOrderItem => ({
+    id,
+    partId: `part-${id}`,
+    partCatalogNumber: `CAT-${id}`,
+    partDescription: null,
+    manufacturerName: "Maker",
+    description: null,
+    quantity: "10",
+    receivedQuantity: "0",
+    partDefaultLocationId: null,
+    ...data
+  });
+  const order = {
+    id: "order",
+    status: "ORDERED",
+    items: [
+      item("a", { partDefaultLocationId: "drawer" }),
+      item("b", { quantity: "4", receivedQuantity: "4" }),
+      item("c", { quantity: "2.5", receivedQuantity: "0.75", partDefaultLocationId: "old" }),
+      item("d", { partId: null, partCatalogNumber: null, manufacturerName: null, description: "Shipping box", quantity: "1" })
+    ]
+  };
+
+  test("the page is one self-contained document with the view's script last", () => {
+    const html = renderMcpAppView(getMcpAppView("purchase-order-receive"));
+
+    assert.match(html, /<title>Receive a purchase order<\/title>/);
+    assert.equal(html.match(/<script type="module">/g)?.length, 3);
+    assert.ok(html.indexOf("globalThis.OsoMcpView =") < html.indexOf("globalThis.OsoPurchaseOrderReceive ="));
+    assert.match(html, /"receive_purchase_order_items"/);
+  });
+
+  test("open lines only, each starting at what is open, none ticked", () => {
+    const choices = view.locationChoices([shelf, cabinet, old, drawer]);
+
+    assert.deepEqual(plain(choices).map((location) => location.id), ["drawer", "shelf"], "stock-taking, not archived, by path");
+
+    const rows = view.openRows(order, { choices, defaultLocationId: "shelf" });
+
+    assert.deepEqual(
+      plain(rows).map((row) => [row.itemId, row.open, row.quantity, row.locationId, row.selected]),
+      [
+        ["a", "10", "10", "drawer", false],
+        ["c", "1.75", "1.75", "shelf", false],
+        ["d", "1", "1", null, false]
+      ],
+      "the part's default location, else the workspace's when the part's cannot take stock; none for free text"
+    );
+    assert.deepEqual(
+      plain(view.openRows(order, { choices, defaultLocationId: "cabinet" })).map((row) => row.locationId),
+      ["drawer", null, null],
+      "no preselection that cannot take stock"
+    );
+  });
+
+  test("a receipt sends exactly the line, quantity and location shown", () => {
+    const [row] = view.openRows(order, { choices: [drawer] });
+
+    assert.deepEqual(
+      plain(view.receiveArguments({ orderId: "order", row: { ...row, quantity: " 3.5 " }, timeZone: "Europe/Warsaw", requestId: "r1" })),
+      {
+        ok: true,
+        arguments: {
+          orderId: "order",
+          items: [{ itemId: "a", quantity: "3.5", locationId: "drawer" }],
+          timeZone: "Europe/Warsaw",
+          requestId: "r1"
+        }
+      }
+    );
+
+    const freeText = view.openRows(order).find((candidate) => candidate.itemId === "d")!;
+
+    assert.deepEqual(
+      plain(view.receiveArguments({ orderId: "order", row: { ...freeText, locationId: "drawer" } })),
+      { ok: true, arguments: { orderId: "order", items: [{ itemId: "d", quantity: "1", locationId: null }] } },
+      "a free-text line books no stock, so it goes to no location"
+    );
+  });
+
+  test("nothing is sent without a quantity greater than zero or a part line's location", () => {
+    const [row] = view.openRows(order);
+
+    for (const quantity of ["", "0", "0.000", "-1", "1e3", "abc", "1,5"]) {
+      assert.equal(view.receiveArguments({ orderId: "order", row: { ...row, locationId: "drawer", quantity } }).ok, false, quantity);
+    }
+
+    assert.deepEqual(plain(view.receiveArguments({ orderId: "order", row })), { ok: false, error: "Choose a location." });
+  });
+
+  test("more than is open is flagged as an over-delivery, which the tool allows", () => {
+    const [row] = view.openRows(order);
+
+    assert.equal(view.isOverDelivery({ ...row, quantity: "10" }), false);
+    assert.equal(view.isOverDelivery({ ...row, quantity: "10.01" }), true);
+    assert.equal(view.subtract("2.5", "0.75"), "1.75");
+    assert.equal(view.subtract("1", "3"), "0");
+    assert.equal(view.subtract("10", "10.000"), "0");
+  });
+
+  test("only an ordered order can be received, and only an order is shown", () => {
+    assert.equal(view.canReceive("ORDERED"), true);
+
+    for (const status of ["DRAFT", "RECEIVED", "CLOSED", "CANCELLED"]) {
+      assert.equal(view.canReceive(status), false, status);
+    }
+
+    assert.equal(view.isPurchaseOrder(order), true);
+    assert.equal(view.isPurchaseOrder({ id: "x" }), false);
+    assert.equal(view.isQuantity("0.5"), true);
+  });
+});
+
 describe("MCP App runtime", () => {
   const runtime = loadRuntime();
 

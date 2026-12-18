@@ -10,15 +10,16 @@
  * A view shows a tool's result, and anything more it loads or changes goes through the server's
  * tools, called through the host as the connection's caller, with the permissions that caller has.
  * A view adds no operation the tools lack. Views are read-only unless their issue records the
- * owner's decision otherwise: the design shortage view (#359) adds to a shopping list, and the build
- * pick list view (#360) assembles the designators the user ticks, and nothing else.
+ * owner's decision otherwise: the design shortage view (#359) adds to a shopping list, the build
+ * pick list view (#360) assembles the designators the user ticks, and the purchase order receiving
+ * view (#356) receives the lines the user chose, and nothing else.
  *
  * To add a view: write its script next to this file (`<name>.js`, in the shape `parts-table.js`
  * has), add an entry here, and name it as `view` in the tool's `defineMcpTool` (`tools.ts`).
  * Pure, so the unit tests can load it.
  */
 
-export type McpAppViewName = "parts-table" | "design-shortage" | "build-pick-list";
+export type McpAppViewName = "parts-table" | "design-shortage" | "build-pick-list" | "purchase-order-receive";
 
 export type McpAppView = {
   name: McpAppViewName;
@@ -58,6 +59,14 @@ export const mcpAppViews: readonly McpAppView[] = [
     description:
       "What analyze_shortage found missing to build a design revision: per BOM line required, available, incoming and short quantities, and what to buy, with each item's substitutes and their stock. Each item can be added to a shopping list, at a chosen quantity and as a chosen substitute.",
     script: "design-shortage.js"
+  },
+  {
+    name: "purchase-order-receive",
+    uri: `${URI_PREFIX}purchase-order-receive`,
+    title: "Receive a purchase order",
+    description:
+      "What get_purchase_order returned for an order: every open line with its ordered, received and open quantity, and the quantity and storage location it would be received with, each editable. Receive receives the lines the user ticked, as receive_purchase_order_items does, and shows each line's result.",
+    script: "purchase-order-receive.js"
   }
 ];
 

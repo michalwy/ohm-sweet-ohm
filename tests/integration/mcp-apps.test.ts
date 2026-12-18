@@ -18,10 +18,11 @@ import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from ".
 import { readPluginSkills } from "../../src/server/plugin/pluginArchive";
 
 /**
- * MCP App views (#355, #359, #360, ADR 0033): the parts list, shortage and pick list tools point at
- * their views, the views are served as resources on both protocol generations, a tool's result is
- * the same whether or not the client declares MCP Apps, the shortage view adds exactly what the user
- * chose, and a tick in the pick list view assembles exactly the designator ticked.
+ * MCP App views (#355, #356, #359, #360, ADR 0033): the parts list, shortage, pick list and purchase
+ * order tools point at their views, the views are served as resources on both protocol generations,
+ * a tool's result is the same whether or not the client declares MCP Apps, the shortage view adds
+ * exactly what the user chose, a tick in the pick list view assembles exactly the designator ticked,
+ * and the receiving view receives exactly the lines, quantities and locations shown.
  */
 
 const endpoint = new URL("http://localhost/api/mcp");
@@ -30,6 +31,7 @@ const MODERN_REVISION = "2026-07-28";
 const PARTS_TABLE_URI = "ui://ohm-sweet-ohm/parts-table";
 const DESIGN_SHORTAGE_URI = "ui://ohm-sweet-ohm/design-shortage";
 const BUILD_PICK_LIST_URI = "ui://ohm-sweet-ohm/build-pick-list";
+const PURCHASE_ORDER_RECEIVE_URI = "ui://ohm-sweet-ohm/purchase-order-receive";
 const VIEW_META = (uri: string) => ({ ui: { resourceUri: uri }, "ui/resourceUri": uri });
 const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
 /** The MCP Apps extension a client declares support for (ext-apps' `EXTENSION_ID`). */
@@ -140,8 +142,8 @@ async function createWorkspaceWithParts(label: string) {
   return { readOnly };
 }
 
-describe("MCP App views (#355, #359, #360)", () => {
-  test("list_parts, analyze_shortage and get_build_pick_list point at their views, and no other tool names a view", async () => {
+describe("MCP App views (#355, #356, #359, #360)", () => {
+  test("list_parts, analyze_shortage, get_build_pick_list and get_purchase_order point at their views, and no other tool names a view", async () => {
     const { workspace, owner } = await createApiTestWorkspace("apps-list");
     const { value } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
 
@@ -151,9 +153,10 @@ describe("MCP App views (#355, #359, #360)", () => {
       assert.deepEqual(tools.find((tool) => tool.name === "list_parts")?._meta, VIEW_META(PARTS_TABLE_URI));
       assert.deepEqual(tools.find((tool) => tool.name === "analyze_shortage")?._meta, VIEW_META(DESIGN_SHORTAGE_URI));
       assert.deepEqual(tools.find((tool) => tool.name === "get_build_pick_list")?._meta, VIEW_META(BUILD_PICK_LIST_URI));
+      assert.deepEqual(tools.find((tool) => tool.name === "get_purchase_order")?._meta, VIEW_META(PURCHASE_ORDER_RECEIVE_URI));
       assert.deepEqual(
         tools.filter((tool) => tool._meta !== undefined).map((tool) => tool.name),
-        ["list_parts", "get_build_pick_list", "analyze_shortage"]
+        ["list_parts", "get_build_pick_list", "analyze_shortage", "get_purchase_order"]
       );
     }
 
@@ -162,7 +165,8 @@ describe("MCP App views (#355, #359, #360)", () => {
       [
         ["list_parts", "parts-table"],
         ["get_build_pick_list", "build-pick-list"],
-        ["analyze_shortage", "design-shortage"]
+        ["analyze_shortage", "design-shortage"],
+        ["get_purchase_order", "purchase-order-receive"]
       ]
     );
   });
@@ -205,14 +209,16 @@ describe("MCP App views (#355, #359, #360)", () => {
         [
           [PARTS_TABLE_URI, "Parts and stock"],
           [BUILD_PICK_LIST_URI, "Build pick list"],
-          [DESIGN_SHORTAGE_URI, "Design shortage"]
+          [DESIGN_SHORTAGE_URI, "Design shortage"],
+          [PURCHASE_ORDER_RECEIVE_URI, "Receive a purchase order"]
         ]
       );
 
       for (const [uri, toolName] of [
         [PARTS_TABLE_URI, "list_parts"],
         [DESIGN_SHORTAGE_URI, "add_shopping_list_items"],
-        [BUILD_PICK_LIST_URI, "assemble_build_designator"]
+        [BUILD_PICK_LIST_URI, "assemble_build_designator"],
+        [PURCHASE_ORDER_RECEIVE_URI, "receive_purchase_order_items"]
       ]) {
         const read = await rpc(value, "resources/read", { uri });
         const [content, ...rest] = (read.result as { contents: ResourceContent[] }).contents;
@@ -509,6 +515,122 @@ describe("MCP App views (#355, #359, #360)", () => {
 
     assert.deepEqual(plain(view.progress(view.pickParts({ pickList, assemblyList: unchanged }))), { placed: 1, total: 4 });
   });
+
+  test("get_purchase_order answers the same with and without MCP Apps", async () => {
+    const o = await createWorkspaceWithOrder("apps-po-result");
+    const args = { orderId: o.orderId };
+
+    const legacy = await legacyRpc(o.readOnly, "tools/call", { name: "get_purchase_order", arguments: args });
+    const plainAnswer = await modernRpc(o.readOnly, "tools/call", { name: "get_purchase_order", arguments: args });
+    const withApps = await modernRpc(
+      o.readOnly,
+      "tools/call",
+      { name: "get_purchase_order", arguments: args },
+      { extensions: UI_EXTENSION }
+    );
+    const order = (legacy.result as { structuredContent: unknown }).structuredContent;
+
+    assert.deepEqual(legacy.result, {
+      content: [{ type: "text", text: JSON.stringify(order) }],
+      structuredContent: order
+    });
+    assert.deepEqual(withApps.result, plainAnswer.result);
+    assert.deepEqual((plainAnswer.result as { structuredContent: unknown }).structuredContent, order);
+  });
+
+  test("a confirm in the receiving view receives exactly the lines, quantities and locations shown", async () => {
+    const o = await createWorkspaceWithOrder("apps-po-receive");
+    const view = loadPurchaseOrderReceiveView();
+    const order = await o.call<ReceiveOrder>("get_purchase_order", { orderId: o.orderId });
+    const locations = await o.call<{ items: ReceiveLocation[] }>("list_locations", {});
+    const workspace = await o.call<{ defaultLocationId: string | null }>("get_workspace", {});
+    const choices = view.locationChoices(locations.items);
+
+    assert.equal(view.canReceive(order.status), true);
+    assert.deepEqual(
+      plain(choices).map((location) => location.id),
+      [o.drawerId, o.shelfId],
+      "the locations that can take stock, by path; not the organizational or the archived one"
+    );
+
+    const rows = view.openRows(order, { choices, defaultLocationId: workspace.defaultLocationId });
+
+    assert.deepEqual(
+      plain(rows).map((row) => [row.itemId, row.open, row.locationId, row.selected]),
+      [
+        [o.firstItemId, "6", o.shelfId, false],
+        [o.secondItemId, "3", o.drawerId, false]
+      ],
+      "the part's default location, else the workspace's"
+    );
+
+    // The user ticks only the first line, receives 4 of its 6 and puts them in the drawer; the
+    // second line is left untouched.
+    const first = { ...rows[0], quantity: "4", locationId: o.drawerId, selected: true };
+    const request = view.receiveArguments({ orderId: order.id, row: first, timeZone: "UTC", requestId: `view-${uniqueSuffix()}` });
+
+    assert.ok(request.ok);
+
+    const received = await o.call<{ overDeliveries: unknown[]; purchaseOrder: ReceiveOrder }>(
+      "receive_purchase_order_items",
+      request.arguments
+    );
+
+    assert.deepEqual(received.overDeliveries, []);
+    assert.deepEqual(
+      received.purchaseOrder.items.map((item) => [item.id, item.receivedQuantity]),
+      [
+        [o.firstItemId, "4"],
+        [o.secondItemId, "0"]
+      ]
+    );
+
+    const entries = await prisma.inventoryEntry.findMany({
+      where: { workspaceId: o.workspaceId, entryType: "RECEIPT" },
+      select: { partId: true, toLocationId: true, quantity: true }
+    });
+
+    assert.deepEqual(
+      entries.map((entry) => [entry.partId, entry.toLocationId, entry.quantity.toString()]),
+      [[o.firstPartId, o.drawerId, "4"]]
+    );
+
+    // What the view shows after reading the order again: the first line's rest, the second as it was.
+    assert.deepEqual(
+      plain(view.openRows(received.purchaseOrder, { choices, defaultLocationId: workspace.defaultLocationId })).map(
+        (row) => [row.itemId, row.open]
+      ),
+      [
+        [o.firstItemId, "2"],
+        [o.secondItemId, "3"]
+      ]
+    );
+
+    // A read-only connection cannot receive: the tool's own rules apply.
+    const second = view.receiveArguments({ orderId: order.id, row: { ...rows[1], selected: true } });
+
+    assert.ok(second.ok);
+
+    const refused = await legacyRpc(o.readOnly, "tools/call", {
+      name: "receive_purchase_order_items",
+      arguments: second.arguments
+    });
+
+    assert.ok(refused.error ?? (refused.result as { isError?: boolean }).isError, JSON.stringify(refused));
+    assert.equal(
+      await prisma.inventoryEntry.count({ where: { workspaceId: o.workspaceId, partId: o.secondPartId } }),
+      0
+    );
+  });
+
+  test("a draft order is shown with nothing to receive", async () => {
+    const o = await createWorkspaceWithOrder("apps-po-draft", { order: false });
+    const view = loadPurchaseOrderReceiveView();
+    const order = await o.call<ReceiveOrder>("get_purchase_order", { orderId: o.orderId });
+
+    assert.equal(order.status, "DRAFT");
+    assert.equal(view.canReceive(order.status), false);
+  });
 });
 
 type PickList = {
@@ -732,4 +854,129 @@ async function createWorkspaceWithShortage(label: string) {
   await call("create_bom_line_item", { revisionId, designators: "R1-R4", categoryId: category.id });
 
   return { readWrite, readOnly, revisionId, listId: list.id, firstId: partIds[0], secondId: partIds[1] };
+}
+
+type ReceiveLocation = { id: string; path: string; isAssignable: boolean; isArchived: boolean };
+
+type ReceiveOrder = {
+  id: string;
+  status: string;
+  items: Array<{
+    id: string;
+    partId: string | null;
+    partCatalogNumber: string | null;
+    partDescription: string | null;
+    manufacturerName: string | null;
+    description: string | null;
+    quantity: string;
+    receivedQuantity: string;
+    partDefaultLocationId: string | null;
+  }>;
+};
+
+type ReceiveRow = {
+  itemId: string;
+  partId: string | null;
+  open: string;
+  quantity: string;
+  locationId: string | null;
+  selected: boolean;
+};
+
+type PurchaseOrderReceiveView = {
+  canReceive: (status: string) => boolean;
+  locationChoices: (locations: ReceiveLocation[]) => ReceiveLocation[];
+  openRows: (
+    order: ReceiveOrder,
+    places?: { choices?: ReceiveLocation[]; defaultLocationId?: string | null }
+  ) => ReceiveRow[];
+  receiveArguments: (input: { orderId: string; row: ReceiveRow; timeZone?: string; requestId?: string }) =>
+    | { ok: true; arguments: Record<string, unknown> }
+    | { ok: false; error: string };
+};
+
+/** The receiving view's own code for what it shows and sends, run as the page runs it. */
+function loadPurchaseOrderReceiveView(): PurchaseOrderReceiveView {
+  const directory = path.join(process.cwd(), "src", "server", "mcp", "apps");
+  const context = vm.createContext({});
+
+  vm.runInContext(readFileSync(path.join(directory, "runtime.js"), "utf8"), context);
+  vm.runInContext(readFileSync(path.join(directory, "purchase-order-receive.js"), "utf8"), context);
+
+  return (context as { OsoPurchaseOrderReceive: PurchaseOrderReceiveView }).OsoPurchaseOrderReceive;
+}
+
+/**
+ * A workspace with two parts and an order of 6 of the first and 3 of the second, ordered unless
+ * `order` is false. The first part's default location is a shelf; the workspace's default location
+ * is a drawer; an organizational cabinet and an archived box cannot take stock. Read-write and
+ * read-only tokens.
+ */
+async function createWorkspaceWithOrder(label: string, { order = true } = {}) {
+  const { workspace, owner } = await createApiTestWorkspace(label);
+  const suffix = uniqueSuffix();
+  const { value: readWrite } = await createTestToken(owner.id, workspace.id, { access: "read-write" });
+  const { value: readOnly } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+
+  await ensureDefaultUnitsForWorkspace(prisma, workspace.id);
+
+  const unitId = (await getDefaultPartUnitId(prisma, workspace.id)) as string;
+  const location = (name: string, isAssignable = true) =>
+    createStorageLocation({ workspaceId: workspace.id, parentId: null, name: `${name} ${suffix}`, isAssignable });
+  const drawer = await location("A drawer");
+  const shelf = await location("B shelf");
+  const box = await location("C box");
+
+  await location("D cabinet", false);
+  await prisma.storageLocation.update({ where: { id: box.id }, data: { isArchived: true } });
+  await prisma.workspace.update({ where: { id: workspace.id }, data: { defaultLocationId: drawer.id } });
+
+  const call = async <T>(name: string, args: Record<string, unknown>) => {
+    const answer = await legacyRpc(readWrite, "tools/call", { name, arguments: args });
+
+    assert.ok(!(answer.result as { isError?: boolean }).isError, `${name}: ${JSON.stringify(answer)}`);
+
+    return (answer.result as { structuredContent: T }).structuredContent;
+  };
+  const first = await call<{ id: string }>("create_part", {
+    catalogNumber: `RCV-1-${suffix}`,
+    manufacturerName: "Acme",
+    unitId,
+    defaultLocationId: shelf.id
+  });
+  const second = await call<{ id: string }>("create_part", { catalogNumber: `RCV-2-${suffix}`, manufacturerName: "Acme", unitId });
+  const supplierName = `Supplier ${suffix}`;
+  const supplier = await prisma.organization.create({
+    data: {
+      workspaceId: workspace.id,
+      name: supplierName,
+      normalizedName: supplierName.toLowerCase(),
+      roles: { create: [{ role: "supplier" }] }
+    }
+  });
+  const created = await call<{ id: string }>("create_purchase_order", { supplierId: supplier.id });
+
+  await call("add_purchase_order_item", { orderId: created.id, partId: first.id, quantity: "6", unitPrice: "1" });
+  await call("add_purchase_order_item", { orderId: created.id, partId: second.id, quantity: "3", unitPrice: "2" });
+
+  if (order) {
+    await call("mark_purchase_order_ordered", { orderId: created.id });
+  }
+
+  const items = await prisma.purchaseOrderItem.findMany({ where: { purchaseOrderId: created.id } });
+  const itemOf = (partId: string) => items.find((item) => item.partId === partId)!.id;
+
+  return {
+    readWrite,
+    readOnly,
+    call,
+    workspaceId: workspace.id,
+    orderId: created.id,
+    firstPartId: first.id,
+    secondPartId: second.id,
+    firstItemId: itemOf(first.id),
+    secondItemId: itemOf(second.id),
+    drawerId: drawer.id,
+    shelfId: shelf.id
+  };
 }

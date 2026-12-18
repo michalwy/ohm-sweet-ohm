@@ -293,7 +293,7 @@ apps**. Each instance generates its own plugin; there is no public directory. Ru
   `createMcpServer` builds one while still answering `tools/*` with its own low-level handlers.
   If clients drop the extension, the plugin stays the supported way and this module can go.
 
-### MCP App views (#355, #359, #360)
+### MCP App views (#355, #356, #359, #360)
 
 [ADR 0033](../decisions/0033-mcp-app-views.md); `src/server/mcp/apps/`. A view is an interactive page
 a host that supports MCP Apps renders in the conversation for a tool's result. Rules:
@@ -314,7 +314,8 @@ a host that supports MCP Apps renders in the conversation for a tool's result. R
   the host, as the caller and in the call's `workspace` (`connect().callTool` keeps it). A view that
   changes data needs its own decision in its issue, and changes it only through an existing tool:
   the shortage view (#359) adds to a shopping list with `add_shopping_list_items`, the pick list
-  view (#360) assembles a ticked designator with `assemble_build_designator`, nothing else.
+  view (#360) assembles a ticked designator with `assemble_build_designator`, and the receiving
+  view (#356) receives ticked purchase order lines with `receive_purchase_order_items`, nothing else.
 - `mcpAppViews` lists views in the order their tools come in `tools.ts`: `resources/list` answers
   them in that order, and the integration test compares the two.
 - View scripts are plain browser JavaScript (module scripts, no imports), linted but not
