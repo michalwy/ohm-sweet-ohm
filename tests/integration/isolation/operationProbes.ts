@@ -472,6 +472,9 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     }
   ),
   get_stock_value_report: probe(() => ({ includeParts: true })),
+  get_stock_integrity_report: probe(() => ({}), {
+    "workspace-requires-admin": "the first person is no administrator of workspace A; the report reads only its own workspace"
+  }),
   create_inventory_entry: probe(({ id }) => ({
     partId: id("partId"),
     entryType: "TRANSFER",
@@ -559,10 +562,6 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   admin_get_storage_usage: byDesign(
     ADMIN,
     probe(() => ({}), REFUSED_ADMIN)
-  ),
-  admin_get_stock_integrity: byDesign(
-    ADMIN,
-    probe(({ id }) => ({ workspaceId: id("workspaceId") }), REFUSED_ADMIN)
   ),
   admin_get_registration: byDesign(
     ADMIN,
