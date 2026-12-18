@@ -60,6 +60,78 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   designators of 100 parts as with 60 of 10, and prints the times for a 6,000 designator-unit start
   and a 600-designator unit.
 
+### Workspace isolation
+
+**`workspace-isolation.test.ts` proves that nothing a person can call reaches a workspace they do
+not belong to** (#551). It runs in `pnpm test:integration` (so in CI's `Integration tests`) and
+fails CI both when a call crosses workspaces and when a path has no isolation test.
+
+**What it does.** `isolation/fixture.ts` signs up two people and gives each a workspace of their own
+(A and B) from the "parts and orders" preset, plus a record of every kind a probe can name:
+attributes and options, prices, exchange rates, designs, BOM lines, builds (allocating, started, one
+unit received), purchase orders and costs, shopping lists, matchings, stock entries, feedback,
+an API token and a connected app scoped to that one workspace; workspace B also gets the supplier
+rows a test cannot create through a call. The first person then calls **everything** with
+workspace A's credentials — an API token and a connected app over MCP, the API token over REST
+(`OSO-Workspace` header), and the browser session for server actions — and each probe runs:
+
+- with **every identifier from workspace B**, and, when it names more than one, once per identifier
+  with only that one from B (the way to attach B's part to A's order); a probe that names no
+  identifier runs once in A;
+- once more **naming workspace B** itself (MCP `workspace` argument, REST header, the action's
+  workspace slug) with A's identifiers, which must be refused (`workspace-not-found` over MCP and
+  REST).
+
+An answer — result or error — must contain no identifier of B (every row id of B, its slug, its
+owner, the fixture's marker values); a refusal must be a not-found or permission-denied kind, or a
+code the probe lists with its reason (`REFERENCE_REFUSALS` covers "invalid category/unit/parent…",
+which is how a foreign reference is refused). An `invalid-input` or `internal-error` in A means the
+probe is broken, not that isolation holds. Afterwards **every row of workspace B is exactly as
+before** (`isolation/snapshot.ts` reads all tables with a `workspaceId`, their child tables and B's
+user row), and no row of A holds an identifier of B.
+
+**Completeness checks** (in the same file, under `completeness`):
+
+| Check | Fails when |
+| --- | --- |
+| every MCP tool has probes | a tool (member or admin) has no entry in `isolation/operationProbes.ts` (REST endpoints map to tools, so they are covered with them) |
+| every server action has probes | an export of a `"use server"` module (the scanner shared with `mcpCoverage.test.ts`) has no entry in `isolation/actionProbes.ts`, or its exclusion has no reason, or an entry is stale |
+| every route handler | a `route.ts` under `src/app/api` is neither a REST endpoint nor listed in `ROUTES_OUTSIDE_THE_REST_API` with a reason |
+| the row comparison covers every table | a table has no `workspaceId`, is not a known child table (`CHILD_TABLES`) and is not in `TABLES_WITHOUT_WORKSPACE_ROWS` with a reason |
+| B has a row in every compared table | the fixture leaves a compared table empty for B (only `EMPTY_TABLES_OF_B` may be, with the reason) |
+
+**By design across workspaces.** What a member may see beyond their workspace is stated on the
+probe (`byDesign`) and tested as such: their own user, workspaces, preferences, tokens, connected
+apps and feedback (`whoami`, `list_workspaces`, `list_my_feedback`…); published exchange rates,
+which are instance-wide, while a manual rate stays the workspace's own (`get_exchange_rate`, checked
+against B's different rate for the same day); supplier credentials, which are each workspace's own
+(`get_supplier_integrations` shows A's none although B has both); and the instance administrator's
+tools, which reach every workspace and are refused to a member.
+
+**Adding a path.** A new tool, endpoint, action, route or table fails the completeness check above
+until it gets an entry:
+
+- **an MCP tool or REST endpoint** — add `name: probe(({ id, fresh }) => ({ … }))` to
+  `operationProbes.ts`: the input of a valid call, with every identifier through `id("…")` and every
+  new name through `fresh("…")`. Need a record the fixture lacks? Create it in
+  `createIsolationSide` and add its key to `WorkspaceIds`. A tool that acts for the user or the
+  instance gets `byDesign("what it may see", …)`; a refusal code other than not-found or
+  permission-denied is listed in the probe's `refusals` with the reason;
+- **a server action** — add `name: probe(module.action, ({ id }, workspaceSlug) => [ … ])` to
+  `actionProbes.ts` under its file (`userProbe` for one that names no workspace). Set
+  `notInOwnWorkspace` for one that would destroy the fixture when run in A (archive, reset), and
+  `otherWorkspace` for one that is meant to accept B's slug; an export that is no action at all (sign
+  in, sign out) gets `{ excluded: "reason" }`;
+- **a route handler outside `/api/v1`** — list it in `ROUTES_OUTSIDE_THE_REST_API` with why it names
+  no workspace or which suite covers it;
+- **a table** — give it a `workspaceId`; a child table without one goes in `CHILD_TABLES` with its
+  parent key, a table with no workspace rows in `TABLES_WITHOUT_WORKSPACE_ROWS` with the reason. Then
+  give workspace B a row in it in the fixture.
+
+The suite takes about 35 seconds. To see it catch a leak, drop `workspaceId` from the `where` of one
+mutation (for example `updateUnit` in `src/server/units/unitMutations.ts`): the server-action sweep
+and the row comparison fail.
+
 ### Parallel worktrees
 
 **Every worktree gets its own database, so sessions run the suite at the same time without waiting
