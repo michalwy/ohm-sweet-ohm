@@ -13,6 +13,13 @@ exactly one of them — with a **personal API token** you create in OSO, or, for
 through an app you connect by signing in, such as a claude.ai custom connector ([below](#claudeai-custom-connector)). They offer the same things — every MCP tool has a matching REST endpoint — and
 they grow area by area (see [What is available](#what-is-available)).
 
+**If your installation signs you in through its own identity provider**, everything below about
+creating tokens and connecting apps in OSO does not apply: the provider issues the access tokens,
+OSO has no **Settings → API tokens** or **Connected apps** of its own, and the four tools for them
+are not offered. What a token reaches and how a call chooses its workspace are as described here.
+The provider's tokens are described in
+[Deployment](deployment.md#access-tokens-for-the-rest-api-and-mcp).
+
 In the examples below, `https://oso.example.com` stands for your OSO address — the public HTTPS
 address of your instance (see [Deployment](deployment.md#https-with-a-reverse-proxy)), or
 `http://localhost:3000` when you run OSO on your own computer.

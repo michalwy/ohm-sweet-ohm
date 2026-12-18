@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isExternalIdentity } from "@/server/auth/identitySource";
 import type { OAuthResult } from "@/server/oauth/oauthServer";
 
 /**
@@ -58,4 +59,19 @@ export async function readFormBody(request: Request): Promise<Record<string, str
   } catch {
     return null;
   }
+}
+
+/**
+ * A handler of the app's own authorization server (ADR 0031). In external identity mode that server
+ * is off and every address of its own answers *not found*, as if it did not exist (ADR 0045 § 7):
+ * its metadata, client registration, the consent answer, the token endpoint and revocation.
+ */
+export function localAuthorizationServer<Args extends unknown[]>(
+  handler: (...args: Args) => Response | Promise<Response>
+): (...args: Args) => Promise<Response> {
+  return async (...args) => (isExternalIdentity() ? notFoundResponse() : handler(...args));
+}
+
+export function notFoundResponse() {
+  return new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
 }

@@ -439,7 +439,7 @@ describe("external identity mode (#552, ADR 0045)", () => {
 
   test("the REST API and MCP accept none of the app's own tokens", async () => {
     const { workspace, user } = await createMember(person("token"), "token");
-    const { value } = await app.createTestToken(user.id, workspace.id, { access: "read-write" });
+    const { value } = await app.insertTestTokenRow(user.id, workspace.id);
 
     const request = new Request(`${PUBLIC_URL}/api/v1/me`, { headers: app.bearer(value) });
     assert.equal(await app.authenticateApiRequest(request), null);
@@ -715,7 +715,7 @@ describe("creating a workspace from the provider's grant (#553, ADR 0045 § 6)",
     assert.match(result.error.message, /only in the browser/);
 
     // And no bearer token of the app's own is accepted at all in external mode.
-    const { value } = await app.createTestToken(user.id, workspace.id, { access: "read-write" });
+    const { value } = await app.insertTestTokenRow(user.id, workspace.id);
     const response = await app.workspacesRoute.POST(
       new Request(`${PUBLIC_URL}/api/v1/workspaces`, {
         method: "POST",

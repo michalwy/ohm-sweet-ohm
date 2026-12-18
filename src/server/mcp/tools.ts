@@ -435,3 +435,19 @@ const FEEDBACK_TOOLS: ReadonlySet<string> = new Set([
 export function isFeedbackTool(tool: McpTool): boolean {
   return FEEDBACK_TOOLS.has(tool.implementation.operation.name);
 }
+
+/**
+ * The member's tools over the app's own credentials (#352): API tokens and connected apps. Not
+ * offered in external identity mode, where the app holds neither and the person manages them at the
+ * provider (ADR 0045 § 8).
+ */
+const LOCAL_CREDENTIAL_TOOLS: ReadonlySet<string> = new Set([
+  "list_api_tokens",
+  "revoke_api_token",
+  "list_connected_apps",
+  "disconnect_connected_app"
+]);
+
+export function isLocalCredentialTool(tool: McpTool): boolean {
+  return LOCAL_CREDENTIAL_TOOLS.has(tool.implementation.operation.name);
+}

@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { oauthConsentCopy as copy } from "@/app/oauth-consent-copy";
 import { getCurrentSession, getCurrentUserWorkspaces } from "@/server/auth/currentContext";
+import { isExternalIdentity } from "@/server/auth/identitySource";
 import { isClientIdUrlForm } from "@/server/oauth/clientMetadataValues";
 import {
   AUTHORIZATION_PARAM_NAMES,
@@ -30,6 +31,11 @@ type AuthorizePageProps = {
 };
 
 export default async function OAuthAuthorizePage({ searchParams }: AuthorizePageProps) {
+  // In external identity mode the app is no authorization server (ADR 0045 § 7).
+  if (isExternalIdentity()) {
+    notFound();
+  }
+
   const raw = await searchParams;
   const single = (name: string) => {
     const value = raw[name];

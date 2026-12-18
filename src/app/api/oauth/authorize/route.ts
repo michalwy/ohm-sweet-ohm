@@ -1,4 +1,5 @@
 import { auth } from "@/server/auth/auth";
+import { localAuthorizationServer } from "@/server/oauth/oauthHttp";
 import {
   decideAuthorization,
   getOAuthBaseUrl,
@@ -11,7 +12,7 @@ import {
  * error. A cross-site post is refused (`Origin` must be this app), so another site cannot approve
  * on the user's behalf.
  */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const base = new URL(getOAuthBaseUrl());
 
   if (request.headers.get("origin") !== base.origin) {
@@ -63,3 +64,5 @@ function redirectToConsent(base: URL, params: Record<string, string>, notice: st
 
   return Response.redirect(url.toString(), 303);
 }
+
+export const POST = localAuthorizationServer(handlePost);

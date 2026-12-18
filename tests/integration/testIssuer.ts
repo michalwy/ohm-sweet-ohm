@@ -119,6 +119,36 @@ export class TestIssuer {
       .sign(options.unpublishedKey ? this.strayKey! : this.keys!.privateKey);
   }
 
+  /**
+   * An access token for MCP or the REST API (ADR 0045 § 7, RFC 9068) for `who`, signed with the
+   * issuer's published key: a valid one for `audience` by default, broken in the way `options` says.
+   */
+  async signAccessToken(who: IssuerPerson, audience: string | string[], options: AccessTokenOptions = {}) {
+    const now = Math.floor(Date.now() / 1000) + (options.issuedAt ?? 0);
+    const claims: Record<string, unknown> = {
+      iss: this.issuer,
+      aud: audience,
+      sub: who.sub,
+      iat: now,
+      exp: now + (options.lifetime ?? 300),
+      client_id: "test-client",
+      oso_workspaces: options.workspaces ?? "*",
+      oso_access: options.access ?? "read-write",
+      ...(options.withProfile ? { email: who.email, email_verified: who.email_verified, name: who.name } : {}),
+      ...options.claims
+    };
+
+    for (const [name, value] of Object.entries(claims)) {
+      if (value === undefined) {
+        delete claims[name];
+      }
+    }
+
+    return new SignJWT(claims)
+      .setProtectedHeader({ alg: options.alg ?? "RS256", kid: "test-key-1", typ: options.typ ?? "at+jwt" })
+      .sign(options.unpublishedKey ? this.strayKey! : this.keys!.privateKey);
+  }
+
   private async handle(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? "/", this.issuer);
 
@@ -252,6 +282,27 @@ export type GrantOptions = {
   /** Seconds from issue to end; 300 by default. */
   lifetime?: number;
   /** Signs with a key that is not published (a forged grant). */
+  unpublishedKey?: boolean;
+};
+
+export type AccessTokenOptions = {
+  /** `oso_workspaces`: `"*"` by default. */
+  workspaces?: "*" | string[];
+  /** `oso_access`: `read-write` by default. */
+  access?: string;
+  /** Carries the person's `email`, `email_verified` and `name`. */
+  withProfile?: boolean;
+  /** The header `typ`; `at+jwt` by default. */
+  typ?: string;
+  /** The header `alg`; RS256 by default. */
+  alg?: string;
+  /** Overrides or removes (with `undefined`) claims of the token. */
+  claims?: Record<string, unknown>;
+  /** Seconds from now the token was issued; 0 by default. */
+  issuedAt?: number;
+  /** Seconds from issue to end; 300 by default. */
+  lifetime?: number;
+  /** Signs with a key that is not published (a forged token). */
   unpublishedKey?: boolean;
 };
 

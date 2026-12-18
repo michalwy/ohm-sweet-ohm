@@ -8,7 +8,7 @@ may identify themselves by a Client ID Metadata Document; a loopback redirect UR
 port). Each amended statement below says so. Also amended by
 [ADR 0045](0045-identity-sources.md) (2026-12-18): everything here is the *local* identity source's.
 In *external* mode this authorization server is off and MCP accepts the provider's access tokens
-(ADR 0045 § 7), once #555 has built it.
+(ADR 0045 § 7, built by #555).
 
 The owner asked for this on 2026-11-27 (#322): the MCP server works as a claude.ai custom connector
 over Streamable HTTP at `<public URL>/api/mcp`, with OAuth 2.1 — dynamic client registration, PKCE,

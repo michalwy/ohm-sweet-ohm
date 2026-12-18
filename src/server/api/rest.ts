@@ -6,7 +6,9 @@ import type { UserActor, WorkspaceActor } from "@/server/access-control/actor";
 import type { ScopedConnection } from "@/server/access-control/workspaceScope";
 import { resolveApiTokenConnection } from "@/server/api-tokens/apiTokenAccess";
 import { readBearerToken } from "@/server/api/bearer";
-import { isExternalIdentity } from "@/server/auth/identitySource";
+import { getExternalIdentityConfig } from "@/server/auth/identitySource";
+import { resolveProviderTokenConnection } from "@/server/auth/providerAccessTokens";
+import { protectedResourceMetadataUrl } from "@/server/oauth/oauthValues";
 import { errorStatusForCode } from "@/server/api/errorStatus";
 import {
   executeOperation,
@@ -34,10 +36,22 @@ export function jsonResponse(body: unknown, status = 200, headers: HeadersInit =
 }
 
 export function errorResponse({ status, error }: OperationFailure) {
-  const headers: HeadersInit =
-    status === 401 ? { "www-authenticate": 'Bearer realm="OhmSweetOhm"' } : {};
+  const headers: HeadersInit = status === 401 ? { "www-authenticate": restChallenge() } : {};
 
   return jsonResponse({ error }, status, headers);
+}
+
+/**
+ * The challenge of a 401. In external identity mode it names the REST API's protected resource
+ * metadata (RFC 9728 § 5.1), so a client finds the provider from the API's address alone
+ * (ADR 0045 § 7); in local mode there is no authorization server for the REST API to name.
+ */
+function restChallenge() {
+  const external = getExternalIdentityConfig();
+
+  return external
+    ? `Bearer realm="OhmSweetOhm", resource_metadata="${protectedResourceMetadataUrl(external.publicUrl, "api")}"`
+    : 'Bearer realm="OhmSweetOhm"';
 }
 
 export const unauthorizedFailure: OperationFailure = {
@@ -49,18 +63,38 @@ export const unauthorizedFailure: OperationFailure = {
   }
 };
 
+/** The same refusal in external identity mode, where only the provider's access tokens are taken. */
+const externalUnauthorizedFailure: OperationFailure = {
+  status: 401,
+  error: {
+    code: "unauthorized",
+    message:
+      "Send a valid access token from this installation's identity provider as \"Authorization: Bearer <token>\". The token may be missing, malformed, expired or not meant for this address, or it may reach no workspace you can use."
+  }
+};
+
+/** The refusal of a request without a usable credential, in this installation's identity mode. */
+export function currentUnauthorizedFailure(): OperationFailure {
+  return getExternalIdentityConfig() ? externalUnauthorizedFailure : unauthorizedFailure;
+}
+
 /**
  * The caller of an API request: a personal API token and the workspaces it reaches (#349). Cookies
  * are never read, and a connected app's OAuth access token is not accepted here (ADR 0031). Nor is
  * a feedback triage token (#537): it is for the feedback tools over MCP only.
+ *
+ * In external identity mode the only credential is the provider's access token for the REST API
+ * (#555, ADR 0045 § 7); the app's own token values are unknown there.
  */
 export async function authenticateApiRequest(request: Request): Promise<ScopedConnection | null> {
   const token = readBearerToken(request.headers);
 
-  // In external identity mode the app's own tokens are not accepted, and the provider's access
-  // tokens arrive with a later issue (ADR 0045 § 7): until then every call is refused.
-  if (!token || isExternalIdentity()) {
+  if (!token) {
     return null;
+  }
+
+  if (getExternalIdentityConfig()) {
+    return resolveProviderTokenConnection(token, "api");
   }
 
   const connection = await resolveApiTokenConnection(token);
@@ -122,7 +156,7 @@ export function restOperation<TInput extends z.ZodType, TOutput extends z.ZodTyp
     const connection = await authenticateApiRequest(request);
 
     if (!connection) {
-      return errorResponse(unauthorizedFailure);
+      return errorResponse(currentUnauthorizedFailure());
     }
 
     const caller = await chooseRequestActor(request, connection, implementation);

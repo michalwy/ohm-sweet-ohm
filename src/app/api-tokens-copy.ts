@@ -3,6 +3,10 @@ export const apiTokensCopy = {
   title: "API tokens",
   intro:
     "Personal tokens that let scripts, the REST API and MCP clients act as you, in the workspaces you choose.",
+  externalIntro: "Tokens that let scripts, the REST API and MCP clients act as you.",
+  externalManaged:
+    "This installation signs you in through your identity provider, which also issues your tokens for the REST API and MCP. Create and revoke them in your account there.",
+  externalLink: "Open my account",
   createToken: "Create token",
   empty: "You have no API tokens.",
   nameColumn: "Name",

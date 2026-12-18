@@ -85,11 +85,13 @@ the decision — fix this file.
   `isExternalIdentity()` / `getExternalIdentityConfig()` (`src/server/auth/identitySource.ts`), the
   one place that answers it**; never read the variable elsewhere. #552 built sign-in, admission
   (`admission.ts`), sign-out and what external mode switches off; #553 the workspace creation grant
-  (`workspaceGrant.ts`, `grantedWorkspace.ts`; the provider's keys in `providerKeys.ts`, which #555
-  reuses); #58 invitations as a ground (`hasPendingInvitationForEmail`, accepted on arrival; ADR 0045
-  § "As built by #58") and #555 (provider access tokens) build the rest. The external-mode suite is
-  `tests/integration/external-identity.test.ts` against the test issuer `tests/integration/testIssuer.ts`;
-  it sets the environment before it loads the app, since the source is read once per process.
+  (`workspaceGrant.ts`, `grantedWorkspace.ts`; the provider's keys in `providerKeys.ts`); #58
+  invitations as a ground (`hasPendingInvitationForEmail`, accepted on arrival; ADR 0045 § "As built
+  by #58"); #555 the provider's access tokens (`providerAccessTokens.ts`, `providerTokenPolicy.ts`;
+  ADR 0045 § "As built by #555"). The external-mode suites are
+  `tests/integration/external-identity.test.ts` and `provider-access-tokens.test.ts` against the test
+  issuer `tests/integration/testIssuer.ts`;
+  each sets the environment before it loads the app, since the source is read once per process.
 - Registration is closed by default (#323): `src/server/auth/registration.ts` is the one place that
   answers it (config default `OSO_AUTH_ALLOW_SIGN_UP=1` to open; the first account on an empty
   instance is always allowed; the admin panel's runtime setting, `InstanceSettings.registrationOpen`

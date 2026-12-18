@@ -604,6 +604,49 @@ it chose as follows (readings, recorded in its pull request):
   verified by OSO), and the link itself is the credential that matters there.
 - **The app sends no email in either mode** (the owner, 2026-12-18, #58).
 
+## As built by #555
+
+#555 built § 7 and the two settings pages and four tools of § 8. Where it had to choose, it chose as
+follows (readings, recorded in its pull request):
+
+- **One function turns a token into a connection** (`src/server/auth/providerAccessTokens.ts`), for
+  both surfaces, each passing its own audience. It verifies the token with `jose` against the keys of
+  `providerKeys.ts` (the algorithms, the key cache and the 30-second refetch of § 7), then the rules
+  in `providerTokenPolicy.ts`: `typ` `at+jwt`, `sub`, `iat` and `exp` present, `exp` − `iat` at most
+  an hour, `iat` not more than the clock tolerance in the future, `oso_access` one of the two levels,
+  `oso_workspaces` `"*"` or a non-empty list of at most 1,000 non-empty strings. Another claim of the
+  provider's (`client_id`, `scope`, `jti`) is not read. A bearer value over 16 KiB is not parsed.
+  A token is then a scoped connection exactly like an API token's or a connected app's
+  (`openScopedConnection`): the slugs it names become the person's own workspaces with those slugs.
+- **The row follows the token only on verified facts**: a token's `email` updates the row when the
+  token also says `email_verified: true` (freeing the address from a stale provider row first, as at
+  sign-in), and its `name` when it is not blank. An unverified address in a token changes nothing:
+  sign-in never stores one either. A write that collides with an address a local row holds leaves the
+  row as it was and the call goes on.
+- **A first arrival by token** is admitted only on a pending invitation for the token's verified
+  email (§ 4: a token brings no grant), and then gets its row (the user and its provider account in
+  one write; a second first arrival at the same moment meets the account's unique key and uses the
+  row the first one made) and its invitations accepted, as the session hook does at a sign-in. A
+  person whose row exists but who has no membership left joins what they are invited to on their
+  next call, as at their next sign-in; anyone else's token reaching no active workspace is a 401.
+- **A deleted row's tokens are refused**, whatever the token names.
+- **What is off answers not found**: the authorization server metadata, client registration, the
+  consent page and its answer, the token endpoint and revocation (`localAuthorizationServer` in
+  `oauthHttp.ts`), and the plugin download. `createApiToken` refuses with `api-tokens-unavailable`,
+  so no path creates a token. The app's own token rows are left as they are and their values are
+  never looked up.
+- **The protected resource metadata** at `/.well-known/oauth-protected-resource/api/mcp` (and the
+  bare `/.well-known/oauth-protected-resource`) and the new `…/api/v1` name the issuer as the one
+  authorization server and no scopes, since the app does not know the provider's; `…/api/v1` is not
+  found in local mode, where no authorization server issues the REST API's tokens. A 401 from the
+  REST API in external mode carries `resource_metadata` as MCP's always did, and both say in words
+  that a token from the identity provider is expected.
+- **The four tools are left out of the list** offered in external mode; the rest of the list is the
+  member's recorded list unchanged, which the external suite checks against the record. The OpenAPI
+  document still describes a personal API token as the bearer token; it describes local mode.
+- **The two settings pages** keep their places in the menu and show one sentence and an *Open my
+  account* link to `OSO_OIDC_ACCOUNT_URL`.
+
 ## External facts, checked on 2026-12-18
 
 They move; an issue that builds on one re-checks it against the version it installs and records any

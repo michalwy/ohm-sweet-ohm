@@ -37,6 +37,11 @@ without an administrative role.
 clients such as Claude. A token is yours: it acts as you, so everything it does is done in your
 name. The page lists all your tokens, from every workspace.
 
+In an installation that signs you in through its own identity provider
+([Deployment](deployment.md#signing-in-through-your-own-identity-provider)), the provider issues
+your tokens instead: this page and **Settings → Connected apps** only say so, with a link to your
+account there, and OSO creates no tokens.
+
 ### Creating a token
 
 Select **Create token** and fill in:
@@ -131,6 +136,9 @@ its next call is refused, and to use it again you connect it again. Approving th
 (for example to choose other workspaces) replaces the earlier approval. An assistant connected through MCP can list
 your connected apps and disconnect one too (`list_connected_apps`, `disconnect_connected_app`), if
 its own connection may write.
+
+With your installation's own identity provider, apps are connected at the provider: this page only
+links to your account there, and the plugin download is not offered.
 
 Below the list, **Download plugin** gives you a **Claude plugin** for this OSO instance: the same
 connection plus skills that teach Claude OSO's everyday workflows. See
