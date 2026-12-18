@@ -527,6 +527,7 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   cancel_purchase_order: probe(({ id }) => ({ orderId: id("orderedOrderId") })),
   list_draft_purchase_orders: probe(() => ({})),
   get_part_purchase_history: probe(({ id }) => ({ id: id("partId") })),
+  get_stock_integrity_report: probe(() => ({})),
   search_suppliers: probe(() => ({})),
   lookup_supplier_item: probe(({ id }) => ({ id: id("partId") })),
   get_exchange_rate: byDesign(
@@ -559,10 +560,6 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   admin_get_storage_usage: byDesign(
     ADMIN,
     probe(() => ({}), REFUSED_ADMIN)
-  ),
-  admin_get_stock_integrity: byDesign(
-    ADMIN,
-    probe(({ id }) => ({ workspaceId: id("workspaceId") }), REFUSED_ADMIN)
   ),
   admin_get_registration: byDesign(
     ADMIN,
