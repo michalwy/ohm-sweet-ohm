@@ -793,6 +793,26 @@ model Verification {
   @@index([identifier])
 }
 
+/// Better Auth's rate-limit counters (#550, ADR 0046): in the database, so that every copy of the web
+/// process counts the same requests. Written only by Better Auth (`rateLimit.storage: "database"`).
+model RateLimit {
+  id          String @id @default(cuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+
+/// OSO's own fixed-window limits (#550, ADR 0046), such as how much feedback one reporter may send:
+/// one row per key, counting the events of the window that started at `windowStart`. Shared by every
+/// copy of the app; see `src/server/db/rateLimits.ts`. Rows of windows older than a day are pruned.
+model RateLimitWindow {
+  key         String   @id
+  windowStart DateTime
+  count       Int
+
+  @@index([windowStart])
+}
+
 model Workspace {
   id                     String            @id @default(cuid())
   name                   String

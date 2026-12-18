@@ -21,10 +21,14 @@ import { setWorkspaceActiveSupplierProvider } from "../../src/server/integration
 import { upsertWorkspaceTmeIntegration } from "../../src/server/integrations/tme";
 import { decideAuthorization, getOAuthBaseUrl } from "../../src/server/oauth/oauthServer";
 import { oauthUrls, pkceS256Challenge } from "../../src/server/oauth/oauthValues";
+import { setRateLimitNamespace } from "../../src/server/db/rateLimits";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 // In-app feedback is on for this suite (#546); the off state has its own suite, feedback-setting.test.ts.
 process.env.OSO_FEEDBACK_ENABLED = "1";
+
+// This file counts its own feedback limits, as it did when they lived in memory (#550).
+setRateLimitNamespace(`api-mcp-coverage-gaps-${uniqueSuffix()}:`);
 
 /**
  * The coverage gaps closed by #352: sending feedback, the API-token and connected-app lists with

@@ -1,0 +1,356 @@
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { request as httpRequest } from "node:http";
+import { createServer } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
+import { after, before, describe, test } from "node:test";
+
+import { PgBoss } from "pg-boss";
+
+import { prisma } from "../../src/server/db/prisma";
+import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
+import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
+
+/**
+ * Several copies of the app against one database (#550, ADR 0046), as separate processes started the
+ * way the container image starts them: the web process is `next start` of a production build, run by
+ * node itself; the worker copies run the worker's own start and clean stop
+ * (`fixtures/worker-copy.ts`). The build takes about a minute.
+ */
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  throw new Error("DATABASE_URL is required");
+}
+
+const DIST_DIR = ".next-e2e";
+const PUBLIC_URL = "http://localhost:3999";
+const SECRET = `replicas-test-secret-${uniqueSuffix()}-${uniqueSuffix()}-${uniqueSuffix()}`;
+const NEXT = ["node_modules/next/dist/bin/next"];
+
+type Copy = { name: string; child: ChildProcess; output: string[]; exited: Promise<number | null> };
+
+const copies: Copy[] = [];
+
+function spawnCopy(name: string, command: string, args: string[], env: Record<string, string>): Copy {
+  const child = spawn(command, args, {
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", ...env },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  const output: string[] = [];
+  const collect = (chunk: Buffer) => output.push(...chunk.toString().split("\n").filter(Boolean));
+
+  child.stdout?.on("data", collect);
+  child.stderr?.on("data", collect);
+
+  const exited = once(child, "exit").then(([code]) => code as number | null);
+  const copy = { name, child, output, exited };
+
+  copies.push(copy);
+
+  return copy;
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+
+  const address = server.address();
+  server.close();
+
+  assert.ok(address && typeof address === "object");
+  return address.port;
+}
+
+/** Runs a command to its end; rejects with its output when it fails. */
+async function run(command: string, args: string[], env: Record<string, string>) {
+  const copy = spawnCopy(`${command} ${args.join(" ")}`, command, args, env);
+  const code = await copy.exited;
+
+  copies.splice(copies.indexOf(copy), 1);
+
+  if (code !== 0) {
+    throw new Error(`${command} ${args.join(" ")} exited with ${code}:\n${copy.output.slice(-40).join("\n")}`);
+  }
+}
+
+type Web = Copy & { url: string; port: number };
+
+async function startWeb(name: string, database: string): Promise<Web> {
+  const port = await freePort();
+  const copy = spawnCopy(name, "node", [...NEXT, "start", "-p", String(port), "-H", "127.0.0.1"], {
+    NEXT_DIST_DIR: DIST_DIR,
+    DATABASE_URL: database,
+    BETTER_AUTH_URL: PUBLIC_URL,
+    BETTER_AUTH_SECRET: SECRET,
+    // In-app feedback is off by default (#546); its limits are what the copies share here.
+    OSO_FEEDBACK_ENABLED: "1"
+  });
+  const web = { ...copy, url: `http://127.0.0.1:${port}`, port };
+
+  for (let tries = 0; tries < 120; tries += 1) {
+    if ((await fetch(`${web.url}/api/health/live`).catch(() => null))?.ok) {
+      return web;
+    }
+
+    await sleep(500);
+  }
+
+  throw new Error(`${name} did not come up:\n${copy.output.slice(-40).join("\n")}`);
+}
+
+async function status(url: string) {
+  const response = await fetch(url);
+
+  return { code: response.status, body: (await response.json()) as unknown };
+}
+
+function mcpBody(id: number, method: string, params: Record<string, unknown>) {
+  return JSON.stringify({ jsonrpc: "2.0", id, method, params });
+}
+
+function mcpHeaders(token: string) {
+  return {
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    "mcp-protocol-version": "2025-11-25"
+  };
+}
+
+async function sendFeedback(web: Web, token: string, message: string) {
+  const response = await fetch(`${web.url}/api/mcp`, {
+    method: "POST",
+    headers: mcpHeaders(token),
+    body: mcpBody(1, "tools/call", { name: "send_feedback", arguments: { kind: "idea", message } })
+  });
+
+  assert.equal(response.status, 200);
+
+  return (await response.text()).includes("feedback-rate-limited") ? "limited" : "saved";
+}
+
+function eventsOf(copy: Copy, event: string) {
+  return copy.output
+    .filter((line) => line.startsWith("{"))
+    .map((line) => {
+      try {
+        return JSON.parse(line) as { event?: string; id?: string };
+      } catch {
+        return {};
+      }
+    })
+    .filter((entry) => entry.event === event);
+}
+
+async function waitFor(what: string, check: () => boolean | Promise<boolean>, timeoutMs = 60_000) {
+  const until = Date.now() + timeoutMs;
+
+  while (Date.now() < until) {
+    if (await check()) {
+      return;
+    }
+
+    await sleep(200);
+  }
+
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+let freshDatabase: string | undefined;
+
+before(async () => {
+  await run("node", [...NEXT, "build"], {
+    NEXT_DIST_DIR: DIST_DIR,
+    BETTER_AUTH_URL: PUBLIC_URL,
+    BETTER_AUTH_SECRET: SECRET
+  });
+});
+
+after(async () => {
+  for (const copy of copies) {
+    copy.child.kill("SIGKILL");
+  }
+
+  await Promise.all(copies.map((copy) => copy.exited));
+
+  if (freshDatabase) {
+    await prisma.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${freshDatabase}" WITH (FORCE)`);
+  }
+});
+
+describe("several copies against one database (#550)", () => {
+  test("ready answers not-ready until the migration step has run, and ready after", async () => {
+    freshDatabase = `oso_replicas_${uniqueSuffix()}`;
+    await prisma.$executeRawUnsafe(`CREATE DATABASE "${freshDatabase}"`);
+
+    const url = new URL(databaseUrl);
+    url.pathname = `/${freshDatabase}`;
+
+    const web = await startWeb("web on an empty database", url.toString());
+
+    assert.deepEqual(await status(`${web.url}/api/health/live`), { code: 200, body: { status: "alive" } });
+    assert.deepEqual(await status(`${web.url}/api/health/ready`), { code: 503, body: { status: "not-ready" } });
+
+    await run("pnpm", ["migrate"], { DATABASE_URL: url.toString() });
+
+    assert.deepEqual(await status(`${web.url}/api/health/ready`), { code: 200, body: { status: "ready" } });
+
+    web.child.kill("SIGTERM");
+    await web.exited;
+  });
+
+  test("two web copies share their limits; one finishes the request in hand when told to stop", async () => {
+    const [a, b] = await Promise.all([startWeb("web A", databaseUrl), startWeb("web B", databaseUrl)]);
+
+    assert.equal((await status(`${a.url}/api/health/ready`)).code, 200);
+    assert.equal((await status(`${b.url}/api/health/ready`)).code, 200);
+
+    // Better Auth's sign-in limit (3 in 10 s per address) holds across the copies.
+    const address = `198.18.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+    const signIns: number[] = [];
+
+    for (let index = 0; index < 4; index += 1) {
+      const response = await fetch(`${(index % 2 === 0 ? a : b).url}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: PUBLIC_URL, "x-forwarded-for": address },
+        body: JSON.stringify({ email: `nobody-${uniqueSuffix()}@ohmsweetohm.local`, password: "not-the-password" })
+      });
+
+      signIns.push(response.status);
+    }
+
+    assert.ok(signIns.slice(0, 3).every((code) => code !== 429), signIns.join(","));
+    assert.equal(signIns[3], 429, signIns.join(","));
+
+    // The feedback limit (five reports per reporter) holds across the copies.
+    const { workspace, owner } = await createApiTestWorkspace("replicas");
+    const { value: token } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+    const sent: string[] = [];
+
+    for (let index = 0; index <= FEEDBACK_RATE_LIMIT.limit; index += 1) {
+      sent.push(await sendFeedback(index % 2 === 0 ? a : b, token, `Replica ${index} ${uniqueSuffix()}`));
+    }
+
+    assert.deepEqual(sent, [...Array(FEEDBACK_RATE_LIMIT.limit).fill("saved"), "limited"]);
+
+    // A request in flight completes when its copy is told to stop; new ones are not taken.
+    const body = Buffer.from(mcpBody(2, "tools/list", {}));
+    const inFlight = httpRequest(`${b.url}/api/mcp`, {
+      method: "POST",
+      headers: { ...mcpHeaders(token), "content-length": String(body.length) }
+    });
+    const answered = once(inFlight, "response").then(async ([response]) => {
+      const chunks: Buffer[] = [];
+
+      for await (const chunk of response) {
+        chunks.push(chunk as Buffer);
+      }
+
+      return { code: response.statusCode as number, text: Buffer.concat(chunks).toString() };
+    });
+
+    inFlight.write(body.subarray(0, 10));
+    await sleep(500);
+    b.child.kill("SIGTERM");
+    await sleep(1000);
+
+    await assert.rejects(fetch(`${b.url}/api/health/live`), "a stopping copy takes no new connections");
+
+    inFlight.end(body.subarray(10));
+
+    const response = await answered;
+
+    assert.equal(response.code, 200, response.text.slice(0, 500));
+    assert.match(response.text, /"tools"/);
+    assert.ok((await b.exited) !== null, "the stopped copy exited");
+
+    // The other copy carries on.
+    assert.equal((await status(`${a.url}/api/health/ready`)).code, 200);
+  });
+
+  test("two worker copies: no job is lost or done twice when one is stopped mid-job", async () => {
+    const queue = `replicas-${uniqueSuffix()}`;
+    const boss = new PgBoss(databaseUrl);
+
+    await boss.start();
+    await boss.createQueue(queue);
+
+    const worker = (name: string, stopTimeoutMs: number) =>
+      spawnCopy(
+        name,
+        "node",
+        ["node_modules/tsx/dist/cli.mjs", "--tsconfig", "scripts/tsconfig.json", "tests/integration/fixtures/worker-copy.ts"],
+        { REPLICA_TEST_QUEUE: queue, REPLICA_COPY: name, OSO_WORKER_STOP_TIMEOUT_MS: String(stopTimeoutMs) }
+      );
+    const started = (copy: Copy, id: string) => eventsOf(copy, "test-job-start").some((entry) => entry.id === id);
+
+    try {
+      // A job longer than the first copy's stop timeout: it is given back, and another copy does it.
+      const first = worker("first", 2000);
+      await waitFor("the first copy to start", () => eventsOf(first, "worker-started").length > 0);
+      const long = await boss.send(queue, { ms: 6000 });
+      assert.ok(long);
+      await waitFor("the first copy to take the long job", () => started(first, long));
+
+      const second = worker("second", 20_000);
+      await waitFor("the second copy to start", () => eventsOf(second, "worker-started").length > 0);
+      const short: string[] = [];
+
+      for (let index = 0; index < 6; index += 1) {
+        const id = await boss.send(queue, { ms: 800 });
+        assert.ok(id);
+        short.push(id);
+      }
+
+      first.child.kill("SIGTERM");
+      assert.equal(await first.exited, 0, first.output.join("\n"));
+
+      // A third copy is stopped while it has a job in hand: it finishes it first.
+      const third = worker("third", 20_000);
+      await waitFor("the third copy to start", () => eventsOf(third, "worker-started").length > 0);
+
+      for (let index = 0; index < 4; index += 1) {
+        const id = await boss.send(queue, { ms: 1500 });
+        assert.ok(id);
+        short.push(id);
+      }
+
+      await waitFor("the third copy to take a job", () => eventsOf(third, "test-job-start").length > 0);
+      const inHand = eventsOf(third, "test-job-start")[0].id;
+      third.child.kill("SIGTERM");
+      assert.equal(await third.exited, 0, third.output.join("\n"));
+      assert.ok(eventsOf(third, "test-job-done").some((entry) => entry.id === inHand), "the job in hand was finished");
+
+      const all = [long, ...short];
+
+      await waitFor(
+        "every job to complete",
+        async () => {
+          const jobs = await Promise.all(all.map((id) => boss.getJobById(queue, id)));
+          return jobs.every((job) => job?.state === "completed");
+        },
+        90_000
+      );
+
+      const workers = [first, second, third];
+
+      for (const id of all) {
+        const done = workers.flatMap((copy) => eventsOf(copy, "test-job-done")).filter((entry) => entry.id === id);
+        assert.equal(done.length, 1, `job ${id} was done ${done.length} times`);
+      }
+
+      assert.equal(eventsOf(first, "test-job-done").filter((entry) => entry.id === long).length, 0);
+      assert.ok(eventsOf(first, "worker-stopped").length > 0);
+
+      second.child.kill("SIGTERM");
+      assert.equal(await second.exited, 0, second.output.join("\n"));
+    } finally {
+      await boss.deleteQueue(queue).catch(() => undefined);
+      await boss.stop({ graceful: false });
+    }
+  });
+});

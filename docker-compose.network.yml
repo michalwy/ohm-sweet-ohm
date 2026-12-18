@@ -1,4 +1,4 @@
-# Optional overlay — attach the app and worker to a pre-existing external Docker
+# Optional overlay — attach the app, worker and migration step to a pre-existing external Docker
 # network so they can reach a PostgreSQL container that is NOT published to the
 # host (no exposed localhost port).
 #
@@ -15,6 +15,11 @@
 #     postgresql://oso:password@oso-postgres:5432/ohm_sweet_ohm?schema=public
 
 services:
+  migrate:
+    networks:
+      - default
+      - db
+
   app:
     networks:
       - default

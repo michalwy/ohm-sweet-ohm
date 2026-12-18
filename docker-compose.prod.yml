@@ -8,22 +8,42 @@
 # You should never need to edit this file. All configuration lives in .env.
 # Start it with:  docker compose -f docker-compose.prod.yml up -d
 # (the install script at scripts/install.sh sets this up for you).
+#
+# Update with the same command as always:
+#   docker compose pull && docker compose up -d --remove-orphans
+# `migrate` runs first and exits; `app` and `worker` start on the new image only
+# once it has succeeded, and each old container is stopped cleanly: the app
+# finishes the requests it is serving, the worker the jobs it has in hand (#550).
 
 services:
+  # The migration step: applies the database migrations of this image and exits.
+  # The app does not migrate when it starts, and reports ready
+  # (/api/health/ready) only against a schema that has them.
+  migrate:
+    image: ghcr.io/michalwy/ohm-sweet-ohm:${OSO_IMAGE_TAG:-latest}
+    command: ["pnpm", "migrate"]
+    env_file:
+      - .env
+    restart: "no"
+
   app:
     image: ghcr.io/michalwy/ohm-sweet-ohm:${OSO_IMAGE_TAG:-latest}
-    # The app container owns schema migrations against the external database.
-    command: sh -c "pnpm prisma:migrate:deploy && pnpm start"
+    # The image's own command (node runs Next.js directly, so it receives the stop
+    # signal and finishes the requests in flight).
     env_file:
       - .env
     ports:
       - "${OSO_HTTP_PORT:-3000}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
+    stop_grace_period: 30s
     healthcheck:
       test:
         [
           "CMD-SHELL",
-          "node -e \"fetch('http://localhost:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"",
+          "node -e \"fetch('http://localhost:3000/api/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\"",
         ]
       interval: 30s
       timeout: 5s
@@ -32,7 +52,13 @@ services:
 
   worker:
     image: ghcr.io/michalwy/ohm-sweet-ohm:${OSO_IMAGE_TAG:-latest}
-    command: pnpm worker
+    # `pnpm worker`, started by node itself so it receives the stop signal.
+    command: ["node", "node_modules/tsx/dist/cli.mjs", "--tsconfig", "scripts/tsconfig.json", "scripts/workspace-deletion-worker.ts"]
     env_file:
       - .env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
+    # Longer than the worker's own stop timeout (OSO_WORKER_STOP_TIMEOUT_MS, 25 s).
+    stop_grace_period: 40s

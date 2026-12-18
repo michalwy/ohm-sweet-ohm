@@ -18,6 +18,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
+    "migrate": "prisma migrate deploy && tsx --tsconfig scripts/tsconfig.json scripts/migrate-queue.ts",
     "worker": "tsx --tsconfig scripts/tsconfig.json scripts/workspace-deletion-worker.ts"
   },
   "dependencies": {

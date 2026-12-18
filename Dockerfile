@@ -55,4 +55,9 @@ COPY --from=build /app/tsconfig.json ./tsconfig.json
 COPY --from=build /app/src ./src
 COPY --from=build /app/scripts ./scripts
 EXPOSE 3000
-CMD ["pnpm", "start"]
+# The web process, started by node itself (not through pnpm or a shell) so that `docker stop`'s
+# SIGTERM reaches Next.js, which then takes no new requests and finishes the running ones (#550).
+# It does not migrate: the migration step is `pnpm migrate`, run before it (docker-compose.prod.yml).
+# The worker is `node node_modules/tsx/dist/cli.mjs --tsconfig scripts/tsconfig.json
+# scripts/workspace-deletion-worker.ts` (`pnpm worker`).
+CMD ["node", "node_modules/next/dist/bin/next", "start"]

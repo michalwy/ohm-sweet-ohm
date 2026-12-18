@@ -11,7 +11,9 @@
 #
 # Re-running is safe: it re-runs the interview with your current .env values
 # pre-filled as defaults, so you can adjust individual settings; only the keys
-# you change are written and any other keys in .env are preserved.
+# you change are written and any other keys in .env are preserved. It also
+# downloads the current compose files, so re-running it once moves an older
+# installation to the separate migration step (#550).
 #
 # The interview uses whiptail (a native dialog UI, preinstalled on Raspberry Pi
 # OS / Debian) when available, and falls back to a pure-bash arrow-key menu
@@ -369,8 +371,12 @@ $db_hint" "$(dflt DATABASE_URL "")"
   esac
 
   # --- Launch --------------------------------------------------------------
+  # The migration step runs on its own first (#550): while it runs, an app
+  # already installed keeps serving, and if it fails nothing else changes.
   info "Pulling images..."
   compose pull
+  info "Migrating the database..."
+  compose run --rm -T migrate || die "The database migration failed; nothing else was changed. See its output above."
   info "Starting stack..."
   compose up -d --remove-orphans
 
@@ -390,7 +396,7 @@ print_summary() {
   echo >/dev/tty
   echo "Useful commands (run from $(pwd)):" >/dev/tty
   echo "  View logs:   docker compose logs -f" >/dev/tty
-  echo "  Update:      docker compose pull && docker compose up -d --remove-orphans" >/dev/tty
+  echo "  Update:      docker compose pull && docker compose run --rm migrate && docker compose up -d --remove-orphans" >/dev/tty
   echo "  Stop:        docker compose down" >/dev/tty
 }
 

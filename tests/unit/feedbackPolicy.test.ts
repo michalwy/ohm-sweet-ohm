@@ -4,7 +4,6 @@ import { describe, test } from "node:test";
 import { getOperationJsonSchemas } from "../../src/server/api/operations";
 import * as feedbackOperations from "../../src/server/feedback/feedbackOperations";
 import {
-  createFixedWindowLimiter,
   stripInvisible,
   stripInvisibleDeep,
   FEEDBACK_REOPEN_DAYS,
@@ -85,27 +84,6 @@ describe("feedback rules (#325)", () => {
       stripInvisibleDeep({ message: "x\u200By", list: ["\u202Ez"], nested: { n: 1, ok: true, none: null } }),
       { message: "xy", list: ["z"], nested: { n: 1, ok: true, none: null } }
     );
-  });
-
-  test("the rate limit allows `limit` events per key per window", () => {
-    const allow = createFixedWindowLimiter({ limit: 2, windowMs: 1000 });
-
-    assert.equal(allow("a", 0), true);
-    assert.equal(allow("a", 10), true);
-    assert.equal(allow("a", 20), false);
-    assert.equal(allow("b", 20), true);
-    assert.equal(allow("a", 1000), true);
-  });
-
-  test("a full rate limit drops old windows and refuses new keys rather than resetting (#536)", () => {
-    const allow = createFixedWindowLimiter({ limit: 1, windowMs: 1000, maxKeys: 2 });
-
-    assert.equal(allow("a", 0), true);
-    assert.equal(allow("b", 0), true);
-    assert.equal(allow("c", 10), false, "full: a new key is refused");
-    assert.equal(allow("a", 10), false, "and the counted keys keep their count");
-    assert.equal(allow("c", 1000), true, "expired windows make room");
-    assert.equal(allow("a", 1000), true);
   });
 
   test("the feedback operations have object schemas", () => {

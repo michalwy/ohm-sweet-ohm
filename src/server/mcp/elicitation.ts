@@ -1,7 +1,5 @@
 import "server-only";
 
-import { randomBytes } from "node:crypto";
-
 import {
   CLIENT_CAPABILITIES_META_KEY,
   createRequestStateCodec,
@@ -16,6 +14,7 @@ import {
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import type { OperationError } from "@/server/api/operations";
 import { executeOperation } from "@/server/api/execute";
+import { deriveKey } from "@/server/auth/authSecret";
 import { parsePositiveRate, type SuppliedExchangeRate } from "@/server/currency/exchangeRates";
 import { prisma } from "@/server/db/prisma";
 import { listLocationsImplementation } from "@/server/inventory/locationApi";
@@ -41,9 +40,9 @@ import { getPurchaseOrderImplementation } from "@/server/purchase-orders/purchas
  * wait for the answer), or one without the capability — gets exactly today's behaviour.
  *
  * **State between rounds**: the answers of earlier rounds of one call travel in `requestState`,
- * signed with a key this process makes when it starts (`createRequestStateCodec`, HMAC-SHA256), bound
- * to the caller and the tool, and valid for ten minutes. A round that comes back after a restart
- * is refused as `Invalid or expired requestState`, and the user calls the tool again. No setting or
+ * signed with a key derived from the installation's secret (`createRequestStateCodec`, HMAC-SHA256),
+ * bound to the caller and the tool, and valid for ten minutes. Every copy of the app derives the same
+ * key, so a round may come back to another copy, or to a restarted one (#550). No new setting or
  * secret is needed for it.
  */
 
@@ -117,12 +116,13 @@ export type Elicitation = {
 };
 
 /**
- * The codec of `requestState`: a key made when the process starts, binding each state to the
- * method and to the caller `bindCaller` names (the user id).
+ * The codec of `requestState`: a key derived from the installation's secret, the same in every copy
+ * of the app (#550), binding each state to the method and to the caller `bindCaller` names (the
+ * user id).
  */
 export function createElicitationStateCodec(bindCaller: (ctx: ServerContext) => string) {
   return createRequestStateCodec<ElicitationState>({
-    key: randomBytes(32),
+    key: deriveKey("mcp-elicitation-request-state"),
     ttlSeconds: 600,
     bind: (ctx) => `${ctx.mcpReq.method}\0${bindCaller(ctx)}`
   });
