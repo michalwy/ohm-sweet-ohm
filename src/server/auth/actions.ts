@@ -12,6 +12,12 @@ import {
   releaseSignUpInvitation,
   runWithInvitation
 } from "@/server/auth/signUpInvitations";
+import { safeJoinPath } from "@/server/members/invitationPolicy";
+import {
+  claimInvitationForSignUp,
+  completeInvitationSignUp,
+  releaseInvitationClaim
+} from "@/server/members/workspaceInvitations";
 import { safeOAuthNextPath } from "@/server/oauth/oauthValues";
 import {
   clearLastWorkspaceSlug,
@@ -35,8 +41,10 @@ export async function signInWithPassword(formData: FormData) {
 
   const email = getRequiredFormValue(formData, "email");
   const password = getRequiredFormValue(formData, "password");
-  // An OAuth authorization request to return to (#322); any other value is dropped.
-  const next = safeOAuthNextPath(getRequiredFormValue(formData, "next"));
+  // An OAuth authorization request (#322) or a workspace invitation link (#58) to return to; any
+  // other value is dropped.
+  const nextValue = getRequiredFormValue(formData, "next");
+  const next = safeOAuthNextPath(nextValue) ?? safeJoinPath(nextValue);
   const nextQuery = next ? `&next=${encodeURIComponent(next)}` : "";
 
   if (!email || !password) {
@@ -82,11 +90,17 @@ export async function signUpWithPassword(formData: FormData) {
     redirect("/sign-in");
   }
 
-  // An invitation link (#439) lets one person register while registration is closed.
+  // An invitation link (#439) lets one person register while registration is closed, and so does a
+  // workspace invitation link (#58), which also makes them a member of its workspace.
   const invitation = getRequiredFormValue(formData, "invitation");
-  const invitationQuery = invitation ? `&invitation=${encodeURIComponent(invitation)}` : "";
+  const join = invitation ? "" : getRequiredFormValue(formData, "join");
+  const invitationQuery = invitation
+    ? `&invitation=${encodeURIComponent(invitation)}`
+    : join
+      ? `&join=${encodeURIComponent(join)}`
+      : "";
 
-  if (!invitation && !(await canCreateAccount())) {
+  if (!invitation && !join && !(await canCreateAccount())) {
     redirect(`/sign-up?error=${signInCopy.registrationClosed}`);
   }
 
@@ -103,8 +117,9 @@ export async function signUpWithPassword(formData: FormData) {
   }
 
   const invitationId = invitation ? await claimSignUpInvitation(invitation) : null;
+  const workspaceClaim = join ? await claimInvitationForSignUp(join) : null;
 
-  if (invitation && !invitationId) {
+  if ((invitation && !invitationId) || (join && !workspaceClaim)) {
     redirect(`/sign-up?error=${signInCopy.invitationInvalid}${invitationQuery}`);
   }
 
@@ -117,23 +132,36 @@ export async function signUpWithPassword(formData: FormData) {
       },
       headers: await headers()
     });
-  let created = false;
+  const claimedId = invitationId ?? workspaceClaim?.invitationId ?? null;
+  let userId: string | null = null;
 
   try {
-    await (invitationId ? runWithInvitation(invitationId, signUp) : signUp());
-    created = true;
+    const result = await (claimedId ? runWithInvitation(claimedId, signUp) : signUp());
+    userId = result.user.id;
   } catch {
     if (invitationId) {
       await releaseSignUpInvitation(invitationId);
     }
+
+    if (workspaceClaim) {
+      await releaseInvitationClaim(workspaceClaim);
+    }
   }
 
-  if (!created) {
+  if (!userId) {
     redirect(`/sign-up?error=${signInCopy.emailTaken}${invitationQuery}`);
   }
 
   if (invitationId) {
     await recordSignUpInvitationUse(invitationId, email);
+  }
+
+  if (workspaceClaim) {
+    const workspaceSlug = await completeInvitationSignUp(workspaceClaim, userId);
+
+    if (workspaceSlug) {
+      redirect(`/w/${encodeURIComponent(workspaceSlug)}/parts`);
+    }
   }
 
   redirect("/workspaces");

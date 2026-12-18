@@ -107,6 +107,16 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     "The person's own preferences.",
     probe(() => ({ dateFormat: "YMD" }))
   ),
+
+  // --- Members and invitations (#58) ------------------------------------------------------------
+  list_workspace_members: probe(() => ({})),
+  invite_workspace_member: probe(({ fresh }) => ({
+    email: `${fresh("invitee").replaceAll(" ", ".")}@example.test`,
+    roles: ["reader"]
+  })),
+  cancel_workspace_invitation: probe(({ id }) => ({ invitationId: id("invitationId") })),
+  set_workspace_member_roles: probe(({ id }) => ({ userId: id("userId"), roles: ["reader"] })),
+  remove_workspace_member: probe(({ id }) => ({ userId: id("userId") })),
   send_feedback: byDesign(
     "Feedback is instance-wide (#325): it is sent as the person, from their workspace, and read by the instance administrator only.",
     probe(({ fresh }) => ({ kind: "idea", message: fresh("Isolation probe feedback") }))

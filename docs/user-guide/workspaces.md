@@ -31,6 +31,29 @@ not possible in such an installation.
 
 Think of a workspace as one workshop environment with its own parts, categories, attributes, locations, and settings.
 
+### Members And Invitations
+
+A workspace's administrators bring other people in from **Settings → Members** (see
+[Members](settings.md#members)). OSO never sends an invitation email; how an invitation reaches the
+person depends on how your installation signs people in:
+
+- **With OSO's own accounts**, inviting gives you a link to copy and pass on yourself. Whoever opens
+  it signs in, or creates an account there even when sign-up is otherwise closed, and joins the
+  workspace with the roles the invitation names. The link works once and for 7 days; after that, or
+  once it is cancelled, OSO says it can no longer be used and the administrator makes a new one.
+- **Through your installation's own identity provider**, there is no link. The invitation names an
+  email address, and a person who signs in at the provider with that address, verified there, is let
+  in and joins the workspace (only someone who is not yet a member of any workspace joins this way
+  at once; anyone else sees the invitation on **Workspaces**, below).
+
+**Pending invitations on the Workspaces page.** When you are already signed in and an invitation is
+addressed to your account's email, **Workspaces** lists it with the workspace's name, who invited
+you and until when it is valid. **Accept** opens the workspace; **Decline** removes the invitation.
+An invitation to a workspace you already belong to is not shown.
+
+Removing a member takes effect at their next request: the workspace disappears from their list and
+its pages and API calls are refused. What they created stays in the workspace.
+
 ### Starting Data Presets
 
 When creating a workspace you can choose one of four starting data options:

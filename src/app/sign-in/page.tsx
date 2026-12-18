@@ -9,6 +9,7 @@ import { canCreateAccount } from "@/server/auth/registration";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { isExternalIdentity } from "@/server/auth/identitySource";
 import { safeReturnPath } from "@/server/auth/returnPath";
+import { safeJoinPath } from "@/server/members/invitationPolicy";
 import { safeOAuthNextPath } from "@/server/oauth/oauthValues";
 import { getLastWorkspaceRedirectPath } from "@/server/workspaces/lastWorkspace";
 
@@ -53,7 +54,8 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
     redirect(returnTo ? `/sign-in/start?next=${encodeURIComponent(returnTo)}` : "/sign-in/start");
   }
 
-  const next = safeOAuthNextPath(resolvedSearchParams?.next);
+  // An OAuth authorization request (#322) or a workspace invitation link (#58) to return to.
+  const next = safeOAuthNextPath(resolvedSearchParams?.next) ?? safeJoinPath(resolvedSearchParams?.next);
 
   if (session) {
     redirect(next ?? (await getLastWorkspaceRedirectPath(session.user.id)));

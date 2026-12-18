@@ -5,6 +5,7 @@ import type { ContentBlock } from "@modelcontextprotocol/server";
 import * as adminApi from "@/server/admin/adminApi";
 import * as apiTokenApi from "@/server/api-tokens/apiTokenApi";
 import * as feedbackApi from "@/server/feedback/feedbackApi";
+import * as memberApi from "@/server/members/memberApi";
 import type { OperationImplementation } from "@/server/api/execute";
 import {
   createInventoryEntryImplementation,
@@ -127,6 +128,12 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Restore a workspace", workspaceApi.restoreWorkspaceImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("My display preferences", workspaceApi.getDisplayPreferencesImplementation, { readOnly: true }),
   defineMcpTool("Update my display preferences", workspaceApi.updateDisplayPreferencesImplementation, { readOnly: false, destructive: true, idempotent: true }),
+  // Members and invitations (#58)
+  defineMcpTool("List workspace members", memberApi.listWorkspaceMembersImplementation, { readOnly: true }),
+  defineMcpTool("Invite a workspace member", memberApi.inviteWorkspaceMemberImplementation, { readOnly: false, destructive: false }),
+  defineMcpTool("Cancel a workspace invitation", memberApi.cancelWorkspaceInvitationImplementation, { readOnly: false, destructive: true }),
+  defineMcpTool("Set a member's roles", memberApi.setWorkspaceMemberRolesImplementation, { readOnly: false, destructive: true, idempotent: true }),
+  defineMcpTool("Remove a workspace member", memberApi.removeWorkspaceMemberImplementation, { readOnly: false, destructive: true }),
   // Feedback, API tokens, connected apps and supplier set-up status (#352)
   defineMcpTool("Send feedback", feedbackApi.sendFeedbackImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("List my feedback", feedbackApi.listMyFeedbackImplementation, { readOnly: true }),

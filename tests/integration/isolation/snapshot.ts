@@ -21,7 +21,8 @@ const CHILD_TABLES = [
   { table: "OAuthAuthorizationCode", foreignKey: "grantId", parent: "OAuthGrant" },
   { table: "OAuthToken", foreignKey: "grantId", parent: "OAuthGrant" },
   { table: "FeedbackAttachment", foreignKey: "reportId", parent: "FeedbackReport" },
-  { table: "FeedbackComment", foreignKey: "reportId", parent: "FeedbackReport" }
+  { table: "FeedbackComment", foreignKey: "reportId", parent: "FeedbackReport" },
+  { table: "WorkspaceInvitationRole", foreignKey: "invitationId", parent: "WorkspaceInvitation" }
 ] as const;
 
 /**

@@ -12,7 +12,9 @@ import { createWorkspace } from "@/server/workspaces/actions";
 import { getExternalIdentityConfig } from "@/server/auth/identitySource";
 import { getRetentionDays } from "@/server/workspaces/retentionConfig";
 import { ArchivedWorkspacesSection } from "@/app/workspaces/archived-workspaces-section";
+import { WorkspaceInvitationsSection } from "@/app/workspaces/workspace-invitations-section";
 import { WorkspaceStartingDataFields } from "@/app/workspaces/workspace-starting-data-fields";
+import { listInvitationsForUser } from "@/server/members/workspaceInvitations";
 import { feedbackCopy } from "@/app/feedback/feedback-copy";
 import { FeedbackButton } from "@/app/feedback/feedback-dialog";
 import { ReportIssueLink } from "@/app/feedback/report-issue-link";
@@ -50,6 +52,7 @@ type WorkspacesPageProps = {
   searchParams?: Promise<{
     error?: string;
     notice?: string;
+    invitationError?: string;
   }>;
 };
 
@@ -62,10 +65,12 @@ export default async function WorkspacesPage({
     redirect("/sign-in");
   }
 
-  const [memberships, archivedMemberships, instanceAdmin] = await Promise.all([
+  const [memberships, archivedMemberships, instanceAdmin, invitations] = await Promise.all([
     getCurrentUserWorkspaces(),
     getCurrentUserArchivedWorkspaces(),
-    getSessionInstanceAdmin()
+    getSessionInstanceAdmin(),
+    // Invitations addressed to this account's email (#58).
+    listInvitationsForUser(session.user.id)
   ]);
   const retentionDays = getRetentionDays();
   // External identity mode (ADR 0045): the account lives at the provider, and a workspace is created
@@ -143,6 +148,12 @@ export default async function WorkspacesPage({
                 {copy.archivedNotice}
               </p>
             )}
+
+            <WorkspaceInvitationsSection
+              error={resolvedSearchParams?.invitationError}
+              invitations={invitations}
+              notice={notice}
+            />
 
             {workspaces.length > 0 ? (
               <div className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-sm">

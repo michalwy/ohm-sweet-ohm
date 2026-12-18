@@ -1,21 +1,31 @@
 import { z } from "zod";
 
-import { adminUserSchema, registrationStateSchema } from "@/server/admin/adminOperations";
+import { adminUserSchema, registrationStateSchema, workspaceRefSchema } from "@/server/admin/adminOperations";
 import { adminWorkspaceSchema } from "@/server/admin/adminWorkspaceOperations";
 import {
+  assembledResultSchema,
   buildSchema,
   buildStateResultSchema,
   locationRefSchema
 } from "@/server/builds/buildOperations";
 import {
   bomLineItemSchema,
+  designOutputPartSchema,
   designRevisionSchema,
   designSchema
 } from "@/server/designs/designOperations";
-import { feedbackDetailSchema, myFeedbackSchema } from "@/server/feedback/feedbackOperations";
+import {
+  feedbackAttachmentSchema,
+  feedbackCommentSchema,
+  feedbackDetailSchema,
+  feedbackReporterSchema,
+  feedbackWorkspaceSchema,
+  myFeedbackSchema
+} from "@/server/feedback/feedbackOperations";
 import { supplierSourceAttributeSchema } from "@/server/integrations/supplierOperations";
 import { inventoryEntrySchema } from "@/server/inventory/inventoryOperations";
 import { locationSchema } from "@/server/inventory/locationOperations";
+import { invitationSchema, memberSchema } from "@/server/members/memberOperations";
 import { organizationSchema } from "@/server/organizations/organizationOperations";
 import {
   attributeSchema,
@@ -183,6 +193,41 @@ export const sharedShapes: readonly SharedShape[] = [
     describedBy: "list_inventory_entries",
     at: "each of its items",
     schema: inventoryEntrySchema
+  },
+  // #58: smaller shapes two tools write out, to make room for the members tools; a member is returned by set_workspace_member_roles, an invitation by invite_workspace_member.
+  { noun: "A member", describedBy: "list_workspace_members", at: "each of its members", schema: memberSchema },
+  {
+    noun: "An invitation",
+    describedBy: "list_workspace_members",
+    at: "each of its invitations",
+    schema: invitationSchema
+  },
+  { noun: "The result", describedBy: "assemble_build_designator", schema: assembledResultSchema },
+  { noun: "The output part", describedBy: "get_design", at: "its outputPart", schema: designOutputPartSchema },
+  {
+    noun: "A comment",
+    describedBy: "get_my_feedback",
+    at: "each of its comments",
+    schema: feedbackCommentSchema
+  },
+  {
+    noun: "An attachment",
+    describedBy: "admin_get_feedback",
+    at: "each of its attachments",
+    schema: feedbackAttachmentSchema
+  },
+  {
+    noun: "The workspace",
+    describedBy: "admin_get_feedback",
+    at: "its workspace",
+    schema: feedbackWorkspaceSchema
+  },
+  { noun: "The reporter", describedBy: "admin_get_feedback", at: "its reporter", schema: feedbackReporterSchema },
+  {
+    noun: "A deleted workspace",
+    describedBy: "admin_delete_user_data",
+    at: "each of its deletedWorkspaces",
+    schema: workspaceRefSchema
   }
 ];
 

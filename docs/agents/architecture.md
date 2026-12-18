@@ -86,7 +86,8 @@ the decision — fix this file.
   one place that answers it**; never read the variable elsewhere. #552 built sign-in, admission
   (`admission.ts`), sign-out and what external mode switches off; #553 the workspace creation grant
   (`workspaceGrant.ts`, `grantedWorkspace.ts`; the provider's keys in `providerKeys.ts`, which #555
-  reuses); #58 (invitation as a ground) and #555 (provider access tokens) build the rest. The external-mode suite is
+  reuses); #58 invitations as a ground (`hasPendingInvitationForEmail`, accepted on arrival; ADR 0045
+  § "As built by #58") and #555 (provider access tokens) build the rest. The external-mode suite is
   `tests/integration/external-identity.test.ts` against the test issuer `tests/integration/testIssuer.ts`;
   it sets the environment before it loads the app, since the source is read once per process.
 - Registration is closed by default (#323): `src/server/auth/registration.ts` is the one place that
@@ -121,6 +122,18 @@ the decision — fix this file.
   `WorkspaceMember` with the workspace's own roles, refuse an archived workspace, and keep at least
   one member whose roles hold `admin` (detaching the last member included). This is the instance
   administrator's tool, not workspace member management (#58).
+- **Workspace members and invitations (#58)** — `src/server/members/`. `workspaceMembers.ts` holds
+  the rules for the workspace's own administrators: list, invite, cancel, set roles, remove, each in
+  one transaction that locks the workspace row first, so two changes cannot both leave it without an
+  administrator (`last-administrator`). `members:write` is enough for ordinary roles; giving or
+  taking a role that holds `admin`, or changing or removing a member who holds one, also needs the
+  acting user's own administrative role (`workspace-requires-admin`). Roles are named, never by id.
+  `workspaceInvitations.ts` is the invitee's side: the link (local mode; only its SHA-256 is stored,
+  `/join/<token>`, sign-up with a `join` field even when registration is closed), the picker's
+  accept and decline, admission and acceptance on arrival in external mode (`admission.ts`, the
+  session hook in `auth.ts`). Finding an invitation before its invitee is a member is the way
+  through `workspace-invitation` (ADR 0047); accepting writes acting for the workspace. The app sends
+  no email (the owner, 2026-12-18).
 - **Stock integrity report (#422; a workspace's since #547)** — `getStockIntegrityReport`
   (`src/server/inventory/stockIntegrity.ts`, page `/w/<slug>/settings/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
   only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,

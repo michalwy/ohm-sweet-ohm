@@ -685,21 +685,23 @@ model User {
   /// both win.
   purgeStartedAt  DateTime?
 
-  memberships             WorkspaceMember[]
-  usersDeleted            User[]                  @relation("UserDeletedBy")
-  sessions                Session[]
-  accounts                Account[]
-  inventoryEntriesCreated InventoryEntry[]
-  shoppingListsCreated    ShoppingList[]
-  purchaseOrdersCreated   PurchaseOrder[]
-  buildsCreated           Build[]
-  apiTokens               ApiToken[]
-  oauthGrants             OAuthGrant[]
-  feedbackReports         FeedbackReport[]
-  feedbackComments        FeedbackComment[]
-  exchangeRatesSet        WorkspaceExchangeRate[]
-  invitationsCreated      SignUpInvitation[]      @relation("SignUpInvitationCreatedBy")
-  invitationsUsed         SignUpInvitation[]      @relation("SignUpInvitationUsedBy")
+  memberships                  WorkspaceMember[]
+  usersDeleted                 User[]                  @relation("UserDeletedBy")
+  sessions                     Session[]
+  accounts                     Account[]
+  inventoryEntriesCreated      InventoryEntry[]
+  shoppingListsCreated         ShoppingList[]
+  purchaseOrdersCreated        PurchaseOrder[]
+  buildsCreated                Build[]
+  apiTokens                    ApiToken[]
+  oauthGrants                  OAuthGrant[]
+  feedbackReports              FeedbackReport[]
+  feedbackComments             FeedbackComment[]
+  exchangeRatesSet             WorkspaceExchangeRate[]
+  invitationsCreated           SignUpInvitation[]      @relation("SignUpInvitationCreatedBy")
+  invitationsUsed              SignUpInvitation[]      @relation("SignUpInvitationUsedBy")
+  workspaceInvitationsCreated  WorkspaceInvitation[]   @relation("WorkspaceInvitationCreatedBy")
+  workspaceInvitationsAccepted WorkspaceInvitation[]   @relation("WorkspaceInvitationAcceptedBy")
 }
 
 /// A personal API token (ADR 0030, #273): it belongs to one user and is bound to one workspace and
@@ -882,6 +884,7 @@ model Workspace {
   buildDesignatorAssignments       BuildDesignatorAssignment[]
   buildUnitReceipts                BuildUnitReceipt[]
   appliedRequests                  AppliedRequest[]
+  invitations                      WorkspaceInvitation[]
   defaultLocation                  StorageLocation?                  @relation("WorkspaceDefaultLocation", fields: [defaultLocationId], references: [id], onDelete: SetNull)
 
   @@index([archivedAt])
@@ -1070,9 +1073,10 @@ model Role {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace   Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   members     WorkspaceMemberRole[]
   permissions RolePermission[]
+  invitations WorkspaceInvitationRole[]
 
   @@unique([workspaceId, name])
   @@index([workspaceId])
@@ -1107,6 +1111,48 @@ model WorkspaceMemberRole {
   role            Role            @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@id([workspaceMemberId, roleId])
+  @@index([roleId])
+}
+
+/// An invitation to join a workspace (#58), made by someone who manages its members, for one email
+/// address and with the roles the person will get. Single use; it expires after 7 days and can be
+/// cancelled. Pending while none of accepted, declined or cancelled is set and it has not expired.
+model WorkspaceInvitation {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  /// The invited address, lower-cased.
+  email            String
+  /// The SHA-256 of the link's token in local identity mode; null in external mode, which has no link.
+  tokenHash        String?   @unique
+  createdByUserId  String?
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  acceptedByUserId String?
+  declinedAt       DateTime?
+  cancelledAt      DateTime?
+  createdAt        DateTime  @default(now())
+
+  workspace  Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy  User?                     @relation("WorkspaceInvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  acceptedBy User?                     @relation("WorkspaceInvitationAcceptedBy", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+  roles      WorkspaceInvitationRole[]
+
+  @@index([workspaceId])
+  @@index([email])
+  @@index([createdByUserId])
+  @@index([acceptedByUserId])
+}
+
+/// A role the invited person gets when they accept (#58).
+model WorkspaceInvitationRole {
+  invitationId String
+  roleId       String
+  createdAt    DateTime @default(now())
+
+  invitation WorkspaceInvitation @relation(fields: [invitationId], references: [id], onDelete: Cascade)
+  role       Role                @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([invitationId, roleId])
   @@index([roleId])
 }
 

@@ -313,12 +313,16 @@ export function userDb(userId: string): UserDb {
  *   inside them.
  * - `retention-sweep`: the worker's search for archived workspaces whose retention has run out.
  *   Archived workspaces' own rows only.
+ * - `workspace-invitation`: an invited person's view of their invitations (#58), before they are a
+ *   member: an invitation found by its link's token or by the person's email, and the workspace's
+ *   own row behind an invitation to it (its name). Nothing else inside the workspace.
  */
 type InstanceTaskTransactions = {
   "workspace-directory": InstanceTransaction &
     ReadOnly<"workspace" | "workspaceMember" | "workspaceMemberRole" | "role">;
   "workspace-address": ReadOnly<"workspace">;
   "retention-sweep": ReadOnly<"workspace">;
+  "workspace-invitation": InstanceTransaction & ReadOnly<"workspace" | "workspaceInvitation">;
 };
 
 export type InstanceTask = keyof InstanceTaskTransactions;

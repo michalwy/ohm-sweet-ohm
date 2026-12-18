@@ -75,6 +75,8 @@ export const CONFIRMED_TOOLS: ReadonlySet<string> = new Set([
   "delete_purchase_order_cost",
   "revoke_api_token",
   "disconnect_connected_app",
+  "remove_workspace_member",
+  "cancel_workspace_invitation",
   "admin_delete_user",
   "admin_delete_user_data",
   "admin_delete_workspace",

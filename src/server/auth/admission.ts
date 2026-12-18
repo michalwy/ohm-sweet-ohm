@@ -3,6 +3,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { prisma, userDb } from "@/server/db/prisma";
+import { hasPendingInvitationForEmail } from "@/server/members/workspaceInvitations";
 
 import { decideAdmission, type AdmissionDecision } from "./admissionPolicy";
 import { EXTERNAL_PROVIDER_ID, externalAccountKey } from "./identitySource";
@@ -27,8 +28,8 @@ export type Arrival = {
 
 /**
  * The two grounds other issues build (ADR 0045 § *Who builds what*): #553 the workspace creation
- * grant, presented in its cookie with the arrival; #58 workspace invitations, which say no until it
- * lands.
+ * grant, presented in its cookie with the arrival; #58 a pending workspace invitation for the
+ * verified email reported at this arrival.
  */
 export type AdmissionGrounds = {
   /** A pending workspace invitation for the arrival's verified email (#58). */
@@ -38,7 +39,8 @@ export type AdmissionGrounds = {
 };
 
 export const defaultAdmissionGrounds: AdmissionGrounds = {
-  hasPendingInvitation: async () => false,
+  // Asked only once the arrival's email is known to be verified (`checkAdmission`).
+  hasPendingInvitation: async (arrival) => (arrival.email ? hasPendingInvitationForEmail(arrival.email) : false),
   hasValidGrant: hasPresentedWorkspaceGrant
 };
 

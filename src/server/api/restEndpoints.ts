@@ -2,6 +2,13 @@ import type { z } from "zod";
 
 import type { Operation } from "@/server/api/operations";
 import {
+  cancelWorkspaceInvitationOperation,
+  inviteWorkspaceMemberOperation,
+  listWorkspaceMembersOperation,
+  removeWorkspaceMemberOperation,
+  setWorkspaceMemberRolesOperation
+} from "@/server/members/memberOperations";
+import {
   assembleBuildDesignatorOperation,
   assembleBuildUnitOperation,
   cancelBuildOperation,
@@ -215,6 +222,12 @@ export const restEndpoints: RestEndpoint[] = [
   { method: "post", path: "/workspaces", summary: "Create a workspace", tag: "Workspace", operation: createWorkspaceOperation, actsFor: "user" },
   { method: "post", path: "/workspaces/{id}/archive", summary: "Archive a workspace", tag: "Workspace", operation: archiveWorkspaceOperation, actsFor: "user" },
   { method: "post", path: "/workspaces/{id}/restore", summary: "Restore an archived workspace", tag: "Workspace", operation: restoreWorkspaceOperation, actsFor: "user" },
+  // Members and invitations (#58)
+  { method: "get", path: "/workspace/members", summary: "List the members, pending invitations and roles", tag: "Members", operation: listWorkspaceMembersOperation },
+  { method: "put", path: "/workspace/members/{userId}/roles", summary: "Replace a member's roles", tag: "Members", operation: setWorkspaceMemberRolesOperation },
+  { method: "delete", path: "/workspace/members/{userId}", summary: "Remove a member", tag: "Members", operation: removeWorkspaceMemberOperation },
+  { method: "post", path: "/workspace/invitations", summary: "Invite an email address", tag: "Members", operation: inviteWorkspaceMemberOperation },
+  { method: "delete", path: "/workspace/invitations/{invitationId}", summary: "Cancel a pending invitation", tag: "Members", operation: cancelWorkspaceInvitationOperation },
   { method: "get", path: "/me/display-preferences", summary: "The user's display preferences", tag: "Workspace", operation: getDisplayPreferencesOperation, actsFor: "user" },
   { method: "patch", path: "/me/display-preferences", summary: "Update the user's display preferences", tag: "Workspace", operation: updateDisplayPreferencesOperation, actsFor: "user" },
   {

@@ -9,6 +9,28 @@ What you can edit depends on your workspace permissions.
 In some cases, a feature remains visible but actions are disabled.  
 This is expected behavior when your role has read-only access for that area.
 
+## Members
+
+**Settings → Members** lists the workspace's members (name, email, roles and since when) and, below
+them, the pending invitations (address, roles, who invited and until when). Anyone whose role can
+read members sees the page; changing anything needs a role that can manage members, and some changes
+need more, as described below.
+
+- **Invite**: enter an email address and tick one or more of the workspace's roles. With OSO's own
+  accounts you get a link to copy and pass on; it is shown only once, works once and for 7 days (see
+  [Members and invitations](workspaces.md#members-and-invitations)). With your installation's own
+  identity provider there is no link: the person is let in when they sign in there with that address.
+  An address that already has a pending invitation, or belongs to a member, is refused.
+- **Cancel** an invitation: its link stops working at once. You can invite the same address again.
+- **Roles**: tick the roles a member should have and press **Save roles**. A member keeps at least
+  one role.
+- **Remove**: the member loses access at their next request; what they created stays.
+
+**Administrators.** Giving someone a role that includes administration, inviting with such a role,
+or changing or removing a member who holds one is reserved to the workspace's administrators. A
+workspace always keeps at least one administrator: the last one can be neither removed nor left
+without an administrative role.
+
 ## API Tokens
 
 **Settings → API tokens** is where you create personal tokens for scripts, the REST API and MCP

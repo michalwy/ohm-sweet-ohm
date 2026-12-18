@@ -52,6 +52,7 @@ None can write, and there is no blanket bypass in the app.
 | `workspace_directory` | `Workspace`, `WorkspaceMember`, `WorkspaceMemberRole`, `Role` | `oso.instance_task` = `workspace-directory` | The administration panel: its lists of workspaces and accounts, what an account owns before it is deleted, the workspace a feedback report was sent from. No permissions, no records. |
 | `workspace_address` | `Workspace` | `oso.instance_task` = `workspace-address` | Whether an address is taken, before a workspace is created at an address someone else chose (ADR 0045 § 6). |
 | `retention_sweep` | `Workspace` | `oso.instance_task` = `retention-sweep` | The worker's search for archived workspaces whose retention has run out. Archived rows only. |
+| `workspace_invitation` | `WorkspaceInvitation`, `Workspace` | `oso.instance_task` = `workspace-invitation` | Finding a workspace invitation (#58) before its invitee belongs to the workspace: by its link's token hash, or by the signed-in person's email for the workspace picker and for admission in external mode (ADR 0045 § 4). Only workspaces that have an invitation; no members, roles or records. Accepting one is a write acting for the workspace. |
 
 What a person may do in a workspace (their roles and the roles' permissions) is the workspace's own
 data and has no way through: it is read acting for the workspace, in the same transaction that has
@@ -161,6 +162,10 @@ A migration that creates a table for a workspace's data enables row-level securi
 `workspace_scope` policy in the same file; the direct database test fails for a table that has
 neither a policy nor a place in the list of the instance's own tables, with its reason
 (`docs/agents/testing.md`).
+
+Since then: `20261218193516_workspace_invitations` (#58) added `WorkspaceInvitation` (with
+`workspaceId`) and `WorkspaceInvitationRole` (through its parent), each with `workspace_scope`, and
+the way through `workspace_invitation` above.
 
 ## Consequences
 

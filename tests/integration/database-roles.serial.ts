@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
@@ -417,9 +417,14 @@ describe("an installation updated from the previous release", () => {
   test("the previous release's schema has no policies and one role", async () => {
     updated = await createInstallation("update", { createRole: true });
 
-    // Every migration but this issue's: the schema the previous release runs on.
+    // Every migration before this issue's: the schema the previous release runs on. Later ones
+    // (#58's, for one) build on this issue's policies, so they go too and the step applies them.
     cpSync("prisma/migrations", path.join(scratch, "migrations"), { recursive: true });
-    rmSync(path.join(scratch, "migrations", NEW_MIGRATION), { recursive: true });
+    for (const name of readdirSync(path.join(scratch, "migrations"))) {
+      if (/^\d{14}_/.test(name) && name >= NEW_MIGRATION) {
+        rmSync(path.join(scratch, "migrations", name), { recursive: true });
+      }
+    }
     writeFileSync(
       path.join(scratch, "prisma.config.ts"),
       [

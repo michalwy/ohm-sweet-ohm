@@ -64,6 +64,8 @@ export type WorkspaceIds = {
   attachmentId: string;
   tokenId: string;
   connectedAppId: string;
+  /** A pending invitation to the workspace (#58), with one role. */
+  invitationId: string;
 };
 
 export type IsolationSide = {
@@ -385,6 +387,11 @@ export async function createIsolationSide(
     body: `Isolation comment ${marker}`
   });
 
+  const invited = await runAs<{ invitation: { id: string } }>(actor, "invite_workspace_member", {
+    email: `isolation-invitee-${label}-${marker}@example.test`,
+    roles: ["reader"]
+  });
+
   const apiToken = await createApiToken(user.id, {
     name: `Isolation token ${marker}`,
     workspaceIds: [workspaceId],
@@ -439,7 +446,8 @@ export async function createIsolationSide(
       feedbackId: feedback.id,
       attachmentId: feedback.attachments[0].id,
       tokenId: apiToken.token.id,
-      connectedAppId: app.grantId
+      connectedAppId: app.grantId,
+      invitationId: invited.invitation.id
     }
   };
 }

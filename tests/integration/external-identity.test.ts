@@ -737,3 +737,104 @@ describe("creating a workspace from the provider's grant (#553, ADR 0045 § 6)",
     assert.equal(await app.prisma.spentWorkspaceGrant.count({ where: { jti: ended } }), 0);
   });
 });
+
+describe("workspace invitations in external mode (#58, ADR 0045 § 4)", () => {
+  async function members() {
+    const [domain, invitee] = await Promise.all([
+      import("../../src/server/members/workspaceMembers"),
+      import("../../src/server/members/workspaceInvitations")
+    ]);
+
+    return { ...domain, ...invitee };
+  }
+
+  async function inviteInto(label: string, email: string, roles: string[]) {
+    const owner = person(`${label}-owner`);
+    const { workspace, user } = await createMember(owner, label);
+    const { inviteWorkspaceMember } = await members();
+    const created = await inviteWorkspaceMember({ workspaceId: workspace.id, actingUserId: user.id, email, roles });
+
+    return { workspace, created };
+  }
+
+  async function rolesIn(workspaceId: string, userId: string) {
+    const member = await app.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      select: { roles: { select: { role: { select: { name: true } } } } }
+    });
+
+    return member ? member.roles.map(({ role }) => role.name).sort() : null;
+  }
+
+  test("an invitation has no link, and the person arriving with the invited, verified email is admitted and becomes a member", async () => {
+    const invited = person("invited");
+    const { workspace, created } = await inviteInto("inv-admit", invited.email!.toUpperCase(), ["editor"]);
+
+    assert.equal(created.url, null, "no link in external mode");
+    const stored = await app.prisma.workspaceInvitation.findUniqueOrThrow({ where: { id: created.invitation.id } });
+    assert.equal(stored.tokenHash, null);
+
+    const result = await signIn(invited);
+
+    assert.equal(result.status, 302);
+    assert.match(refusal(result.location) ?? "", /^not refused/, result.location);
+    const session = await sessionOf(result.jar);
+    assert.ok(session, "signed in");
+    assert.deepEqual(await rolesIn(workspace.id, session.user.id), ["editor"]);
+    const accepted = await app.prisma.workspaceInvitation.findUniqueOrThrow({ where: { id: created.invitation.id } });
+    assert.equal(accepted.acceptedByUserId, session.user.id);
+
+    // A member now: the next sign-in is admitted on the membership.
+    assert.ok(await sessionOf((await signIn(invited)).jar));
+  });
+
+  test("a person with another email, or the invited email unverified, is refused and gets no row", async () => {
+    const invited = person("inv-only");
+    const { workspace } = await inviteInto("inv-other", invited.email!, ["reader"]);
+    const other = person("inv-other-person");
+
+    assert.equal(refusal((await signIn(other)).location), "oso_no_access");
+    assert.equal(await rowCount(other), 0);
+    assert.equal(refusal((await signIn({ ...invited, email_verified: false })).location), "oso_email_not_verified");
+    assert.equal(await rowCount(invited), 0);
+    assert.equal(await app.prisma.workspaceMember.count({ where: { workspaceId: workspace.id } }), 1);
+  });
+
+  test("a cancelled or expired invitation admits nobody", async () => {
+    const cancelledPerson = person("inv-cancelled");
+    const expiredPerson = person("inv-expired");
+    const { workspace, created } = await inviteInto("inv-cancel", cancelledPerson.email!, ["reader"]);
+    const { created: expiring } = await inviteInto("inv-expire", expiredPerson.email!, ["reader"]);
+    const { cancelWorkspaceInvitation } = await members();
+    const owner = await app.prisma.workspaceMember.findFirstOrThrow({ where: { workspaceId: workspace.id } });
+
+    await cancelWorkspaceInvitation({ workspaceId: workspace.id, actingUserId: owner.userId, invitationId: created.invitation.id });
+    await app.prisma.workspaceInvitation.update({
+      where: { id: expiring.invitation.id },
+      data: { expiresAt: new Date(Date.now() - 1000) }
+    });
+
+    assert.equal(refusal((await signIn(cancelledPerson)).location), "oso_no_access");
+    assert.equal(refusal((await signIn(expiredPerson)).location), "oso_no_access");
+    assert.equal((await rowCount(cancelledPerson)) + (await rowCount(expiredPerson)), 0);
+  });
+
+  test("a person who is already a member elsewhere accepts or declines a later invitation on the workspace picker", async () => {
+    const member = person("inv-member");
+    const { user } = await createMember(member, "inv-member");
+    const { workspace, created } = await inviteInto("inv-later", member.email!, ["reader"]);
+
+    const result = await signIn(member);
+    assert.ok(await sessionOf(result.jar));
+    assert.equal(await rolesIn(workspace.id, user.id), null, "not accepted by signing in");
+
+    const { listInvitationsForUser, acceptOwnInvitation, findInvitationByToken } = await members();
+    assert.deepEqual(
+      (await listInvitationsForUser(user.id)).map((invitation) => invitation.id),
+      [created.invitation.id]
+    );
+    assert.equal(await acceptOwnInvitation(user.id, created.invitation.id), workspace.slug);
+    assert.deepEqual(await rolesIn(workspace.id, user.id), ["reader"]);
+    assert.equal(await findInvitationByToken("A".repeat(43)), null, "no links in external mode");
+  });
+});
