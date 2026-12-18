@@ -1,0 +1,565 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { afterEach, describe, test } from "node:test";
+
+import { Client, StreamableHTTPClientTransport, type ElicitRequest, type ElicitResult } from "@modelcontextprotocol/client";
+
+import { POST as mcpPost } from "../../src/app/api/mcp/route";
+import { prisma } from "../../src/server/db/prisma";
+import { CONFIRMED_TOOLS } from "../../src/server/mcp/elicitation";
+import { adminMcpTools, mcpTools } from "../../src/server/mcp/tools";
+import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
+
+/**
+ * Asking the user in the middle of a tool call (#357, ADR 0044).
+ *
+ * For each of the three situations: a client of revision 2026-07-28 that declares elicitation is
+ * asked and the call completes with the answer; a decline (or cancel) leaves nothing changed; a
+ * client without elicitation — of either revision — gets today's result. Every tool that asks for a
+ * confirmation is called once by a client that declines, which must be asked and must change
+ * nothing.
+ *
+ * The exchange-rate provider is stubbed to have no rate (`globalThis.fetch`); each test uses a
+ * currency code of its own, since the provider's cache is shared by every workspace.
+ */
+
+const realFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+function providerWithoutRates() {
+  globalThis.fetch = (async () => new Response("{}", { status: 404 })) as typeof fetch;
+}
+
+function randomCurrency() {
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+  return Array.from(randomBytes(3), (byte) => letters[byte % 26]).join("");
+}
+
+type Answer = (request: ElicitRequest["params"]) => ElicitResult;
+
+type Asked = ElicitRequest["params"][];
+
+/**
+ * A real MCP client whose requests go straight to the route handler. With `answer`, it declares
+ * form elicitation and answers each question with it; `asked` collects the questions.
+ */
+async function connect(
+  token: string,
+  { revision, answer }: { revision: "2026-07-28" | "2025-11-25"; answer?: Answer },
+  asked: Asked = []
+) {
+  const transport = new StreamableHTTPClientTransport(new URL("http://localhost/api/mcp"), {
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
+    fetch: async (input, init) => mcpPost(new Request(input, init))
+  });
+  const client = new Client(
+    { name: "oso-elicitation-test", version: "1.0.0" },
+    {
+      ...(revision === "2026-07-28" ? { versionNegotiation: { mode: { pin: "2026-07-28" } } } : {}),
+      ...(answer ? { capabilities: { elicitation: { form: {} } } } : {})
+    }
+  );
+
+  if (answer) {
+    client.setRequestHandler("elicitation/create", async (request) => {
+      asked.push(request.params);
+
+      return answer(request.params);
+    });
+  }
+
+  await client.connect(transport);
+
+  return client;
+}
+
+const accept = (content: Record<string, string | number | boolean | string[]>): Answer => () => ({ action: "accept", content });
+const decline: Answer = () => ({ action: "decline" });
+const cancel: Answer = () => ({ action: "cancel" });
+
+/** The clients that cannot be asked: 2026-07-28 without elicitation, and 2025-11-25 with it. */
+const UNASKABLE = [
+  { label: "a 2026-07-28 client without elicitation", revision: "2026-07-28" as const },
+  { label: "a 2025-11-25 client that declares elicitation", revision: "2025-11-25" as const, answer: decline }
+];
+
+function errorCode(result: unknown) {
+  const content = (result as { content?: Array<{ type: string; text?: string }> }).content ?? [];
+
+  return (JSON.parse(content[0]?.text ?? "{}") as { error?: { code?: string } }).error?.code;
+}
+
+async function setup(label: string) {
+  const { workspace, owner } = await createApiTestWorkspace(label);
+  const { value } = await createTestToken(owner.id, workspace.id, { access: "read-write" });
+
+  return { workspace, owner, token: value };
+}
+
+async function seedUnit(workspaceId: string) {
+  const suffix = uniqueSuffix();
+
+  return prisma.unit.create({
+    data: { workspaceId, name: `unit-${suffix}`, normalizedName: `unit-${suffix}`, symbol: "u", allowsFraction: true }
+  });
+}
+
+async function seedPart(workspaceId: string) {
+  const suffix = uniqueSuffix();
+  const unit = await seedUnit(workspaceId);
+  const maker = await prisma.organization.create({
+    data: {
+      workspaceId,
+      name: `Maker ${suffix}`,
+      normalizedName: `maker ${suffix}`,
+      roles: { create: [{ role: "manufacturer" }] }
+    }
+  });
+
+  return prisma.part.create({
+    data: { workspaceId, unitId: unit.id, manufacturerId: maker.id, catalogNumber: `CAT-${suffix}` }
+  });
+}
+
+async function seedLocation(workspaceId: string, name = `Bin ${uniqueSuffix()}`) {
+  return prisma.storageLocation.create({
+    data: { workspaceId, name, normalizedName: name.toLowerCase(), isAssignable: true }
+  });
+}
+
+async function seedSupplier(workspaceId: string, currency?: string) {
+  const name = `Supplier ${uniqueSuffix()}`;
+
+  return prisma.organization.create({
+    data: {
+      workspaceId,
+      name,
+      normalizedName: name.toLowerCase(),
+      currency,
+      roles: { create: [{ role: "supplier" }] }
+    }
+  });
+}
+
+type Order = {
+  id: string;
+  status: string;
+  totalNetValuePrimary: string | null;
+  items: Array<{ id: string; receivedQuantity: string }>;
+};
+
+/** A draft order of 2 × the part at 10 each, through the tools a client would use. */
+async function draftOrder(client: Client, supplierId: string, partId: string) {
+  const created = await client.callTool({ name: "create_purchase_order", arguments: { supplierId } });
+
+  assert.ok(!created.isError, JSON.stringify(created));
+
+  const order = created.structuredContent as Order;
+  const added = await client.callTool({
+    name: "add_purchase_order_item",
+    arguments: { orderId: order.id, partId, quantity: "2", unitPrice: "10" }
+  });
+
+  assert.ok(!added.isError, JSON.stringify(added));
+
+  return order.id;
+}
+
+describe("MCP elicitation (#357)", () => {
+  describe("confirmation before a destructive or irreversible operation", () => {
+    test("a client that can be asked is asked, and the operation runs once confirmed", async () => {
+      const { workspace, token } = await setup("elicit-confirm");
+      const unit = await seedUnit(workspace.id);
+      const asked: Asked = [];
+      const client = await connect(token, { revision: "2026-07-28", answer: accept({ confirm: true }) }, asked);
+
+      const result = await client.callTool({ name: "delete_unit", arguments: { unitId: unit.id } });
+
+      assert.ok(!result.isError, JSON.stringify(result));
+      assert.equal(asked.length, 1);
+      assert.match(asked[0]?.message ?? "", /Delete unit/);
+      assert.match(asked[0]?.message ?? "", /cannot be undone/);
+      assert.equal(await prisma.unit.count({ where: { id: unit.id } }), 0);
+
+      await client.close();
+    });
+
+    for (const [label, answer] of [
+      ["declines", decline],
+      ["cancels", cancel],
+      ["accepts without ticking the box", accept({ confirm: false })]
+    ] as const) {
+      test(`a user who ${label} is asked and nothing changes`, async () => {
+        const { workspace, token } = await setup("elicit-decline");
+        const unit = await seedUnit(workspace.id);
+        const asked: Asked = [];
+        const client = await connect(token, { revision: "2026-07-28", answer }, asked);
+
+        const result = await client.callTool({ name: "delete_unit", arguments: { unitId: unit.id } });
+
+        assert.equal(result.isError, true);
+        assert.equal(errorCode(result), "declined-by-user");
+        assert.equal(asked.length, 1);
+        assert.equal(await prisma.unit.count({ where: { id: unit.id } }), 1);
+
+        await client.close();
+      });
+    }
+
+    for (const { label, revision, answer } of UNASKABLE) {
+      test(`${label} is not asked: the operation runs as before`, async () => {
+        const { workspace, token } = await setup("elicit-noask");
+        const unit = await seedUnit(workspace.id);
+        const asked: Asked = [];
+        const client = await connect(token, { revision, answer }, asked);
+
+        const result = await client.callTool({ name: "delete_unit", arguments: { unitId: unit.id } });
+
+        assert.ok(!result.isError, JSON.stringify(result));
+        assert.equal(asked.length, 0);
+        assert.equal(await prisma.unit.count({ where: { id: unit.id } }), 0);
+
+        await client.close();
+      });
+    }
+
+    test("a call that would be refused anyway is refused without asking", async () => {
+      const { workspace, owner } = await createApiTestWorkspace("elicit-refused");
+      const unit = await seedUnit(workspace.id);
+      const readOnly = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+      const readWrite = await createTestToken(owner.id, workspace.id, { access: "read-write" });
+      const asked: Asked = [];
+      const answer = accept({ confirm: true });
+      const client = await connect(readOnly.value, { revision: "2026-07-28", answer }, asked);
+      const writer = await connect(readWrite.value, { revision: "2026-07-28", answer }, asked);
+
+      const denied = await client.callTool({ name: "delete_unit", arguments: { unitId: unit.id } });
+      const invalid = await writer.callTool({ name: "delete_unit", arguments: {} });
+
+      assert.equal(errorCode(denied), "permission-denied");
+      assert.equal(errorCode(invalid), "invalid-input");
+      assert.equal(asked.length, 0);
+      assert.equal(await prisma.unit.count({ where: { id: unit.id } }), 1);
+
+      await Promise.all([client.close(), writer.close()]);
+    });
+
+    test("cancelling an ordered purchase order asks first; declined, the order stays ordered", async () => {
+      const { workspace, token } = await setup("elicit-cancel-po");
+      const part = await seedPart(workspace.id);
+      const supplier = await seedSupplier(workspace.id);
+      const setupClient = await connect(token, { revision: "2026-07-28" });
+      const orderId = await draftOrder(setupClient, supplier.id, part.id);
+
+      assert.ok(!(await setupClient.callTool({ name: "mark_purchase_order_ordered", arguments: { orderId } })).isError);
+
+      const declining = await connect(token, { revision: "2026-07-28", answer: decline });
+      const declined = await declining.callTool({ name: "cancel_purchase_order", arguments: { orderId } });
+
+      assert.equal(errorCode(declined), "declined-by-user");
+      assert.equal((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: orderId } })).status, "ORDERED");
+
+      const confirming = await connect(token, { revision: "2026-07-28", answer: accept({ confirm: true }) });
+      const cancelled = await confirming.callTool({ name: "cancel_purchase_order", arguments: { orderId } });
+
+      assert.ok(!cancelled.isError, JSON.stringify(cancelled));
+      assert.equal((cancelled.structuredContent as Order).status, "CANCELLED");
+
+      await Promise.all([setupClient.close(), declining.close(), confirming.close()]);
+    });
+
+    test("every tool on the list asks, and a decline runs nothing", async () => {
+      const { owner, token } = await setup("elicit-every-tool");
+
+      // The administrator's tools are offered to an instance administrator only.
+      await prisma.user.update({ where: { id: owner.id }, data: { isInstanceAdmin: true } });
+
+      const missing = "elicitation-test-missing-id";
+      const args: Record<string, Record<string, unknown>> = {
+        revoke_api_token: { tokenId: missing },
+        disconnect_connected_app: { connectedAppId: missing },
+        delete_organization: { id: missing },
+        delete_part_category: { categoryId: missing },
+        delete_attribute: { attributeId: missing },
+        delete_attribute_choice_option: { optionId: missing },
+        delete_unit: { unitId: missing },
+        delete_part: { id: missing },
+        delete_supplier_matchings: { kind: "manufacturer", provider: "tme", sourceKey: missing },
+        delete_shopping_list: { listId: missing },
+        remove_shopping_list_item: { listId: missing, itemId: missing },
+        delete_build: { buildId: missing },
+        close_build: { buildId: missing },
+        cancel_build: { buildId: missing },
+        delete_design: { designId: missing },
+        delete_bom_line_item: { lineItemId: missing },
+        delete_location: { id: missing },
+        delete_purchase_order: { orderId: missing },
+        remove_purchase_order_item: { orderId: missing, itemId: missing },
+        delete_purchase_order_cost: { orderId: missing, costId: missing },
+        close_purchase_order: { orderId: missing },
+        cancel_purchase_order: { orderId: missing },
+        admin_delete_user: { userId: missing },
+        admin_delete_user_data: { userId: missing },
+        admin_revoke_invitation: { invitationId: missing },
+        admin_delete_workspace: { workspaceId: missing, confirmSlug: missing },
+        admin_detach_user: { workspaceId: missing, userId: missing }
+      };
+
+      assert.deepEqual(Object.keys(args).sort(), [...CONFIRMED_TOOLS].sort(), "every listed tool is called");
+
+      const asked: Asked = [];
+      const client = await connect(token, { revision: "2026-07-28", answer: decline }, asked);
+
+      for (const [name, toolArgs] of Object.entries(args)) {
+        const before = asked.length;
+        const result = await client.callTool({ name, arguments: toolArgs });
+
+        // Asked, and declined before the operation ran: a call that ran would have answered
+        // with a not-found error instead.
+        assert.equal(asked.length, before + 1, `${name} asks`);
+        assert.equal(errorCode(result), "declined-by-user", `${name}: ${JSON.stringify(result)}`);
+      }
+
+      await client.close();
+    });
+
+    test("the list names offered tools that are annotated destructive", () => {
+      const tools = new Map(
+        [...mcpTools, ...adminMcpTools].map((tool) => [tool.implementation.operation.name, tool])
+      );
+
+      for (const name of CONFIRMED_TOOLS) {
+        const tool = tools.get(name);
+
+        assert.ok(tool, `${name} is a tool`);
+        assert.equal(tool.behavior.readOnly, false, name);
+        assert.equal(!tool.behavior.readOnly && tool.behavior.destructive, true, name);
+      }
+    });
+  });
+
+  describe("receiving a purchase order line without a location", () => {
+    async function orderedOrder(label: string) {
+      const context = await setup(label);
+      const part = await seedPart(context.workspace.id);
+      const other = await seedLocation(context.workspace.id, `A shelf ${uniqueSuffix()}`);
+      const shelf = await seedLocation(context.workspace.id, `B shelf ${uniqueSuffix()}`);
+      const supplier = await seedSupplier(context.workspace.id);
+
+      await prisma.part.update({ where: { id: part.id }, data: { defaultLocationId: shelf.id } });
+
+      const client = await connect(context.token, { revision: "2026-07-28" });
+      const orderId = await draftOrder(client, supplier.id, part.id);
+
+      assert.ok(!(await client.callTool({ name: "mark_purchase_order_ordered", arguments: { orderId } })).isError);
+
+      const order = await prisma.purchaseOrder.findUniqueOrThrow({
+        where: { id: orderId },
+        include: { items: true }
+      });
+
+      await client.close();
+
+      return { ...context, part, shelf, other, orderId, itemId: order.items[0]!.id };
+    }
+
+    function receiveArgs(orderId: string, itemId: string) {
+      return { orderId, items: [{ itemId, quantity: "2", locationId: null }], timeZone: "Europe/Warsaw" };
+    }
+
+    test("a client that can be asked is asked where, and the parts go there", async () => {
+      const { token, part, shelf, other, orderId, itemId } = await orderedOrder("elicit-receive");
+      const asked: Asked = [];
+      const client = await connect(
+        token,
+        { revision: "2026-07-28", answer: accept({ [itemId]: other.id }) },
+        asked
+      );
+
+      const result = await client.callTool({ name: "receive_purchase_order_items", arguments: receiveArgs(orderId, itemId) });
+
+      assert.ok(!result.isError, JSON.stringify(result));
+      assert.equal(asked.length, 1);
+
+      const field = (asked[0] as { requestedSchema: { properties: Record<string, { default?: string; oneOf?: Array<{ const: string; title: string }> }> } })
+        .requestedSchema.properties[itemId];
+
+      assert.equal(field?.default, shelf.id, "the part's default location is preselected");
+      assert.deepEqual(
+        field?.oneOf?.map((choice) => choice.const),
+        [other.id, shelf.id],
+        "the locations that can take stock, by path"
+      );
+
+      const entries = await prisma.inventoryEntry.findMany({ where: { partId: part.id } });
+
+      assert.deepEqual(
+        entries.map((entry) => [entry.entryType, entry.toLocationId, entry.quantity.toString()]),
+        [["RECEIPT", other.id, "2"]]
+      );
+      assert.equal((result.structuredContent as { purchaseOrder: Order }).purchaseOrder.status, "RECEIVED");
+
+      await client.close();
+    });
+
+    for (const [label, answer] of [
+      ["declines", decline],
+      ["cancels", cancel]
+    ] as const) {
+      test(`a user who ${label} is asked, and nothing is received`, async () => {
+        const { token, part, orderId, itemId } = await orderedOrder("elicit-receive-no");
+        const asked: Asked = [];
+        const client = await connect(token, { revision: "2026-07-28", answer }, asked);
+
+        const result = await client.callTool({ name: "receive_purchase_order_items", arguments: receiveArgs(orderId, itemId) });
+
+        assert.equal(asked.length, 1);
+        assert.equal(errorCode(result), "invalid-entry-shape", "today's error");
+        assert.equal(await prisma.inventoryEntry.count({ where: { partId: part.id } }), 0);
+        assert.equal((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: orderId } })).status, "ORDERED");
+
+        await client.close();
+      });
+    }
+
+    for (const { label, revision, answer } of UNASKABLE) {
+      test(`${label} is not asked and gets today's error`, async () => {
+        const { token, part, orderId, itemId } = await orderedOrder("elicit-receive-noask");
+        const asked: Asked = [];
+        const client = await connect(token, { revision, answer }, asked);
+
+        const result = await client.callTool({ name: "receive_purchase_order_items", arguments: receiveArgs(orderId, itemId) });
+
+        assert.equal(asked.length, 0);
+        assert.equal(errorCode(result), "invalid-entry-shape");
+        assert.equal(await prisma.inventoryEntry.count({ where: { partId: part.id } }), 0);
+
+        await client.close();
+      });
+    }
+  });
+
+  describe("a missing exchange rate", () => {
+    async function foreignDraft(label: string) {
+      providerWithoutRates();
+
+      const context = await setup(label);
+      const currency = randomCurrency();
+      const part = await seedPart(context.workspace.id);
+      const supplier = await seedSupplier(context.workspace.id, currency);
+      // Pricing a draft line needs the rate too: the setup's client gives it, for those calls only.
+      const client = await connect(context.token, { revision: "2026-07-28", answer: accept({ rate: 0.5 }) });
+      const orderId = await draftOrder(client, supplier.id, part.id);
+
+      await client.close();
+
+      return { ...context, currency, part, orderId };
+    }
+
+    test("a client that can be asked is asked for the rate, which is used for that call only", async () => {
+      const { workspace, token, currency, orderId } = await foreignDraft("elicit-rate");
+      const asked: Asked = [];
+      const client = await connect(token, { revision: "2026-07-28", answer: accept({ rate: 0.5 }) }, asked);
+
+      const result = await client.callTool({ name: "mark_purchase_order_ordered", arguments: { orderId } });
+
+      assert.ok(!result.isError, JSON.stringify(result));
+      assert.equal(asked.length, 1);
+      assert.match(asked[0]?.message ?? "", new RegExp(`from ${currency} to EUR`));
+
+      const ordered = result.structuredContent as Order;
+
+      assert.equal(ordered.status, "ORDERED");
+      assert.equal(ordered.totalNetValuePrimary, "10.00", "2 × 10 converted at the typed 0.5");
+      assert.equal(
+        await prisma.workspaceExchangeRate.count({ where: { workspaceId: workspace.id } }),
+        0,
+        "the typed rate is not saved as the workspace's rate"
+      );
+
+      await client.close();
+    });
+
+    for (const [label, answer] of [
+      ["declines", decline],
+      ["types no usable rate", accept({ rate: 0 })]
+    ] as const) {
+      test(`a user who ${label} gets today's error and the order stays a draft`, async () => {
+        const { token, orderId } = await foreignDraft("elicit-rate-no");
+        const asked: Asked = [];
+        const client = await connect(token, { revision: "2026-07-28", answer }, asked);
+
+        const result = await client.callTool({ name: "mark_purchase_order_ordered", arguments: { orderId } });
+
+        assert.equal(asked.length, 1);
+        assert.equal(errorCode(result), "exchange-rate-unavailable");
+        assert.equal((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: orderId } })).status, "DRAFT");
+
+        await client.close();
+      });
+    }
+
+    for (const { label, revision, answer } of UNASKABLE) {
+      test(`${label} is not asked and gets today's error`, async () => {
+        const { token, orderId } = await foreignDraft("elicit-rate-noask");
+        const asked: Asked = [];
+        const client = await connect(token, { revision, answer }, asked);
+
+        const result = await client.callTool({ name: "mark_purchase_order_ordered", arguments: { orderId } });
+
+        assert.equal(asked.length, 0);
+        assert.equal(errorCode(result), "exchange-rate-unavailable");
+        assert.equal((await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: orderId } })).status, "DRAFT");
+
+        await client.close();
+      });
+    }
+
+    test("a receipt asks for the location, then the rate, and keeps both answers", async () => {
+      const { workspace, token, currency, part, orderId } = await foreignDraft("elicit-rate-receive");
+      const location = await seedLocation(workspace.id);
+      const asked: Asked = [];
+      const client = await connect(
+        token,
+        {
+          revision: "2026-07-28",
+          answer: (question) =>
+            /exchange rate/.test(question.message)
+              ? { action: "accept", content: { rate: 0.25 } }
+              : { action: "accept", content: Object.fromEntries(Object.keys((question as { requestedSchema: { properties: object } }).requestedSchema.properties).map((key) => [key, location.id])) }
+        },
+        asked
+      );
+
+      const ordered = await client.callTool({ name: "mark_purchase_order_ordered", arguments: { orderId } });
+
+      assert.ok(!ordered.isError, JSON.stringify(ordered));
+
+      const itemId = (ordered.structuredContent as Order).items[0]!.id;
+      const received = await client.callTool({
+        name: "receive_purchase_order_items",
+        arguments: { orderId, items: [{ itemId, quantity: "2", locationId: null }], timeZone: "UTC" }
+      });
+
+      assert.ok(!received.isError, JSON.stringify(received));
+      assert.deepEqual(
+        asked.map((question) => (/exchange rate/.test(question.message) ? "rate" : "location")),
+        ["rate", "location", "rate"],
+        "the order's rate; then the receipt's location and its own rate"
+      );
+
+      const entry = await prisma.inventoryEntry.findFirstOrThrow({ where: { partId: part.id } });
+
+      assert.equal(entry.toLocationId, location.id);
+      assert.equal(entry.exchangeRateSource, "MANUAL");
+      assert.equal(entry.exchangeRate?.toString(), "0.25");
+      assert.equal(entry.costCurrency, currency);
+
+      await client.close();
+    });
+  });
+});

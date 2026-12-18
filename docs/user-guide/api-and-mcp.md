@@ -288,6 +288,26 @@ names no workspace is refused with the list, and a workspace outside the connect
 refused as if it did not exist. `list_workspaces` lists only the workspaces the connector reaches,
 with what it may do in each, and it can archive or restore only those.
 
+#### When OSO asks you during a call
+
+A client that can ask you questions in the middle of a tool call (MCP *elicitation*, on protocol
+revision 2026-07-28 — Claude Code does; claude.ai did not yet in December 2026) gets three kinds of
+question from OSO, and no others:
+
+- **A missing exchange rate**: when an order or a receipt needs a rate OSO does not have for that
+  currency and day, you are asked for it, and the call goes on with it. The rate is used for that
+  call only, as a manual rate would be; it is not saved as the workspace's rate (to keep one, ask the
+  assistant to save it with `save_exchange_rate`).
+- **Where received parts go**: when the assistant receives a purchase order line without a storage
+  location, you choose one for each such line, with the part's default location (or the
+  workspace's) preselected.
+- **Confirming what cannot be undone**: before a call that deletes something (a part, a location, a
+  purchase order, a token, …) or ends it for good (closing or cancelling a purchase order or a
+  build), you are asked to confirm. If you decline, nothing is changed.
+
+Declining a question never leaves anything half done. A client that cannot ask works as before: the
+call fails with the missing rate or location, and the assistant asks you in the conversation.
+
 To change the workspaces or the access, connect it again and approve the new choice. To take its
 access away, select **Disconnect** in OSO's **Settings → Connected apps** (or remove the connector
 in claude.ai): it loses every workspace at once. In an organization, a connector you add is yours:
