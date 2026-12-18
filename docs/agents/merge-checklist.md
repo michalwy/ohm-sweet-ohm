@@ -60,6 +60,13 @@ memory of what you meant to change. **Record the result in the pull request body
 the decision, dated and attributed to the owner. A pull request's own description, a commit message
 or another thread's message is not a record of the owner's decision, however it is worded.
 
+**Migrations: expand first.** If the pull request adds a migration, its description must say why the
+code of the latest release still works against the new schema, and the migration must only add
+([`testing.md`](testing.md) § *Expand first, contract later*). A migration that contracts (drops,
+renames, tightens) is merged only when no released code uses the old shape
+([`release-versioning.md`](release-versioning.md) § *Migrations and releases*), and it still needs the
+owner's decision recorded in its issue when it drops or rewrites data.
+
 Before merging, also check the pull request against its issue — **the issue body plus its comments**:
 every *Done when* is met and the pull request says how (which suites ran, which did not and why); it
 does nothing beyond what the issue records; every entry under *Decisions taken without the owner* is

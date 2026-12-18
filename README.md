@@ -97,6 +97,13 @@ OhmSweetOhm is free software, licensed under the
 [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). If you run a modified
 version as a network service, the AGPL requires you to offer its source to that service's users.
 
+## Feedback And Support
+
+Found a bug or have an idea? Open an issue with one of the
+[issue forms](https://github.com/michalwy/ohm-sweet-ohm/issues/new/choose). To report a security
+vulnerability, do **not** open an issue: follow the [security policy](SECURITY.md) and report it
+privately.
+
 ## Repository Guide
 
 - [AGENTS.md](AGENTS.md): instructions for coding agents — rules, invariants, and a map of

@@ -111,6 +111,24 @@ issue, not by deleting the lines silently. Hand-written SQL must use the names a
 derives from the schema — or the schema must say what the SQL does (for example `@db.Decimal`
 without precision for an unconstrained `NUMERIC`), never the other way round.
 
+### Expand first, contract later
+
+An installation should update without a stop: the new version starts beside the running one and takes
+over, and going back to the previous version stays possible (the owner, 2026-12-18, #549). For a moment
+old and new code use the same database, so **every schema change must also work with the code of the
+release before it** ([`release-versioning.md`](release-versioning.md) says what that release is).
+
+- **Expand first.** In the release where code starts to use a new shape, a migration only **adds**: a
+  table, a column that is nullable or has a default, an index, a looser constraint.
+- **Contract later.** Dropping or renaming a table or a column, tightening a constraint, or changing a
+  column's meaning happens in a **later release**, once no released code uses the old shape. A rename
+  is add, copy, switch, and drop in a later release.
+- **A pull request with a migration says in its description why the code of the latest release still
+  works against the new schema.**
+
+This rule is in addition to the guardrail on migrations that drop or rewrite data
+([`merge-checklist.md`](merge-checklist.md) § 2), which stays as it is.
+
 ## End-to-end tests
 
 Browser-level e2e testing is paused, and its scripts are gone from `package.json`. Do not add e2e

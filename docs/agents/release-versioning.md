@@ -99,6 +99,19 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
 
 **If the dispatch itself is refused** in a cloud thread, stop and report it; do not work around it.
 
+## Migrations and releases
+
+The rule that a schema change works with the code of the release before it
+([`testing.md`](testing.md) § *Expand first, contract later*) uses the release this way:
+
+- **"The release before"** is the latest published release at the time the migration merges: the code
+  that may still be running beside the new version, or that the installation may go back to.
+- A contracting migration (drop, rename, tightening, a changed meaning) is **scheduled** in its own
+  issue that depends on the release that stopped using the old shape. It is merged only after that
+  release has been published, and it ships in the release after it, never in the same one.
+- A release thread does not check this; the author of the migration does, and says so in the pull
+  request.
+
 ## Where the version comes from
 
 **No version-bump commit.** The git tag is the version: the publish job passes it to the image as the
