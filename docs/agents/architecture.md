@@ -162,6 +162,13 @@ on 2026-07-28 (`cacheHints`); `server/discover` gets the SDK's default, which is
 | ~~A connected app's grant reaches one workspace; no tool takes a workspace~~ *Built* | A grant reaches a chosen set of workspaces or all of them; every call acts in exactly one, named by an optional `workspace` argument | #348 (done) |
 | ~~A personal API token reaches one workspace~~ *Built* | The same scope as a grant; REST names the workspace in the `OSO-Workspace` request header | #349 (done) |
 
+**Asking the user during a call** (#357, [ADR 0044](../decisions/0044-mcp-elicitation.md),
+`src/server/mcp/elicitation.ts`): a 2026-07-28 client that declares elicitation is asked for a
+missing exchange rate, for the location of a received part line without one, and to confirm a tool
+in `CONFIRMED_TOOLS`; every other client gets today's result. A new tool that deletes something or
+ends it for good goes on that list, and `tests/integration/mcp-elicitation.test.ts` calls it. A new
+situation that asks is a product decision for the owner, never a thread's.
+
 Rules of ADR 0032 that bind any change to this area from now on:
 
 - **Authentication stays in front of the SDK.** The bearer token is read and the actor resolved by

@@ -10,15 +10,28 @@ import {
   type CallToolResult,
   type ContentBlock,
   type McpRequestContext,
+  type InputRequiredResult,
   type ReadResourceResult,
+  type ServerContext,
   type Tool,
   type ToolAnnotations
 } from "@modelcontextprotocol/server";
 
-import type { UserActor, WorkspaceActor, WorkspaceSummary } from "@/server/access-control/actor";
+import {
+  actorHasPermission,
+  isWorkspaceActor,
+  type UserActor,
+  type WorkspaceActor,
+  type WorkspaceSummary
+} from "@/server/access-control/actor";
 import { resolveApiTokenConnection } from "@/server/api-tokens/apiTokenAccess";
 import { executeOperation } from "@/server/api/execute";
-import { getOperationJsonSchemas, type OperationError } from "@/server/api/operations";
+import {
+  getOperationJsonSchemas,
+  parseOperationInput,
+  type OperationError
+} from "@/server/api/operations";
+import { withSuppliedExchangeRates } from "@/server/currency/exchangeRates";
 import { readBearerToken } from "@/server/api/bearer";
 import { jsonResponse, unauthorizedFailure } from "@/server/api/rest";
 import {
@@ -56,6 +69,19 @@ import {
 } from "@/server/mcp/apps/viewDocument";
 import { getMcpSkills, type McpSkills } from "@/server/mcp/skills";
 import {
+  CONFIRMED_TOOLS,
+  RECEIVE_TOOL,
+  ask,
+  confirmKey,
+  confirmOperation,
+  createElicitationStateCodec,
+  declinedError,
+  fillReceivingLocations,
+  locationsKey,
+  readElicitation,
+  supplyExchangeRate
+} from "@/server/mcp/elicitation";
+import {
   chooseCallWorkspace,
   splitWorkspaceArgument,
   withWorkspaceArgument,
@@ -84,6 +110,11 @@ import {
  * **MCP App views** (#355, ADR 0033): a tool declared with a `view` names its `ui://` resource in
  * `_meta.ui` of its `tools/list` entry, and the server offers those views as resources. A host
  * without MCP Apps ignores both; no tool's result changes.
+ *
+ * **Asking the user** (#357, ADR 0044): a client of revision 2026-07-28 that declares elicitation is
+ * asked for a missing exchange rate, for the location of a received part line without one, and to
+ * confirm a tool that deletes something or ends it for good (`elicitation.ts`). Every other client
+ * gets each tool's result as before.
  *
  * **Skills** (#351): the server declares MCP's Skills extension and serves the plugin's skills
  * (#350) from the same folder (`skills.ts`). A client that does not load skills still gets every
@@ -160,6 +191,16 @@ type McpConnection = {
 type McpCaller = McpConnection & { tools: readonly McpTool[]; skills: McpSkills };
 
 const CALLER = "ohmSweetOhmCaller";
+
+/**
+ * Signs the answers a call collects over its rounds of questions (#357). Bound to the caller's user:
+ * a state minted for one user is refused for another.
+ */
+const elicitationState = createElicitationStateCodec((ctx: ServerContext) => {
+  const caller = ctx.http?.authInfo?.extra?.[CALLER] as McpCaller | undefined;
+
+  return caller?.userActor.user.id ?? "";
+});
 
 /**
  * Revision 2026-07-28, through the SDK's HTTP entry. It verifies no token itself, so the app hands
@@ -282,7 +323,10 @@ export function createMcpServer(
       instructions: INSTRUCTIONS,
       // The tool list differs per caller (an instance administrator is offered more tools), so on
       // revision 2026-07-28 it is declared private: no shared cache may store it (ADR 0032 § 2).
-      cacheHints: { "tools/list": { ttlMs: 0, cacheScope: "private" } }
+      cacheHints: { "tools/list": { ttlMs: 0, cacheScope: "private" } },
+      // The answers of earlier rounds of a call that asked the user (#357) are verified before the
+      // call runs again; a state that fails is refused (`Invalid or expired requestState`).
+      requestState: { verify: elicitationState.verify }
     }
   );
   const server = mcp.server;
@@ -318,60 +362,126 @@ export function createMcpServer(
   // The skills (#351): `skills/list`, `skills/get`, and their files through `resources/read`.
   skills.attach(mcp);
 
-  server.setRequestHandler("tools/call", async (request): Promise<CallToolResult> => {
-    const tool = toolsByName.get(request.params.name);
+  server.setRequestHandler(
+    "tools/call",
+    async (request, ctx): Promise<CallToolResult | InputRequiredResult> => {
+      const tool = toolsByName.get(request.params.name);
 
-    if (!tool) {
-      // The SDK's first generation prefixed every protocol error's message with "MCP error <code>: ";
-      // the second does not. The prefix is kept, so that the error a client sees is unchanged (#345).
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        `MCP error ${ProtocolErrorCode.InvalidParams}: Unknown tool: ${request.params.name}`
-      );
-    }
-
-    // A list tool's page is smaller by default over MCP than over REST (#347, `listPageSize.ts`).
-    const args = takesListPage(tool.implementation.operation.input)
-      ? withMcpDefaultPageSize(request.params.arguments ?? {})
-      : (request.params.arguments ?? {});
-    let result: Awaited<ReturnType<typeof executeOperation>>;
-
-    if (tool.implementation.actsIn === "user") {
-      result = await executeOperation(connection.userActor, tool.implementation, args);
-    } else {
-      // The workspace of the call (#348): chosen, checked against the scope, and the caller
-      // resolved there with its roles, before the operation's own checks run.
-      const { workspace, input } = splitWorkspaceArgument(args);
-      const chosen = chooseCallWorkspace(connection.reachable, workspace);
-
-      if (!chosen.ok) {
-        return toolError(chosen.error);
+      if (!tool) {
+        // The SDK's first generation prefixed every protocol error's message with "MCP error <code>: ";
+        // the second does not. The prefix is kept, so that the error a client sees is unchanged (#345).
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
+          `MCP error ${ProtocolErrorCode.InvalidParams}: Unknown tool: ${request.params.name}`
+        );
       }
 
-      const actor = await connection.actorIn(chosen.workspace.id);
+      // A list tool's page is smaller by default over MCP than over REST (#347, `listPageSize.ts`).
+      const args = takesListPage(tool.implementation.operation.input)
+        ? withMcpDefaultPageSize(request.params.arguments ?? {})
+        : (request.params.arguments ?? {});
+      let actor: UserActor | WorkspaceActor;
+      let input: Record<string, unknown>;
 
-      if (!actor) {
-        return toolError(workspaceNotFoundError());
+      if (tool.implementation.actsIn === "user") {
+        actor = connection.userActor;
+        input = args;
+      } else {
+        // The workspace of the call (#348): chosen, checked against the scope, and the caller
+        // resolved there with its roles, before the operation's own checks run.
+        const split = splitWorkspaceArgument(args);
+        const chosen = chooseCallWorkspace(connection.reachable, split.workspace);
+
+        if (!chosen.ok) {
+          return toolError(chosen.error);
+        }
+
+        const workspaceActor = await connection.actorIn(chosen.workspace.id);
+
+        if (!workspaceActor) {
+          return toolError(workspaceNotFoundError());
+        }
+
+        actor = workspaceActor;
+        input = split.input;
       }
 
-      result = await executeOperation(actor, tool.implementation, input);
+      // Asking the user (#357): only a client that can be asked, and only for a call that would run
+      // — one the caller may make, with valid input. Otherwise the call answers as it always did.
+      const elicitation = wouldRun(tool, actor, input) ? readElicitation(ctx, request.params.name) : null;
+
+      if (elicitation && CONFIRMED_TOOLS.has(request.params.name)) {
+        const confirmation = confirmOperation(elicitation, tool.title, input);
+
+        if (confirmation.kind === "declined") {
+          return toolError(declinedError);
+        }
+
+        if (confirmation.kind === "ask") {
+          return ask(elicitation, elicitationState, confirmKey, confirmation.question);
+        }
+      }
+
+      if (elicitation && request.params.name === RECEIVE_TOOL && isWorkspaceActor(actor)) {
+        const filled = await fillReceivingLocations(elicitation, actor, input);
+
+        if (filled.kind === "ask") {
+          return ask(elicitation, elicitationState, locationsKey, filled.question);
+        }
+
+        input = filled.input;
+      }
+
+      const run = () =>
+        withSuppliedExchangeRates(elicitation?.answers.rates ?? [], () =>
+          executeOperation(actor, tool.implementation, input)
+        );
+      let result = await run();
+
+      while (!result.ok && elicitation) {
+        const rate = supplyExchangeRate(elicitation, result.error);
+
+        if (rate.kind === "ask") {
+          return ask(elicitation, elicitationState, rate.key, rate.question);
+        }
+
+        if (rate.kind === "fail") {
+          break;
+        }
+
+        result = await run();
+      }
+
+      if (!result.ok) {
+        return toolError(result.error);
+      }
+
+      const data = result.data as Record<string, unknown>;
+      const extra = tool.content ? await tool.content(request.params.arguments ?? {}) : [];
+      const notice: ContentBlock[] = tool.notice ? [{ type: "text", text: tool.notice }] : [];
+
+      return {
+        content: [...notice, { type: "text", text: JSON.stringify(data) }, ...extra],
+        structuredContent: data
+      };
     }
-
-    if (!result.ok) {
-      return toolError(result.error);
-    }
-
-    const data = result.data as Record<string, unknown>;
-    const extra = tool.content ? await tool.content(request.params.arguments ?? {}) : [];
-    const notice: ContentBlock[] = tool.notice ? [{ type: "text", text: tool.notice }] : [];
-
-    return {
-      content: [...notice, { type: "text", text: JSON.stringify(data) }, ...extra],
-      structuredContent: data
-    };
-  });
+  );
 
   return mcp;
+}
+
+/**
+ * Whether a call would run (#357): the caller holds the operation's permission and the input is
+ * valid. A call that would be refused anyway is refused at once, without asking the user first.
+ */
+function wouldRun(tool: McpTool, actor: UserActor | WorkspaceActor, input: Record<string, unknown>) {
+  const { operation } = tool.implementation;
+
+  if (operation.permission !== null && !actorHasPermission(actor, operation.permission)) {
+    return false;
+  }
+
+  return parseOperationInput(operation, input).ok;
 }
 
 function toolError(error: OperationError): CallToolResult {

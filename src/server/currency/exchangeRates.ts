@@ -1,5 +1,7 @@
 import "server-only";
 
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
@@ -170,6 +172,9 @@ export async function resolveExchangeRate(
   to: string,
   day: string
 ): Promise<ResolvedExchangeRate | null> {
+  const supplied = findSuppliedExchangeRate(from, to, day);
+  if (supplied) return supplied;
+
   const stored = await findStoredExchangeRate(workspaceId, from, to, day);
   if (stored) return stored;
 
@@ -195,6 +200,33 @@ export async function resolveExchangeRate(
   }
 
   return { rate, source: "PROVIDER", date: fetched.date };
+}
+
+/**
+ * A rate the user typed for one call (#357): over MCP, a call that fails with
+ * `exchange-rate-unavailable` asks the user for the rate and runs again with it. The rate is used
+ * for that call only, as the workspace's manual rate would be (source MANUAL), and stored nowhere
+ * but where the call itself records the rate it used (a receipt's rate, an order's converted
+ * amounts); it never becomes a `WorkspaceExchangeRate`.
+ */
+export type SuppliedExchangeRate = { from: string; to: string; date: string; rate: string };
+
+const suppliedExchangeRates = new AsyncLocalStorage<readonly SuppliedExchangeRate[]>();
+
+/** Runs `work` with `rates` taking precedence in `resolveExchangeRate` for their pairs and days. */
+export function withSuppliedExchangeRates<T>(
+  rates: readonly SuppliedExchangeRate[],
+  work: () => Promise<T>
+): Promise<T> {
+  return rates.length === 0 ? work() : suppliedExchangeRates.run(rates, work);
+}
+
+function findSuppliedExchangeRate(from: string, to: string, day: string): ResolvedExchangeRate | null {
+  const supplied = suppliedExchangeRates
+    .getStore()
+    ?.find((rate) => rate.from === from && rate.to === to && rate.date === day);
+
+  return supplied ? { rate: new Prisma.Decimal(supplied.rate), source: "MANUAL", date: day } : null;
 }
 
 /**
