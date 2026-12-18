@@ -2,8 +2,10 @@ import { notFound, redirect } from "next/navigation";
 
 import { ConnectedAppsClient } from "@/app/connected-apps-client";
 import { connectedAppsCopy as copy } from "@/app/connected-apps-copy";
+import { ProviderManagedNotice } from "@/app/provider-managed-notice";
 import { WorkspaceShell } from "@/app/workspace-shell";
 import { getCurrentSession, getCurrentWorkspaceContextBySlug } from "@/server/auth/currentContext";
+import { getExternalIdentityConfig } from "@/server/auth/identitySource";
 import { listConnectedApps } from "@/server/oauth/oauthServer";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +26,25 @@ export default async function ConnectedAppsSettingsPage({ params }: ConnectedApp
 
   if (!context) {
     notFound();
+  }
+
+  // In external identity mode connecting an app is the provider's (ADR 0045 § 8): the page only says
+  // so and links to the person's account there; the plugin download is not offered.
+  const external = getExternalIdentityConfig();
+
+  if (external) {
+    return (
+      <WorkspaceShell
+        activeNavItem="settings-connected-apps"
+        intro={copy.externalIntro}
+        title={copy.title}
+        userEmail={context.user.email}
+        workspaceName={context.workspace.name}
+        workspaceSlug={workspaceSlug}
+      >
+        <ProviderManagedNotice accountUrl={external.accountUrl} linkLabel={copy.externalLink} text={copy.externalManaged} />
+      </WorkspaceShell>
+    );
   }
 
   const apps = await listConnectedApps(context.user.id);

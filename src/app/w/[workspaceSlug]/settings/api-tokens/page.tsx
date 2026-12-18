@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { ApiTokensClient } from "@/app/api-tokens-client";
 import { apiTokensCopy as copy } from "@/app/api-tokens-copy";
+import { ProviderManagedNotice } from "@/app/provider-managed-notice";
 import { WorkspaceShell } from "@/app/workspace-shell";
 import { permissionDescriptions } from "@/server/access-control/permissions";
 import { API_TOKEN_PERMISSION_KEYS } from "@/server/api-tokens/apiTokenPermissions";
@@ -12,6 +13,7 @@ import {
   getCurrentUserWorkspaces,
   getCurrentWorkspaceContextBySlug
 } from "@/server/auth/currentContext";
+import { getExternalIdentityConfig } from "@/server/auth/identitySource";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +34,25 @@ export default async function ApiTokensSettingsPage({ params }: ApiTokensPagePro
 
   if (!context) {
     notFound();
+  }
+
+  // In external identity mode the provider issues the tokens (ADR 0045 § 7, § 8): the page only
+  // says so and links to the person's account there.
+  const external = getExternalIdentityConfig();
+
+  if (external) {
+    return (
+      <WorkspaceShell
+        activeNavItem="settings-api-tokens"
+        intro={copy.externalIntro}
+        title={copy.title}
+        userEmail={context.user.email}
+        workspaceName={context.workspace.name}
+        workspaceSlug={workspaceSlug}
+      >
+        <ProviderManagedNotice accountUrl={external.accountUrl} linkLabel={copy.externalLink} text={copy.externalManaged} />
+      </WorkspaceShell>
+    );
   }
 
   const [tokens, memberships, admin] = await Promise.all([

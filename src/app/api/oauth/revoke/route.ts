@@ -1,8 +1,8 @@
 import { revokeOAuthToken } from "@/server/oauth/oauthServer";
-import { oauthJson, oauthResultResponse, preflight, readFormBody } from "@/server/oauth/oauthHttp";
+import { localAuthorizationServer, oauthJson, oauthResultResponse, preflight, readFormBody } from "@/server/oauth/oauthHttp";
 
 /** Token revocation (RFC 7009) for the MCP connector (#322). */
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const form = await readFormBody(request);
 
   if (!form) {
@@ -12,4 +12,5 @@ export async function POST(request: Request) {
   return oauthResultResponse(await revokeOAuthToken(form, request.headers.get("authorization")));
 }
 
-export { preflight as OPTIONS };
+export const POST = localAuthorizationServer(handlePost);
+export const OPTIONS = localAuthorizationServer(preflight);

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "./ownerPrisma";
 import { defaultWorkspaceRoles } from "../../src/server/access-control/permissions";
 import { createApiToken, type CreateApiTokenInput } from "../../src/server/api-tokens/apiTokens";
+import { generateApiTokenValue, hashApiTokenValue } from "../../src/server/api-tokens/apiTokenValue";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
 
 /** Shared setup for the REST and MCP integration tests (#274, #275). */
@@ -63,6 +64,29 @@ export async function createTestToken(
   } as CreateApiTokenInput);
 
   return { tokenId: token.id, value };
+}
+
+/**
+ * A read-write API token of the app's own, written straight into the database: for external
+ * identity mode, where no token can be created (ADR 0045 § 7), to show that one made before the
+ * switch is not accepted.
+ */
+export async function insertTestTokenRow(userId: string, workspaceId: string) {
+  const value = generateApiTokenValue();
+  const { id } = await prisma.apiToken.create({
+    data: {
+      userId,
+      workspaceId,
+      allWorkspaces: true,
+      name: "made before the switch",
+      tokenHash: hashApiTokenValue(value),
+      access: "read-write",
+      permissions: []
+    },
+    select: { id: true }
+  });
+
+  return { tokenId: id, value };
 }
 
 export function bearer(value: string): HeadersInit {

@@ -85,8 +85,11 @@ applications). Then:
 - the **instance administration** panel, sign-up invitations and the registration switch do not
   exist, and nobody is the instance administrator: such an installation is administered outside the
   app;
-- a workspace is created only with a **grant** from the provider (below). The API and MCP server
-  refuse every call: they need access tokens from the provider, which arrive in a later version.
+- a workspace is created only with a **grant** from the provider (below);
+- the REST API and the MCP server take **access tokens issued by the provider** (below), and OSO
+  issues none of its own: it creates no API tokens and is no OAuth server for connected apps.
+  **Settings → API tokens** and **Settings → Connected apps** only link to the person's account at
+  the provider.
 
 A plain provider therefore signs in people who are already members, and nothing more. Configure it in
 `.env`:
@@ -98,6 +101,7 @@ A plain provider therefore signs in people who are already members, and nothing 
 | `OSO_OIDC_CLIENT_ID`, `OSO_OIDC_CLIENT_SECRET` | The app's credentials at the provider. |
 | `OSO_OIDC_ACCOUNT_URL` | Where a person manages their account at the provider (the *Account* link). |
 | `OSO_OIDC_NEW_WORKSPACE_URL` | Optional: where *New workspace* leads. Without it the control is not shown. |
+| `OSO_OIDC_API_AUDIENCE` | Optional: one more audience accepted on access tokens, on both the REST API and MCP (below). |
 
 At the provider, register OSO as a confidential client using the authorization code flow, with the
 scopes `openid email profile`, the redirect address `<BETTER_AUTH_URL>/api/auth/callback/oidc` and the
@@ -128,6 +132,37 @@ signature, issuer, audience or type does not match, one that has ended or lives 
 10 minutes, one for someone other than the signed-in person, one used before, and an address already
 taken in this installation. Clocks may differ by a minute. `OSO_OIDC_NEW_WORKSPACE_URL` is where
 **New workspace** sends a person to ask the provider for a grant.
+
+### Access tokens for the REST API and MCP
+
+Scripts and MCP clients call OSO with an access token the provider issues (a JWT access token after
+RFC 9068), sent as `Authorization: Bearer <token>`. OSO checks it against the provider's published
+keys, with no call to the provider per request, and accepts it only with:
+
+| Where | Value |
+| --- | --- |
+| signature | one of the provider's keys at its `jwks_uri`; RS256, PS256, ES256 or EdDSA |
+| header `typ` | `at+jwt` (an ID token or a grant is never accepted) |
+| `iss` | the provider's issuer address, as in `OSO_OIDC_ISSUER` |
+| `aud` | the address of what is called: `<BETTER_AUTH_URL>/api/mcp` or `<BETTER_AUTH_URL>/api/v1` (a token may name both), or `OSO_OIDC_API_AUDIENCE` when set |
+| `sub` | the person, as in their ID tokens |
+| `iat`, `exp` | when it was issued and when it ends; at most one hour apart |
+| `oso_workspaces` | `"*"` for every workspace of the person, or a list of workspace addresses (slugs) |
+| `oso_access` | `read-only` or `read-write` |
+| `email`, `email_verified`, `name` | optional; OSO keeps the person's account in step with them, as at sign-in |
+
+A token acts as its person, in one of the workspaces it names per call, with its access level and
+never more than the person's roles in that workspace. A token that fails any check is answered
+`401` without saying which, with a challenge naming
+`<BETTER_AUTH_URL>/.well-known/oauth-protected-resource/api/mcp` (or `…/api/v1`), whose
+`authorization_servers` names the provider, so a client finds the provider from OSO's address. OSO
+keeps the provider's keys for ten minutes and fetches them again at once for a key it does not know.
+
+OSO keeps nothing per token and asks the provider nothing about one, so a token revoked at the
+provider still works until it ends: at most an hour. A deleted account and a lost membership or role
+take effect on the next call. A person who calls with a token before ever signing in is let in only
+on a pending invitation for the verified `email` the token carries; a workspace is never created over
+the API or MCP.
 
 A missing or unknown setting stops OSO at start with a message naming the setting; it never falls back
 to local accounts. If the provider cannot be reached when OSO starts, OSO keeps trying and sign-in
@@ -487,7 +522,8 @@ Any reverse proxy works as long as it meets the three points under
 The [REST API and MCP server](api-and-mcp.md) are part of the app: `/api/v1` and `/api/mcp` are
 paths on the same address, served by the same container. The reverse proxy above already forwards
 them, and **nothing extra is published** — no other port, container or proxy rule. Both refuse any
-request without a valid personal API token, so a signed-in browser alone cannot call them.
+request without a valid personal API token (or, with your own identity provider, the provider's
+access token), so a signed-in browser alone cannot call them.
 
 Two things are worth knowing:
 

@@ -178,7 +178,7 @@ export function oauthUrls(baseUrl: string) {
     tokenEndpoint: `${base}/api/oauth/token`,
     registrationEndpoint: `${base}/api/oauth/register`,
     revocationEndpoint: `${base}/api/oauth/revoke`,
-    protectedResourceMetadata: `${base}/.well-known/oauth-protected-resource/api/mcp`
+    protectedResourceMetadata: protectedResourceMetadataUrl(base, "mcp")
   };
 }
 
@@ -214,6 +214,30 @@ export function protectedResourceMetadata(baseUrl: string) {
     resource: urls.resource,
     authorization_servers: [urls.issuer],
     scopes_supported: [OAUTH_SCOPE],
+    bearer_methods_supported: ["header"],
+    resource_name: "OhmSweetOhm"
+  };
+}
+
+/** A surface that takes bearer tokens: the MCP server or the REST API. */
+export type ProtectedSurface = "mcp" | "api";
+
+/** The path a surface's protected resource metadata is served at (RFC 9728 § 3.1). */
+export function protectedResourceMetadataUrl(baseUrl: string, surface: ProtectedSurface) {
+  return `${normalizeBaseUrl(baseUrl)}/.well-known/oauth-protected-resource/api/${surface === "mcp" ? "mcp" : "v1"}`;
+}
+
+/**
+ * Protected resource metadata (RFC 9728) in external identity mode (ADR 0045 § 7): for the MCP
+ * server or the REST API, naming the provider's issuer as the one authorization server. No scopes
+ * are named: the app does not know the provider's.
+ */
+export function externalProtectedResourceMetadata(baseUrl: string, surface: ProtectedSurface, issuer: string) {
+  const base = normalizeBaseUrl(baseUrl);
+
+  return {
+    resource: surface === "mcp" ? `${base}/api/mcp` : `${base}/api/v1`,
+    authorization_servers: [issuer],
     bearer_methods_supported: ["header"],
     resource_name: "OhmSweetOhm"
   };

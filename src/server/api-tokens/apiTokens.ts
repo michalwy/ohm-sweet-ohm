@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
+import { isExternalIdentity } from "@/server/auth/identitySource";
 import {
   API_TOKEN_ACCESS_LEVELS,
   FEEDBACK_TRIAGE_ACCESS,
@@ -80,7 +81,8 @@ export type ApiTokenError =
   | "api-token-feedback-triage-admin-only"
   | "api-token-feedback-triage-disabled"
   | "workspace-not-found"
-  | "api-token-not-found";
+  | "api-token-not-found"
+  | "api-tokens-unavailable";
 
 export class ApiTokenDomainError extends Error {
   constructor(readonly code: ApiTokenError) {
@@ -181,6 +183,12 @@ export async function createApiToken(
   raw: CreateApiTokenInput,
   now: Date = new Date()
 ): Promise<{ token: ApiTokenSummary; value: string }> {
+  // In external identity mode the provider issues the tokens for the API and MCP, and the app
+  // issues none, by any path (ADR 0045 § 7).
+  if (isExternalIdentity()) {
+    throw new ApiTokenDomainError("api-tokens-unavailable");
+  }
+
   const input = parseCreateInput(raw);
 
   let permissions: string[] = [];

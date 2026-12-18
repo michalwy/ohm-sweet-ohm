@@ -33,8 +33,9 @@ import {
 } from "@/server/api/operations";
 import { withSuppliedExchangeRates } from "@/server/currency/exchangeRates";
 import { readBearerToken } from "@/server/api/bearer";
-import { isExternalIdentity } from "@/server/auth/identitySource";
-import { jsonResponse, unauthorizedFailure } from "@/server/api/rest";
+import { getExternalIdentityConfig } from "@/server/auth/identitySource";
+import { resolveProviderTokenConnection } from "@/server/auth/providerAccessTokens";
+import { currentUnauthorizedFailure, jsonResponse } from "@/server/api/rest";
 import {
   connectedAppUserActor,
   listConnectedAppWorkspaces,
@@ -46,13 +47,14 @@ import {
   recordOAuthGrantUse,
   resolveOAuthConnection
 } from "@/server/oauth/oauthServer";
-import { oauthUrls } from "@/server/oauth/oauthValues";
+import { protectedResourceMetadataUrl } from "@/server/oauth/oauthValues";
 import { isInstanceAdmin } from "@/server/admin/instanceAdmin";
 import { getAppVersion } from "@/lib/version";
 import {
   adminMcpTools,
   isFeedbackTool,
   isFeedbackTriageTool,
+  isLocalCredentialTool,
   mcpTools,
   type McpTool,
   type McpToolBehavior
@@ -167,7 +169,12 @@ export async function handleMcpRequest(
     : isAdmin
       ? [...tools, ...adminTools]
       : tools;
-  const offered = isFeedbackEnabled() ? all : all.filter((tool) => !isFeedbackTool(tool));
+  const feedbackOffered = isFeedbackEnabled() ? all : all.filter((tool) => !isFeedbackTool(tool));
+  // In external identity mode the app holds no API tokens or connected apps to list or revoke: the
+  // person manages them at the provider (ADR 0045 § 8).
+  const offered = getExternalIdentityConfig()
+    ? feedbackOffered.filter((tool) => !isLocalCredentialTool(tool))
+    : feedbackOffered;
   const caller: McpCaller = { ...connection, tools: offered, skills: await getMcpSkills() };
 
   if (await isLegacyRequest(request)) {
@@ -253,16 +260,23 @@ async function serveLegacyRequest(request: Request, caller: McpCaller) {
  * - A connected app's OAuth access token (#322) reaches the workspaces of its grant's scope
  *   (#348).
  *
- * Either is refused like an invalid token when its scope reaches no active workspace of its user,
+ * - In external identity mode, only the provider's access token (#555, ADR 0045 § 7), reaching the
+ *   workspaces it names.
+ *
+ * Each is refused like an invalid token when its scope reaches no active workspace of its user,
  * as a credential whose one workspace was archived or left always was.
  */
 async function authenticateMcpRequest(request: Request): Promise<McpConnection | null> {
   const token = readBearerToken(request.headers);
 
-  // In external identity mode the app's own tokens are not accepted, and the provider's access
-  // tokens arrive with a later issue (ADR 0045 § 7): until then every call is refused.
-  if (!token || isExternalIdentity()) {
+  if (!token) {
     return null;
+  }
+
+  // In external identity mode the only credential is the provider's access token for MCP (#555,
+  // ADR 0045 § 7); the app's own token values are unknown there.
+  if (getExternalIdentityConfig()) {
+    return resolveProviderTokenConnection(token, "mcp");
   }
 
   if (!isOAuthAccessToken(token)) {
@@ -295,14 +309,14 @@ async function authenticateMcpRequest(request: Request): Promise<McpConnection |
  * URL alone (RFC 9728 § 5.1): `resource_metadata` names the protected-resource metadata.
  */
 export function mcpUnauthorizedResponse(tokenPresented: boolean) {
-  const metadataUrl = oauthUrls(getOAuthBaseUrl()).protectedResourceMetadata;
+  const metadataUrl = protectedResourceMetadataUrl(getOAuthBaseUrl(), "mcp");
   const challenge = [
     'Bearer realm="OhmSweetOhm"',
     `resource_metadata="${metadataUrl}"`,
     ...(tokenPresented ? ['error="invalid_token"'] : [])
   ].join(", ");
 
-  return jsonResponse({ error: unauthorizedFailure.error }, 401, {
+  return jsonResponse({ error: currentUnauthorizedFailure().error }, 401, {
     "www-authenticate": challenge,
     "access-control-expose-headers": "WWW-Authenticate"
   });
