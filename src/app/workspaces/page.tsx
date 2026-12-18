@@ -9,6 +9,7 @@ import {
   getCurrentUserArchivedWorkspaces
 } from "@/server/auth/currentContext";
 import { createWorkspace } from "@/server/workspaces/actions";
+import { getExternalIdentityConfig } from "@/server/auth/identitySource";
 import { getRetentionDays } from "@/server/workspaces/retentionConfig";
 import { ArchivedWorkspacesSection } from "@/app/workspaces/archived-workspaces-section";
 import { CURRENCIES } from "@/app/currencies";
@@ -26,6 +27,9 @@ const copy = {
   title: "Workspaces",
   intro: "Choose a workshop space or create a new one.",
   signOut: "Sign out",
+  account: "Account",
+  newWorkspace: "New workspace",
+  externalCreateBody: "New workspaces are set up through your account at your sign-in provider.",
   instanceAdmin: "Instance administration",
   createTitle: "Create workspace",
   name: "Workspace name",
@@ -77,6 +81,9 @@ export default async function WorkspacesPage({
     getSessionInstanceAdmin()
   ]);
   const retentionDays = getRetentionDays();
+  // External identity mode (ADR 0045): the account lives at the provider, and a workspace is created
+  // only with the provider's grant (#553), so the form is not offered here.
+  const external = getExternalIdentityConfig();
   const workspaces = memberships?.map(({ workspace }) => workspace) ?? [];
   const archivedWorkspaces =
     archivedMemberships?.map(({ workspace }) => workspace) ?? [];
@@ -109,6 +116,15 @@ export default async function WorkspacesPage({
             >
               {copy.instanceAdmin}
             </Link>
+          ) : null}
+          {external ? (
+            <a
+              className="inline-flex min-h-10 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+              href={external.accountUrl}
+              rel="noreferrer"
+            >
+              {copy.account}
+            </a>
           ) : null}
           <form action={signOut}>
             <button
@@ -185,95 +201,121 @@ export default async function WorkspacesPage({
             />
           </section>
 
-          <section
-            aria-labelledby="create-workspace-heading"
-            className="h-fit rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-5 shadow-sm"
-          >
-            <h2
-              id="create-workspace-heading"
-              className="text-lg font-semibold text-[var(--color-text-primary)]"
-            >
-              {copy.createTitle}
-            </h2>
-
-            {error ? (
-              <p className="mt-4 rounded-md border border-[var(--color-error-border)] bg-[var(--color-error-soft)] px-3 py-2 text-sm text-[var(--color-error)]">
-                {error === "missing-name"
-                  ? copy.missingName
-                  : error === "missing-currency"
-                    ? copy.missingCurrency
-                    : copy.unavailable}
-              </p>
-            ) : null}
-
-            <form action={createWorkspace} className="mt-5 grid gap-4">
-              <label className="grid gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
-                {copy.name}
-                <input
-                  className="min-h-11 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-base text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                  name="name"
-                  placeholder={copy.namePlaceholder}
-                  required
-                  type="text"
-                />
-              </label>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="workspace-currency">
-                  {copy.currency}
-                </label>
-                <select
-                  id="workspace-currency"
-                  name="currency"
-                  required
-                  defaultValue="EUR"
-                  className="min-h-11 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-base text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                >
-                  {CURRENCIES.map((c) => (
-                    <option key={c.code} value={c.code}>{c.label}</option>
-                  ))}
-                </select>
-                <p className="text-xs text-[var(--color-text-muted)]">{copy.currencyHelp}</p>
-              </div>
-              <fieldset className="grid gap-2">
-                <legend className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.preset}</legend>
-                {(
-                  [
-                    { value: "empty", label: copy.presetEmpty, help: copy.presetEmptyHelp },
-                    {
-                      value: "starter-dictionaries",
-                      label: copy.presetStarterDictionaries,
-                      help: copy.presetStarterDictionariesHelp
-                    },
-                    { value: "parts-only", label: copy.presetPartsOnly, help: copy.presetPartsOnlyHelp },
-                    { value: "parts-and-orders", label: copy.presetPartsAndOrders, help: copy.presetPartsAndOrdersHelp }
-                  ] as const
-                ).map(({ value, label, help }) => (
-                  <label
-                    key={value}
-                    className="flex cursor-pointer items-start gap-3 rounded-md border border-[var(--color-border)] px-3 py-2.5 transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] has-[:checked]:border-[var(--color-accent)] has-[:checked]:bg-[color-mix(in_srgb,var(--color-accent)_6%,var(--color-bg-elevated))]"
-                  >
-                    <input
-                      className="mt-0.5 shrink-0 accent-[var(--color-accent)]"
-                      defaultChecked={value === "empty"}
-                      name="preset"
-                      type="radio"
-                      value={value}
-                    />
-                    <span className="grid gap-0.5">
-                      <span className="text-sm font-medium text-[var(--color-text-primary)]">{label}</span>
-                      <span className="text-xs text-[var(--color-text-muted)]">{help}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-              <button
-                className="min-h-10 rounded-md border border-[var(--color-action-primary)] bg-[var(--color-action-primary)] px-4 py-2 text-sm font-semibold text-white transition hover:border-[var(--color-action-primary-hover)] hover:bg-[var(--color-action-primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-action-focus)] focus:ring-offset-2"
-                type="submit"
+          {external ? (
+            external.newWorkspaceUrl ? (
+              <section
+                aria-labelledby="create-workspace-heading"
+                className="h-fit rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-5 shadow-sm"
               >
-                {copy.create}
-              </button>
-            </form>
-          </section>
+                <h2
+                  id="create-workspace-heading"
+                  className="text-lg font-semibold text-[var(--color-text-primary)]"
+                >
+                  {copy.createTitle}
+                </h2>
+                <p className="mt-3 text-sm leading-6 text-[var(--color-text-secondary)]">
+                  {copy.externalCreateBody}
+                </p>
+                <a
+                  className="mt-5 inline-flex min-h-10 items-center rounded-md border border-[var(--color-action-primary)] bg-[var(--color-action-primary)] px-4 py-2 text-sm font-semibold text-white transition hover:border-[var(--color-action-primary-hover)] hover:bg-[var(--color-action-primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-action-focus)] focus:ring-offset-2"
+                  href={external.newWorkspaceUrl}
+                  rel="noreferrer"
+                >
+                  {copy.newWorkspace}
+                </a>
+              </section>
+            ) : null
+          ) : (
+            <section
+              aria-labelledby="create-workspace-heading"
+              className="h-fit rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-5 shadow-sm"
+            >
+              <h2
+                id="create-workspace-heading"
+                className="text-lg font-semibold text-[var(--color-text-primary)]"
+              >
+                {copy.createTitle}
+              </h2>
+
+              {error ? (
+                <p className="mt-4 rounded-md border border-[var(--color-error-border)] bg-[var(--color-error-soft)] px-3 py-2 text-sm text-[var(--color-error)]">
+                  {error === "missing-name"
+                    ? copy.missingName
+                    : error === "missing-currency"
+                      ? copy.missingCurrency
+                      : copy.unavailable}
+                </p>
+              ) : null}
+
+              <form action={createWorkspace} className="mt-5 grid gap-4">
+                <label className="grid gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
+                  {copy.name}
+                  <input
+                    className="min-h-11 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-base text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                    name="name"
+                    placeholder={copy.namePlaceholder}
+                    required
+                    type="text"
+                  />
+                </label>
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="workspace-currency">
+                    {copy.currency}
+                  </label>
+                  <select
+                    id="workspace-currency"
+                    name="currency"
+                    required
+                    defaultValue="EUR"
+                    className="min-h-11 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-base text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>{c.label}</option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-[var(--color-text-muted)]">{copy.currencyHelp}</p>
+                </div>
+                <fieldset className="grid gap-2">
+                  <legend className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.preset}</legend>
+                  {(
+                    [
+                      { value: "empty", label: copy.presetEmpty, help: copy.presetEmptyHelp },
+                      {
+                        value: "starter-dictionaries",
+                        label: copy.presetStarterDictionaries,
+                        help: copy.presetStarterDictionariesHelp
+                      },
+                      { value: "parts-only", label: copy.presetPartsOnly, help: copy.presetPartsOnlyHelp },
+                      { value: "parts-and-orders", label: copy.presetPartsAndOrders, help: copy.presetPartsAndOrdersHelp }
+                    ] as const
+                  ).map(({ value, label, help }) => (
+                    <label
+                      key={value}
+                      className="flex cursor-pointer items-start gap-3 rounded-md border border-[var(--color-border)] px-3 py-2.5 transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] has-[:checked]:border-[var(--color-accent)] has-[:checked]:bg-[color-mix(in_srgb,var(--color-accent)_6%,var(--color-bg-elevated))]"
+                    >
+                      <input
+                        className="mt-0.5 shrink-0 accent-[var(--color-accent)]"
+                        defaultChecked={value === "empty"}
+                        name="preset"
+                        type="radio"
+                        value={value}
+                      />
+                      <span className="grid gap-0.5">
+                        <span className="text-sm font-medium text-[var(--color-text-primary)]">{label}</span>
+                        <span className="text-xs text-[var(--color-text-muted)]">{help}</span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+                <button
+                  className="min-h-10 rounded-md border border-[var(--color-action-primary)] bg-[var(--color-action-primary)] px-4 py-2 text-sm font-semibold text-white transition hover:border-[var(--color-action-primary-hover)] hover:bg-[var(--color-action-primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-action-focus)] focus:ring-offset-2"
+                  type="submit"
+                >
+                  {copy.create}
+                </button>
+              </form>
+            </section>
+          )}
         </div>
         <div className="mt-6 flex items-center justify-end gap-4">
           {isFeedbackEnabled() ? (

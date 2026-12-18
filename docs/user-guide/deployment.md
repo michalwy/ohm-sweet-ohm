@@ -62,6 +62,51 @@ first account) can open or close registration at runtime in the
 An instance that already has accounts and is updated to this version starts with registration closed.
 Existing accounts, sessions and API tokens keep working.
 
+## Signing In Through Your Own Identity Provider
+
+By default an installation keeps its own accounts, as described above. It can instead take identity
+from **one OpenID Connect provider** (for example a sign-in system you already run for other
+applications). Then:
+
+- there is no registration, no sign-in form and no password in OSO: opening it sends the browser to
+  the provider, and after signing in there the person comes back to the page they asked for;
+- only a person who is a **member of a workspace** in this installation is let in. Anyone else sees a
+  plain *No access* page and no account is created for them. An email address the provider has not
+  verified is refused too;
+- a person's account row is kept in step with the name and email the provider reports, at each
+  sign-in. An **Account** link beside *Sign out* leads to the person's account at the provider;
+- a session lasts **24 hours** from sign-in and is then renewed by going through the provider again
+  (usually without a prompt). *Sign out* signs the person out of OSO and then at the provider;
+- the **instance administration** panel, sign-up invitations and the registration switch do not
+  exist, and nobody is the instance administrator: such an installation is administered outside the
+  app;
+- creating a workspace is not offered in the app, and the API and MCP server refuse every call. Both
+  need more from the provider than sign-in, and arrive in later versions.
+
+A plain provider therefore signs in people who are already members, and nothing more. Configure it in
+`.env`:
+
+| Setting | Meaning |
+| --- | --- |
+| `OSO_IDENTITY_SOURCE` | `external`. Left out or empty means local accounts. |
+| `OSO_OIDC_ISSUER` | The provider's issuer address (`https`). OSO reads `<issuer>/.well-known/openid-configuration`. |
+| `OSO_OIDC_CLIENT_ID`, `OSO_OIDC_CLIENT_SECRET` | The app's credentials at the provider. |
+| `OSO_OIDC_ACCOUNT_URL` | Where a person manages their account at the provider (the *Account* link). |
+| `OSO_OIDC_NEW_WORKSPACE_URL` | Optional: where *New workspace* leads. Without it the control is not shown. |
+
+At the provider, register OSO as a confidential client using the authorization code flow, with the
+scopes `openid email profile`, the redirect address `<BETTER_AUTH_URL>/api/auth/callback/oidc` and the
+sign-out return address `<BETTER_AUTH_URL>/signed-out`. ID tokens must be signed with the provider's
+published keys and carry `email` and `email_verified`.
+
+A missing or unknown setting stops OSO at start with a message naming the setting; it never falls back
+to local accounts. If the provider cannot be reached when OSO starts, OSO keeps trying and sign-in
+works again once the provider answers. Running sessions are not affected while the provider is down.
+
+Switching an installation that already has local accounts to `external` is not supported: those
+accounts are not reachable while the source is `external`, and come back when it is set to local
+again.
+
 ## In-app feedback
 
 In-app feedback ([Sending feedback](feedback.md)) is **off by default**. A report sent in the app is

@@ -6,6 +6,13 @@ title: Workspaces
 
 When you open OSO, start by signing in (or signing up if this is your first time).
 
+If your installation signs you in through its own identity provider, opening OSO takes you to that
+provider's sign-in page instead, and back to OSO afterwards. You get in only if you are a member of a
+workspace there; otherwise OSO shows a *No access* page with a link to your account at the provider
+and a way to use another account. An **Account** link beside *Sign out* opens your account at the
+provider, where your name, email and password are managed. Signing out also signs you out at the
+provider. See [Signing in through your own identity provider](deployment.md#signing-in-through-your-own-identity-provider).
+
 After sign-in, you land on **Workspaces**. This is your entry point to everything else:
 
 - create a new workspace by entering a name

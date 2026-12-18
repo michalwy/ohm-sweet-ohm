@@ -33,6 +33,7 @@ import {
 } from "@/server/api/operations";
 import { withSuppliedExchangeRates } from "@/server/currency/exchangeRates";
 import { readBearerToken } from "@/server/api/bearer";
+import { isExternalIdentity } from "@/server/auth/identitySource";
 import { jsonResponse, unauthorizedFailure } from "@/server/api/rest";
 import {
   connectedAppUserActor,
@@ -258,7 +259,9 @@ async function serveLegacyRequest(request: Request, caller: McpCaller) {
 async function authenticateMcpRequest(request: Request): Promise<McpConnection | null> {
   const token = readBearerToken(request.headers);
 
-  if (!token) {
+  // In external identity mode the app's own tokens are not accepted, and the provider's access
+  // tokens arrive with a later issue (ADR 0045 § 7): until then every call is refused.
+  if (!token || isExternalIdentity()) {
     return null;
   }
 

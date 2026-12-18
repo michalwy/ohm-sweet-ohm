@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@/server/db/prisma";
 import { normalizeBaseUrl } from "@/server/oauth/oauthValues";
 
+import { isExternalIdentity } from "./identitySource";
 import { INVITATION_LIFETIME_DAYS, isInvitationUsable } from "./registrationPolicy";
 
 /**
@@ -17,6 +18,9 @@ import { INVITATION_LIFETIME_DAYS, isInvitationUsable } from "./registrationPoli
  * creation inside `runWithInvitation`; the Better Auth hook that refuses accounts while registration
  * is closed lets that one creation through (`hasClaimedInvitation`). The public sign-up API never
  * runs inside it, so it stays closed.
+ *
+ * In external identity mode (ADR 0045 § 9) sign-up invitations do not exist: none can be made and
+ * no link is usable. Existing rows are left alone.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -71,6 +75,10 @@ export async function createSignUpInvitation(
   createdByUserId: string,
   note: string | null
 ): Promise<{ invitation: SignUpInvitationSummary; token: string; url: string }> {
+  if (isExternalIdentity()) {
+    throw new Error("sign-up-invitations-unavailable");
+  }
+
   const token = randomBytes(32).toString("base64url");
   const trimmed = note?.trim().slice(0, 200) || null;
   const row = await prisma.signUpInvitation.create({
@@ -115,6 +123,10 @@ export async function revokeSignUpInvitation(actingUserId: string, invitationId:
 
 /** Whether the token belongs to an invitation that can still be used. */
 export async function isSignUpInvitationUsable(token: string): Promise<boolean> {
+  if (isExternalIdentity()) {
+    return false;
+  }
+
   const row = await prisma.signUpInvitation.findUnique({
     where: { tokenHash: hashToken(token) },
     select: { usedAt: true, revokedAt: true, expiresAt: true }
@@ -128,6 +140,10 @@ export async function isSignUpInvitationUsable(token: string): Promise<boolean> 
  * id, or null when the token is unknown, used, revoked or expired.
  */
 export async function claimSignUpInvitation(token: string): Promise<string | null> {
+  if (isExternalIdentity()) {
+    return null;
+  }
+
   const now = new Date();
   const row = await prisma.signUpInvitation.findUnique({ where: { tokenHash: hashToken(token) }, select: { id: true } });
 

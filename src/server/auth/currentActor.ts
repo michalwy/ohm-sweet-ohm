@@ -11,6 +11,7 @@ import {
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { resolveTokenActor } from "@/server/api-tokens/apiTokenAccess";
 import { auth } from "@/server/auth/auth";
+import { isExternalIdentity } from "@/server/auth/identitySource";
 
 export type ActorRequest =
   /** A browser request: the Better Auth session cookie plus the workspace slug from the URL. */
@@ -33,7 +34,8 @@ export async function resolveWorkspaceActor(
   options: ActorResolveOptions = {}
 ): Promise<WorkspaceActor | null> {
   if (request.kind === "token") {
-    return resolveTokenActor(request.token, options);
+    // The app's own tokens mean nothing in external identity mode (ADR 0045 § 7).
+    return isExternalIdentity() ? null : resolveTokenActor(request.token, options);
   }
 
   const session = await auth.api.getSession({ headers: await headers() });

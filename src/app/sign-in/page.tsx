@@ -7,6 +7,8 @@ import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 import { signInWithPassword } from "@/server/auth/actions";
 import { canCreateAccount } from "@/server/auth/registration";
 import { getCurrentSession } from "@/server/auth/currentContext";
+import { isExternalIdentity } from "@/server/auth/identitySource";
+import { safeReturnPath } from "@/server/auth/returnPath";
 import { safeOAuthNextPath } from "@/server/oauth/oauthValues";
 import { getLastWorkspaceRedirectPath } from "@/server/workspaces/lastWorkspace";
 
@@ -38,6 +40,19 @@ type SignInPageProps = {
 export default async function SignInPage({ searchParams }: SignInPageProps) {
   const session = await getCurrentSession();
   const resolvedSearchParams = await searchParams;
+
+  // In external identity mode there is no form: the browser is passed on to the provider and comes
+  // back to the page that was asked for (ADR 0045 § 5).
+  if (isExternalIdentity()) {
+    const returnTo = safeReturnPath(resolvedSearchParams?.next);
+
+    if (session) {
+      redirect(returnTo ?? (await getLastWorkspaceRedirectPath(session.user.id)));
+    }
+
+    redirect(returnTo ? `/sign-in/start?next=${encodeURIComponent(returnTo)}` : "/sign-in/start");
+  }
+
   const next = safeOAuthNextPath(resolvedSearchParams?.next);
 
   if (session) {

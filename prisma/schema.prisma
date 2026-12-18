@@ -779,7 +779,21 @@ model Account {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  /// One row per sign-in key (ADR 0045 § 3): two first arrivals of one person at the same moment
+  /// cannot make two rows. An external provider's `accountId` is its issuer, a space and the `sub`.
+  @@unique([providerId, accountId])
   @@index([userId])
+}
+
+/// The identifiers of workspace creation grants already used (ADR 0045 § 6), so that a grant is
+/// spent once however many copies of the app run. A row is kept until the grant's own end has
+/// passed, then removed.
+model SpentWorkspaceGrant {
+  jti       String   @id
+  expiresAt DateTime
+  spentAt   DateTime @default(now())
+
+  @@index([expiresAt])
 }
 
 model Verification {

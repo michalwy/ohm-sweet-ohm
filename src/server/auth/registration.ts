@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/server/db/prisma";
 
+import { isExternalIdentity } from "./identitySource";
 import { canCreateAccountNow, isRegistrationOpenByDefault } from "./registrationPolicy";
 
 const INSTANCE_SETTINGS_ID = "instance";
@@ -64,8 +65,16 @@ export async function setRegistrationOpen(open: boolean | null, userId: string):
   return getRegistrationState();
 }
 
-/** Whether a new account may be created right now (open registration, or no accounts yet). */
+/**
+ * Whether a new account may be created right now (open registration, or no accounts yet). Never in
+ * external identity mode, where the registration switch means nothing and only the admission rule
+ * creates rows (ADR 0045 § 9).
+ */
 export async function canCreateAccount(): Promise<boolean> {
+  if (isExternalIdentity()) {
+    return false;
+  }
+
   const registrationOpen = await isRegistrationOpen();
 
   if (registrationOpen) {

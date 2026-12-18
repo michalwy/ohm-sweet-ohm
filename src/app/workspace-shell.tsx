@@ -8,6 +8,7 @@ import { ReportIssueLink } from "@/app/feedback/report-issue-link";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { WorkspaceProvider } from "@/app/workspace-context";
 import { getAppVersionLabel } from "@/lib/version";
+import { getExternalIdentityConfig } from "@/server/auth/identitySource";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 type WorkspaceNavItem =
@@ -48,6 +49,7 @@ const copy = {
   userGuide: "User guide",
   switchWorkspace: "Switch workspace",
   signOut: "Sign out",
+  account: "Account",
   inventorySection: "Inventory",
   parts: "Parts",
   designs: "Designs",
@@ -90,6 +92,9 @@ export function WorkspaceShell({
   activeNavItem,
   children
 }: WorkspaceShellProps) {
+  // In external identity mode the person's account lives at the provider (ADR 0045 § 8).
+  const accountUrl = getExternalIdentityConfig()?.accountUrl ?? null;
+
   return (
     <main className="h-screen overflow-hidden bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
       <div className="flex h-full min-h-0">
@@ -317,6 +322,15 @@ export function WorkspaceShell({
             >
               {copy.switchWorkspace}
             </Link>
+            {accountUrl ? (
+              <a
+                className="mb-2 flex min-h-10 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+                href={accountUrl}
+                rel="noreferrer"
+              >
+                {copy.account}
+              </a>
+            ) : null}
             <form action={signOut}>
               <button
                 className="min-h-10 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-left text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
