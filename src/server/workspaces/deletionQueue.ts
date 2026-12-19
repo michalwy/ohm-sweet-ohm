@@ -4,7 +4,8 @@ import type { PgBoss } from "pg-boss";
 
 import { workspaceDb } from "@/server/db/prisma";
 
-export type DeletionTrigger = "manual" | "retention-expiry";
+/** What scheduled a deletion; `scheduled-without-job` is the sweep finding a scheduled workspace with no job (#571). */
+export type DeletionTrigger = "manual" | "retention-expiry" | "scheduled-without-job";
 
 export const WORKSPACE_DELETION_JOB = "workspace-deletion";
 

@@ -25,6 +25,8 @@ A new function `enqueueExpiredArchivedWorkspaces(boss)` in `src/server/workspace
 
 For each matching workspace it calls `enqueueWorkspaceDeletion(id, "retention-expiry", boss)`, which sets `deletionScheduledAt` and sends a pg-boss job to the existing `workspace-deletion` queue.
 
+**Scheduled workspaces without a job (#571).** A workspace can be archived and scheduled for deletion (`deletionScheduledAt` set) without a job in the queue — written to the database directly by an external tool, or its job lost. `enqueueWorkspaceDeletion` skips it (already scheduled) and nothing else would ever delete it. The same sweep therefore also reads the archived workspaces whose `deletionScheduledAt` is set and not in the future, looks each one up in the `workspace-deletion` queue by its `workspaceId`, and sends a job (`triggeredBy: "scheduled-without-job"`) for each one that has no job in a state that will still run (`created`, `retry`, `active`, or `failed`, which the worker retries when it starts). The worker deletes it as usual; a second job for a workspace already gone is skipped there.
+
 ### Scheduling
 
 The sweep is scheduled as a daily pg-boss cron job (`"0 2 * * *"`, 02:00 UTC) registered in the existing deletion worker process (`scripts/workspace-deletion-worker.ts`). No separate cron container is needed — pg-boss persists the schedule in the database and fires it automatically.
