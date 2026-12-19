@@ -7,6 +7,8 @@ import { PgBoss } from "pg-boss";
 import { prisma } from "./ownerPrisma";
 import { archiveWorkspace } from "../../src/server/workspaces/archiveMutations";
 import { enqueueExpiredArchivedWorkspaces } from "../../src/server/workspaces/retentionSweep";
+import { executeWorkspaceDeletion } from "../../src/server/workspaces/deletionMutations";
+import type { WorkspaceDeletionJobData } from "../../src/server/workspaces/deletionQueue";
 import {
   OWNER_ROLE_NAME,
   defaultWorkspaceRoles
@@ -193,5 +195,68 @@ describe("enqueueExpiredArchivedWorkspaces", () => {
       null,
       "non-archived workspace should never be enqueued"
     );
+  });
+});
+
+// #571: a workspace archived and scheduled for deletion without a job (written to the database
+// directly, or its job lost) is picked up by the sweep and deleted as usual.
+describe("enqueueExpiredArchivedWorkspaces: scheduled workspaces without a job", () => {
+  async function scheduleWithoutJob(workspaceId: string, deletionScheduledAt: Date) {
+    await prisma.workspace.update({
+      where: { id: workspaceId },
+      data: { archivedAt: new Date(), deletionScheduledAt }
+    });
+  }
+
+  async function deletionJobs(workspaceId: string) {
+    return boss.findJobs<WorkspaceDeletionJobData>("workspace-deletion", { data: { workspaceId } });
+  }
+
+  test("enqueues a job for a due scheduled workspace with none, and the worker deletes it", async () => {
+    const workspaceId = await createWorkspaceWithOwner(uniqueSuffix());
+    await scheduleWithoutJob(workspaceId, new Date(Date.now() - 60 * 1000));
+    assert.equal((await deletionJobs(workspaceId)).length, 0, "no job before the sweep");
+
+    await enqueueExpiredArchivedWorkspaces(boss);
+
+    const jobs = await deletionJobs(workspaceId);
+    assert.equal(jobs.length, 1, "the sweep enqueues exactly one job");
+    assert.equal(jobs[0].data.triggeredBy, "scheduled-without-job");
+
+    await executeWorkspaceDeletion(jobs[0].data.workspaceId, jobs[0].data.triggeredBy);
+
+    const gone = await prisma.workspace.findUnique({ where: { id: workspaceId } });
+    assert.equal(gone, null, "the workspace is deleted");
+  });
+
+  test("does not enqueue a second job for a scheduled workspace that has one", async () => {
+    const workspaceId = await createWorkspaceWithOwner(uniqueSuffix());
+    await scheduleWithoutJob(workspaceId, new Date(Date.now() - 60 * 1000));
+
+    await enqueueExpiredArchivedWorkspaces(boss);
+    await enqueueExpiredArchivedWorkspaces(boss);
+
+    assert.equal((await deletionJobs(workspaceId)).length, 1, "one job after two sweeps");
+  });
+
+  test("leaves a workspace scheduled for a future time until it is due", async () => {
+    const workspaceId = await createWorkspaceWithOwner(uniqueSuffix());
+    await scheduleWithoutJob(workspaceId, new Date(Date.now() + 24 * 60 * 60 * 1000));
+
+    await enqueueExpiredArchivedWorkspaces(boss);
+
+    assert.equal((await deletionJobs(workspaceId)).length, 0, "no job before it is due");
+  });
+
+  test("does not enqueue a workspace scheduled for deletion but not archived", async () => {
+    const workspaceId = await createWorkspaceWithOwner(uniqueSuffix());
+    await prisma.workspace.update({
+      where: { id: workspaceId },
+      data: { deletionScheduledAt: new Date(Date.now() - 60 * 1000) }
+    });
+
+    await enqueueExpiredArchivedWorkspaces(boss);
+
+    assert.equal((await deletionJobs(workspaceId)).length, 0, "an active workspace is never deleted");
   });
 });
