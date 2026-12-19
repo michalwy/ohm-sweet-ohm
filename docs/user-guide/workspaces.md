@@ -19,6 +19,10 @@ After sign-in, you land on **Workspaces**. This is your entry point to everythin
 - open an existing workspace
 - sign out from the header
 
+A new installation has no workspace at all: the first person creates one here. Installations set up
+before this changed may still list a *Default workspace* (address `default`) in the administration
+panel, which the installation created by itself; when it is empty, an administrator can delete it.
+
 If your installation signs you in through its own identity provider, a new workspace is not created
 here. **New workspace** (when the installation offers it) takes you to your account at the provider,
 which chooses the workspace's address and sends you back to OSO with a one-time link. OSO then shows

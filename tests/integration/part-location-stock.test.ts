@@ -269,12 +269,12 @@ function uniqueSuffix(label: string) {
 }
 
 async function createFixture(suffix: string) {
-  const workspace = await prisma.workspace.findFirst({ where: { slug: "default" }, select: { id: true } });
-  if (!workspace) {
-    throw new Error("workspace-not-found");
-  }
-  const workspaceId = workspace.id;
   const slug = suffix.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const workspace = await prisma.workspace.create({
+    data: { name: `Stock Workspace ${suffix}`, slug: `stock-${slug}` },
+    select: { id: true }
+  });
+  const workspaceId = workspace.id;
 
   return prisma.$transaction(async (tx) => {
     const unit = await tx.unit.create({

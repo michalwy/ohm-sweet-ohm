@@ -2,7 +2,12 @@ import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "better-auth/crypto";
 
-import { ADMIN_PERMISSION } from "../src/server/access-control/permissions";
+import {
+  ADMIN_PERMISSION,
+  defaultWorkspaceRoles,
+  permissionDescriptions,
+  PERMISSIONS
+} from "../src/server/access-control/permissions";
 import {
   defaultWorkspaceSlug,
   developmentUserEmail,
@@ -20,34 +25,7 @@ const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  const workspace = await prisma.workspace.findUnique({
-    where: { slug: defaultWorkspaceSlug },
-    include: {
-      roles: {
-        where: {
-          permissions: {
-            some: {
-              permissionKey: ADMIN_PERMISSION
-            }
-          }
-        },
-        select: { id: true },
-        take: 1
-      }
-    }
-  });
-
-  if (!workspace) {
-    throw new Error(
-      "Default workspace is missing. Run database migrations before seeding."
-    );
-  }
-
-  const ownerRole = workspace.roles[0];
-
-  if (!ownerRole) {
-    throw new Error("Default workspace owner role is missing.");
-  }
+  const { workspace, ownerRole } = await ensureDevelopmentWorkspace();
 
   const user = await prisma.user.upsert({
     where: { email: developmentUserEmail },
@@ -97,6 +75,81 @@ async function main() {
 
   await ensureDefaultUnitsForWorkspace(prisma, workspace.id);
   await seedPartCategories(workspace.id);
+}
+
+/**
+ * The development workspace, created with its default roles when it is not there yet: a new
+ * database has no workspace at all (#573).
+ */
+async function ensureDevelopmentWorkspace() {
+  const existing = await findDevelopmentWorkspace();
+
+  if (existing) {
+    return existing;
+  }
+
+  for (const permission of PERMISSIONS) {
+    await prisma.permission.upsert({
+      where: { key: permission },
+      update: { description: permissionDescriptions[permission] },
+      create: { key: permission, description: permissionDescriptions[permission] }
+    });
+  }
+
+  await prisma.workspace.create({
+    data: {
+      name: "Development workspace",
+      slug: defaultWorkspaceSlug,
+      roles: {
+        create: defaultWorkspaceRoles.map((role) => ({
+          name: role.name,
+          isSystem: true,
+          permissions: {
+            create: role.permissions.map((permissionKey) => ({ permissionKey }))
+          }
+        }))
+      }
+    }
+  });
+
+  const created = await findDevelopmentWorkspace();
+
+  if (!created) {
+    throw new Error("Development workspace owner role is missing.");
+  }
+
+  return created;
+}
+
+async function findDevelopmentWorkspace() {
+  const workspace = await prisma.workspace.findUnique({
+    where: { slug: defaultWorkspaceSlug },
+    include: {
+      roles: {
+        where: {
+          permissions: {
+            some: {
+              permissionKey: ADMIN_PERMISSION
+            }
+          }
+        },
+        select: { id: true },
+        take: 1
+      }
+    }
+  });
+
+  if (!workspace) {
+    return null;
+  }
+
+  const ownerRole = workspace.roles[0];
+
+  if (!ownerRole) {
+    throw new Error("Development workspace owner role is missing.");
+  }
+
+  return { workspace, ownerRole };
 }
 
 async function seedPartCategories(workspaceId: string) {
