@@ -466,9 +466,15 @@ describe("an installation updated from the previous release", () => {
     await previousRelease.unit.create({
       data: { workspaceId, name: "Piece", normalizedName: "piece", symbol: "pcs", allowsFraction: false }
     });
+    // An installation in use has an account; without one, a later migration removes the empty
+    // default workspace again (#573).
+    await query(updated.ownerUrl, `INSERT INTO "User" ("id", "email", "updatedAt") VALUES ($1, $2, now())`, [
+      `before-the-update-${suffix}`,
+      `before-the-update-${suffix}@ohmsweetohm.local`
+    ]);
     // Its own, and the one an early migration leaves in every database.
     workspacesBefore = await previousRelease.workspace.count();
-    assert.ok(workspacesBefore >= 1);
+    assert.equal(workspacesBefore, 2);
   });
 
   test("the migration step of the new release adds the policies and the app's role, with no manual work", async () => {
@@ -501,7 +507,9 @@ describe("an installation updated from the previous release", () => {
 
   test("the previous release's code keeps working against the new schema: it only added", async () => {
     // Its open connections and its queries, unchanged: no workspace is set, and the owner needs none.
+    // The default workspace stays too: the installation has an account (#573).
     assert.equal(await previousRelease.workspace.count(), workspacesBefore);
+    assert.equal(await previousRelease.workspace.count({ where: { id: "default-workspace" } }), 1);
     assert.equal(await previousRelease.unit.count({ where: { workspaceId } }), 1);
     await previousRelease.unit.create({
       data: { workspaceId, name: "Metre", normalizedName: "metre", symbol: "m", allowsFraction: true }
