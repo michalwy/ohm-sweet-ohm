@@ -46,7 +46,7 @@ Start the development app and database with hot reload:
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 ```
 
-The development override mounts the repository into the app container, installs dependencies in a named volume, generates the Prisma client, runs the migration step (committed database migrations, the job queue's tables, the app's restricted database role), seeds the local owner account, and starts the Next.js development server with webpack.
+The development override mounts the repository into the app container, installs dependencies in a named volume, generates the Prisma client, runs the migration step (committed database migrations, the job queue's tables, the app's restricted database role), seeds the local owner account and its development workspace (`/w/default`, created by the seed because a new database has no workspace), and starts the Next.js development server with webpack.
 Use webpack mode for containerized development because the default Turbopack dev server can hang while compiling inside the bind-mounted container workspace.
 
 ## Native Development

@@ -75,16 +75,11 @@ describe("inventory entry quantity sign", () => {
 });
 
 async function createFixture(suffix: string) {
-  const workspace = await prisma.workspace.findFirst({
-    where: { slug: "default" },
+  const normalizedSuffix = suffix.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const workspace = await prisma.workspace.create({
+    data: { name: `Quantity Sign Workspace ${suffix}`, slug: `quantity-sign-${normalizedSuffix}` },
     select: { id: true }
   });
-
-  if (!workspace) {
-    throw new Error("workspace-not-found");
-  }
-
-  const normalizedSuffix = suffix.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
   return prisma.$transaction(async (tx) => {
     const unit = await tx.unit.create({

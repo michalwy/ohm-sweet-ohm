@@ -6,7 +6,7 @@ This repository contains a Next.js App Router application with TypeScript, Tailw
 
 The project is no longer only a scaffold. Core architecture now includes:
 
-- Global users with workspace memberships.
+- Global users with workspace memberships. A new installation has no workspace (#573): the empty "Default workspace" an early migration inserts is removed again by `20261219140000_remove_unused_default_workspace` while the installation has no account; one with any account keeps it.
 - Workspace-scoped domain data using internal `workspaceId` values.
 - Public workspace routes under `/w/[workspaceSlug]/...`.
 - Permission-based server-side authorization with an `admin` wildcard permission.
