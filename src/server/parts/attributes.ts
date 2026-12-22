@@ -1,8 +1,12 @@
 import "server-only";
 
-import { workspaceDb } from "@/server/db/prisma";
+import type { Prisma } from "@/generated/prisma/client";
+import { readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { WORKSPACE_ATTRIBUTE_SOURCE_ID } from "@/lib/part-attribute-sources";
-import { resolveEffectiveCategoryAttributes } from "@/server/parts/attributeInheritance";
+import {
+  getEffectiveValueAttributeId,
+  resolveEffectiveCategoryAttributes
+} from "@/server/parts/attributeInheritance";
 import type { AttributeValueType } from "@/server/parts/attributeValues";
 
 export type EffectiveCategoryAttribute = {
@@ -40,6 +44,34 @@ type CategoryChainItem = {
   valueAttributeId: string | null;
 };
 
+const attributeSettingSelect = {
+  attributeId: true,
+  sortOrder: true,
+  isPrimary: true,
+  defaultTextValue: true,
+  defaultNumberValue: true,
+  defaultQuantityBaseValue: true,
+  defaultBooleanValue: true,
+  defaultChoiceOptionId: true,
+  defaultDisplayValue: true
+} satisfies Prisma.CategoryAttributeSelect & Prisma.WorkspaceAttributeSelect;
+
+const attributeSelect = {
+  id: true,
+  name: true,
+  description: true,
+  type: true,
+  baseUnitSymbol: true,
+  choiceOptions: {
+    orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      label: true,
+      sortOrder: true
+    }
+  }
+} satisfies Prisma.AttributeSelect;
+
 export async function getEffectivePartCategoryAttributes({
   workspaceId,
   categoryId
@@ -47,183 +79,153 @@ export async function getEffectivePartCategoryAttributes({
   workspaceId: string;
   categoryId: string;
 }) {
-  const categoryChain = await getCategoryChain({ workspaceId, categoryId });
-  const categoryIds = categoryChain.map((category) => category.id);
-  const [categoryAttributes, workspaceAttributes] = await Promise.all([
-    workspaceDb(workspaceId).categoryAttribute.findMany({
-      where: {
-        workspaceId,
-        categoryId: {
-          in: categoryIds
-        }
-      },
-      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-      select: {
-        categoryId: true,
-        attributeId: true,
-        sortOrder: true,
-        isPrimary: true,
-        defaultTextValue: true,
-        defaultNumberValue: true,
-        defaultQuantityBaseValue: true,
-        defaultBooleanValue: true,
-        defaultChoiceOptionId: true,
-        defaultDisplayValue: true,
-        attribute: {
-          select: {
-            id: true,
-            name: true,
-            description: true,
-            type: true,
-            baseUnitSymbol: true,
-            choiceOptions: {
-              orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }],
-              select: {
-                id: true,
-                label: true,
-                sortOrder: true
-              }
-            }
-          }
-        }
-      }
-    }),
-    workspaceDb(workspaceId).workspaceAttribute.findMany({
-      where: {
-        workspaceId
-      },
-      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-      select: {
-        attributeId: true,
-        sortOrder: true,
-        isPrimary: true,
-        defaultTextValue: true,
-        defaultNumberValue: true,
-        defaultQuantityBaseValue: true,
-        defaultBooleanValue: true,
-        defaultChoiceOptionId: true,
-        defaultDisplayValue: true,
-        attribute: {
-          select: {
-            id: true,
-            name: true,
-            description: true,
-            type: true,
-            baseUnitSymbol: true,
-            choiceOptions: {
-              orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }],
-              select: {
-                id: true,
-                label: true,
-                sortOrder: true
-              }
-            }
-          }
-        }
-      }
+  const attributes = await getEffectiveAttributesByCategoryId({ workspaceId, categoryIds: [categoryId] });
+  const effectiveAttributes = attributes.get(categoryId);
+
+  if (!effectiveAttributes) {
+    throw new Error("category-not-found");
+  }
+
+  return effectiveAttributes;
+}
+
+/**
+ * The effective attributes of several categories — all of the workspace's when none are named — read
+ * together: the number of queries does not depend on how many categories there are (#579). A
+ * category that does not exist is missing from the answer.
+ */
+export async function getEffectiveAttributesByCategoryId({
+  workspaceId,
+  categoryIds
+}: {
+  workspaceId: string;
+  categoryIds?: string[];
+}): Promise<Map<string, EffectiveCategoryAttribute[]>> {
+  const [categoryChains, settings] = await Promise.all([
+    readWorkspace(workspaceId, (db) => getCategoryChains({ workspaceId, categoryIds, db })),
+    readWorkspace(workspaceId, async (db) => {
+      const categoryAttributes = await db.categoryAttribute.findMany({
+        where: {
+          workspaceId,
+          category: categoryIds
+            ? { ancestorClosures: { some: { workspaceId, descendantId: { in: categoryIds } } } }
+            : undefined
+        },
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+        select: { categoryId: true, ...attributeSettingSelect }
+      });
+      const workspaceAttributes = await db.workspaceAttribute.findMany({
+        where: {
+          workspaceId
+        },
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+        select: attributeSettingSelect
+      });
+      const settings = [
+        ...workspaceAttributes.map((setting) => ({ ...setting, categoryId: WORKSPACE_ATTRIBUTE_SOURCE_ID })),
+        ...categoryAttributes
+      ];
+      const attributes = await db.attribute.findMany({
+        where: {
+          workspaceId,
+          id: { in: [...new Set(settings.map((setting) => setting.attributeId))] }
+        },
+        select: attributeSelect
+      });
+      const attributesById = new Map(attributes.map((attribute) => [attribute.id, attribute]));
+
+      return settings.flatMap((setting) => {
+        const attribute = attributesById.get(setting.attributeId);
+
+        // Deleted between the two reads, and its settings with it.
+        return attribute ? [toInheritanceInput(setting, attribute)] : [];
+      });
     })
   ]);
 
-  const effectiveCategoryChain = [
-    { id: WORKSPACE_ATTRIBUTE_SOURCE_ID, valueAttributeId: null },
-    ...categoryChain
-  ];
-
-  return resolveEffectiveCategoryAttributes({
-    categoryChain: effectiveCategoryChain,
-    categoryAttributes: [
-      ...workspaceAttributes.map((workspaceAttribute) => ({
-        categoryId: WORKSPACE_ATTRIBUTE_SOURCE_ID,
-        attributeId: workspaceAttribute.attributeId,
-        sortOrder: workspaceAttribute.sortOrder,
-        isPrimary: workspaceAttribute.isPrimary,
-        defaultValue: getDefaultValue(workspaceAttribute),
-        attribute: {
-          id: workspaceAttribute.attribute.id,
-          name: workspaceAttribute.attribute.name,
-          description: workspaceAttribute.attribute.description,
-          type: workspaceAttribute.attribute.type,
-          baseUnitSymbol: workspaceAttribute.attribute.baseUnitSymbol,
-          choiceOptions: workspaceAttribute.attribute.choiceOptions
-        }
-      })),
-      ...categoryAttributes.map((categoryAttribute) => ({
-        categoryId: categoryAttribute.categoryId,
-        attributeId: categoryAttribute.attributeId,
-        sortOrder: categoryAttribute.sortOrder,
-        isPrimary: categoryAttribute.isPrimary,
-        defaultValue: getDefaultValue(categoryAttribute),
-        attribute: {
-          id: categoryAttribute.attribute.id,
-          name: categoryAttribute.attribute.name,
-          description: categoryAttribute.attribute.description,
-          type: categoryAttribute.attribute.type,
-          baseUnitSymbol: categoryAttribute.attribute.baseUnitSymbol,
-          choiceOptions: categoryAttribute.attribute.choiceOptions
-        }
-      }))
-    ]
-  });
+  return new Map(
+    [...categoryChains].map(([categoryId, categoryChain]) => [
+      categoryId,
+      resolveEffectiveCategoryAttributes({
+        categoryChain: [{ id: WORKSPACE_ATTRIBUTE_SOURCE_ID, valueAttributeId: null }, ...categoryChain],
+        categoryAttributes: settings
+      })
+    ])
+  );
 }
 
 export async function getEffectiveWorkspaceAttributes({
-  workspaceId
+  workspaceId,
+  db = workspaceDb(workspaceId)
 }: {
   workspaceId: string;
+  db?: Prisma.TransactionClient;
 }) {
-  const workspaceAttributes = await workspaceDb(workspaceId).workspaceAttribute.findMany({
+  const workspaceAttributes = await db.workspaceAttribute.findMany({
     where: {
       workspaceId
     },
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-    select: {
-      attributeId: true,
-      sortOrder: true,
-      isPrimary: true,
-      defaultTextValue: true,
-      defaultNumberValue: true,
-      defaultQuantityBaseValue: true,
-      defaultBooleanValue: true,
-      defaultChoiceOptionId: true,
-      defaultDisplayValue: true,
-      attribute: {
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          type: true,
-          baseUnitSymbol: true,
-          choiceOptions: {
-            orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }],
-            select: {
-              id: true,
-              label: true,
-              sortOrder: true
-            }
-          }
-        }
-      }
-    }
+    select: { ...attributeSettingSelect, attribute: { select: attributeSelect } }
   });
 
   return resolveEffectiveCategoryAttributes({
     categoryChain: [{ id: WORKSPACE_ATTRIBUTE_SOURCE_ID, valueAttributeId: null }],
-    categoryAttributes: workspaceAttributes.map((workspaceAttribute) => ({
-      categoryId: WORKSPACE_ATTRIBUTE_SOURCE_ID,
-      attributeId: workspaceAttribute.attributeId,
-      sortOrder: workspaceAttribute.sortOrder,
-      isPrimary: workspaceAttribute.isPrimary,
-      defaultValue: getDefaultValue(workspaceAttribute),
-      attribute: {
-        id: workspaceAttribute.attribute.id,
-        name: workspaceAttribute.attribute.name,
-        description: workspaceAttribute.attribute.description,
-        type: workspaceAttribute.attribute.type,
-        baseUnitSymbol: workspaceAttribute.attribute.baseUnitSymbol,
-        choiceOptions: workspaceAttribute.attribute.choiceOptions
-      }
-    }))
+    categoryAttributes: workspaceAttributes.map(({ attribute, ...setting }) =>
+      toInheritanceInput({ ...setting, categoryId: WORKSPACE_ATTRIBUTE_SOURCE_ID }, attribute)
+    )
   });
+}
+
+/**
+ * For each category, the attribute its parts show as their value: the one its nearest ancestor (or
+ * the category itself) names, when it is among the category's effective attributes.
+ */
+export async function getValueAttributeIdsByCategoryId({
+  workspaceId,
+  categoryIds,
+  db
+}: {
+  workspaceId: string;
+  categoryIds: string[];
+  db: Prisma.TransactionClient;
+}): Promise<Map<string, string | null>> {
+  if (categoryIds.length === 0) {
+    return new Map();
+  }
+
+  const categoryChains = await getCategoryChains({ workspaceId, categoryIds: [...new Set(categoryIds)], db });
+  const namedByCategoryId = new Map(
+    [...categoryChains].map(([categoryId, chain]) => [categoryId, getEffectiveValueAttributeId(chain)])
+  );
+  const named = [...new Set(namedByCategoryId.values())].filter((id): id is string => id !== null);
+
+  if (named.length === 0) {
+    return namedByCategoryId;
+  }
+
+  const everywhere = await db.workspaceAttribute.findMany({
+    where: { workspaceId, attributeId: { in: named } },
+    select: { attributeId: true }
+  });
+  const attached = await db.categoryAttribute.findMany({
+    where: { workspaceId, attributeId: { in: named } },
+    select: { attributeId: true, categoryId: true }
+  });
+  const isEffective = (attributeId: string, chain: CategoryChainItem[]) =>
+    everywhere.some((setting) => setting.attributeId === attributeId) ||
+    attached.some(
+      (setting) =>
+        setting.attributeId === attributeId && chain.some((category) => category.id === setting.categoryId)
+    );
+
+  return new Map(
+    [...categoryChains].map(([categoryId, chain]) => {
+      const attributeId = namedByCategoryId.get(categoryId) ?? null;
+
+      return [categoryId, attributeId && isEffective(attributeId, chain) ? attributeId : null];
+    })
+  );
 }
 
 export async function assertValueAttributeIsEffectiveForCategory({
@@ -384,22 +386,26 @@ export async function assertCanDetachCategoryAttribute({
   }
 }
 
-async function getCategoryChain({
+/** Each category with its ancestors, from the root down to itself. */
+async function getCategoryChains({
   workspaceId,
-  categoryId
+  categoryIds,
+  db
 }: {
   workspaceId: string;
-  categoryId: string;
-}): Promise<CategoryChainItem[]> {
-  const closures = await workspaceDb(workspaceId).partCategoryClosure.findMany({
+  categoryIds?: string[];
+  db: Prisma.TransactionClient;
+}): Promise<Map<string, CategoryChainItem[]>> {
+  const closures = await db.partCategoryClosure.findMany({
     where: {
       workspaceId,
-      descendantId: categoryId
+      descendantId: categoryIds ? { in: categoryIds } : undefined
     },
     orderBy: {
       depth: "desc"
     },
     select: {
+      descendantId: true,
       ancestor: {
         select: {
           id: true,
@@ -408,12 +414,33 @@ async function getCategoryChain({
       }
     }
   });
+  const chains = new Map<string, CategoryChainItem[]>();
 
-  if (closures.length === 0) {
-    throw new Error("category-not-found");
+  for (const { descendantId, ancestor } of closures) {
+    const chain = chains.get(descendantId);
+
+    if (chain) {
+      chain.push(ancestor);
+    } else {
+      chains.set(descendantId, [ancestor]);
+    }
   }
 
-  return closures.map((closure) => closure.ancestor);
+  return chains;
+}
+
+function toInheritanceInput(
+  setting: Prisma.CategoryAttributeGetPayload<{ select: typeof attributeSettingSelect }> & { categoryId: string },
+  attribute: Prisma.AttributeGetPayload<{ select: typeof attributeSelect }>
+) {
+  return {
+    categoryId: setting.categoryId,
+    attributeId: setting.attributeId,
+    sortOrder: setting.sortOrder,
+    isPrimary: setting.isPrimary,
+    defaultValue: getDefaultValue(setting),
+    attribute
+  };
 }
 
 function getDefaultValue(categoryAttribute: {

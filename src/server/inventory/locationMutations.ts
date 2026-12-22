@@ -21,8 +21,11 @@ export type StorageLocationListItem = {
 
 export const STORAGE_LOCATION_PATH_SEPARATOR = " / ";
 
-export async function getStorageLocations(workspaceId: string) {
-  return workspaceDb(workspaceId).storageLocation.findMany({
+export async function getStorageLocations(
+  workspaceId: string,
+  db: Prisma.TransactionClient = workspaceDb(workspaceId)
+) {
+  return db.storageLocation.findMany({
     where: {
       workspaceId
     },

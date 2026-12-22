@@ -2,6 +2,7 @@ import "@/server/db/decimalConfig";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { type Prisma, PrismaClient } from "@/generated/prisma/client";
+import { createConnectionPool, SET_READ_SCOPE, SET_SCOPE } from "@/server/db/connectionPool";
 import { getAppDatabaseUrl } from "@/server/db/databaseRoles";
 import { toRetryableError } from "@/server/db/retryableErrors";
 import { toStockRuleError } from "@/server/db/stockRules";
@@ -37,7 +38,8 @@ import { toStockRuleError } from "@/server/db/stockRules";
  * `PrismaClient` type; at run time the transaction clients it hands out carry the extension too.
  */
 export function createPrismaClient(connectionString: string): PrismaClient {
-  const client = new PrismaClient({ adapter: new PrismaPg({ connectionString }) }).$extends({
+  const adapter = new PrismaPg(createConnectionPool(connectionString), { disposeExternalPool: true });
+  const client = new PrismaClient({ adapter }).$extends({
     query: {
       async $allOperations({ args, query }) {
         try {
@@ -74,8 +76,8 @@ export const LARGE_TRANSACTION_OPTIONS = { timeout: 30_000 } as const;
 /**
  * Limits of the transaction around one operation made straight on a handle. A plain query had
  * none — it waited for a connection and ran until it was done — so these are set far beyond
- * anything a query takes: they exist only because a transaction must have them. Also for a read
- * that was one query and is now two statements under two scopes (a request's membership).
+ * anything a query takes: they exist only because a transaction must have them. The same for the
+ * reads that share one (`readWorkspace`).
  */
 export const SINGLE_OPERATION_OPTIONS = { maxWait: 120_000, timeout: 600_000 } as const;
 
@@ -91,11 +93,51 @@ export type TransactionOptions = {
  */
 type ScopeSetting = "oso.workspace_id" | "oso.user_id" | "oso.instance_task";
 
-async function setScope(tx: Pick<Prisma.TransactionClient, "$executeRaw">, setting: ScopeSetting, value: string) {
-  await tx.$executeRaw`SELECT set_config(${setting}, ${value}, true)`;
+async function setScope(
+  tx: Pick<Prisma.TransactionClient, "$executeRawUnsafe">,
+  setting: ScopeSetting,
+  value: string,
+  statement: typeof SET_SCOPE | typeof SET_READ_SCOPE = SET_SCOPE
+) {
+  await tx.$executeRawUnsafe(statement, setting, value);
 }
 
+/** The operations of a model that only read. */
+const READ_OPERATIONS = new Set([
+  "findMany",
+  "findFirst",
+  "findFirstOrThrow",
+  "findUnique",
+  "findUniqueOrThrow",
+  "count",
+  "aggregate",
+  "groupBy"
+]);
+
 type AnyFunction = (...args: unknown[]) => unknown;
+
+/**
+ * Runs `fn` in one read-only transaction that acts for `value`: the scope is set before anything is
+ * read, and the database refuses a write in it.
+ *
+ * The caller has its answer as soon as it is read. What was read is as final before the `COMMIT` as
+ * after it, so nobody waits for that round trip; the connection goes back to the pool, and the
+ * scope with the transaction, once it has ended.
+ */
+function readInScope<T>(
+  setting: ScopeSetting,
+  value: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    client
+      .$transaction(async (tx) => {
+        await setScope(tx, setting, value, SET_READ_SCOPE);
+        resolve(await fn(tx));
+      }, SINGLE_OPERATION_OPTIONS)
+      .catch(reject);
+  });
+}
 
 /**
  * A handle whose every operation runs in a transaction that first sets `setting` to `value`. It has
@@ -163,14 +205,16 @@ function scopedHandle<Handle extends object>(setting: ScopeSetting, value: strin
                 return member;
               }
 
-              return (...args: unknown[]) =>
-                run(
-                  (tx) =>
-                    (tx as unknown as Record<string, Record<string, AnyFunction>>)[property][operation](
-                      ...args
-                    ) as Promise<unknown>,
-                  SINGLE_OPERATION_OPTIONS
-                );
+              return (...args: unknown[]) => {
+                const perform = (tx: Prisma.TransactionClient) =>
+                  (tx as unknown as Record<string, Record<string, AnyFunction>>)[property][operation](
+                    ...args
+                  ) as Promise<unknown>;
+
+                return READ_OPERATIONS.has(operation)
+                  ? readInScope(setting, value, perform)
+                  : run(perform, SINGLE_OPERATION_OPTIONS);
+              };
             }
           }
         );
@@ -193,6 +237,27 @@ export type WorkspaceDb = Prisma.TransactionClient & {
  */
 export function workspaceDb(workspaceId: string): WorkspaceDb {
   return scopedHandle<WorkspaceDb>("oso.workspace_id", workspaceId);
+}
+
+/**
+ * Reads that belong together, in one transaction for one workspace (#579): what a page or a list
+ * needs one after another costs one round trip each, not one transaction each.
+ *
+ * - `fn` gets the transaction and hands it on as an argument; there is no "current" one.
+ * - Permission checks go into it too, before the reads they protect.
+ * - No `Promise.all` inside: one connection answers one query at a time. Reads that need nothing
+ *   from each other run faster as groups side by side, each with its own call.
+ * - Nothing inside opens another handle: it would wait for a second connection while holding one.
+ */
+export function readWorkspace<T>(
+  workspaceId: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  if (!workspaceId) {
+    throw new Error("A database handle needs a value for oso.workspace_id.");
+  }
+
+  return readInScope("oso.workspace_id", workspaceId, fn);
 }
 
 /** The models without a workspace: the instance's own tables. `docs/decisions/0047` gives each one's reason. */
@@ -299,6 +364,15 @@ export type UserDb = UserTransaction & {
  */
 export function userDb(userId: string): UserDb {
   return scopedHandle<UserDb>("oso.user_id", userId);
+}
+
+/** `readWorkspace` for a person's own scope: their memberships and the workspaces behind them. */
+export function readUser<T>(userId: string, fn: (tx: UserTransaction) => Promise<T>): Promise<T> {
+  if (!userId) {
+    throw new Error("A database handle needs a value for oso.user_id.");
+  }
+
+  return readInScope("oso.user_id", userId, fn);
 }
 
 /**

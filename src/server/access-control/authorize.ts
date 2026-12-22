@@ -1,12 +1,16 @@
 import "server-only";
 
 import { ADMIN_PERMISSION, type PermissionKey } from "@/server/access-control/permissions";
+import type { Prisma } from "@/generated/prisma/client";
 import { workspaceDb } from "@/server/db/prisma";
 
 type WorkspacePermissionInput = {
   userId: string;
   workspaceId: string;
-  permission: PermissionKey;
+  /** The permission to hold; of several, any one is enough. */
+  permission: PermissionKey | readonly PermissionKey[];
+  /** The transaction the reads behind this check run in (`readWorkspace`); its own one otherwise. */
+  db?: Prisma.TransactionClient;
 };
 
 /**
@@ -24,15 +28,16 @@ type WorkspacePermissionInput = {
 export async function hasWorkspacePermission({
   userId,
   workspaceId,
-  permission
+  permission,
+  db
 }: WorkspacePermissionInput) {
   if (!userId || !workspaceId) {
     return false;
   }
 
-  const held = await workspaceDb(workspaceId).rolePermission.findMany({
+  const held = await (db ?? workspaceDb(workspaceId)).rolePermission.findMany({
     where: {
-      permissionKey: { in: [ADMIN_PERMISSION, permission] },
+      permissionKey: { in: [ADMIN_PERMISSION, ...[permission].flat()] },
       role: { members: { some: { workspaceMember: { userId } } } }
     },
     select: { permissionKey: true },

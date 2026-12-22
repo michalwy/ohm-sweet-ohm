@@ -63,7 +63,9 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   the page `list_parts` gives an MCP call by default fits Claude's tool result limits.
 - **Performance is asserted by counting queries, never by timing** (#380). A test file that imports
   `tests/integration/queryCounter.ts` **first** runs the app's Prisma client with query events and
-  gets `countQueries(fn)`; `build-query-counts.test.ts` checks that opening a build, creating one
+  gets `countQueries(fn)`, which counts statements and round trips to the database;
+  `page-round-trips.test.ts` (#579) holds the reads of each page to a number of round trips and
+  checks that none grows with the number of categories and parts; `build-query-counts.test.ts` checks that opening a build, creating one
   and analysing a shortage send as many statements with 12 candidate parts as with 2;
   `build-large.test.ts` (#379) that starting a build and assembling a unit send as many with 600
   designators of 100 parts as with 60 of 10, and prints the times for a 6,000 designator-unit start
@@ -160,7 +162,12 @@ that a session acting for no workspace reads nothing and cannot insert, update o
 session acting for workspace A sees A's rows only and cannot write B's or move a row to B; each
 named way through (`user_scope`, `workspace_directory`, `workspace_address`, `retention_sweep`, `workspace_invitation`) one
 by one, with what it shows and that it cannot write; and what the role may not do at all (create,
-alter, drop, `TRUNCATE`, change a policy, write the migration history, bypass row security).
+alter, drop, `TRUNCATE`, change a policy, write the migration history, bypass row security). It also
+runs the app's handles against each other: hundreds of single operations and shared read
+transactions (`readWorkspace`) for two workspaces at once, on fewer connections than there are
+reads. `connection-pool.test.ts` covers the layer under them, a connection that sends `BEGIN`
+together with the scope (#579): the scope is set before the first query, is gone after the
+transaction, and nothing held back reaches the connection's next user.
 
 Its **coverage check** reads the catalog and fails when a table is in none of its lists, when a
 listed table has no row-level security or no `workspace_scope` policy, and when the database holds a

@@ -2,10 +2,10 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
-import { workspaceDb } from "@/server/db/prisma";
+import { readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { getPartCategories } from "@/server/parts/categories";
-import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
+import { getValueAttributeIdsByCategoryId } from "@/server/parts/attributes";
 import { getStorageLocations } from "@/server/inventory/locationMutations";
 import {
   decodeListCursor,
@@ -139,38 +139,52 @@ export async function getPartsListPage(
   context: WorkspaceContext,
   input: PartsListPageInput
 ): Promise<ListPage<PartsListItem>> {
-  await authorizeWorkspacePermission({
-    userId: context.user.id,
-    workspaceId: context.workspace.id,
-    permission: "parts:read"
-  });
-
   const pageSize = getListPageSize(input.pageSize);
-  const [categories, totalCount] = await Promise.all([
-    getPartCategories(context.workspace.id),
-    workspaceDb(context.workspace.id).part.count({
-      where: {
-        workspaceId: context.workspace.id,
-        ...getArchivedWhere(input.archivedFilter)
-      }
-    })
-  ]);
+  const { categories, totalCount } = await readWorkspace(context.workspace.id, async (db) => {
+    await authorizeWorkspacePermission({
+      userId: context.user.id,
+      workspaceId: context.workspace.id,
+      permission: "parts:read",
+      db
+    });
+
+    return {
+      categories: await getPartCategories(context.workspace.id, db),
+      totalCount: await db.part.count({
+        where: {
+          workspaceId: context.workspace.id,
+          ...getArchivedWhere(input.archivedFilter)
+        }
+      })
+    };
+  });
   const categoryPathsById = new Map(
     categories.map((category) => [category.id, category.path])
   );
 
-  if (input.pinnedId) {
-    const part = await workspaceDb(context.workspace.id).part.findFirst({
-      where: { id: input.pinnedId, workspaceId: context.workspace.id },
-      select: partListSelect
+  const { pinnedId } = input;
+
+  if (pinnedId) {
+    const { parts, valueAttributeIdsByCategoryId } = await readWorkspace(context.workspace.id, async (db) => {
+      const parts = await db.part.findMany({
+        where: { id: pinnedId, workspaceId: context.workspace.id },
+        take: 1,
+        select: partListSelect
+      });
+
+      return {
+        parts,
+        valueAttributeIdsByCategoryId: await getValueAttributeIdsOfParts({
+          workspaceId: context.workspace.id,
+          parts,
+          db
+        })
+      };
     });
+    const [part] = parts;
     if (!part) {
       return { items: [], nextCursor: null, totalCount, filteredCount: 0 };
     }
-    const valueAttributeIdsByCategoryId = await getValueAttributeIdsByCategoryId({
-      workspaceId: context.workspace.id,
-      categoryIds: part.primaryCategoryId ? [part.primaryCategoryId] : []
-    });
     return {
       items: [mapPartListItem({ part, categoryPathsById, valueAttributeIdsByCategoryId })],
       nextCursor: null,
@@ -381,26 +395,18 @@ export async function getPartsListPage(
     const where = cursor
       ? { AND: [baseWhere, getPartsCursorWhere(cursor)] }
       : baseWhere;
-    const [parts, filteredCount] = await Promise.all([
-      workspaceDb(context.workspace.id).part.findMany({
-        where,
-        orderBy: [
-          { manufacturer: { name: "asc" } },
-          { catalogNumber: "asc" },
-          { id: "asc" }
-        ],
-        take: pageSize + 1,
-        select: partListSelect
-      }),
-      workspaceDb(context.workspace.id).part.count({ where: baseWhere })
-    ]);
-    const pageParts = parts.slice(0, pageSize);
-    const valueAttributeIdsByCategoryId = await getValueAttributeIdsByCategoryId({
+    const { parts, valueAttributeIdsByCategoryId, filteredCount } = await readPageParts({
       workspaceId: context.workspace.id,
-      categoryIds: pageParts
-        .map((part) => part.primaryCategoryId)
-        .filter((categoryId): categoryId is string => Boolean(categoryId))
+      where,
+      baseWhere,
+      orderBy: [
+        { manufacturer: { name: "asc" } },
+        { catalogNumber: "asc" },
+        { id: "asc" }
+      ],
+      pageSize
     });
+    const pageParts = parts.slice(0, pageSize);
     const lastPart = pageParts.at(-1);
     page = {
       items: pageParts.map((part) =>
@@ -514,22 +520,14 @@ async function getDecimalFieldSortedPartsListPage({
     ? getDecimalFieldCursorWhere({ field, cursor: decodedCursor, sortDirection })
     : null;
   const where = cursorWhere ? { AND: [baseWhere, cursorWhere] } : baseWhere;
-  const [parts, filteredCount] = await Promise.all([
-    workspaceDb(workspaceId).part.findMany({
-      where,
-      orderBy: [{ [field]: sortDirection }, { id: "asc" }],
-      take: pageSize + 1,
-      select: partListSelect
-    }),
-    workspaceDb(workspaceId).part.count({ where: baseWhere })
-  ]);
-  const pageParts = parts.slice(0, pageSize);
-  const valueAttributeIdsByCategoryId = await getValueAttributeIdsByCategoryId({
+  const { parts, valueAttributeIdsByCategoryId, filteredCount } = await readPageParts({
     workspaceId,
-    categoryIds: pageParts
-      .map((part) => part.primaryCategoryId)
-      .filter((categoryId): categoryId is string => Boolean(categoryId))
+    where,
+    baseWhere,
+    orderBy: [{ [field]: sortDirection }, { id: "asc" }],
+    pageSize
   });
+  const pageParts = parts.slice(0, pageSize);
   const lastPart = pageParts.at(-1);
 
   return {
@@ -587,22 +585,14 @@ async function getStringFieldSortedPartsListPage({
     ? getStringFieldCursorWhere({ field, cursor: decodedCursor, sortDirection })
     : null;
   const where = cursorWhere ? { AND: [baseWhere, cursorWhere] } : baseWhere;
-  const [parts, filteredCount] = await Promise.all([
-    workspaceDb(workspaceId).part.findMany({
-      where,
-      orderBy: getStringFieldOrderBy({ field, sortDirection }),
-      take: pageSize + 1,
-      select: partListSelect
-    }),
-    workspaceDb(workspaceId).part.count({ where: baseWhere })
-  ]);
-  const pageParts = parts.slice(0, pageSize);
-  const valueAttributeIdsByCategoryId = await getValueAttributeIdsByCategoryId({
+  const { parts, valueAttributeIdsByCategoryId, filteredCount } = await readPageParts({
     workspaceId,
-    categoryIds: pageParts
-      .map((part) => part.primaryCategoryId)
-      .filter((categoryId): categoryId is string => Boolean(categoryId))
+    where,
+    baseWhere,
+    orderBy: getStringFieldOrderBy({ field, sortDirection }),
+    pageSize
   });
+  const pageParts = parts.slice(0, pageSize);
   const lastPart = pageParts.at(-1);
 
   return {
@@ -921,9 +911,16 @@ async function getAttributeFieldSortedPartsListPage({
   const pageRows = rows.slice(0, pageSize);
   const pageIds = pageRows.map((r) => r.id);
 
-  const pageParts = await workspaceDb(workspaceId).part.findMany({
-    where: { id: { in: pageIds } },
-    select: partListSelect
+  const { pageParts, valueAttributeIdsByCategoryId } = await readWorkspace(workspaceId, async (db) => {
+    const pageParts = await db.part.findMany({
+      where: { id: { in: pageIds } },
+      select: partListSelect
+    });
+
+    return {
+      pageParts,
+      valueAttributeIdsByCategoryId: await getValueAttributeIdsOfParts({ workspaceId, parts: pageParts, db })
+    };
   });
 
   // Restore the sort order returned by raw SQL (Prisma IN doesn't preserve order)
@@ -931,13 +928,6 @@ async function getAttributeFieldSortedPartsListPage({
   const orderedParts = [...pageParts].sort(
     (a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0)
   );
-
-  const valueAttributeIdsByCategoryId = await getValueAttributeIdsByCategoryId({
-    workspaceId,
-    categoryIds: orderedParts
-      .map((part) => part.primaryCategoryId)
-      .filter((id): id is string => Boolean(id))
-  });
 
   const lastRow = pageRows.at(-1);
 
@@ -1457,27 +1447,53 @@ function normalizeSearchText(value?: string | null) {
   return value?.trim().replace(/\s+/g, " ").toLocaleLowerCase("en") ?? "";
 }
 
-async function getValueAttributeIdsByCategoryId({
+/**
+ * One page of parts with what their rows show, and how many parts the filters leave: the count needs
+ * nothing from the rows, so the two run side by side.
+ */
+async function readPageParts({
   workspaceId,
-  categoryIds
+  where,
+  baseWhere,
+  orderBy,
+  pageSize
 }: {
   workspaceId: string;
-  categoryIds: string[];
+  where: Prisma.PartWhereInput;
+  baseWhere: Prisma.PartWhereInput;
+  orderBy: Prisma.PartOrderByWithRelationInput[];
+  pageSize: number;
 }) {
-  const uniqueCategoryIds = [...new Set(categoryIds)];
-  const entries = await Promise.all(
-    uniqueCategoryIds.map(async (categoryId) => {
-      const effectiveAttributes = await getEffectivePartCategoryAttributes({
-        workspaceId,
-        categoryId
+  const [page, filteredCount] = await Promise.all([
+    readWorkspace(workspaceId, async (db) => {
+      const parts = await db.part.findMany({
+        where,
+        orderBy,
+        take: pageSize + 1,
+        select: partListSelect
       });
-      const valueAttribute = effectiveAttributes.find(
-        (effectiveAttribute) => effectiveAttribute.isValue
-      );
+      const valueAttributeIdsByCategoryId = await getValueAttributeIdsOfParts({ workspaceId, parts, db });
 
-      return [categoryId, valueAttribute?.attribute.id ?? null] as const;
-    })
-  );
+      return { parts, valueAttributeIdsByCategoryId };
+    }),
+    workspaceDb(workspaceId).part.count({ where: baseWhere })
+  ]);
 
-  return new Map(entries);
+  return { ...page, filteredCount };
+}
+
+function getValueAttributeIdsOfParts({
+  workspaceId,
+  parts,
+  db
+}: {
+  workspaceId: string;
+  parts: Array<{ primaryCategoryId: string | null }>;
+  db: Prisma.TransactionClient;
+}) {
+  return getValueAttributeIdsByCategoryId({
+    workspaceId,
+    categoryIds: parts.flatMap((part) => part.primaryCategoryId ?? []),
+    db
+  });
 }

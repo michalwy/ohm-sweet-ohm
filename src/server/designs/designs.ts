@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
-import { workspaceDb } from "@/server/db/prisma";
+import { readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import {
   decodeListCursor,
@@ -48,30 +48,39 @@ export async function getNextDesignCatalogNumber(workspaceId: string): Promise<s
   return `DESIGN-${String(count + 1).padStart(4, "0")}`;
 }
 
-export async function getDesignsForWorkspace({
-  userId,
-  workspaceId,
-  cursor,
-  pageSize,
-  sortBy = "name",
-  sortDir = "asc",
-  searchQuery,
-  createdAtFilter
-}: {
-  userId: string;
-  workspaceId: string;
-  cursor?: string | null;
-  pageSize?: number | null;
-  sortBy?: DesignSortBy;
-  sortDir?: "asc" | "desc";
-  searchQuery?: string | null;
-  createdAtFilter?: string | null;
-}): Promise<ListPage<DesignSummary>> {
-  await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:read" });
+export async function getDesignsForWorkspace(
+  input: Parameters<typeof readDesigns>[1]
+): Promise<ListPage<DesignSummary>> {
+  return readWorkspace(input.workspaceId, (db) => readDesigns(db, input));
+}
+
+async function readDesigns(
+  db: Prisma.TransactionClient,
+  {
+    userId,
+    workspaceId,
+    cursor,
+    pageSize,
+    sortBy = "name",
+    sortDir = "asc",
+    searchQuery,
+    createdAtFilter
+  }: {
+    userId: string;
+    workspaceId: string;
+    cursor?: string | null;
+    pageSize?: number | null;
+    sortBy?: DesignSortBy;
+    sortDir?: "asc" | "desc";
+    searchQuery?: string | null;
+    createdAtFilter?: string | null;
+  }
+): Promise<ListPage<DesignSummary>> {
+  await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:read", db });
 
   const limit = getListPageSize(pageSize);
   const baseWhere: Prisma.DesignWhereInput = { workspaceId };
-  const totalCount = await workspaceDb(workspaceId).design.count({ where: baseWhere });
+  const totalCount = await db.design.count({ where: baseWhere });
 
   const whereClauses: Prisma.DesignWhereInput[] = [baseWhere];
   if (searchQuery) {
@@ -92,7 +101,7 @@ export async function getDesignsForWorkspace({
   const hasFilters = whereClauses.length > 1;
 
   const filteredCount = hasFilters
-    ? await workspaceDb(workspaceId).design.count({ where: filteredWhere })
+    ? await db.design.count({ where: filteredWhere })
     : totalCount;
 
   const decoded = decodeListCursor<DesignCursor>(cursor);
@@ -132,7 +141,7 @@ export async function getDesignsForWorkspace({
     };
   }
 
-  const rows = await workspaceDb(workspaceId).design.findMany({
+  const rows = await db.design.findMany({
     where: decoded ? { AND: [filteredWhere, cursorWhere(decoded)] } : filteredWhere,
     orderBy,
     take: limit + 1,

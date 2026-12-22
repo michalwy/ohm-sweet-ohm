@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { workspaceDb } from "@/server/db/prisma";
+import { readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 import {
@@ -81,6 +81,14 @@ export async function getShoppingLists(
   workspaceId: string,
   input: ShoppingListsPageInput = {}
 ): Promise<ListPage<ShoppingListSummary>> {
+  return readWorkspace(workspaceId, (db) => readShoppingLists(db, workspaceId, input));
+}
+
+async function readShoppingLists(
+  db: Prisma.TransactionClient,
+  workspaceId: string,
+  input: ShoppingListsPageInput
+): Promise<ListPage<ShoppingListSummary>> {
   const size = getListPageSize(input.pageSize);
   const sortBy = input.sortBy ?? "createdAt";
   const dir = input.sortDirection ?? (sortBy === "createdAt" ? "desc" : "asc");
@@ -108,13 +116,13 @@ export async function getShoppingLists(
     whereClauses.length > 1 ? { AND: whereClauses } : baseWhere;
   const hasFilters = whereClauses.length > 1;
 
-  const totalCount = await workspaceDb(workspaceId).shoppingList.count({ where: baseWhere });
+  const totalCount = await db.shoppingList.count({ where: baseWhere });
   const filteredCount = hasFilters
-    ? await workspaceDb(workspaceId).shoppingList.count({ where: filteredWhere })
+    ? await db.shoppingList.count({ where: filteredWhere })
     : totalCount;
 
   if (input.pinnedId) {
-    const list = await workspaceDb(workspaceId).shoppingList.findFirst({
+    const list = await db.shoppingList.findFirst({
       where: { id: input.pinnedId, workspaceId },
       select: selectShape
     });
@@ -152,7 +160,7 @@ export async function getShoppingLists(
     const offset = cursor?.offset ?? 0;
 
     // Sorted with the id as the tie-break, so every page sees the same order (#464).
-    const all = await workspaceDb(workspaceId).shoppingList.findMany({
+    const all = await db.shoppingList.findMany({
       where: filteredWhere,
       orderBy: { id: "asc" },
       select: selectShape
@@ -176,7 +184,7 @@ export async function getShoppingLists(
   if (sortBy === "name") {
     const cursor = decodeListCursor<NameCursor>(input.cursor);
 
-    const rows = await workspaceDb(workspaceId).shoppingList.findMany({
+    const rows = await db.shoppingList.findMany({
       where: {
         ...filteredWhere,
         ...(cursor
@@ -208,7 +216,7 @@ export async function getShoppingLists(
   const cursor = decodeListCursor<CreatedAtCursor>(input.cursor);
   const createdAtDir = dir === "asc" ? "asc" : "desc";
 
-  const rows = await workspaceDb(workspaceId).shoppingList.findMany({
+  const rows = await db.shoppingList.findMany({
     where: {
       ...filteredWhere,
       ...(cursor

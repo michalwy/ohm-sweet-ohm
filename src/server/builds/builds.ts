@@ -5,7 +5,7 @@ import { authorizeWorkspacePermission } from "@/server/access-control/authorize"
 import { toActionErrorCode } from "@/server/actionErrors";
 import { groupByAmount } from "@/server/db/groupByAmount";
 import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
-import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
+import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { parseDesignatorRange } from "@/lib/designators";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
@@ -331,39 +331,48 @@ function mapBuildSummary(row: Prisma.BuildGetPayload<{ select: typeof buildSumma
   };
 }
 
-export async function getBuildsForWorkspace({
-  userId,
-  workspaceId,
-  cursor,
-  pageSize,
-  pinnedId,
-  sortBy = "createdAt",
-  sortDir = "desc",
-  searchQuery,
-  stateFilter,
-  createdAtFilter,
-  designIdFilter
-}: {
-  userId: string;
-  workspaceId: string;
-  cursor?: string | null;
-  pageSize?: number | null;
-  /** When set, ignore cursor/pagination and return only this build (navigated here via an entity link). */
-  pinnedId?: string | null;
-  sortBy?: BuildSortBy;
-  sortDir?: "asc" | "desc";
-  searchQuery?: string | null;
-  stateFilter?: BuildState | null;
-  createdAtFilter?: string | null;
-  designIdFilter?: string | null;
-}): Promise<ListPage<BuildSummary>> {
-  await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
+export async function getBuildsForWorkspace(
+  input: Parameters<typeof readBuilds>[1]
+): Promise<ListPage<BuildSummary>> {
+  return readWorkspace(input.workspaceId, (db) => readBuilds(db, input));
+}
+
+async function readBuilds(
+  db: Prisma.TransactionClient,
+  {
+    userId,
+    workspaceId,
+    cursor,
+    pageSize,
+    pinnedId,
+    sortBy = "createdAt",
+    sortDir = "desc",
+    searchQuery,
+    stateFilter,
+    createdAtFilter,
+    designIdFilter
+  }: {
+    userId: string;
+    workspaceId: string;
+    cursor?: string | null;
+    pageSize?: number | null;
+    /** When set, ignore cursor/pagination and return only this build (navigated here via an entity link). */
+    pinnedId?: string | null;
+    sortBy?: BuildSortBy;
+    sortDir?: "asc" | "desc";
+    searchQuery?: string | null;
+    stateFilter?: BuildState | null;
+    createdAtFilter?: string | null;
+    designIdFilter?: string | null;
+  }
+): Promise<ListPage<BuildSummary>> {
+  await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read", db });
 
   const baseWhere: Prisma.BuildWhereInput = { workspaceId };
-  const totalCount = await workspaceDb(workspaceId).build.count({ where: baseWhere });
+  const totalCount = await db.build.count({ where: baseWhere });
 
   if (pinnedId) {
-    const row = await workspaceDb(workspaceId).build.findFirst({
+    const row = await db.build.findFirst({
       where: { id: pinnedId, workspaceId },
       select: buildSummarySelect
     });
@@ -392,7 +401,7 @@ export async function getBuildsForWorkspace({
   const hasFilters = whereClauses.length > 1;
 
   const filteredCount = hasFilters
-    ? await workspaceDb(workspaceId).build.count({ where: filteredWhere })
+    ? await db.build.count({ where: filteredWhere })
     : totalCount;
 
   const limit = getListPageSize(pageSize);
@@ -469,7 +478,7 @@ export async function getBuildsForWorkspace({
     return item.createdAt.toISOString();
   }
 
-  const rows = await workspaceDb(workspaceId).build.findMany({
+  const rows = await db.build.findMany({
     where: decoded ? { AND: [filteredWhere, cursorWhere(decoded)] } : filteredWhere,
     orderBy,
     take: limit + 1,
@@ -943,18 +952,27 @@ export async function getBuildDetail({
  *   not just the unassembled ones, so the list keeps showing the full original need while flagging
  *   how much of it has already been picked/assembled (`assembledQuantity`).
  */
-export async function getBuildPickList({
-  userId,
-  workspaceId,
-  buildId
-}: {
-  userId: string;
-  workspaceId: string;
-  buildId: string;
-}): Promise<BuildPickList | null> {
-  await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
+export async function getBuildPickList(
+  input: Parameters<typeof readBuildPickList>[1]
+): Promise<BuildPickList | null> {
+  return readWorkspace(input.workspaceId, (db) => readBuildPickList(db, input));
+}
 
-  const build = await workspaceDb(workspaceId).build.findFirst({
+async function readBuildPickList(
+  db: Prisma.TransactionClient,
+  {
+    userId,
+    workspaceId,
+    buildId
+  }: {
+    userId: string;
+    workspaceId: string;
+    buildId: string;
+  }
+): Promise<BuildPickList | null> {
+  await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read", db });
+
+  const build = await db.build.findFirst({
     where: { id: buildId, workspaceId },
     select: {
       id: true,
@@ -1006,7 +1024,7 @@ export async function getBuildPickList({
     return null;
   }
 
-  const rawLocations = await getStorageLocations(workspaceId);
+  const rawLocations = await getStorageLocations(workspaceId, db);
   const locationPathsById = buildStorageLocationPaths(rawLocations);
   const pathFor = (location: { id: string; name: string } | null) =>
     location ? (locationPathsById.get(location.id) ?? location.name) : null;
@@ -1118,18 +1136,27 @@ export async function getBuildPickList({
  * Already-assembled entries are kept (not dropped) and flagged, so the printed list always shows
  * the whole unit while reflecting current progress.
  */
-export async function getBuildAssemblyList({
-  userId,
-  workspaceId,
-  buildId
-}: {
-  userId: string;
-  workspaceId: string;
-  buildId: string;
-}): Promise<BuildAssemblyList | null> {
-  await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
+export async function getBuildAssemblyList(
+  input: Parameters<typeof readBuildAssemblyList>[1]
+): Promise<BuildAssemblyList | null> {
+  return readWorkspace(input.workspaceId, (db) => readBuildAssemblyList(db, input));
+}
 
-  const build = await workspaceDb(workspaceId).build.findFirst({
+async function readBuildAssemblyList(
+  db: Prisma.TransactionClient,
+  {
+    userId,
+    workspaceId,
+    buildId
+  }: {
+    userId: string;
+    workspaceId: string;
+    buildId: string;
+  }
+): Promise<BuildAssemblyList | null> {
+  await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read", db });
+
+  const build = await db.build.findFirst({
     where: { id: buildId, workspaceId },
     select: {
       id: true,
@@ -1170,7 +1197,7 @@ export async function getBuildAssemblyList({
     return null;
   }
 
-  const rawLocations = await getStorageLocations(workspaceId);
+  const rawLocations = await getStorageLocations(workspaceId, db);
   const locationPathsById = buildStorageLocationPaths(rawLocations);
   const withPath = (location: { id: string; name: string } | null): BuildLocationRef | null =>
     location ? { ...location, path: locationPathsById.get(location.id) ?? location.name } : null;

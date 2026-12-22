@@ -7,17 +7,9 @@ import {
   getCurrentSession,
   getCurrentWorkspaceContextBySlug
 } from "@/server/auth/currentContext";
-import { getManufacturerSuggestionsForPartForm } from "@/server/organizations/organizations";
-import { getWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
-import { getPartCategoriesForPartForm } from "@/server/parts/categories";
-import { getLocationsForWorkspace } from "@/server/inventory/locationActions";
+import { supplierProviderToKey } from "@/server/integrations/providerSettings";
 import { getPartsList } from "@/server/parts/getParts";
-import {
-  getEffectivePartCategoryAttributes,
-  getEffectiveWorkspaceAttributes
-} from "@/server/parts/attributes";
-import { getWorkspaceAttributes } from "@/server/parts/attributeMutations";
-import { getUnitsForWorkspace } from "@/server/units/getUnits";
+import { getPartFormData } from "@/server/parts/partFormData";
 
 export const dynamic = "force-dynamic";
 
@@ -339,65 +331,17 @@ export default async function PartsPage({
     notFound();
   }
 
-  const { page, isDatabaseAvailable } = await getPartsList(context);
-  const [
-    partCategories,
-    manufacturerSuggestions,
-    workspaceAttributes,
-    globalWorkspaceAttributesForMatching,
-    units,
-    locationsResult
-  ] =
-    isDatabaseAvailable
-    ? await Promise.all([
-        getPartCategoriesForPartForm(context).catch(() => []),
-        getManufacturerSuggestionsForPartForm({
-          userId: context.user.id,
-          workspaceId: context.workspace.id
-        }).catch(() => []),
-        getWorkspaceAttributes(context.workspace.id).catch(() => []),
-        getEffectiveWorkspaceAttributes({
-          workspaceId: context.workspace.id
-        })
-          .then((attributes) =>
-            attributes.map((effectiveAttribute) => ({
-              id: effectiveAttribute.attribute.id,
-              name: effectiveAttribute.attribute.name,
-              description: effectiveAttribute.attribute.description,
-              type: effectiveAttribute.attribute.type,
-              baseUnitSymbol: effectiveAttribute.attribute.baseUnitSymbol,
-              choiceOptions: effectiveAttribute.attribute.choiceOptions
-            }))
-          )
-          .catch(() => []),
-        getUnitsForWorkspace(context.workspace.id).catch(() => []),
-        getLocationsForWorkspace({ workspaceSlug }).catch(() => null)
-      ])
-    : [[], [], [], [], [], null];
-  const locations = locationsResult?.ok ? locationsResult.data : [];
-  const categoryAttributesByCategoryId = isDatabaseAvailable
-    ? Object.fromEntries(
-        await Promise.all(
-          partCategories.map(async (category) => [
-            category.id,
-            category.isAssignable
-              ? await getEffectivePartCategoryAttributes({
-                  workspaceId: context.workspace.id,
-                  categoryId: category.id
-                }).catch(() => [])
-              : []
-          ])
-        )
-      )
-    : {};
+  // Without the permission nothing is read, and the list is shown empty.
+  const [{ page, isDatabaseAvailable }, formData] = await Promise.all([
+    getPartsList(context),
+    actorHasPermission(context, "parts:read") ? getPartFormData(context).catch(() => null) : null
+  ]);
+  const { activeSupplierProvider } = context.workspace;
   const resolvedSearchParams = await searchParams;
   const partDialogOpen = resolvedSearchParams?.partDialog === "open";
   const partEditDialog = resolvedSearchParams?.partEditDialog;
   const initialSelectedPartId = resolvedSearchParams?.selectedPartId;
   const initialPinnedId = resolvedSearchParams?.pinnedId;
-  const activeSupplierProvider = isDatabaseAvailable
-    ? await getWorkspaceActiveSupplierProvider(context.workspace.id).catch(() => null)
-    : null;
   const [
     canReadInventory,
     canWriteInventory,
@@ -431,16 +375,16 @@ export default async function PartsPage({
         isDatabaseAvailable={isDatabaseAvailable}
         partDialogOpen={partDialogOpen}
         partEditDialog={partEditDialog}
-        partCategories={partCategories}
-        locations={locations}
-        categoryAttributesByCategoryId={categoryAttributesByCategoryId}
-        manufacturerSuggestions={manufacturerSuggestions}
-        workspaceAttributes={workspaceAttributes}
-        units={units}
-        globalWorkspaceAttributesForMatching={globalWorkspaceAttributesForMatching}
+        partCategories={formData?.partCategories ?? []}
+        locations={formData?.locations ?? []}
+        categoryAttributesByCategoryId={formData?.categoryAttributesByCategoryId ?? {}}
+        manufacturerSuggestions={formData?.manufacturerSuggestions ?? []}
+        workspaceAttributes={formData?.workspaceAttributes ?? []}
+        units={formData?.units ?? []}
+        globalWorkspaceAttributesForMatching={formData?.globalWorkspaceAttributesForMatching ?? []}
         initialPage={page}
         workspaceSlug={workspaceSlug}
-        activeSupplierProvider={activeSupplierProvider}
+        activeSupplierProvider={activeSupplierProvider && supplierProviderToKey[activeSupplierProvider]}
         canReadInventory={canReadInventory}
         canWriteInventory={canWriteInventory}
         canReadShoppingLists={canReadShoppingLists}

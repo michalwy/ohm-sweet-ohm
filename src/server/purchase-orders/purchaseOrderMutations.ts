@@ -2,7 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
-import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
+import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
@@ -284,6 +284,14 @@ export async function getPurchaseOrders(
   workspaceId: string,
   input: PurchaseOrdersPageInput = {}
 ): Promise<ListPage<PurchaseOrderSummary>> {
+  return readWorkspace(workspaceId, (db) => readPurchaseOrders(db, workspaceId, input));
+}
+
+async function readPurchaseOrders(
+  db: Prisma.TransactionClient,
+  workspaceId: string,
+  input: PurchaseOrdersPageInput
+): Promise<ListPage<PurchaseOrderSummary>> {
   const size = getListPageSize(input.pageSize);
   const sortBy = input.sortBy ?? "createdAt";
   const dir = input.sortDirection ?? (sortBy === "createdAt" ? "desc" : "asc");
@@ -328,13 +336,13 @@ export async function getPurchaseOrders(
     whereClauses.length > 1 ? { AND: whereClauses } : baseWhere;
   const hasFilters = whereClauses.length > 1;
 
-  const totalCount = await workspaceDb(workspaceId).purchaseOrder.count({ where: baseWhere });
+  const totalCount = await db.purchaseOrder.count({ where: baseWhere });
   const filteredCount = hasFilters
-    ? await workspaceDb(workspaceId).purchaseOrder.count({ where: filteredWhere })
+    ? await db.purchaseOrder.count({ where: filteredWhere })
     : totalCount;
 
   if (input.pinnedId) {
-    const order = await workspaceDb(workspaceId).purchaseOrder.findFirst({
+    const order = await db.purchaseOrder.findFirst({
       where: { id: input.pinnedId, workspaceId },
       select: orderSelectShape
     });
@@ -352,7 +360,7 @@ export async function getPurchaseOrders(
 
     // Read in id order and sorted with id as the tie-break, so every page sees the same order and
     // equal rows neither repeat nor drop out between pages (#464).
-    const all = await workspaceDb(workspaceId).purchaseOrder.findMany({
+    const all = await db.purchaseOrder.findMany({
       where: filteredWhere,
       orderBy: { id: "asc" },
       select: orderSelectShape
@@ -377,7 +385,7 @@ export async function getPurchaseOrders(
     const offset = cursor?.offset ?? 0;
     const col = sortBy as "totalNetValue" | "totalGrossValue" | "totalNetValuePrimary" | "totalGrossValuePrimary";
 
-    const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
+    const rows = await db.purchaseOrder.findMany({
       where: filteredWhere,
       orderBy: [{ [col]: { sort: dir === "asc" ? "asc" : "desc", nulls: "last" } }, { id: "asc" }],
       skip: offset,
@@ -396,7 +404,7 @@ export async function getPurchaseOrders(
     const cursor = decodeListCursor<OffsetCursor>(input.cursor);
     const offset = cursor?.offset ?? 0;
 
-    const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
+    const rows = await db.purchaseOrder.findMany({
       where: filteredWhere,
       orderBy: [{ receivedAt: { sort: dir === "asc" ? "asc" : "desc", nulls: "last" } }, { id: "asc" }],
       skip: offset,
@@ -414,7 +422,7 @@ export async function getPurchaseOrders(
   if (sortBy === "supplierName") {
     const cursor = decodeListCursor<SupplierNameCursor>(input.cursor);
 
-    const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
+    const rows = await db.purchaseOrder.findMany({
       where: {
         ...filteredWhere,
         ...(cursor ? {
@@ -459,7 +467,7 @@ export async function getPurchaseOrders(
             ]
           : [{ orderNumber: { lt: cursor.orderNumber } }, { orderNumber: cursor.orderNumber, id: idAfter }];
 
-    const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
+    const rows = await db.purchaseOrder.findMany({
       where: cursor ? { AND: [filteredWhere, { OR: after }] } : filteredWhere,
       orderBy: [{ orderNumber: { sort: dir, nulls: dir === "asc" ? "last" : "first" } }, { id: dir }],
       take: size + 1,
@@ -480,7 +488,7 @@ export async function getPurchaseOrders(
   const cursor = decodeListCursor<CreatedAtCursor>(input.cursor);
   const createdAtDir = dir === "asc" ? "asc" : "desc";
 
-  const rows = await workspaceDb(workspaceId).purchaseOrder.findMany({
+  const rows = await db.purchaseOrder.findMany({
     where: {
       ...filteredWhere,
       ...(cursor ? {
