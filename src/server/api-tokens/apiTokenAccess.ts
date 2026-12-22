@@ -14,9 +14,9 @@ import { prisma } from "@/server/db/prisma";
 
 /**
  * The connection of a raw API token: `null` for a malformed, unknown or expired token, and for one
- * whose scope reaches no active workspace of its user (archived or left) — refused like an invalid
- * token, as a token whose one workspace was archived or left always was. A token that resolves has
- * its last-used time recorded.
+ * of a deleted account. A token whose workspaces are all archived or left is still valid: it reaches
+ * none, and each call that needs one says why (#586). A token that resolves has its last-used time
+ * recorded.
  */
 export async function resolveApiTokenConnection(value: string): Promise<ScopedConnection | null> {
   const verified = await verifyApiToken(value);
@@ -40,9 +40,7 @@ export async function resolveApiTokenConnection(value: string): Promise<ScopedCo
     feedbackTriage: verified.feedbackTriage
   });
 
-  if (connection) {
-    await recordApiTokenUse(verified.tokenId);
-  }
+  await recordApiTokenUse(verified.tokenId);
 
   return connection;
 }
@@ -50,9 +48,10 @@ export async function resolveApiTokenConnection(value: string): Promise<ScopedCo
 /**
  * The actor for a raw API token that reaches exactly one workspace (#273): the token's user there,
  * with the token's set intersected with the user's roles. `null` when `resolveApiTokenConnection`
- * refuses the token, and for a token that reaches several workspaces, whose callers must name one
- * (the MCP `workspace` argument, the REST workspace header). Archived workspaces are never reached,
- * whatever `allowArchived` says: workspace lifecycle actions act for the user (ADR 0032 § 3).
+ * refuses the token, for a token that reaches no active workspace, and for one that reaches
+ * several, whose callers must name one (the MCP `workspace` argument, the REST workspace header).
+ * Archived workspaces are never reached, whatever `allowArchived` says: workspace lifecycle actions
+ * act for the user (ADR 0032 § 3).
  */
 export async function resolveTokenActor(
   value: string,

@@ -89,8 +89,11 @@ curl -H "Authorization: Bearer oso_…" -H "OSO-Workspace: home-lab" \
   that workspace.
 - A token that reaches **several** must send it: a request without it is refused with
   `400 workspace-required`, whose message lists the workspaces the token reaches.
-- A workspace the token does not reach — not chosen, archived, left, or not existing — is
+- A workspace the token does not reach — not chosen, left, or not existing — is
   `404 workspace-not-found`, all alike.
+- One of the token's workspaces that is archived is `409 workspace-archived`, and one that is being
+  deleted `409 workspace-deletion-scheduled`. The token stays valid: `/me` and `/workspaces` still
+  answer, and an archived workspace can be used again once an administrator of it restores it.
 - The endpoints that act for you rather than in a workspace — `/me`, `/workspaces` and your display
   preferences — take no header. `GET /workspaces` lists only the workspaces the token reaches, and
   it can archive or restore only those.
@@ -163,10 +166,10 @@ client for your language. It always describes the version of OSO you are running
   | Status | Meaning |
   | --- | --- |
   | 400 | The input is not valid (`invalid-input`, with `issues` naming each field) or not acceptable, or the token reaches several workspaces and the request named none (`workspace-required`). |
-  | 401 | No valid token: it is missing, mistyped, revoked or expired, or every workspace it reaches is archived or left. |
+  | 401 | No valid token: it is missing, mistyped, revoked or expired. |
   | 403 | The token, or your role in the workspace of the request, lacks the permission this needs (`permission-denied`). |
   | 404 | No such record **in the workspace of the request**, or no such workspace for the token (`workspace-not-found`). |
-  | 409 | The request is valid, but the record's current state does not allow it. |
+  | 409 | The request is valid, but the record's current state does not allow it, or the workspace of the request is archived (`workspace-archived`) or being deleted (`workspace-deletion-scheduled`). |
   | 502 | DigiKey or TME did not answer a supplier search made for you (`token-request-failed`, `search-request-failed`). |
 
 - **Request ids make a retry safe where a repeat would book twice.** Most calls are safe to send
@@ -292,7 +295,8 @@ nothing more, as before. When it reaches several, each tool takes a `workspace` 
 workspace's slug (as in its address, `/w/<slug>`) or id — and the assistant names the workspace you
 mean; ask it *"Which OSO workspaces can you reach?"* and it lists them (`whoami`). A call that
 names no workspace is refused with the list, and a workspace outside the connector's choice is
-refused as if it did not exist. `list_workspaces` lists only the workspaces the connector reaches,
+refused as if it did not exist. A call for one of its workspaces that is archived or being deleted is
+refused with that reason, and the connector stays connected. `list_workspaces` lists only the workspaces the connector reaches,
 with what it may do in each, and it can archive or restore only those.
 
 #### When OSO asks you during a call
@@ -536,8 +540,12 @@ token was **last used**.
 - **`workspace-required`** — the token or connector reaches several workspaces and the call named
   none: send the `OSO-Workspace` header, or ask the assistant to say which workspace it means.
   **`workspace-not-found`** — the workspace named is not one the token or connector was given (or
-  it is archived, or you left it). A token's workspaces cannot be changed: create a new token. A
+  you left it). A token's workspaces cannot be changed: create a new token. A
   connector's change when you connect it again.
+- **`workspace-archived`**, **`workspace-deletion-scheduled`** — the workspace is archived, or being
+  deleted for good. The token or connector is fine; connecting it again changes nothing. An
+  administrator of an archived workspace can restore it on the **Workspaces** page; one being deleted
+  cannot be restored.
 - **400 `missing-credentials` on a supplier search** — the workspace has no active supplier, or its
   credentials are not set: an owner sets them in **Settings → Integrations** (never through the API).
 - **The claude.ai connector does not connect** — claude.ai must reach your OSO address from the

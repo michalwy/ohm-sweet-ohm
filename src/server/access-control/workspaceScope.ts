@@ -55,6 +55,32 @@ export async function listScopeWorkspaces(credential: ScopedCredential): Promise
   return memberships.map(({ workspace }) => workspace);
 }
 
+/** An archived workspace of the scope; `deleting` once its deletion is scheduled (ADR 0016). */
+export type ArchivedScopeWorkspace = WorkspaceSummary & { deleting: boolean };
+
+/**
+ * The archived workspaces of the scope the user is still a member of, oldest membership first. A
+ * call never acts in one; it is told that this is why it was refused (#586).
+ */
+export async function listArchivedScopeWorkspaces(
+  credential: ScopedCredential
+): Promise<ArchivedScopeWorkspace[]> {
+  const memberships = await userDb(credential.user.id).workspaceMember.findMany({
+    where: {
+      userId: credential.user.id,
+      workspace: { archivedAt: { not: null } },
+      ...(credential.allWorkspaces ? {} : { workspaceId: { in: [...credential.workspaceIds] } })
+    },
+    orderBy: { createdAt: "asc" },
+    select: { workspace: { select: { id: true, name: true, slug: true, deletionScheduledAt: true } } }
+  });
+
+  return memberships.map(({ workspace: { deletionScheduledAt, ...workspace } }) => ({
+    ...workspace,
+    deleting: deletionScheduledAt !== null
+  }));
+}
+
 /**
  * The credential as its user in one workspace: its permission set intersected with the user's roles
  * there, through the same `resolveMemberActor` a session uses. `null` outside the scope, for a
@@ -109,25 +135,26 @@ export function scopedUserActor(
  */
 export type ScopedConnection = {
   userActor: UserActor;
-  /** The active workspaces a workspace operation may act in, oldest membership first. */
+  /** The active workspaces a workspace operation may act in, oldest membership first; may be none. */
   reachable: readonly WorkspaceSummary[];
+  /** The archived ones of the scope, read only to say why a call was refused (#586). */
+  listArchived: () => Promise<ArchivedScopeWorkspace[]>;
   /** The caller in one reachable workspace; `null` when it can no longer act there. */
   actorIn: (workspaceId: string) => Promise<WorkspaceActor | null>;
 };
 
-/** The connection of a credential; `null` when its scope reaches no active workspace of its user. */
-export async function openScopedConnection(
-  credential: ScopedCredential
-): Promise<ScopedConnection | null> {
+/**
+ * The connection of a credential already found valid. A scope that reaches no active workspace is
+ * still a connection (#586): each call that needs a workspace is refused with the reason, since a
+ * 401 would tell the client that the credential itself is no good and make it ask for a new sign-in.
+ */
+export async function openScopedConnection(credential: ScopedCredential): Promise<ScopedConnection> {
   const reachable = await listScopeWorkspaces(credential);
-
-  if (reachable.length === 0) {
-    return null;
-  }
 
   return {
     userActor: scopedUserActor(credential, reachable),
     reachable,
+    listArchived: () => listArchivedScopeWorkspaces(credential),
     actorIn: (workspaceId) => resolveScopedWorkspaceActor(credential, workspaceId)
   };
 }

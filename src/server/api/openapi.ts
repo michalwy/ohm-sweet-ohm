@@ -43,7 +43,7 @@ const errorResponses: Record<string, { description: string; when: (endpoint: Res
     when: () => true
   },
   "401": {
-    description: "The bearer token is missing, malformed, unknown, revoked or expired, or none of its workspaces is active.",
+    description: "The bearer token is missing, malformed, unknown, revoked or expired.",
     when: () => true
   },
   "403": {
@@ -54,7 +54,11 @@ const errorResponses: Record<string, { description: string; when: (endpoint: Res
     description: `Nothing with that id exists in the workspace of the request, or the \`${WORKSPACE_HEADER}\` header names no workspace the token reaches (\`workspace-not-found\`).`,
     when: () => true
   },
-  "409": { description: "The current state of the workspace forbids the operation.", when: (endpoint) => endpoint.method !== "get" }
+  "409": {
+    description:
+      "The current state of the workspace forbids the operation, or the workspace of the request is archived (`workspace-archived`) or being deleted (`workspace-deletion-scheduled`).",
+    when: (endpoint) => endpoint.method !== "get" || endpoint.actsFor !== "user"
+  }
 };
 
 /**

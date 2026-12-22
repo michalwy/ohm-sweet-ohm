@@ -126,6 +126,24 @@ async function mcpStatus(accessToken: string | null) {
   return response;
 }
 
+/** The code of the error a workspace tool is refused with, or null when the call works. */
+async function toolErrorCode(accessToken: string): Promise<string | null> {
+  const response = await mcpPost(
+    new Request(urls.resource, {
+      method: "POST",
+      headers: {
+        ...bearer(accessToken),
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream"
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_organizations", arguments: {} } })
+    })
+  );
+  const { result } = (await response.json()) as { result: { isError?: boolean; content: { text: string }[] } };
+
+  return result.isError ? (JSON.parse(result.content[0].text) as { error: { code: string } }).error.code : null;
+}
+
 describe("Remote MCP connector: OAuth 2.1 (#322)", () => {
   test("discovery: protected-resource and authorization-server metadata, and the 401 challenge", async () => {
     for (const get of [protectedResourceGet, protectedResourceMcpGet]) {
@@ -404,7 +422,7 @@ describe("Remote MCP connector: OAuth 2.1 (#322)", () => {
     assert.equal((await mcpStatus(ok.body.access_token)).status, 401);
   });
 
-  test("re-approval moves the grant and ends earlier tokens; archived workspaces and lost membership refuse", async () => {
+  test("re-approval moves the grant and ends earlier tokens; an archived workspace or a lost membership refuses the call, not the token (#586)", async () => {
     const first = await createApiTestWorkspace("oauth-move-a");
     const owner = first.owner;
     const second = await createApiTestWorkspace("oauth-move-b");
@@ -442,13 +460,15 @@ describe("Remote MCP connector: OAuth 2.1 (#322)", () => {
     assert.deepEqual(apps[0].workspaces.map(({ id }) => id), [second.workspace.id]);
 
     await prisma.workspace.update({ where: { id: second.workspace.id }, data: { archivedAt: new Date() } });
-    assert.equal((await mcpStatus(tokensB.body.access_token)).status, 401);
+    assert.equal((await mcpStatus(tokensB.body.access_token)).status, 200);
+    assert.equal(await toolErrorCode(tokensB.body.access_token), "workspace-archived");
 
     await prisma.workspace.update({ where: { id: second.workspace.id }, data: { archivedAt: null } });
-    assert.equal((await mcpStatus(tokensB.body.access_token)).status, 200);
+    assert.equal(await toolErrorCode(tokensB.body.access_token), null);
 
     await prisma.workspaceMember.deleteMany({ where: { userId: owner.id, workspaceId: second.workspace.id } });
-    assert.equal((await mcpStatus(tokensB.body.access_token)).status, 401);
+    assert.equal((await mcpStatus(tokensB.body.access_token)).status, 200);
+    assert.equal(await toolErrorCode(tokensB.body.access_token), "workspace-not-found");
   });
 
   test("personal API tokens keep working on /api/mcp", async () => {

@@ -464,7 +464,7 @@ describe("REST /api/v1/workspaces", () => {
     assert.equal(await errorCode(blank), "missing-name");
   });
 
-  test("archiving the token's own workspace ends the token", async () => {
+  test("archiving the token's own workspace leaves the token valid, and it can restore the workspace (#586)", async () => {
     const { workspace, readWrite } = await setup("ws-archive-self");
 
     const archived = await archiveWorkspace(
@@ -477,7 +477,15 @@ describe("REST /api/v1/workspaces", () => {
 
     const after = await getMe(new Request(`${base}/me`, { headers: bearer(readWrite) }), noParams);
 
-    assert.equal(after.status, 401);
+    assert.equal(after.status, 200);
+    assert.deepEqual(((await after.json()) as { workspaces: unknown[] }).workspaces, []);
+
+    const restored = await restoreWorkspace(
+      jsonRequest(`${base}/workspaces/${workspace.id}/restore`, "POST", readWrite, {}),
+      params(workspace.id)
+    );
+
+    assert.equal(restored.status, 200);
   });
 
   test("a workspace whose deletion is scheduled cannot be restored", async () => {

@@ -241,10 +241,9 @@ describe("the provider's access tokens (#555, ADR 0045 § 7)", () => {
     assert.deepEqual(archived.workspaces.map(({ slug }) => slug), [first.workspace.slug]);
   });
 
-  test("a token for a workspace it does not name, an expired one, another issuer's or another audience's is refused, over both surfaces", async () => {
+  test("an expired token, one without a claim it needs, another issuer's or another audience's is refused, over both surfaces", async () => {
     const who = person("refused");
     await createMember(who, "refused");
-    const stranger = await createMember(person("refused-stranger"), "refused-stranger");
 
     const refusedOn = async (surface: "api" | "mcp", options: AccessTokenOptions = {}, audience?: string | string[]) => {
       const value = await token(who, audience ?? (surface === "api" ? API_AUDIENCE : MCP_AUDIENCE), options);
@@ -253,7 +252,6 @@ describe("the provider's access tokens (#555, ADR 0045 § 7)", () => {
     };
 
     const cases: Array<[string, AccessTokenOptions, string | string[] | undefined]> = [
-      ["names only another person's workspace", { workspaces: [stranger.workspace.slug] }, undefined],
       ["expired", { issuedAt: -600, lifetime: 300 }, undefined],
       ["another issuer", { claims: { iss: "https://other-issuer.example.test" } }, undefined],
       ["another audience", {}, "https://elsewhere.example.test/api"],
@@ -333,6 +331,87 @@ describe("the provider's access tokens (#555, ADR 0045 § 7)", () => {
 
     await app.prisma.user.update({ where: { id: user.id }, data: { deletedAt: new Date() } });
     assert.equal((await me(value)).status, 401);
+  });
+
+  test("a valid token that names only another person's workspace reaches nothing, and is told no more than that", async () => {
+    const who = person("foreign-only");
+    await createMember(who, "foreign-only");
+    const stranger = await createMember(person("foreign-stranger"), "foreign-stranger");
+    const value = await token(who, MCP_AUDIENCE, { workspaces: [stranger.workspace.slug] });
+
+    const whoami = (await callTool(value, "whoami")).result?.structuredContent as unknown as Me;
+    assert.deepEqual(whoami.workspaces, []);
+
+    const listed = (await callTool(value, "list_workspaces", { includeArchived: true })).result?.structuredContent as { items: unknown[] };
+    assert.deepEqual(listed.items, []);
+
+    for (const args of [{ workspace: stranger.workspace.slug }, { workspace: stranger.workspace.id }, {}]) {
+      const { result } = await callTool(value, "list_organizations", args);
+      assert.equal(result?.isError, true);
+      assert.match(result?.content?.[0]?.text ?? "", /"workspace-not-found"/);
+      assert.doesNotMatch(result?.content?.[0]?.text ?? "", new RegExp(stranger.workspace.slug));
+    }
+
+    const overRest = await token(who, API_AUDIENCE, { workspaces: [stranger.workspace.slug] });
+    const response = await app.organizationsPost(
+      rest(overRest, "/api/v1/organizations", { method: "POST", body: { name: "Org", roles: ["manufacturer"] } })
+    );
+    assert.equal(response.status, 404);
+  });
+
+  test("a token whose only workspace is archived or being deleted stays valid: the call is refused, not the token (#586)", async () => {
+    const who = person("archived-only");
+    const { workspace } = await createMember(who, "archived-only");
+    const stranger = await createMember(person("archived-stranger"), "archived-stranger");
+    const overMcp = await token(who, MCP_AUDIENCE, { workspaces: [workspace.slug, stranger.workspace.slug] });
+    const overRest = await token(who, API_AUDIENCE, { workspaces: [workspace.slug, stranger.workspace.slug] });
+    const refusal = async (args: Record<string, unknown>) => {
+      const { result } = await callTool(overMcp, "list_organizations", args);
+      assert.equal(result?.isError, true);
+      return (JSON.parse(result?.content?.[0]?.text ?? "{}") as { error: { code: string; message: string } }).error;
+    };
+    const restRefusal = async (named?: string) => {
+      const response = await app.organizationsPost(
+        rest(overRest, "/api/v1/organizations", { method: "POST", workspace: named, body: { name: "Org", roles: ["manufacturer"] } })
+      );
+      return { status: response.status, error: ((await response.json()) as { error: { code: string; message: string } }).error };
+    };
+
+    await app.prisma.workspace.update({ where: { id: workspace.id }, data: { archivedAt: new Date() } });
+
+    // The connection stays up: the client can still connect, list the tools and ask who it is.
+    assert.equal((await mcp(overMcp, "tools/list")).status, 200);
+    const whoami = (await callTool(overMcp, "whoami")).result?.structuredContent as unknown as Me;
+    assert.deepEqual(whoami.workspaces, []);
+    assert.deepEqual(((await (await me(overRest)).json()) as Me).workspaces, []);
+
+    for (const named of [workspace.slug, workspace.id, undefined]) {
+      const error = await refusal(named === undefined ? {} : { workspace: named });
+      assert.equal(error.code, "workspace-archived");
+      assert.match(error.message, /is archived/);
+      const overHttp = await restRefusal(named);
+      assert.equal(overHttp.status, 409);
+      assert.equal(overHttp.error.code, "workspace-archived");
+    }
+
+    await app.prisma.workspace.update({ where: { id: workspace.id }, data: { deletionScheduledAt: new Date() } });
+
+    const deleting = await refusal({ workspace: workspace.slug });
+    assert.equal(deleting.code, "workspace-deletion-scheduled");
+    assert.match(deleting.message, /being deleted/);
+    assert.equal((await restRefusal(workspace.slug)).status, 409);
+
+    // Another person's workspace is told apart from one that does not exist by nobody, archived or not.
+    const unknown = await refusal({ workspace: `no-such-workspace-${suffix}` });
+    assert.equal(unknown.code, "workspace-not-found");
+    assert.deepEqual(await refusal({ workspace: stranger.workspace.slug }), unknown);
+    await app.prisma.workspace.update({ where: { id: stranger.workspace.id }, data: { archivedAt: new Date() } });
+    assert.deepEqual(await refusal({ workspace: stranger.workspace.slug }), unknown);
+    assert.deepEqual(await refusal({ workspace: stranger.workspace.id }), unknown);
+
+    // A token that is not valid is still refused as one, for the same person.
+    const expired = await token(who, MCP_AUDIENCE, { workspaces: [workspace.slug], issuedAt: -600, lifetime: 300 });
+    assert.equal((await mcp(expired, "tools/list")).status, 401);
   });
 
   test("the row follows a verified email and a name the token carries", async () => {

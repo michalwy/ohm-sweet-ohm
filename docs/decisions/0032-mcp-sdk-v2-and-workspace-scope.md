@@ -231,8 +231,16 @@ to a call.
   is *not found*, it does not count when the argument is left out, and `whoami` leaves it out.
   `list_workspaces` with `includeArchived` lists it with no permissions, and `restore_workspace`
   restores it, both because it is in the scope.
+  *Amended 2026-12-22 (#586)*: a call that names it, or names none while the connection reaches no
+  active workspace, is refused as `workspace-archived`, or `workspace-deletion-scheduled` once its
+  deletion is scheduled (409 over REST), so the caller learns why. Only a workspace of the scope that
+  the user is still a member of is told apart this way; any other stays *not found*.
 - **A connection whose scope reaches no active workspace** (all of them archived or left) is
   answered 401, as a one-workspace grant whose workspace was archived or left always was.
+  *Superseded 2026-12-22 (#586)*: the credential is valid, so it is accepted. The connection reaches
+  no workspace, `whoami` says so, and each call that needs one is refused with the reason. An MCP
+  client takes a 401 for the end of the connection and asks for a new sign-in, which cannot help. A
+  401 now means only that the credential itself is not valid.
 - **Operations that act for the user** are marked as such in their implementation
   (`implementUserOperation`); the MCP adapter offers every other tool the `workspace` argument and
   resolves the caller in that workspace per call, before the operation's own checks. For a connected
@@ -271,7 +279,8 @@ credentials (`src/server/access-control/workspaceScope.ts`):
   token's one workspace. Each is something the app lets every signed-in user do, or checks the
   instance administrator itself.
 - **A token whose scope reaches no active workspace** is refused with 401, as a token whose one
-  workspace was archived or left always was.
+  workspace was archived or left always was. *Superseded 2026-12-22 (#586)*, as for a connected app
+  above.
 
 ### 4. What stays the app's own code
 
