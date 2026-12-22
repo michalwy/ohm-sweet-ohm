@@ -82,8 +82,9 @@ export type WorkspaceArgumentResult =
  *
  * - left out: the only workspace reached; with several, `workspace-required`, listing them;
  * - a slug or id of a workspace reached: that one, also when it could have been left out;
- * - anything else: `workspace-not-found` — a workspace outside the scope, one the user left, an
- *   archived one and one that does not exist are told apart by nobody.
+ * - anything else: `workspace-not-found` — a workspace outside the scope, one the user left and one
+ *   that does not exist are told apart by nobody. For an archived one of the scope,
+ *   `explainArchivedWorkspace` then says so.
  */
 export function chooseCallWorkspace(
   reachable: readonly WorkspaceChoice[],
@@ -133,6 +134,42 @@ export function chooseCallWorkspace(
   const workspace = reachable.find(({ id, slug }) => id === argument || slug === argument);
 
   return workspace ? { ok: true, workspace } : { ok: false, error: workspaceNotFoundError(source) };
+}
+
+/**
+ * Why a call `chooseCallWorkspace` found no workspace for was refused, when the reason is an
+ * archived workspace of the connection's own scope (#586): the one the call names, or, for a call
+ * that names none, those that are all the connection reaches. `null` when that is not the reason.
+ * `archived` holds only workspaces the user is a member of and the connection was given, so nothing
+ * is told about any other.
+ */
+export function explainArchivedWorkspace(
+  archived: readonly (WorkspaceChoice & { deleting: boolean })[],
+  argument: unknown,
+  source: WorkspaceChoiceSource = "argument"
+): OperationError | null {
+  const meant =
+    argument === undefined
+      ? archived
+      : archived.filter(({ id, slug }) => id === argument || slug === argument);
+
+  if (meant.length === 0) {
+    return null;
+  }
+
+  const restorable = meant.some(({ deleting }) => !deleting);
+  const states = meant
+    .map(({ slug, name, deleting }) => `${slug} (${name}) is ${deleting ? "being deleted" : "archived"}`)
+    .join(", ");
+  const reason = argument === undefined ? `${sourceWording[source].caller} no active workspace: ${states}.` : `The workspace ${states}.`;
+
+  return {
+    code: restorable ? "workspace-archived" : "workspace-deletion-scheduled",
+    message: restorable
+      ? `${reason} An archived workspace can be used again once an administrator of it restores it.`
+      : `${reason} It cannot be used or restored.`,
+    details: { workspaces: meant.map(({ slug }) => slug).join(", ") }
+  };
 }
 
 export function workspaceNotFoundError(source: WorkspaceChoiceSource = "argument"): OperationError {

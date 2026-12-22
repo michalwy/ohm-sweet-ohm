@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 
 import {
   chooseCallWorkspace,
+  explainArchivedWorkspace,
   splitWorkspaceArgument,
   withWorkspaceArgument
 } from "../../src/server/mcp/workspaceArgument";
@@ -48,6 +49,34 @@ describe("the MCP workspace argument (#348)", () => {
       assert.equal(invalid.error.code, "invalid-input");
       assert.equal(invalid.error.issues?.[0].path, "workspace");
     }
+  });
+
+  test("an archived workspace of the scope is named as the reason, and nothing else is (#586)", () => {
+    const archived = [{ ...lab, deleting: false }, { ...home, deleting: true }];
+
+    assert.equal(explainArchivedWorkspace(archived, "elsewhere"), null);
+    assert.equal(explainArchivedWorkspace([], undefined), null);
+
+    for (const named of ["lab", "ws_lab"]) {
+      assert.deepEqual(explainArchivedWorkspace(archived, named), {
+        code: "workspace-archived",
+        message:
+          "The workspace lab (Lab) is archived. An archived workspace can be used again once an administrator of it restores it.",
+        details: { workspaces: "lab" }
+      });
+    }
+
+    assert.deepEqual(explainArchivedWorkspace(archived, "home", "header"), {
+      code: "workspace-deletion-scheduled",
+      message: "The workspace home (Home) is being deleted. It cannot be used or restored.",
+      details: { workspaces: "home" }
+    });
+    assert.deepEqual(explainArchivedWorkspace(archived, undefined, "header"), {
+      code: "workspace-archived",
+      message:
+        "This token reaches no active workspace: lab (Lab) is archived, home (Home) is being deleted. An archived workspace can be used again once an administrator of it restores it.",
+      details: { workspaces: "lab, home" }
+    });
   });
 
   test("the argument is the adapter's: added to a tool's schema, taken out of its arguments", () => {

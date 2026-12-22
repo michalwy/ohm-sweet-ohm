@@ -361,8 +361,10 @@ describe("workspace members over the REST API (#58)", () => {
     );
     assert.equal(await rolesOf(workspace.id, reader.id), null);
 
-    // Removed: the next request is refused.
-    assert.equal((await listMembersRoute(rest("/workspace/members", "GET", readerToken), noParams)).status, 401);
+    // Removed: the next request is refused, as for a workspace that does not exist.
+    const afterRemoval = await listMembersRoute(rest("/workspace/members", "GET", readerToken), noParams);
+    assert.equal(afterRemoval.status, 404);
+    assert.equal(await restError(afterRemoval), "workspace-not-found");
     assert.deepEqual(await rolesOf(workspace.id, owner.id), ["owner"]);
   });
 

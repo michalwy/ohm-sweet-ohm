@@ -21,10 +21,11 @@ import {
   actorHasPermission,
   isWorkspaceActor,
   type UserActor,
-  type WorkspaceActor,
-  type WorkspaceSummary
+  type WorkspaceActor
 } from "@/server/access-control/actor";
+import type { ScopedConnection } from "@/server/access-control/workspaceScope";
 import { resolveApiTokenConnection } from "@/server/api-tokens/apiTokenAccess";
+import { resolveCallActor } from "@/server/api/callWorkspace";
 import { executeOperation } from "@/server/api/execute";
 import {
   getOperationJsonSchemas,
@@ -38,6 +39,7 @@ import { resolveProviderTokenConnection } from "@/server/auth/providerAccessToke
 import { currentUnauthorizedFailure, jsonResponse } from "@/server/api/rest";
 import {
   connectedAppUserActor,
+  listConnectedAppArchivedWorkspaces,
   listConnectedAppWorkspaces,
   resolveConnectedAppWorkspaceActor
 } from "@/server/oauth/connectedAppAccess";
@@ -85,12 +87,7 @@ import {
   readElicitation,
   supplyExchangeRate
 } from "@/server/mcp/elicitation";
-import {
-  chooseCallWorkspace,
-  splitWorkspaceArgument,
-  withWorkspaceArgument,
-  workspaceNotFoundError
-} from "@/server/mcp/workspaceArgument";
+import { splitWorkspaceArgument, withWorkspaceArgument } from "@/server/mcp/workspaceArgument";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 /**
@@ -187,20 +184,8 @@ export async function handleMcpRequest(
   });
 }
 
-/**
- * Who a request was authenticated as (#348): the caller as its user, the workspaces its tools can
- * act in, and how to resolve it in one of them for one call.
- */
-type McpConnection = {
-  userActor: UserActor;
-  /** The active workspaces a workspace tool may act in, oldest membership first. */
-  reachable: readonly WorkspaceSummary[];
-  /** The caller in one reachable workspace; `null` when it can no longer act there. */
-  actorIn: (workspaceId: string) => Promise<WorkspaceActor | null>;
-};
-
 /** A connection and the tools offered to it: what the factory needs. */
-type McpCaller = McpConnection & { tools: readonly McpTool[]; skills: McpSkills };
+type McpCaller = ScopedConnection & { tools: readonly McpTool[]; skills: McpSkills };
 
 const CALLER = "ohmSweetOhmCaller";
 
@@ -263,10 +248,11 @@ async function serveLegacyRequest(request: Request, caller: McpCaller) {
  * - In external identity mode, only the provider's access token (#555, ADR 0045 § 7), reaching the
  *   workspaces it names.
  *
- * Each is refused like an invalid token when its scope reaches no active workspace of its user,
- * as a credential whose one workspace was archived or left always was.
+ * Null, and so a 401, only when the credential itself is not valid. One whose workspaces are all
+ * archived or left is still a connection, whose calls say so (#586): a client takes a 401 for the
+ * end of the connection and asks for a new sign-in, which would change nothing.
  */
-async function authenticateMcpRequest(request: Request): Promise<McpConnection | null> {
+async function authenticateMcpRequest(request: Request): Promise<ScopedConnection | null> {
   const token = readBearerToken(request.headers);
 
   if (!token) {
@@ -291,15 +277,12 @@ async function authenticateMcpRequest(request: Request): Promise<McpConnection |
 
   const reachable = await listConnectedAppWorkspaces(connection);
 
-  if (reachable.length === 0) {
-    return null;
-  }
-
   await recordOAuthGrantUse(connection.grantId);
 
   return {
     userActor: connectedAppUserActor(connection, reachable),
     reachable,
+    listArchived: () => listConnectedAppArchivedWorkspaces(connection),
     actorIn: (workspaceId) => resolveConnectedAppWorkspaceActor(connection, workspaceId)
   };
 }
@@ -330,7 +313,7 @@ export function mcpUnauthorizedResponse(tokenPresented: boolean) {
  * the skills' files are its resources.
  */
 export function createMcpServer(
-  connection: McpConnection,
+  connection: ScopedConnection,
   tools: readonly McpTool[],
   skills: McpSkills
 ) {
@@ -411,19 +394,13 @@ export function createMcpServer(
         // The workspace of the call (#348): chosen, checked against the scope, and the caller
         // resolved there with its roles, before the operation's own checks run.
         const split = splitWorkspaceArgument(args);
-        const chosen = chooseCallWorkspace(connection.reachable, split.workspace);
+        const caller = await resolveCallActor(connection, split.workspace, "argument");
 
-        if (!chosen.ok) {
-          return toolError(chosen.error);
+        if (!caller.ok) {
+          return toolError(caller.error);
         }
 
-        const workspaceActor = await connection.actorIn(chosen.workspace.id);
-
-        if (!workspaceActor) {
-          return toolError(workspaceNotFoundError());
-        }
-
-        actor = workspaceActor;
+        actor = caller.actor;
         input = split.input;
       }
 

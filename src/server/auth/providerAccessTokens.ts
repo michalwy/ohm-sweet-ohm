@@ -40,8 +40,9 @@ import { acceptInvitationsOnArrival } from "@/server/members/workspaceInvitation
 
 /**
  * The connection of a provider's access token presented to `surface`; null for anything that is
- * not a valid token for it, for a deleted account, for a person the admission rule refuses, and for
- * a token whose scope reaches no active workspace of its person. Null in local mode.
+ * not a valid token for it, for a deleted account and for a person the admission rule refuses. A
+ * token whose scope reaches no active workspace of its person is a valid one that reaches none: each
+ * call that needs a workspace says why (#586). Null in local mode.
  */
 export async function resolveProviderTokenConnection(
   token: string,
@@ -68,7 +69,7 @@ export async function resolveProviderTokenConnection(
 
   const connection = await openTokenConnection(user, claims);
 
-  if (connection) {
+  if (connection.reachable.length > 0) {
     return connection;
   }
 
@@ -203,8 +204,8 @@ async function followProvider(config: ExternalIdentityConfig, user: User, claims
   }
 }
 
-/** The token as a scoped connection of ADR 0032 § 3; null when it reaches no active workspace. */
-async function openTokenConnection(user: User, claims: ProviderTokenClaims): Promise<ScopedConnection | null> {
+/** The token as a scoped connection of ADR 0032 § 3. */
+async function openTokenConnection(user: User, claims: ProviderTokenClaims): Promise<ScopedConnection> {
   return openScopedConnection({
     user,
     permissions: resolveApiTokenPermissions(claims.access, []),

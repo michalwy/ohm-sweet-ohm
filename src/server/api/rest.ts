@@ -6,6 +6,7 @@ import type { UserActor, WorkspaceActor } from "@/server/access-control/actor";
 import type { ScopedConnection } from "@/server/access-control/workspaceScope";
 import { resolveApiTokenConnection } from "@/server/api-tokens/apiTokenAccess";
 import { readBearerToken } from "@/server/api/bearer";
+import { resolveCallActor } from "@/server/api/callWorkspace";
 import { getExternalIdentityConfig } from "@/server/auth/identitySource";
 import { resolveProviderTokenConnection } from "@/server/auth/providerAccessTokens";
 import { protectedResourceMetadataUrl } from "@/server/oauth/oauthValues";
@@ -17,11 +18,7 @@ import {
 } from "@/server/api/execute";
 import { getOperationJsonSchemas } from "@/server/api/operations";
 import { readQueryInput } from "@/server/api/queryInput";
-import {
-  WORKSPACE_HEADER,
-  chooseCallWorkspace,
-  workspaceNotFoundError
-} from "@/server/mcp/workspaceArgument";
+import { WORKSPACE_HEADER } from "@/server/mcp/workspaceArgument";
 
 /**
  * The REST adapter (#274): turns an operation implementation into a route handler under
@@ -59,7 +56,7 @@ export const unauthorizedFailure: OperationFailure = {
   error: {
     code: "unauthorized",
     message:
-      "Send a valid personal API token (or, to /api/mcp, a connected app's OAuth access token) as \"Authorization: Bearer <token>\". The token may be missing, malformed, unknown, revoked or expired, or its workspace may be archived."
+      "Send a valid personal API token (or, to /api/mcp, a connected app's OAuth access token) as \"Authorization: Bearer <token>\". The token may be missing, malformed, unknown, revoked or expired."
   }
 };
 
@@ -69,7 +66,7 @@ const externalUnauthorizedFailure: OperationFailure = {
   error: {
     code: "unauthorized",
     message:
-      "Send a valid access token from this installation's identity provider as \"Authorization: Bearer <token>\". The token may be missing, malformed, expired or not meant for this address, or it may reach no workspace you can use."
+      "Send a valid access token from this installation's identity provider as \"Authorization: Bearer <token>\". The token may be missing, malformed, expired or not meant for this address."
   }
 };
 
@@ -107,7 +104,8 @@ export async function authenticateApiRequest(request: Request): Promise<ScopedCo
  * token's user and ignores the workspace header. Any other acts in the workspace the
  * `OSO-Workspace` header names — or, without the header, the only one the token reaches; with
  * several, `workspace-required` lists them — and a workspace outside the token's scope is the
- * same `workspace-not-found` as one that does not exist.
+ * same `workspace-not-found` as one that does not exist. An archived one of the scope is refused as
+ * such (#586).
  */
 async function chooseRequestActor(
   request: Request,
@@ -118,21 +116,15 @@ async function chooseRequestActor(
     return { ok: true, actor: connection.userActor };
   }
 
-  const chosen = chooseCallWorkspace(
-    connection.reachable,
+  const caller = await resolveCallActor(
+    connection,
     request.headers.get(WORKSPACE_HEADER) ?? undefined,
     "header"
   );
 
-  if (!chosen.ok) {
-    return { ok: false, failure: { status: errorStatusForCode(chosen.error.code), error: chosen.error } };
-  }
-
-  const actor = await connection.actorIn(chosen.workspace.id);
-
-  return actor
-    ? { ok: true, actor }
-    : { ok: false, failure: { status: 404, error: workspaceNotFoundError("header") } };
+  return caller.ok
+    ? caller
+    : { ok: false, failure: { status: errorStatusForCode(caller.error.code), error: caller.error } };
 }
 
 /**

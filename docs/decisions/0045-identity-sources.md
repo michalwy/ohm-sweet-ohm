@@ -314,7 +314,8 @@ the order of checks; permissions computed per call as the access level intersect
 person's roles in that workspace; `admin` never granted; a workspace outside the scope, one that
 does not exist and one the person is not a member of are the same *not found*; an archived
 workspace is not reached until restored; a token whose scope reaches no active workspace is
-answered 401; operations that act for the user are checked against the token's own access level;
+answered 401 (*superseded 2026-12-22 by #586*: it is accepted and reaches none, and each call that
+needs a workspace is refused with the reason, ADR 0032 § 3); operations that act for the user are checked against the token's own access level;
 `whoami` and `list_workspaces` describe the connection. A slug in the token that names no workspace
 of the person adds nothing and breaks nothing.
 
@@ -628,7 +629,8 @@ follows (readings, recorded in its pull request):
   one write; a second first arrival at the same moment meets the account's unique key and uses the
   row the first one made) and its invitations accepted, as the session hook does at a sign-in. A
   person whose row exists but who has no membership left joins what they are invited to on their
-  next call, as at their next sign-in; anyone else's token reaching no active workspace is a 401.
+  next call, as at their next sign-in; anyone else's token reaching no active workspace is a 401
+  (*superseded 2026-12-22 by #586*: it is a valid token that reaches no workspace).
 - **A deleted row's tokens are refused**, whatever the token names.
 - **What is off answers not found**: the authorization server metadata, client registration, the
   consent page and its answer, the token endpoint and revocation (`localAuthorizationServer` in

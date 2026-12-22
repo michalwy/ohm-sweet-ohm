@@ -272,6 +272,14 @@ Rules of ADR 0032 that bind any change to this area from now on:
   `actsFor: "user"` in `restEndpoints.ts` (the OpenAPI document then describes no header, and an
   integration test checks the mark against the implementation).
 
+- **A 401 is about the credential, never about a workspace** (#586). A valid credential whose
+  workspaces are all archived or left is a connection that reaches none: `whoami`, the tool list and
+  the workspace list work, and `resolveCallActor` (`src/server/api/callWorkspace.ts`, both adapters)
+  refuses each call that needs a workspace with `workspace-archived`,
+  `workspace-deletion-scheduled` or `workspace-not-found`. An MCP client answers a 401 by dropping
+  the connection and asking for a new sign-in. The first two are told only of a workspace of the
+  scope that the user is a member of.
+
 ### Personal API tokens
 
 `src/server/api-tokens/` (#273). `verifyApiToken` checks only the token — shape, SHA-256 hash,
@@ -284,8 +292,8 @@ do. Rules:
 - **A token's scope** (#349, ADR 0032 § 3): chosen workspaces (`ApiTokenWorkspace`) or all of them
   (`allWorkspaces`, read at each call). The pre-#349 column `ApiToken.workspaceId` stays and holds
   one workspace of the scope; `moveApiTokensOffWorkspace` moves it before a workspace is deleted, as
-  for grants. A token whose scope reaches no active workspace is refused (401). Operations that act
-  for the user are checked against the token's own permission set, as a grant's preset is.
+  for grants. A token whose scope reaches no active workspace is still valid (#586, above).
+  Operations that act for the user are checked against the token's own permission set, as a grant's preset is.
   `resolveTokenActor` resolves only a token that reaches exactly one workspace.
 
 - **The value exists once**, in `createApiToken`'s answer; nothing reads it back, and no listing or
@@ -319,8 +327,7 @@ sign-in instead of a pasted token. Rules:
   them (`allWorkspaces`, read at each call), picked on the consent screen. `resolveOAuthConnection`
   checks the token; `connectedAppAccess.ts` lists the active workspaces of the scope and resolves
   the caller in the one a call names through the same `resolveMemberActor` (preset ∩ roles there).
-  A scope with no active workspace is a 401. `OAuthGrant.workspaceId` is the pre-#348 column, kept
-  by decision: it holds one workspace of the scope and is moved off a workspace before that is
+  `OAuthGrant.workspaceId` is the pre-#348 column, kept by decision: it holds one workspace of the scope and is moved off a workspace before that is
   deleted (`moveOAuthGrantsOffWorkspace`), else its cascade would delete the whole grant. MCP picks
   the token kind by its prefix (`osoat_`); **REST never accepts an OAuth token**.
 - **Consent is always asked**, and its answer (`POST /api/oauth/authorize`) must come from the app's
@@ -526,7 +533,7 @@ Errors are one shape everywhere, `{ code, message, issues?, details? }` — `det
 facts a caller needs to recover, from an error object's `details` (#282: `exchange-rate-unavailable`
 names `from`, `to`, `date`): REST answers
 `{ "error": … }` with the status from `errorStatus.ts` — 401 `unauthorized` (missing, malformed,
-unknown, revoked or expired token, or archived workspace), 403 `permission-denied`, 404
+unknown, revoked or expired token), 403 `permission-denied`, 404
 `…-not-found` (a record of another workspace is *not found*, never *forbidden*), 400 `invalid-input`
 / `invalid-json` / `invalid-…` / `missing-…` / `…-required`, 502 `…-request-failed` (a supplier did not answer, #285), 409 any other domain code, 500
 `internal-error` for anything that is not a domain code (its message is logged, never sent). MCP

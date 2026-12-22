@@ -2,9 +2,11 @@ import "server-only";
 
 import type { UserActor, WorkspaceActor, WorkspaceSummary } from "@/server/access-control/actor";
 import {
+  listArchivedScopeWorkspaces,
   listScopeWorkspaces,
   resolveScopedWorkspaceActor,
-  scopedUserActor
+  scopedUserActor,
+  type ArchivedScopeWorkspace
 } from "@/server/access-control/workspaceScope";
 import type { OAuthConnection } from "@/server/oauth/oauthServer";
 
@@ -22,6 +24,13 @@ import type { OAuthConnection } from "@/server/oauth/oauthServer";
  */
 export function listConnectedAppWorkspaces(connection: OAuthConnection): Promise<WorkspaceSummary[]> {
   return listScopeWorkspaces(connection);
+}
+
+/** The archived workspaces of the scope: no call acts in one, and a call that means one is told so (#586). */
+export function listConnectedAppArchivedWorkspaces(
+  connection: OAuthConnection
+): Promise<ArchivedScopeWorkspace[]> {
+  return listArchivedScopeWorkspaces(connection);
 }
 
 /**

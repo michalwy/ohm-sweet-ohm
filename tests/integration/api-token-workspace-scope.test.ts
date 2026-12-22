@@ -453,7 +453,7 @@ describe("Personal API tokens reach chosen workspaces (#349)", () => {
     await client.close();
   });
 
-  test("creation checks the workspaces chosen; a token whose workspaces are all archived is refused", async () => {
+  test("creation checks the workspaces chosen; a token whose workspaces are all archived stays valid and reaches none (#586)", async () => {
     const { owner, workspaces } = await createUserWithWorkspaces("tok-check", 2);
     const [a, b] = workspaces;
     const foreign = await createApiTestWorkspace("tok-foreign");
@@ -483,8 +483,20 @@ describe("Personal API tokens reach chosen workspaces (#349)", () => {
 
     await prisma.workspace.updateMany({ where: { id: { in: [a.id, b.id] } }, data: { archivedAt: new Date() } });
 
-    assert.equal(await mcpStatus(value), 401);
-    assert.equal((await rest(getMe, "/me", value)).status, 401);
+    assert.equal(await mcpStatus(value), 200);
+
+    const me = await rest(getMe, "/me", value);
+
+    assert.equal(me.status, 200);
+    assert.deepEqual(me.body.workspaces, []);
+
+    const refused = await restCreateOrganization(value, undefined, "Nowhere");
+
+    assert.equal(refused.status, 409);
+    assert.equal(restErrorCode(refused), "workspace-archived");
+    assert.match(
+      (refused.body.error as { message: string }).message, new RegExp(`no active workspace: ${a.slug} .* is archived, ${b.slug} .* is archived`)
+    );
 
     const [listed] = (await listApiTokensForUser(owner.id)).filter(({ id }) => id === token.id);
 
