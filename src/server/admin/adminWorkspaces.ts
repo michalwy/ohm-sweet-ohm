@@ -175,7 +175,7 @@ export async function getAdminWorkspace(workspaceId: string): Promise<AdminWorks
       email: member.user.email,
       name: member.user.name,
       deleted: member.user.deletedAt !== null,
-      roles: member.roles.map(({ role }) => role.name).sort(),
+      roles: member.roles.map(({ role }) => role.name).sort((a, b) => a.localeCompare(b, "en")),
       administers: member.roles.some(({ role }) =>
         role.permissions.some(({ permissionKey }) => permissionKey === ADMIN_PERMISSION)
       ),

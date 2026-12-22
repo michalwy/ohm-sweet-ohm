@@ -262,6 +262,9 @@ part of the Prisma schema, so the drift check above does not see them; the direc
 does. **No migration creates, names or grants to a role**: roles are the installation's, and the
 migration step gives the app's role its rights on new tables (default privileges).
 
+**A column of text people write that the app sorts by or searches names its collation** in the
+migration that creates it, also by hand ([`architecture.md`](architecture.md) § *Lists at scale*, #584).
+
 ### Expand first, contract later
 
 An installation should update without a stop: the new version starts beside the running one and takes

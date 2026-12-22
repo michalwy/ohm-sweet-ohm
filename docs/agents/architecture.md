@@ -602,6 +602,27 @@ Large workspace lists are expected to outgrow client-side full loading. Prefer c
 scrolling for parts and future large lists, built on shared list primitives rather than per-screen
 endless-scroll code (see `ui.md`).
 
+**Text people write names its sorting rule** (#584). A column without a collation follows the locale
+its database was created with: with `C`, a search that ignores case only does so for `a`–`z` and
+`Ł` sorts after `Z`; the PostgreSQL image our Compose files use sorts the same way. So every column
+that the app sorts by, pages through or searches with `mode: "insensitive"`, and that holds text
+people write (a name, a label, a description, a note), has the ICU root collation `und-x-icu`
+(migration `20261222190000_text_collation`).
+
+- **A new such column gets it in the migration that adds it**, by hand, as
+  `"name" TEXT COLLATE "und-x-icu" NOT NULL`: the Prisma schema cannot say it, the drift check does
+  not see it, and a generated migration that changes the column's type would drop it.
+  `tests/integration/text-collation.test.ts` lists the columns and fails when one loses the rule;
+  add the new one there.
+- **Not** on ids, keys, slugs, email addresses, codes and the `normalized…` columns: those are
+  compared exactly, or normalized by the app, and never shown in their order.
+- It is the root collation, not one language's: a letter with a mark sorts next to its base letter
+  (`La`, `Ła`, `Lz`), which is what the client's `localeCompare(…, "en")` does too. A list sorted
+  half in the database and half in code stays in one order.
+- It is deterministic: two values are equal only when they are identical, so unique constraints and
+  the `name = cursor` half of a page's condition mean what they meant.
+- Names sorted on the server in code use `localeCompare(…, "en")`, never a bare `.sort()`.
+
 Work done per request must not grow with the number of parts a line could use (#380). BOM matching
 resolves every line of a request at once (`findMatchingPartsForSpecs`): identical specs once, the
 candidates narrowed in SQL by every matcher the database can evaluate exactly as `evaluateMatcher`
