@@ -115,7 +115,7 @@ describe("MCP coverage of pages (#353)", () => {
 
   test("a page added without an entry fails the check", () => {
     const problems = findPageCoverageProblems(
-      [...pages, "src/app/w/[workspaceSlug]/widgets/page.tsx"],
+      [...pages, "src/app/w/[workspaceSlug]/(shell)/widgets/page.tsx"],
       pageCoverage
     );
 
@@ -125,12 +125,12 @@ describe("MCP coverage of pages (#353)", () => {
 
   test("an entry for a page that no longer exists fails the check", () => {
     const problems = findPageCoverageProblems(
-      pages.filter((page) => page !== "src/app/w/[workspaceSlug]/units/page.tsx"),
+      pages.filter((page) => page !== "src/app/w/[workspaceSlug]/(shell)/units/page.tsx"),
       pageCoverage
     );
 
     assert.deepEqual(problems, [
-      "src/app/w/[workspaceSlug]/units/page.tsx has a page coverage entry but is no longer a page."
+      "src/app/w/[workspaceSlug]/(shell)/units/page.tsx has a page coverage entry but is no longer a page."
     ]);
   });
 

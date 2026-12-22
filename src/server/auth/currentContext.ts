@@ -1,16 +1,22 @@
 import "server-only";
 
 import { headers } from "next/headers";
+import { cache } from "react";
 
 import { auth } from "@/server/auth/auth";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import { prisma, userDb } from "@/server/db/prisma";
 
-export async function getCurrentSession() {
-  return auth.api.getSession({
+/**
+ * The session of the request. Read once while a page renders, however many layouts and components
+ * ask (React's `cache` lives as long as one render of one request, so nothing is shared between
+ * people or kept for the next page); a server action or route handler reads it at every call.
+ */
+export const getCurrentSession = cache(async () =>
+  auth.api.getSession({
     headers: await headers()
-  });
-}
+  })
+);
 
 export async function getCurrentUser() {
   const session = await getCurrentSession();
@@ -140,7 +146,8 @@ export async function getCurrentWorkspaceContext() {
  * The session's context in a workspace, archived or not, for pages and layouts. It is the session
  * actor (`resolveWorkspaceActor`, ADR 0030), so page-level permission checks and server actions
  * share one resolution; the workspace layout redirects archived workspaces itself (ADR 0016).
+ * Resolved once while a page renders, as the session is: the layouts and the page ask for the same.
  */
-export async function getCurrentWorkspaceContextBySlug(workspaceSlug: string) {
-  return resolveWorkspaceActor({ kind: "session", workspaceSlug }, { allowArchived: true });
-}
+export const getCurrentWorkspaceContextBySlug = cache(async (workspaceSlug: string) =>
+  resolveWorkspaceActor({ kind: "session", workspaceSlug }, { allowArchived: true })
+);

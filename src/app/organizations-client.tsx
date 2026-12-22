@@ -52,8 +52,6 @@ import { EmptyCell } from "@/app/list-table-cell";
 import { DateDisplay } from "@/app/date-display";
 
 type Copy = {
-  title: string;
-  intro: string;
   addOrganization: string;
   newOrganizationTitle: string;
   editOrganizationTitle: string;

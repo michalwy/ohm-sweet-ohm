@@ -16,6 +16,20 @@
 - Build list screens on shared base components for loading state, empty state, filters, table layout
   and endless scrolling. Extend the shared primitives first when several lists need the same
   capability.
+- **Every page answers a click at once** (#578). The frame of a workspace — sidebar and page heading —
+  belongs to the layout `src/app/w/[workspaceSlug]/(shell)/layout.tsx`, so it stays while the person
+  moves between pages, and what follows the address in it (the current link, the heading, the loading
+  state) comes from the registry `src/app/workspace-pages.ts`, never from the page. A **new workspace
+  page** goes under `(shell)/`, is registered there with its label, title, intro and loading shape
+  (`list` or `content`), and returns only its content; it needs no `loading.tsx` of its own: the one
+  beside the layout serves every page, and because it sits in the layout all pages share, the browser
+  already has it and links prefetch nothing for it. `tests/unit/workspacePages.test.ts` fails for a
+  page that is not registered. A page outside the frame (the printed build lists) has its own
+  `loading.tsx`. The blocks are in `src/app/loading-state.tsx`: they take the place and size of what
+  is coming, appear after a short moment so a quick page does not flash them, only fade (no movement,
+  no pulse under *reduce motion*), and say "Loading…" to a screen reader. A page's own `notFound()` or
+  `redirect()` comes after the loading state, when the status 200 has been sent, so **who may be here
+  is checked in the layout above it**, which answers 404 or 307 as before.
 - Hierarchical management lists (part categories, storage locations) are built on
   `src/app/tree-list.tsx`: `TreeList` owns the nested list, the expand/collapse toggle and indentation,
   `TreeListRow` the row chrome, `getTreeListRowToneClassName` the assignable/organizational colouring,

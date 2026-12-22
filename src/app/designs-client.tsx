@@ -62,8 +62,6 @@ import { DateDisplay } from "@/app/date-display";
 import { ShortagePanel } from "@/app/shortage-panel";
 
 type Copy = {
-  title: string;
-  intro: string;
   configureList: string;
   visibleColumns: string;
   newDesign: string;

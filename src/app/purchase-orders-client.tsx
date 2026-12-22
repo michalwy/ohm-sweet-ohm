@@ -377,8 +377,6 @@ function InlineLineTotalCell({
 
 
 type Copy = {
-  title: string;
-  intro: string;
   newOrder: string;
   newOrderTitle: string;
   editOrderTitle: string;

@@ -73,8 +73,6 @@ import { DateDisplay } from "@/app/date-display";
 
 
 type Copy = {
-  title: string;
-  intro: string;
   newList: string;
   newListTitle: string;
   editListTitle: string;
