@@ -14,7 +14,9 @@ Compose, and connects to a **PostgreSQL database that you provide and own**.
 - A server with **Docker Engine** and the **Docker Compose v2** plugin installed.
 - A **PostgreSQL database** that already exists and is reachable from the server. OSO does
   not create, run, or back up this database — that is your responsibility. Postgres 16+ is
-  recommended (the project develops against Postgres 18).
+  recommended (the project develops against Postgres 18). It must be built with ICU support, as
+  the official images and the packages of the common distributions are. The locale the database was
+  created with does not matter: OSO brings its own rule for searching and sorting names.
 - A **database role that owns that database** and may create one more role (`CREATEROLE`): OSO
   makes a second, restricted role for the app itself. If you would rather create that role by hand,
   see [Database roles](#database-roles).
@@ -538,3 +540,13 @@ Two things are worth knowing:
 
 **Database backups** are your responsibility, since you own the database. Back it up with
 your usual PostgreSQL tooling.
+
+**After an update of PostgreSQL itself** (a newer image or package), its log may warn that the
+collation `und-x-icu` "has version mismatch". The library that says how names are sorted has changed,
+and the indexes on names were built with the old one. Build them again, once, as a superuser of the
+server and connected to OSO's database:
+
+```sql
+REINDEX DATABASE ohm_sweet_ohm;   -- your database's name
+ALTER COLLATION pg_catalog."und-x-icu" REFRESH VERSION;
+```

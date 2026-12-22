@@ -69,7 +69,7 @@ Yes/no (boolean) attribute values are shown as icons rather than text: a green c
 
 The filter bar above the parts list lets you narrow down which parts are shown.
 
-- The **search** input is always visible and matches across catalog number, manufacturer name, category, and value.
+- The **search** input is always visible and matches across catalog number, manufacturer name, category, and value. Upper and lower case do not matter, in any language: `łódź` finds `Łódź`.
 - **Category**, **Manufacturer** and **Archived parts** are toggleable filters shown by default.
 - **Default location** and **Current stock** are optional filters — enable them via the **Configure filters** button.
 - The order of visible filters can be changed by dragging items in the **Configure filters** panel.

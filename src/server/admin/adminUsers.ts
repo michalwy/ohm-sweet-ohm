@@ -79,7 +79,7 @@ type MembershipRow = {
 };
 
 function toAdminUserWorkspace(userId: string, membership: MembershipRow): AdminUserWorkspace {
-  const roles = membership.roles.map(({ role }) => role.name).sort();
+  const roles = membership.roles.map(({ role }) => role.name).sort((a, b) => a.localeCompare(b, "en"));
   const owner = roles.includes(OWNER_ROLE_NAME);
   const otherOwnerCount = membership.workspace.members.filter((member) => member.userId !== userId).length;
 
