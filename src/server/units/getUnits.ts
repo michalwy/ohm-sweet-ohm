@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { workspaceDb } from "@/server/db/prisma";
 
 export type UnitListItem = {
@@ -10,9 +11,10 @@ export type UnitListItem = {
 };
 
 export async function getUnitsForWorkspace(
-  workspaceId: string
+  workspaceId: string,
+  db: Prisma.TransactionClient = workspaceDb(workspaceId)
 ): Promise<UnitListItem[]> {
-  return workspaceDb(workspaceId).unit.findMany({
+  return db.unit.findMany({
     where: {
       workspaceId
     },

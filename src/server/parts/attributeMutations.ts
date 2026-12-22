@@ -57,8 +57,11 @@ export type AttributeChoiceOptionUpdateInput = AttributeChoiceOptionInput & {
   id?: string;
 };
 
-export async function getWorkspaceAttributes(workspaceId: string) {
-  return workspaceDb(workspaceId).attribute.findMany({
+export async function getWorkspaceAttributes(
+  workspaceId: string,
+  db: Prisma.TransactionClient = workspaceDb(workspaceId)
+) {
+  return db.attribute.findMany({
     where: {
       workspaceId
     },

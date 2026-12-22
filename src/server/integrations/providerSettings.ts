@@ -4,7 +4,7 @@ import type { SupplierProvider } from "@/generated/prisma/enums";
 import { workspaceDb } from "@/server/db/prisma";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 
-const supplierProviderToKey: Record<SupplierProvider, SupplierProviderKey> = {
+export const supplierProviderToKey: Record<SupplierProvider, SupplierProviderKey> = {
   DIGIKEY: "digikey",
   MOUSER: "mouser",
   TME: "tme"

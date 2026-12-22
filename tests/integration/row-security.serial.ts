@@ -9,6 +9,8 @@ import {
   enterWorkspace,
   instanceTaskDb,
   prisma as instanceDb,
+  readUser,
+  readWorkspace,
   userDb,
   withUserScope,
   workspaceDb
@@ -801,6 +803,65 @@ describe("the app's database handles", () => {
     assert.ok((await Promise.all(runs)).every(Boolean));
   });
 
+  test("reads that share a transaction see their own workspace only, however many run at once", async () => {
+    const expected = { [a.ids.workspaceId]: await partsOf(a.ids.workspaceId), [b.ids.workspaceId]: await partsOf(b.ids.workspaceId) };
+    // Far more than there are connections, so each one is handed from workspace to workspace, to a
+    // person and to the instance's own reads while the `COMMIT` before it has only just ended.
+    const runs = Array.from({ length: 240 }, async (_, index) => {
+      const [side, other] = index % 2 === 0 ? [a, b] : [b, a];
+
+      if (index % 8 === 6) {
+        return (await instanceDb.$queryRaw<unknown[]>`SELECT 1 FROM "Part" LIMIT 1`).length === 0;
+      }
+
+      if (index % 8 === 7) {
+        const mine = await readUser(side.ids.userId, (tx) => tx.workspace.findMany({ select: { id: true } }));
+
+        return mine.length === 1 && mine[0]!.id === side.ids.workspaceId;
+      }
+
+      return readWorkspace(side.ids.workspaceId, async (tx) => {
+        const rows = await tx.part.findMany({ select: { workspaceId: true } });
+        const theirs = await tx.part.findUnique({ where: { id: other.ids.partId } });
+        const [{ count: raw }] = await tx.$queryRaw<{ count: bigint }[]>`SELECT count(*) AS count FROM "Part"`;
+
+        return (
+          theirs === null &&
+          rows.every((row) => row.workspaceId === side.ids.workspaceId) &&
+          rows.length === expected[side.ids.workspaceId] &&
+          Number(raw) === rows.length
+        );
+      });
+    });
+
+    assert.ok((await Promise.all(runs)).every(Boolean));
+  });
+
+  test("the database refuses a write in a transaction for reads", async () => {
+    await assert.rejects(
+      readWorkspace(a.ids.workspaceId, (tx) => tx.part.updateMany({ data: { description: "taken" } })),
+      /read-only transaction/
+    );
+    await assert.rejects(
+      readWorkspace(a.ids.workspaceId, async (tx) => {
+        await tx.part.count();
+        await tx.$executeRaw`SELECT set_config('transaction_read_only', 'off', true)`;
+      }),
+      /read-write mode/
+    );
+  });
+
+  test("a read that fails is reported, and leaves no scope behind", async () => {
+    await assert.rejects(
+      readWorkspace(a.ids.workspaceId, async (tx) => {
+        await tx.part.count();
+        throw new Error("changed my mind");
+      }),
+      /changed my mind/
+    );
+    assert.equal((await instanceDb.$queryRaw<unknown[]>`SELECT 1 FROM "Part" LIMIT 1`).length, 0);
+  });
+
   test("a person's handle and the task handles read what their policy shows, and write nothing", async () => {
     const mine = await userDb(a.ids.userId).workspace.findMany({ select: { id: true } });
     const directory = await instanceTaskDb("workspace-directory").workspace.count();
@@ -854,5 +915,7 @@ describe("the app's database handles", () => {
   test("a handle needs a workspace, a person or a task", () => {
     assert.throws(() => workspaceDb(""), /oso\.workspace_id/);
     assert.throws(() => userDb(""), /oso\.user_id/);
+    assert.throws(() => readWorkspace("", async () => null), /oso\.workspace_id/);
+    assert.throws(() => readUser("", async () => null), /oso\.user_id/);
   });
 });

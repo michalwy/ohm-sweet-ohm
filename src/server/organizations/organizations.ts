@@ -3,7 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
-import { workspaceDb } from "@/server/db/prisma";
+import { readWorkspace, workspaceDb } from "@/server/db/prisma";
 import {
   decodeListCursor,
   encodeListCursor,
@@ -124,27 +124,37 @@ export type ManufacturerSuggestion = {
   name: string;
 };
 
-export async function getOrganizationsForWorkspace({
-  userId,
-  workspaceId,
-  cursor,
-  pageSize,
-  sortDir = "asc",
-  searchQuery,
-  roleFilter
-}: {
-  userId: string;
-  workspaceId: string;
-  cursor?: string | null;
-  pageSize?: number | null;
-  sortDir?: "asc" | "desc";
-  searchQuery?: string | null;
-  roleFilter?: string | null;
-}): Promise<ListPage<OrganizationSummary>> {
+export async function getOrganizationsForWorkspace(
+  input: Parameters<typeof readOrganizations>[1]
+): Promise<ListPage<OrganizationSummary>> {
+  return readWorkspace(input.workspaceId, (db) => readOrganizations(db, input));
+}
+
+async function readOrganizations(
+  db: Prisma.TransactionClient,
+  {
+    userId,
+    workspaceId,
+    cursor,
+    pageSize,
+    sortDir = "asc",
+    searchQuery,
+    roleFilter
+  }: {
+    userId: string;
+    workspaceId: string;
+    cursor?: string | null;
+    pageSize?: number | null;
+    sortDir?: "asc" | "desc";
+    searchQuery?: string | null;
+    roleFilter?: string | null;
+  }
+): Promise<ListPage<OrganizationSummary>> {
   await authorizeWorkspacePermission({
     userId,
     workspaceId,
-    permission: "organizations:read"
+    permission: "organizations:read",
+    db
   });
 
   const limit = getListPageSize(pageSize);
@@ -160,15 +170,15 @@ export async function getOrganizationsForWorkspace({
     whereClauses.length > 1 ? { AND: whereClauses } : baseWhere;
   const hasFilters = whereClauses.length > 1;
 
-  const totalCount = await workspaceDb(workspaceId).organization.count({ where: baseWhere });
+  const totalCount = await db.organization.count({ where: baseWhere });
   const filteredCount = hasFilters
-    ? await workspaceDb(workspaceId).organization.count({ where: filteredWhere })
+    ? await db.organization.count({ where: filteredWhere })
     : totalCount;
 
   const decoded = decodeListCursor<NameCursor>(cursor);
   const dir = sortDir === "asc" ? "asc" : "desc";
 
-  const rows = await workspaceDb(workspaceId).organization.findMany({
+  const rows = await db.organization.findMany({
     where: decoded
       ? {
           AND: [
@@ -461,18 +471,21 @@ export async function getSupplierOrganizationsForWorkspace({
 
 export async function getManufacturerSuggestionsForPartForm({
   userId,
-  workspaceId
+  workspaceId,
+  db = workspaceDb(workspaceId)
 }: {
   userId: string;
   workspaceId: string;
+  db?: Prisma.TransactionClient;
 }) {
   await authorizeWorkspacePermission({
     userId,
     workspaceId,
-    permission: "parts:read"
+    permission: "parts:read",
+    db
   });
 
-  return workspaceDb(workspaceId).organization.findMany({
+  return db.organization.findMany({
     where: {
       workspaceId,
       isInternal: false,

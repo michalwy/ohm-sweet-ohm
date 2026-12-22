@@ -65,9 +65,22 @@ the decision — fix this file.
     read it through the handle that may see it.
 
   Keep the `workspaceId` filter in every query: the policy is the safety net, and the planner uses
-  the filter. Each operation made straight on a handle is a transaction of its own (three more
-  round trips), so several reads that belong together go in one `handle.$transaction(…)`. A new
-  table gets its policy in the migration that creates it (`testing.md` § *Row-level security*).
+  the filter. A new table gets its policy in the migration that creates it (`testing.md` §
+  *Row-level security*).
+- **A page waits for round trips to the database, so make few of them** (#579, ADR 0047 § 4). Each
+  operation made straight on a handle is a transaction of its own:
+  - reads that follow one another go into one `readWorkspace(workspaceId, async (db) => …)`, and the
+    functions they call take that `db` (`getPartCategories(workspaceId, db)`), falling back to
+    `workspaceDb(workspaceId)` when called alone;
+  - the permission check goes in first (`authorizeWorkspacePermission({ …, db })`);
+  - no `Promise.all` inside (one connection answers one query at a time) and no other handle inside
+    (it would wait for a second connection while holding one); reads that need nothing from each
+    other run as groups side by side (`getPartFormData` in `partFormData.ts`);
+  - never a query per category, part or line: read them together and match in memory
+    (`getEffectiveAttributesByCategoryId`);
+  - a page uses the context it has resolved, not a server action, which resolves it again.
+
+  It is for reads only; the database refuses a write in it. `page-round-trips.test.ts` counts.
 - **A `"use server"` module exports only server actions.** Next.js publishes every exported async
   function of such a module as an action the browser can call directly, past any authorization its
   caller performs. An internal helper that a server action calls — one that takes a transaction or a

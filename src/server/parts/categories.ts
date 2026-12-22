@@ -1,11 +1,8 @@
 import "server-only";
 
-import {
-  authorizeWorkspacePermission,
-  hasWorkspacePermission
-} from "@/server/access-control/authorize";
-import { workspaceDb } from "@/server/db/prisma";
-import type { PrismaClient } from "@/generated/prisma/client";
+import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
+import { readWorkspace, workspaceDb } from "@/server/db/prisma";
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 
 export const PART_CATEGORY_PATH_SEPARATOR = " » ";
 
@@ -41,39 +38,38 @@ type PrismaTransaction = Omit<
 export async function getPartCategoriesForManagement(
   context: WorkspaceContext
 ): Promise<PartCategoryListItem[]> {
-  await authorizeWorkspacePermission({
-    userId: context.user.id,
-    workspaceId: context.workspace.id,
-    permission: "part-categories:read"
-  });
+  return readWorkspace(context.workspace.id, async (db) => {
+    await authorizeWorkspacePermission({
+      userId: context.user.id,
+      workspaceId: context.workspace.id,
+      permission: "part-categories:read",
+      db
+    });
 
-  return getPartCategories(context.workspace.id);
+    return getPartCategories(context.workspace.id, db);
+  });
 }
 
 export async function getPartCategoriesForPartForm(
-  context: WorkspaceContext
+  context: WorkspaceContext,
+  db: Prisma.TransactionClient = workspaceDb(context.workspace.id)
 ): Promise<PartCategoryListItem[]> {
-  const canWriteParts = await hasWorkspacePermission({
-    userId: context.user.id,
-    workspaceId: context.workspace.id,
-    permission: "parts:write"
-  });
-  const canReadCategories = await hasWorkspacePermission({
-    userId: context.user.id,
-    workspaceId: context.workspace.id,
-    permission: "part-categories:read"
-  });
-
   // Parts writers need to see categories when creating/editing parts, even without explicit categories:read.
-  if (!canWriteParts && !canReadCategories) {
-    throw new Error("workspace-permission-denied");
-  }
+  await authorizeWorkspacePermission({
+    userId: context.user.id,
+    workspaceId: context.workspace.id,
+    permission: ["parts:write", "part-categories:read"],
+    db
+  });
 
-  return getPartCategories(context.workspace.id);
+  return getPartCategories(context.workspace.id, db);
 }
 
-export async function getPartCategories(workspaceId: string) {
-  const categories = await workspaceDb(workspaceId).partCategory.findMany({
+export async function getPartCategories(
+  workspaceId: string,
+  db: Prisma.TransactionClient = workspaceDb(workspaceId)
+) {
+  const categories = await db.partCategory.findMany({
     where: {
       workspaceId
     },

@@ -9,6 +9,9 @@ role names come from the installation's configuration, because several installat
 PostgreSQL server. The mechanism is recorded here. Amends ADR 0022 (point 3) and ADR 0046
 (points 1 and 6).
 
+Amended 2026-12-22 (#579): how a transaction that only reads is sent, and how a page's reads share
+one (§ 4, *Fewer round trips*). The policies, the roles and what each handle may reach are unchanged.
+
 ## Context
 
 A workspace's data was kept apart by the app alone: every query carried a `workspaceId` filter, and
@@ -118,6 +121,30 @@ A relation from an instance table into a workspace table is filtered like any ot
 the `prisma` handle a report's `workspace` is null. The types cannot say so, which is what the
 direct database test and the named handles are for.
 
+#### Fewer round trips (#579)
+
+A transaction per read made a page wait for four round trips to the database per read, one after
+another. What is sent stays the same transaction with the same setting; it waits less:
+
+- **`BEGIN` travels with the scope.** The app's connections (`src/server/db/connectionPool.ts`) hold
+  `BEGIN` back until the transaction's first statement, and send it in one message with that
+  statement when it is the one that sets the scope. The database runs the two in order, and nothing
+  that follows runs if the scope cannot be set. Any other first statement is sent after its
+  `BEGIN`. A `BEGIN` that nothing followed is forgotten when the connection goes back to the pool.
+- **A read does not wait for its `COMMIT`.** Its answer is handed over as soon as it is there; the
+  connection returns to the pool, and the setting ends, when the transaction has ended, as before.
+  This applies to the model operations that only read, and to the two functions below; everything
+  else (a write, raw SQL, `handle.$transaction`) still answers after its `COMMIT`.
+- **Such a transaction is read-only.** The statement that sets its scope also sets
+  `transaction_read_only`, so the database refuses a write in it, and refuses to turn that off.
+- **Reads that belong together share one**: `readWorkspace(workspaceId, fn)` and
+  `readUser(userId, fn)`. `fn` gets the transaction and passes it on as an argument (`db`), so who a
+  query acts for is still named in code and never ambient. The permission check goes into the same
+  transaction, before the reads it protects, and a refusal ends it. Reads that need nothing from
+  each other run as groups side by side, each in a transaction of its own that sets its own scope.
+- **A few connections stay open** (4 of at most 10), because opening one takes several round trips
+  and the driver closed all of them after ten quiet seconds.
+
 ### 5. Two roles, named by the installation
 
 - **The migration role** owns the schema. `DATABASE_URL` names it, as it always has. Only the
@@ -189,9 +216,11 @@ the way through `workspace_invitation` above.
   of 5,210 parts, where one round trip takes 0.4 ms (#554's pull request has the table): a request's
   authentication goes from 8 ms to 15 ms, a list page takes 6 to 33 ms longer (the parts list, 17
   operations, the most) and a report 12 to 15 ms. The added time grows with the number of
-  operations and the round-trip time to the database, not with the data. Reads that belong together
-  can share one transaction (`handle.$transaction`), which is the way to take it back where it
-  matters.
+  operations and the round-trip time to the database, not with the data. *Amended by #579:* one
+  read made straight on a handle now waits for two round trips instead of four, and reads that
+  belong together share one transaction (`readWorkspace`, § 4); #579's pull request has the table.
+- Two reads of one shared transaction are still two statements: under the default isolation level
+  each sees what was committed when it started, as it did when they were two transactions.
 - The planner's estimates for a policy rely on the tables' statistics like any other condition; a
   database filled in bulk needs its `ANALYZE` (autovacuum does it in normal use).
 - Tests use two clients: the app's handles under test, and `tests/integration/ownerPrisma.ts` (the

@@ -2,13 +2,12 @@ import { notFound, redirect } from "next/navigation";
 
 import { AttributesClient } from "@/app/attributes-client";
 import { workspacePages } from "@/app/workspace-pages";
-import { actorHasPermission } from "@/server/access-control/actor";
+import { actorHasPermission, requireActorPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
   getCurrentWorkspaceContextBySlug
 } from "@/server/auth/currentContext";
-import { getAttributeDictionaryPageForWorkspace } from "@/server/parts/attributeActions";
-import type { AttributeListItem } from "@/server/parts/attributeMutations";
+import { getWorkspaceAttributePage, type AttributeListItem } from "@/server/parts/attributeMutations";
 import type { ListPage } from "@/server/pagination";
 
 export const dynamic = "force-dynamic";
@@ -90,15 +89,8 @@ export default async function AttributesPage({ params }: AttributesPageProps) {
   };
 
   try {
-    const result = await getAttributeDictionaryPageForWorkspace({
-      workspaceSlug
-    });
-
-    if (result.ok) {
-      attributePage = result.data;
-    } else {
-      isDatabaseAvailable = false;
-    }
+    requireActorPermission(context, "attributes:read");
+    attributePage = await getWorkspaceAttributePage({ workspaceId: context.workspace.id });
   } catch {
     isDatabaseAvailable = false;
   }
