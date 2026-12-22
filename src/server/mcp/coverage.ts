@@ -351,6 +351,9 @@ export const pageCoverage: PageCoverageMap = {
   "src/app/admin/feedback/[feedbackId]/page.tsx": { tools: ["admin_get_feedback", "admin_get_feedback_attachment"] },
   "src/app/feedback/page.tsx": { tools: ["list_my_feedback"] },
   "src/app/feedback/[feedbackId]/page.tsx": { tools: ["get_my_feedback"] },
+  "src/app/w/[workspaceSlug]/page.tsx": {
+    showsNoData: "Redirects to the workspace's parts; it shows nothing of its own."
+  },
   "src/app/w/[workspaceSlug]/(shell)/parts/page.tsx": {
     tools: [
       "list_parts",

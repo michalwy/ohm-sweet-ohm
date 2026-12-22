@@ -191,8 +191,9 @@ the decision — fix this file.
   their file; `feedback-setting.test.ts` covers the off state against the recorded tool lists.
 - Registration and routing (ADR 0007): sign-up creates only a global user; sign-in returns users to
   their last accessible workspace when remembered; users choose or create workspaces at
-  `/workspaces`; workspace URLs use `/w/[workspaceSlug]/...`; slug resolution must still authorize by
-  internal `workspaceId`.
+  `/workspaces`; workspace URLs use `/w/[workspaceSlug]/...`, and the bare `/w/[workspaceSlug]`
+  redirects a member to the parts list (#582); slug resolution must still authorize by internal
+  `workspaceId`.
 - Archived workspaces (ADR 0016): workspaces have an `archivedAt` timestamp;
   `getCurrentUserWorkspaces()` returns only active ones; the shared layout at
   `src/app/w/[workspaceSlug]/layout.tsx` redirects archived workspace URLs to
