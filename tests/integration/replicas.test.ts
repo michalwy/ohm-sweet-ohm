@@ -459,6 +459,27 @@ describe("the workspace pages of a production build (#578)", () => {
     assert.ok(count > 0 && count <= 10, `${count} connections`);
   });
 
+  test("a workspace's bare address opens its parts, for its members only (#582)", async () => {
+    const member = await open(`/w/${slug}`, cookie);
+
+    assert.equal(member.status, 307);
+    assert.equal(member.headers.get("location"), `/w/${slug}/parts`);
+
+    const signedOut = await open(`/w/${slug}`);
+
+    assert.equal(signedOut.status, 307);
+    assert.equal(signedOut.headers.get("location"), "/sign-in");
+
+    // Whoever is not a member cannot tell the workspace from one that does not exist.
+    for (const path of [`/w/${slug}`, `/w/no-such-${uniqueSuffix()}`]) {
+      const stranger = await open(path, strangerCookie);
+
+      assert.equal(stranger.status, 404, path);
+      assert.equal(stranger.headers.get("location"), null, path);
+      assert.doesNotMatch(await stranger.text(), /API pages|\/parts"/, path);
+    }
+  });
+
   test("who may not be here is answered as before: the frame and the loading state come after the check", async () => {
     for (const path of ["parts", "settings/general", `builds/${buildId}/pick-list`]) {
       const signedOut = await open(`/w/${slug}/${path}`);
@@ -476,9 +497,11 @@ describe("the workspace pages of a production build (#578)", () => {
 
     await prisma.workspace.update({ where: { slug }, data: { archivedAt: new Date() } });
 
-    const archived = await open(`/w/${slug}/parts`, cookie);
+    for (const path of ["", "/parts"]) {
+      const archived = await open(`/w/${slug}${path}`, cookie);
 
-    assert.equal(archived.status, 307);
-    assert.equal(archived.headers.get("location"), "/workspaces?notice=workspace-archived");
+      assert.equal(archived.status, 307);
+      assert.equal(archived.headers.get("location"), "/workspaces?notice=workspace-archived");
+    }
   });
 });
