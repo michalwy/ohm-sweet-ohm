@@ -1,6 +1,8 @@
 import "@/server/db/decimalConfig";
 
 import { PrismaPg } from "@prisma/adapter-pg";
+import type { Pool } from "pg";
+
 import { type Prisma, PrismaClient } from "@/generated/prisma/client";
 import { createConnectionPool, SET_READ_SCOPE, SET_SCOPE } from "@/server/db/connectionPool";
 import { getAppDatabaseUrl } from "@/server/db/databaseRoles";
@@ -38,7 +40,11 @@ import { toStockRuleError } from "@/server/db/stockRules";
  * `PrismaClient` type; at run time the transaction clients it hands out carry the extension too.
  */
 export function createPrismaClient(connectionString: string): PrismaClient {
-  const adapter = new PrismaPg(createConnectionPool(connectionString), { disposeExternalPool: true });
+  return createClientOn(createConnectionPool(connectionString));
+}
+
+function createClientOn(pool: Pool): PrismaClient {
+  const adapter = new PrismaPg(pool, { disposeExternalPool: true });
   const client = new PrismaClient({ adapter }).$extends({
     query: {
       async $allOperations({ args, query }) {
@@ -56,10 +62,20 @@ export function createPrismaClient(connectionString: string): PrismaClient {
 
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
+  connectionPool?: Pool;
 };
 
-/** The one client of the process, on the app's role. Not exported: queries go through a handle. */
-const client = globalForPrisma.prisma ?? createPrismaClient(getAppDatabaseUrl());
+/**
+ * The connections of the process. A production build loads this module once for the pages and once
+ * for the route handlers, so what must exist once lives on `globalThis`: otherwise each copy would
+ * open, and keep, connections of its own (#579).
+ */
+function processConnectionPool(): Pool {
+  return (globalForPrisma.connectionPool ??= createConnectionPool(getAppDatabaseUrl()));
+}
+
+/** The client of this module, on the app's role. Not exported: queries go through a handle. */
+const client = globalForPrisma.prisma ?? createClientOn(processConnectionPool());
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = client;

@@ -143,7 +143,9 @@ another. What is sent stays the same transaction with the same setting; it waits
   transaction, before the reads it protects, and a refusal ends it. Reads that need nothing from
   each other run as groups side by side, each in a transaction of its own that sets its own scope.
 - **A few connections stay open** (4 of at most 10), because opening one takes several round trips
-  and the driver closed all of them after ten quiet seconds.
+  and the driver closed all of them after ten quiet seconds. A process has one pool: a production
+  build loads the module once for the pages and once for the route handlers, and each used to open
+  ten of its own.
 
 ### 5. Two roles, named by the installation
 

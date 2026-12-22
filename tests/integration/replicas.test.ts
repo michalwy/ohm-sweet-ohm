@@ -379,6 +379,7 @@ async function sessionCookie(userId: string) {
 }
 
 describe("the workspace pages of a production build (#578)", () => {
+  const connectionsName = `pages-${uniqueSuffix()}`;
   let web: Web;
   let slug: string;
   let buildId: string;
@@ -389,7 +390,10 @@ describe("the workspace pages of a production build (#578)", () => {
     fetch(`${web.url}${path}`, { redirect: "manual", headers: as ? { cookie: as } : {} });
 
   before(async () => {
-    web = await startWeb("web for the pages", databaseUrl);
+    // Named, so that this copy's connections can be told from the ones of files running beside it.
+    const url = new URL(databaseUrl);
+    url.searchParams.set("application_name", connectionsName);
+    web = await startWeb("web for the pages", url.toString());
 
     const { workspace, owner } = await createApiTestWorkspace("pages");
     const stranger = await createApiTestWorkspace("pages-stranger");
@@ -441,6 +445,18 @@ describe("the workspace pages of a production build (#578)", () => {
       assert.ok(loading > 0, `${path} sends a loading state`);
       assert.ok(html.indexOf(content) > loading, `${path} sends its data after the loading state`);
     }
+  });
+
+  test("pages and route handlers share one pool of connections (#579)", async () => {
+    // Far more at once than one pool's ten connections. A pool per bundle would fill, and keep, two.
+    for (const path of ["/api/health/ready", `/w/${slug}/parts`]) {
+      await Promise.all(Array.from({ length: 24 }, async () => (await open(path, cookie)).text()));
+    }
+
+    const [{ count }] = await prisma.$queryRaw<{ count: bigint }[]>`
+      SELECT count(*) AS count FROM pg_stat_activity WHERE application_name = ${connectionsName}`;
+
+    assert.ok(count > 0 && count <= 10, `${count} connections`);
   });
 
   test("who may not be here is answered as before: the frame and the loading state come after the check", async () => {
