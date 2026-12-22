@@ -138,3 +138,35 @@ body {
     visibility: hidden;
   }
 }
+
+/*
+ * The loading state of a page (src/app/loading-state.tsx): invisible for the first moment, so a page
+ * that is ready at once does not flash it, then a slow pulse. It only fades: nothing moves.
+ */
+.loading-state {
+  animation:
+    loading-state-appear 200ms ease-out 120ms both,
+    loading-state-pulse 2.4s ease-in-out 1s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-state {
+    animation: loading-state-appear 1ms linear 120ms both;
+  }
+}
+
+@keyframes loading-state-appear {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes loading-state-pulse {
+  50% {
+    opacity: 0.6;
+  }
+}

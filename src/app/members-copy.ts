@@ -1,7 +1,5 @@
 /** The copy of Settings → Members (#58), shared by the page and its client component. */
 export const membersCopy = {
-  title: "Members",
-  intro: "Who belongs to this workspace, what each person may do, and who is invited.",
   noPermission: "You do not have permission to see this workspace's members.",
   readOnly: "You can see the members, but not change them.",
   inviteTitle: "Invite someone",

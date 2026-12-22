@@ -351,7 +351,7 @@ export const pageCoverage: PageCoverageMap = {
   "src/app/admin/feedback/[feedbackId]/page.tsx": { tools: ["admin_get_feedback", "admin_get_feedback_attachment"] },
   "src/app/feedback/page.tsx": { tools: ["list_my_feedback"] },
   "src/app/feedback/[feedbackId]/page.tsx": { tools: ["get_my_feedback"] },
-  "src/app/w/[workspaceSlug]/parts/page.tsx": {
+  "src/app/w/[workspaceSlug]/(shell)/parts/page.tsx": {
     tools: [
       "list_parts",
       "get_part",
@@ -370,34 +370,34 @@ export const pageCoverage: PageCoverageMap = {
       "get_workspace"
     ]
   },
-  "src/app/w/[workspaceSlug]/part-categories/page.tsx": {
+  "src/app/w/[workspaceSlug]/(shell)/part-categories/page.tsx": {
     tools: ["get_part_category_tree", "get_category_attributes", "get_workspace_attributes"]
   },
-  "src/app/w/[workspaceSlug]/attributes/page.tsx": { tools: ["list_attributes"] },
-  "src/app/w/[workspaceSlug]/units/page.tsx": { tools: ["list_units"] },
-  "src/app/w/[workspaceSlug]/locations/page.tsx": { tools: ["list_locations", "get_location", "get_location_stock"] },
-  "src/app/w/[workspaceSlug]/stock-value/page.tsx": { tools: ["get_stock_value_report"] },
-  "src/app/w/[workspaceSlug]/low-stock/page.tsx": { tools: ["list_low_stock_parts"] },
-  "src/app/w/[workspaceSlug]/organizations/page.tsx": { tools: ["list_organizations", "get_organization"] },
-  "src/app/w/[workspaceSlug]/shopping-lists/page.tsx": { tools: ["list_shopping_lists", "get_shopping_list"] },
-  "src/app/w/[workspaceSlug]/purchase-orders/page.tsx": {
+  "src/app/w/[workspaceSlug]/(shell)/attributes/page.tsx": { tools: ["list_attributes"] },
+  "src/app/w/[workspaceSlug]/(shell)/units/page.tsx": { tools: ["list_units"] },
+  "src/app/w/[workspaceSlug]/(shell)/locations/page.tsx": { tools: ["list_locations", "get_location", "get_location_stock"] },
+  "src/app/w/[workspaceSlug]/(shell)/stock-value/page.tsx": { tools: ["get_stock_value_report"] },
+  "src/app/w/[workspaceSlug]/(shell)/low-stock/page.tsx": { tools: ["list_low_stock_parts"] },
+  "src/app/w/[workspaceSlug]/(shell)/organizations/page.tsx": { tools: ["list_organizations", "get_organization"] },
+  "src/app/w/[workspaceSlug]/(shell)/shopping-lists/page.tsx": { tools: ["list_shopping_lists", "get_shopping_list"] },
+  "src/app/w/[workspaceSlug]/(shell)/purchase-orders/page.tsx": {
     tools: ["list_purchase_orders", "get_purchase_order", "list_locations"]
   },
-  "src/app/w/[workspaceSlug]/designs/page.tsx": {
+  "src/app/w/[workspaceSlug]/(shell)/designs/page.tsx": {
     tools: ["list_designs", "get_design", "list_bom_line_items", "analyze_shortage"]
   },
-  "src/app/w/[workspaceSlug]/builds/page.tsx": { tools: ["list_builds", "get_build"] },
+  "src/app/w/[workspaceSlug]/(shell)/builds/page.tsx": { tools: ["list_builds", "get_build"] },
   "src/app/w/[workspaceSlug]/builds/[buildId]/pick-list/page.tsx": { tools: ["get_build_pick_list"] },
   "src/app/w/[workspaceSlug]/builds/[buildId]/assembly-list/page.tsx": { tools: ["get_build_assembly_list"] },
-  "src/app/w/[workspaceSlug]/settings/general/page.tsx": { tools: ["get_workspace"] },
-  "src/app/w/[workspaceSlug]/settings/members/page.tsx": { tools: ["list_workspace_members"] },
-  "src/app/w/[workspaceSlug]/settings/display/page.tsx": { tools: ["get_display_preferences"] },
-  "src/app/w/[workspaceSlug]/settings/inventory/page.tsx": { tools: ["get_workspace", "list_locations"] },
-  "src/app/w/[workspaceSlug]/settings/stock-integrity/page.tsx": { tools: ["get_stock_integrity_report"] },
-  "src/app/w/[workspaceSlug]/settings/ordering/page.tsx": { tools: ["get_workspace"] },
-  "src/app/w/[workspaceSlug]/settings/integrations/page.tsx": { tools: ["get_supplier_integrations"] },
-  "src/app/w/[workspaceSlug]/settings/api-tokens/page.tsx": { tools: ["list_api_tokens"] },
-  "src/app/w/[workspaceSlug]/settings/connected-apps/page.tsx": { tools: ["list_connected_apps"] }
+  "src/app/w/[workspaceSlug]/(shell)/settings/general/page.tsx": { tools: ["get_workspace"] },
+  "src/app/w/[workspaceSlug]/(shell)/settings/members/page.tsx": { tools: ["list_workspace_members"] },
+  "src/app/w/[workspaceSlug]/(shell)/settings/display/page.tsx": { tools: ["get_display_preferences"] },
+  "src/app/w/[workspaceSlug]/(shell)/settings/inventory/page.tsx": { tools: ["get_workspace", "list_locations"] },
+  "src/app/w/[workspaceSlug]/(shell)/settings/stock-integrity/page.tsx": { tools: ["get_stock_integrity_report"] },
+  "src/app/w/[workspaceSlug]/(shell)/settings/ordering/page.tsx": { tools: ["get_workspace"] },
+  "src/app/w/[workspaceSlug]/(shell)/settings/integrations/page.tsx": { tools: ["get_supplier_integrations"] },
+  "src/app/w/[workspaceSlug]/(shell)/settings/api-tokens/page.tsx": { tools: ["list_api_tokens"] },
+  "src/app/w/[workspaceSlug]/(shell)/settings/connected-apps/page.tsx": { tools: ["list_connected_apps"] }
 };
 
 /** Every MCP tool an entry of either inventory names, as `entry -> tool` pairs. */

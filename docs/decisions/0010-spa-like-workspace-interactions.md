@@ -61,6 +61,10 @@ pattern before applying it broadly. When adding or upgrading these libraries,
 verify the current latest stable npm versions and avoid intentionally pinning to
 older majors or minors without a documented compatibility reason.
 
+Since #578 (2026-12-22) moving between the workspace's pages is part of that model: the frame
+(sidebar and heading) is a shared layout that stays, and a click shows the new page's heading and a
+loading state at once, while the server reads the page (`docs/agents/ui.md`).
+
 ## Rationale
 
 This keeps the current deployment and routing model while improving the parts of

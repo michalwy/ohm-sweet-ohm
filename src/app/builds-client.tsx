@@ -70,8 +70,6 @@ import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
 import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 
 export type BuildsCopy = {
-  title: string;
-  intro: string;
   configureList: string;
   visibleColumns: string;
   newBuild: string;

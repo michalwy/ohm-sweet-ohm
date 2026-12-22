@@ -70,6 +70,10 @@ If you are setting up a new workspace, this sequence usually works best:
   supplier, status and number of items for a purchase order; name, description and number of items
   for a shopping list. Click the icon to open that record.
 
+## Moving Between Pages
+
+Click a page in the sidebar and it opens at once: the sidebar stays, the new page's heading appears, and grey placeholders show where its content will be until it has been read.
+
 ## Feedback And Support
 
 If you run your own installation and something does not work, or you have an idea, open an issue on

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
@@ -9,6 +10,7 @@ import { after, before, describe, test } from "node:test";
 import { PgBoss } from "pg-boss";
 
 import { prisma } from "./ownerPrisma";
+import { workspacePages } from "../../src/app/workspace-pages";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
 import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
@@ -16,7 +18,8 @@ import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixt
  * Several copies of the app against one database (#550, ADR 0046), as separate processes started the
  * way the container image starts them: the web process is `next start` of a production build, run by
  * node itself; the worker copies run the worker's own start and clean stop
- * (`fixtures/worker-copy.ts`). The build takes about a minute.
+ * (`fixtures/worker-copy.ts`). The build takes about a minute, so what else needs a production build
+ * is here too: how the workspace pages are answered (#578).
  */
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -361,5 +364,105 @@ describe("several copies against one database (#550)", () => {
       await boss.deleteQueue(queue).catch(() => undefined);
       await boss.stop({ graceful: false });
     }
+  });
+});
+
+/** A signed-in browser's cookie: a session row, and the library's signature of its token. */
+async function sessionCookie(userId: string) {
+  const token = randomBytes(24).toString("hex");
+
+  await prisma.session.create({ data: { userId, token, expiresAt: new Date(Date.now() + 3_600_000) } });
+
+  const signature = createHmac("sha256", SECRET).update(token).digest("base64");
+
+  return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
+}
+
+describe("the workspace pages of a production build (#578)", () => {
+  let web: Web;
+  let slug: string;
+  let buildId: string;
+  let cookie: string;
+  let strangerCookie: string;
+
+  const open = (path: string, as?: string) =>
+    fetch(`${web.url}${path}`, { redirect: "manual", headers: as ? { cookie: as } : {} });
+
+  before(async () => {
+    web = await startWeb("web for the pages", databaseUrl);
+
+    const { workspace, owner } = await createApiTestWorkspace("pages");
+    const stranger = await createApiTestWorkspace("pages-stranger");
+    const workspaceId = workspace.id;
+    const maker = await prisma.organization.create({
+      data: { workspaceId, name: "Pages maker", normalizedName: "pages maker" }
+    });
+    const unit = await prisma.unit.create({
+      data: { workspaceId, name: "piece", normalizedName: "piece", symbol: "pcs", allowsFraction: false }
+    });
+    const part = await prisma.part.create({
+      data: { workspaceId, manufacturerId: maker.id, unitId: unit.id, catalogNumber: "PAGES-PART-1" }
+    });
+    const design = await prisma.design.create({
+      data: { workspaceId, name: "Pages design", outputPartId: part.id }
+    });
+    const revision = await prisma.designRevision.create({
+      data: { workspaceId, designId: design.id, revisionNumber: 1 }
+    });
+    const build = await prisma.build.create({
+      data: { workspaceId, designRevisionId: revision.id, targetQuantity: 1 }
+    });
+
+    slug = workspace.slug;
+    buildId = build.id;
+    cookie = await sessionCookie(owner.id);
+    strangerCookie = await sessionCookie(stranger.owner.id);
+  });
+
+  test("every page is answered inside the frame, with its own heading and link", async () => {
+    for (const [path, page] of Object.entries(workspacePages)) {
+      const response = await open(`/w/${slug}/${path}`, cookie);
+      const html = await response.text();
+
+      assert.equal(response.status, 200, path);
+      assert.equal(html.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1], page.title, path);
+      assert.equal(html.match(/<a[^>]*aria-current="page"[^>]*>([^<]*)<\/a>/)?.[1], page.label, path);
+      assert.equal(html.match(/<aside/g)?.length, 1, `${path} has one sidebar`);
+    }
+  });
+
+  test("the frame and the loading state are sent before the page's data", async () => {
+    for (const path of ["parts", `builds/${buildId}/pick-list`]) {
+      const content = path === "parts" ? "PAGES-PART-1" : "Pages design";
+      const response = await open(`/w/${slug}/${path}`, cookie);
+      const html = await response.text();
+      const loading = html.indexOf('data-testid="page-loading"');
+
+      assert.ok(loading > 0, `${path} sends a loading state`);
+      assert.ok(html.indexOf(content) > loading, `${path} sends its data after the loading state`);
+    }
+  });
+
+  test("who may not be here is answered as before: the frame and the loading state come after the check", async () => {
+    for (const path of ["parts", "settings/general", `builds/${buildId}/pick-list`]) {
+      const signedOut = await open(`/w/${slug}/${path}`);
+
+      assert.equal(signedOut.status, 307, path);
+      assert.equal(signedOut.headers.get("location"), "/sign-in", path);
+
+      const stranger = await open(`/w/${slug}/${path}`, strangerCookie);
+      const html = await stranger.text();
+
+      assert.equal(stranger.status, 404, path);
+      assert.doesNotMatch(html, /API pages|PAGES-PART-1|Pages design/, path);
+      assert.doesNotMatch(html.replace(/<script[\s\S]*?<\/script>/g, ""), /page-loading|<aside/, path);
+    }
+
+    await prisma.workspace.update({ where: { slug }, data: { archivedAt: new Date() } });
+
+    const archived = await open(`/w/${slug}/parts`, cookie);
+
+    assert.equal(archived.status, 307);
+    assert.equal(archived.headers.get("location"), "/workspaces?notice=workspace-archived");
   });
 });
