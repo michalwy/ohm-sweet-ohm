@@ -36,3 +36,28 @@ export function readPlainDecimal(raw: string): string | null {
 
   return text;
 }
+
+/**
+ * `minuend - subtrahend`, exactly (#593): both are plain decimal strings, as the server sends them,
+ * and so is the answer (`1` minus `0.9` is `0.1`, where numbers give 0.09999999999999998). The answer
+ * has no trailing zeros, so nothing left is `"0"`, and a negative one starts with a minus.
+ */
+export function subtractPlainDecimals(minuend: string, subtrahend: string): string {
+  const [a, b] = [minuend, subtrahend].map(toScaledInteger) as [ScaledInteger, ScaledInteger];
+  const scale = Math.max(a.scale, b.scale);
+  const difference = a.digits * 10n ** BigInt(scale - a.scale) - b.digits * 10n ** BigInt(scale - b.scale);
+  const digits = (difference < 0n ? -difference : difference).toString().padStart(scale + 1, "0");
+  const fraction = digits.slice(digits.length - scale).replace(/0+$/, "");
+  const text = digits.slice(0, digits.length - scale) + (scale > 0 && fraction ? `.${fraction}` : "");
+  return difference < 0n ? `-${text}` : text;
+}
+
+type ScaledInteger = { digits: bigint; scale: number };
+
+function toScaledInteger(value: string): ScaledInteger {
+  const text = readPlainDecimal(value);
+  if (text === null) throw new Error("invalid-number-value");
+  const [integer = "", fraction = ""] = text.replace("-", "").split(".");
+  const digits = BigInt(integer + fraction);
+  return { digits: text.startsWith("-") ? -digits : digits, scale: fraction.length };
+}

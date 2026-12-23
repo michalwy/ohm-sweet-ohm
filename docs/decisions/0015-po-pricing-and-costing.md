@@ -270,3 +270,16 @@ the 2026-12-16 section above; the rest of that section stands.
   earlier rule. Movements already booked are not rewritten.
 - Rejected: recording the cost on each `ISSUE` movement and summing those per unit (issues name the
   build but not the unit, so they would have to be matched by note).
+
+## 2026-12-23: the order screen's arithmetic (#590, #591, #595, #597)
+
+- **The rate of a line or an additional cost is `row.taxRate → order.taxRate → 0`, everywhere**: on the
+  screen as on the server. The supplier's and the workspace's default in the cascade under "Net/Gross
+  Model" only fill in a new order's rate. A rate of 0 is a rate, never a missing one.
+- **What the screen shows and sends for an amount is worked out in one place**,
+  `src/lib/purchaseOrderAmounts.ts`, which the dialogs, the inline cells and the tests share. A typed
+  amount is read whole (a single decimal comma counts as a point) or refused; an untouched price sends
+  what is stored, or nothing.
+- **The server works a line's gross and primary-currency figures out under the order's lock**, from the
+  order's tax rate as it is then. The exchange rate is still looked up before the transaction; when the
+  order's rate day moved in between, the answer is `concurrent-change-try-again`.
