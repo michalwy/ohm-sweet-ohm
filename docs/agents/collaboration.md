@@ -151,7 +151,7 @@ thread's — the Monday dependency-review thread takes them ([`dependency-review
 **`main`'s own CI run after each merge is read** by the thread that merged
 ([`merge-checklist.md`](merge-checklist.md) § 5); a red run is **reported to the project
 conversation at once**, which tells the owner. It is fixed forward in an issue of its own; nobody
-reverts or patches `main` around the gate. No release is tagged from a red `main`.
+reverts or patches `main` around the gate. No release is made from a red `main`.
 
 ### Never a closing keyword
 

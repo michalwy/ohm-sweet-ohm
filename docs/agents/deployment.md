@@ -14,16 +14,19 @@ commands; this file has the rules.
 
 ## Self-hosted deployment (ADR 0022)
 
-- CI pushes a multi-arch image to `ghcr.io/michalwy/ohm-sweet-ohm` **only for
-  release tags (`v*`)**: `build-image` builds `linux/amd64` on `ubuntu-latest` and `linux/arm64` on
-  `ubuntu-24.04-arm`, natively — **no QEMU** (the owner, 2026-11-24, #259) — each pushed by digest
-  only, and `publish-image` (`Publish container image`) merges the two digests into one tagged
-  manifest list and checks it lists both architectures. It runs on the tag's push, or on the release
-  workflow's dispatch with `publish_image` — never on every `main` commit. A release is cut by dispatching
-  `.github/workflows/release.yml`; see `release-versioning.md`.
-- **Every pull request and every push to `main`** also builds the image, `linux/amd64` only and not
-  pushed (`Container image build check`, #317), so a broken Dockerfile fails CI before it reaches a
-  release. It is not a required check ([`branch-protection.md`](branch-protection.md)).
+- **Only a release pushes the image** `ghcr.io/michalwy/ohm-sweet-ohm`: `.github/workflows/release.yml`
+  builds `linux/amd64` on `ubuntu-latest` and `linux/arm64` on `ubuntu-24.04-arm`, natively — **no
+  QEMU** (the owner, 2026-11-24, #259) — each pushed by digest only, starts those very images, and
+  only then joins them into one list with the version (#606, ADR 0048). See `release-versioning.md`.
+- **No pull request and no push to `main` builds it.** `.github/workflows/image.yml`
+  (`Container image`) builds both architectures on any branch and starts them, by hand, and publishes
+  nothing. Run it for a change to the `Dockerfile`, its base image, or how the app migrates or starts;
+  otherwise a broken image shows only at the next release, which it stops:
+  ```bash
+  gh api -X POST repos/michalwy/ohm-sweet-ohm/actions/workflows/image.yml/dispatches -f ref=<branch>
+  ```
+- Both start an image with `scripts/ci/smoke-image.sh`, which also works on any image of the local
+  Docker. It holds the contract below: a change to that contract changes the script.
 - `docker-compose.prod.yml` runs that prebuilt image against an operator-provided external database,
   with all configuration in a git-ignored `.env` (template `.env.prod.example`).
 - `scripts/install.sh` is the curl-able installer: interactive whiptail dialogs when available, with a

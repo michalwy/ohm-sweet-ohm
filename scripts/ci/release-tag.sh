@@ -5,31 +5,25 @@
 #
 #   scripts/ci/release-tag.sh check  X.Y.Z <commit>   may this commit be released as X.Y.Z?
 #   scripts/ci/release-tag.sh create X.Y.Z <commit>   makes the annotated tag, unless it is there
-#   scripts/ci/release-tag.sh ci     X.Y.Z <commit>   runs CI on the tag, publishing, and waits for it
 #
 # **A version tag is permanent**: once made it is never moved and never deleted, whatever comes of
-# it, and a ruleset holds everybody to that. So a tag whose CI run is red stays, without a Release:
-#   - the same commit may be tried again under the same version, for a run that failed for a passing
-#     reason. The release then goes on with the tag that is there;
+# it, and a ruleset holds everybody to that. It is made last, when nothing can refuse the version any
+# more. If the Release after it still fails:
+#   - the same commit may be tried again under the same version. The release then goes on with the tag
+#     that is there;
 #   - another commit, a fix, takes the next version. That leaves a gap in the numbers, which is fine.
 #
-# `ci` counts only a run that this call started, on this very commit, and it is green only when the
-# job that publishes is. It writes `tag_run=<id>` to GITHUB_OUTPUT.
-#
-# Environment: R (`repos/<owner>/<name>`), GH_TOKEN (contents and actions, write), PUBLISH_INPUT (the
-# input of ci.yml that turns publishing on), PUBLISH_JOB (the name of the job that publishes),
-# POLL_SECONDS (between looks at the run, default 30).
+# Environment: R (`repos/<owner>/<name>`), GH_TOKEN (contents, read; `create` writes).
 set -euo pipefail
 # Without it a failed read inside `$(…)` would pass for "there is no such tag".
 shopt -s inherit_errexit
 
-usage="usage: scripts/ci/release-tag.sh check|create|ci X.Y.Z <full commit sha>"
+usage="usage: scripts/ci/release-tag.sh check|create X.Y.Z <full commit sha>"
 command=${1:?$usage}
 version=${2:?$usage}
 commit=${3:?$usage}
 : "${R:?R is not set}"
 tag="v$version"
-poll=${POLL_SECONDS:-30}
 
 fail() {
   echo "::error::$*" >&2
@@ -67,12 +61,6 @@ tag_commit() {
   esac
 }
 
-# The newest dispatched CI run on the tag at this commit; 0 when there is none.
-newest_run() {
-  gh api "$R/actions/workflows/ci.yml/runs?branch=$tag&event=workflow_dispatch&head_sha=$commit" \
-    --jq '[.workflow_runs[].id] | max // 0'
-}
-
 case "$command" in
   check | create)
     present=$(tag_commit)
@@ -94,38 +82,6 @@ case "$command" in
       object=$(gh api -X POST "$R/git/tags" -f tag="$tag" -f message="$tag" -f object="$commit" -f type=commit --jq .sha)
       gh api -X POST "$R/git/refs" -f ref="refs/tags/$tag" -f sha="$object" --jq .ref
     fi
-    ;;
-
-  ci)
-    : "${PUBLISH_INPUT:?PUBLISH_INPUT is not set}" "${PUBLISH_JOB:?PUBLISH_JOB is not set}"
-    again="$tag stays, without a Release. Release the same commit again as $version, or a fix as the next version"
-
-    before=$(newest_run)
-    gh api -X POST "$R/actions/workflows/ci.yml/dispatches" -f ref="$tag" -f "inputs[$PUBLISH_INPUT]=true"
-    id=0
-    for _ in $(seq 1 30); do
-      sleep "$((poll < 10 ? poll : 10))"
-      id=$(newest_run) || id=0
-      [ "$id" -le "$before" ] || break
-    done
-    [ "$id" -gt "$before" ] || fail "no CI run appeared for $tag on $commit. $again"
-    echo "Tag run: https://github.com/${R#repos/}/actions/runs/$id"
-
-    # A look that fails is not a result: the run goes on, and so does the wait (the job has a limit).
-    while :; do
-      if line=$(gh api "$R/actions/runs/$id" --jq '"\(.status) \(.conclusion)"'); then
-        read -r status conclusion <<<"$line"
-        [ "$status" != completed ] || break
-      fi
-      sleep "$poll"
-    done
-    published=$(gh api --paginate "$R/actions/runs/$id/jobs?per_page=100" |
-      jq -rs --arg job "$PUBLISH_JOB" '[.[].jobs[] | select(.name == $job) | .conclusion] | last // "missing"')
-    if [ "$conclusion" != success ] || [ "$published" != success ]; then
-      fail "tag run $id is $conclusion ($PUBLISH_JOB: $published); nothing is released. $again"
-    fi
-    echo "Tag run $id: success, published."
-    echo "tag_run=$id" >>"${GITHUB_OUTPUT:-/dev/null}"
     ;;
 
   *) fail "$usage" ;;

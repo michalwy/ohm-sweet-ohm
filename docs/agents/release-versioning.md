@@ -7,8 +7,8 @@ its clone may be stale.
 
 **A release is a deploy.** `.github/workflows/release.yml` ends at the published GitHub Release and
 its image; the owner's instance follows published releases, outside this repository
-([ADR 0035](../decisions/0035-no-deploy-in-this-repository.md), #403). The tag's own run also
-publishes the image as `latest` (`flavor: latest=true`) for installations that track it.
+([ADR 0035](../decisions/0035-no-deploy-in-this-repository.md), #403). The image is published as
+`latest` too, for installations that track it.
 
 It is therefore cut **only on the owner's explicit word in the project conversation**, which then
 starts a release thread for it. A backlog review's suggestion, a merged pull request or another
@@ -20,15 +20,22 @@ The project favours **small, frequent releases** over rare large ones.
 
 ## The release gate
 
-**No release is tagged unless `main`'s CI run for that exact commit completed green** — every job,
-on the full 40-character SHA, a `push` run on `main` (step 3), and the release workflow checks it
-again and refuses otherwise. This is the gate for what reaches the owner's instance, not a formality: since
-2026-11-24 the `main` ruleset no longer requires a branch to be up to date before it merges (#256,
-[ADR 0029](../decisions/0029-no-up-to-date-branch-requirement.md)), so a pull request is checked
-against an older `main` and **`main`'s own run is the first check of what actually landed**. A
-missing, cancelled or red run for the commit is not green: tag a later commit whose run is green, or
-wait for the fix-forward. The tag's own CI run (step 4.4) checks the same commit once more before
-anything is published.
+**No release is made from a tree that nobody has tested** (#606,
+[ADR 0048](../decisions/0048-test-a-tree-once-check-the-image-that-is-published.md)). The released
+commit is `main`'s head, and the release workflow's first job looks once at what is known about it
+(`scripts/ci/tested-tree.sh gate`):
+
+| What it finds | What happens |
+| --- | --- |
+| `main`'s run for the commit is red | refused: nothing is made |
+| `main`'s run for the commit is still going | refused: wait for it (step 3), then dispatch again |
+| a green run, on `main` or on the pull request, ran every suite on **exactly this tree** | nothing is tested again |
+| no such run: none, a cancelled one, a pull request from a fork | the release runs every suite first |
+
+This is the gate for what reaches the owner's instance, not a formality: since 2026-11-24 the `main`
+ruleset no longer requires a branch to be up to date before it merges (#256,
+[ADR 0029](../decisions/0029-no-up-to-date-branch-requirement.md)), so what landed can be a
+combination no pull request has tested. The gate compares trees, not commits, so it notices.
 
 Every command here is REST (`gh api`): GraphQL — and with it `gh release` and `gh run` — fails in a
 cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
@@ -45,16 +52,15 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
    patch. Never major unless the owner asks for one. If a release does not seem warranted (nothing
    shippable, or only process work), **say so in the reply** and stop — do not skip silently and do
    not proceed silently.
-3. **Read `main`'s CI run for the exact commit** — colour and each job's conclusion:
+3. **Wait for `main`'s CI run on the exact commit** — one call, never a poll by hand:
    ```bash
    git rev-parse origin/main                      # full 40-char SHA; the short one returns nothing
-   gh api "$R/actions/workflows/ci.yml/runs?branch=main&head_sha=<full-sha>" \
-     --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion)"'
-   gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
+   scripts/ci/tested-tree.sh wait <full-sha>      # `git fetch` first: the script comes from the clone
    ```
-   A cancelled run means nobody checked that commit (CI cancels in-progress runs per ref, so after
-   merges in quick succession only the latest commit has a completed run). **No release is tagged
-   unless this run completed with `success`** (*The release gate*, above).
+   It answers in one line. `tested` (exit 0): dispatch, nothing will be tested again. `not tested`
+   (exit 0): dispatch too; the release runs the suites itself, which takes about as long as CI. An
+   error (exit 1): `main` is red, and there is no release until the fix-forward is on it. `timeout`
+   (exit 2): look at the run.
 4. **Write the notes and dispatch the release workflow** — one REST call. A cloud thread cannot
    write tags or Releases itself (in `michalwy/stamporama` its proxy answered HTTP 403 to both,
    measured 2026-11-23), so the workflow does it. The notes are published verbatim: group the
@@ -68,52 +74,64 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
      -f 'inputs[version]=X.Y.Z' -f 'inputs[sha]=<full-40-char-sha>' -F 'inputs[notes]=@notes.md'
    ```
    `inputs[sha]` is the commit step 3 read; the workflow refuses if `main` has moved since. Empty
-   notes fall back to the generated ones. The workflow, in order — each step stops the release when
-   it fails:
-   1. checks the inputs, that `vX.Y.Z` is free (*Version tags are permanent*, below), and that it is
-      **strictly newer than the latest release** — the no-downgrade guard;
-   2. reads `main`'s push run for the commit, as step 3 did, and waits for it if it is still going;
-   3. creates the annotated tag `vX.Y.Z` on the commit;
-   4. **runs CI on the tag** — dispatched with `publish_image`, because a tag created with
-      `GITHUB_TOKEN` starts no `push` run — and waits for it. Every suite runs (CI has no path
-      filters), the two native image builds (`Build container image (linux/amd64)`,
-      `… (linux/arm64)`) need them all, and `Publish container image` merges their digests into the
-      tagged multi-arch image — the job this step reads. If the run is red or the image was not
-      published, the workflow **stops: no Release. The tag stays**;
-   5. publishes the GitHub Release with your notes, `make_latest=true`.
+   notes fall back to the generated ones. The jobs, in order — one that fails stops the release:
+   1. `Check the version and the commit`: the inputs, that `vX.Y.Z` is free (*Version tags are
+      permanent*, below), that it is **strictly newer than the latest release** — the no-downgrade
+      guard — and *The release gate*, above;
+   2. `Run every suite`: all of `ci.yml`, only when the gate found no run for the tree;
+   3. `Build container image (…)`: each architecture once, on a runner of its own kind, pushed by
+      digest and **without a version**. No layer cache, so the image has the system packages of its
+      own day;
+   4. `Check container image (…)`: starts those very images, by digest, in a job that can only read
+      (`scripts/ci/smoke-image.sh`: migrates an empty database twice, waits until the app is ready,
+      opens the sign-in page, starts the worker, stops both);
+   5. `Publish container image`: joins the two checked digests into one list and gives it the version
+      (`X.Y.Z`, `X.Y`, `sha-<short>`, `latest`), then reads the list back
+      (`scripts/ci/publish-image.sh`);
+   6. `Tag and publish the Release`: the annotated tag `vX.Y.Z` on the commit, and right after it the
+      GitHub Release with your notes, `make_latest=true`.
 
-   **The published Release is the step that deploys**: the owner's instance follows it.
-5. **Read the runs, in the background, and report them** — the release run and the tag run it
-   started (named in its log):
+   **The published Release is the step that deploys**: the owner's instance follows it. No job waits
+   for another run, and the tag starts none.
+5. **Read the run, in the background, and report it**:
    ```bash
    gh api "$R/actions/workflows/release.yml/runs?per_page=3" \
      --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.created_at)"'
-   gh api "$R/actions/workflows/ci.yml/runs?branch=vX.Y.Z" \
-     --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.event)"'
    gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
    ```
-   A failed release run says in its log which step stopped it, and *Version tags are permanent*
-   says what comes next. A rollback of the owner's instance is the owner's, never a release thread's.
+   *When a release fails*, below, says what comes next. A rollback of the owner's instance is the
+   owner's, never a release thread's.
 
 **If the dispatch itself is refused** in a cloud thread, stop and report it; do not work around it.
+
+## When a release fails
+
+Until the last job there is no tag and no Release, so the version is still free. Before
+`Publish container image` there is no image with that version either; what was pushed has only a
+digest, and nothing follows it.
+
+- **The failure passed by itself** (a runner, a registry, a flaky check): re-run the failed jobs.
+  Every job can run twice, and what an earlier one built is kept, so the images that were checked are
+  the ones published. If the re-run is refused in a cloud thread, dispatch the release again with the
+  same version and commit.
+  ```bash
+  gh api -X POST "$R/actions/runs/<id>/rerun-failed-jobs"
+  ```
+- **The commit needs a fix, or `main` has moved on**: dispatch the new commit. It may use the same
+  version as long as neither its tag nor its image was published; otherwise take the next number,
+  normally the next patch, and start the notes from the last *released* version.
 
 ## Version tags are permanent
 
 **A `vX.Y.Z` tag is never moved and never deleted** (the owner, 2026-12-23, #588), so a version names
 one commit for good. GitHub refuses it to everybody ([`branch-protection.md`](branch-protection.md)
-§ *The version tags*). `scripts/ci/release-tag.sh` does everything the workflow does with a tag; its
-tests are `tests/unit/release-tag.test.ts`. A release that failed after the tag was made leaves the
-tag without a Release, and then:
+§ *The version tags*). That is why the tag is made last, together with the Release. Its commands are in
+`scripts/ci/release-tag.sh`, tested in `tests/unit/release-tag.test.ts`.
 
-- **The failure passed by itself** (a runner, a registry, a flaky test) and `main` is still at that
-  commit: dispatch the release again with the same version and commit. It goes on with the tag that is
-  there and runs CI on it once more.
-- **The commit needs a fix, or `main` has moved on**: release the new commit as the **next** version,
-  normally the next patch. The number in between has a tag and no Release; such a gap is expected and
-  nobody fills it. Start the notes from the last *released* version.
-
-A tag that no Release belongs to is not a release: read the releases (step 1), never the tags, to
-learn the latest version.
+A tag without a Release can still happen: the last job failed between the two, or it is older than
+#606, when the tag came first. Re-run that job if `main` is still there. Otherwise the number stays a
+gap, which is expected and which nobody fills. A tag that no Release belongs to is not a release: read the
+releases (step 1), never the tags, to learn the latest version.
 
 ## Migrations and releases
 
@@ -130,7 +148,7 @@ The rule that a schema change works with the code of the release before it
 
 ## Where the version comes from
 
-**No version-bump commit.** The git tag is the version: the publish job passes it to the image as the
-`OSO_VERSION` build argument, and the app shows it through `getAppVersion()` in `src/lib/version.ts`
+**No version-bump commit.** The git tag is the version: the release workflow builds the image with it
+as the `OSO_VERSION` build argument, and the app shows it through `getAppVersion()` in `src/lib/version.ts`
 (non-release builds show `dev`), and a deployment can check that the image's `OSO_VERSION` is the
 release it expects. The `version` field in `package.json` is read by nothing.

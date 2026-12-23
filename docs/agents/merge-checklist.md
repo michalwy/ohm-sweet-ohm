@@ -23,10 +23,10 @@ means each required check (`Static checks`, `Unit tests`, `Integration tests`,
 twice counts by its latest `started_at`; `failure`, `skipped`, `cancelled`, `timed_out` or a missing
 check is not green. On red, fix, push and wait again.
 
-The script waits only for required checks. `Container image build check` is not required yet
-([`branch-protection.md`](branch-protection.md)); read its conclusion on the head before merging
-(`gh api $R/commits/<sha>/check-runs --jq '.check_runs[] | [.name, .status, .conclusion] | @tsv'`) and
-treat red as red.
+No check builds the container image (#606). If the pull request changes the `Dockerfile`,
+`.dockerignore`, the base image or how the app starts, decide whether it needs the image built and
+started, run `Container image` on the branch if so ([`deployment.md`](deployment.md)), and say in the
+pull request which you chose.
 
 **Closing references.** Never a closing keyword in the body or the commit messages. The
 `Closing reference check` does **not** re-run when the body or title is edited (it runs on pushes
@@ -95,8 +95,8 @@ requests*).
 gh api $R/pulls/N --jq '"\(.head.sha) \(.mergeable_state)"'
 ```
 
-Because the pull request's CI ran against an older `main`, **§ 5 is the first check of what actually
-landed** — read it every time.
+Because the pull request's CI may have run against an older `main`, **§ 5 is the first check of what
+actually landed** — read it every time.
 
 ## 4. Merge
 
@@ -122,6 +122,10 @@ gh api "$R/actions/workflows/ci.yml/runs?branch=main&head_sha=<full-sha>" \
   --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion)"'
 gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
 ```
+
+**A short run is normal.** When the pull request's run tested exactly the tree that landed, `Tested
+tree` says which run that was and the three suites are `skipped`: they were green on the pull
+request ([`testing.md`](testing.md) § *One test per tree*). When `main` had moved, they run.
 
 Wait for it to complete (in the background, not by polling turn after turn). **A red `main` goes to
 the project conversation at once**, which tells the owner and files the fix-forward issue. Nobody

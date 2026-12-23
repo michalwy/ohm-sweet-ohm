@@ -93,8 +93,8 @@ each workspace's rows apart (row-level security). See the
 
 `docker-compose.yml` is for **local use** (builds the image and runs its own database).
 `docker-compose.prod.yml` is for **real servers** (pulls a prebuilt image from GHCR and
-uses an external database). Multi-arch images (amd64 + arm64) are published to GHCR by CI
-for each tagged release (`v*`); `latest` tracks the newest release.
+uses an external database). Multi-arch images (amd64 + arm64) are published to GHCR with
+each release; `latest` tracks the newest release.
 
 ## License
 

@@ -1,20 +1,27 @@
 name: CI
 
+# Every suite on every pull request (docs/agents/testing.md). On `main` they run only when no green
+# pull request run has tested the same tree: `Tested tree` looks it up. No image is built here: a
+# release builds and checks its own (`release.yml`), and `image.yml` does it by hand.
+#
+# A required check must never be skipped on a pull request, because GitHub takes a skipped one for
+# green. So only a push to `main` can answer `tested=true`, and the suites run on any other answer,
+# a failed `Tested tree` included.
+
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
-  # By hand, or from `release.yml` (#249). A tag created with `GITHUB_TOKEN` starts no `push` run, so
-  # the release workflow dispatches this one on the tag with `publish_image`; a manual run leaves it
-  # off and does not rebuild a shipped release's image.
+  # By hand, on any branch.
   workflow_dispatch:
-    inputs:
-      publish_image:
-        description: "On a v* tag: build and publish the container image (the release workflow sets it)"
+  # From `release.yml`, for a commit whose tree nobody has tested. The run then belongs to that workflow:
+  # its event is `workflow_dispatch` and its name, which the group below carries, is `Release`.
+  workflow_call:
+    secrets:
+      DOCKERHUB_USERNAME:
         required: false
-        type: boolean
-        default: false
+      DOCKERHUB_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -30,8 +37,54 @@ env:
   BETTER_AUTH_SECRET: ohm-sweet-ohm-ci-auth-secret-value
 
 jobs:
+  # Keeps the name of the tree this run checked out as an artifact, for a later run to find, and on
+  # `main` looks for such a run (scripts/ci/tested-tree.sh).
+  tree:
+    name: Tested tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+      # Reading other runs and their artifacts.
+      actions: read
+
+    outputs:
+      tested: ${{ steps.find.outputs.tested }}
+
+    steps:
+      # On a pull request this is its merge with `main`, as in every job below.
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Name the tree
+        id: tree
+        run: |
+          set -euo pipefail
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "$tree" | tee "$RUNNER_TEMP/tree.txt"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - name: Look for a green run that tested it
+        id: find
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ steps.tree.outputs.tree }}
+        run: scripts/ci/tested-tree.sh find "$TREE"
+
+      - name: Keep the tree's name
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tree.txt
+          overwrite: true
+          if-no-files-found: error
+
   static-checks:
     name: Static checks
+    needs: [tree]
+    if: ${{ !cancelled() && needs.tree.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -66,6 +119,8 @@ jobs:
 
   unit:
     name: Unit tests
+    needs: [tree]
+    if: ${{ !cancelled() && needs.tree.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -94,6 +149,8 @@ jobs:
 
   integration:
     name: Integration tests
+    needs: [tree]
+    if: ${{ !cancelled() && needs.tree.outputs.tested != 'true' }}
     runs-on: ubuntu-latest
 
     services:
@@ -172,231 +229,3 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: ./scripts/check-closing-references.sh
-
-  # Builds the release image's `runner` target for linux/amd64 on every pull request and `main` push,
-  # without pushing it, so a broken Dockerfile fails here rather than at a release (#317: v0.15.0's
-  # first attempt failed because Node 26 no longer bundles corepack). Not a required check — that is a
-  # ruleset change and the owner's call (branch-protection.md). Tag runs skip it: `build-image` builds
-  # both architectures there.
-  image-build-check:
-    name: Container image build check
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-
-    env:
-      # Only the user name, for the login step's condition; the token stays in `secrets` (#398).
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Docker Hub rate-limits anonymous pulls (#398). Log in before Buildx starts, so BuildKit's own
-      # image and the Dockerfile's Docker Hub base image are pulled as an authenticated user.
-      # Skipped while the secrets are absent (forks, or before they were added).
-      - name: Log in to Docker Hub
-        if: env.DOCKERHUB_USERNAME != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
-
-      - name: Build the runner image (linux/amd64, not pushed)
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
-        with:
-          context: .
-          target: runner
-          platforms: linux/amd64
-          push: false
-          # Reuse the release build's layers; write only to this job's own scope.
-          cache-from: |
-            type=gha,scope=image-check-amd64
-            type=gha,scope=image-amd64
-          cache-to: type=gha,scope=image-check-amd64,mode=max
-
-  # The release image is built natively per architecture — no QEMU (the owner, 2026-11-24, #259).
-  # Each leg builds its platform on a runner of that architecture and pushes it by digest only;
-  # `Publish container image` then joins the digests into one multi-arch manifest list and tags it.
-  # `release.yml` reads that job's conclusion as "the image is published", so it keeps the name.
-  build-image:
-    name: Build container image (${{ matrix.platform }})
-    runs-on: ${{ matrix.runner }}
-    needs: [static-checks, unit, integration]
-    # Publish images only for release tags (vX.Y.Z), never for every main commit
-    # (e.g. Renovate) or pull requests: the tag's push, or the release workflow's
-    # dispatch on it (#249).
-    if: >-
-      startsWith(github.ref, 'refs/tags/v')
-      && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_image))
-
-    strategy:
-      # One failed leg already fails the release; let the other finish so its log is complete.
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-latest
-            slug: amd64
-          # GitHub's native arm64 runner, free for public repositories.
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-            slug: arm64
-
-    permissions:
-      contents: read
-      packages: write
-
-    env:
-      IMAGE_NAME: ghcr.io/${{ github.repository }}
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Docker Hub rate-limits anonymous pulls (#398). Log in before Buildx starts, so BuildKit's own
-      # image and the Dockerfile's Docker Hub base image are pulled as an authenticated user.
-      # Skipped while the secrets are absent (forks, or before they were added).
-      - name: Log in to Docker Hub
-        if: env.DOCKERHUB_USERNAME != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@c99871dec2022cc055c062a10cc1a1310835ceb4 # v4.3.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # Labels and the version for OSO_VERSION; the tags are applied by the merge job.
-      - name: Compute image labels and version
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE_NAME }}
-          tags: |
-            type=semver,pattern={{version}}
-
-      # The commit's committer time for OSO_COMMIT_DATE (ADR 0041): which feedback fixes the image contains.
-      - name: Read the commit time
-        id: commit
-        run: echo "date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push ${{ matrix.platform }} by digest
-        id: build
-        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
-        with:
-          context: .
-          target: runner
-          platforms: ${{ matrix.platform }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            OSO_VERSION=${{ steps.meta.outputs.version }}
-            OSO_COMMIT_DATE=${{ steps.commit.outputs.date }}
-          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=image-${{ matrix.slug }}
-          cache-to: type=gha,scope=image-${{ matrix.slug }},mode=max
-
-      - name: Record the digest
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          set -euo pipefail
-          [ -n "$DIGEST" ] || { echo "::error::the build produced no digest"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/digests"
-          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
-
-      - name: Upload the digest
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: image-digest-${{ matrix.slug }}
-          path: ${{ runner.temp }}/digests/*
-          if-no-files-found: error
-          retention-days: 1
-
-  publish-image:
-    name: Publish container image
-    runs-on: ubuntu-latest
-    needs: [build-image]
-    if: >-
-      startsWith(github.ref, 'refs/tags/v')
-      && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_image))
-
-    permissions:
-      contents: read
-      packages: write
-
-    env:
-      IMAGE_NAME: ghcr.io/${{ github.repository }}
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-
-    steps:
-      - name: Download the digests
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          path: ${{ runner.temp }}/digests
-          pattern: image-digest-*
-          merge-multiple: true
-
-      # Docker Hub rate-limits anonymous pulls (#398). Log in before Buildx starts, so BuildKit's own
-      # image and the Dockerfile's Docker Hub base image are pulled as an authenticated user.
-      # Skipped while the secrets are absent (forks, or before they were added).
-      - name: Log in to Docker Hub
-        if: env.DOCKERHUB_USERNAME != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ env.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Compute image tags
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.IMAGE_NAME }}
-          # latest=true tags the release as :latest (deployments track :latest).
-          flavor: latest=true
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,prefix=sha-
-
-      - name: Create and push the multi-arch manifest list
-        working-directory: ${{ runner.temp }}/digests
-        run: |
-          set -euo pipefail
-          count=$(ls | wc -l)
-          [ "$count" -eq 2 ] || { echo "::error::expected 2 digests (amd64, arm64), found $count"; exit 1; }
-          tags=$(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON")
-          # shellcheck disable=SC2046,SC2086
-          docker buildx imagetools create $tags $(printf "$IMAGE_NAME@sha256:%s " *)
-
-      # Provenance attestations sit in the list as unknown/unknown entries; only the images count.
-      - name: Check the published image covers both architectures
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          set -euo pipefail
-          docker buildx imagetools inspect "$IMAGE_NAME:$VERSION"
-          platforms=$(docker buildx imagetools inspect "$IMAGE_NAME:$VERSION" --format '{{json .Manifest}}' \
-            | jq -r '[.manifests[].platform | select(.os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(",")')
-          [ "$platforms" = "linux/amd64,linux/arm64" ] \
-            || { echo "::error::manifest list has [$platforms], expected linux/amd64,linux/arm64"; exit 1; }
