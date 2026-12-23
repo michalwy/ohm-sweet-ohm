@@ -113,7 +113,7 @@ project conversation, never made or described here.
 | Triaging in-app feedback reports into GitHub issues (the triage persona) | [`feedback-triage.md`](docs/agents/feedback-triage.md) |
 | Releases (= deploys) | [`release-versioning.md`](docs/agents/release-versioning.md) |
 | The Project's standing instructions, as pasted into Project settings | [`project-instructions.md`](docs/project-instructions.md) |
-| The `main` ruleset, its artifact, the drift check, required CI checks | [`branch-protection.md`](docs/agents/branch-protection.md) |
+| The rulesets for `main` and the version tags, their artifacts, the drift check, required CI checks | [`branch-protection.md`](docs/agents/branch-protection.md) |
 | Test suites, migrations, browser checks | [`testing.md`](docs/agents/testing.md) |
 | Stack, access control, workspaces, domain model rules | [`architecture.md`](docs/agents/architecture.md) |
 | UI, dialogs, lists | [`ui.md`](docs/agents/ui.md) |

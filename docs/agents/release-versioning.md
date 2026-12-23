@@ -100,7 +100,8 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
 ## Version tags are permanent
 
 **A `vX.Y.Z` tag is never moved and never deleted** (the owner, 2026-12-23, #588), so a version names
-one commit for good. `scripts/ci/release-tag.sh` does everything the workflow does with a tag; its
+one commit for good. GitHub refuses it to everybody ([`branch-protection.md`](branch-protection.md)
+§ *The version tags*). `scripts/ci/release-tag.sh` does everything the workflow does with a tag; its
 tests are `tests/unit/release-tag.test.ts`. A release that failed after the tag was made leaves the
 tag without a Release, and then:
 
