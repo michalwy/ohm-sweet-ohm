@@ -32,30 +32,37 @@ to rebase and wait for a full CI run (~17 minutes) again before it could merge. 
 required checks are green against the `main` it was cut from, and two pull requests that are each
 green can still break `main` together. What catches that instead:
 
-- **CI runs on every push to `main`**, and the thread that merged reads that run
-  ([`merge-checklist.md`](merge-checklist.md) § 5); a red `main` is fixed forward in its own issue.
+- **CI looks at every push to `main`** and runs every suite unless a green run has already tested
+  exactly the tree that landed ([`testing.md`](testing.md) § *One test per tree*); the thread that
+  merged reads that run ([`merge-checklist.md`](merge-checklist.md) § 5), and a red `main` is fixed
+  forward in its own issue.
   CI cancels an in-progress run on the same ref, so when merges land in quick succession only the
   latest commit's run completes — it covers the earlier ones, since it contains them.
-- **A release requires a green CI run on `main` for the exact commit it tags**, and the release
-  workflow refuses otherwise ([`release-versioning.md`](release-versioning.md) § *The release gate*),
-  so a combination nobody checked never reaches the Pi.
+- **A release is made only from a tested tree**: the release workflow refuses a red `main` and runs
+  every suite itself when no green run has had that tree
+  ([`release-versioning.md`](release-versioning.md) § *The release gate*), so a combination nobody
+  checked is never published.
 
 A conflict still has to be rebased away: GitHub cannot rebase-merge a branch that conflicts.
 
 ### Why the other jobs are not required
 
 Some *cannot* be required, because they do not run on every pull request, and a required check whose
-job never runs blocks that pull request forever: `Build container image (…)` and
-`Publish container image` (release tags only),
-`renovate/stability-days` (Renovate pull requests only), and the `Site` workflow jobs (pushes to
-`main` only).
+job never runs blocks that pull request forever: the jobs of `Release`, `Container image` and
+`Dependency audit` (no pull request starts them), `renovate/stability-days` (Renovate pull requests
+only), and the `Site` workflow jobs (pushes to `main` only).
 
-`Container image build check` (#317, the owner, 2026-11-25) runs on every pull request and every
-push to `main` — it builds the Dockerfile's `runner` target for `linux/amd64` without pushing, so a
-broken Dockerfile fails a pull request instead of a release — but it is **not required** yet: making
-it so is a ruleset change, still the owner's call. Until then `scripts/ci/wait-for-checks.sh` does
-not wait for it, so read its result on the pull request before merging, and do not merge one where
-it is red.
+**No pull request builds the container image** (the owner, 2026-12-23, #606; until then
+`Container image build check`, #317, did). Its author decides whether a change to the `Dockerfile` or to
+how the app starts needs it, and runs `Container image` by hand on the branch
+([`deployment.md`](deployment.md)); every release builds and starts the image before it publishes it.
+
+`Tested tree` runs on every pull request and is not required on purpose: the suites run whatever it
+says there, also when it fails.
+
+**A required check must never be skipped on a pull request**: GitHub takes a skipped one for a green
+one. The suites' `if:` in `ci.yml` can be false only after a push to `main`, and
+`tests/unit/release-workflow.test.ts` holds that.
 
 `Ruleset drift (advisory)` *could* run on every pull request and deliberately is not required — see
 the drift check below.

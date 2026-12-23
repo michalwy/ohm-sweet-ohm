@@ -36,6 +36,9 @@ Introduce a **self-hosting deployment path** built from boring, well-supported t
    the `OSO_VERSION` build arg so the app can display it. The image reuses the existing
    `runner` Dockerfile target — the app and the pg-boss worker share one image, differing
    only by command.
+   *Amended by [ADR 0048](0048-test-a-tree-once-check-the-image-that-is-published.md) (#606):*
+   the release workflow (`release.yml`) builds and publishes the image, not CI on a tag, and starts it
+   before it gets its version; the tag comes after the image. The tags on the image are the same.
 
 2. **Public image.** The GHCR package is public, so the target server pulls
    without credentials. Tradeoff: the container image is world-readable. This is acceptable

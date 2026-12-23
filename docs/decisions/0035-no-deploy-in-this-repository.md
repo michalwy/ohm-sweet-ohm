@@ -2,6 +2,8 @@
 
 **Status:** Accepted
 **Date:** 2026-12-16
+**Amended by:** [ADR 0048](0048-test-a-tree-once-check-the-image-that-is-published.md) (2026-12-23, #606): in point 1, the release tests, builds and publishes the image
+itself and tags last. That a release ends at the Release and its image stands.
 
 Decided by the owner on 2026-12-16 and recorded in #403. Supersedes
 [ADR 0028](0028-release-deploys-to-the-pi.md).

@@ -2,6 +2,8 @@
 
 **Status:** Accepted
 **Date:** 2026-11-24
+**Amended by:** [ADR 0048](0048-test-a-tree-once-check-the-image-that-is-published.md) (2026-12-23, #606): `main` skips the suites when a green run has tested exactly
+the tree that landed, and a release accepts that run, or runs the suites itself.
 
 Decided by the owner on 2026-11-24 in the project conversation and recorded in #256: set
 `strict_required_status_checks_policy: false` on the `main` ruleset, through the ruleset artifact and

@@ -1,32 +1,32 @@
 name: Release
 
-# Cuts a release: tag, the tag's own CI run, GitHub Release (#249, #403). Ported from
-# Stamporama's release workflow (michalwy/stamporama#2704 at b918320).
+# Cuts a release: tests, image, the version on the image, tag, GitHub Release (#249, #403, #606). The
+# procedure, and why each check is here, is `docs/agents/release-versioning.md`.
 #
-# Why a workflow: a cloud thread's proxy refuses `POST /git/tags` and every write to `/releases`
-# (HTTP 403, measured in michalwy/stamporama on 2026-11-23). A workflow dispatch does reach GitHub,
-# so a release thread starts this file with one REST call and reads the runs it starts:
+# Why a workflow: a cloud thread's proxy refuses to create tags and Releases (HTTP 403). A workflow
+# dispatch does reach GitHub, so a release thread starts this file with one REST call and reads the
+# run it starts:
 #
 #   gh api -X POST repos/michalwy/ohm-sweet-ohm/actions/workflows/release.yml/dispatches \
 #     -f ref=main -f 'inputs[version]=X.Y.Z' -f 'inputs[sha]=<full-40-char-sha>' -F 'inputs[notes]=@notes.md'
 #
-# The procedure — and why each check is here — is `docs/agents/release-versioning.md`.
+# **What is checked is what is published.** Each architecture is built once and pushed by digest,
+# without a version. Those very images are started and checked by a job that can only read, and only
+# then get their version. A failure up to there leaves no version, no tag and no Release.
 #
-# **Why it starts CI itself.** Everything this job writes is written with `GITHUB_TOKEN`, and an
-# event caused by `GITHUB_TOKEN` starts no workflow — except `workflow_dispatch`. So the tag it
-# creates does not start `ci.yml`'s `push` run; it dispatches CI on the tag with `publish_image`.
+# **No job waits for another run.** The first one looks once whether the commit's tree has been tested
+# (`scripts/ci/tested-tree.sh`): on `main` or on its pull request, and nothing is tested again; on
+# `main` with a red result, or still going, and the release stops; by nobody, and the job `suites` runs
+# all of CI first.
+#
+# **The tag comes last, together with the Release**, because a version tag is permanent (#588), never
+# moved and never deleted (`scripts/ci/release-tag.sh`).
+#
+# **When a job fails, re-run the failed jobs** once the cause is gone: every job can run twice, and
+# what an earlier one did is kept.
 #
 # **The release ends at the published GitHub Release** and its image. This repository has no deploy
-# of its own any more (#403, the owner's decision of 2026-12-16): an installation follows published
-# releases like any other installation of the published image.
-#
-# **The no-downgrade guard.** This job refuses a version that is not newer than the latest
-# published release before it creates anything.
-#
-# **Nothing is released unless the tag's run is green.** A red tag run fails this job, so no Release
-# follows it. **The tag stays: a version tag is permanent** (#588), never moved and never deleted.
-# The same commit can be released again under the same version; a fix takes the next one
-# (`scripts/ci/release-tag.sh`).
+# of its own (#403): an installation follows published releases.
 #
 # Every value reaches a script through `env:`, never `${{ }}` inside `run:`: the notes are free text.
 
@@ -55,25 +55,30 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository }}
+
 jobs:
-  release:
-    name: Tag, verify and publish
+  check:
+    name: Check the version and the commit
     if: github.repository == 'michalwy/ohm-sweet-ohm' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 5
 
     permissions:
-      # The tag and the Release.
-      contents: write
-      # Dispatching `ci.yml` and reading its runs.
-      actions: write
+      contents: read
+      # Reading CI's runs and their artifacts.
+      actions: read
+
+    outputs:
+      tested: ${{ steps.gate.outputs.tested }}
+      previous: ${{ steps.version.outputs.previous }}
 
     env:
       GH_TOKEN: ${{ github.token }}
       R: repos/${{ github.repository }}
       VERSION: ${{ inputs.version }}
       EXPECTED_SHA: ${{ inputs.sha }}
-      NOTES: ${{ inputs.notes }}
 
     steps:
       # The commit being released: a dispatch on `main` checks out its head.
@@ -83,6 +88,7 @@ jobs:
           persist-credentials: false
 
       - name: Check the inputs, main and the version
+        id: version
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be X.Y.Z, got '$VERSION'"; exit 1; }
@@ -99,42 +105,273 @@ jobs:
             echo "::error::v$VERSION is not newer than the latest release v$latest"; exit 1
           fi
           echo "Releasing v$VERSION from $GITHUB_SHA (previous v$latest)."
-          echo "PREVIOUS=v$latest" >> "$GITHUB_ENV"
+          echo "previous=v$latest" >> "$GITHUB_OUTPUT"
 
-      # Step 3 of the procedure: main's own push run for this commit must have completed green.
-      # A run still going is waited for; a missing, cancelled or red one stops the release.
-      - name: Read main's CI run for the commit
+      - name: Ask whether the commit's tree has been tested
+        id: gate
+        run: scripts/ci/tested-tree.sh gate "$GITHUB_SHA"
+
+  suites:
+    name: Run every suite
+    needs: [check]
+    if: needs.check.outputs.tested == 'false'
+    uses: ./.github/workflows/ci.yml
+    # What the jobs of ci.yml ask for; none may ask for more than its caller has.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  # Each architecture on a runner of its own kind, without QEMU (the owner, 2026-11-24, #259), pushed by
+  # digest only. Without a layer cache: a release gets the system packages of its own day.
+  # A skipped job skips whatever needs it, further down too, unless a condition says otherwise: hence
+  # the `if` here and on every job below.
+  build:
+    name: Build container image (${{ matrix.platform }})
+    needs: [check, suites]
+    if: >-
+      !cancelled() && needs.check.result == 'success'
+      && ((needs.check.outputs.tested == 'true' && needs.suites.result == 'skipped')
+      || (needs.check.outputs.tested == 'false' && needs.suites.result == 'success'))
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+
+    strategy:
+      # One failed leg already fails the release; let the other finish so its log is complete.
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            slug: amd64
+          # GitHub's native arm64 runner, free for public repositories.
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            slug: arm64
+
+    permissions:
+      contents: read
+      packages: write
+
+    env:
+      # Only the user name, for the login step's condition; the token stays in `secrets` (#398).
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Docker Hub rate-limits anonymous pulls (#398). Log in before Buildx starts, so BuildKit's own
+      # image and the Dockerfile's Docker Hub base image are pulled as an authenticated user.
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The labels only. There is no tag to read the version from yet, so it is named here.
+      - name: Compute the image labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}},value=v${{ inputs.version }}
+
+      # The commit's committer time for OSO_COMMIT_DATE (ADR 0041): which feedback fixes the image contains.
+      - name: Read the commit time
+        id: commit
+        run: echo "date=$(git log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push ${{ matrix.platform }} by digest
+        id: build
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          target: runner
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            OSO_VERSION=${{ inputs.version }}
+            OSO_COMMIT_DATE=${{ steps.commit.outputs.date }}
+          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Record the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          for _ in $(seq 1 60); do
-            line=$(gh api "$R/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" \
-              --jq '.workflow_runs | sort_by(.run_started_at) | last | "\(.id) \(.status) \(.conclusion)"')
-            read -r id status conclusion <<<"$line"
-            if [ "$id" = "null" ] || [ -z "$id" ]; then
-              echo "::error::no CI run on main for $GITHUB_SHA"; exit 1
-            fi
-            if [ "$status" = "completed" ]; then
-              [ "$conclusion" = "success" ] || { echo "::error::main's run $id for $GITHUB_SHA is $conclusion"; exit 1; }
-              echo "main's run $id: success"; exit 0
-            fi
-            sleep 30
-          done
-          echo "::error::main's run for $GITHUB_SHA did not finish in 30 minutes"; exit 1
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the build produced no digest"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: image-digest-${{ matrix.slug }}
+          path: ${{ runner.temp }}/digests/*
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # A job of its own that may only read: it runs what was built, and after a flaky failure it is
+  # re-run alone, on the same images.
+  check-image:
+    name: Check container image (${{ matrix.platform }})
+    needs: [build]
+    if: "!cancelled() && needs.build.result == 'success'"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            slug: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            slug: arm64
+
+    permissions:
+      contents: read
+      packages: read
+
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # For the database's image (#398).
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download the digest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: image-digest-${{ matrix.slug }}
+          path: ${{ runner.temp }}/digest
+
+      - name: Start the image and check it
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          digest=$(ls "$RUNNER_TEMP/digest")
+          scripts/ci/smoke-image.sh "$IMAGE_NAME@sha256:$digest" "$VERSION"
+
+  publish-image:
+    name: Publish container image
+    needs: [check-image]
+    if: "!cancelled() && needs.check-image.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Asked again, right before the push: this job can be re-run alone, long after the first one.
+      - name: Check that the version is not released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: repos/${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: scripts/ci/release-tag.sh check "$VERSION" "$GITHUB_SHA"
+
+      - name: Download the digests
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: image-digest-*
+          merge-multiple: true
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # `latest` too: installations that track no version follow it.
+      - name: Give the checked images their version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: >-
+          scripts/ci/publish-image.sh "$IMAGE_NAME" "$RUNNER_TEMP/digests"
+          "$VERSION" "${VERSION%.*}" "sha-${GITHUB_SHA:0:7}" latest
+
+  release:
+    name: Tag and publish the Release
+    needs: [check, publish-image]
+    if: "!cancelled() && needs.publish-image.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      # The tag and the Release.
+      contents: write
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: repos/${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      NOTES: ${{ inputs.notes }}
+      PREVIOUS: ${{ needs.check.outputs.previous }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Create the annotated tag
         run: scripts/ci/release-tag.sh create "$VERSION" "$GITHUB_SHA"
 
-      # Step 5: the tag's own run — every suite (CI has no path filters), then the image.
-      - name: Run CI on the tag and wait for it
-        env:
-          PUBLISH_INPUT: publish_image
-          PUBLISH_JOB: Publish container image
-        run: scripts/ci/release-tag.sh ci "$VERSION" "$GITHUB_SHA"
-
-      # Step 6. The notes come from the input; empty falls back to GitHub's generated notes.
+      # The notes come from the input; empty falls back to GitHub's generated notes.
       - name: Publish the GitHub Release
         run: |
           set -euo pipefail
+          # A re-run of this job after its answer got lost.
+          if url=$(gh api "$R/releases/tags/v$VERSION" --jq .html_url 2>/dev/null); then
+            echo "published already: $url"; exit 0
+          fi
           if [ -z "${NOTES//[[:space:]]/}" ]; then
             NOTES=$(gh api -X POST "$R/releases/generate-notes" -f tag_name="v$VERSION" \
               -f previous_tag_name="$PREVIOUS" --jq .body)

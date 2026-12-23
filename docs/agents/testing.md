@@ -13,7 +13,26 @@ the PR body — says which suites ran, which did not, and why.
 | `pnpm test:integration` | server-side tests against a real PostgreSQL | any change to server-side mutations, domain logic, or concurrency-sensitive code |
 
 CI runs the same suites as `Static checks`, `Unit tests` and `Integration tests` on every pull
-request and every push to `main` or a `v*` tag.
+request, and on `main` when the tree there has not been tested yet.
+
+### One test per tree
+
+**A tree that a green run has tested is not tested again** (#606,
+[ADR 0048](../decisions/0048-test-a-tree-once-check-the-image-that-is-published.md)). A git *tree* is
+the content of all files; two commits with the same tree hold the same code.
+
+- Every CI run keeps an artifact `tested-tree-<tree>`, named after what it checked out. For a pull
+  request that is its merge with `main` at that moment, so it equals what a merge puts on `main` as
+  long as `main` has not moved since.
+- On a push to `main` the job `Tested tree` looks for a green run with the tree that landed, in which
+  every suite ran (`scripts/ci/tested-tree.sh`). It finds one: the suites are skipped. It finds none,
+  or cannot look: they run. A pull request always runs them.
+- A pull request from a fork does not count, nor does a run started by hand.
+- A release asks the same question ([`release-versioning.md`](release-versioning.md) § *The release
+  gate*).
+
+A suite that depends on something outside the tree (the day, a service) is therefore not repeated by
+the merge. That is a defect of the suite: *A result that depends on where it runs is a defect*, below.
 
 ## Unit tests
 
@@ -229,7 +248,7 @@ Nothing to set up: run `pnpm test:integration` from any worktree. Also:
   from the runners' shared addresses, which turned `main` red on 2026-12-16. The repository secrets
   `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a read-only personal access token, owned by the
   owner) give the Postgres service container its `credentials`, and every job that sets up Docker
-  Buildx runs `docker/login-action` first, so BuildKit's own image and the Dockerfile's base image
+  Buildx or starts a database image runs `docker/login-action` first, so BuildKit's own image and the Dockerfile's base image
   are pulled authenticated. Without the secrets (a pull request from a fork) the login steps are
   skipped, but `Integration tests` cannot start: GitHub rejects empty service `credentials`. This
   repository takes no fork pull requests. Any new job that pulls from Docker Hub gets the same login.

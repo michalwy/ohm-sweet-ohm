@@ -28,6 +28,20 @@ whole CI. That filled the CI queue, and the pull requests it kept fresh still wa
   so an automerging pull request merges while behind, and this only means it is rebased within the
   Monday window ([`branch-protection.md`](branch-protection.md) § *Renovate inside the gate*).
 
+## The nightly audit
+
+`.github/workflows/dependency-audit.yml` (`Dependency audit`, #606) asks the registry every night
+whether anything in the lockfile has a known vulnerability of severity high or critical, and is red
+when it has. It is advisory: no pull request runs it and nothing waits for it. The dependency review
+reads its latest run and says in its reply what it still names after the merges:
+
+```bash
+gh api "$R/actions/workflows/dependency-audit.yml/runs?per_page=1" \
+  --jq '.workflow_runs[] | "\(.id) \(.conclusion) \(.created_at)"'
+```
+
+A finding in the app's own code is not this audit's subject and never goes into a public issue.
+
 ## Who starts it, and when
 
 **Every Monday, once Renovate's window has passed (after 6:00 Europe/Warsaw), the project

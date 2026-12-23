@@ -1,0 +1,37 @@
+name: Dependency audit
+
+# Asks the registry every night whether a dependency in the lockfile has a known vulnerability, of
+# severity high or critical (docs/agents/dependency-review.md). Advisory, never a required check: an
+# advisory appears without a pull request, and must not block one that has nothing to do with it.
+
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Dependency audit (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
+        with:
+          version: 11.9.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26.13.1
+
+      # Reads the lockfile only; nothing is installed.
+      - name: Audit the lockfile
+        run: pnpm audit --audit-level high
