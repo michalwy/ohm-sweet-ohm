@@ -415,27 +415,7 @@ function toPartWriteError(error: unknown) {
     }
   }
 
-  // A RESTRICT foreign key (23001) reaches us from the driver adapter unmapped, not as P2003.
-  const restrictViolation = getRestrictViolationMessage(error);
-
-  if (restrictViolation !== null) {
-    return new PartInUseError(
-      referencesStockOrHistory(restrictViolation) ? "stock-or-history" : "referenced"
-    );
-  }
-
   return error;
-}
-
-/** The database's message for a RESTRICT foreign-key violation (SQLSTATE 23001), or null. */
-function getRestrictViolationMessage(error: unknown): string | null {
-  if (!(error instanceof Error) || typeof error.cause !== "object" || error.cause === null) {
-    return null;
-  }
-
-  const cause = error.cause as { code?: unknown; message?: unknown };
-
-  return cause.code === "23001" ? String(cause.message ?? "") : null;
 }
 
 /** Whether a foreign-key violation came from the part's movements or per-location stock. */

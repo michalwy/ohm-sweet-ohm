@@ -157,10 +157,10 @@ describe("deleting a part with stock or history (#410)", () => {
       toLocationId: locationId
     });
 
-    // A RESTRICT violation: SQLSTATE 23001, which the driver adapter passes on as its cause.
+    // A RESTRICT violation (SQLSTATE 23001), which Prisma reports as P2003 with the constraint's name.
     await assert.rejects(prisma.part.delete({ where: { id: part.id } }), (error: unknown) => {
-      const cause = (error as { cause?: { code?: string; message?: string } }).cause;
-      return cause?.code === "23001" && /InventoryEntry/.test(cause.message ?? "");
+      const { code, message } = error as { code?: string; message?: string };
+      return code === "P2003" && /InventoryEntry_partId_fkey/.test(message ?? "");
     });
     assert.equal(await movementCount(part.id), 1);
     assert.equal(await prisma.partLocationStock.count({ where: { partId: part.id } }), 1);

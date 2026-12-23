@@ -40,6 +40,13 @@ gh api "$R/actions/workflows/dependency-audit.yml/runs?per_page=1" \
   --jq '.workflow_runs[] | "\(.id) \(.conclusion) \(.created_at)"'
 ```
 
+A finding in a transitive dependency is handled in this order: update it in the lockfile within the
+range its parent allows (`pnpm update --depth Infinity <name>`); update the parent; and only when the
+parent pins a vulnerable version exactly, force the fixed version of the same major with an entry in
+`overrides` in `pnpm-workspace.yaml`, scoped to that parent (`parent>name`). An override is removed as
+soon as its parent asks for a fixed version itself, so check them whenever that parent is updated.
+Never lower the audit's level or ignore an advisory to make it green.
+
 A finding in the app's own code is not this audit's subject and never goes into a public issue.
 
 ## Who starts it, and when
