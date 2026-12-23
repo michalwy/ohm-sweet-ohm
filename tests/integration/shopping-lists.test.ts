@@ -591,3 +591,101 @@ describe("shopping lists — bulk add merges exactly", () => {
     assert.equal(part.plannedQty.toString(), "0.3");
   });
 });
+
+// What a part's "Add to shopping list" dialog does (#592): a one-row bulk add with the typed note.
+describe("shopping lists — a part's quick add", () => {
+  async function listWithLine(label: string, quantity: string, description?: string) {
+    const fixture = await createFixture(uniqueSuffix(label));
+    const list = await createShoppingList({ workspaceId: fixture.workspaceId, name: label });
+    const line = await addShoppingListItem({
+      workspaceId: fixture.workspaceId,
+      listId: list.id,
+      partId: fixture.partId,
+      quantity,
+      description
+    });
+    const add = (added: string, note?: string) =>
+      addShoppingListItems({
+        workspaceId: fixture.workspaceId,
+        listId: list.id,
+        items: [{ partId: fixture.partId, quantity: added, description: note }]
+      });
+    const lines = async () => (await getShoppingListDetail(fixture.workspaceId, list.id))!.items;
+    const plannedQty = async () =>
+      (
+        await prisma.part.findUniqueOrThrow({ where: { id: fixture.partId }, select: { plannedQty: true } })
+      ).plannedQty.toString();
+    return { ...fixture, listId: list.id, lineId: line.id, add, lines, plannedQty };
+  }
+
+  test("a line already on an order is left alone: the part gets a new line that can be ordered", async () => {
+    const f = await listWithLine("qa-ordered", "10");
+    const order = await convertShoppingListToOrder({
+      workspaceId: f.workspaceId,
+      listId: f.listId,
+      selectedItemIds: [f.lineId],
+      supplierId: f.supplierId
+    });
+    await markOrdered({ workspaceId: f.workspaceId, orderId: order.id });
+
+    await f.add("5");
+
+    const [ordered, open, ...rest] = await f.lines();
+    assert.equal(rest.length, 0);
+    assert.equal(ordered.quantity, "10");
+    assert.equal(open.quantity, "5");
+    assert.equal(open.orderedInPurchaseOrderId, null);
+    // 10 of them left Planned for On order when the order was placed; the 5 new ones are planned.
+    assert.equal(await f.plannedQty(), "5");
+
+    await convertShoppingListToOrder({
+      workspaceId: f.workspaceId,
+      listId: f.listId,
+      selectedItemIds: [open.id],
+      supplierId: f.supplierId
+    });
+  });
+
+  test("a quantity that is not a plain decimal above zero changes nothing", async () => {
+    const f = await listWithLine("qa-bad-qty", "10");
+    for (const quantity of ["1,5", "abc", "0", "-3"]) {
+      await assert.rejects(f.add(quantity), /invalid-quantity/, quantity);
+    }
+    const [line, ...rest] = await f.lines();
+    assert.equal(rest.length, 0);
+    assert.equal(line.quantity, "10");
+    assert.equal(await f.plannedQty(), "10");
+  });
+
+  test("overlapping adds each add their quantity", async () => {
+    const f = await listWithLine("qa-overlap", "10");
+    await Promise.all([f.add("5"), f.add("7")]);
+    const [line, ...rest] = await f.lines();
+    assert.equal(rest.length, 0);
+    assert.equal(line.quantity, "22");
+    assert.equal(await f.plannedQty(), "22");
+  });
+
+  test("a typed note is added after the open line's own, once", async () => {
+    const f = await listWithLine("qa-note", "1", "for the amp");
+    await f.add("1", " spares ");
+    await f.add("1", "");
+    assert.equal((await f.lines())[0].description, "for the amp; spares");
+
+    const same = await listWithLine("qa-note-same", "1", "spares");
+    await same.add("1", "spares");
+    assert.equal((await same.lines())[0].description, "spares");
+  });
+
+  test("a typed note becomes the description of a new line", async () => {
+    const { workspaceId, partId } = await createFixture(uniqueSuffix("qa-note-new"));
+    const list = await createShoppingList({ workspaceId, name: "QA Note New" });
+    await addShoppingListItems({
+      workspaceId,
+      listId: list.id,
+      items: [{ partId, quantity: "2", description: "spares" }]
+    });
+    const detail = await getShoppingListDetail(workspaceId, list.id);
+    assert.equal(detail?.items[0].description, "spares");
+  });
+});

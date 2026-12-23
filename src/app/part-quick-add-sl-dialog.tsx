@@ -3,11 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 
-import {
-  addShoppingListItemForWorkspace,
-  getShoppingListDetailForWorkspace,
-  updateShoppingListItemForWorkspace,
-} from "@/server/shopping-lists/shoppingListActions";
+import { readPlainDecimal } from "@/lib/plainDecimal";
+import { addMultipleShoppingListItemsForWorkspace } from "@/server/shopping-lists/shoppingListActions";
 import type { PartsListItem } from "@/server/parts/getParts";
 import {
   DialogActions,
@@ -37,6 +34,8 @@ type Copy = {
   quickAddError: string;
   missingQuantity: string;
   missingSLName: string;
+  quickAddInvalidQuantity: string;
+  quickAddFractionalQuantity: string;
 };
 
 export function QuickAddToSLDialog({
@@ -88,7 +87,13 @@ export function QuickAddToSLDialog({
 
       const qty = quantity.trim();
       const errors: { quantity?: string; slName?: string } = {};
+      // Checked before a new list is created, so a refused quantity leaves no empty list behind.
+      const plain = readPlainDecimal(qty);
       if (!qty) errors.quantity = copy.missingQuantity;
+      else if (plain === null || Number(plain) <= 0) errors.quantity = copy.quickAddInvalidQuantity;
+      else if (!part.divisible && !Number.isInteger(Number(plain))) {
+        errors.quantity = copy.quickAddFractionalQuantity;
+      }
       if (mode === "create-new" && !newSLName.trim()) errors.slName = copy.missingSLName;
       if (Object.keys(errors).length > 0) {
         setFieldErrors(errors);
@@ -98,46 +103,26 @@ export function QuickAddToSLDialog({
 
       const resolved = await target.resolveListId();
       if (!resolved.ok) return resolved;
-      const listId = resolved.listId;
 
-      if (mode !== "create-new") {
-        const detailResult = await getShoppingListDetailForWorkspace({
-          workspaceSlug,
-          listId
-        });
-        if (!detailResult.ok) return detailResult;
-
-        const slDetail = detailResult.data;
-        if (slDetail) {
-          const existingItems = slDetail.items.filter((item) => item.partId === part.id);
-          if (existingItems.length > 0) {
-            const last = existingItems[existingItems.length - 1];
-            const existingQty = parseFloat(last.quantity) || 0;
-            const addedQty = parseFloat(qty) || 0;
-            const newQty = String(existingQty + addedQty);
-            return updateShoppingListItemForWorkspace({
-              workspaceSlug,
-              listId,
-              itemId: last.id,
-              quantity: newQty,
-              description: last.description
-            });
-          }
-        }
-      }
-
-      return addShoppingListItemForWorkspace({
+      // The server adds to the part's line that is not yet on an order, or makes a new one, under
+      // the list's lock: the same rules as every other bulk add (#592).
+      return addMultipleShoppingListItemsForWorkspace({
         workspaceSlug,
-        listId,
-        partId: part.id,
-        quantity: qty,
-        description: itemNotes.trim() || null
+        listId: resolved.listId,
+        items: [{ partId: part.id, quantity: qty, description: itemNotes }]
       });
     },
     onSuccess: (result) => {
       if (result === null) return;
       if (!result.ok) {
-        setSubmitError(copy.quickAddError);
+        // The quantity's own refusals, which the server alone can see (a part changed meanwhile).
+        if (result.error === "invalid-quantity") {
+          setFieldErrors({ quantity: copy.quickAddInvalidQuantity });
+        } else if (result.error === "fractional-quantity-not-allowed") {
+          setFieldErrors({ quantity: copy.quickAddFractionalQuantity });
+        } else {
+          setSubmitError(copy.quickAddError);
+        }
         return;
       }
       onSuccess(copy.addedToSlToast);

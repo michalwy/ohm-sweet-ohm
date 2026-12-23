@@ -349,6 +349,8 @@ type Copy = {
   addToShoppingList: string;
   quickAddPOTitle: string;
   quickAddSLTitle: string;
+  quickAddInvalidQuantity: string;
+  quickAddFractionalQuantity: string;
   choosePO: string;
   noPoAvailable: string;
   createNewPO: string;
