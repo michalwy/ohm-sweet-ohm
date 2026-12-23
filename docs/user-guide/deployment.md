@@ -103,12 +103,25 @@ A plain provider therefore signs in people who are already members, and nothing 
 | `OSO_OIDC_CLIENT_ID`, `OSO_OIDC_CLIENT_SECRET` | The app's credentials at the provider. |
 | `OSO_OIDC_ACCOUNT_URL` | Where a person manages their account at the provider (the *Account* link). |
 | `OSO_OIDC_NEW_WORKSPACE_URL` | Optional: where *New workspace* leads. Without it the control is not shown. |
+| `OSO_OIDC_WORKSPACES_URL` | Optional: the person's full list of workspaces at the provider (below). Without it OSO shows its own list. |
 | `OSO_OIDC_API_AUDIENCE` | Optional: one more audience accepted on access tokens, on both the REST API and MCP (below). |
 
 At the provider, register OSO as a confidential client using the authorization code flow, with the
 scopes `openid email profile`, the redirect address `<BETTER_AUTH_URL>/api/auth/callback/oidc` and the
 sign-out return address `<BETTER_AUTH_URL>/signed-out`. ID tokens must be signed with the provider's
 published keys and carry `email` and `email_verified`.
+
+### A list of workspaces at the provider
+
+If one provider serves several OSO installations, a person's workspaces may be spread over them, while
+each installation lists only its own. When the provider has a page with the full list, set
+`OSO_OIDC_WORKSPACES_URL` to its address. **Switch workspace**, signing in with no workspace to return
+to, and the *Back to workspaces* links then lead there. A person who last opened a workspace of this
+installation still returns straight to it.
+
+The provider's page should link to `<BETTER_AUTH_URL>/w/<address>/parts` for a workspace, and to
+`<BETTER_AUTH_URL>/workspaces` for a pending invitation or an archived workspace: OSO's own list stays
+at that address, and it is where an invitation is accepted and an archived workspace restored.
 
 ### Creating a workspace with a grant
 

@@ -18,6 +18,7 @@ import {
   workspaceGrantErrorCopy
 } from "@/server/auth/workspaceGrantPolicy";
 import { createWorkspaceWithGrant } from "@/server/workspaces/actions";
+import { workspaceListAddress } from "@/server/workspaces/workspaceListAddress";
 
 export const dynamic = "force-dynamic";
 
@@ -81,7 +82,7 @@ export default async function NewWorkspacePage({ searchParams }: NewWorkspacePag
               {copy.anotherAccount}
             </a>
           ) : null}
-          <Link className={externalAuthLinkClass} href="/workspaces">
+          <Link className={externalAuthLinkClass} href={workspaceListAddress(config)}>
             {copy.backToWorkspaces}
           </Link>
         </div>
@@ -145,7 +146,7 @@ export default async function NewWorkspacePage({ searchParams }: NewWorkspacePag
         <a className={externalAuthLinkClass} href={config.accountUrl} rel="noreferrer">
           {copy.account}
         </a>
-        <Link className={externalAuthLinkClass} href="/workspaces">
+        <Link className={externalAuthLinkClass} href={workspaceListAddress(config)}>
           {copy.backToWorkspaces}
         </Link>
       </div>
