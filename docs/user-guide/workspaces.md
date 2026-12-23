@@ -19,6 +19,11 @@ After sign-in, you land on **Workspaces**. This is your entry point to everythin
 - open an existing workspace
 - sign out from the header
 
+If your installation signs you in through its own identity provider and that provider keeps a list of
+all your workspaces, you land on that list instead, and **Switch workspace** opens it too: it also
+shows workspaces kept in other installations. OSO's own **Workspaces** page then lists only the ones
+kept here, with a link to **All your workspaces**.
+
 A new installation has no workspace at all: the first person creates one here. Installations set up
 before this changed may still list a *Default workspace* (address `default`) in the administration
 panel, which the installation created by itself; when it is empty, an administrator can delete it.

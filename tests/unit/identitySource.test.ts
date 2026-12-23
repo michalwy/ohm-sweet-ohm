@@ -39,6 +39,7 @@ describe("readIdentityConfig (ADR 0045 § 1)", () => {
       clientSecret: "secret",
       accountUrl: "https://id.example.test/account",
       newWorkspaceUrl: null,
+      workspacesUrl: null,
       apiAudience: "https://api.example.test",
       publicUrl: "https://oso.example.test"
     });
@@ -71,6 +72,9 @@ describe("readIdentityConfig (ADR 0045 § 1)", () => {
     assert.throws(() => readIdentityConfig({ ...external, OSO_OIDC_NEW_WORKSPACE_URL: "javascript:alert(1)" }), /OSO_OIDC_NEW_WORKSPACE_URL/);
     const config = readIdentityConfig({ ...external, OSO_OIDC_NEW_WORKSPACE_URL: "https://id.example.test/new" });
     assert.equal(config.source === "external" && config.newWorkspaceUrl, "https://id.example.test/new");
+
+    assert.throws(() => readIdentityConfig({ ...external, OSO_OIDC_WORKSPACES_URL: "javascript:alert(1)" }), /OSO_OIDC_WORKSPACES_URL/);
+    assert.throws(() => readIdentityConfig({ ...external, OSO_OIDC_WORKSPACES_URL: "/workspaces" }), /OSO_OIDC_WORKSPACES_URL/);
   });
 });
 

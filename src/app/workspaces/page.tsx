@@ -30,6 +30,7 @@ const copy = {
   intro: "Choose a workshop space or create a new one.",
   signOut: "Sign out",
   account: "Account",
+  allWorkspaces: "All your workspaces",
   newWorkspace: "New workspace",
   externalCreateBody: "New workspaces are set up through your account at your sign-in provider.",
   instanceAdmin: "Instance administration",
@@ -141,6 +142,15 @@ export default async function WorkspacesPage({
               <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--color-text-secondary)]">
                 {copy.intro}
               </p>
+              {external?.workspacesUrl ? (
+                <a
+                  className="mt-2 inline-block text-sm font-medium text-[var(--color-text-secondary)] underline underline-offset-2 hover:text-[var(--color-text-primary)]"
+                  href={external.workspacesUrl}
+                  rel="noreferrer"
+                >
+                  {copy.allWorkspaces}
+                </a>
+              ) : null}
             </div>
 
             {notice === "workspace-archived" && (

@@ -6,6 +6,7 @@ import { MyFeedbackLayout, myFeedbackCardClass } from "@/app/feedback/my-feedbac
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { listMyFeedback } from "@/server/feedback/feedbackConversation";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
+import { workspaceListAddress } from "@/server/workspaces/workspaceListAddress";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,7 @@ export default async function MyFeedbackPage() {
   const { reports } = await listMyFeedback(session.user.id, { limit: 200 });
 
   return (
-    <MyFeedbackLayout backHref="/workspaces" backLabel={copy.backToWorkspaces}>
+    <MyFeedbackLayout backHref={workspaceListAddress()} backLabel={copy.backToWorkspaces}>
       <div className="py-6">
         <h1 className="text-2xl font-semibold tracking-normal">{copy.myFeedback}</h1>
         <p className="mt-1 text-sm leading-6 text-[var(--color-text-secondary)]">{copy.myFeedbackIntro}</p>

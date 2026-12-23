@@ -20,6 +20,8 @@ export type ExternalIdentityConfig = {
   accountUrl: string;
   /** Where *New workspace* leads (`OSO_OIDC_NEW_WORKSPACE_URL`, § 6); null hides the control. */
   newWorkspaceUrl: string | null;
+  /** The person's full list of workspaces at the provider (`OSO_OIDC_WORKSPACES_URL`, § 6), if any. */
+  workspacesUrl: string | null;
   /** One more audience accepted on access tokens (`OSO_OIDC_API_AUDIENCE`, § 7). */
   apiAudience: string | null;
   /** The app's public address (`BETTER_AUTH_URL`), without a trailing slash. */
@@ -73,6 +75,12 @@ export function readIdentityConfig(env: Env): IdentityConfig {
     checkWebAddress("OSO_OIDC_NEW_WORKSPACE_URL", newWorkspaceUrl);
   }
 
+  const workspacesUrl = optional(env, "OSO_OIDC_WORKSPACES_URL");
+
+  if (workspacesUrl) {
+    checkWebAddress("OSO_OIDC_WORKSPACES_URL", workspacesUrl);
+  }
+
   return {
     source: "external",
     issuer,
@@ -80,6 +88,7 @@ export function readIdentityConfig(env: Env): IdentityConfig {
     clientSecret: required(env, "OSO_OIDC_CLIENT_SECRET"),
     accountUrl,
     newWorkspaceUrl,
+    workspacesUrl,
     apiAudience: optional(env, "OSO_OIDC_API_AUDIENCE"),
     publicUrl
   };

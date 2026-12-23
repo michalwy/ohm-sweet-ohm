@@ -53,6 +53,7 @@ What is *not* in question: memberships, roles and permissions decide access to a
   | `OSO_OIDC_CLIENT_ID`, `OSO_OIDC_CLIENT_SECRET` | The app's credentials at the provider. |
   | `OSO_OIDC_ACCOUNT_URL` | The address of a person's account at the provider (§ 8). |
   | `OSO_OIDC_NEW_WORKSPACE_URL` | Optional. Where *New workspace* leads (§ 6). |
+  | `OSO_OIDC_WORKSPACES_URL` | Optional. The person's full list of workspaces at the provider (*As built by #603*). |
   | `OSO_OIDC_API_AUDIENCE` | Optional. One more audience accepted on access tokens (§ 7). |
 
   The `OSO_OIDC_…` settings are read only in external mode. `BETTER_AUTH_URL` stays the one public
@@ -648,6 +649,24 @@ follows (readings, recorded in its pull request):
   document still describes a personal API token as the bearer token; it describes local mode.
 - **The two settings pages** keep their places in the menu and show one sentence and an *Open my
   account* link to `OSO_OIDC_ACCOUNT_URL`.
+
+## As built by #603
+
+A provider can serve more than one installation, and then the app's own list, which holds this
+installation's workspaces, is not all of a person's. A person wants to see every workspace tied to
+their account, wherever it is kept, through an optional address, so that other installations stay as
+they are (the owner, 2026-12-23). The rest are readings, recorded in its pull request:
+
+- **`OSO_OIDC_WORKSPACES_URL` is the address of the person's full list at the provider.** The app only
+  sends the browser there; it reads nothing from it. Like the other addresses it is read only in
+  external mode and checked at start.
+- **One function answers where "my workspaces" is** (`workspaceListAddress`): *Switch workspace*, the
+  landing after sign-in when no available workspace is remembered, and the *Back to workspaces* links
+  of the feedback and grant pages. Without the setting it answers `/workspaces`, as before.
+- **`/workspaces` stays, and never sends the browser on to the provider's list**: invitations are
+  accepted there and archived workspaces restored there, and the provider's list links to it for both,
+  so a redirect would be a loop. It shows a link *All your workspaces* instead. A redirect that
+  carries a notice for that page (an archived workspace, an invitation's outcome) still goes to it.
 
 ## External facts, checked on 2026-12-18
 
