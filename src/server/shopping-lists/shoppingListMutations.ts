@@ -654,6 +654,10 @@ export async function convertShoppingListToOrder(input: {
     const alreadyConverted = items.some((i) => i._count.purchaseOrderItems > 0);
     if (alreadyConverted) throw new Error("items-already-on-order");
 
+    // Every part in one statement, in id order, before the order's items are written: each item's
+    // foreign key takes a share of its part's lock, in the items' order (#596).
+    await lockPartsInIdOrder(tx, input.workspaceId, items.map((item) => item.partId));
+
     // A list item stops counting as planned and its order item, of a draft, counts with the same
     // quantity instead (#407): the planned quantity does not move.
     return items.map((item) => ({

@@ -22,7 +22,6 @@ import {
   type ListPage
 } from "@/server/pagination";
 import {
-  findMatchingParts,
   findMatchingPartsForSpecs,
   type MatchSpec
 } from "@/server/designs/matching";
@@ -1499,21 +1498,17 @@ type SuggestionStock = {
 };
 
 /**
- * The parts each spec's pre-fill draws from — a pinned line its pinned part, an unpinned line its
- * matching parts, in order — and their stock, in a fixed number of queries for all lines.
+ * The stock the pre-fill of a new build may draw from, for every part its lines match, in a fixed
+ * number of queries. Read inside the creating transaction, under {@link lockBuildCreation}.
  */
-async function loadSuggestionInputs(
+async function loadSuggestionStock(
+  tx: Prisma.TransactionClient,
   workspaceId: string,
-  specs: MatchSpec[]
-): Promise<{ matchIds: string[][]; stock: SuggestionStock }> {
-  // A pinned spec resolves to its pinned part, or to nothing when that part is archived (#431).
-  const matches = await findMatchingPartsForSpecs({ workspaceId, specs });
-  const matchIds = matches.map((specMatches) => specMatches.map((match) => match.id));
-
-  const partIds = [...new Set(matchIds.flat())];
+  partIds: string[]
+): Promise<SuggestionStock> {
   const [availableByPart, incomingParts, otherAllocations] = await Promise.all([
-    getLocationAvailableBalancesForParts(workspaceDb(workspaceId), { workspaceId, partIds }),
-    workspaceDb(workspaceId).part.findMany({
+    getLocationAvailableBalancesForParts(tx, { workspaceId, partIds }),
+    tx.part.findMany({
       where: { workspaceId, id: { in: partIds } },
       select: { id: true, onOrderQty: true, inProductionQty: true }
     }),
@@ -1521,7 +1516,7 @@ async function loadSuggestionInputs(
     // every allocation is another build's.
     partIds.length === 0
       ? []
-      : workspaceDb(workspaceId).buildLineAllocation.groupBy({
+      : tx.buildLineAllocation.groupBy({
           by: ["partId", "sourceLocationId"],
           where: { workspaceId, partId: { in: partIds }, buildLineItem: { build: { state: "ALLOCATING" } } },
           _sum: { quantity: true }
@@ -1551,7 +1546,7 @@ async function loadSuggestionInputs(
       if (incoming) incomingByPart.set(row.partId, Prisma.Decimal.max(incoming.minus(fromIncoming), 0));
     }
   }
-  return { matchIds, stock: { availableByPart, incomingByPart } };
+  return { availableByPart, incomingByPart };
 }
 
 /**
@@ -1736,59 +1731,63 @@ export async function createBuild({
     if (error) return { ok: false, error };
   }
 
-  // Pre-compute a greedy allocation suggestion per line before opening the transaction, threading a
-  // running usage tally so lines that share a part/location don't each claim the same stock.
+  // The parts each line's pre-fill may draw from, in order: a pinned line its pinned part (nothing
+  // when that part is archived, #431), an unpinned line its matching parts.
   const specs = await loadLineSpecs(
     workspaceId,
     revision.lineItems.map((line) => line.id)
   );
   const linesWithSpec = revision.lineItems.filter((line) => specs.has(line.id));
-  const suggestionInputs = await loadSuggestionInputs(
+  const matches = await findMatchingPartsForSpecs({
     workspaceId,
-    linesWithSpec.map((line) => specs.get(line.id) as MatchSpec)
-  );
+    specs: linesWithSpec.map((line) => specs.get(line.id) as MatchSpec)
+  });
   const matchIdsByLine = new Map(
-    linesWithSpec.map((line, index) => [line.id, suggestionInputs.matchIds[index] ?? []])
+    linesWithSpec.map((line, index) => [line.id, (matches[index] ?? []).map((match) => match.id)])
   );
-  const usage: SuggestionUsage = { byLocation: new Map() };
-  const plan = [] as {
-    line: (typeof revision.lineItems)[number];
-    designatorCount: number;
-    suggestion: SuggestedEntry[];
-  }[];
-  for (const line of revision.lineItems) {
-    const parsed = parseDesignatorRange(line.designators);
-    const requiredRows = parsed.quantity * targetQuantity;
-    const matchIds = matchIdsByLine.get(line.id);
-    const suggestion = matchIds
-      ? suggestLineAllocations(
-          requiredRows,
-          line.quantityPerDesignator,
-          matchIds,
-          suggestionInputs.stock,
-          usage
-        )
-      : [];
-    for (const entry of suggestion) {
-      const key = entry.sourceLocationId
-        ? partLocationKey(entry.partId, entry.sourceLocationId)
-        : partLocationKey(entry.partId, INCOMING_USAGE_KEY);
-      addAmount(usage.byLocation, key, entry.quantity);
-    }
-    plan.push({ line, designatorCount: parsed.quantity, suggestion });
-  }
-
-  // The build is live from creation: the design's output part immediately counts the run toward
-  // `plannedQty`, and any greedily pre-filled entries immediately count toward `Part.allocatedQty`
-  // (ADR 0025) — there is no separate "allocate" step to defer this to anymore.
-  const allocatedByPart = new Map<string, Prisma.Decimal>();
-  for (const { suggestion } of plan) {
-    for (const entry of suggestion) {
-      addAmount(allocatedByPart, entry.partId, entry.quantity);
-    }
-  }
 
   const build = await workspaceDb(workspaceId).$transaction(async (tx) => {
+    // Builds are created one after the other, so each pre-fill sees what the previous build
+    // allocated and leaves it out (#420, #596).
+    await lockBuildCreation(tx, workspaceId);
+
+    // A greedy allocation suggestion per line, threading a running usage tally so lines that share
+    // a part/location don't each claim the same stock.
+    const stock = await loadSuggestionStock(tx, workspaceId, [
+      ...new Set([...matchIdsByLine.values()].flat())
+    ]);
+    const usage: SuggestionUsage = { byLocation: new Map() };
+    const plan = [] as {
+      line: (typeof revision.lineItems)[number];
+      designatorCount: number;
+      suggestion: SuggestedEntry[];
+    }[];
+    for (const line of revision.lineItems) {
+      const parsed = parseDesignatorRange(line.designators);
+      const requiredRows = parsed.quantity * targetQuantity;
+      const matchIds = matchIdsByLine.get(line.id);
+      const suggestion = matchIds
+        ? suggestLineAllocations(requiredRows, line.quantityPerDesignator, matchIds, stock, usage)
+        : [];
+      for (const entry of suggestion) {
+        const key = entry.sourceLocationId
+          ? partLocationKey(entry.partId, entry.sourceLocationId)
+          : partLocationKey(entry.partId, INCOMING_USAGE_KEY);
+        addAmount(usage.byLocation, key, entry.quantity);
+      }
+      plan.push({ line, designatorCount: parsed.quantity, suggestion });
+    }
+
+    // The build is live from creation: the design's output part immediately counts the run toward
+    // `plannedQty`, and any greedily pre-filled entries immediately count toward `Part.allocatedQty`
+    // (ADR 0025) — there is no separate "allocate" step to defer this to anymore.
+    const allocatedByPart = new Map<string, Prisma.Decimal>();
+    for (const { suggestion } of plan) {
+      for (const entry of suggestion) {
+        addAmount(allocatedByPart, entry.partId, entry.quantity);
+      }
+    }
+
     const created = await tx.build.create({
       data: {
         workspaceId,
@@ -1800,6 +1799,11 @@ export async function createBuild({
       },
       select: { id: true, designRevision: { select: { design: { select: { outputPartId: true } } } } }
     });
+
+    // Every part it touches in one statement, in id order (#463), and before the first allocation
+    // is written: an allocation's foreign key takes a share of its part's lock, and two requests
+    // that each hold a share of a part can neither take the whole lock (#596).
+    await lockParts(tx, workspaceId, [...allocatedByPart.keys(), created.designRevision.design.outputPartId]);
 
     for (const { line, designatorCount, suggestion } of plan) {
       const lineItem = await tx.buildLineItem.create({
@@ -1828,12 +1832,8 @@ export async function createBuild({
       }
     }
 
-    // Every part it touches in one statement, in id order (#463).
-    await lockParts(tx, workspaceId, [...allocatedByPart.keys(), created.designRevision.design.outputPartId]);
-    if (allocatedByPart.size > 0) {
-      for (const [partId, quantity] of allocatedByPart) {
-        await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: quantity } } });
-      }
+    for (const [partId, quantity] of allocatedByPart) {
+      await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: quantity } } });
     }
     await tx.part.update({
       where: { id: created.designRevision.design.outputPartId },
@@ -1841,7 +1841,7 @@ export async function createBuild({
     });
 
     return created;
-  });
+  }, LARGE_TRANSACTION_OPTIONS);
 
   return { ok: true, data: { id: build.id } };
 }
@@ -1908,7 +1908,8 @@ export async function deleteBuild({
  * there is no separate "allocate"/"reopen" step. Partial totals are allowed while editing — the
  * "fully allocated" guard is enforced at `startBuild`. An entry with no `sourceLocationId` is a
  * plan against incoming stock (`onOrderQty`/`inProductionQty`), which has no location yet; such an
- * entry always keeps the line (and therefore the build) from being start-ready.
+ * entry always keeps the line (and therefore the build) from being start-ready. Every part must
+ * match the line's BOM line (`part-does-not-match-spec`, #599).
  */
 export async function setBuildLineAllocations({
   userId,
@@ -1925,7 +1926,13 @@ export async function setBuildLineAllocations({
 
   const line = await workspaceDb(workspaceId).buildLineItem.findFirst({
     where: { id: buildLineItemId, workspaceId },
-    select: { id: true, buildId: true, quantityPerDesignator: true, build: { select: { state: true } } }
+    select: {
+      id: true,
+      buildId: true,
+      sourceBomLineItemId: true,
+      quantityPerDesignator: true,
+      build: { select: { state: true } }
+    }
   });
   if (!line) return { ok: false, error: "build-line-not-found" };
   // Fast refusal; the state is checked again under the build lock below.
@@ -1934,6 +1941,10 @@ export async function setBuildLineAllocations({
   const validated = await validateAllocationEntries(workspaceId, entries, line.quantityPerDesignator);
   if ("error" in validated) return { ok: false, error: validated.error };
   const normalizedEntries = validated.entries;
+  const matchError = await assertPartsMatchLines(workspaceId, [
+    { bomLineItemId: line.sourceBomLineItemId, partIds: normalizedEntries.map((entry) => entry.partId) }
+  ]);
+  if (matchError) return { ok: false, error: matchError };
 
   const { perPart, perPartLocation } = sumAllocationEntries(normalizedEntries);
 
@@ -2011,7 +2022,8 @@ export async function setBuildLineAllocations({
  * and written atomically, so partial per-line saves can never leave the build over-allocated.
  * Partial totals per line are allowed (completeness is enforced later at `startBuild`); only the
  * aggregate stock guards apply. Only permitted while the build is `ALLOCATING`; edits apply
- * immediately (ADR 0025) — there is no separate "allocate"/"reopen" step.
+ * immediately (ADR 0025) — there is no separate "allocate"/"reopen" step. Every part must match its
+ * line's BOM line (`part-does-not-match-spec`, #599).
  */
 export async function setBuildAllocations({
   userId,
@@ -2031,23 +2043,37 @@ export async function setBuildAllocations({
 
   const build = await workspaceDb(workspaceId).build.findFirst({
     where: { id: buildId, workspaceId },
-    select: { id: true, state: true, lineItems: { select: { id: true, quantityPerDesignator: true } } }
+    select: {
+      id: true,
+      state: true,
+      lineItems: { select: { id: true, sourceBomLineItemId: true, quantityPerDesignator: true } }
+    }
   });
   if (!build) return { ok: false, error: "build-not-found" };
   // Fast refusal; the state is checked again under the build lock below.
   if (build.state !== "ALLOCATING") return { ok: false, error: "build-not-editable" };
 
-  const quantityPerDesignatorByLine = new Map(
-    build.lineItems.map((l) => [l.id, l.quantityPerDesignator])
-  );
+  const buildLineById = new Map(build.lineItems.map((l) => [l.id, l]));
   const normalizedLines: { buildLineItemId: string; entries: NormalizedAllocationEntry[] }[] = [];
   for (const line of lines) {
-    const quantityPerDesignator = quantityPerDesignatorByLine.get(line.buildLineItemId);
-    if (!quantityPerDesignator) return { ok: false, error: "build-line-not-found" };
-    const validated = await validateAllocationEntries(workspaceId, line.entries, quantityPerDesignator);
+    const buildLine = buildLineById.get(line.buildLineItemId);
+    if (!buildLine) return { ok: false, error: "build-line-not-found" };
+    const validated = await validateAllocationEntries(
+      workspaceId,
+      line.entries,
+      buildLine.quantityPerDesignator
+    );
     if ("error" in validated) return { ok: false, error: validated.error };
     normalizedLines.push({ buildLineItemId: line.buildLineItemId, entries: validated.entries });
   }
+  const matchError = await assertPartsMatchLines(
+    workspaceId,
+    normalizedLines.map((line) => ({
+      bomLineItemId: buildLineById.get(line.buildLineItemId)?.sourceBomLineItemId ?? null,
+      partIds: line.entries.map((entry) => entry.partId)
+    }))
+  );
+  if (matchError) return { ok: false, error: matchError };
 
   const { perPart, perPartLocation } = sumAllocationEntries(
     normalizedLines.flatMap((line) => line.entries)
@@ -2872,18 +2898,10 @@ export async function reassignDesignatorAssignment({
     return { ok: false, error: "fractional-quantity-not-allowed" };
   }
 
-  // The replacement must satisfy the line's BOM spec (when its source line still exists).
-  const bomLineItemId = assignment.buildLineItem.sourceBomLineItemId;
-  if (bomLineItemId) {
-    const specs = await loadLineSpecs(workspaceId, [bomLineItemId]);
-    const spec = specs.get(bomLineItemId);
-    if (spec) {
-      const matches = await findMatchingParts({ workspaceId, spec });
-      if (!matches.some((m) => m.id === partId)) {
-        return { ok: false, error: "part-does-not-match-spec" };
-      }
-    }
-  }
+  const matchError = await assertPartsMatchLines(workspaceId, [
+    { bomLineItemId: assignment.buildLineItem.sourceBomLineItemId, partIds: [partId] }
+  ]);
+  if (matchError) return { ok: false, error: matchError };
 
   const locationError = await assertUsableLocation(workspaceId, sourceLocationId);
   if (locationError) return { ok: false, error: locationError };
@@ -3128,6 +3146,14 @@ async function lockBuildOrThrow(
   if (rows.length === 0) throw new BuildActionError("build-not-found");
 }
 
+/**
+ * Makes the workspace's build creations run one after the other, until the transaction ends (#596).
+ * Taken before any row lock, and by creations only, so nothing that holds a row ever waits for it.
+ */
+async function lockBuildCreation(tx: Prisma.TransactionClient, workspaceId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`build-creation:${workspaceId}`}, 0))`;
+}
+
 type TransitionAllocation = {
   partId: string;
   sourceLocationId: string | null;
@@ -3286,6 +3312,37 @@ async function validateAllocationEntries(
     normalized.push({ partId: entry.partId, sourceLocationId: entry.sourceLocationId, quantity });
   }
   return { entries: normalized };
+}
+
+/**
+ * The one rule for which parts a build line takes (#599): those its BOM line matches now, so never
+ * an archived part (#431). Shared by the allocation saves and {@link reassignDesignatorAssignment}.
+ * A line whose BOM line no longer exists has no spec left and is not checked. Returns
+ * `part-does-not-match-spec`, or null when every part fits its line; one round of queries for any
+ * number of lines.
+ */
+async function assertPartsMatchLines(
+  workspaceId: string,
+  lines: { bomLineItemId: string | null; partIds: string[] }[]
+): Promise<"part-does-not-match-spec" | null> {
+  const filled = lines.filter((line) => line.partIds.length > 0);
+  const specs = await loadLineSpecs(
+    workspaceId,
+    filled.map((line) => line.bomLineItemId).filter((id): id is string => id !== null)
+  );
+  const checked = filled.flatMap((line) => {
+    const spec = line.bomLineItemId ? specs.get(line.bomLineItemId) : undefined;
+    return spec ? [{ spec, partIds: line.partIds }] : [];
+  });
+  const matches = await findMatchingPartsForSpecs({
+    workspaceId,
+    specs: checked.map(({ spec }) => spec)
+  });
+  const allMatch = checked.every(({ partIds }, index) => {
+    const matchIds = new Set((matches[index] ?? []).map((match) => match.id));
+    return partIds.every((partId) => matchIds.has(partId));
+  });
+  return allMatch ? null : "part-does-not-match-spec";
 }
 
 /** Allocation entries summed per part and per (part, source location). */

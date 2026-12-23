@@ -358,7 +358,7 @@ export const deleteBuildOperation = defineOperation({
 export const setBuildLineAllocationsOperation = defineOperation({
   name: "set_build_line_allocations",
   description:
-    "Replace the allocation of one line of an ALLOCATING build with the entries sent; they are checked against available stock and each location's balance. Answers the build.",
+    "Replace the allocation of one line of an ALLOCATING build with the entries sent: parts that fit the line, within available stock and each location's balance. Answers the build.",
   permission: "builds:write",
   input: z.object({
     buildId: buildIdSchema,
@@ -371,7 +371,7 @@ export const setBuildLineAllocationsOperation = defineOperation({
 export const setBuildAllocationsOperation = defineOperation({
   name: "set_build_allocations",
   description:
-    "Replace the allocation of every line of an ALLOCATING build at once, checked against stock together and saved atomically, as the UI's allocation editor does. This is the build's whole allocation: a line not sent is left with none. Answers the build.",
+    "Replace the allocation of every line of an ALLOCATING build at once, saved atomically: parts that fit their line, checked against stock together. This is the build's whole allocation: a line not sent is left with none. Answers the build.",
   permission: "builds:write",
   input: z.object({
     buildId: buildIdSchema,

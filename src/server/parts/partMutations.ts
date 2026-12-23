@@ -496,6 +496,11 @@ async function validatePartUnit({ workspaceId, unitId }: { workspaceId: string; 
  * by a build, on a shopping list or on an open (draft or ordered) purchase order — cannot stop being
  * divisible (#418, #461): whole-number movements could never take that stock out again, nor receive
  * that order line in full. `part-has-fractional-stock` otherwise.
+ *
+ * A build that is not finished counts by what each designator takes, not by the total (#598): two
+ * designators of 0.5 are allocated as 1, but are assembled as two issues of 0.5. While it is being
+ * allocated that is its allocation's line; once started, its rows not assembled yet. A completed or
+ * cancelled build takes nothing more and does not count.
  */
 async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: string; partId: string }) {
   const rows = await workspaceDb(workspaceId).$queryRaw<Array<{ found: boolean }>>`
@@ -505,13 +510,20 @@ async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: s
         WHERE "workspaceId" = ${workspaceId} AND "partId" = ${partId} AND "quantity" <> trunc("quantity")
       )
       OR EXISTS (
-        SELECT 1 FROM "BuildLineAllocation"
-        WHERE "workspaceId" = ${workspaceId} AND "partId" = ${partId} AND "quantity" <> trunc("quantity")
+        SELECT 1 FROM "BuildLineAllocation" a
+        JOIN "BuildLineItem" l ON l.id = a."buildLineItemId"
+        JOIN "Build" b ON b.id = l."buildId"
+        WHERE a."workspaceId" = ${workspaceId} AND a."partId" = ${partId}
+          AND b."state" = 'ALLOCATING'
+          AND l."quantityPerDesignator" <> trunc(l."quantityPerDesignator")
       )
       OR EXISTS (
-        SELECT 1 FROM "BuildDesignatorAssignment"
-        WHERE "workspaceId" = ${workspaceId} AND "partId" = ${partId} AND "assembled" = false
-          AND "quantity" <> trunc("quantity")
+        SELECT 1 FROM "BuildDesignatorAssignment" a
+        JOIN "BuildLineItem" l ON l.id = a."buildLineItemId"
+        JOIN "Build" b ON b.id = l."buildId"
+        WHERE a."workspaceId" = ${workspaceId} AND a."partId" = ${partId}
+          AND b."state" IN ('STARTED', 'IN_PROGRESS')
+          AND a."assembled" = false AND a."quantity" <> trunc(a."quantity")
       )
       OR EXISTS (
         SELECT 1 FROM "ShoppingListItem" i

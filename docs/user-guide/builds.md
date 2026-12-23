@@ -101,6 +101,10 @@ manufacturer and available quantity), the **source location** to consume from, a
 quantity to cover what is still unallocated (the same greedy suggestion the build makes when it is
 created); adjust it as needed. The remove button drops an entry.
 
+Saving refuses a part that does not match its line, an archived one included. An allocation saved
+before its part stopped matching (the part was archived, or the BOM line changed) stays as it is
+until you change the allocation: then remove that entry or choose a matching part.
+
 An entry can also be left **without a source location**, which plans against **incoming** stock
 (on order from a supplier, or being produced by another active build) instead of on-hand stock —
 labeled **Incoming** rather than **On hand**. This lets you prepare a build ahead of parts arriving.
