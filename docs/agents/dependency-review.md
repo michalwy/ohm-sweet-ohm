@@ -18,6 +18,10 @@ whole CI. That filled the CI queue, and the pull requests it kept fresh still wa
   `main` during the week do not trigger rebases.
 - `"rebaseWhen": "conflicted"`: a pull request that does not automerge is rebased only when it
   conflicts with `main`, not every time it falls behind.
+- `"helpers:pinGitHubActionDigests"` (the owner, 2026-12-23, #588): every action in
+  `.github/workflows/` is pinned to a full commit, with its version in a comment behind it
+  (`uses: actions/checkout@<commit> # v7.0.1`). Renovate updates both together. A new `uses:` is
+  written that way from the start.
 - The dev-tooling patch/minor rule, the only one that automerges, keeps
   `"rebaseWhen": "behind-base-branch"`. It was set when the ruleset still required a branch to be up
   to date to merge; since 2026-11-24 it does not (#256, [ADR 0029](../decisions/0029-no-up-to-date-branch-requirement.md)),
@@ -62,6 +66,8 @@ cloud thread*).
      - **the DigiKey and TME integrations**: any update that could change what is sent to DigiKey or
        TME or how their answers are read — server-side `fetch`, HTTP, OAuth tokens or JSON handling
        ([`integrations.md`](integrations.md), `src/server/integrations/`);
+     - an action whose **commit changes while its version stays the same**: somebody moved the tag
+       upstream. Do not merge it before it is known why;
      - any pull request that crosses a hard guardrail of [`merge-checklist.md`](merge-checklist.md)
        § 2 — for example one that changes a workflow under `.github/workflows/` (CI triggers, the
        deploy) or the container image the deploy builds.

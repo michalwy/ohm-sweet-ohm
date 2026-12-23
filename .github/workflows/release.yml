@@ -23,8 +23,10 @@ name: Release
 # **The no-downgrade guard.** This job refuses a version that is not newer than the latest
 # published release before it creates anything.
 #
-# **Nothing is published unless the tag's run is green.** A red tag run deletes the tag and fails
-# this job, so no Release follows it.
+# **Nothing is released unless the tag's run is green.** A red tag run fails this job, so no Release
+# follows it. **The tag stays: a version tag is permanent** (#588), never moved and never deleted.
+# The same commit can be released again under the same version; a fix takes the next one
+# (`scripts/ci/release-tag.sh`).
 #
 # Every value reaches a script through `env:`, never `${{ }}` inside `run:`: the notes are free text.
 
@@ -74,6 +76,12 @@ jobs:
       NOTES: ${{ inputs.notes }}
 
     steps:
+      # The commit being released: a dispatch on `main` checks out its head.
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Check the inputs, main and the version
         run: |
           set -euo pipefail
@@ -81,9 +89,7 @@ jobs:
           [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be the full 40-character SHA"; exit 1; }
           [ "$EXPECTED_SHA" = "$GITHUB_SHA" ] || { echo "::error::main is at $GITHUB_SHA, not $EXPECTED_SHA; check the new head and dispatch again"; exit 1; }
 
-          if gh api "$R/git/ref/tags/v$VERSION" >/dev/null 2>&1; then
-            echo "::error::tag v$VERSION already exists"; exit 1
-          fi
+          scripts/ci/release-tag.sh check "$VERSION" "$GITHUB_SHA"
 
           # The no-downgrade guard: strictly newer than the latest published release.
           latest=$(gh api "$R/releases/latest" --jq .tag_name)
@@ -116,42 +122,14 @@ jobs:
           echo "::error::main's run for $GITHUB_SHA did not finish in 30 minutes"; exit 1
 
       - name: Create the annotated tag
-        run: |
-          set -euo pipefail
-          tag_sha=$(gh api -X POST "$R/git/tags" -f tag="v$VERSION" -f message="v$VERSION" \
-            -f object="$GITHUB_SHA" -f type=commit --jq .sha)
-          gh api -X POST "$R/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$tag_sha" --jq .ref
+        run: scripts/ci/release-tag.sh create "$VERSION" "$GITHUB_SHA"
 
-      # Step 5: the tag's own run — every suite (CI has no path filters), then the image. The tag is
-      # new, so the only dispatched run on it is the one started here.
+      # Step 5: the tag's own run — every suite (CI has no path filters), then the image.
       - name: Run CI on the tag and wait for it
-        run: |
-          set -euo pipefail
-          gh api -X POST "$R/actions/workflows/ci.yml/dispatches" -f ref="v$VERSION" -f 'inputs[publish_image]=true'
-          id=""
-          for _ in $(seq 1 30); do
-            sleep 10
-            id=$(gh api "$R/actions/workflows/ci.yml/runs?branch=v$VERSION&event=workflow_dispatch" \
-              --jq '.workflow_runs[0].id // empty')
-            [ -n "$id" ] && break
-          done
-          [ -n "$id" ] || { echo "::error::no CI run appeared for v$VERSION"; gh api -X DELETE "$R/git/refs/tags/v$VERSION"; exit 1; }
-          echo "Tag run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$id"
-          echo "TAG_RUN=$id" >> "$GITHUB_ENV"
-
-          while :; do
-            read -r status conclusion < <(gh api "$R/actions/runs/$id" --jq '"\(.status) \(.conclusion)"')
-            [ "$status" = "completed" ] && break
-            sleep 60
-          done
-          image=$(gh api --paginate "$R/actions/runs/$id/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "Publish container image") | .conclusion')
-          if [ "$conclusion" != "success" ] || [ "$image" != "success" ]; then
-            echo "::error::tag run $id is $conclusion (image: ${image:-missing}); deleting v$VERSION, nothing is published"
-            gh api -X DELETE "$R/git/refs/tags/v$VERSION"
-            exit 1
-          fi
-          echo "Tag run $id: success, image published."
+        env:
+          PUBLISH_INPUT: publish_image
+          PUBLISH_JOB: Publish container image
+        run: scripts/ci/release-tag.sh ci "$VERSION" "$GITHUB_SHA"
 
       # Step 6. The notes come from the input; empty falls back to GitHub's generated notes.
       - name: Publish the GitHub Release
