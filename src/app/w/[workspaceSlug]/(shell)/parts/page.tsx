@@ -295,6 +295,8 @@ const copy = {
   quickAddError: "Something went wrong. Please try again.",
   orderNumberTaken: "This order number is already used by another order.",
   missingQuantity: "Enter a quantity.",
+  quickAddInvalidQuantity: "Enter a quantity greater than zero.",
+  quickAddFractionalQuantity: "This part is not divisible: enter a whole quantity.",
   missingList: "Choose a purchase order or shopping list.",
   missingSLName: "Enter a list name.",
   missingSupplier: "Choose a supplier.",

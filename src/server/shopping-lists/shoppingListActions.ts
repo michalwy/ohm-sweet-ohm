@@ -236,7 +236,7 @@ export async function convertShoppingListToOrderForWorkspace(input: {
 export async function addMultipleShoppingListItemsForWorkspace(input: {
   workspaceSlug: string;
   listId: string;
-  items: Array<{ partId: string; quantity: string }>;
+  items: Array<{ partId: string; quantity: string; description?: string | null }>;
 }): Promise<ShoppingListActionResult<{ addedCount: number }>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "shopping-lists:write");

@@ -470,6 +470,9 @@ export async function addShoppingListItem(input: {
  * that line (keeping the line's description); any other part gets a new line. Shared by the server
  * action and the API (#281).
  *
+ * A row may carry a note (a part's quick add does, #592): it becomes the new line's description, or
+ * is added to the open line's own, so neither is lost.
+ *
  * All rows or none, in one transaction under the list's lock (#489): a part named twice in one call
  * ends as one line holding the sum, and each quantity is added to what the line holds when it is
  * applied, so overlapping bulk adds each add theirs.
@@ -477,13 +480,14 @@ export async function addShoppingListItem(input: {
 export async function addShoppingListItems(input: {
   workspaceId: string;
   listId: string;
-  items: Array<{ partId: string; quantity: string }>;
+  items: Array<{ partId: string; quantity: string; description?: string | null }>;
 }): Promise<{ addedCount: number }> {
   await assertListBelongsToWorkspace(input.workspaceId, input.listId);
 
   // Every quantity is checked before anything is added, so one bad row adds nothing (#456, #461).
   await assertBulkQuantities(input.workspaceId, input.items);
   const quantityByPartId = sumBulkRowsByPartId(input.items);
+  const noteByPartId = joinBulkNotesByPartId(input.items);
 
   await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // The list's lock, then its lines', read after taking them: an overlapping bulk add, conversion
@@ -498,26 +502,30 @@ export async function addShoppingListItems(input: {
     const openLines = await tx.shoppingListItem.findMany({
       where: { shoppingListId: input.listId, partId: { in: partIds }, purchaseOrderItems: { none: {} } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, partId: true }
+      select: { id: true, partId: true, description: true }
     });
-    const openLineByPartId = new Map<string, string>();
+    const openLineByPartId = new Map<string, (typeof openLines)[number]>();
     for (const line of openLines) {
-      if (!openLineByPartId.has(line.partId)) openLineByPartId.set(line.partId, line.id);
+      if (!openLineByPartId.has(line.partId)) openLineByPartId.set(line.partId, line);
     }
 
     // Every part it changes, in one statement, in id order (#463).
     await lockPartsInIdOrder(tx, input.workspaceId, partIds);
 
     for (const [partId, quantity] of quantityByPartId) {
-      const lineId = openLineByPartId.get(partId);
-      if (lineId) {
+      const line = openLineByPartId.get(partId);
+      const note = noteByPartId.get(partId);
+      if (line) {
         await tx.shoppingListItem.update({
-          where: { id: lineId },
-          data: { quantity: { increment: quantity } }
+          where: { id: line.id },
+          data: {
+            quantity: { increment: quantity },
+            ...(note ? { description: joinNotes(line.description, note) } : {})
+          }
         });
       } else {
         await tx.shoppingListItem.create({
-          data: { shoppingListId: input.listId, partId, quantity }
+          data: { shoppingListId: input.listId, partId, quantity, description: note ?? null }
         });
       }
       await tx.part.update({
@@ -772,6 +780,24 @@ function sumBulkRowsByPartId(items: Array<{ partId: string; quantity: string }>)
     result.set(item.partId, (result.get(item.partId) ?? new Prisma.Decimal(0)).plus(quantity));
   }
   return result;
+}
+
+/** The notes of a bulk add's rows joined per part; a part whose rows carry none is absent. */
+function joinBulkNotesByPartId(
+  items: Array<{ partId: string; description?: string | null }>
+): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const item of items) {
+    const note = normalizeOptionalText(item.description);
+    if (note) result.set(item.partId, joinNotes(result.get(item.partId), note));
+  }
+  return result;
+}
+
+/** A note added to what a line already says; the same text is not written twice. */
+function joinNotes(current: string | null | undefined, added: string): string {
+  if (!current) return added;
+  return current === added ? current : `${current}; ${added}`;
 }
 
 /**

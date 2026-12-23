@@ -280,9 +280,10 @@ On success a toast confirms the action and the PO history section refreshes auto
 From either the row action button (visible in each part row when you have Shopping Lists write access) or the **Add to shopping list** button in the detail panel, you can add the part to a shopping list without leaving the parts list.
 
 The dialog lets you:
-- Choose an existing shopping list from a list (displayed as name and item count). If the part is already on the selected list, the quantity is added to the last matching line rather than creating a duplicate; that line keeps its unit price, supplier SKU, tax rate and notes, and its totals follow the new quantity.
+- Choose an existing shopping list from a list (displayed as name and item count). If the part is already on the selected list on a line not yet put on an order, the quantity is added to that line rather than creating a duplicate. A line already on a purchase order is left as it is: the part gets a new line, which counts as **Planned** and can be put on an order.
+- A note typed for a part that already has such a line is added after the line's own note.
 - Or switch to **Create new shopping list** mode: enter a list name. The list is created and the part is added in one step.
-- Enter the **Quantity** to add and optionally a **Notes** field (shown when adding to an existing list).
+- Enter the **Quantity** to add and optionally a **Notes** field (shown when adding to an existing list). The quantity is a number above zero with a decimal point (`1.5`, not `1,5`), whole unless the part is divisible.
 
 On success a toast confirms the action and the Shopping Lists section in the detail panel refreshes automatically.
 
