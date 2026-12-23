@@ -16,3 +16,10 @@ onlyBuiltDependencies:
   - prisma
   - sharp
   - unrs-resolver
+
+# Prisma's command line pins these two exactly, at versions with a known vulnerability; each is forced
+# to a fixed version of the same major. Remove an entry once `prisma` asks for a fixed version itself
+# (docs/agents/dependency-review.md § The nightly audit).
+overrides:
+  "@prisma/config>effect": 3.22.6
+  prisma>mysql2: 3.26.7
