@@ -70,8 +70,8 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
    `inputs[sha]` is the commit step 3 read; the workflow refuses if `main` has moved since. Empty
    notes fall back to the generated ones. The workflow, in order — each step stops the release when
    it fails:
-   1. checks the inputs, that `vX.Y.Z` does not exist, and that it is **strictly newer than the
-      latest release** — the no-downgrade guard;
+   1. checks the inputs, that `vX.Y.Z` is free (*Version tags are permanent*, below), and that it is
+      **strictly newer than the latest release** — the no-downgrade guard;
    2. reads `main`'s push run for the commit, as step 3 did, and waits for it if it is still going;
    3. creates the annotated tag `vX.Y.Z` on the commit;
    4. **runs CI on the tag** — dispatched with `publish_image`, because a tag created with
@@ -79,7 +79,7 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
       filters), the two native image builds (`Build container image (linux/amd64)`,
       `… (linux/arm64)`) need them all, and `Publish container image` merges their digests into the
       tagged multi-arch image — the job this step reads. If the run is red or the image was not
-      published, the workflow **deletes the tag and stops**: no Release;
+      published, the workflow **stops: no Release. The tag stays**;
    5. publishes the GitHub Release with your notes, `make_latest=true`.
 
    **The published Release is the step that deploys**: the owner's instance follows it.
@@ -92,12 +92,27 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
      --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.event)"'
    gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
    ```
-   A failed release run says in its log which step stopped it; if it failed after the tag run was
-   green, report it rather than dispatching again — the tag exists now, so a second dispatch is
-   refused at its first step. A rollback of the owner's instance is the owner's, never a release
-   thread's.
+   A failed release run says in its log which step stopped it, and *Version tags are permanent*
+   says what comes next. A rollback of the owner's instance is the owner's, never a release thread's.
 
 **If the dispatch itself is refused** in a cloud thread, stop and report it; do not work around it.
+
+## Version tags are permanent
+
+**A `vX.Y.Z` tag is never moved and never deleted** (the owner, 2026-12-23, #588), so a version names
+one commit for good. `scripts/ci/release-tag.sh` does everything the workflow does with a tag; its
+tests are `tests/unit/release-tag.test.ts`. A release that failed after the tag was made leaves the
+tag without a Release, and then:
+
+- **The failure passed by itself** (a runner, a registry, a flaky test) and `main` is still at that
+  commit: dispatch the release again with the same version and commit. It goes on with the tag that is
+  there and runs CI on it once more.
+- **The commit needs a fix, or `main` has moved on**: release the new commit as the **next** version,
+  normally the next patch. The number in between has a tag and no Release; such a gap is expected and
+  nobody fills it. Start the notes from the last *released* version.
+
+A tag that no Release belongs to is not a release: read the releases (step 1), never the tags, to
+learn the latest version.
 
 ## Migrations and releases
 

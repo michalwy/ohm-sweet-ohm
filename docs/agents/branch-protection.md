@@ -16,6 +16,9 @@ own author can step around does not gate anything, and the whole flow in `collab
 on there being a real moment before merge. Adding or removing a required context is a ruleset change
 and therefore the user's call.
 
+Version tags are permanent as well: a `v*` tag is never moved and never deleted
+([`release-versioning.md`](release-versioning.md) § *Version tags are permanent*).
+
 ### Why the branch need not be up to date with `main`
 
 The ruleset required it (`strict_required_status_checks_policy: true`) until the owner turned it off
