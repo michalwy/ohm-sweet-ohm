@@ -39,7 +39,9 @@ The **Divisible** checkbox in the part dialog sets it. A new part takes its unit
 metres, grams and litres, off for pieces) until you change the checkbox; after that the setting is
 the part's own, and changing the part's unit later does not change it. A part cannot stop being
 divisible while it holds a fractional quantity — in stock, allocated to a build or reserved by one,
-on a shopping list, or on a draft or ordered purchase order; bring it to whole numbers first. Nor
+on a shopping list, or on a draft or ordered purchase order; bring it to whole numbers first. A
+build counts by what each designator takes, whatever the total: two wires of 0.5 m allocated as 1 m
+keep the part divisible until the build is completed or cancelled, or takes another part. Nor
 can it while a BOM line pinned to it takes a fraction of it per designator: change that line to a
 whole amount first (the line is never rounded or unpinned for you). An order
 or list line that already held a fraction before this rule keeps it, and its other fields can still

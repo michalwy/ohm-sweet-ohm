@@ -8,6 +8,9 @@ import { Prisma } from "@/generated/prisma/client";
  * before it updates any of them; two such requests on the same parts then wait for each other
  * instead of each holding one part the other needs (a deadlock the database aborts).
  *
+ * That includes the first row written that refers to a part (an allocation, an order item): its
+ * foreign key takes a share of the part's lock, so the locks are taken here before it (#596).
+ *
  * Lock order across the application: the record a request acts on (a purchase order, a build, a
  * stock-take's location), then shopping lists and their items, then parts. Taking a part's lock
  * again later in the same transaction (a single movement does) is free.

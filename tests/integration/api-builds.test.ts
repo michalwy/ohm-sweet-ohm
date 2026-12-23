@@ -145,6 +145,57 @@ async function setup(label: string) {
 
 type Setup = Awaited<ReturnType<typeof setup>>;
 
+/**
+ * As {@link setup}, with the BOM line taking any part of a category instead of the pinned one: two
+ * parts of the category match it, an archived one and one of no category do not; 5 of each in stock.
+ */
+async function setupMatching(label: string) {
+  const s = await setup(label);
+  const workspaceId = s.workspace.id;
+  const suffix = uniqueSuffix();
+  const category = await prisma.partCategory.create({ data: { workspaceId, name: `Resistors ${suffix}` } });
+  await prisma.partCategoryClosure.create({
+    data: { workspaceId, ancestorId: category.id, descendantId: category.id, depth: 0 }
+  });
+  const { unitId, manufacturerId } = await prisma.part.findUniqueOrThrow({
+    where: { id: s.componentId },
+    select: { unitId: true, manufacturerId: true }
+  });
+  const createPart = async (name: string, primaryCategoryId: string | null) => {
+    const part = await prisma.part.create({
+      data: { workspaceId, unitId, manufacturerId, catalogNumber: `${name}-${suffix}`, primaryCategoryId }
+    });
+    await createInventoryEntry({
+      workspaceId,
+      partId: part.id,
+      entryType: "RECEIPT",
+      quantity: "5",
+      toLocationId: s.sourceId
+    });
+    return part.id;
+  };
+  const matchingIds = [await createPart("M1", category.id), await createPart("M2", category.id)];
+  const archivedId = await createPart("OLD", category.id);
+  await prisma.part.update({ where: { id: archivedId }, data: { isArchived: true } });
+  const otherId = await createPart("OTHER", null);
+  await prisma.bomLineItem.updateMany({
+    where: { revisionId: s.revisionId },
+    data: { pinnedPartId: null, categoryId: category.id }
+  });
+
+  return { ...s, matchingIds, archivedId, otherId };
+}
+
+async function savedAllocations(buildId: string) {
+  const rows = await prisma.buildLineAllocation.findMany({
+    where: { buildLineItem: { buildId } },
+    orderBy: { partId: "asc" },
+    select: { partId: true, quantity: true }
+  });
+
+  return rows.map((row) => ({ partId: row.partId, quantity: row.quantity.toString() }));
+}
+
 async function createVia(s: Setup, targetQuantity = 1) {
   const response = await createBuild(
     jsonRequest(`${base}/builds`, "POST", s.readWrite, {
@@ -379,6 +430,59 @@ describe("REST /api/v1/builds", () => {
 
     assert.equal(notDeletable.status, 409);
     assert.equal(await errorCode(notDeletable), "build-not-deletable");
+  });
+
+  test("an allocation takes only parts that match the BOM line (#599)", async () => {
+    const s = await setupMatching("bld-match");
+    const build = await createVia(s);
+    const lineId = build.lines[0].id;
+    const saveLine = (entries: unknown[]) =>
+      setLineAllocations(
+        jsonRequest(`${base}/builds/${build.id}/lines/${lineId}/allocations`, "PUT", s.readWrite, { entries }),
+        params({ buildId: build.id, lineId })
+      );
+    const saveBuild = (entries: unknown[]) =>
+      setAllocations(
+        jsonRequest(`${base}/builds/${build.id}/allocations`, "PUT", s.readWrite, {
+          lines: [{ buildLineItemId: lineId, entries }]
+        }),
+        params({ buildId: build.id })
+      );
+    const entry = (partId: string, quantity: number) => ({ partId, sourceLocationId: s.sourceId, quantity });
+
+    for (const save of [saveLine, saveBuild]) {
+      // Matching parts, split over two entries.
+      const saved = await save([entry(s.matchingIds[0], 1), entry(s.matchingIds[1], 1)]);
+      assert.equal(saved.status, 200, await saved.clone().text());
+      const before = await savedAllocations(build.id);
+      assert.equal(before.length, 2);
+
+      for (const partId of [s.otherId, s.archivedId]) {
+        const refused = await save([entry(s.matchingIds[0], 1), entry(partId, 1)]);
+        assert.equal(refused.status, 409);
+        assert.equal(await errorCode(refused), "part-does-not-match-spec");
+        assert.deepEqual(await savedAllocations(build.id), before);
+        assert.equal((await partStock(partId)).allocatedQty, "0");
+      }
+    }
+
+    // An entry saved while its part matched stays when the part is archived, and can be replaced
+    // or removed.
+    for (const replacement of [[entry(s.matchingIds[0], 2)], []]) {
+      await prisma.part.update({ where: { id: s.matchingIds[1] }, data: { isArchived: false } });
+      assert.equal((await saveLine([entry(s.matchingIds[1], 2)])).status, 200);
+      await prisma.part.update({ where: { id: s.matchingIds[1] }, data: { isArchived: true } });
+      assert.deepEqual(await savedAllocations(build.id), [{ partId: s.matchingIds[1], quantity: "2" }]);
+
+      const replaced = await saveBuild(replacement);
+      assert.equal(replaced.status, 200, await replaced.clone().text());
+      assert.equal((await partStock(s.matchingIds[1])).allocatedQty, "0");
+    }
+
+    // A line whose BOM line no longer exists has no spec left to check.
+    await prisma.bomLineItem.deleteMany({ where: { revisionId: s.revisionId } });
+    const unchecked = await saveLine([entry(s.otherId, 2)]);
+    assert.equal(unchecked.status, 200, await unchecked.clone().text());
   });
 
   test("whole-build allocations, cancel and delete; lines of another build are not found", async () => {
@@ -632,6 +736,38 @@ describe("MCP build tools", () => {
 
     assert.equal((fetched.structuredContent as Build).units[0].status, "complete");
     assert.equal((await partStock(build.outputPart.id)).currentStock, "1");
+
+    await client.close();
+  });
+
+  test("the allocation tools refuse a part that does not match the BOM line (#599)", async () => {
+    const s = await setupMatching("bld-mcp-match");
+    const build = await createVia(s);
+    const lineId = build.lines[0].id;
+    const client = await connect(s.readWrite);
+    const calls = (entries: unknown[]) => [
+      { name: "set_build_line_allocations", arguments: { buildId: build.id, lineId, entries } },
+      {
+        name: "set_build_allocations",
+        arguments: { buildId: build.id, lines: [{ buildLineItemId: lineId, entries }] }
+      }
+    ];
+
+    for (const call of calls(s.matchingIds.map((partId) => ({ partId, sourceLocationId: s.sourceId, quantity: 1 })))) {
+      const saved = await client.callTool(call);
+      assert.ok(!saved.isError, JSON.stringify(saved));
+    }
+    const before = await savedAllocations(build.id);
+    assert.equal(before.length, 2);
+
+    for (const partId of [s.otherId, s.archivedId]) {
+      for (const call of calls([{ partId, sourceLocationId: s.sourceId, quantity: 2 }])) {
+        const refused = await client.callTool(call);
+        assert.equal(refused.isError, true, call.name);
+        assert.match(JSON.stringify(refused.content), /part-does-not-match-spec/);
+        assert.deepEqual(await savedAllocations(build.id), before);
+      }
+    }
 
     await client.close();
   });

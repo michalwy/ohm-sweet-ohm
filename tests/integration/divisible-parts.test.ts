@@ -20,6 +20,7 @@ import { createInventoryEntry } from "../../src/server/inventory/entryMutations"
 import { createStorageLocation } from "../../src/server/inventory/locationMutations";
 import {
   assembleBuildUnit,
+  cancelBuild,
   createBuild,
   getBuildDetail,
   setBuildLineAllocations,
@@ -413,6 +414,100 @@ describe("divisible parts (#418)", () => {
     const byQuantity = new Map(lines.items.map((item) => [item.quantityPerDesignator, item.matchCount]));
     assert.equal(byQuantity.get("0.25"), 1, "only the divisible wire matches the fractional line");
     assert.equal(byQuantity.get("1"), 2, "both parts match a whole line");
+  });
+
+  test("a part an unfinished build takes in fractions stays divisible, whatever the total (#598)", async () => {
+    const fx = await setup("div-build-total");
+    const category = await createPartCategory({
+      workspaceId: fx.workspaceId,
+      parentId: null,
+      name: `Wire ${uniqueSuffix()}`,
+      isAssignable: true
+    });
+    const createWire = async (name: string) => {
+      const wire = await fx.createPart({
+        catalogNumber: `${name}-${uniqueSuffix()}`,
+        unitId: fx.metreUnitId,
+        primaryCategoryId: category.id
+      });
+      await createInventoryEntry({
+        workspaceId: fx.workspaceId,
+        partId: wire.id,
+        entryType: "RECEIPT",
+        quantity: "10",
+        toLocationId: fx.locationId
+      });
+      return wire;
+    };
+    const [red, blue] = [await createWire("RED"), await createWire("BLUE")];
+    const revisionId = await fx.createDesignRevision();
+    const bom = await fx.addBomLine(revisionId, {
+      designators: "W1, W2",
+      categoryId: category.id,
+      quantityPerDesignator: "0.5"
+    });
+    assert.equal(bom.status, 200, await bom.clone().text());
+
+    // A build whose two designators of 0.5 m are allocated as 1 m of the red wire.
+    const actor = { userId: fx.userId, workspaceId: fx.workspaceId };
+    const allocate = async (buildLineItemId: string, partId: string) => {
+      const saved = await setBuildLineAllocations({
+        ...actor,
+        buildLineItemId,
+        entries: [{ partId, sourceLocationId: fx.locationId, quantity: 1 }]
+      });
+      assert.ok(saved.ok, JSON.stringify(saved));
+    };
+    const buildOfRed = async () => {
+      const build = await createBuild({
+        ...actor,
+        designRevisionId: revisionId,
+        targetQuantity: 1,
+        outputLocationId: fx.outputLocationId
+      });
+      assert.ok(build.ok, JSON.stringify(build));
+      const line = await prisma.buildLineItem.findFirstOrThrow({
+        where: { buildId: build.data.id },
+        select: { id: true }
+      });
+      await allocate(line.id, red.id);
+      return { buildId: build.data.id, lineId: line.id };
+    };
+    const assertRefused = async (context: string) => {
+      const refused = await fx.updatePart(red.id, { divisible: false });
+      assert.equal(refused.status, 409, context);
+      assert.equal(((await refused.json()) as ErrorBody).error.code, "part-has-fractional-stock", context);
+      assert.equal((await fx.partState(red.id)).divisible, true, context);
+    };
+    const assertAllowed = async (context: string) => {
+      const allowed = await fx.updatePart(red.id, { divisible: false });
+      assert.equal(allowed.status, 200, `${context}: ${await allowed.clone().text()}`);
+      const back = await fx.updatePart(red.id, { divisible: true });
+      assert.equal(back.status, 200, context);
+    };
+
+    const reallocated = await buildOfRed();
+    await assertRefused("allocating");
+    await allocate(reallocated.lineId, blue.id);
+    await assertAllowed("the line is allocated from another part");
+
+    const planned = await buildOfRed();
+    await assertRefused("allocating, to be cancelled");
+    assert.ok((await cancelBuild({ ...actor, buildId: planned.buildId })).ok);
+    await assertAllowed("cancelled before it started");
+
+    const dropped = await buildOfRed();
+    assert.ok((await startBuild({ ...actor, buildId: dropped.buildId })).ok);
+    await assertRefused("started, to be cancelled");
+    assert.ok((await cancelBuild({ ...actor, buildId: dropped.buildId })).ok);
+    await assertAllowed("cancelled after it started");
+
+    const finished = await buildOfRed();
+    assert.ok((await startBuild({ ...actor, buildId: finished.buildId })).ok);
+    await assertRefused("started");
+    const assembled = await assembleBuildUnit({ ...actor, buildId: finished.buildId, unitIndex: 1 });
+    assert.ok(assembled.ok, JSON.stringify(assembled));
+    await assertAllowed("completed");
   });
 
   test("MCP: update_part sets divisible and create_bom_line_item takes quantityPerDesignator", async () => {
