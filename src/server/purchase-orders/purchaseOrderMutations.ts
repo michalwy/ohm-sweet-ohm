@@ -24,6 +24,18 @@ import {
   type ListPage
 } from "@/server/pagination";
 import { computeAllocatedUnitCosts } from "@/lib/purchaseOrderCostAllocation";
+import {
+  amountFigures,
+  grossUnitPrice,
+  isStoredPrice,
+  lineFigures,
+  pricesForEdit,
+  taxFactor,
+  typedGrossUnitPrice,
+  UNPRICED_LINE,
+  type ItemPrices,
+  type LineFigures
+} from "@/server/purchase-orders/itemPricing";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
@@ -49,6 +61,8 @@ export type PurchaseOrderItem = {
   receivedQuantity: string;
   supplierSku: string | null;
   unitPrice: string | null;
+  /** The gross unit price: as typed on a gross order, else worked out from the net one (#607). */
+  unitGrossPrice: string | null;
   lineNetValue: string | null;
   lineGrossValue: string | null;
   lineNetValuePrimary: string | null;
@@ -562,6 +576,7 @@ export async function getPurchaseOrderDetail(
           receivedQuantity: true,
           supplierSku: true,
           unitPrice: true,
+          unitGrossPrice: true,
           lineNetValue: true,
           lineGrossValue: true,
           lineNetValuePrimary: true,
@@ -648,6 +663,7 @@ export async function getPurchaseOrderDetail(
       receivedQuantity: item.receivedQuantity.toFixed(),
       supplierSku: item.supplierSku,
       unitPrice: item.unitPrice?.toString() ?? null,
+      unitGrossPrice: formatOptionalUnit(grossUnitPrice(item, item.taxRate ?? order.taxRate ?? NO_TAX)),
       lineNetValue: item.lineNetValue?.toFixed(2) ?? null,
       lineGrossValue: item.lineGrossValue?.toFixed(2) ?? null,
       lineNetValuePrimary: item.lineNetValuePrimary?.toFixed(2) ?? null,
@@ -1088,6 +1104,9 @@ export async function addOrderItem(input: {
   supplierSku?: string | null;
   unitPrice?: string | null;
   lineNetTotal?: string | null;
+  /** Prices typed gross, instead of the two net ones: stored as they are, the net worked out (#607). */
+  unitGrossPrice?: string | null;
+  lineGrossTotal?: string | null;
   currency?: string | null;
   taxRate?: string | null;
   notes?: string | null;
@@ -1106,14 +1125,12 @@ export async function addOrderItem(input: {
 
   const quantity = parseQuantity(input.quantity);
   assertQuantityFitsPart(quantity, part);
-  // Read before the unit price, which the API may have derived from it (#456).
-  const lineNetTotal = input.lineNetTotal ? parseLineNetTotal(input.lineNetTotal) : null;
-  const unitPrice = input.unitPrice ? parseUnitPrice(input.unitPrice) : null;
-  assertPricesAgree(quantity, unitPrice, lineNetTotal);
+  const prices = parseItemPrices(input);
+  assertPricesAgree(quantity, prices);
   assertItemCurrency(input.currency, order.currency);
   const itemTaxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
   // Looked up before the transaction, which never waits for the rate service (#411).
-  const orderRate = unitPrice ? await resolveOrderRate(input.workspaceId, order) : null;
+  const orderRate = isPriced(prices) ? await resolveOrderRate(input.workspaceId, order) : null;
 
   return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so the item change and the quantities it moves follow the order's
@@ -1121,7 +1138,7 @@ export async function addOrderItem(input: {
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderOpen(locked.status);
     await assertNothingReceived(tx, input.orderId);
-    const lineValues = priceItemLine(locked, orderRate, { unitPrice, quantity, lineNetTotal, taxRate: itemTaxRate });
+    const figures = priceItemLine(locked, orderRate, prices, quantity, itemTaxRate);
 
     // The list item it is made from stops counting as planned, unless something was made from it
     // already (then it no longer counted). Read under the list item's lock, so two overlapping
@@ -1148,8 +1165,7 @@ export async function addOrderItem(input: {
         description: normalizedDescription,
         quantity,
         supplierSku: normalizeOptionalText(input.supplierSku),
-        unitPrice,
-        ...lineValues,
+        ...figures,
         currency: normalizeOptionalText(input.currency),
         taxRate: itemTaxRate,
         notes: normalizeOptionalText(input.notes),
@@ -1185,6 +1201,9 @@ export async function updateOrderItem(input: {
   supplierSku?: string | null;
   unitPrice?: string | null;
   lineNetTotal?: string | null;
+  /** Prices typed gross, instead of the two net ones: stored as they are, the net worked out (#607). */
+  unitGrossPrice?: string | null;
+  lineGrossTotal?: string | null;
   currency?: string | null;
   taxRate?: string | null;
   notes?: string | null;
@@ -1201,10 +1220,7 @@ export async function updateOrderItem(input: {
   }
 
   const newQuantity = parseQuantity(input.quantity);
-  // Read before the unit price, which the API may have derived from it (#456).
-  const lineNetTotal = input.lineNetTotal ? parseLineNetTotal(input.lineNetTotal) : null;
-  const unitPrice = input.unitPrice ? parseUnitPrice(input.unitPrice) : null;
-  assertPricesAgree(newQuantity, unitPrice, lineNetTotal);
+  const prices = parseItemPrices(input);
   assertItemCurrency(input.currency, order.currency);
   const newTaxRate = input.taxRate !== undefined ? (input.taxRate ? parseTaxRate(input.taxRate) : null) : undefined;
 
@@ -1219,7 +1235,7 @@ export async function updateOrderItem(input: {
   }
 
   // Looked up before the transaction, which never waits for the rate service (#411).
-  const orderRate = unitPrice ? await resolveOrderRate(input.workspaceId, order) : null;
+  const orderRate = isPriced(prices) ? await resolveOrderRate(input.workspaceId, order) : null;
 
   await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so the item change and the quantities it moves follow the order's
@@ -1231,15 +1247,29 @@ export async function updateOrderItem(input: {
     // An item removed at the same moment answers not found, not a server error (#498).
     const currentItem = await tx.purchaseOrderItem.findUnique({
       where: { id: input.itemId },
-      select: { partId: true, quantity: true, taxRate: true }
+      select: {
+        partId: true,
+        quantity: true,
+        taxRate: true,
+        unitPrice: true,
+        unitGrossPrice: true,
+        lineNetValue: true,
+        lineGrossValue: true
+      }
     });
     if (!currentItem) throw new Error("purchase-order-item-not-found");
-    const lineValues = priceItemLine(locked, orderRate, {
-      unitPrice,
-      quantity: newQuantity,
-      lineNetTotal,
-      taxRate: newTaxRate !== undefined ? newTaxRate : currentItem.taxRate
-    });
+    // The prices the item already has are not judged again: a net pair worked out from a gross one
+    // carries the rounding of both (#607).
+    if (!isStoredPrice(prices, newQuantity, currentItem)) assertPricesAgree(newQuantity, prices);
+    const taxRate = newTaxRate !== undefined ? newTaxRate : currentItem.taxRate;
+    const editedPrices = pricesForEdit(
+      prices,
+      newQuantity,
+      currentItem,
+      currentItem.taxRate ?? locked.taxRate ?? NO_TAX,
+      taxRate ?? locked.taxRate ?? NO_TAX
+    );
+    const figures = priceItemLine(locked, orderRate, editedPrices, newQuantity, taxRate);
 
     await tx.purchaseOrderItem.update({
       where: { id: input.itemId },
@@ -1248,8 +1278,7 @@ export async function updateOrderItem(input: {
         description: input.description !== undefined ? normalizeOptionalText(input.description) : undefined,
         // Left out, it stays: the order item dialog does not show the SKU (#594). Null clears it.
         supplierSku: input.supplierSku !== undefined ? normalizeOptionalText(input.supplierSku) : undefined,
-        unitPrice,
-        ...lineValues,
+        ...figures,
         currency: normalizeOptionalText(input.currency),
         taxRate: newTaxRate,
         notes: normalizeOptionalText(input.notes)
@@ -1322,7 +1351,9 @@ export async function addAdditionalCost(input: {
   workspaceId: string;
   orderId: string;
   label: string;
-  amount: string;
+  /** The amount, net or typed gross: one of the two (#607). */
+  amount?: string | null;
+  grossAmount?: string | null;
   taxRate?: string | null;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
@@ -1330,23 +1361,18 @@ export async function addAdditionalCost(input: {
 
   const label = normalizeOptionalText(input.label);
   if (!label) throw new Error("missing-required-fields");
-  const amount = parseAdditionalCostAmount(input.amount);
+  const given = parseAdditionalCostAmount(input);
   const taxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
 
   // Effective tax rate cascade matches PO items: row override → order default → 0.
   // (Supplier/workspace defaults only pre-fill order.taxRate at PO creation time.)
-  const effectiveTaxRate = taxRate ?? order.taxRate ?? new Prisma.Decimal(0);
-  const { grossAmount, amountPrimary, grossAmountPrimary } = await computeAdditionalCostAmounts(
-    input.workspaceId,
-    order,
-    amount,
-    effectiveTaxRate
-  );
+  const effectiveTaxRate = taxRate ?? order.taxRate ?? NO_TAX;
+  const { rate } = await resolveOrderRate(input.workspaceId, order);
 
   return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, order);
     const cost = await tx.purchaseOrderAdditionalCost.create({
-      data: { purchaseOrderId: input.orderId, label, amount, taxRate, grossAmount, amountPrimary, grossAmountPrimary }
+      data: { purchaseOrderId: input.orderId, label, taxRate, ...additionalCostFigures(given, effectiveTaxRate, rate) }
     });
     await recomputeOrderTotalsFromItems(tx, input.orderId);
     return cost;
@@ -1358,7 +1384,9 @@ export async function updateAdditionalCost(input: {
   orderId: string;
   costId: string;
   label: string;
-  amount: string;
+  /** The amount, net or typed gross: one of the two (#607). */
+  amount?: string | null;
+  grossAmount?: string | null;
   taxRate?: string | null;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
@@ -1367,22 +1395,27 @@ export async function updateAdditionalCost(input: {
 
   const label = normalizeOptionalText(input.label);
   if (!label) throw new Error("missing-required-fields");
-  const amount = parseAdditionalCostAmount(input.amount);
+  const given = parseAdditionalCostAmount(input);
   const taxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
 
-  const effectiveTaxRate = taxRate ?? order.taxRate ?? new Prisma.Decimal(0);
-  const { grossAmount, amountPrimary, grossAmountPrimary } = await computeAdditionalCostAmounts(
-    input.workspaceId,
-    order,
-    amount,
-    effectiveTaxRate
-  );
+  const effectiveTaxRate = taxRate ?? order.taxRate ?? NO_TAX;
+  const { rate } = await resolveOrderRate(input.workspaceId, order);
 
   await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, order, input.costId);
+    // An unchanged net amount at an unchanged rate keeps the gross one, which may have been typed (#607).
+    const current = await tx.purchaseOrderAdditionalCost.findUniqueOrThrow({
+      where: { id: input.costId },
+      select: { amount: true, grossAmount: true, taxRate: true }
+    });
+    const unchanged =
+      given.basis === "net" &&
+      given.amount.equals(current.amount) &&
+      effectiveTaxRate.equals(current.taxRate ?? order.taxRate ?? NO_TAX);
+    const kept = unchanged && current.grossAmount ? { basis: "gross" as const, amount: current.grossAmount } : given;
     await tx.purchaseOrderAdditionalCost.update({
       where: { id: input.costId },
-      data: { label, amount, taxRate, grossAmount, amountPrimary, grossAmountPrimary }
+      data: { label, taxRate, ...additionalCostFigures(kept, effectiveTaxRate, rate) }
     });
     await recomputeOrderTotalsFromItems(tx, input.orderId);
   });
@@ -1527,7 +1560,7 @@ export async function addOrderItems(input: {
     const existing = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId, partId: { in: partIds } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, partId: true, quantity: true, unitPrice: true, currency: true, taxRate: true }
+      select: { id: true, partId: true, quantity: true, unitPrice: true, unitGrossPrice: true, currency: true, taxRate: true }
     });
     const existingByPartId = new Map<string, (typeof existing)[number]>();
     for (const item of existing) {
@@ -1542,19 +1575,26 @@ export async function addOrderItems(input: {
       const item = existingByPartId.get(partId);
       if (item) {
         const newQuantity = item.quantity.plus(quantity);
-        let lineTotals: Partial<ReturnType<typeof computeItemLineTotals>> = {};
+        let figures: Partial<LineFigures> = {};
         if (item.unitPrice) {
           const inOrderCurrency = (item.currency ?? locked.currency) === locked.currency;
           if (inOrderCurrency && (!primaryRate || !sameRateDay)) {
             // Priced after the rate was looked up, or the order was marked as ordered meanwhile.
             throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
           }
-          const effectiveTaxRate = item.taxRate ?? locked.taxRate ?? new Prisma.Decimal(0);
-          lineTotals = computeItemLineTotals(item.unitPrice, newQuantity, effectiveTaxRate, inOrderCurrency ? primaryRate : null);
+          const effectiveTaxRate = item.taxRate ?? locked.taxRate ?? NO_TAX;
+          // From the price as it was typed, gross or net (#607).
+          const typedGross = typedGrossUnitPrice(item, effectiveTaxRate);
+          figures = lineFigures(
+            { basis: typedGross ? "gross" : "net", unit: typedGross ?? item.unitPrice, lineTotal: null },
+            newQuantity,
+            effectiveTaxRate,
+            inOrderCurrency ? primaryRate : null
+          );
         }
         await tx.purchaseOrderItem.update({
           where: { id: item.id },
-          data: { quantity: newQuantity, ...lineTotals }
+          data: { quantity: newQuantity, ...figures }
         });
       } else {
         await tx.purchaseOrderItem.create({
@@ -1700,6 +1740,7 @@ export async function receiveItems(input: {
         quantity: true,
         receivedQuantity: true,
         unitPrice: true,
+        unitGrossPrice: true,
         currency: true,
         lineNetValue: true,
         lineGrossValue: true,
@@ -1817,10 +1858,9 @@ export async function receiveItems(input: {
       if (hasGrossCost) {
         // From the unit price and the tax rate, not from the line's gross value rounded to cents,
         // which drifts for sub-cent prices: 0.0012 at 23 % is 0.0015, not 0.01 / 5 = 0.002 (#414).
-        const effectiveTaxRate = orderItem.taxRate ?? orderPricing.taxRate ?? new Prisma.Decimal(0);
-        const baseGrossPerUnit = orderItem.unitPrice
-          ? orderItem.unitPrice.mul(new Prisma.Decimal(1).plus(effectiveTaxRate.div(100)))
-          : new Prisma.Decimal(0);
+        // A unit price typed gross is used as typed (#607).
+        const effectiveTaxRate = orderItem.taxRate ?? orderPricing.taxRate ?? NO_TAX;
+        const baseGrossPerUnit = grossUnitPrice(orderItem, effectiveTaxRate) ?? new Prisma.Decimal(0);
         unitGrossCostPrimary = toPrimary(baseGrossPerUnit.plus(allocatedPerUnitGross ?? new Prisma.Decimal(0)));
       }
 
@@ -2056,6 +2096,13 @@ export async function lookupSupplierItem(input: {
 
 // --- Internal helpers ---
 
+/** The rate of a row whose order has none either. */
+const NO_TAX = new Prisma.Decimal(0);
+
+function formatOptionalUnit(amount: Prisma.Decimal | null): string | null {
+  return amount ? formatUnitDecimal(amount) : null;
+}
+
 async function recomputeOrderTotalsFromItems(
   tx: Prisma.TransactionClient,
   orderId: string
@@ -2131,7 +2178,8 @@ async function recomputeOrderTotalsFromItems(
 /**
  * Re-computes the gross values (and their primary-currency twins) of every line and additional
  * cost that takes its tax rate from the order, then the order's totals (#374). Rows with a rate of
- * their own are untouched. The primary figure is only written where the row already has one; without
+ * their own are untouched. The net amounts stay, so a gross unit price that was typed no longer
+ * applies (#607). The primary figure is only written where the row already has one; without
  * a rate for the day it is the row's net primary figure plus the tax (#501).
  */
 async function applyOrderTaxRate(
@@ -2140,7 +2188,7 @@ async function applyOrderTaxRate(
   orderTaxRate: Prisma.Decimal,
   primaryRate: Prisma.Decimal | null
 ): Promise<void> {
-  const factor = new Prisma.Decimal(1).plus(orderTaxRate.div(100));
+  const factor = taxFactor(orderTaxRate);
 
   const items = await tx.purchaseOrderItem.findMany({
     where: { purchaseOrderId: orderId, taxRate: null, lineNetValue: { not: null } },
@@ -2151,6 +2199,7 @@ async function applyOrderTaxRate(
     await tx.purchaseOrderItem.update({
       where: { id: item.id },
       data: {
+        unitGrossPrice: null,
         lineGrossValue: gross,
         ...(item.lineNetValuePrimary !== null
           ? { lineGrossValuePrimary: grossPrimary(gross, item.lineNetValuePrimary, factor, primaryRate) }
@@ -2259,28 +2308,6 @@ function orderRateDay(order: { orderedAt: Date | null; rateDay?: Date | null }):
   return calendarDay(order.orderedAt ?? new Date());
 }
 
-function computeItemLineTotals(
-  unitPrice: Prisma.Decimal,
-  quantity: Prisma.Decimal,
-  effectiveTaxRate: Prisma.Decimal,
-  primaryRate: Prisma.Decimal | null
-): {
-  lineNetValue: Prisma.Decimal;
-  lineGrossValue: Prisma.Decimal;
-  lineNetValuePrimary: Prisma.Decimal | null;
-  lineGrossValuePrimary: Prisma.Decimal | null;
-} {
-  // unitPrice is always stored as net (UI converts gross→net before submitting)
-  const lineNetValue = unitPrice.mul(quantity).toDecimalPlaces(2);
-  const lineGrossValue = lineNetValue.mul(new Prisma.Decimal(1).plus(effectiveTaxRate.div(100))).toDecimalPlaces(2);
-  return {
-    lineNetValue,
-    lineGrossValue,
-    lineNetValuePrimary: primaryRate ? lineNetValue.mul(primaryRate).toDecimalPlaces(2) : null,
-    lineGrossValuePrimary: primaryRate ? lineGrossValue.mul(primaryRate).toDecimalPlaces(2) : null
-  };
-}
-
 /** The rate an item is priced at in the primary currency, and what it was looked up for (#597). */
 type OrderRate = {
   rate: Prisma.Decimal | null;
@@ -2304,53 +2331,33 @@ async function resolveOrderRate(
 }
 
 /**
- * An item's line values, worked out under the order's lock from the order as it is now (#597): the
+ * An item's figures, worked out under the order's lock from the order as it is now (#597): the
  * item's own tax rate, else the order's current one, else 0. The rate was looked up before the lock;
  * when the order's rate day moved meanwhile (it was marked as ordered, reverted or re-dated), it no
- * longer applies and the caller is asked to try again. An item without a unit price has no values.
+ * longer applies and the caller is asked to try again. An item without a price has no figures.
  */
 function priceItemLine(
   locked: { currency: string | null; taxRate: Prisma.Decimal | null; orderedAt: Date | null; rateDay: Date | null },
   orderRate: OrderRate | null,
-  item: {
-    unitPrice: Prisma.Decimal | null;
-    quantity: Prisma.Decimal;
-    lineNetTotal: Prisma.Decimal | null;
-    taxRate: Prisma.Decimal | null;
-  }
-) {
-  if (!item.unitPrice || !orderRate) {
-    return { lineNetValue: null, lineGrossValue: null, lineNetValuePrimary: null, lineGrossValuePrimary: null };
-  }
+  prices: ItemPrices,
+  quantity: Prisma.Decimal,
+  taxRate: Prisma.Decimal | null
+): LineFigures {
+  if (!orderRate) return UNPRICED_LINE;
   if (locked.currency !== orderRate.currency || (orderRate.day !== null && orderRateDay(locked) !== orderRate.day)) {
     throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
   }
-  const taxRate = item.taxRate ?? locked.taxRate ?? new Prisma.Decimal(0);
-  // A submitted line total is kept as it is: a total of 10 for 3 pieces stays 10, where the unit
-  // price times the quantity would give 3.33 × 3 = 9.99.
-  return item.lineNetTotal
-    ? computeItemLineTotals(item.lineNetTotal, new Prisma.Decimal(1), taxRate, orderRate.rate)
-    : computeItemLineTotals(item.unitPrice, item.quantity, taxRate, orderRate.rate);
+  return lineFigures(prices, quantity, taxRate ?? locked.taxRate ?? NO_TAX, orderRate.rate);
 }
 
-async function computeAdditionalCostAmounts(
-  workspaceId: string,
-  order: { currency: string | null; orderedAt: Date | null; rateDay: Date | null },
-  amount: Prisma.Decimal,
-  effectiveTaxRate: Prisma.Decimal
-): Promise<{
-  grossAmount: Prisma.Decimal;
-  amountPrimary: Prisma.Decimal | null;
-  grossAmountPrimary: Prisma.Decimal | null;
-}> {
-  const primaryCurrency = await getWorkspacePrimaryCurrency(workspaceId);
-  const primaryRate = await resolvePrimaryRate(workspaceId, order.currency, primaryCurrency, orderRateDay(order), false);
-  const totals = computeItemLineTotals(amount, new Prisma.Decimal(1), effectiveTaxRate, primaryRate);
-  return {
-    grossAmount: totals.lineGrossValue,
-    amountPrimary: totals.lineNetValuePrimary,
-    grossAmountPrimary: totals.lineGrossValuePrimary
-  };
+/** What is stored for an additional cost: it is priced as a line of one piece. */
+function additionalCostFigures(
+  given: { basis: "net" | "gross"; amount: Prisma.Decimal },
+  taxRate: Prisma.Decimal,
+  primaryRate: Prisma.Decimal | null
+) {
+  const { net, gross, netPrimary, grossPrimary } = amountFigures(given.basis, given.amount, taxRate, primaryRate);
+  return { amount: net, grossAmount: gross, amountPrimary: netPrimary, grossAmountPrimary: grossPrimary };
 }
 
 async function getWorkspacePrimaryCurrency(workspaceId: string): Promise<string> {
@@ -2582,7 +2589,29 @@ function parseUnitPrice(rawValue: string) {
   return price.toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
 }
 
-function parseLineNetTotal(rawValue: string): Prisma.Decimal {
+/**
+ * The prices sent for an item: the gross ones when either is there, else the net ones. The line
+ * total is read before the unit price, which the API may have derived from it (#456).
+ */
+function parseItemPrices(input: {
+  unitPrice?: string | null;
+  lineNetTotal?: string | null;
+  unitGrossPrice?: string | null;
+  lineGrossTotal?: string | null;
+}): ItemPrices {
+  const basis = input.unitGrossPrice || input.lineGrossTotal ? "gross" : "net";
+  const [unit, total] =
+    basis === "gross" ? [input.unitGrossPrice, input.lineGrossTotal] : [input.unitPrice, input.lineNetTotal];
+  const lineTotal = total ? parseLineTotal(total) : null;
+  return { basis, unit: unit ? parseUnitPrice(unit) : null, lineTotal };
+}
+
+/** Whether the prices give the item one: a net line total alone does not (`lineFigures`). */
+function isPriced(prices: ItemPrices): boolean {
+  return prices.unit !== null || (prices.basis === "gross" && prices.lineTotal !== null);
+}
+
+function parseLineTotal(rawValue: string): Prisma.Decimal {
   const normalized = rawValue.trim();
   if (!normalized) throw new Error("invalid-line-total");
 
@@ -2592,15 +2621,18 @@ function parseLineNetTotal(rawValue: string): Prisma.Decimal {
   return value.toDecimalPlaces(2);
 }
 
-function parseAdditionalCostAmount(rawValue: string): Prisma.Decimal {
-  const normalized = rawValue.trim();
+function parseAdditionalCostAmount(input: { amount?: string | null; grossAmount?: string | null }): {
+  basis: "net" | "gross";
+  amount: Prisma.Decimal;
+} {
+  const normalized = (input.grossAmount || input.amount || "").trim();
   if (!normalized) throw new Error("invalid-additional-cost-amount");
 
   // Rounded to the cents it is stored with first, so an amount stored as zero is refused (#456).
   const value = parseDecimalInput(normalized, "invalid-additional-cost-amount", 2);
 
   if (value.lessThanOrEqualTo(0)) throw new Error("invalid-additional-cost-amount");
-  return value;
+  return { basis: input.grossAmount ? "gross" : "net", amount: value };
 }
 
 /**
@@ -2623,16 +2655,12 @@ function assertItemCurrency(rawValue: string | null | undefined, orderCurrency: 
  * A unit price and a line total sent together must agree within rounding (#492): the line total is
  * the quantity times the unit price to the cent, or the unit price is the line total over the
  * quantity to four decimals. Allowed: half a cent on the total plus a ten-thousandth per unit, which
- * covers both readings and a price entered gross and converted to net. Otherwise neither wins.
+ * covers both readings. Otherwise neither wins.
  */
-function assertPricesAgree(
-  quantity: Prisma.Decimal,
-  unitPrice: Prisma.Decimal | null,
-  lineNetTotal: Prisma.Decimal | null
-) {
-  if (!unitPrice || !lineNetTotal) return;
+function assertPricesAgree(quantity: Prisma.Decimal, { unit, lineTotal }: ItemPrices) {
+  if (!unit || !lineTotal) return;
   const tolerance = new Prisma.Decimal("0.005").plus(quantity.mul("0.0001"));
-  if (quantity.mul(unitPrice).minus(lineNetTotal).abs().greaterThan(tolerance)) {
+  if (quantity.mul(unit).minus(lineTotal).abs().greaterThan(tolerance)) {
     throw new Error("invalid-unit-price-line-total");
   }
 }
@@ -2708,6 +2736,7 @@ export async function getPartPurchaseOrderHistory(input: {
     select: {
       quantity: true,
       unitPrice: true,
+      unitGrossPrice: true,
       taxRate: true,
       lineNetValuePrimary: true,
       lineGrossValuePrimary: true,
@@ -2733,16 +2762,11 @@ export async function getPartPurchaseOrderHistory(input: {
     status: item.purchaseOrder.status,
     orderedAt: item.purchaseOrder.orderedAt?.toISOString() ?? null,
     quantity: item.quantity.toString(),
-    // Unit prices with 2 to 4 decimals, as many as they need (#414). The gross one comes from the
-    // unit price and the tax rate; the primary-currency ones from the line's converted values.
-    unitPriceNet: item.unitPrice ? formatUnitDecimal(item.unitPrice) : null,
-    unitPriceGross: item.unitPrice
-      ? formatUnitDecimal(
-          item.unitPrice.mul(
-            new Prisma.Decimal(1).plus((item.taxRate ?? item.purchaseOrder.taxRate ?? new Prisma.Decimal(0)).div(100))
-          )
-        )
-      : null,
+    // Unit prices with 2 to 4 decimals, as many as they need (#414). The gross one is the one typed,
+    // else it comes from the net one and the tax rate; the primary-currency ones from the line's
+    // converted values.
+    unitPriceNet: formatOptionalUnit(item.unitPrice),
+    unitPriceGross: formatOptionalUnit(grossUnitPrice(item, item.taxRate ?? item.purchaseOrder.taxRate ?? NO_TAX)),
     currency: item.currency ?? item.purchaseOrder.currency,
     unitPriceNetPrimary:
       item.lineNetValuePrimary != null && !item.quantity.isZero()

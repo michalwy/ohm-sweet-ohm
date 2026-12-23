@@ -116,6 +116,8 @@ type InlinePriceSaveVars = {
   supplierSku?: string | null;
   unitPrice?: string | null;
   lineNetTotal?: string | null;
+  unitGrossPrice?: string | null;
+  lineGrossTotal?: string | null;
   currency?: string | null;
   taxRate?: string | null;
   notes?: string | null;
@@ -124,7 +126,6 @@ type InlinePriceSaveVars = {
 function InlinePriceCell({
   item,
   isGrossMode,
-  orderTaxRate,
   orderId,
   workspaceSlug,
   canWrite,
@@ -136,7 +137,6 @@ function InlinePriceCell({
 }: {
   item: PurchaseOrderItem;
   isGrossMode: boolean;
-  orderTaxRate: string | null | undefined;
   orderId: string;
   workspaceSlug: string;
   canWrite: boolean;
@@ -151,7 +151,7 @@ function InlinePriceCell({
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelledRef = useRef(false);
 
-  const pricing = { grossMode: isGrossMode, orderTaxRate };
+  const pricing = { grossMode: isGrossMode };
   const displayPrice = shownUnitPrice(item, pricing);
 
   function startEditing() {
@@ -184,8 +184,7 @@ function InlinePriceCell({
       itemId: item.id,
       quantity: item.quantity,
       supplierSku: item.supplierSku,
-      unitPrice: change.unitPrice,
-      lineNetTotal: change.lineNetTotal,
+      ...change.prices,
       currency: item.currency ?? null,
       taxRate: item.taxRate ?? null,
       notes: item.notes ?? null,
@@ -240,7 +239,6 @@ function InlinePriceCell({
 function InlineLineTotalCell({
   item,
   isGrossMode,
-  orderTaxRate,
   orderId,
   workspaceSlug,
   canWrite,
@@ -252,7 +250,6 @@ function InlineLineTotalCell({
 }: {
   item: PurchaseOrderItem;
   isGrossMode: boolean;
-  orderTaxRate: string | null | undefined;
   orderId: string;
   workspaceSlug: string;
   canWrite: boolean;
@@ -267,7 +264,7 @@ function InlineLineTotalCell({
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelledRef = useRef(false);
 
-  const pricing = { grossMode: isGrossMode, orderTaxRate };
+  const pricing = { grossMode: isGrossMode };
   const displayTotal = shownLineTotal(item, pricing);
 
   function startEditing() {
@@ -300,8 +297,7 @@ function InlineLineTotalCell({
       itemId: item.id,
       quantity: item.quantity,
       supplierSku: item.supplierSku,
-      unitPrice: change.unitPrice,
-      lineNetTotal: change.lineNetTotal,
+      ...change.prices,
       currency: item.currency ?? null,
       taxRate: item.taxRate ?? null,
       notes: item.notes ?? null,
@@ -1328,18 +1324,17 @@ export function PurchaseOrdersClient({
       setCostFormErrors(cost.field === "amount" ? { amount: copy.amountRequired } : { taxRate: copy.taxRateInvalid });
       return;
     }
-    const amount = cost.amount;
     const taxRate = getString(formData, "taxRate") || null;
 
     if (costDialogMode === "create" && selectedOrderId) {
-      addAdditionalCostMutation.mutate({ workspaceSlug, orderId: selectedOrderId, label, amount, taxRate });
+      addAdditionalCostMutation.mutate({ workspaceSlug, orderId: selectedOrderId, label, ...cost.cost, taxRate });
     } else if (editingCost && selectedOrderId) {
       updateAdditionalCostMutation.mutate({
         workspaceSlug,
         orderId: selectedOrderId,
         costId: editingCost.id,
         label,
-        amount,
+        ...cost.cost,
         taxRate
       });
     }
@@ -1393,19 +1388,19 @@ export function PurchaseOrdersClient({
     }
     if (!quantity) { setItemFormErrors({ quantity: copy.quantityRequired }); return; }
 
-    // Net amounts whatever the entry mode. The line total goes along, so that it is kept as typed
-    // instead of being worked out from the rounded unit price.
-    const prices = itemPricesToSave(
+    // The line total goes along, so that it is kept as typed instead of being worked out from the
+    // rounded unit price.
+    const read = itemPricesToSave(
       { quantity: itemQuantity, unitPrice: itemUnitPrice, lineTotal: itemLineTotal, taxRate: itemTaxRate },
       orderPricing,
       itemDialogMode === "edit" ? editingItem : null
     );
-    if (!prices.ok) {
+    if (!read.ok) {
       const messages = { unitPrice: copy.unitPriceInvalid, lineTotal: copy.lineTotalInvalid, taxRate: copy.taxRateInvalid };
-      setItemFormErrors({ [prices.field]: messages[prices.field] });
+      setItemFormErrors({ [read.field]: messages[read.field] });
       return;
     }
-    const { unitPrice, lineNetTotal } = prices;
+    const { prices } = read;
 
     if (itemDialogMode === "create" && selectedOrderId) {
       if (itemType === "part" && selectedPartId) {
@@ -1414,8 +1409,7 @@ export function PurchaseOrdersClient({
           orderId: selectedOrderId,
           partId: selectedPartId,
           quantity,
-          unitPrice,
-          lineNetTotal,
+          ...prices,
           currency: getString(formData, "currency") || null,
           taxRate: getString(formData, "taxRate") || null,
           notes: getString(formData, "notes") || null
@@ -1426,8 +1420,7 @@ export function PurchaseOrdersClient({
           orderId: selectedOrderId,
           description: itemDescription.trim(),
           quantity,
-          unitPrice,
-          lineNetTotal,
+          ...prices,
           currency: getString(formData, "currency") || null,
           taxRate: getString(formData, "taxRate") || null,
           notes: getString(formData, "notes") || null
@@ -1440,8 +1433,7 @@ export function PurchaseOrdersClient({
         itemId: editingItem.id,
         quantity,
         description: editingItem.partId === null ? itemDescription : undefined,
-        unitPrice,
-        lineNetTotal,
+        ...prices,
         currency: getString(formData, "currency") || null,
         taxRate: getString(formData, "taxRate") || null,
         notes: getString(formData, "notes") || null
@@ -2021,7 +2013,6 @@ export function PurchaseOrdersClient({
                             <InlinePriceCell
                               item={item}
                               isGrossMode={isGrossMode}
-                              orderTaxRate={detail?.taxRate}
                               orderId={detail?.id ?? ""}
                               workspaceSlug={workspaceSlug}
                               canWrite={canWrite}
@@ -2037,7 +2028,6 @@ export function PurchaseOrdersClient({
                             <InlineLineTotalCell
                               item={item}
                               isGrossMode={isGrossMode}
-                              orderTaxRate={detail?.taxRate}
                               orderId={detail?.id ?? ""}
                               workspaceSlug={workspaceSlug}
                               canWrite={canWrite}

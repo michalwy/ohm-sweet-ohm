@@ -1278,6 +1278,9 @@ model PurchaseOrderItem {
   receivedQuantity         Decimal  @default(0)
   supplierSku              String?
   unitPrice                Decimal? @db.Decimal(65, 4)
+  /// The gross unit price as it was typed, on an order whose prices are entered gross; unitPrice is
+  /// worked out from it. Null for a price typed net, and on items priced before #607.
+  unitGrossPrice           Decimal? @db.Decimal(65, 4)
   lineNetValue             Decimal? @db.Decimal(65, 2)
   lineGrossValue           Decimal? @db.Decimal(65, 2)
   lineNetValuePrimary      Decimal? @db.Decimal(65, 2)

@@ -248,6 +248,8 @@ export async function addOrderItemForWorkspace(input: {
   supplierSku?: string | null;
   unitPrice?: string | null;
   lineNetTotal?: string | null;
+  unitGrossPrice?: string | null;
+  lineGrossTotal?: string | null;
   currency?: string | null;
   taxRate?: string | null;
   notes?: string | null;
@@ -263,6 +265,8 @@ export async function addOrderItemForWorkspace(input: {
       supplierSku: input.supplierSku,
       unitPrice: input.unitPrice,
       lineNetTotal: input.lineNetTotal,
+      unitGrossPrice: input.unitGrossPrice,
+      lineGrossTotal: input.lineGrossTotal,
       currency: input.currency,
       taxRate: input.taxRate,
       notes: input.notes
@@ -282,6 +286,8 @@ export async function updateOrderItemForWorkspace(input: {
   supplierSku?: string | null;
   unitPrice?: string | null;
   lineNetTotal?: string | null;
+  unitGrossPrice?: string | null;
+  lineGrossTotal?: string | null;
   currency?: string | null;
   taxRate?: string | null;
   notes?: string | null;
@@ -297,6 +303,8 @@ export async function updateOrderItemForWorkspace(input: {
       supplierSku: input.supplierSku,
       unitPrice: input.unitPrice,
       lineNetTotal: input.lineNetTotal,
+      unitGrossPrice: input.unitGrossPrice,
+      lineGrossTotal: input.lineGrossTotal,
       currency: input.currency,
       taxRate: input.taxRate,
       notes: input.notes
@@ -329,7 +337,8 @@ export async function addAdditionalCostForWorkspace(input: {
   workspaceSlug: string;
   orderId: string;
   label: string;
-  amount: string;
+  amount?: string | null;
+  grossAmount?: string | null;
   taxRate?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
@@ -339,6 +348,7 @@ export async function addAdditionalCostForWorkspace(input: {
       orderId: input.orderId,
       label: input.label,
       amount: input.amount,
+      grossAmount: input.grossAmount,
       taxRate: input.taxRate
     });
     return success(null);
@@ -352,7 +362,8 @@ export async function updateAdditionalCostForWorkspace(input: {
   orderId: string;
   costId: string;
   label: string;
-  amount: string;
+  amount?: string | null;
+  grossAmount?: string | null;
   taxRate?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
@@ -363,6 +374,7 @@ export async function updateAdditionalCostForWorkspace(input: {
       costId: input.costId,
       label: input.label,
       amount: input.amount,
+      grossAmount: input.grossAmount,
       taxRate: input.taxRate
     });
     return success(null);

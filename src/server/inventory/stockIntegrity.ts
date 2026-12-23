@@ -86,6 +86,7 @@ const NUMBER_COLUMNS: ReadonlyArray<{
       "quantity",
       "receivedQuantity",
       "unitPrice",
+      "unitGrossPrice",
       "lineNetValue",
       "lineGrossValue",
       "lineNetValuePrimary",

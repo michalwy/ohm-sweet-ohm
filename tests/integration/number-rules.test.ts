@@ -170,6 +170,7 @@ function coveredColumns(rows: Rows): Array<{ table: string; columns: string[]; w
         "quantity",
         "receivedQuantity",
         "unitPrice",
+        "unitGrossPrice",
         "lineNetValue",
         "lineGrossValue",
         "lineNetValuePrimary",
