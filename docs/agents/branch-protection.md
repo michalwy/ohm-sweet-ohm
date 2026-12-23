@@ -16,8 +16,12 @@ own author can step around does not gate anything, and the whole flow in `collab
 on there being a real moment before merge. Adding or removing a required context is a ruleset change
 and therefore the user's call.
 
-Version tags are permanent as well: a `v*` tag is never moved and never deleted
-([`release-versioning.md`](release-versioning.md) § *Version tags are permanent*).
+### The version tags
+
+A second ruleset, `version tags`, covers every `v*` tag (the owner, 2026-12-23, #588): nobody can move,
+delete or force-push one, and nobody can bypass that. Creating a tag stays allowed, because the release
+workflow does it. Why a tag is permanent, and what a failed release does instead of deleting it:
+[`release-versioning.md`](release-versioning.md) § *Version tags are permanent*.
 
 ### Why the branch need not be up to date with `main`
 
@@ -65,10 +69,11 @@ anyone verified the work — is one that every convention outside this repositor
 be enforced rather than remembered. Pull requests whose last CI run predates the job (it was added
 2026-09-07) have no result for it and need a fresh push (a rebase) before they can merge.
 
-## The artifact and the drift check
+## The artifacts and the drift check
 
-The ruleset is checked in at `.github/rulesets/main.json`, and `scripts/check-ruleset-drift.sh` exits
-1 with a diff when the artifact and GitHub disagree (`--write` adopts the live state). The gate lives
+The rulesets are checked in at `.github/rulesets/main.json` and `.github/rulesets/version-tags.json`, and
+`scripts/check-ruleset-drift.sh` exits 1 with a diff when one of them and GitHub disagree
+(`main --write` or `version-tags --write` adopts the live state of that one). The gate lives
 in GitHub's settings, where a change is unversioned, unreviewed, and leaves no trace in git — the
 artifact is what makes a change to the gate reviewable. It also catches parameters GitHub sets on its
 own: creating this ruleset silently added `require_extra_approval_for_unattributed_changes: true`,
@@ -76,7 +81,8 @@ which with 0 required approvals in a solo repository is a deadlock, since an aut
 their own pull request.
 
 The check finds the gate by **what it gates, not what it is called**: every ruleset whose target is a
-branch and whose conditions cover the default branch. What gates a branch is the union of every
+branch and whose conditions cover the default branch, and for the version tags every ruleset whose
+target is a tag, whatever its pattern. What gates a branch is the union of every
 ruleset matching it, so selecting by name would make the artifact's completeness depend on a string —
 an organisation ruleset called anything else would change no field, produce no diff, and simply never
 be mentioned. **A second match is drift**, whatever it claims to target, because it can add
@@ -93,7 +99,7 @@ owns finding every place that describes it, not only this file.
 ### When it runs, and why it is never required
 
 The check runs **daily on a schedule** (`.github/workflows/ruleset-drift.yml`) and **advisory on pull
-requests** that touch the artifact, the workflow or the script. The schedule has fired daily since
+requests** that touch an artifact, the workflow or the script. The schedule has fired daily since
 2026-09-08.
 
 It is **never a required context**, and that is a decision rather than an omission: the event it

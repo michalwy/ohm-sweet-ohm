@@ -1,7 +1,7 @@
 name: Ruleset drift
 
-# Compares the live `main` ruleset against the artifact checked in at
-# .github/rulesets/main.json.
+# Compares the live rulesets, for `main` and for the version tags, against the
+# artifacts checked in at .github/rulesets/.
 #
 # Scheduled and advisory, never a required context.
 # Two reasons, and neither is caution:
@@ -44,7 +44,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Compare the live ruleset against the checked-in artifact
+      - name: Compare the live rulesets against the checked-in artifacts
         env:
           # Falls back to github.token deliberately. If RULESET_READ_TOKEN is
           # ever deleted, the run still reaches the comparison, finds

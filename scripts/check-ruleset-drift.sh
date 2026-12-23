@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 #
-# Compares the `main` branch ruleset on GitHub against the artifact checked into
-# this repository, and exits 1 with a diff when they disagree.
+# Compares the rulesets on GitHub against the artifacts checked into this
+# repository, and exits 1 with a diff when they disagree. There are two gates:
 #
-# Why: the ruleset is the gate the whole collaboration model rests on, but it
+#   main          what a merge into the default branch needs
+#   version-tags  a version tag is never moved and never deleted (#588)
+#
+# Why: the `main` ruleset is the gate the whole collaboration model rests on, but it
 # lives in GitHub's settings where nothing reviews it, nothing versions it, and
 # a change leaves no trace in git. Checking the artifact in makes the gate's
 # description reviewable; this script is what keeps the description true.
@@ -27,22 +30,42 @@
 # path.
 #
 # Usage:
-#   ./scripts/check-ruleset-drift.sh
-#   ./scripts/check-ruleset-drift.sh --write   # adopt live state as the artifact
+#   ./scripts/check-ruleset-drift.sh                        # both gates
+#   ./scripts/check-ruleset-drift.sh version-tags           # one of them
+#   ./scripts/check-ruleset-drift.sh version-tags --write   # adopt live state as the artifact
 
 set -euo pipefail
 
 REPO="${REPO:-michalwy/ohm-sweet-ohm}"
-ARTIFACT="${ARTIFACT:-.github/rulesets/main.json}"
 
 write=false
+gate=""
 
 for arg in "$@"; do
   case "$arg" in
     --write) write=true ;;
+    main|version-tags) gate="$arg" ;;
     *) echo "FAIL: unknown argument '${arg}'."; exit 1 ;;
   esac
 done
+
+# Both gates, each in a process of its own: a red one must not hide the other,
+# and `set -e` holds inside each (it would not in a function called with `||`).
+if [ -z "$gate" ]; then
+  if [ "$write" = true ]; then
+    echo "FAIL: --write takes one gate: main or version-tags."
+    exit 1
+  fi
+  failed=0
+  for gate in main version-tags; do
+    echo "== ${gate}"
+    bash "$0" "$gate" || failed=1
+    echo
+  done
+  exit "$failed"
+fi
+
+ARTIFACT=".github/rulesets/${gate}.json"
 
 # Drop everything that is per-instance or per-viewer rather than configuration,
 # and sort what GitHub returns in arbitrary order.
@@ -77,20 +100,33 @@ normalise() {
 #
 # The list endpoint omits `conditions`, so each branch-target ruleset has to be
 # fetched to find out whether it covers the default branch.
-default_branch="$(gh api "repos/${REPO}" --jq .default_branch)"
-branch_ref="refs/heads/${default_branch}"
+#
+# For tags, EVERY tag ruleset counts, whatever pattern it names. Whether one
+# pattern covers the tags of another cannot be read off the two strings, and
+# version tags are the only tags here.
+if [ "$gate" = main ]; then
+  default_branch="$(gh api "repos/${REPO}" --jq .default_branch)"
+  target=branch
+  gated="refs/heads/${default_branch}"
+  covers='
+        ((.conditions.ref_name.include // [])
+           | any(. == "~ALL" or . == "~DEFAULT_BRANCH" or . == $ref))
+        and (((.conditions.ref_name.exclude // []) | any(. == $ref)) | not)
+      '
+else
+  target=tag
+  gated="the version tags"
+  covers=true
+fi
 
 matching_ids=""
 matching_desc=""
 raw=""
 
-for rid in $(gh api "repos/${REPO}/rulesets" --jq '.[] | select(.target == "branch") | .id'); do
+ids="$(gh api "repos/${REPO}/rulesets" --jq ".[] | select(.target == \"${target}\") | .id")"
+for rid in $ids; do
   detail="$(gh api "repos/${REPO}/rulesets/${rid}")"
-  if printf '%s' "$detail" | jq -e --arg b "$branch_ref" '
-        ((.conditions.ref_name.include // [])
-           | any(. == "~ALL" or . == "~DEFAULT_BRANCH" or . == $b))
-        and (((.conditions.ref_name.exclude // []) | any(. == $b)) | not)
-      ' >/dev/null; then
+  if printf '%s' "$detail" | jq -e --arg ref "$gated" "$covers" >/dev/null; then
     matching_ids="${matching_ids}${rid} "
     matching_desc="${matching_desc}  - ${rid} $(printf '%s' "$detail" | jq -r '"\(.name) [\(.source_type) \(.source)]"')
 "
@@ -102,13 +138,13 @@ set -- $matching_ids
 count=$#
 
 if [ "$count" -eq 0 ]; then
-  echo "FAIL: no branch ruleset on ${REPO} covers ${branch_ref}."
+  echo "FAIL: no ${target} ruleset on ${REPO} covers ${gated}."
   echo "      The gate described in docs/agents/branch-protection.md does not exist."
   exit 1
 fi
 
 if [ "$count" -gt 1 ]; then
-  echo "FAIL: ${count} rulesets gate ${branch_ref}, and the artifact describes one."
+  echo "FAIL: ${count} rulesets gate ${gated}, and the artifact describes one."
   printf '%s' "$matching_desc"
   echo "      A second gate is drift whatever it claims to target — it can add"
   echo "      requirements or bypass actors this repository never reviewed."

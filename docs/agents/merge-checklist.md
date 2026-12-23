@@ -47,7 +47,7 @@ decision to do exactly that** (the owner, 2026-11-23):
 - [ ] **Tests and checks** — removes, skips or weakens tests or checks (including lint and type
   strictness);
 - [ ] **Secrets, deploy, CI triggers, ruleset** — touches secrets, the deploy, the triggers of a CI
-  workflow, or the `main` ruleset (`.github/rulesets/main.json` or the live one);
+  workflow, or a ruleset (`.github/rulesets/` or a live one);
 - [ ] **Destructive migration** — adds a Prisma migration that drops a table or column, or deletes
   or rewrites existing data;
 - [ ] **DigiKey and TME** — changes what is sent to DigiKey or TME
