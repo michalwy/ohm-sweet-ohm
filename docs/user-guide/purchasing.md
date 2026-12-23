@@ -102,9 +102,9 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 **Prices below one cent** — unit prices, the unit costs a receipt records and average costs are kept with 4 decimal places and shown with as many as they need between 2 and 4 (0.50, 0.125, 0.0042). A price with more decimals is rounded to 4 when saved. Line values, order totals, additional costs and stock values are kept and shown with 2. The gross unit cost of a receipt is worked out from the unit price and the tax rate, so 0.0012 net at 23 % is 0.0015 gross, even though the line's gross value is rounded to cents.
 
-**How numbers are written** — quantities, unit prices, line totals, additional costs, tax rates and exchange rates are plain decimal numbers (`12`, `0.125`): no `NaN` or `Infinity`, no exponent notation such as `1e3`, no `0x` prefix, at most 15 digits before the point. Anything else is refused with the field's own error (*invalid quantity*, *invalid unit price* and so on) and nothing is saved ([what a number may look like](inventory.md#record-stock-movements)).
+**How numbers are written** — quantities, unit prices, line totals, additional costs, tax rates and exchange rates are plain decimal numbers (`12`, `0.125`): no `NaN` or `Infinity`, no exponent notation such as `1e3`, no `0x` prefix, at most 15 digits before the point. Anything else is refused with the field's own error (*invalid quantity*, *invalid unit price* and so on) and nothing is saved ([what a number may look like](inventory.md#record-stock-movements)). On the order screen, an amount — a unit price, a line total or an additional cost, in the dialogs and in the inline cells — may also be written with a decimal comma: `1,50` is 1.50. A thousands separator is not read: `1 000,50` and `1.234,50` are refused, never shortened.
 
-**Tax rate cascade** — tax rate defaults follow this hierarchy: per-item override → PO default → supplier default → workspace ordering default → 0. Set workspace-level defaults under **Settings → Ordering**.
+**Tax rate cascade** — tax rate defaults follow this hierarchy: per-item override → PO default → supplier default → workspace ordering default → 0. Set workspace-level defaults under **Settings → Ordering**. The supplier and workspace defaults fill in the rate of a new order; an existing order without a rate counts as 0 %. A rate of 0 is a rate of its own: a 0 % order, or a 0 % line on a 23 % order, has equal net and gross amounts.
 
 **Changing the order tax rate** — editing a draft or ordered order's tax rate recomputes the gross amount of every line and additional cost that takes its rate from the order, and the order totals, in the order currency and in the primary currency. Lines and costs with a rate of their own are not touched. Once anything on the order is received, its tax rate can no longer change.
 
@@ -119,7 +119,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 **Dual-entry pricing** — in the item dialog, enter either the unit price (or gross unit price) or the line total; the other field updates automatically. When both are sent, through the REST API or MCP too, they must agree within rounding: the line total is the quantity times the unit price to the cent, or the unit price is the line total over the quantity to four decimals. A pair that does not (quantity 10, unit price 1.00, line total 100.00) is refused as *invalid unit price line total* and nothing is saved; neither value silently wins.
 
-**Inline price editing** — on the line items list, click the unit price or line total cell to edit it directly. Editing either field recalculates the other (`unitPrice = lineTotal / quantity` or `lineTotal = unitPrice * quantity`), respecting the order's price entry mode. Press Enter or click away to save, Escape to cancel. Not available once the order is fully received.
+**Inline price editing** — on the line items list, click the unit price or line total cell to edit it directly. Editing either field recalculates the other (`unitPrice = lineTotal / quantity` or `lineTotal = unitPrice * quantity`), respecting the order's price entry mode. Press Enter or click away to save, Escape to cancel. Leaving a cell with the value it had saves nothing. Not available once the order is fully received.
 
 **Order totals** — the detail panel shows a totals footer (net and gross) whenever at least one item has a price. If the order currency differs from your primary currency and the order has been marked as ordered, primary-currency equivalents are shown alongside.
 
@@ -165,7 +165,7 @@ the search box finds it too. The platform can be changed at any time, also after
 ### Adding Items
 
 1. Click an order row to open the detail panel on the right.
-2. Click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity.
+2. Click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. Editing an item in the dialog keeps the supplier SKU it has.
 
 ### Adding Multiple Items At Once
 

@@ -254,7 +254,7 @@ export const updatePurchaseOrderItemImplementation = implementOperation(
       itemId: input.itemId,
       quantity,
       description: input.description,
-      supplierSku: input.supplierSku === undefined ? current.supplierSku : input.supplierSku,
+      supplierSku: input.supplierSku,
       unitPrice,
       lineNetTotal,
       currency: current.currency,

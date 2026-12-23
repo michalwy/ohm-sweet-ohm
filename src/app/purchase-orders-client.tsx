@@ -86,26 +86,26 @@ import { PartLink } from "@/app/entity-links";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
 import { formatUnitAmount } from "@/lib/unitAmount";
+import {
+  additionalCostToSave,
+  effectiveTaxRate,
+  inlineLineTotalChange,
+  inlineUnitPriceChange,
+  itemPriceFields,
+  itemPricesToSave,
+  lineTotalFor,
+  oppositeAmount,
+  outstandingQuantity,
+  overDeliveredQuantity,
+  shownLineTotal,
+  shownUnitPrice,
+  unitPriceFor
+} from "@/lib/purchaseOrderAmounts";
 import { fromOrderDateFieldValue, toOrderDateFieldValue } from "@/lib/orderDateField";
 
 /** Totals (lines, costs, orders) with 2 decimals; unit prices use formatUnitAmount (2 to 4, #414). */
 function roundDisplay(n: number): string {
   return n.toFixed(2);
-}
-
-function getEffectiveTaxRate(
-  itemTaxRate: string | null | undefined,
-  orderTaxRate: string | null | undefined,
-  orderSupplierDefaultTaxRate: string | null | undefined,
-  workspaceDefaultTaxRate: string | null | undefined
-): number {
-  return (
-    parseFloat(itemTaxRate ?? "") ||
-    parseFloat(orderTaxRate ?? "") ||
-    parseFloat(orderSupplierDefaultTaxRate ?? "") ||
-    parseFloat(workspaceDefaultTaxRate ?? "") ||
-    0
-  );
 }
 
 type InlinePriceSaveVars = {
@@ -125,27 +125,25 @@ function InlinePriceCell({
   item,
   isGrossMode,
   orderTaxRate,
-  orderSupplierDefaultTaxRate,
-  workspaceDefaultTaxRate,
   orderId,
   workspaceSlug,
   canWrite,
   isReceived,
   isPending,
   onSave,
+  onInvalid,
   noAttributeLabel,
 }: {
   item: PurchaseOrderItem;
   isGrossMode: boolean;
   orderTaxRate: string | null | undefined;
-  orderSupplierDefaultTaxRate: string | null | undefined;
-  workspaceDefaultTaxRate: string | null | undefined;
   orderId: string;
   workspaceSlug: string;
   canWrite: boolean;
   isReceived: boolean;
   isPending: boolean;
   onSave: (vars: InlinePriceSaveVars) => void;
+  onInvalid: () => void;
   noAttributeLabel: string;
 }) {
   const [editing, setEditing] = useState(false);
@@ -153,19 +151,8 @@ function InlinePriceCell({
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelledRef = useRef(false);
 
-  const effectiveTaxRate = getEffectiveTaxRate(
-    item.taxRate,
-    orderTaxRate,
-    orderSupplierDefaultTaxRate,
-    workspaceDefaultTaxRate
-  );
-
-  const displayPrice =
-    item.unitPrice != null
-      ? isGrossMode
-        ? formatUnitAmount(parseFloat(item.unitPrice) * (1 + effectiveTaxRate / 100))
-        : formatUnitAmount(item.unitPrice)
-      : null;
+  const pricing = { grossMode: isGrossMode, orderTaxRate };
+  const displayPrice = shownUnitPrice(item, pricing);
 
   function startEditing() {
     if (!canWrite || isReceived || isPending) return;
@@ -183,25 +170,26 @@ function InlinePriceCell({
       setEditing(false);
       return;
     }
-    const val = inputValue.trim().replace(",", ".");
-    const num = parseFloat(val);
-    if (isNaN(num) || num < 0) {
-      setEditing(false);
+    setEditing(false);
+    // Left as it was opened, the cell saves nothing (#595).
+    const change = inlineUnitPriceChange(inputValue, item, pricing);
+    if (change.kind === "unchanged") return;
+    if (change.kind === "invalid") {
+      onInvalid();
       return;
     }
-    const netPrice = isGrossMode ? num / (1 + effectiveTaxRate / 100) : num;
     onSave({
       workspaceSlug,
       orderId,
       itemId: item.id,
       quantity: item.quantity,
       supplierSku: item.supplierSku,
-      unitPrice: netPrice.toFixed(10),
+      unitPrice: change.unitPrice,
+      lineNetTotal: change.lineNetTotal,
       currency: item.currency ?? null,
       taxRate: item.taxRate ?? null,
       notes: item.notes ?? null,
     });
-    setEditing(false);
   }
 
   function handleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
@@ -253,27 +241,25 @@ function InlineLineTotalCell({
   item,
   isGrossMode,
   orderTaxRate,
-  orderSupplierDefaultTaxRate,
-  workspaceDefaultTaxRate,
   orderId,
   workspaceSlug,
   canWrite,
   isReceived,
   isPending,
   onSave,
+  onInvalid,
   noAttributeLabel,
 }: {
   item: PurchaseOrderItem;
   isGrossMode: boolean;
   orderTaxRate: string | null | undefined;
-  orderSupplierDefaultTaxRate: string | null | undefined;
-  workspaceDefaultTaxRate: string | null | undefined;
   orderId: string;
   workspaceSlug: string;
   canWrite: boolean;
   isReceived: boolean;
   isPending: boolean;
   onSave: (vars: InlinePriceSaveVars) => void;
+  onInvalid: () => void;
   noAttributeLabel: string;
 }) {
   const [editing, setEditing] = useState(false);
@@ -281,14 +267,8 @@ function InlineLineTotalCell({
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelledRef = useRef(false);
 
-  const effectiveTaxRate = getEffectiveTaxRate(
-    item.taxRate,
-    orderTaxRate,
-    orderSupplierDefaultTaxRate,
-    workspaceDefaultTaxRate
-  );
-
-  const displayTotal = isGrossMode ? item.lineGrossValue : item.lineNetValue;
+  const pricing = { grossMode: isGrossMode, orderTaxRate };
+  const displayTotal = shownLineTotal(item, pricing);
 
   function startEditing() {
     if (!canWrite || isReceived || isPending) return;
@@ -306,28 +286,26 @@ function InlineLineTotalCell({
       setEditing(false);
       return;
     }
-    const val = inputValue.trim().replace(",", ".");
-    const num = parseFloat(val);
-    if (isNaN(num) || num < 0) {
-      setEditing(false);
+    setEditing(false);
+    // Left as it was opened, the cell saves nothing (#595).
+    const change = inlineLineTotalChange(inputValue, item, pricing);
+    if (change.kind === "unchanged") return;
+    if (change.kind === "invalid") {
+      onInvalid();
       return;
     }
-    const netTotal = isGrossMode ? num / (1 + effectiveTaxRate / 100) : num;
-    const quantity = parseFloat(item.quantity);
-    const unitPrice = quantity > 0 ? netTotal / quantity : 0;
     onSave({
       workspaceSlug,
       orderId,
       itemId: item.id,
       quantity: item.quantity,
       supplierSku: item.supplierSku,
-      unitPrice: unitPrice.toFixed(10),
-      lineNetTotal: netTotal.toFixed(2),
+      unitPrice: change.unitPrice,
+      lineNetTotal: change.lineNetTotal,
       currency: item.currency ?? null,
       taxRate: item.taxRate ?? null,
       notes: item.notes ?? null,
     });
-    setEditing(false);
   }
 
   function handleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
@@ -521,6 +499,9 @@ type Copy = {
   additionalCostUpdatedToast: string;
   additionalCostRemovedToast: string;
   labelRequired: string;
+  unitPriceInvalid: string;
+  lineTotalInvalid: string;
+  taxRateInvalid: string;
   amountRequired: string;
   configureList: string;
   configureListTitle: string;
@@ -973,6 +954,8 @@ export function PurchaseOrdersClient({
       }
       closeOrderDialog();
       addToast(copy.updatedToast);
+      // The open detail panel works prices out with the order's tax rate, which may have changed (#590).
+      refreshDetail(variables.orderId);
       reloadOrders();
     }
   });
@@ -1232,7 +1215,7 @@ export function PurchaseOrdersClient({
     setItemUnitPrice("");
     setItemLineTotal("");
     setItemQuantity("1");
-    setItemTaxRate(orderDetail?.taxRate ?? selectedOrder?.taxRate ?? "");
+    setItemTaxRate(orderPricing.orderTaxRate ?? "");
     setItemCurrency(orderDetail?.currency ?? selectedOrder?.currency ?? "");
     setDialogFormKey((k) => k + 1);
     window.requestAnimationFrame(() => openDialog(itemDialogRef.current));
@@ -1246,37 +1229,13 @@ export function PurchaseOrdersClient({
     setItemFormErrors({});
     setSelectedPartId(item.partId);
     setPartSearchQuery("");
-    const qty = item.quantity ?? "1";
-    const netPrice = item.unitPrice ?? "";
-    const editTaxRate = item.taxRate ?? "";
-    setItemQuantity(qty);
-    setItemTaxRate(editTaxRate);
+    // The stored line total, not unit price × quantity, which would drift (10 / 3 × 3 = 9.99).
+    const fields = itemPriceFields(item, orderPricing);
+    setItemQuantity(fields.quantity);
+    setItemTaxRate(fields.taxRate);
     setItemCurrency(item.currency ?? "");
-
-    // In gross mode, show gross value in the input (net is stored, gross = net * (1 + rate/100))
-    const currentMode = detail?.priceEntryMode ?? selectedOrder?.priceEntryMode ?? "net";
-    let displayPrice = netPrice ? formatUnitAmount(netPrice) : "";
-    if (currentMode === "gross" && netPrice) {
-      const editEffectiveTaxRate =
-        parseFloat(editTaxRate) ||
-        parseFloat(detail?.taxRate ?? "") ||
-        parseFloat(detail?.supplierDefaultTaxRate ?? "") ||
-        parseFloat(workspaceDefaultTaxRate ?? "") ||
-        0;
-      const grossVal = parseFloat(netPrice) * (1 + editEffectiveTaxRate / 100);
-      displayPrice = isNaN(grossVal) ? netPrice : formatUnitAmount(grossVal);
-    }
-
-    setItemUnitPrice(displayPrice);
-    // Use stored line total to avoid rounding drift (e.g. 10/3 * 3 = 9.99).
-    // roundDisplay normalises any legacy high-precision strings (e.g. "9.999999999984" → "10.00").
-    if (currentMode === "gross") {
-      const rawGross = item.lineGrossValue ? parseFloat(item.lineGrossValue) : NaN;
-      setItemLineTotal(!isNaN(rawGross) ? roundDisplay(rawGross) : "");
-    } else {
-      const rawNet = item.lineNetValue ? parseFloat(item.lineNetValue) : NaN;
-      setItemLineTotal(!isNaN(rawNet) ? roundDisplay(rawNet) : "");
-    }
+    setItemUnitPrice(fields.unitPrice);
+    setItemLineTotal(fields.lineTotal);
     setDialogFormKey((k) => k + 1);
     window.requestAnimationFrame(() => openDialog(itemDialogRef.current));
   }
@@ -1298,8 +1257,8 @@ export function PurchaseOrdersClient({
     if (!detail) return;
     const rows = new Map<string, ReceiveRowState>();
     for (const item of detail.items) {
-      const remaining = (parseFloat(item.quantity) - parseFloat(item.receivedQuantity)).toString();
-      if (parseFloat(remaining) > 0) {
+      const remaining = outstandingQuantity(item);
+      if (remaining !== "0") {
         // The part's default location, else the workspace's (#39); a free-text item has no
         // inventory effect and gets none.
         rows.set(item.id, {
@@ -1364,8 +1323,12 @@ export function PurchaseOrdersClient({
   function handleCostSubmit(formData: FormData) {
     const label = getString(formData, "label");
     if (!label.trim()) { setCostFormErrors({ label: copy.labelRequired }); return; }
-    const amount = getString(formData, "amount");
-    if (!amount || !(parseFloat(amount) > 0)) { setCostFormErrors({ amount: copy.amountRequired }); return; }
+    const cost = additionalCostToSave({ amount: costAmount, taxRate: costTaxRate }, orderPricing);
+    if (!cost.ok) {
+      setCostFormErrors(cost.field === "amount" ? { amount: copy.amountRequired } : { taxRate: copy.taxRateInvalid });
+      return;
+    }
+    const amount = cost.amount;
     const taxRate = getString(formData, "taxRate") || null;
 
     if (costDialogMode === "create" && selectedOrderId) {
@@ -1422,19 +1385,27 @@ export function PurchaseOrdersClient({
   function handleItemSubmit(formData: FormData) {
     const quantity = getString(formData, "quantity");
 
-    if (itemDialogMode === "create") {
-      if (itemType === "part") {
-        if (!selectedPartId) { setItemFormErrors({ part: copy.partRequired }); return; }
-      } else {
-        if (!itemDescription.trim()) { setItemFormErrors({ part: copy.descriptionRequired }); return; }
-      }
+    if (itemType === "part") {
+      if (!selectedPartId) { setItemFormErrors({ part: copy.partRequired }); return; }
+    } else if (!itemDescription.trim()) {
+      setItemFormErrors({ part: copy.descriptionRequired });
+      return;
     }
     if (!quantity) { setItemFormErrors({ quantity: copy.quantityRequired }); return; }
 
-    // In gross mode the hidden unitPrice input already has net (back-calculated)
-    const unitPrice = getString(formData, "unitPrice") || null;
-    // lineNetTotal bypasses unitPrice * quantity computation to prevent rounding drift
-    const lineNetTotal = getString(formData, "lineNetTotal") || null;
+    // Net amounts whatever the entry mode. The line total goes along, so that it is kept as typed
+    // instead of being worked out from the rounded unit price.
+    const prices = itemPricesToSave(
+      { quantity: itemQuantity, unitPrice: itemUnitPrice, lineTotal: itemLineTotal, taxRate: itemTaxRate },
+      orderPricing,
+      itemDialogMode === "edit" ? editingItem : null
+    );
+    if (!prices.ok) {
+      const messages = { unitPrice: copy.unitPriceInvalid, lineTotal: copy.lineTotalInvalid, taxRate: copy.taxRateInvalid };
+      setItemFormErrors({ [prices.field]: messages[prices.field] });
+      return;
+    }
+    const { unitPrice, lineNetTotal } = prices;
 
     if (itemDialogMode === "create" && selectedOrderId) {
       if (itemType === "part" && selectedPartId) {
@@ -1468,7 +1439,7 @@ export function PurchaseOrdersClient({
         orderId: selectedOrderId,
         itemId: editingItem.id,
         quantity,
-        description: editingItem.partId === null ? (itemDescription || null) : undefined,
+        description: editingItem.partId === null ? itemDescription : undefined,
         unitPrice,
         lineNetTotal,
         currency: getString(formData, "currency") || null,
@@ -1484,7 +1455,7 @@ export function PurchaseOrdersClient({
 
     const missingLocations = new Set<string>();
     for (const [itemId, row] of receiveRows) {
-      if (!row.quantity || parseFloat(row.quantity) <= 0) continue;
+      if (!row.quantity.trim() || Number(row.quantity) <= 0) continue;
       const item = unreceived.find((i) => i.id === itemId);
       const isNonInventory = item?.partId === null || item?.partId === undefined;
       if (!isNonInventory && !row.locationId) { missingLocations.add(itemId); continue; }
@@ -1532,41 +1503,19 @@ export function PurchaseOrdersClient({
     ),
     [detailItems]
   );
-  const unreceived = detailItems.filter(
-    (item) => parseFloat(item.receivedQuantity) < parseFloat(item.quantity)
-  );
+  const unreceived = detailItems.filter((item) => outstandingQuantity(item) !== "0");
 
   const isGrossMode = (detail?.priceEntryMode ?? selectedOrder?.priceEntryMode ?? "net") === "gross";
-  const itemEffectiveTaxRate =
-    parseFloat(itemTaxRate) ||
-    parseFloat(detail?.taxRate ?? "") ||
-    parseFloat(detail?.supplierDefaultTaxRate ?? "") ||
-    parseFloat(workspaceDefaultTaxRate ?? "") ||
-    0;
-  const itemPriceFactor = 1 + itemEffectiveTaxRate / 100;
-  const _activeUnitNum = parseFloat(itemUnitPrice);
-  const _activeLineNum = parseFloat(itemLineTotal);
-  const itemComputedOppositeUnit =
-    !isNaN(_activeUnitNum) && _activeUnitNum > 0
-      ? formatUnitAmount(isGrossMode ? _activeUnitNum / itemPriceFactor : _activeUnitNum * itemPriceFactor)
-      : "";
-  const itemComputedOppositeLine =
-    !isNaN(_activeLineNum) && _activeLineNum > 0
-      ? roundDisplay(isGrossMode ? _activeLineNum / itemPriceFactor : _activeLineNum * itemPriceFactor)
-      : "";
-
-  const costEffectiveTaxRate = getEffectiveTaxRate(
-    costTaxRate,
-    detail?.taxRate,
-    detail?.supplierDefaultTaxRate,
-    workspaceDefaultTaxRate
-  );
-  const costPriceFactor = 1 + costEffectiveTaxRate / 100;
-  const _activeCostNum = parseFloat(costAmount);
-  const costComputedOpposite =
-    !isNaN(_activeCostNum) && _activeCostNum > 0
-      ? roundDisplay(isGrossMode ? _activeCostNum / costPriceFactor : _activeCostNum * costPriceFactor)
-      : "";
+  const orderPricing = { grossMode: isGrossMode, orderTaxRate: detail ? detail.taxRate : selectedOrder?.taxRate };
+  // Every figure worked out here uses the rate the line or cost is saved with (#590).
+  const itemRate = { grossMode: isGrossMode, taxRate: effectiveTaxRate(itemTaxRate, orderPricing.orderTaxRate) };
+  const itemComputedOppositeUnit = oppositeAmount(itemUnitPrice, { ...itemRate, format: formatUnitAmount });
+  const itemComputedOppositeLine = oppositeAmount(itemLineTotal, { ...itemRate, format: roundDisplay });
+  const costComputedOpposite = oppositeAmount(costAmount, {
+    grossMode: isGrossMode,
+    taxRate: effectiveTaxRate(costTaxRate, orderPricing.orderTaxRate),
+    format: roundDisplay
+  });
 
   const isMutating =
     updateOrderMutation.isPending ||
@@ -2051,7 +2000,7 @@ export function PurchaseOrdersClient({
                     </thead>
                     <tbody>
                       {detailItems.map((item) => {
-                        const isFullyReceived = parseFloat(item.receivedQuantity) >= parseFloat(item.quantity);
+                        const isFullyReceived = outstandingQuantity(item) === "0";
                         return (
                           <tr key={item.id} className={`group border-b border-[var(--color-border)] last:border-b-0 ${isFullyReceived ? "opacity-60" : ""}`}>
                             <td className="px-3 py-2">
@@ -2073,42 +2022,29 @@ export function PurchaseOrdersClient({
                               item={item}
                               isGrossMode={isGrossMode}
                               orderTaxRate={detail?.taxRate}
-                              orderSupplierDefaultTaxRate={detail?.supplierDefaultTaxRate}
-                              workspaceDefaultTaxRate={workspaceDefaultTaxRate}
                               orderId={detail?.id ?? ""}
                               workspaceSlug={workspaceSlug}
                               canWrite={canWrite}
                               isReceived={isFinalStatus(detail?.status) || detailLocked}
                               isPending={updateItemPriceMutation.isPending}
                               onSave={updateItemPriceMutation.mutate}
+                              onInvalid={() => addToast(copy.unitPriceInvalid)}
                               noAttributeLabel={copy.noAttribute}
                             />
                             <td className="px-3 py-2 text-right text-[var(--color-text-muted)] whitespace-nowrap">
-                              {(() => {
-                                const isExplicit = item.taxRate != null && item.taxRate !== "";
-                                const rate = isExplicit
-                                  ? item.taxRate
-                                  : getEffectiveTaxRate(
-                                      item.taxRate,
-                                      detail?.taxRate,
-                                      detail?.supplierDefaultTaxRate,
-                                      workspaceDefaultTaxRate
-                                    );
-                                return `${rate}%`;
-                              })()}
+                              {`${effectiveTaxRate(item.taxRate, detail?.taxRate) ?? 0}%`}
                             </td>
                             <InlineLineTotalCell
                               item={item}
                               isGrossMode={isGrossMode}
                               orderTaxRate={detail?.taxRate}
-                              orderSupplierDefaultTaxRate={detail?.supplierDefaultTaxRate}
-                              workspaceDefaultTaxRate={workspaceDefaultTaxRate}
                               orderId={detail?.id ?? ""}
                               workspaceSlug={workspaceSlug}
                               canWrite={canWrite}
                               isReceived={isFinalStatus(detail?.status) || detailLocked}
                               isPending={updateItemPriceMutation.isPending}
                               onSave={updateItemPriceMutation.mutate}
+                              onInvalid={() => addToast(copy.lineTotalInvalid)}
                               noAttributeLabel={copy.noAttribute}
                             />
                             <td className="px-3 py-2 text-right text-[var(--color-text-secondary)] whitespace-nowrap">{item.quantity}</td>
@@ -2538,13 +2474,7 @@ export function PurchaseOrdersClient({
                   onChange={(e) => {
                     const qty = e.target.value;
                     setItemQuantity(qty);
-                    const q = parseFloat(qty);
-                    const p = parseFloat(itemUnitPrice);
-                    if (!isNaN(q) && q > 0 && !isNaN(p) && p >= 0) {
-                      setItemLineTotal(roundDisplay(p * q));
-                    } else {
-                      setItemLineTotal("");
-                    }
+                    setItemLineTotal(lineTotalFor(qty, itemUnitPrice));
                   }}
                   placeholder="1"
                   className={getFieldInputClassName(
@@ -2554,35 +2484,10 @@ export function PurchaseOrdersClient({
                 />
               </div>
 
-              {/* Hidden unitPrice submits net regardless of entry mode */}
-              <input
-                type="hidden"
-                name="unitPrice"
-                value={
-                  isGrossMode && itemUnitPrice
-                    ? (parseFloat(itemUnitPrice) / (1 + itemEffectiveTaxRate / 100)).toFixed(10)
-                    : itemUnitPrice
-                }
-              />
-              {/* Hidden lineNetTotal submits exact net line total to avoid rounding drift */}
-              <input
-                type="hidden"
-                name="lineNetTotal"
-                value={
-                  itemLineTotal
-                    ? isGrossMode
-                      ? (parseFloat(itemLineTotal) / (1 + itemEffectiveTaxRate / 100)).toFixed(10)
-                      : itemLineTotal
-                    : ""
-                }
-              />
-
               {/* Net price row */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-item-net-price">
-                    {copy.unitPrice}
-                  </label>
+                  <LabelWithError error={!isGrossMode ? itemFormErrors.unitPrice : undefined} htmlFor="po-item-net-price">{copy.unitPrice}</LabelWithError>
                   {isGrossMode ? (
                     <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
                       {itemComputedOppositeUnit}
@@ -2596,22 +2501,14 @@ export function PurchaseOrdersClient({
                       onChange={(e) => {
                         const price = e.target.value;
                         setItemUnitPrice(price);
-                        const p = parseFloat(price);
-                        const q = parseFloat(itemQuantity);
-                        if (!isNaN(p) && p >= 0 && !isNaN(q) && q > 0) {
-                          setItemLineTotal(roundDisplay(p * q));
-                        } else {
-                          setItemLineTotal("");
-                        }
+                        setItemLineTotal(lineTotalFor(itemQuantity, price));
                       }}
-                      className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                      className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.unitPrice))}
                     />
                   )}
                 </div>
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-item-net-line-total">
-                    {copy.lineTotal}
-                  </label>
+                  <LabelWithError error={!isGrossMode ? itemFormErrors.lineTotal : undefined} htmlFor="po-item-net-line-total">{copy.lineTotal}</LabelWithError>
                   {isGrossMode ? (
                     <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
                       {itemComputedOppositeLine}
@@ -2625,15 +2522,9 @@ export function PurchaseOrdersClient({
                       onChange={(e) => {
                         const total = e.target.value;
                         setItemLineTotal(total);
-                        const t = parseFloat(total);
-                        const q = parseFloat(itemQuantity);
-                        if (!isNaN(t) && t >= 0 && !isNaN(q) && q > 0) {
-                          setItemUnitPrice(formatUnitAmount(t / q));
-                        } else {
-                          setItemUnitPrice("");
-                        }
+                        setItemUnitPrice(unitPriceFor(itemQuantity, total));
                       }}
-                      className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                      className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.lineTotal))}
                     />
                   )}
                 </div>
@@ -2642,9 +2533,7 @@ export function PurchaseOrdersClient({
               {/* Gross price row */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-item-gross-price">
-                    {copy.grossUnitPrice}
-                  </label>
+                  <LabelWithError error={isGrossMode ? itemFormErrors.unitPrice : undefined} htmlFor="po-item-gross-price">{copy.grossUnitPrice}</LabelWithError>
                   {isGrossMode ? (
                     <input
                       id="po-item-gross-price"
@@ -2654,15 +2543,9 @@ export function PurchaseOrdersClient({
                       onChange={(e) => {
                         const price = e.target.value;
                         setItemUnitPrice(price);
-                        const p = parseFloat(price);
-                        const q = parseFloat(itemQuantity);
-                        if (!isNaN(p) && p >= 0 && !isNaN(q) && q > 0) {
-                          setItemLineTotal(roundDisplay(p * q));
-                        } else {
-                          setItemLineTotal("");
-                        }
+                        setItemLineTotal(lineTotalFor(itemQuantity, price));
                       }}
-                      className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                      className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.unitPrice))}
                     />
                   ) : (
                     <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
@@ -2671,9 +2554,7 @@ export function PurchaseOrdersClient({
                   )}
                 </div>
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-item-gross-line-total">
-                    {copy.grossLineTotal}
-                  </label>
+                  <LabelWithError error={isGrossMode ? itemFormErrors.lineTotal : undefined} htmlFor="po-item-gross-line-total">{copy.grossLineTotal}</LabelWithError>
                   {isGrossMode ? (
                     <input
                       id="po-item-gross-line-total"
@@ -2683,15 +2564,9 @@ export function PurchaseOrdersClient({
                       onChange={(e) => {
                         const total = e.target.value;
                         setItemLineTotal(total);
-                        const t = parseFloat(total);
-                        const q = parseFloat(itemQuantity);
-                        if (!isNaN(t) && t >= 0 && !isNaN(q) && q > 0) {
-                          setItemUnitPrice(formatUnitAmount(t / q));
-                        } else {
-                          setItemUnitPrice("");
-                        }
+                        setItemUnitPrice(unitPriceFor(itemQuantity, total));
                       }}
-                      className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                      className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.lineTotal))}
                     />
                   ) : (
                     <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
@@ -2703,7 +2578,7 @@ export function PurchaseOrdersClient({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-item-tax-rate">{copy.taxRate}</label>
+                  <LabelWithError error={itemFormErrors.taxRate} htmlFor="po-item-tax-rate">{copy.taxRate}</LabelWithError>
                   <input
                     id="po-item-tax-rate"
                     name="taxRate"
@@ -2712,7 +2587,7 @@ export function PurchaseOrdersClient({
                     value={itemTaxRate}
                     onChange={(e) => setItemTaxRate(e.target.value)}
                     placeholder={detail?.taxRate ?? copy.taxRatePlaceholder}
-                    className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                    className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.taxRate))}
                   />
                 </div>
                 <div className="grid gap-2">
@@ -2778,7 +2653,8 @@ export function PurchaseOrdersClient({
                     <tbody>
                       {unreceived.map((item) => {
                         const row = receiveRows.get(item.id) ?? { quantity: "", locationId: null };
-                        const remaining = parseFloat(item.quantity) - parseFloat(item.receivedQuantity);
+                        const remaining = outstandingQuantity(item);
+                        const extra = overDeliveredQuantity(row.quantity, remaining);
                         const isNonInventory = item.partId === null;
                         return (
                           <tr key={item.id} className="border-b border-[var(--color-border)] last:border-b-0">
@@ -2800,7 +2676,7 @@ export function PurchaseOrdersClient({
                               <input
                                 type="text"
                                 inputMode="decimal"
-                                aria-describedby={parseFloat(row.quantity) > remaining ? `receive-over-${item.id}` : undefined}
+                                aria-describedby={extra !== null ? `receive-over-${item.id}` : undefined}
                                 value={row.quantity}
                                 onChange={(e) => setReceiveRows((prev) => {
                                   const next = new Map(prev);
@@ -2809,13 +2685,10 @@ export function PurchaseOrdersClient({
                                 })}
                                 className="w-24 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                               />
-                              {parseFloat(row.quantity) > remaining ? (
+                              {extra !== null ? (
                                 // An over-delivery is allowed, with a warning before confirming (#408).
                                 <p id={`receive-over-${item.id}`} className="mt-1 max-w-56 text-xs text-amber-700">
-                                  {copy.overDeliveryWarning.replace(
-                                    "{extra}",
-                                    String(Number((parseFloat(row.quantity) - remaining).toFixed(6)))
-                                  )}
+                                  {copy.overDeliveryWarning.replace("{extra}", extra)}
                                 </p>
                               ) : null}
                             </td>
@@ -2909,17 +2782,6 @@ export function PurchaseOrdersClient({
                 />
               </div>
 
-              {/* Hidden amount submits net regardless of entry mode */}
-              <input
-                type="hidden"
-                name="amount"
-                value={
-                  isGrossMode && costAmount
-                    ? (parseFloat(costAmount) / costPriceFactor).toFixed(10)
-                    : costAmount
-                }
-              />
-
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
                   <LabelWithError error={costFormErrors.amount} htmlFor="po-cost-amount">
@@ -2945,7 +2807,7 @@ export function PurchaseOrdersClient({
               </div>
 
               <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-cost-tax-rate">{copy.taxRate}</label>
+                <LabelWithError error={costFormErrors.taxRate} htmlFor="po-cost-tax-rate">{copy.taxRate}</LabelWithError>
                 <input
                   id="po-cost-tax-rate"
                   name="taxRate"
@@ -2954,7 +2816,7 @@ export function PurchaseOrdersClient({
                   value={costTaxRate}
                   onChange={(e) => setCostTaxRate(e.target.value)}
                   placeholder={detail?.taxRate ?? copy.taxRatePlaceholder}
-                  className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                  className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(costFormErrors.taxRate))}
                 />
               </div>
             </DialogBody>
