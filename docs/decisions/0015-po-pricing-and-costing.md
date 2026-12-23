@@ -283,3 +283,25 @@ the 2026-12-16 section above; the rest of that section stands.
 - **The server works a line's gross and primary-currency figures out under the order's lock**, from the
   order's tax rate as it is then. The exchange rate is still looked up before the transaction; when the
   order's rate day moved in between, the answer is `concurrent-change-try-again`.
+
+## 2026-12-23: a gross amount is stored as it was typed (#607)
+
+The owner, 2026-12-23: in gross entry mode the typed gross amount is stored exactly. This replaces "the
+DB always stores net" and "gross is always derived" under *Price Entry Mode* for prices typed gross:
+with only the net kept, to the cent, 15.00 at 23 % read back as 15.01.
+
+- **The typed figure is the source, the other one is worked out from it**, once, when it is saved
+  (`src/server/purchase-orders/itemPricing.ts`). Gross: `net = gross / (1 + rate)`, to the cent for a
+  line or an additional cost, to 4 decimals for a unit price. Net: as before.
+- **Where**: `PurchaseOrderItem.unitGrossPrice` (new, null for a price typed net) for the unit price;
+  the existing `lineGrossValue` and `grossAmount` for a line total and an additional cost. Items priced
+  before the column keep null and the gross figures they had.
+- **Net stays the basis** of the average cost and of the additional costs' allocation. The gross unit
+  cost of a receipt and the part's purchase history use the typed gross unit price.
+- **An edit that sends the item's own net price back keeps the gross one** (a note, a quantity changed
+  through the API). A new net price replaces it.
+- **A change of the order's tax rate still keeps the net amounts** (#374) and works the gross ones out,
+  so a typed gross unit price is cleared.
+- **The column is trusted only while it fits the net unit price** (within a ten-thousandth): a
+  release that does not know it, running next to this one or after a roll-back, changes the net price alone.
+- The screen sends what was typed; REST and MCP keep taking net amounts and their shape does not change.

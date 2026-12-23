@@ -73,9 +73,9 @@ async function setup() {
   const addTyped = async (orderId: string, typed: { quantity?: string; unitPrice: string; taxRate?: string }) => {
     const { quantity = "1", unitPrice, taxRate = "" } = typed;
     const fields = { quantity, unitPrice, lineTotal: lineTotalFor(quantity, unitPrice), taxRate };
-    const prices = itemPricesToSave(fields, await pricing(orderId));
-    assert.ok(prices.ok);
-    return addOrderItem({ workspaceId, orderId, partId: part.id, quantity, ...prices, taxRate: taxRate || null });
+    const read = itemPricesToSave(fields, await pricing(orderId));
+    assert.ok(read.ok);
+    return addOrderItem({ workspaceId, orderId, partId: part.id, quantity, ...read.prices, taxRate: taxRate || null });
   };
   /** The item dialog on an existing item: opened, a note typed, saved. */
   const saveNote = async (orderId: string, itemId: string, notes: string) => {
@@ -84,10 +84,10 @@ async function setup() {
     const fields = itemPriceFields(item, order);
     // Both ways of saving: as opened, and as if the fields had been typed again.
     for (const edited of [item, null]) {
-      const prices = itemPricesToSave(fields, order, edited);
-      assert.ok(prices.ok);
+      const read = itemPricesToSave(fields, order, edited);
+      assert.ok(read.ok);
       await updateOrderItem({
-        workspaceId, orderId, itemId, quantity: fields.quantity, ...prices, currency: item.currency, taxRate: fields.taxRate || null, notes
+        workspaceId, orderId, itemId, quantity: fields.quantity, ...read.prices, currency: item.currency, taxRate: fields.taxRate || null, notes
       });
     }
   };
@@ -140,7 +140,7 @@ describe("a tax rate of 0 % is a rate (#590)", () => {
     const orderId = await s.order("0");
     const cost = additionalCostToSave({ amount: "20.00", taxRate: "" }, await s.pricing(orderId));
     assert.ok(cost.ok);
-    await addAdditionalCost({ workspaceId: s.workspaceId, orderId, label: "Shipping", amount: cost.amount });
+    await addAdditionalCost({ workspaceId: s.workspaceId, orderId, label: "Shipping", ...cost.cost });
     const saved = (await s.detail(orderId)).additionalCosts[0]!;
     assert.deepEqual([saved.amount, saved.grossAmount], ["20.00", "20.00"]);
   });
@@ -151,19 +151,18 @@ describe("a decimal comma is read in full (#591)", () => {
     test(`${mode} mode: a price, a line total and an additional cost`, async () => {
       const s = await setup();
       const orderId = await s.order("23", mode);
-      // Net is what is stored, to the cent, so a gross total of 15.00 at 23 % is 12.20 net and reads 15.01.
-      const expected = mode === "gross" ? ["1.2195", "12.20", "15.01"] : ["1.5", "15.00", "18.45"];
+      const expected = mode === "gross" ? ["1.2195", "12.20", "15.00"] : ["1.5", "15.00", "18.45"];
 
       await s.addTyped(orderId, { quantity: "10", unitPrice: "1,50" });
       await s.addTyped(orderId, { quantity: "10", unitPrice: "1.50" });
       const byTotal = itemPricesToSave({ quantity: "10", unitPrice: "1.50", lineTotal: "15,00", taxRate: "" }, await s.pricing(orderId));
       assert.ok(byTotal.ok);
-      await addOrderItem({ workspaceId: s.workspaceId, orderId, partId: s.partId, quantity: "10", ...byTotal });
+      await addOrderItem({ workspaceId: s.workspaceId, orderId, partId: s.partId, quantity: "10", ...byTotal.prices });
       assert.deepEqual(await s.amounts(orderId), [expected, expected, expected]);
 
       const cost = additionalCostToSave({ amount: "12,50", taxRate: "" }, await s.pricing(orderId));
       assert.ok(cost.ok);
-      await addAdditionalCost({ workspaceId: s.workspaceId, orderId, label: "Shipping", amount: cost.amount });
+      await addAdditionalCost({ workspaceId: s.workspaceId, orderId, label: "Shipping", ...cost.cost });
       const saved = (await s.detail(orderId)).additionalCosts[0]!;
       assert.equal(mode === "gross" ? saved.grossAmount : saved.amount, "12.50");
     });
@@ -253,9 +252,9 @@ describe("a price cell left unchanged (#595)", () => {
       const s = await setup();
       const orderId = await s.order("23", mode);
       const order = await s.pricing(orderId);
-      const prices = itemPricesToSave({ quantity: "5000", unitPrice: "0.0003", lineTotal: "1.70", taxRate: "" }, order);
-      assert.ok(prices.ok);
-      const item = await addOrderItem({ workspaceId: s.workspaceId, orderId, partId: s.partId, quantity: "5000", ...prices });
+      const read = itemPricesToSave({ quantity: "5000", unitPrice: "0.0003", lineTotal: "1.70", taxRate: "" }, order);
+      assert.ok(read.ok);
+      const item = await addOrderItem({ workspaceId: s.workspaceId, orderId, partId: s.partId, quantity: "5000", ...read.prices });
       const row = (await s.detail(orderId)).items[0]!;
       const shown = itemPriceFields(row, order);
       assert.equal(shown.lineTotal, "1.70");
@@ -265,7 +264,7 @@ describe("a price cell left unchanged (#595)", () => {
 
       const change = inlineUnitPriceChange("0,0123", row, order);
       assert.ok(change.kind === "save");
-      await updateOrderItem({ workspaceId: s.workspaceId, orderId, itemId: item.id, quantity: "5000", unitPrice: change.unitPrice });
+      await updateOrderItem({ workspaceId: s.workspaceId, orderId, itemId: item.id, quantity: "5000", ...change.prices });
       assert.equal(itemPriceFields((await s.detail(orderId)).items[0]!, order).lineTotal, "61.50");
     });
   }

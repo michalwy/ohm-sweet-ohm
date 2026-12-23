@@ -29,32 +29,36 @@ export function effectiveTaxRate(
   return rate === null || rate.startsWith("-") ? null : Number(rate);
 }
 
-type OrderPricing = { grossMode: boolean; orderTaxRate: string | null | undefined };
+type EntryMode = { grossMode: boolean };
+type OrderPricing = EntryMode & { orderTaxRate: string | null | undefined };
 
 type PricedItem = {
   quantity: string;
   unitPrice: string | null;
+  unitGrossPrice: string | null;
   lineNetValue: string | null;
   lineGrossValue: string | null;
   taxRate: string | null;
 };
 
-/** An item's stored (net) unit price as the order's entry mode shows it, or null without a price. */
-export function shownUnitPrice(item: PricedItem, { grossMode, orderTaxRate }: OrderPricing): string | null {
-  if (item.unitPrice === null) return null;
-  const rate = effectiveTaxRate(item.taxRate, orderTaxRate) ?? 0;
-  return formatUnitAmount(grossMode ? Number(item.unitPrice) * (1 + rate / 100) : item.unitPrice);
+/** An item's stored unit price as the order's entry mode shows it, or null without a price. */
+export function shownUnitPrice(item: PricedItem, { grossMode }: EntryMode): string | null {
+  const price = grossMode ? item.unitGrossPrice : item.unitPrice;
+  return price === null ? null : formatUnitAmount(price);
 }
 
 /** An item's stored line total as the order's entry mode shows it, or null without a price. */
-export function shownLineTotal(item: PricedItem, { grossMode }: Pick<OrderPricing, "grossMode">): string | null {
+export function shownLineTotal(item: PricedItem, { grossMode }: EntryMode): string | null {
   return grossMode ? item.lineGrossValue : item.lineNetValue;
 }
 
-/** The net amount to send for a typed one: in gross mode worked out from it, in net mode itself. */
-function toNet(amount: string, grossMode: boolean, taxRate: number): string {
-  return grossMode && taxRate !== 0 ? (Number(amount) / (1 + taxRate / 100)).toFixed(10) : amount;
-}
+/**
+ * An item's prices as the screen sends them: in the order's entry mode, as typed. The server stores a
+ * gross one as it is and works the net one out (#607).
+ */
+export type SentItemPrices =
+  | { unitPrice: string | null; lineNetTotal?: string | null }
+  | { unitGrossPrice?: string | null; lineGrossTotal?: string | null };
 
 /**
  * The figure shown beside a typed amount: net in gross mode, gross in net mode. Empty until both the
@@ -88,7 +92,7 @@ export function unitPriceFor(quantity: string, lineTotal: string): string {
 export type ItemPriceFields = { quantity: string; unitPrice: string; lineTotal: string; taxRate: string };
 
 /** What the item dialog opens with for an existing item. */
-export function itemPriceFields(item: PricedItem, order: OrderPricing): ItemPriceFields {
+export function itemPriceFields(item: PricedItem, order: EntryMode): ItemPriceFields {
   return {
     quantity: item.quantity,
     unitPrice: shownUnitPrice(item, order) ?? "",
@@ -98,49 +102,42 @@ export function itemPriceFields(item: PricedItem, order: OrderPricing): ItemPric
 }
 
 /**
- * The net unit price and line total the item dialog sends, or the field that cannot be read. An
- * edited item whose quantity, prices and tax rate were not touched sends what is stored, so saving
- * another field never moves its amounts (#590).
+ * The unit price and line total the item dialog sends, or the field that cannot be read. An edited
+ * item whose quantity, prices and tax rate were not touched sends what is stored, so saving another
+ * field never moves its amounts (#590).
  */
 export function itemPricesToSave(
   fields: ItemPriceFields,
   order: OrderPricing,
   edited?: PricedItem | null
-):
-  | { ok: true; unitPrice: string | null; lineNetTotal: string | null }
-  | { ok: false; field: "unitPrice" | "lineTotal" | "taxRate" } {
+): { ok: true; prices: SentItemPrices } | { ok: false; field: "unitPrice" | "lineTotal" | "taxRate" } {
   if (edited) {
     const opened = itemPriceFields(edited, order);
     if ((Object.keys(opened) as Array<keyof ItemPriceFields>).every((key) => fields[key].trim() === opened[key])) {
-      return { ok: true, unitPrice: edited.unitPrice, lineNetTotal: edited.lineNetValue };
+      return { ok: true, prices: { unitPrice: edited.unitPrice, lineNetTotal: edited.lineNetValue } };
     }
   }
 
-  const rate = effectiveTaxRate(fields.taxRate, order.orderTaxRate);
-  if (rate === null) return { ok: false, field: "taxRate" };
-
-  const net = (typed: string) => {
-    if (!typed.trim()) return null;
-    const amount = readTypedAmount(typed);
-    return amount === null ? undefined : toNet(amount, order.grossMode, rate);
+  if (effectiveTaxRate(fields.taxRate, order.orderTaxRate) === null) return { ok: false, field: "taxRate" };
+  const unit = readTypedAmount(fields.unitPrice);
+  if (unit === null && fields.unitPrice.trim()) return { ok: false, field: "unitPrice" };
+  const total = readTypedAmount(fields.lineTotal);
+  if (total === null && fields.lineTotal.trim()) return { ok: false, field: "lineTotal" };
+  return {
+    ok: true,
+    prices: order.grossMode ? { unitGrossPrice: unit, lineGrossTotal: total } : { unitPrice: unit, lineNetTotal: total }
   };
-  const unitPrice = net(fields.unitPrice);
-  if (unitPrice === undefined) return { ok: false, field: "unitPrice" };
-  const lineNetTotal = net(fields.lineTotal);
-  if (lineNetTotal === undefined) return { ok: false, field: "lineTotal" };
-  return { ok: true, unitPrice, lineNetTotal };
 }
 
-/** The net amount the additional cost dialog sends, or the field that cannot be used. */
+/** The amount the additional cost dialog sends, as typed, or the field that cannot be used. */
 export function additionalCostToSave(
   fields: { amount: string; taxRate: string },
   order: OrderPricing
-): { ok: true; amount: string } | { ok: false; field: "amount" | "taxRate" } {
+): { ok: true; cost: { amount: string } | { grossAmount: string } } | { ok: false; field: "amount" | "taxRate" } {
   const amount = readTypedAmount(fields.amount);
   if (amount === null || Number(amount) === 0) return { ok: false, field: "amount" };
-  const rate = effectiveTaxRate(fields.taxRate, order.orderTaxRate);
-  if (rate === null) return { ok: false, field: "taxRate" };
-  return { ok: true, amount: toNet(amount, order.grossMode, rate) };
+  if (effectiveTaxRate(fields.taxRate, order.orderTaxRate) === null) return { ok: false, field: "taxRate" };
+  return { ok: true, cost: order.grossMode ? { grossAmount: amount } : { amount } };
 }
 
 /**
@@ -150,7 +147,7 @@ export function additionalCostToSave(
 export type InlinePriceChange =
   | { kind: "unchanged" }
   | { kind: "invalid" }
-  | { kind: "save"; unitPrice: string; lineNetTotal?: string };
+  | { kind: "save"; prices: SentItemPrices };
 
 function readInlineAmount(typed: string, shown: string | null): string | "unchanged" | "invalid" {
   if (!typed.trim()) return "unchanged";
@@ -160,18 +157,18 @@ function readInlineAmount(typed: string, shown: string | null): string | "unchan
 }
 
 /** The unit price cell: a new unit price, from which the server works the line total out again. */
-export function inlineUnitPriceChange(typed: string, item: PricedItem, order: OrderPricing): InlinePriceChange {
+export function inlineUnitPriceChange(typed: string, item: PricedItem, order: EntryMode): InlinePriceChange {
   const amount = readInlineAmount(typed, shownUnitPrice(item, order));
   if (amount === "unchanged" || amount === "invalid") return { kind: amount };
-  return { kind: "save", unitPrice: toNet(amount, order.grossMode, effectiveTaxRate(item.taxRate, order.orderTaxRate) ?? 0) };
+  return { kind: "save", prices: order.grossMode ? { unitGrossPrice: amount } : { unitPrice: amount } };
 }
 
-/** The line total cell: a new line total, and the unit price it gives. */
-export function inlineLineTotalChange(typed: string, item: PricedItem, order: OrderPricing): InlinePriceChange {
+/** The line total cell: a new line total, and the unit price it gives (the server's work for a gross one). */
+export function inlineLineTotalChange(typed: string, item: PricedItem, order: EntryMode): InlinePriceChange {
   const amount = readInlineAmount(typed, shownLineTotal(item, order));
   if (amount === "unchanged" || amount === "invalid") return { kind: amount };
-  const lineNetTotal = toNet(amount, order.grossMode, effectiveTaxRate(item.taxRate, order.orderTaxRate) ?? 0);
-  return { kind: "save", unitPrice: (Number(lineNetTotal) / Number(item.quantity)).toFixed(10), lineNetTotal };
+  if (order.grossMode) return { kind: "save", prices: { lineGrossTotal: amount } };
+  return { kind: "save", prices: { unitPrice: (Number(amount) / Number(item.quantity)).toFixed(10), lineNetTotal: amount } };
 }
 
 /** What of an order line is still to be received, exactly (#593): `"0"` once all of it arrived. */

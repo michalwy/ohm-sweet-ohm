@@ -23,7 +23,7 @@ const gross = (orderTaxRate: string | null) => ({ grossMode: true, orderTaxRate 
 const net = (orderTaxRate: string | null) => ({ grossMode: false, orderTaxRate });
 
 function stored(over: Partial<Parameters<typeof itemPriceFields>[0]> = {}) {
-  return { quantity: "2", unitPrice: "100", lineNetValue: "200.00", lineGrossValue: "200.00", taxRate: "0", ...over };
+  return { quantity: "2", unitPrice: "100", unitGrossPrice: "100.00", lineNetValue: "200.00", lineGrossValue: "200.00", taxRate: "0", ...over };
 }
 
 describe("the tax rate a line is priced with (#590)", () => {
@@ -98,14 +98,44 @@ describe("a typed amount is read in full or refused (#591)", () => {
   test("an item without a price sends none", () => {
     assert.deepEqual(itemPricesToSave({ quantity: "1", unitPrice: "", lineTotal: "", taxRate: "" }, gross("23")), {
       ok: true,
-      unitPrice: null,
-      lineNetTotal: null
+      prices: { unitGrossPrice: null, lineGrossTotal: null }
+    });
+    assert.deepEqual(itemPricesToSave({ quantity: "1", unitPrice: "", lineTotal: "", taxRate: "" }, net("23")), {
+      ok: true,
+      prices: { unitPrice: null, lineNetTotal: null }
+    });
+  });
+});
+
+describe("a gross amount is sent as typed (#607)", () => {
+  const fields = { quantity: "10", unitPrice: "1,50", lineTotal: "15.00", taxRate: "" };
+
+  test("from the item dialog, the additional cost dialog and the inline cells", () => {
+    assert.deepEqual(itemPricesToSave(fields, gross("23")), {
+      ok: true,
+      prices: { unitGrossPrice: "1.50", lineGrossTotal: "15.00" }
+    });
+    assert.deepEqual(additionalCostToSave({ amount: "15,00", taxRate: "" }, gross("23")), { ok: true, cost: { grossAmount: "15.00" } });
+    assert.deepEqual(inlineUnitPriceChange("1,50", stored(), gross("23")), { kind: "save", prices: { unitGrossPrice: "1.50" } });
+    assert.deepEqual(inlineLineTotalChange("15", stored(), gross("23")), { kind: "save", prices: { lineGrossTotal: "15" } });
+  });
+
+  test("in net mode the net one is", () => {
+    assert.deepEqual(itemPricesToSave(fields, net("23")), { ok: true, prices: { unitPrice: "1.50", lineNetTotal: "15.00" } });
+    assert.deepEqual(additionalCostToSave({ amount: "15,00", taxRate: "" }, net("23")), { ok: true, cost: { amount: "15.00" } });
+  });
+
+  test("an item opened and saved with its prices untouched sends the stored net ones", () => {
+    const item = stored({ quantity: "10", unitPrice: "1.2195", unitGrossPrice: "1.50", lineNetValue: "12.20", lineGrossValue: "15.00", taxRate: null });
+    assert.deepEqual(itemPricesToSave(itemPriceFields(item, gross("23")), gross("23"), item), {
+      ok: true,
+      prices: { unitPrice: "1.2195", lineNetTotal: "12.20" }
     });
   });
 });
 
 describe("an inline price cell left as it was opened saves nothing (#595)", () => {
-  const cheap = stored({ quantity: "5000", unitPrice: "0.0003", lineNetValue: "1.70", lineGrossValue: "2.09", taxRate: null });
+  const cheap = stored({ quantity: "5000", unitPrice: "0.0003", unitGrossPrice: "0.0004", lineNetValue: "1.70", lineGrossValue: "2.09", taxRate: null });
 
   for (const order of [gross("23"), net("23")]) {
     test(`${order.grossMode ? "gross" : "net"} mode: the same value, however written, or an emptied cell`, () => {
@@ -120,16 +150,16 @@ describe("an inline price cell left as it was opened saves nothing (#595)", () =
   }
 
   test("a new value is saved, and a new line total brings its unit price", () => {
-    assert.deepEqual(inlineUnitPriceChange("0,001", cheap, net("23")), { kind: "save", unitPrice: "0.001" });
-    assert.deepEqual(inlineLineTotalChange("5", cheap, net("23")), { kind: "save", unitPrice: "0.0010000000", lineNetTotal: "5" });
-    const typed = inlineUnitPriceChange("1.23", cheap, gross("23"));
-    assert.ok(typed.kind === "save");
-    assert.equal(Number(typed.unitPrice), 1);
+    assert.deepEqual(inlineUnitPriceChange("0,001", cheap, net("23")), { kind: "save", prices: { unitPrice: "0.001" } });
+    assert.deepEqual(inlineLineTotalChange("5", cheap, net("23")), {
+      kind: "save",
+      prices: { unitPrice: "0.0010000000", lineNetTotal: "5" }
+    });
   });
 
   test("a first price on an item without one is saved", () => {
-    const unpriced = stored({ unitPrice: null, lineNetValue: null, lineGrossValue: null });
-    assert.deepEqual(inlineUnitPriceChange("0", unpriced, net(null)), { kind: "save", unitPrice: "0" });
+    const unpriced = stored({ unitPrice: null, unitGrossPrice: null, lineNetValue: null, lineGrossValue: null });
+    assert.deepEqual(inlineUnitPriceChange("0", unpriced, net(null)), { kind: "save", prices: { unitPrice: "0" } });
     assert.deepEqual(inlineUnitPriceChange("", unpriced, net(null)), { kind: "unchanged" });
   });
 });
