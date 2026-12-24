@@ -1,0 +1,39 @@
+name: Closing references
+
+# A required check in a workflow of its own (#612), started by pull requests and by nothing else. As a
+# job of `ci.yml` a run started by hand on the branch skipped it, and GitHub takes a skipped required
+# check for green, the newest result on a commit counting: such a run could cover a red one. So no
+# other trigger here, and no condition on the job (docs/agents/branch-protection.md).
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: closing-references-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  closing-references:
+    name: Closing reference check
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pull-requests: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check for closing keywords in PR body and commit messages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ./scripts/check-closing-references.sh
