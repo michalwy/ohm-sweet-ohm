@@ -107,6 +107,17 @@ disagree, the ADR is the decision: fix this file. Read the file for the area as 
   General, the workspace picker or the API (#286); a workspace whose deletion is scheduled is not
   restored.
 
+## Background jobs
+
+- **A new job needs a class**: who waits for it (`interactive`, `soon`, `background`, `housekeeping`;
+  ADR 0017 § *Priorities*). Add its kind to `JOB_KINDS` with a default in `DEFAULT_JOB_CLASS`
+  (`src/server/jobs/jobClasses.ts`), and pass `sendJob` another class when somebody else waits for
+  this one job. Queue and schedule only through `src/server/jobs/jobQueue.ts`.
+- Priority only orders waiting jobs. Cut long `background` and `housekeeping` work into short pieces,
+  or give it a queue of its own, so that it takes no place a higher job needs.
+- Where the result depends on the order of two jobs about one subject, their order wins over the
+  class.
+
 ## Input numbers and action errors
 
 - Server actions return a thrown domain code as it is and anything else as `internal-error`, logged

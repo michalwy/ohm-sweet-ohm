@@ -3,8 +3,10 @@ import "server-only";
 import type { PgBoss } from "pg-boss";
 
 import { instanceTaskDb } from "@/server/db/prisma";
+import { sendJob } from "@/server/jobs/jobQueue";
 import {
   WORKSPACE_DELETION_JOB,
+  deletionJobClass,
   enqueueWorkspaceDeletion,
   type WorkspaceDeletionJobData
 } from "@/server/workspaces/deletionQueue";
@@ -73,10 +75,12 @@ export async function enqueueScheduledWorkspacesWithoutJob(boss: PgBoss): Promis
       continue;
     }
 
-    await boss.send(WORKSPACE_DELETION_JOB, {
-      workspaceId: id,
-      triggeredBy: "scheduled-without-job"
-    } satisfies WorkspaceDeletionJobData);
+    await sendJob(
+      boss,
+      WORKSPACE_DELETION_JOB,
+      { workspaceId: id, triggeredBy: "scheduled-without-job" } satisfies WorkspaceDeletionJobData,
+      deletionJobClass("scheduled-without-job")
+    );
     console.log(JSON.stringify({ event: "workspace-deletion-recovered", workspaceId: id }));
     enqueued += 1;
   }
