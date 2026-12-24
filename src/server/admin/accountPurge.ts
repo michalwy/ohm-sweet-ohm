@@ -1,12 +1,13 @@
 import "server-only";
 
 import { prisma } from "@/server/db/prisma";
+import type { JobKind } from "@/server/jobs/jobClasses";
 
 import { accountPurgeCutoff } from "./accountDeletionPolicy";
 import { purgeAccount } from "./adminUsers";
 
 /** The worker's daily job that purges accounts deleted 30 or more days ago (#513, ADR 0040). */
-export const ACCOUNT_PURGE_JOB = "account-purge";
+export const ACCOUNT_PURGE_JOB = "account-purge" satisfies JobKind;
 /** Daily at 02:30 UTC, after the workspace retention sweep. */
 export const ACCOUNT_PURGE_CRON = "30 2 * * *";
 

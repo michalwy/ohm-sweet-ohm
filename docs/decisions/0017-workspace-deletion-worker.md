@@ -41,6 +41,27 @@ A `deletionScheduledAt` timestamp is added to the `Workspace` model. Setting thi
 - `enqueueWorkspaceDeletion`: returns early if `deletionScheduledAt` is already set — does not enqueue a second job.
 - `executeWorkspaceDeletion`: returns early if the workspace no longer exists, or if `deletionScheduledAt` is null.
 
+## Priorities (#617, 2026-12-24)
+
+Every job has a class that says who waits for it, and a free worker takes the highest first, then the oldest. The owner decided the classes, their limits and these assignments.
+
+| Class | Who waits | Higher classes may hold it back for at most | Jobs today |
+| --- | --- | --- | --- |
+| `interactive` | a person, looking at the screen | – | none |
+| `soon` | a person, but not at the screen | 10 minutes | none |
+| `background` | nobody | 1 hour | `workspace-deletion` asked for by a workspace or instance administrator |
+| `housekeeping` | nobody, and nobody would miss it for a day | 24 hours | `workspace-deletion` queued by the nightly sweep, `retention-check`, `account-purge`, `feedback-fix-delivery` |
+
+- **The class follows who waits for this job.** Each kind has a default (`DEFAULT_JOB_CLASS`, `src/server/jobs/jobClasses.ts`; a kind without one does not compile), and `sendJob` takes another. The app queues and schedules only through `src/server/jobs/jobQueue.ts`.
+- **The class is the job's pg-boss `priority`.** Queues need no order between them: each has its own place in the worker.
+- **A job does not wait for higher classes past its limit.** The worker checks the waiting jobs at its start and every minute, and raises one that is due above every class, a minute before the limit. Among raised jobs the lower class goes first, so that a long line of old `background` jobs cannot hold a `housekeeping` one back past its own limit; then the oldest. The wait counts from when the job was queued, delayed or last failed. The limit covers only the wait higher classes cause, not a queue longer than the worker manages or the job in hand.
+- **A retry keeps its class.** A raised job says its class by its priority, and one that fails starts its wait again.
+- **Updating:** a job queued without a class (priority 0, by the release before) runs as before; the worker gives it its class, for a deletion by who triggered it.
+- **Order of subjects:** no two of today's jobs depend on each other's order. Where two ever do, their order wins over the class.
+- **Low jobs are not cut up:** a workspace is deleted completely or not at all, and `account-purge` is one run. Each holds only its own queue's place.
+
+No migration of the app's schema: pg-boss's tables already have the priority.
+
 ## Consequences
 
 - **New npm dependency**: `pg-boss` is added as a production dependency. pg-boss creates its own schema tables in the application's PostgreSQL database on first start.

@@ -3,8 +3,14 @@ import type { PgBoss } from "pg-boss";
 import { ACCOUNT_PURGE_CRON, ACCOUNT_PURGE_JOB, purgeDeletedAccounts } from "@/server/admin/accountPurge";
 import { getPgBoss } from "@/server/db/pgBoss";
 import { deliverFeedbackFixes } from "@/server/feedback/feedbackReports";
+import { JOB_KINDS, type JobKind } from "@/server/jobs/jobClasses";
+import { raiseOverdueJobs, scheduleJob, sendJob } from "@/server/jobs/jobQueue";
 import { executeWorkspaceDeletion } from "@/server/workspaces/deletionMutations";
-import { WORKSPACE_DELETION_JOB, type WorkspaceDeletionJobData } from "@/server/workspaces/deletionQueue";
+import {
+  WORKSPACE_DELETION_JOB,
+  deletionJobClass,
+  type WorkspaceDeletionJobData
+} from "@/server/workspaces/deletionQueue";
 import { enqueueExpiredArchivedWorkspaces } from "@/server/workspaces/retentionSweep";
 
 /**
@@ -23,8 +29,13 @@ import { enqueueExpiredArchivedWorkspaces } from "@/server/workspaces/retentionS
 /** How long a stopping worker lets its jobs in hand finish; below the stop grace period of the compose file. */
 export const WORKER_STOP_TIMEOUT_MS = Number(process.env.OSO_WORKER_STOP_TIMEOUT_MS) || 25_000;
 
-const RETENTION_CHECK_JOB = "retention-check";
-const FEEDBACK_DELIVERY_JOB = "feedback-fix-delivery";
+const RETENTION_CHECK_JOB = "retention-check" satisfies JobKind;
+const FEEDBACK_DELIVERY_JOB = "feedback-fix-delivery" satisfies JobKind;
+
+/** How often the worker raises the jobs that have waited their class's limit (#617). */
+const RAISE_INTERVAL_MS = 60_000;
+
+const raiseTimers = new WeakMap<PgBoss, NodeJS.Timeout>();
 
 /** Registers the queues a worker serves on a started queue. */
 export type WorkerQueues = (boss: PgBoss) => Promise<void>;
@@ -48,7 +59,7 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(WORKSPACE_DELETION_JOB);
 
   await boss.createQueue(RETENTION_CHECK_JOB);
-  await boss.schedule(RETENTION_CHECK_JOB, "0 2 * * *", {});
+  await scheduleJob(boss, RETENTION_CHECK_JOB, "0 2 * * *");
 
   await boss.work(RETENTION_CHECK_JOB, async () => {
     const count = await enqueueExpiredArchivedWorkspaces(boss);
@@ -57,7 +68,7 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
 
   // Accounts deleted 30 or more days ago are purged (#513, ADR 0040).
   await boss.createQueue(ACCOUNT_PURGE_JOB);
-  await boss.schedule(ACCOUNT_PURGE_JOB, ACCOUNT_PURGE_CRON, {});
+  await scheduleJob(boss, ACCOUNT_PURGE_JOB, ACCOUNT_PURGE_CRON);
 
   await boss.work(ACCOUNT_PURGE_JOB, async () => {
     const purged = await purgeDeletedAccounts();
@@ -67,12 +78,12 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   // Feedback fixes this build contains become "Done" for their reporters (#514, ADR 0041): once
   // when the worker starts, which every deploy does, and daily after that.
   await boss.createQueue(FEEDBACK_DELIVERY_JOB);
-  await boss.schedule(FEEDBACK_DELIVERY_JOB, "45 2 * * *", {});
+  await scheduleJob(boss, FEEDBACK_DELIVERY_JOB, "45 2 * * *");
   await boss.work(FEEDBACK_DELIVERY_JOB, async () => {
     const delivered = await deliverFeedbackFixes();
     console.log(JSON.stringify({ event: "feedback-fix-delivery-complete", deliveredCount: delivered }));
   });
-  await boss.send(FEEDBACK_DELIVERY_JOB, {});
+  await sendJob(boss, FEEDBACK_DELIVERY_JOB, {});
 
   const allJobs = await boss.findJobs<WorkspaceDeletionJobData>(WORKSPACE_DELETION_JOB);
   const failedIds = allJobs.filter((j) => j.state === "failed").map((j) => j.id);
@@ -80,6 +91,17 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
     await boss.retry(WORKSPACE_DELETION_JOB, failedIds);
     console.log(JSON.stringify({ event: "failed-jobs-rescheduled", count: failedIds.length, ids: failedIds }));
   }
+
+  // Before the first deletion is taken, so that those queued without a class or retried are in order.
+  await raiseAllOverdueJobs(boss);
+  raiseTimers.set(
+    boss,
+    setInterval(() => {
+      raiseAllOverdueJobs(boss).catch((err) => {
+        console.error(JSON.stringify({ event: "job-priority-raise-failed", error: String(err) }));
+      });
+    }, RAISE_INTERVAL_MS)
+  );
 
   await boss.work<WorkspaceDeletionJobData>(WORKSPACE_DELETION_JOB, async (jobs) => {
     for (const job of jobs) {
@@ -95,12 +117,26 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   });
 }
 
+/** Puts the waiting jobs of every queue in the order of their classes and their wait (#617). */
+export async function raiseAllOverdueJobs(boss: PgBoss): Promise<void> {
+  for (const kind of JOB_KINDS) {
+    if (kind === WORKSPACE_DELETION_JOB) {
+      await raiseOverdueJobs<WorkspaceDeletionJobData>(boss, kind, RAISE_INTERVAL_MS, (data) =>
+        deletionJobClass(data.triggeredBy)
+      );
+    } else {
+      await raiseOverdueJobs(boss, kind, RAISE_INTERVAL_MS);
+    }
+  }
+}
+
 /**
  * Stops the worker cleanly: no new jobs, the jobs in hand finish (up to `timeoutMs`), any still
  * running are given back to the queue, and the connection closes.
  */
 export async function stopWorker(boss: PgBoss, timeoutMs: number = WORKER_STOP_TIMEOUT_MS): Promise<void> {
   console.log(JSON.stringify({ event: "worker-stopping", timeoutMs }));
+  clearInterval(raiseTimers.get(boss));
   await boss.stop({ graceful: true, timeout: timeoutMs });
   console.log(JSON.stringify({ event: "worker-stopped" }));
 }
