@@ -140,21 +140,32 @@ describe("CI workflow", () => {
     .flatMap((r: { parameters: { required_status_checks: { context: string }[] } }) =>
       r.parameters.required_status_checks.map((c) => c.context),
     );
-  const jobs = new Map(
-    childrenOf(ci, "jobs").map((key) => [ci[ci.indexOf(`  ${key}:`) + 1].replace(/^ {4}name: /, ""), job(ci, key)]),
-  );
-
-  it("has a job for every check a pull request needs", () => {
-    assert.ok(required.length > 1);
-    assert.deepEqual(
-      required.filter((name) => !jobs.has(name)),
-      [],
+  const jobsOf = (lines: string[]) =>
+    new Map(
+      childrenOf(lines, "jobs").map((key) => [
+        lines[lines.indexOf(`  ${key}:`) + 1].replace(/^ {4}name: /, ""),
+        job(lines, key),
+      ]),
     );
+  const jobs = jobsOf(ci);
+  const closing = read("closing-references.yml");
+
+  it("has one job for every check a pull request needs", () => {
+    assert.ok(required.length > 1);
+    const names = readdirSync(workflows).flatMap((file) => [...jobsOf(read(file)).keys()]);
+    for (const name of required) assert.equal(names.filter((other) => other === name).length, 1, name);
   });
 
-  // GitHub takes a skipped required check for a green one.
-  it("skips a suite only when main's look for a tested tree says so", () => {
-    for (const name of required.filter((name) => name !== "Closing reference check")) {
+  // GitHub takes a skipped required check for a green one, and the newest result on a commit counts. So
+  // a run started by hand on a pull request's branch must run every required check it has a job for.
+  it("skips a required check only when main's look for a tested tree says so, never in a run by hand", () => {
+    assert.ok(childrenOf(ci, "on").includes("workflow_dispatch"));
+    const here = required.filter((name) => jobs.has(name));
+    assert.deepEqual(
+      required.filter((name) => !jobs.has(name)),
+      ["Closing reference check"],
+    );
+    for (const name of here) {
       assert.ok(
         jobs.get(name)?.includes("needs: [tree] if: ${{ !cancelled() && needs.tree.outputs.tested != 'true' }} runs-on:"),
         name,
@@ -163,6 +174,17 @@ describe("CI workflow", () => {
     const tree = jobs.get("Tested tree") ?? "";
     assert.ok(tree.includes("tested: ${{ steps.find.outputs.tested }}"));
     assert.ok(tree.includes("id: find if: github.event_name == 'push' && github.ref == 'refs/heads/main' env:"));
+  });
+
+  it("checks closing references on every pull request and in no other run (#612)", () => {
+    const start = closing.indexOf("on:");
+    assert.deepEqual(
+      closing.slice(start, closing.indexOf("permissions:")).filter((line) => line.trim() !== ""),
+      ["on:", "  pull_request:"],
+    );
+    const check = jobsOf(closing).get("Closing reference check") ?? "";
+    assert.ok(check.includes("run: ./scripts/check-closing-references.sh"));
+    assert.doesNotMatch(check, /\b(if|needs|continue-on-error):/);
   });
 
   it("does not run for a tag", () => {

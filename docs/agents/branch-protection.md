@@ -61,8 +61,8 @@ how the app starts needs it, and runs `Container image` by hand on the branch
 says there, also when it fails.
 
 **A required check must never be skipped on a pull request**: GitHub takes a skipped one for a green
-one. The suites' `if:` in `ci.yml` can be false only after a push to `main`, and
-`tests/unit/release-workflow.test.ts` holds that.
+one, and the newest result on a commit counts, a run started by hand included. The suites' `if:` in
+`ci.yml` can be false only after a push to `main`, and `tests/unit/release-workflow.test.ts` holds that.
 
 `Ruleset drift (advisory)` *could* run on every pull request and deliberately is not required — see
 the drift check below.
@@ -75,6 +75,12 @@ and the mistake it catches — a closing keyword that makes GitHub close an issu
 anyone verified the work — is one that every convention outside this repository teaches, so it has to
 be enforced rather than remembered. Pull requests whose last CI run predates the job (it was added
 2026-09-07) have no result for it and need a fresh push (a rebase) before they can merge.
+
+**It is a workflow of its own**, `closing-references.yml`, started by pull requests only (the owner,
+2026-12-24, #612). Until then it was a job of `ci.yml`, which can also be started by hand on any branch.
+Such a run has no pull request to read, so it skipped the job, and that newer, skipped result could cover
+a red one: the pull request could then merge with a closing keyword in it. Now a run by hand has no job
+of that name and leaves the result as it was.
 
 ## The artifacts and the drift check
 
