@@ -5,7 +5,7 @@ more GitHub issues. **It writes no code and touches no branch.**
 
 Since 2026-11-23 this is one of the two roles of the **project conversation**, the single router of
 the Claude Code Project; the other is backlog review ([`backlog-review.md`](backlog-review.md),
-[`collaboration.md`](collaboration.md) § *One router*). It is the only place issues are filed: a
+[`collaboration.md`](collaboration.md) § *The kinds of session*). It is the only place issues are filed: a
 thread reports what it found instead. An issue it writes is the **whole brief** of the cloud thread
 that will take it, and that thread asks the owner nothing — so what the issue does not settle, a
 thread settles on its own.

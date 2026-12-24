@@ -45,7 +45,7 @@ import {
  * never reads, lists, changes or deletes anything of workspace B, whatever credential they use
  * (a personal API token, a connected app, the browser session) and whatever identifiers they name.
  * The probes, and how each is judged, are in `isolation/operationProbes.ts`; how to add one for a
- * new path is in `docs/agents/testing.md` § *Workspace isolation*.
+ * new path is in `docs/agents/isolation-tests.md` § *Workspace isolation*.
  */
 
 // In-app feedback is off by default (#546); the suite probes it switched on, where it reaches the most.

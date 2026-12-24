@@ -178,7 +178,7 @@ import {
  * document can be built and validated in a unit test. Each area issue adds its endpoints here and a
  * route file under `src/app/api/v1/` that serves the same operation through `restOperation`.
  *
- * Conventions (`docs/agents/architecture.md` § *REST API*):
+ * Conventions (`docs/agents/api-and-mcp.md` § *REST endpoints and MCP tools*):
  * - `path` is relative to `/api/v1`, with OpenAPI `{param}` placeholders, each an input field of
  *   the operation; its route file is under the matching `[param]` folder;
  * - a `get` endpoint reads its input from the query string, every other method from a JSON body;
