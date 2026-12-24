@@ -117,6 +117,10 @@ disagree, the ADR is the decision: fix this file. Read the file for the area as 
   or give it a queue of its own, so that it takes no place a higher job needs.
 - Where the result depends on the order of two jobs about one subject, their order wins over the
   class.
+- **The worker never loads the sign-in library** (`better-auth`, `src/server/auth/auth.ts`), through
+  any module: with an external provider it asks the provider for its discovery document as it loads
+  (#619). Keep what needs a session in a module of its own (`instanceAdminSession.ts`);
+  `worker-sign-in-library.serial.ts` fails otherwise.
 
 ## Input numbers and action errors
 
