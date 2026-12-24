@@ -3,7 +3,7 @@
 Backlog review answers one question: **what should be worked on next, and how should it be grouped?**
 Since 2026-11-23 it is one of the two roles of the **project conversation**, the single router of
 the Claude Code Project — the other is the backlog manager
-([`backlog-manager.md`](backlog-manager.md), [`collaboration.md`](collaboration.md) § *One router*).
+([`backlog-manager.md`](backlog-manager.md), [`collaboration.md`](collaboration.md) § *The kinds of session*).
 
 It used to propose a queue and wait for the owner to start sessions. **Now it starts them** (the
 owner, 2026-11-23): one cloud thread per **ready** issue, highest priority first, **without asking
@@ -62,29 +62,15 @@ fills a gap, it is never what the queue is made of.
 
 **Group by whether one issue has to point at what another is moving** — not merely by whether they
 land in the same file section. Issues that do share a file go to **one** thread, which holds them all
-([`collaboration.md`](collaboration.md) § *One session owns its issues*). **Small, related issues from
+([`collaboration.md`](collaboration.md) § *The kinds of session*). **Small, related issues from
 the same area are bundled into one thread as well** (the owner, 2026-11-23, #247) — a thread's
 context costs the same whether it carries one small issue or three. Each keeps its own `Refs #NNN`
 and closing comment.
 
-**Every thread is told, and nothing else is its brief:**
-
-- the issue number (or numbers), and its role — task or release;
-- that it opens one pull request with `Refs #NNN` and never a closing keyword;
-- that it **asks the owner nothing**: an undecided point gets the most reasonable reading, recorded
-  in the pull request under *Decisions taken without the owner*;
-- that `gh issue`, `gh pr`, `gh run` and `gh release` do not work in a cloud thread — use `gh api`
-  (REST) or the built-in GitHub tools ([`collaboration.md`](collaboration.md) § *GitHub from a cloud
-  thread*);
-- that it **never deploys**;
-- that a task thread **waits for CI with one call** (`scripts/ci/wait-for-checks.sh <PR>`), runs the
-  guardrail checklist, records it in the pull request, **merges its own pull request**, reads
-  `main`'s run and closes the issue — or, when a guardrail is crossed without the owner's recorded
-  decision, does not merge and reports ([`merge-checklist.md`](merge-checklist.md));
-- that its **final reply is at most 5 lines**: the result, the link, a question if there is one.
-
-The issue is the specification; do not restate it in the brief, where it would drift from the
-issue.
+**What every thread is told** is the list in
+[`project-instructions.md`](../project-instructions.md) § *What every thread is told*, and nothing else is
+its brief. The issue is the specification; do not restate it in the brief, where it would drift from the
+issue. The rules themselves reach the thread through `AGENTS.md`.
 
 **There are no reviewer threads** (the owner, 2026-11-23, #247): the author merges. **After every
 merge or closed issue**, measure again and start what became ready.

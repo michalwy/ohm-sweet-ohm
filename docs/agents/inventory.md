@@ -1,0 +1,65 @@
+# Parts, stock and builds
+
+The rules of [`architecture.md`](architecture.md) come first; these are the area's own.
+
+- Manufacturers are workspace-scoped organizations with a `manufacturer` role, not a
+  manufacturer-only table (ADR 0009). Do not infer supplier, buyer, purchase or pricing behavior from
+  this model.
+- Category attributes (ADR 0011): attributes are workspace-scoped dictionary records; category
+  attachments/overrides define defaults, sort order and `isPrimary`; a category's `valueAttributeId`
+  controls the parts-list Value column; all attributes are optional.
+- A part form's effective attribute set is the primary category's attributes plus the secondary
+  category's, deduplicated by attribute id. When an attribute appears in both, the primary category's
+  configuration always wins. The parts-list Value column comes only from the primary category's
+  effective `valueAttributeId`.
+- Part attribute values survive category changes. Removing a local attribute attachment or changing a
+  part's primary or secondary category must not delete existing `PartAttributeValue` records; if the
+  attribute becomes effective for that part again, reuse the saved value.
+- When a local category attribute attachment overrides an inherited one, detaching the local
+  attachment reveals the inherited effective attribute instead of removing that attribute from the
+  category.
+- Per-location stock (ADR 0034, #378): `PartLocationStock` is derived from `InventoryEntry` and never
+  edited on its own. Whatever writes an `InventoryEntry` calls `applyMovementToLocationStock` in the
+  same transaction (`applyMovementsToLocationStock` for a batch, #379); read balances with
+  `getPartLocationBalancesWithDb`, never by summing the history.
+- Archived parts (#410): a part with stock or any `InventoryEntry` is never deleted, only archived
+  (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). A new part list,
+  search or picker reads through `getPartsListPage`, whose archived filter hides archived parts by
+  default; a by-id read (pinned part, `get_part`, a link) still returns one. Archiving changes no
+  stock, history or record that refers to the part.
+- Archived locations (ADR 0013): a location can be archived only when stock is zero for every part;
+  archived locations stay visible in stock read views and cannot be used in new stock movements.
+- Default locations (#37, #39): a part's own `defaultLocationId` wins; a part with none falls back to
+  the workspace's `Workspace.defaultLocationId` (Settings → Inventory). Both must name a non-archived
+  location of the same workspace when set, and a location that either names cannot be deleted
+  (`location-in-use`). Pickers resolve the preselection with `resolvePreselectedLocationId`
+  (`src/lib/defaultLocation.ts`): the receive-order dialog and a build's output location.
+- Build mutations (ADR 0021, #371): a new one runs in `runBuildTransaction` and calls
+  `lockBuildOrThrow` before it reads the build's state or rows, then locks parts; never check a
+  build's state outside its transaction. Refusals are thrown as `BuildActionError`; anything that is
+  not a domain code is logged and returned as the action's fixed `…-failed` code, never as its text
+  (#379).
+- Work that grows with a build is written in batches (#379): starting a build and assembling rows
+  send a number of statements that grows with neither the designators nor the parts — the
+  assignment rows in one `createMany`, the issues through `issueQuantitiesWithinTx` (one `ISSUE` per
+  designator, of the row's quantity, ADR 0024, ADR 0036), part counters through `groupByAmount` (one `updateMany` per distinct
+  quantity). A new build or stock path does not loop a statement over rows or parts.
+  `tests/integration/build-large.test.ts` counts the statements. The few transactions whose work
+  still grows with the input (starting, assembling, receiving an order) take
+  `LARGE_TRANSACTION_OPTIONS` (30 s) instead of Prisma's 5 s.
+- **Stock integrity report (#422; a workspace's since #547)** — `getStockIntegrityReport`
+  (`src/server/inventory/stockIntegrity.ts`, page `/w/<slug>/settings/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
+  only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,
+  `reservedQty`, `inProductionQty`, `PartLocationStock.quantity`, plus negative stored location
+  balances and draft/ordered orders whose items are all received; since #462 also stored numbers
+  that are NaN (the tables and columns are listed in `NUMBER_COLUMNS`: a new stored decimal column
+  belongs there), locations holding less than started builds reserve there, and started builds'
+  reservations without a location. Its file comment holds the
+  definition of each quantity; **a change to what a mutation adds to or takes from one of these
+  quantities (a new order status, partial build receipts, fractional reservations…) changes that
+  definition too, in the same task**, or the report lists every row of the new kind as drift.
+  It reads one workspace's rows only, and only for that workspace's administrators, as its settings
+  are (the owner, 2026-12-18, #547: it left the instance administration panel): the settings page
+  (session `admin`), `GET /inventory/stock-integrity` and the MCP tool `get_stock_integrity_report`
+  (token `workspace:read` and the user's administrative role, `workspace-requires-admin`). Read-only;
+  a repair would rewrite data and needs the owner's decision.

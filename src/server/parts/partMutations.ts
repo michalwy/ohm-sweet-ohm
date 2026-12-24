@@ -32,7 +32,7 @@ import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
  * `invalid-minimum-stock` (not a number, negative, or a fraction for a part that is not divisible),
  * `invalid-attribute-value`, `invalid-attribute`; anything else is unexpected and rethrown as it is.
  *
- * Part attribute values survive category changes (`docs/agents/architecture.md`): only attributes
+ * Part attribute values survive category changes (`docs/agents/inventory.md`): only attributes
  * effective for the part's categories are ever written or cleared, so a value of an attribute that
  * stops being effective stays stored and comes back when the attribute does.
  */

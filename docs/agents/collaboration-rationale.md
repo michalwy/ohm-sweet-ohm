@@ -59,6 +59,11 @@ The same decision set the other usage rules: a thread waits for CI with one call
 (`scripts/ci/wait-for-checks.sh`) instead of a model turn per poll; a final reply is at most five
 lines; small related issues share a thread; threads are not capped (the owner lifted the limit of three on 2026-12-16).
 
+**The rules were written three times** (`AGENTS.md`, `collaboration.md`, the checklist) until
+2026-12-24, when each got one place: `AGENTS.md` holds every rule a task needs, `collaboration.md` and
+`merge-checklist.md` how to carry it out, and `architecture.md` and `testing.md` were split by what a
+task touches. A thread paid for every copy on every turn, since all it has read stays in its context.
+
 Until #247 merged, the bootstrap rule held: a pull request merged only on the owner's word in the
 project conversation.
 

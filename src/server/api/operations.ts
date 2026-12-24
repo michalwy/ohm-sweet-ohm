@@ -11,7 +11,7 @@ import type { PermissionKey } from "@/server/access-control/permissions";
  * definitions derive their JSON Schemas (`getOperationJsonSchemas`). Server actions validate their
  * input through the same schema, so the UI, REST and MCP cannot accept different shapes.
  *
- * Conventions (`docs/agents/architecture.md` § *Operation schemas*):
+ * Conventions (`docs/agents/api-and-mcp.md` § *Operation schemas*):
  * - `name` is the stable MCP tool name, snake_case, verb first (`list_units`); never renamed.
  * - the input never carries the workspace: it comes from the actor (session slug or token).
  * - every field has a `.describe()`; agents read the descriptions.
