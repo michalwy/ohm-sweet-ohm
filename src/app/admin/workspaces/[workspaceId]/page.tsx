@@ -15,7 +15,7 @@ import { AttachUserToWorkspace, MemberRowActions, WorkspaceLifecycleActions } fr
 import { WorkspaceStateLabel } from "@/app/admin/workspace-state-label";
 import { formatBytes } from "@/lib/formatBytes";
 import { getAdminWorkspace } from "@/server/admin/adminWorkspaces";
-import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
+import { getSessionInstanceAdmin } from "@/server/admin/instanceAdminSession";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getRetentionDays } from "@/server/workspaces/retentionConfig";
 

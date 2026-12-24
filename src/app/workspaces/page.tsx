@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
+import { getSessionInstanceAdmin } from "@/server/admin/instanceAdminSession";
 import { signOut } from "@/server/auth/actions";
 import {
   getCurrentSession,

@@ -20,7 +20,7 @@ import { getStorageUsage } from "@/server/admin/adminStorage";
 import { listAdminUsers } from "@/server/admin/adminUsers";
 import { countAdminWorkspaces } from "@/server/admin/adminWorkspaces";
 import { countNewFeedbackReports } from "@/server/feedback/feedbackReports";
-import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
+import { getSessionInstanceAdmin } from "@/server/admin/instanceAdminSession";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getRegistrationState } from "@/server/auth/registration";
 import { listUsableSignUpInvitations } from "@/server/auth/signUpInvitations";

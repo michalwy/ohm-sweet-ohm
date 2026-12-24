@@ -15,7 +15,7 @@ import {
 import { WorkspaceStateLabel } from "@/app/admin/workspace-state-label";
 import { formatBytes } from "@/lib/formatBytes";
 import { listAdminWorkspaces, type AdminWorkspaceFilter } from "@/server/admin/adminWorkspaces";
-import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
+import { getSessionInstanceAdmin } from "@/server/admin/instanceAdminSession";
 import { getCurrentSession } from "@/server/auth/currentContext";
 
 export const dynamic = "force-dynamic";

@@ -18,7 +18,7 @@ import { ACCOUNT_RESTORE_DAYS } from "@/server/admin/accountDeletionPolicy";
 import { getStorageUsage } from "@/server/admin/adminStorage";
 import { getAdminUser } from "@/server/admin/adminUsers";
 import { listAttachableWorkspaces } from "@/server/admin/adminWorkspaces";
-import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
+import { getSessionInstanceAdmin } from "@/server/admin/instanceAdminSession";
 import { getCurrentSession } from "@/server/auth/currentContext";
 
 export const dynamic = "force-dynamic";

@@ -10,7 +10,7 @@ import {
   adminTdClass,
   adminThClass
 } from "@/app/admin/admin-header";
-import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
+import { getSessionInstanceAdmin } from "@/server/admin/instanceAdminSession";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { FEEDBACK_STATUSES } from "@/server/feedback/feedbackPolicy";
 import { listFeedbackReports } from "@/server/feedback/feedbackReports";

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { adminCopy as copy } from "@/app/admin/admin-copy";
 import { AdminHeader, adminCardClass, adminPageClass } from "@/app/admin/admin-header";
 import { FeedbackCommentForm, FeedbackTriageForm } from "@/app/admin/feedback-triage-form";
-import { getSessionInstanceAdmin } from "@/server/admin/instanceAdmin";
+import { getSessionInstanceAdmin } from "@/server/admin/instanceAdminSession";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { feedbackAttachmentPath } from "@/server/feedback/feedbackAttachmentPaths";
 import { getFeedbackReport } from "@/server/feedback/feedbackReports";

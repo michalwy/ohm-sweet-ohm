@@ -1,9 +1,7 @@
 import "server-only";
 
-import type { User } from "@/generated/prisma/client";
 import type { UserActor } from "@/server/access-control/actor";
 import { actorHasPermission } from "@/server/access-control/actor";
-import { getCurrentSession } from "@/server/auth/currentContext";
 import { isExternalIdentity } from "@/server/auth/identitySource";
 import { prisma } from "@/server/db/prisma";
 
@@ -17,6 +15,10 @@ import { isInstanceAdministrator } from "./instanceAdminPolicy";
  * In external identity mode nobody is (ADR 0045 § 9): the flag is not read and "the first account
  * is the administrator" does not apply, so the panel is not found and the admin tools are neither
  * listed nor callable. Such an installation is administered outside the app.
+ *
+ * Nothing here may load the sign-in library: the worker's account purge imports this module, and the
+ * library asks an external provider for its discovery document as soon as it loads (#619). The check
+ * of who is signed in is in `instanceAdminSession.ts`.
  */
 export async function isInstanceAdmin(userId: string): Promise<boolean> {
   return (await getInstanceAdminChecker())(userId);
@@ -37,17 +39,6 @@ export async function getInstanceAdminChecker(): Promise<(userId: string) => boo
   ]);
 
   return (userId) => isInstanceAdministrator({ userId, flagged, oldest });
-}
-
-/** The signed-in user when they are an instance administrator; null otherwise (or signed out). */
-export async function getSessionInstanceAdmin(): Promise<Pick<User, "id" | "email" | "name"> | null> {
-  const session = await getCurrentSession();
-
-  if (!session || !(await isInstanceAdmin(session.user.id))) {
-    return null;
-  }
-
-  return { id: session.user.id, email: session.user.email, name: session.user.name };
 }
 
 /**
