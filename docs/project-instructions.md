@@ -101,7 +101,7 @@ authentication, DigiKey and TME) you take to the owner. Renovate pull requests g
 ## Infrastructure changes
 
 Hosting, DNS, access rules and the servers the app runs on are not changed from this project. When the
-app needs such a change, **report it as an issue in `michalwy/homelab`** (template "Infra request",
+app needs such a change, **report it as an issue in `michalwy/infra-requests`** (title "Infra request: …",
 label `infra-request`) and keep every detail in that issue, never in this public repository (the owner,
 2026-11-30). Never put secrets in it.
 
