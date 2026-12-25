@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { PAGE_TOO_OLD } from "@/lib/pageBuild";
 import { setRegistrationOpen } from "@/server/auth/registration";
 import {
   createSignUpInvitation,
@@ -66,6 +67,7 @@ export type AdminActionError =
   | "role-not-in-workspace"
   | "workspace-requires-admin"
   | "invitation-not-found"
+  | typeof PAGE_TOO_OLD
   | "unavailable";
 
 export type AdminActionResult<T> = { ok: true; data: T } | { ok: false; error: AdminActionError };

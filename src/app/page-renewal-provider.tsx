@@ -24,6 +24,7 @@ const LAST_RELOAD_KEY = "oso:page-renewed-at";
 function createClientWithRenewal(notify: (notice: PageNotice) => void) {
   // Fields somebody typed in or chose from, while they are on the page. A field whose value survives a
   // reload by itself (a filter, kept in the address) is under `data-reload-safe` and does not count.
+  // What is shown only once, such as a link, is under `data-shown-once` and counts while it is there.
   const editedFields = new Set<Element>();
 
   function forgetRemovedFields() {
@@ -44,7 +45,7 @@ function createClientWithRenewal(notify: (notice: PageNotice) => void) {
       forgetRemovedFields();
       return (
         editedFields.size > 0 ||
-        document.querySelector("dialog[open]") !== null ||
+        document.querySelector("dialog[open], [data-shown-once]") !== null ||
         queryClient.isMutating() > 0
       );
     },

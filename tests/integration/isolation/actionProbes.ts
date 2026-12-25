@@ -28,6 +28,7 @@ import * as displayPreferences from "../../../src/server/user/displayPreferences
 import * as workspaceActions from "../../../src/server/workspaces/actions";
 import * as inventoryDefaults from "../../../src/server/workspaces/inventoryDefaults";
 import * as orderingDefaults from "../../../src/server/workspaces/orderingDefaults";
+import { PAGE_BUILD } from "../../../src/lib/pageBuild";
 import type { ProbeContext } from "./operationProbes";
 
 /**
@@ -157,19 +158,22 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
       ({ id }) => [{ workspaceId: id("workspaceId"), userId: id("userId") }],
       { refusals: ADMIN_REFUSAL }
     ),
-    createInvitationAction: userProbe(adminActions.createInvitationAction, ({ fresh }) => [fresh("note")], {
-      refusals: ADMIN_REFUSAL
-    }),
+    createSignUpInvitationAction: userProbe(
+      adminActions.createSignUpInvitationAction,
+      ({ fresh }) => [{ note: fresh("note"), pageBuild: PAGE_BUILD }],
+      { refusals: ADMIN_REFUSAL }
+    ),
     revokeInvitationAction: userProbe(adminActions.revokeInvitationAction, ({ id }) => [id("tokenId")], {
       refusals: ADMIN_REFUSAL
     })
   },
   "src/server/api-tokens/apiTokenActions.ts": {
-    createApiTokenAction: userProbe(apiTokenActions.createApiTokenAction, ({ id, fresh }) => [
+    issueApiTokenAction: userProbe(apiTokenActions.issueApiTokenAction, ({ id, fresh }) => [
       {
         name: fresh("Token"),
         workspaceIds: [id("workspaceId")],
-        access: "read-only" as const
+        access: "read-only" as const,
+        pageBuild: PAGE_BUILD
       }
     ]),
     revokeApiTokenAction: userProbe(apiTokenActions.revokeApiTokenAction, ({ id }) => [id("tokenId")])
@@ -1161,8 +1165,8 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
     getWorkspaceMembersForSettings: probe(memberActions.getWorkspaceMembersForSettings, (_c, workspaceSlug) => [
       { workspaceSlug }
     ]),
-    inviteWorkspaceMemberAction: probe(memberActions.inviteWorkspaceMemberAction, ({ fresh }, workspaceSlug) => [
-      { workspaceSlug, email: `${fresh("invitee").replaceAll(" ", ".")}@example.test`, roles: ["reader"] }
+    inviteMemberAction: probe(memberActions.inviteMemberAction, ({ fresh }, workspaceSlug) => [
+      { workspaceSlug, email: `${fresh("invitee").replaceAll(" ", ".")}@example.test`, roles: ["reader"], pageBuild: PAGE_BUILD }
     ]),
     cancelWorkspaceInvitationAction: probe(
       memberActions.cancelWorkspaceInvitationAction,

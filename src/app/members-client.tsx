@@ -6,10 +6,12 @@ import { useMutation } from "@tanstack/react-query";
 import { DateDisplay } from "@/app/date-display";
 import { DeleteConfirmationDialog } from "@/app/dialog-shell";
 import { membersCopy } from "@/app/members-copy";
+import { usePageRenewal } from "@/app/page-renewal-provider";
+import { PAGE_BUILD, PAGE_TOO_OLD } from "@/lib/pageBuild";
 import {
   cancelWorkspaceInvitationAction,
   getWorkspaceMembersForSettings,
-  inviteWorkspaceMemberAction,
+  inviteMemberAction,
   removeWorkspaceMemberAction,
   setWorkspaceMemberRolesAction,
   type MemberActionResult
@@ -161,6 +163,7 @@ export function MembersClient({ workspaceSlug, currentUserId, canManage, externa
   const [copied, setCopied] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<WorkspaceMemberView | null>(null);
   const [cancelTarget, setCancelTarget] = useState<WorkspaceInvitationView | null>(null);
+  const renewal = usePageRenewal();
 
   async function refresh() {
     const result = await getWorkspaceMembersForSettings({ workspaceSlug });
@@ -173,6 +176,11 @@ export function MembersClient({ workspaceSlug, currentUserId, canManage, externa
   }
 
   async function handle<T>(result: MemberActionResult<T>, after?: (data: T) => void) {
+    if (!result.ok && result.error === PAGE_TOO_OLD) {
+      renewal.saveRefusedAsTooOld();
+      return;
+    }
+
     if (!result.ok) {
       setError(errorText(result.error));
       return;
@@ -184,7 +192,7 @@ export function MembersClient({ workspaceSlug, currentUserId, canManage, externa
   }
 
   const inviteMutation = useMutation({
-    mutationFn: () => inviteWorkspaceMemberAction({ workspaceSlug, email, roles: inviteRoles }),
+    mutationFn: () => inviteMemberAction({ workspaceSlug, email, roles: inviteRoles, pageBuild: PAGE_BUILD }),
     onSuccess: (result) =>
       handle(result, (data) => {
         setCreated(data);
@@ -265,7 +273,7 @@ export function MembersClient({ workspaceSlug, currentUserId, canManage, externa
               {created.url ? (
                 <>
                   <p className="text-xs text-[var(--color-text-muted)]">{membersCopy.linkLabel}</p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2" data-shown-once>
                     <input aria-label={membersCopy.linkLabel} className={`${inputClass} flex-1 font-mono text-xs`} readOnly value={created.url} />
                     <button
                       className={smallButton}

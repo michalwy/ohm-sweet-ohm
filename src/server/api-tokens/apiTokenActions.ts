@@ -2,6 +2,7 @@
 
 import "server-only";
 
+import { isPageOfThisBuild, PAGE_TOO_OLD } from "@/lib/pageBuild";
 import {
   ApiTokenDomainError,
   createApiToken,
@@ -20,7 +21,7 @@ import { getCurrentSession } from "@/server/auth/currentContext";
  * server action.
  */
 
-type ActionError = ApiTokenError | "unauthenticated" | "database-unavailable";
+type ActionError = ApiTokenError | "unauthenticated" | "database-unavailable" | typeof PAGE_TOO_OLD;
 
 export type ApiTokenActionResult<T> = { ok: true; data: T } | { ok: false; error: ActionError };
 
@@ -32,9 +33,17 @@ function toActionError(error: unknown): { ok: false; error: ActionError } {
   return { ok: false, error: "database-unavailable" };
 }
 
-export async function createApiTokenAction(
-  input: CreateApiTokenInput
-): Promise<ApiTokenActionResult<{ token: ApiTokenSummary; value: string; tokens: ApiTokenSummary[] }>> {
+/** The value is shown only once, so a page of another build is refused first (#688). */
+export async function issueApiTokenAction({
+  pageBuild,
+  ...input
+}: CreateApiTokenInput & { pageBuild: string }): Promise<
+  ApiTokenActionResult<{ token: ApiTokenSummary; value: string; tokens: ApiTokenSummary[] }>
+> {
+  if (!isPageOfThisBuild(pageBuild)) {
+    return { ok: false, error: PAGE_TOO_OLD };
+  }
+
   const session = await getCurrentSession();
 
   if (!session) {

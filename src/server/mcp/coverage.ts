@@ -64,7 +64,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     attachUserAction: { tool: "admin_attach_user" },
     setMemberRolesAction: { tool: "admin_set_member_roles" },
     detachUserAction: { tool: "admin_detach_user" },
-    createInvitationAction: { tool: "admin_create_invitation" },
+    createSignUpInvitationAction: { tool: "admin_create_invitation" },
     revokeInvitationAction: { tool: "admin_revoke_invitation" }
   },
   "src/server/feedback/feedbackActions.ts": {
@@ -75,12 +75,12 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     reopenMyFeedbackAction: { tool: "reopen_my_feedback" }
   },
   "src/server/api-tokens/apiTokenActions.ts": {
-    createApiTokenAction: { excluded: NO_TOKEN_CREATION },
+    issueApiTokenAction: { excluded: NO_TOKEN_CREATION },
     revokeApiTokenAction: { tool: "revoke_api_token" }
   },
   "src/server/members/memberActions.ts": {
     getWorkspaceMembersForSettings: { tool: "list_workspace_members" },
-    inviteWorkspaceMemberAction: { tool: "invite_workspace_member" },
+    inviteMemberAction: { tool: "invite_workspace_member" },
     cancelWorkspaceInvitationAction: { tool: "cancel_workspace_invitation" },
     setWorkspaceMemberRolesAction: { tool: "set_workspace_member_roles" },
     removeWorkspaceMemberAction: { tool: "remove_workspace_member" },
