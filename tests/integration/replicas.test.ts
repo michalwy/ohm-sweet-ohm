@@ -19,7 +19,7 @@ import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixt
  * way the container image starts them: the web process is `next start` of a production build, run by
  * node itself; the worker copies run the worker's own start and clean stop
  * (`fixtures/worker-copy.ts`). The build takes about a minute, so what else needs a production build
- * is here too: how the workspace pages are answered (#578).
+ * is here too: how the workspace pages are answered (#578), and the reporter's feedback pages (#651).
  */
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -505,5 +505,85 @@ describe("the workspace pages of a production build (#578)", () => {
       assert.equal(archived.status, 307);
       assert.equal(archived.headers.get("location"), "/workspaces?notice=workspace-archived");
     }
+  });
+});
+
+describe("the reporter's feedback pages of a production build (#651, #652)", () => {
+  /** The page without its scripts, whose data repeat the text, and with entities and React's comments undone. */
+  const visible = (html: string) =>
+    html
+      .replace(/<script[\s\S]*?<\/script>/g, "")
+      .replaceAll("<!-- -->", "")
+      .replaceAll("&quot;", '"')
+      .replaceAll("&#x27;", "'");
+
+  test("a report shows its status, its files and who writes; a stranger's is not found", async () => {
+    const web = await startWeb("web for feedback", databaseUrl);
+    const { owner } = await createApiTestWorkspace("feedback-pages");
+    const stranger = await createApiTestWorkspace("feedback-pages-stranger");
+    const [cookie, strangerCookie] = await Promise.all([sessionCookie(owner.id), sessionCookie(stranger.owner.id)]);
+    const open = (path: string, as: string) => fetch(`${web.url}${path}`, { redirect: "manual", headers: { cookie: as } });
+
+    const empty = visible(await (await open("/feedback", cookie)).text());
+    assert.match(empty, /You have not sent any yet\./);
+    assert.match(empty, />Send feedback<\/button>/, "the empty list offers the form");
+
+    const long = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    const message = `The list jumps ${uniqueSuffix()}`;
+    const waiting = await prisma.feedbackReport.create({
+      data: {
+        kind: "problem",
+        message,
+        userId: owner.id,
+        status: "waiting",
+        appVersion: "dev",
+        context: { source: "mcp" },
+        lastCommentBy: "admin",
+        lastCommentAt: new Date(),
+        comments: { create: { author: "admin", body: "Which browser?" } },
+        attachments: {
+          create: { fileName: "screen.png", contentType: "image/png", size: 2048, data: new Uint8Array([1, 2]) }
+        }
+      }
+    });
+    const expired = await prisma.feedbackReport.create({
+      data: {
+        kind: "idea",
+        message: "An old one",
+        userId: owner.id,
+        status: "dismissed",
+        appVersion: "dev",
+        context: {},
+        closedAt: long
+      }
+    });
+
+    const list = visible(await (await open("/feedback", cookie)).text());
+    assert.deepEqual(
+      [...list.matchAll(/<th [^>]*>(.*?)<\/th>/g)].map((match) => match[1]),
+      ["Report", "Kind", "Status", "Last change"]
+    );
+    assert.ok(list.includes(message));
+    assert.equal(list.match(/Sent through an assistant/g)?.length, 1, "only the report that came through MCP");
+    assert.match(list, />Reply</);
+    assert.doesNotMatch(list, /New reply/);
+
+    const page = visible(await (await open(`/feedback/${waiting.id}`, cookie)).text());
+    assert.match(page, /Waiting on you<\/span> There is a question for you below\./);
+    assert.match(page, /screen\.png · 2 KB/);
+    assert.match(page, /Support · <time/);
+    assert.equal(page.match(/Answers from Support may be written by an AI assistant\./g)?.length, 1);
+
+    const old = visible(await (await open(`/feedback/${expired.id}`, cookie)).text());
+    assert.match(old, /Closed without change/);
+    assert.doesNotMatch(old, /The conversation says why/, "nobody wrote, so nothing is said about it");
+    assert.match(old, />Send new feedback about it<\/button>/);
+
+    const foreign = await open(`/feedback/${waiting.id}`, strangerCookie);
+    assert.equal(foreign.status, 404);
+    assert.doesNotMatch(await foreign.text(), /The list jumps|screen\.png|Which browser/);
+
+    web.child.kill("SIGTERM");
+    await web.exited;
   });
 });

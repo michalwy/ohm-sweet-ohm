@@ -86,6 +86,11 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   page or browser context; `submitFeedback` stores `context.source = "mcp"` for it, set by the
   server only (a `source` the browser sends is dropped). The triage
   persona is [`feedback-triage.md`](feedback-triage.md).
+- **The reporter's pages** (`src/app/feedback/`, #651, #652): the words of the seven statuses and their
+  sentences are the owner's (2026-12-25), kept in `feedback-copy.ts`; `ReportStatus` gives amber to
+  *Waiting on you* and to nothing else. Instants go through `LocalTime` (`src/app/local-time.tsx`), which
+  shows them in the reader's time zone. Files are named, never offered back (ADR 0042). The pages are
+  checked as HTML in `replicas.test.ts`, which has the production build.
 - **In-app feedback is a setting of the installation (#546)**, `OSO_FEEDBACK_ENABLED=1`, off by
   default, read from the environment at each call (`feedbackSetting.ts`; not an admin-panel setting,
   not asked by the installer). Off: every domain function that sends, reads or changes a report

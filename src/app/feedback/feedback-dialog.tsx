@@ -14,7 +14,7 @@ import {
   openDialog
 } from "@/app/dialog-shell";
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
-import { linkButtonClass } from "@/app/feedback/feedback-entry-classes";
+import { linkButtonClass, solidButtonClass } from "@/app/feedback/feedback-entry-classes";
 import { NavIcon } from "@/app/nav-icons";
 import { SidebarItem } from "@/app/sidebar";
 import { sidebarButtonClass, sidebarLabelClass } from "@/app/sidebar-classes";
@@ -22,7 +22,8 @@ import { submitFeedbackAction, type SubmitFeedbackResult } from "@/server/feedba
 import {
   attachmentLimitError,
   FEEDBACK_ATTACHMENT_MAX_FILES,
-  FEEDBACK_UPLOAD_HEADER
+  FEEDBACK_UPLOAD_HEADER,
+  formatFileSize
 } from "@/server/feedback/feedbackAttachmentPolicy";
 import {
   FEEDBACK_KINDS,
@@ -34,7 +35,8 @@ import {
 /**
  * "Send feedback" (#325): a button that opens a dialog for a remark, with diagnostic context
  * attached automatically. `variant` picks the entry point's look: `sidebar` in the workspace
- * sidebar, `link` as a discreet text link on pages anonymous visitors see (sign-in, sign-up).
+ * sidebar, `link` as a discreet text link on pages anonymous visitors see (sign-in, sign-up),
+ * `button` on the reporter's own feedback pages.
  */
 
 const recentErrors: string[] = [];
@@ -80,10 +82,6 @@ function collectContext() {
   };
 }
 
-function formatSize(bytes: number) {
-  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
 /** A report with files goes to the upload route (#515): server actions take at most 1 MB. */
 async function sendWithFiles(submission: object, files: File[]): Promise<SubmitFeedbackResult> {
   const form = new FormData();
@@ -106,10 +104,15 @@ const fieldClass =
 
 export function FeedbackButton({
   variant,
+  label = copy.open,
+  initialMessage = "",
   workspaceSlug,
   signedIn = false
 }: {
-  variant: "sidebar" | "link";
+  variant: "sidebar" | "link" | "button";
+  label?: string;
+  /** What an empty form starts with. */
+  initialMessage?: string;
   workspaceSlug?: string;
   /** A signed-in reporter can follow the report in My feedback (#514) and attach files (#536). */
   signedIn?: boolean;
@@ -151,6 +154,7 @@ export function FeedbackButton({
     setKind("problem");
     setErrorMsg(null);
     setSent(false);
+    setMessage((current) => (current.trim() === "" ? initialMessage : current));
     setContext(collectContext());
     openDialog(dialogRef.current);
   }
@@ -168,15 +172,15 @@ export function FeedbackButton({
   return (
     <>
       {variant === "sidebar" ? (
-        <SidebarItem label={copy.open}>
+        <SidebarItem label={label}>
           <button className={sidebarButtonClass} type="button" onClick={open}>
             <NavIcon name="chat" />
-            <span className={sidebarLabelClass}>{copy.open}</span>
+            <span className={sidebarLabelClass}>{label}</span>
           </button>
         </SidebarItem>
       ) : (
-        <button className={linkButtonClass} type="button" onClick={open}>
-          {copy.open}
+        <button className={variant === "link" ? linkButtonClass : solidButtonClass} type="button" onClick={open}>
+          {label}
         </button>
       )}
 
@@ -278,7 +282,7 @@ export function FeedbackButton({
                         {files.map((file, index) => (
                           <li key={`${file.name}-${index}`} className="flex items-center justify-between gap-2 text-xs">
                             <span className="truncate text-[var(--color-text-secondary)]">
-                              {file.name} · {formatSize(file.size)}
+                              {file.name} · {formatFileSize(file.size)}
                             </span>
                             <button
                               className={linkButtonClass}
