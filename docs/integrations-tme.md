@@ -68,6 +68,18 @@ The response contains per-symbol parameters under:
 
 This is the preferred source for supplier-to-attribute matching in the dialog.
 
+### An AC and a DC rating in one parameter (#694)
+
+A parameter with exactly one AC and one DC value, in either order and whether TME sends them as one
+value or two (`Operating voltage` = `63V AC, 100V DC`), becomes two supplier attributes,
+`Operating voltage (AC)` and `Operating voltage (DC)` (`splitAcDcRating` in
+`src/server/integrations/acDcRatings.ts`), each with its own stored matching (the owner, 2026-12-25,
+#694). A single value (`50V DC`) keeps the parameter's name and matching; any other list of values stays
+one text joined with commas. It changes only how the answer is read, not what is sent. Which of the two
+forms TME uses has not been seen.
+
+### A number the search does not list (#693)
+
 The same request is sent once more often through the API and MCP (#693): when
 `create_part_from_supplier` searched for a number and the search did not find it, it asks for the
 parameters of exactly that number. TME keeps them for some discontinued products that its search no
@@ -75,7 +87,7 @@ longer lists (reported for `UEP1C470MED1TD`, `R76PI31205050J`, `MC5-470N`, `MKS2
 `CCK-47P/100V`; no live answer has been captured). The manufacturer is then the `Manufacturer`
 parameter; `Part status` is not used.
 
-Fallback strategy:
+### Fallback
 
 - If the per-product call returns no usable data or fails, the UI falls back to attributes already present in the selected search suggestion.
 

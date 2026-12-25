@@ -224,6 +224,10 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
    - To stop being asked about a supplier attribute you never use (packaging, for example), choose
      **Ignore** as its target attribute: that is remembered too, and the attribute is proposed as
      ignored next time.
+   - When TME gives an AC and a DC rating in one field (**Operating voltage** `63V AC, 100V DC`), they are
+     two supplier attributes, **Operating voltage (AC)** and **Operating voltage (DC)**. Map each to its
+     own attribute, or ignore the one you do not need; each is remembered separately, and separately from
+     a field with a single rating (`50V DC`), which stays **Operating voltage**.
    - A target category or attribute that comes from a remembered mapping has a **Forget** button
      beside it. It deletes that remembered mapping (for an attribute, in the chosen target category),
      so it is no longer proposed, and clears the choice. Anyone who may edit parts can do this.
