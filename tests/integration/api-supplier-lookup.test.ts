@@ -626,10 +626,11 @@ describe("TME search attributes (#533)", () => {
 });
 
 describe("the manufacturer's part number as the part number (#534)", () => {
-  const tmeProduct = (symbol: string, originalSymbol: string, producer = "DIOTEC SEMICONDUCTOR") => ({
+  // The shape of TME's v2 documentation (#626): the manufacturer's numbers are a list.
+  const tmeProduct = (symbol: string, manufacturerSymbols: string[], manufacturer = "DIOTEC SEMICONDUCTOR") => ({
     symbol,
-    original_symbol: originalSymbol,
-    producer,
+    manufacturer_symbols: manufacturerSymbols,
+    manufacturer,
     description: "Diode: rectifying",
     category: { id: 3 }
   });
@@ -650,13 +651,13 @@ describe("the manufacturer's part number as the part number (#534)", () => {
     warnings: Array<{ reason: string; source: string; value: string | null }>;
   };
 
-  test("TME: the part takes the original symbol, found by symbol or by MPN, and sends the dialog's requests", async () => {
+  test("TME: the part takes the manufacturer's number, found by symbol or by MPN, and sends the dialog's requests", async () => {
     const ws = await createSupplierWorkspace("supplier-tme-mpn", "tme");
 
     tmeSearchAnswer = {
       status: "OK",
       data: {
-        products: { elements: [tmeProduct("1N4007-DIO", "1N4007")] },
+        products: { elements: [tmeProduct("1N4007-DIO", ["1N4007"])] },
         parameters: { elements: [] },
         counters: { total: 1 }
       }
@@ -703,11 +704,11 @@ describe("the manufacturer's part number as the part number (#534)", () => {
 
     assert.deepEqual([part.catalogNumber, part.manufacturer.name], ["1N4007-E3", "Diotec"]);
 
-    // The search answer has no original symbol: the supplier's number stays the part's.
+    // TME lists no manufacturer's number: the supplier's number stays the part's.
     tmeSearchAnswer = {
       status: "OK",
       data: {
-        products: { elements: [{ symbol: "NE555P", producer: "TEXAS INSTRUMENTS", description: "Timer", category: { id: 3 } }] },
+        products: { elements: [tmeProduct("NE555P", [], "TEXAS INSTRUMENTS")] },
         parameters: { elements: [] },
         counters: { total: 1 }
       }
@@ -718,6 +719,84 @@ describe("the manufacturer's part number as the part number (#534)", () => {
     assert.equal(((await plain.json()) as FromSupplierAnswer).part.catalogNumber, "NE555P");
   });
 
+  test("TME: of several manufacturer's numbers the part takes the one searched for, else the first (#626)", async () => {
+    const ws = await createSupplierWorkspace("supplier-tme-several-mpn", "tme");
+    const client = await connect(ws.readWrite);
+
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: {
+          elements: [
+            tmeProduct("ERA6AEB5361V-PAN", ["ERA6AEB5361V", "ERA-6AEB5361V"], "PANASONIC"),
+            tmeProduct("1N4007-DIO", ["1N4007"]),
+            tmeProduct("NE555P", [], "TEXAS INSTRUMENTS")
+          ]
+        },
+        parameters: { elements: [] },
+        counters: { total: 3 }
+      }
+    };
+
+    // What was asked for, and the number of the Panasonic part: the second one when it was asked
+    // for in any letter case, the first for its other names.
+    const expected = [
+      ["era-6aeb5361v", "ERA-6AEB5361V"],
+      ["ERA6AEB5361V", "ERA6AEB5361V"],
+      ["ERA6AEB5361V-PAN", "ERA6AEB5361V"]
+    ];
+
+    for (const [asked, number] of expected) {
+      const search = await takeRecorded(() =>
+        client.callTool({ name: "search_supplier_parts", arguments: { query: asked } })
+      );
+      const items = (search.result.structuredContent as {
+        items: Array<{ catalogNumber: string; manufacturerPartNumber: string | null }>;
+      }).items;
+
+      assert.deepEqual(
+        items.map((item) => [item.catalogNumber, item.manufacturerPartNumber]),
+        [
+          ["ERA6AEB5361V-PAN", number],
+          ["1N4007-DIO", "1N4007"],
+          ["NE555P", null]
+        ]
+      );
+
+      const created = await takeRecorded(() =>
+        fromSupplier(ws.readWrite, { catalogNumber: asked, unitId: ws.unitId, dryRun: true })
+      );
+
+      assert.equal(created.result.status, 200, await created.result.clone().text());
+
+      const body = (await created.result.json()) as FromSupplierAnswer;
+
+      assert.equal(body.part.catalogNumber, number);
+      assert.equal(body.part.manufacturerName, "PANASONIC");
+
+      // The requests are the ones made before: the number as given, then TME's own symbol.
+      for (const { requests } of [search, created]) {
+        const sent = requests.filter((request) => request.url.startsWith("https://api.tme.eu/products/search"));
+
+        assert.equal(sent.length, 1);
+
+        const params = new URL(sent[0].url).searchParams;
+
+        assert.equal(params.get("phrase"), asked);
+        assert.deepEqual([...params.keys()], ["country", "phrase", "limit", "page", "scope[]", "scope[]", "scope[]"]);
+      }
+
+      assert.deepEqual(
+        created.requests
+          .filter((request) => request.url.startsWith("https://api.tme.eu/products/parameters"))
+          .map((request) => new URL(request.url).searchParams.getAll("symbols[]")),
+        [["ERA6AEB5361V-PAN"]]
+      );
+    }
+
+    await client.close();
+  });
+
   test("TME: an old symbol is a close match with a warning only when one symbol extends it", async () => {
     const ws = await createSupplierWorkspace("supplier-tme-close", "tme");
 
@@ -725,7 +804,7 @@ describe("the manufacturer's part number as the part number (#534)", () => {
       status: "OK",
       data: {
         products: {
-          elements: [tmeProduct("MBB02070C4701FCT00", "MBB02070C4701FC100", "VISHAY")]
+          elements: [tmeProduct("MBB02070C4701FCT00", ["MBB02070C4701FC100"], "VISHAY")]
         },
         parameters: { elements: [] },
         counters: { total: 1 }
@@ -753,8 +832,8 @@ describe("the manufacturer's part number as the part number (#534)", () => {
       data: {
         products: {
           elements: [
-            tmeProduct("MBB02070C4701FCT00", "MBB02070C4701FC100", "VISHAY"),
-            tmeProduct("MBB02070C4701FCT01", "MBB02070C4701FC101", "VISHAY")
+            tmeProduct("MBB02070C4701FCT00", ["MBB02070C4701FC100"], "VISHAY"),
+            tmeProduct("MBB02070C4701FCT01", ["MBB02070C4701FC101"], "VISHAY")
           ]
         },
         parameters: { elements: [] },

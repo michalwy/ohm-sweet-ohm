@@ -43,9 +43,14 @@ Pagination mapping:
 
 ## Important Payload Shapes
 
-Observed shapes from live API calls:
+Observed shapes from live API calls, except where noted:
 
 - Product rows come from `data.products.elements[]`.
+- A product's manufacturer's part numbers are in its `manufacturer_symbols`, a list of strings that
+  may be empty or hold several (`ERA6AEB5361V`, `ERA-6AEB5361V`); `symbol` is TME's own number. The
+  part's default catalog number is the listed one that was searched for, else the first, else
+  `symbol` (#626). The field is taken from TME's v2 API documentation: the trimmed samples below do
+  not show it, and no live answer with it has been captured yet.
 - Search-level parameter facets come from `data.parameters.elements[]`.
 - Broad phrases (for example `NE`) return mixed products and mixed parameter facets.
 
@@ -71,7 +76,7 @@ Fallback strategy:
 
 When a part is opened or its prices are refreshed (at most once a day per part, only for members
 with `parts:write`), OSO searches TME for the part's catalog number as the dialog does, and for the
-TME symbols equal to that number asks:
+TME symbols of the products that are the part, by `symbol` or by `manufacturer_symbols`, asks:
 
 - `GET /products/data?country=PL&scope[]=prices&symbols[]=<symbol>`
 

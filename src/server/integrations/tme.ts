@@ -163,7 +163,7 @@ export async function searchTmeParts(
 
   const mapped = products
     .map((product) =>
-      mapTmeProduct(product, categoryPathById, sharedSourceAttributes)
+      mapTmeProduct(product, normalizedQuery, categoryPathById, sharedSourceAttributes)
     )
     .filter((item): item is SupplierPartSearchItem => item !== null);
 
@@ -400,6 +400,7 @@ async function fetchTmeAccessToken(clientId: string, clientSecret: string) {
 
 function mapTmeProduct(
   product: unknown,
+  query: string,
   categoryPathById: Map<number, string>,
   sharedSourceAttributes: SupplierPartSearchItem["sourceAttributes"]
 ): SupplierPartSearchItem | null {
@@ -439,10 +440,7 @@ function mapTmeProduct(
     ) ??
     getStringPathValue(record, "product.symbol", "product.partNumber") ??
     findStringByAnyKey(record, ["symbol", "partnumber", "catalog"]);
-  const manufacturerPartNumber =
-    getStringValue(record, "OriginalSymbol", "originalSymbol", "original_symbol") ??
-    getStringPathValue(record, "product.originalSymbol", "product.original_symbol") ??
-    findStringByAnyKey(record, ["originalsymbol", "original_symbol"]);
+  const manufacturerPartNumber = selectManufacturerPartNumber(record.manufacturer_symbols, query);
   const description =
     getStringValue(
       record,
@@ -473,6 +471,21 @@ function mapTmeProduct(
         ? productSourceAttributes
         : sharedSourceAttributes
   };
+}
+
+/**
+ * The manufacturer's part number of a TME product (#626): TME lists them in `manufacturer_symbols`,
+ * none, one or several (`ERA6AEB5361V`, `ERA-6AEB5361V`). Of several it is the one searched for,
+ * whatever its letter case, else the first (the owner, 2026-12-25, #626); null when there is none.
+ */
+function selectManufacturerPartNumber(symbols: unknown, query: string): string | null {
+  const numbers = (Array.isArray(symbols) ? symbols : [])
+    .filter((symbol): symbol is string => typeof symbol === "string")
+    .map((symbol) => symbol.trim())
+    .filter(Boolean);
+  const wanted = query.toLocaleLowerCase("en");
+
+  return numbers.find((number) => number.toLocaleLowerCase("en") === wanted) ?? numbers[0] ?? null;
 }
 
 function getStringValue(source: Record<string, unknown>, ...keys: string[]) {

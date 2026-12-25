@@ -47,13 +47,18 @@
   supplier part is a change here too.
 - **The part number is the manufacturer's part number** (the owner, 2026-12-17, #534): a search
   result carries the supplier's own `catalogNumber` (TME's symbol) and `manufacturerPartNumber`
-  (TME's original symbol, DigiKey's manufacturer product number). The dialog and
+  (from TME's `manufacturer_symbols`, DigiKey's manufacturer product number). The dialog and
   `create_part_from_supplier` fill the part's number from `manufacturerPartNumber`, falling back to
   `catalogNumber`; every further request to the supplier (TME's parameter lookup) still names
   `catalogNumber`, so nothing sent changed. `create_part_from_supplier` finds the number asked for
   by either; an old TME symbol is accepted only as a single close match (a result's symbol that
   extends it), with a `close-match` warning. The TME price path matches by either too since #541
   (§ *Prices*).
+- **TME's `manufacturer_symbols` is a list** (#626), in each `/products/search` row: none, one or
+  several numbers. Of several, `manufacturerPartNumber` is the one searched for (letter case
+  ignored), else the first (the owner, 2026-12-25, #626); with none it is null and the part takes
+  TME's symbol. `selectManufacturerPartNumber` in `tme.ts` is the only place that chooses. The field
+  comes from TME's v2 documentation; no live answer with it has been captured yet.
 - **`create_parts`** (#511, `createPartsImplementation` in `partsApi.ts`) runs each item through
   `executeOperation` with the `create_part` or `create_part_from_supplier` implementation, so a
   supplier item sends exactly what one `create_part_from_supplier` call sends (one search each, at
