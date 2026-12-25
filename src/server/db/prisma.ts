@@ -8,6 +8,7 @@ import { createConnectionPool, SET_READ_SCOPE, SET_SCOPE } from "@/server/db/con
 import { getAppDatabaseUrl } from "@/server/db/databaseRoles";
 import { toRetryableError } from "@/server/db/retryableErrors";
 import { toStockRuleError } from "@/server/db/stockRules";
+import { withoutCallValues } from "@/server/db/valueFreeErrors";
 
 /**
  * The app's database handles (#554, ADR 0047).
@@ -34,7 +35,8 @@ import { toStockRuleError } from "@/server/db/stockRules";
  * breaks one of the database's stock rules fails with that rule's fixed error code
  * (`stockRules.ts`), wherever it was made, in a transaction or not; a query the database aborted
  * as a deadlock or serialization failure fails with `concurrent-change-try-again`
- * (`retryableErrors.ts`, #463).
+ * (`retryableErrors.ts`, #463). Any other failure keeps its error, without the values of the call
+ * (`valueFreeErrors.ts`, #646).
  *
  * A query extension changes no method or result type, so the client keeps the plain
  * `PrismaClient` type; at run time the transaction clients it hands out carry the extension too.
@@ -51,7 +53,7 @@ function createClientOn(pool: Pool): PrismaClient {
         try {
           return await query(args);
         } catch (error) {
-          throw toRetryableError(toStockRuleError(error));
+          throw withoutCallValues(toRetryableError(toStockRuleError(error)));
         }
       }
     }

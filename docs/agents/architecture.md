@@ -127,6 +127,11 @@ disagree, the ADR is the decision: fix this file. Read the file for the area as 
 - Server actions return a thrown domain code as it is and anything else as `internal-error`, logged
   on the server (`toActionErrorCode`, `src/server/actionErrors.ts`, #379), as the API does; never
   `error.message` of an unknown error.
+- A failed query's error is logged as it is, so it carries no value of the call or of a row (#646):
+  `withoutCallValues` (`src/server/db/valueFreeErrors.ts`) takes them out where the error leaves the
+  client, and keeps the class, the codes, the operation, the names of constraints and the stack. A text
+  is kept only for a code listed there as naming objects alone. A log line of ours names a row by its
+  id, never by what somebody typed. A second database client goes through the same function.
 - Numbers taken as input (#456): every quantity, price, amount, rate and count a domain function
   takes is read with `parseDecimalInput` (`src/server/numbers.ts`) or `readPlainDecimal`
   (`src/lib/plainDecimal.ts`), never with `new Prisma.Decimal(text)` alone — decimal.js takes `NaN`,
