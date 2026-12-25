@@ -58,6 +58,16 @@ const copy = {
     LAST_TIME_BUY: "Last time buy",
     OBSOLETE: "Obsolete"
   },
+  replacedBy: "Replaced by",
+  replaces: "Replaces",
+  replacedByPlaceholder: "Search a part that replaces this one",
+  replacedByHint: "For your information: BOMs, builds and orders never switch to it on their own.",
+  clearReplacedBy: "Clear",
+  replacementLoading: "Loading parts...",
+  replacementNoMatches: "No matching parts",
+  replacementNotChosen: "Choose a part from the list, or leave the field empty.",
+  invalidReplacementPart: "Choose a part of this workspace as the replacement.",
+  partReplacementLoop: "A part cannot replace itself, directly or through other parts.",
   lifecycleBadgeLabels: {
     NRND: "NRND",
     LAST_TIME_BUY: "Last time buy",

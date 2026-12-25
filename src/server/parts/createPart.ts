@@ -5,7 +5,7 @@ import { toActionErrorCode } from "@/server/actionErrors";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import { workspaceDb } from "@/server/db/prisma";
 import { getPartCategories } from "@/server/parts/categories";
-import type { PartsListItem } from "@/server/parts/getParts";
+import { getPartReplacements, type PartsListItem } from "@/server/parts/getParts";
 import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
 import {
   createPartForActor,
@@ -185,6 +185,10 @@ function getPartFormFields(formData: FormData): PartFields | null {
     // The same for the lifecycle status: sent empty, it is unknown again (#628).
     lifecycleStatus: formData.has("lifecycleStatus")
       ? getOptionalFormValue(formData, "lifecycleStatus")
+      : undefined,
+    // And for the part that replaces it (#629).
+    replacedById: formData.has("replacedById")
+      ? getOptionalFormValue(formData, "replacedById")
       : undefined
   };
 }
@@ -363,6 +367,7 @@ async function getPartListItem({
         divisible: true,
         minimumStock: true,
         lifecycleStatus: true,
+        replacedById: true,
         primaryCategoryId: true,
         secondaryCategoryId: true,
         defaultLocation: {
@@ -390,6 +395,7 @@ async function getPartListItem({
   const categoryPathsById = new Map(
     categories.map((category) => [category.id, category.path])
   );
+  const replacementsByPartId = await getPartReplacements({ workspaceId, parts: [part] });
   const valueAttributeId = part.primaryCategoryId
     ? (
         await getEffectivePartCategoryAttributes({
@@ -417,6 +423,7 @@ async function getPartListItem({
     divisible: part.divisible,
     minimumStock: part.minimumStock?.toString() ?? null,
     lifecycleStatus: part.lifecycleStatus,
+    ...replacementsByPartId.get(part.id)!,
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId

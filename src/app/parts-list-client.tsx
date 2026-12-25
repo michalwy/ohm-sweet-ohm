@@ -38,7 +38,7 @@ import {
 } from "@/server/integrations/matching";
 import { ManufacturerAutocomplete, type ManufacturerSuggestion } from "@/app/manufacturer-autocomplete";
 import type { PartCategoryListItem } from "@/server/parts/categories";
-import type { PartsListItem } from "@/server/parts/getParts";
+import type { PartReference, PartsListItem } from "@/server/parts/getParts";
 import { getPartsListPageForWorkspace } from "@/server/parts/listActions";
 import type { EffectiveCategoryAttribute } from "@/server/parts/attributes";
 import type { AttributeListItem } from "@/server/parts/attributeMutations";
@@ -114,7 +114,8 @@ import {
 } from "@/server/builds/buildActions";
 import type { PartBuildAllocationItem, PartProductionBuildItem } from "@/server/builds/builds";
 import { BUILD_STATE_BADGE_CLASS } from "@/app/builds-client";
-import { BuildLink, PoLink, SlLink } from "@/app/entity-links";
+import { BuildLink, PartLink, PoLink, SlLink } from "@/app/entity-links";
+import { PartPickerCombobox } from "@/app/part-picker-combobox";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { DateDisplay } from "@/app/date-display";
 import { BooleanIndicator } from "@/app/boolean-indicator";
@@ -297,6 +298,16 @@ type Copy = {
   invalidLifecycleStatus: string;
   lifecycleStatusLabels: Record<PartLifecycleStatus, string>;
   lifecycleBadgeLabels: PartLifecycleBadgeLabels;
+  replacedBy: string;
+  replaces: string;
+  replacedByPlaceholder: string;
+  replacedByHint: string;
+  clearReplacedBy: string;
+  replacementLoading: string;
+  replacementNoMatches: string;
+  replacementNotChosen: string;
+  invalidReplacementPart: string;
+  partReplacementLoop: string;
   filterBelowMinimum: string;
   partHasFractionalStock: string;
   partPinnedByFractionalBomLine: string;
@@ -398,7 +409,7 @@ type ListPage<TItem> = {
 };
 
 type PartDialogTab = "details" | "attributes";
-type PartFormField = "catalogNumber" | "manufacturerName" | "unitId" | "divisible" | "minimumStock" | "lifecycleStatus" | "primaryCategoryId" | "secondaryCategoryId" | "submit" | "delete";
+type PartFormField = "catalogNumber" | "manufacturerName" | "unitId" | "divisible" | "minimumStock" | "lifecycleStatus" | "replacedById" | "primaryCategoryId" | "secondaryCategoryId" | "submit" | "delete";
 type PartFormErrors = Partial<Record<PartFormField, string>>;
 type MatchingDialogState = {
   provider: SupplierProviderKey;
@@ -506,6 +517,8 @@ export function PartsListClient({
   const [dialogDivisibleTouched, setDialogDivisibleTouched] = useState(false);
   const [dialogMinimumStock, setDialogMinimumStock] = useState("");
   const [dialogLifecycleStatus, setDialogLifecycleStatus] = useState("");
+  // The part that replaces this one (#629): the text in the picker, and the part chosen in it.
+  const [dialogReplacement, setDialogReplacement] = useState<PartReplacementChoice>(NO_REPLACEMENT);
   const [dialogPrimaryCategoryId, setDialogPrimaryCategoryId] = useState("");
   const [dialogSecondaryCategoryId, setDialogSecondaryCategoryId] = useState("");
   const [dialogDefaultLocationId, setDialogDefaultLocationId] = useState("");
@@ -944,6 +957,7 @@ export function PartsListClient({
       setDialogDescription(result.part.description ?? "");
       setDialogMinimumStock(result.part.minimumStock ?? "");
       setDialogLifecycleStatus(result.part.lifecycleStatus ?? "");
+      setDialogReplacement(getPartReplacementChoice(result.part));
       setDialogManufacturerName(result.part.manufacturerName);
       setDialogActiveTab("details");
       setDialogAttributeValues(getPartAttributeValueState(result.part));
@@ -1055,6 +1069,7 @@ export function PartsListClient({
       setDialogDivisibleTouched(true);
       setDialogMinimumStock(part.minimumStock ?? "");
       setDialogLifecycleStatus(part.lifecycleStatus ?? "");
+      setDialogReplacement(getPartReplacementChoice(part));
       setDialogPrimaryCategoryId(part.primaryCategoryId ?? "");
       setDialogSecondaryCategoryId(part.secondaryCategoryId ?? "");
       setDialogDefaultLocationId(part.defaultLocationId ?? "");
@@ -1077,6 +1092,7 @@ export function PartsListClient({
       setDialogDivisibleTouched(false);
       setDialogMinimumStock("");
       setDialogLifecycleStatus("");
+      setDialogReplacement(NO_REPLACEMENT);
       setDialogPrimaryCategoryId(defaultPrimaryCategoryId);
       setDialogSecondaryCategoryId("");
       setDialogDefaultLocationId("");
@@ -1241,6 +1257,7 @@ export function PartsListClient({
       setDialogDivisibleTouched(true);
       setDialogMinimumStock(part.minimumStock ?? "");
       setDialogLifecycleStatus(part.lifecycleStatus ?? "");
+      setDialogReplacement(getPartReplacementChoice(part));
       setDialogPrimaryCategoryId(part.primaryCategoryId ?? "");
       setDialogSecondaryCategoryId(part.secondaryCategoryId ?? "");
       setDialogDefaultLocationId(part.defaultLocationId ?? "");
@@ -1558,6 +1575,10 @@ export function PartsListClient({
       unitId: dialogUnitId
     });
 
+    if (!dialogReplacement.partId && dialogReplacement.input.trim()) {
+      fieldErrors.replacedById = copy.replacementNotChosen;
+    }
+
     setDialogFieldErrors(fieldErrors);
     const firstErrorTab = getFirstTabWithErrors(fieldErrors);
 
@@ -1575,6 +1596,7 @@ export function PartsListClient({
     formData.set("divisible", dialogDivisible ? "true" : "false");
     formData.set("minimumStock", dialogMinimumStock.trim());
     formData.set("lifecycleStatus", dialogLifecycleStatus);
+    formData.set("replacedById", dialogReplacement.partId ?? "");
     formData.set("description", dialogDescription);
     formData.set("primaryCategoryId", dialogPrimaryCategoryId);
     formData.set("secondaryCategoryId", dialogSecondaryCategoryId);
@@ -2037,6 +2059,11 @@ export function PartsListClient({
                   {copy.lifecycleStatusLabels[selectedPart.lifecycleStatus]}
                 </p>
               ) : null}
+              <PartReferenceLinks
+                label={copy.replacedBy}
+                parts={selectedPart.replacedBy ? [selectedPart.replacedBy] : []}
+              />
+              <PartReferenceLinks label={copy.replaces} parts={selectedPart.replaces} />
               <section className="grid gap-2">
                 <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
                   {copy.attributes}
@@ -2440,6 +2467,12 @@ export function PartsListClient({
                     onLifecycleStatusChange={(value) => {
                       setDialogLifecycleStatus(value);
                       clearPartFieldError(setDialogFieldErrors, "lifecycleStatus");
+                    }}
+                    editedPartId={editingPart?.id}
+                    replacement={dialogReplacement}
+                    onReplacementChange={(value) => {
+                      setDialogReplacement(value);
+                      clearPartFieldError(setDialogFieldErrors, "replacedById");
                     }}
                     manufacturerSuggestions={currentManufacturerSuggestions}
                     partCategories={partCategories}
@@ -3184,6 +3217,14 @@ function getPartFormErrors(copy: Copy, error: string): PartFormErrors {
     return { lifecycleStatus: copy.invalidLifecycleStatus };
   }
 
+  if (error === "invalid-replacement-part") {
+    return { replacedById: copy.invalidReplacementPart };
+  }
+
+  if (error === "part-replacement-loop") {
+    return { replacedById: copy.partReplacementLoop };
+  }
+
   if (error === "secondary-without-primary") {
     return { secondaryCategoryId: copy.secondaryWithoutPrimary };
   }
@@ -3225,6 +3266,7 @@ function getFirstTabWithErrors(errors: PartFormErrors): PartDialogTab | null {
     errors.unitId ||
     errors.minimumStock ||
     errors.lifecycleStatus ||
+    errors.replacedById ||
     errors.primaryCategoryId ||
     errors.secondaryCategoryId
   ) {
@@ -3232,6 +3274,35 @@ function getFirstTabWithErrors(errors: PartFormErrors): PartDialogTab | null {
   }
 
   return null;
+}
+
+/** The replacement picker's state (#629): what is typed, and the part once one is chosen. */
+type PartReplacementChoice = { partId: string | null; input: string };
+
+const NO_REPLACEMENT: PartReplacementChoice = { partId: null, input: "" };
+
+function getPartReplacementChoice(part: PartsListItem): PartReplacementChoice {
+  return part.replacedBy
+    ? { partId: part.replacedBy.id, input: part.replacedBy.catalogNumber }
+    : NO_REPLACEMENT;
+}
+
+/** One side of a recorded replacement on the details panel, as links; nothing when there is none. */
+function PartReferenceLinks({ label, parts }: { label: string; parts: PartReference[] }) {
+  if (parts.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-[var(--color-text-secondary)]">
+      <span className="font-semibold text-[var(--color-text-primary)]">{label}:</span>
+      {parts.map((part) => (
+        <span key={part.id} className="group">
+          <PartLink name={`${part.manufacturerName} ${part.catalogNumber}`} partId={part.id} />
+        </span>
+      ))}
+    </div>
+  );
 }
 
 function getPartAttributeValueState(part: PartsListItem) {
@@ -3343,6 +3414,9 @@ function PartDetailsFields({
   onMinimumStockChange,
   lifecycleStatus,
   onLifecycleStatusChange,
+  editedPartId,
+  replacement,
+  onReplacementChange,
   manufacturerSuggestions,
   partCategories,
   primaryCategoryId,
@@ -3380,6 +3454,9 @@ function PartDetailsFields({
   onMinimumStockChange: (minimumStock: string) => void;
   lifecycleStatus: string;
   onLifecycleStatusChange: (lifecycleStatus: string) => void;
+  editedPartId: string | undefined;
+  replacement: PartReplacementChoice;
+  onReplacementChange: (replacement: PartReplacementChoice) => void;
   manufacturerSuggestions: ManufacturerSuggestion[];
   partCategories: PartCategoryListItem[];
   primaryCategoryId: string;
@@ -3864,6 +3941,36 @@ function PartDetailsFields({
         </label>
         <p className={`text-xs ${errors.lifecycleStatus ? "text-[var(--color-error)]" : "text-[var(--color-text-muted)]"}`}>
           {errors.lifecycleStatus ?? copy.lifecycleHint}
+        </p>
+      </div>
+      <div className="grid gap-1">
+        <span className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.replacedBy}</span>
+        <div className="flex items-center gap-2">
+          <div className="flex-1">
+            <PartPickerCombobox
+              excludedPartId={editedPartId}
+              inputValue={replacement.input}
+              loadingLabel={copy.replacementLoading}
+              noMatchesLabel={copy.replacementNoMatches}
+              placeholder={copy.replacedByPlaceholder}
+              selectedPartId={replacement.partId}
+              workspaceSlug={workspaceSlug}
+              onInputChange={(input) => onReplacementChange({ partId: null, input })}
+              onSelect={(part) => onReplacementChange({ partId: part.id, input: part.catalogNumber })}
+            />
+          </div>
+          {replacement.partId ? (
+            <button
+              className="rounded-md border border-[var(--color-border-strong)] px-2.5 py-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+              type="button"
+              onClick={() => onReplacementChange(NO_REPLACEMENT)}
+            >
+              {copy.clearReplacedBy}
+            </button>
+          ) : null}
+        </div>
+        <p className={`text-xs ${errors.replacedById ? "text-[var(--color-error)]" : "text-[var(--color-text-muted)]"}`}>
+          {errors.replacedById ?? copy.replacedByHint}
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3">

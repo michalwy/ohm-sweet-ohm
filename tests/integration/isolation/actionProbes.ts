@@ -767,7 +767,8 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
           manufacturerName: fresh("Maker"),
           unitId: id("unitId"),
           primaryCategoryId: id("categoryId"),
-          defaultLocationId: id("locationId")
+          defaultLocationId: id("locationId"),
+          replacedById: id("part2Id")
         })
       ],
       { refusals: NO_ACTOR }
@@ -782,7 +783,8 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
           manufacturerName: fresh("Maker"),
           unitId: id("unitId"),
           primaryCategoryId: id("categoryId"),
-          defaultLocationId: id("locationId")
+          defaultLocationId: id("locationId"),
+          replacedById: id("part2Id")
         })
       ],
       { refusals: NO_ACTOR }

@@ -72,6 +72,7 @@ export const createPartImplementation = implementOperation(
       divisible: input.divisible,
       minimumStock: input.minimumStock,
       lifecycleStatus: input.lifecycleStatus,
+      replacedById: emptyToNull(input.replacedById),
       attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
       supplierMatching: input.supplierMatching
         ? await toSupplierMatchingPayload(actor, input.supplierMatching)
@@ -148,6 +149,7 @@ export const updatePartImplementation = implementOperation(
       divisible: input.divisible,
       minimumStock: input.minimumStock,
       lifecycleStatus: input.lifecycleStatus,
+      replacedById: optionalEmptyToNull(input.replacedById),
       attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
       isArchived: input.isArchived
     });

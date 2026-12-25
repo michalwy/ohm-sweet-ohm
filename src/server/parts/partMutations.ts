@@ -32,6 +32,8 @@ import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
  * `part-pinned-by-fractional-bom-line` (nor a part a BOM line pins with a fractional amount, #504),
  * `invalid-minimum-stock` (not a number, negative, or a fraction for a part that is not divisible),
  * `invalid-lifecycle-status`,
+ * `invalid-replacement-part` (not a part of the workspace), `part-replacement-loop` (the part would
+ * replace itself, directly or through a chain, #629),
  * `invalid-attribute-value`, `invalid-attribute`; anything else is unexpected and rethrown as it is.
  *
  * Part attribute values survive category changes (`docs/agents/inventory.md`): only attributes
@@ -62,6 +64,11 @@ export type PartFields = {
    * (`undefined`), a new part's is unknown and a changed part keeps its own.
    */
   lifecycleStatus?: string | null;
+  /**
+   * The part that replaces this one (#629), a part of the workspace; `null` means none. Left out
+   * (`undefined`), a new part has none and a changed part keeps its own.
+   */
+  replacedById?: string | null;
 };
 
 /**
@@ -127,9 +134,14 @@ export async function createPartForActor(
     role: ORGANIZATION_ROLE_MANUFACTURER
   });
   const supplierMatching = input.supplierMatching ?? null;
+  const replacedById = input.replacedById ?? null;
 
   try {
     return await workspaceDb(workspaceId).$transaction(async (tx) => {
+      if (replacedById) {
+        await assertReplacementAllowed({ tx, workspaceId, partId: null, replacedById });
+      }
+
       const part = await tx.part.create({
         data: {
           workspaceId,
@@ -142,7 +154,8 @@ export async function createPartForActor(
           defaultLocationId: input.defaultLocationId,
           divisible,
           minimumStock,
-          lifecycleStatus
+          lifecycleStatus,
+          replacedById
         },
         select: { id: true }
       });
@@ -261,6 +274,15 @@ export async function updatePartForActor(
 
   try {
     const updated = await workspaceDb(workspaceId).$transaction(async (tx) => {
+      if (input.replacedById) {
+        await assertReplacementAllowed({
+          tx,
+          workspaceId,
+          partId: input.id,
+          replacedById: input.replacedById
+        });
+      }
+
       const result = await tx.part.updateMany({
         where: { id: input.id, workspaceId },
         data: {
@@ -277,6 +299,7 @@ export async function updatePartForActor(
           ...(typeof input.divisible === "boolean" ? { divisible: input.divisible } : {}),
           ...(input.minimumStock !== undefined ? { minimumStock } : {}),
           ...(input.lifecycleStatus !== undefined ? { lifecycleStatus } : {}),
+          ...(input.replacedById !== undefined ? { replacedById: input.replacedById } : {}),
           ...(input.isArchived !== undefined ? { isArchived: input.isArchived } : {})
         }
       });
@@ -331,6 +354,48 @@ function parseLifecycleStatus(raw: string | null | undefined): PartLifecycleStat
   }
 
   return raw;
+}
+
+/**
+ * Whether a part may be recorded as replaced by another (#629): that one is a part of the workspace
+ * (`invalid-replacement-part`), and following the replacements from it never comes back to the part
+ * (`part-replacement-loop`). Replacements are written one at a time in a workspace, held until the
+ * transaction ends, so two changes made at once cannot close a loop between them. `partId` is null
+ * for a part being created, which nothing refers to yet.
+ */
+async function assertReplacementAllowed({
+  tx,
+  workspaceId,
+  partId,
+  replacedById
+}: {
+  tx: Prisma.TransactionClient;
+  workspaceId: string;
+  partId: string | null;
+  replacedById: string;
+}) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`part-replacement:${workspaceId}`}, 0))`;
+
+  // UNION drops a part already met, so the walk ends even if the stored parts held a loop.
+  const chain = await tx.$queryRaw<Array<{ id: string }>>`
+    WITH RECURSIVE chain AS (
+      SELECT "id", "replacedById" FROM "Part"
+      WHERE "id" = ${replacedById} AND "workspaceId" = ${workspaceId}
+      UNION
+      SELECT p."id", p."replacedById" FROM "Part" p
+      JOIN chain ON p."id" = chain."replacedById"
+      WHERE p."workspaceId" = ${workspaceId}
+    )
+    SELECT "id" FROM chain
+  `;
+
+  if (chain.length === 0) {
+    throw new Error("invalid-replacement-part");
+  }
+
+  if (chain.some((part) => part.id === partId)) {
+    throw new Error("part-replacement-loop");
+  }
 }
 
 /**

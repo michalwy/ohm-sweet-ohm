@@ -30,6 +30,9 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
 - Lifecycle status (#628, the owner, 2026-12-25): `Part.lifecycleStatus` is the user's own statement;
   null means unknown. It only marks a part: no rule blocks, skips or prefers a part because of it, and
   whatever fills it in automatically writes an empty status only, never over the user's.
+- Replacement part (#629, the owner, 2026-12-25): `Part.replacedById` is information only; nothing
+  switches to it on its own. Whatever writes it calls `assertReplacementAllowed` first, in the same
+  transaction.
 - Archived locations (ADR 0013): a location can be archived only when stock is zero for every part;
   archived locations stay visible in stock read views and cannot be used in new stock movements.
 - Default locations (#37, #39): a part's own `defaultLocationId` wins; a part with none falls back to

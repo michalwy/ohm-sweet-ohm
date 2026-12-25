@@ -88,6 +88,23 @@ The parts list's **Lifecycle** filter (one of the optional filters) shows the pa
 those whose status is **Unknown**. Through the API and MCP it is the part's `lifecycleStatus`:
 `ACTIVE`, `NRND`, `LAST_TIME_BUY`, `OBSOLETE`, or `null` for unknown.
 
+### Replacement part
+
+When a part is no longer made, or you no longer want to use it, you can record which part replaces it:
+choose that part in the part dialog's **Replaced by** field, or press **Clear** to remove it. A part
+has at most one replacement, and one part can replace several others. The replacement must be a part of
+the same workspace; if it is not there yet, add it first, with no stock.
+
+The details panel shows both sides as links: **Replaced by** on the old part, **Replaces** on the new
+one. A part cannot replace itself, directly or through other parts (if B replaces A, A cannot replace B).
+
+It is information only. BOMs, shortage analysis, builds, shopping lists and purchase orders never
+switch to the replacement on their own.
+
+Archiving either part keeps the link. Deleting either one removes the link and leaves the other part as
+it is. Through the API and MCP, `replacedById` sets it, and a part is returned with `replacedBy` and
+`replaces`.
+
 Yes/no (boolean) attribute values are shown as icons rather than text: a green check mark for yes and a grey cross for no, in the parts list, the part picker and the part details panel. Hover an icon to see its value as text.
 
 ### Filtering The Parts List

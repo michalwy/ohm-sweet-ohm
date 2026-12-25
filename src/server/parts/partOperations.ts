@@ -29,6 +29,12 @@ export const partAttributeValueSchema = z.object({
     .describe("The value as the app shows it, e.g. \"10 kΩ\"; can be sent back as it is.")
 });
 
+const partReferenceSchema = z.object({
+  id: z.string(),
+  catalogNumber: z.string(),
+  manufacturerName: z.string()
+});
+
 export const partSchema = linkedRecord("part", z.object({
   id: z.string().describe("Part id."),
   catalogNumber: z
@@ -50,6 +56,10 @@ export const partSchema = linkedRecord("part", z.object({
     .enum(PART_LIFECYCLE_STATUSES)
     .nullable()
     .describe("Whether it is still made (NRND: not recommended for new designs); null when unknown."),
+  replacedBy: partReferenceSchema
+    .nullable()
+    .describe("The part recorded as its replacement; null for none."),
+  replaces: z.array(partReferenceSchema).describe("The parts it is the replacement of."),
   isArchived: z
     .boolean()
     .describe(
@@ -59,7 +69,7 @@ export const partSchema = linkedRecord("part", z.object({
   primaryCategoryPath: z
     .string()
     .nullable()
-    .describe("The primary category's full path, e.g. \"Passives / Resistors\"; null when unset."),
+    .describe("Its full path, e.g. \"Passives / Resistors\"."),
   secondaryCategoryId: z
     .string()
     .nullable()
@@ -67,7 +77,7 @@ export const partSchema = linkedRecord("part", z.object({
   secondaryCategoryPath: z
     .string()
     .nullable()
-    .describe("The secondary category's full path; null when unset."),
+    .describe("Its full path."),
   defaultLocationId: z
     .string()
     .nullable()
@@ -75,12 +85,12 @@ export const partSchema = linkedRecord("part", z.object({
   defaultLocationName: z
     .string()
     .nullable()
-    .describe("The default storage location's name; null when unset."),
+    .describe("Its name."),
   valueDisplayValue: z
     .string()
     .nullable()
     .describe(
-      "The value shown in the parts list's Value column: the primary category's value attribute; null when none."
+      "The parts list's Value column: the primary category's value attribute; null when none."
     ),
   attributeValues: z
     .array(partAttributeValueSchema)
@@ -102,7 +112,7 @@ export const partSchema = linkedRecord("part", z.object({
   avgGrossCost: z
     .string()
     .nullable()
-    .describe("Average gross unit cost in the workspace's primary currency; null when unknown.")
+    .describe("The same, gross.")
 }));
 
 export const partListSortFields = [
@@ -209,7 +219,7 @@ const partWriteFields = {
     .trim()
     .min(1)
     .describe(
-      "The manufacturer organization's name; an organization with that name is created when none exists."
+      "The manufacturer's name; an organization is created for a new one."
     ),
   unitId: z.string().min(1).describe("Id of the unit of measure (see list_units)."),
   primaryCategoryId: z
@@ -236,6 +246,10 @@ const partWriteFields = {
     .nullable()
     .describe("Minimum stock, a decimal string ≥ 0, whole unless divisible; null for none."),
   lifecycleStatus: z.enum(PART_LIFECYCLE_STATUSES).nullable().describe("null for unknown."),
+  replacedById: z
+    .string()
+    .nullable()
+    .describe("The part that replaces it (its id), information only; null for none."),
   attributeValues: z
     .record(z.string(), z.string().nullable())
     .describe(attributeValuesInputDescription)
@@ -257,6 +271,7 @@ export const createPartOperation = defineOperation({
     divisible: partWriteFields.divisible.optional(),
     minimumStock: partWriteFields.minimumStock.optional(),
     lifecycleStatus: partWriteFields.lifecycleStatus.optional(),
+    replacedById: partWriteFields.replacedById.optional(),
     attributeValues: partWriteFields.attributeValues.optional(),
     supplierMatching: supplierMatchingInputSchema.optional()
   }),
@@ -396,6 +411,7 @@ export const updatePartOperation = defineOperation({
     divisible: partWriteFields.divisible.optional(),
     minimumStock: partWriteFields.minimumStock.optional(),
     lifecycleStatus: partWriteFields.lifecycleStatus.optional(),
+    replacedById: partWriteFields.replacedById.optional(),
     attributeValues: partWriteFields.attributeValues.optional(),
     isArchived: z
       .boolean()

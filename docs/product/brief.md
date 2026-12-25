@@ -29,6 +29,7 @@ Current implemented extension scope beyond the base parts list includes:
 - a stock-take of a storage location (count, preview the differences, post them as stock-take adjustments in one step)
 - a stock value report (on-hand quantity × average net cost, in the primary currency: total, by primary category and by storage location)
 - a lifecycle status per part (active, not recommended for new designs, last time buy, obsolete, or unknown), set by hand, which marks the part and blocks nothing
+- the part that replaces a part (one, of the same workspace), recorded by hand and shown from both sides; nothing switches to it on its own
 - a minimum stock per part, and a low-stock list of the parts whose stock plus on order is below it, adding the gap to a shopping list
 - supplier integration settings (DigiKey and TME) and active provider selection
 - shopping lists (informal lists of parts to buy)

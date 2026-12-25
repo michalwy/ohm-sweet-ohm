@@ -69,6 +69,7 @@ export const REFERENCE_REFUSALS: ReadonlySet<string> = new Set([
   "invalid-default-location",
   "invalid-parent-category",
   "invalid-parent-location",
+  "invalid-replacement-part",
   "invalid-unit"
 ]);
 
@@ -240,7 +241,8 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     manufacturerName: fresh("Maker"),
     unitId: id("unitId"),
     primaryCategoryId: id("categoryId"),
-    defaultLocationId: id("locationId")
+    defaultLocationId: id("locationId"),
+    replacedById: id("part2Id")
   })),
   create_part_from_supplier: probe(
     ({ id, fresh }) => ({
@@ -267,7 +269,8 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     id: id("partId"),
     unitId: id("unitId"),
     primaryCategoryId: id("categoryId"),
-    defaultLocationId: id("locationId")
+    defaultLocationId: id("locationId"),
+    replacedById: id("part2Id")
   })),
   delete_part: probe(({ id }) => ({ id: id("part2Id") })),
   list_low_stock_parts: probe(() => ({})),

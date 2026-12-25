@@ -45,6 +45,10 @@ model Part {
   /// Whether the manufacturer still makes the part (#628), set by hand; null means unknown. It only
   /// marks the part: nothing is blocked by it.
   lifecycleStatus     PartLifecycleStatus?
+  /// The part that replaces this one (#629), as the user recorded it: a part of the same workspace,
+  /// never this part itself, directly or through a chain. Information only. Deleting the replacement
+  /// clears it.
+  replacedById        String?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -54,6 +58,8 @@ model Part {
   manufacturer               Organization                @relation("PartManufacturer", fields: [manufacturerId], references: [id], onDelete: Restrict)
   primaryCategory            PartCategory?               @relation("PartPrimaryCategory", fields: [primaryCategoryId], references: [id], onDelete: SetNull)
   secondaryCategory          PartCategory?               @relation("PartSecondaryCategory", fields: [secondaryCategoryId], references: [id], onDelete: SetNull)
+  replacedBy                 Part?                       @relation("PartReplacement", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces                   Part[]                      @relation("PartReplacement")
   attributeValues            PartAttributeValue[]
   inventoryEntries           InventoryEntry[]
   locationStock              PartLocationStock[]
@@ -87,6 +93,7 @@ model Part {
   @@index([workspaceId, isArchived])
   @@index([workspaceId, lowStockGapQty, id])
   @@index([workspaceId, lifecycleStatus])
+  @@index([replacedById])
 }
 
 /// A part's lifecycle status (#628); the list the code uses is `src/lib/partLifecycle.ts`.
