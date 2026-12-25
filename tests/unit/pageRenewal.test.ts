@@ -16,7 +16,7 @@ import { UnrecognizedActionError } from "next/dist/client/components/unrecognize
 /** When an open page renews itself, and what it says when it cannot (#676, ADR 0051). */
 
 function openPage(server: { build: string; fails?: boolean }) {
-  const page = { now: 1_000_000, work: false, reloads: 0, lastReload: null as number | null, notices: [] as PageNotice[] };
+  const page = { now: 1_000_000, work: false, typedIn: null as Element | null, reloads: 0, lastReload: null as number | null, notices: [] as PageNotice[] };
   let whileAsked: () => void = () => {};
   const renewal = createPageRenewal({
     pageBuild: "old",
@@ -26,7 +26,7 @@ function openPage(server: { build: string; fails?: boolean }) {
       return server.build;
     },
     now: () => page.now,
-    hasWork: () => page.work,
+    hasWork: (except) => page.work || (page.typedIn !== null && page.typedIn !== except),
     lastReload: () => page.lastReload,
     reload: () => {
       page.reloads += 1;
@@ -167,5 +167,45 @@ describe("a save that shows something only once (#688)", () => {
     renewal.saveRefusedAsTooOld();
     assert.deepEqual(page.notices, ["page-too-old"]);
     assert.equal(page.reloads, 0);
+  });
+});
+
+describe("a save beside something that would be lost (#700)", () => {
+  const form = {} as Element;
+  const otherForm = {} as Element;
+
+  test("it is held back on a page of another build, which says so and never reloads", async () => {
+    const shown = openPage({ build: "new" });
+    shown.page.work = true;
+    assert.equal(await shown.renewal.holdsBackSave(), true);
+
+    const typed = openPage({ build: "new" });
+    typed.page.typedIn = otherForm;
+    assert.equal(await typed.renewal.holdsBackSave(form), true);
+
+    for (const { page } of [shown, typed]) {
+      assert.deepEqual(page.notices, ["page-too-old"]);
+      assert.equal(page.reloads, 0);
+    }
+  });
+
+  test("it goes on when only the form being saved holds something, on the running version, and without an answer", async () => {
+    const own = openPage({ build: "new" });
+    own.page.typedIn = form;
+    const current = openPage({ build: "old" });
+    current.page.work = true;
+    const silent = openPage({ build: "new", fails: true });
+    silent.page.work = true;
+
+    for (const { page, renewal } of [own, current, silent]) {
+      assert.equal(await renewal.holdsBackSave(form), false);
+      assert.deepEqual(page.notices, []);
+    }
+  });
+
+  test("a page with nothing to lose does not ask which version answers", async () => {
+    const { renewal, whenAsked } = openPage({ build: "new" });
+    whenAsked(() => assert.fail("asked"));
+    assert.equal(await renewal.holdsBackSave(form), false);
   });
 });

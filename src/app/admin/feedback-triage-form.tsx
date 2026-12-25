@@ -60,9 +60,12 @@ export function FeedbackTriageForm({
       className="grid gap-4"
       onSubmit={(event) => {
         event.preventDefault();
+        const form = event.currentTarget;
         setMessage(null);
         startTransition(async () => {
           try {
+            if (await renewal.holdsBackSave(form)) return;
+
             const result = await updateFeedbackAction(feedbackId, {
               status,
               issueUrl,
@@ -180,9 +183,12 @@ export function FeedbackCommentForm({ feedbackId }: { feedbackId: string }) {
       className="grid gap-3"
       onSubmit={(event) => {
         event.preventDefault();
+        const form = event.currentTarget;
         setMessage(null);
         startTransition(async () => {
           try {
+            if (await renewal.holdsBackSave(form)) return;
+
             const result = await commentFeedbackAction(feedbackId, { body, status: status || undefined });
 
             if (!result.ok) {

@@ -55,8 +55,11 @@ export type PageRenewalEnvironment = {
   /** The build that answers now. May throw. */
   serverBuild: () => Promise<string>;
   now: () => number;
-  /** Something would be lost by a reload: typed text, an open dialog, a save on its way, a secret shown once. */
-  hasWork: () => boolean;
+  /**
+   * Something would be lost by a reload: typed text, an open dialog, a save on its way, a secret shown once.
+   * What is typed in `except` does not count.
+   */
+  hasWork: (except?: Element | null) => boolean;
   lastReload: () => number | null;
   reload: () => void;
   notify: (notice: PageNotice) => void;
@@ -141,6 +144,20 @@ export function createPageRenewal(environment: PageRenewalEnvironment) {
     /** A save was refused, before it did anything, because the page is of another build. */
     saveRefusedAsTooOld() {
       environment.notify("page-too-old");
+    },
+
+    /**
+     * Before a save that brings the page up to date: whether that would take away what another part of the
+     * page shows only once or holds typed (#700). It says so then, and the save is not to be done.
+     * `form` is the one being saved: what it holds is on its way.
+     */
+    async holdsBackSave(form: Element | null = null) {
+      if (!environment.hasWork(form) || !(await isUpdated())) {
+        return false;
+      }
+
+      environment.notify("page-too-old");
+      return true;
     },
 
     /** The page itself broke, so it holds nothing to lose. True when it is being renewed. */

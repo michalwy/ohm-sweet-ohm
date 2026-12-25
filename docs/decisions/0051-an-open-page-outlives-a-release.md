@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-25, #676; point 7: #688). The owner decided that a page which stops working after an update is not fit
+Accepted (2026-12-25, #676; point 7: #688, #700). The owner decided that a page which stops working after an update is not fit
 for production. The mechanism is recorded here. Amends ADR 0046 (point 5).
 
 ## Context
@@ -46,7 +46,9 @@ Releases are frequent, so this met everybody who keeps a tab open.
    as changed, or that renews the session's cookie, Next.js brings the page up to date, and a page of another
    build then loads in full: a new API token or an invitation's link would exist and nobody would have seen it.
    These actions take the page's build and refuse another one before they do anything; the page shows the notice
-   of point 4. A page that shows such a value does not renew itself (point 3).
+   of point 4. A page that shows such a value does not renew itself (point 3). **Another save on the same page**
+   that marks pages as changed or refreshes would take the value away too, or text typed in another form: it
+   first looks whether there is any, asks which build answers only then, and is not done on another one (#700).
 
 The rules are in `src/app/page-renewal.ts`, the browser's side in `page-renewal-provider.tsx`.
 
@@ -57,7 +59,7 @@ The rules are in `src/app/page-renewal.ts`, the browser's side in `page-renewal-
 - A change to an action's input costs an optional field or a new name. Between v0.25 and v0.30, inputs
   changed in twelve actions.
 - For the same reason the first call of an old page that renews the session's cookie (once a day, with a password
-  sign-in) or marks pages as changed loads it again after it ran. What the call saved is kept; what was typed elsewhere on the page is lost.
+  sign-in) loads it again after it ran. What the call saved is kept; what was typed elsewhere on the page is lost.
 - What an action *returns* is not checked. A field an open page reads should stay for a release; a page that
   breaks on a missing one renews itself (`src/app/error.tsx`).
 - A Next.js release that makes ids in another way refuses the open pages once. `replicas.test.ts` pins one

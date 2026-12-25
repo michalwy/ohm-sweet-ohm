@@ -138,6 +138,8 @@ action is called by pages of the release before**:
   it makes anything** (`isPageOfThisBuild`, `src/lib/pageBuild.ts`; #688): after a save that marks pages as changed or
   renews the session's cookie, a page of another build loads again in full, and the answer is gone. What shows it is
   under `data-shown-once`, so the page does not renew itself meanwhile. `tests/integration/shown-once.test.ts` has them all.
+- **A save that marks pages as changed or calls `router.refresh()`, on a page where another part can show such a value or hold
+  typed text, asks `usePageRenewal().holdsBackSave(form)` first** and is not done when it says so (#700).
 - No inline server actions: the key behind the ids is public (`next.config.mjs`).
 
 In the browser, `useQuery` and `useMutation` bring the rest: repeated reads, a notice for a failed save that
