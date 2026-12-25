@@ -647,7 +647,7 @@ describe("a page opened before an update (#676, ADR 0051)", () => {
     assert.ok(unknown.isUnknown && unknown.code >= 400 && unknown.code < 500, `answered ${unknown.code}`);
 
     // The page's code and the server name the same build, or every page would take itself for an old one.
-    const { code, body } = await status(`${web.url}/api/build`);
+    const { code, body } = await status(`${web.url}/api/version`);
     const { build } = body as { build: string };
 
     assert.equal(code, 200);
