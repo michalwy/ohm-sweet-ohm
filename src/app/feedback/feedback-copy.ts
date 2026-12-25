@@ -53,6 +53,9 @@ export const feedbackCopy = {
   /** Only where accounts are kept outside this installation (#652). */
   sentFromHere:
     "This page lists the reports you sent from here. If you also use OhmSweetOhm at another address, what you sent there is listed there.",
+  /** Only where the sign-in service sends that mail (#655). */
+  mail: "You get an email when somebody writes to you about a report and when a report is done. This covers your reports from everywhere, not only those listed here. You can turn it off in",
+  mailAccount: "your account",
   columnReport: "Report",
   columnKind: "Kind",
   columnStatus: "Status",

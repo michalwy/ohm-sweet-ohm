@@ -97,7 +97,10 @@ its last change, with the newest activity first; a click anywhere in a row opens
 an assistant sent for you says so, and **Reply** marks one where the last word is not yours. **Send
 feedback** is on this page too. Times are in your own time zone. Where you sign in through an
 external sign-in provider, you may use OhmSweetOhm at another address as well: the page lists the
-reports you sent from this one.
+reports you sent from this one. If that provider also sends email about your reports, the page says so:
+one when somebody writes to you, and one when a report is done, for your reports from everywhere. The
+link there leads to your account, where you can turn it off. OhmSweetOhm itself sends no email about
+reports, so without that sentence none comes.
 
 Each report shows its status, and its page says what the status means:
 

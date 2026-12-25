@@ -40,9 +40,23 @@ describe("readIdentityConfig (ADR 0045 § 1)", () => {
       accountUrl: "https://id.example.test/account",
       newWorkspaceUrl: null,
       workspacesUrl: null,
+      feedbackMail: false,
       apiAudience: "https://api.example.test",
       publicUrl: "https://oso.example.test"
     });
+  });
+
+  test("mail about feedback is on only when it is set, and only in external mode (#655)", () => {
+    const mail = (env: Record<string, string>) => {
+      const config = readIdentityConfig(env);
+      return config.source === "external" ? config.feedbackMail : "not read";
+    };
+
+    assert.equal(mail({ ...external, OSO_OIDC_FEEDBACK_MAIL: "1" }), true);
+    assert.equal(mail({ ...external, OSO_OIDC_FEEDBACK_MAIL: "0" }), false);
+    assert.equal(mail({ ...external, OSO_OIDC_FEEDBACK_MAIL: "" }), false);
+    assert.throws(() => mail({ ...external, OSO_OIDC_FEEDBACK_MAIL: "yes" }), /OSO_OIDC_FEEDBACK_MAIL/);
+    assert.equal(mail({ OSO_OIDC_FEEDBACK_MAIL: "1" }), "not read");
   });
 
   test("each required setting of external mode is named when it is missing", () => {

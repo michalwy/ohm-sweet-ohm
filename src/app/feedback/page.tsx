@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
 import { MyFeedbackLayout, myFeedbackCardClass } from "@/app/feedback/my-feedback-layout";
-import { myFeedbackNotes } from "@/app/feedback/my-feedback-notes";
+import { MyFeedbackNotes } from "@/app/feedback/my-feedback-notes";
 import { ReportStatus } from "@/app/feedback/report-status";
 import { SendFeedback } from "@/app/feedback/send-feedback";
 import { LocalTime } from "@/app/local-time";
@@ -48,11 +48,7 @@ export default async function MyFeedbackPage() {
           {reports.length > 0 ? (
             <p className="mt-1 text-sm leading-6 text-[var(--color-text-secondary)]">{copy.myFeedbackIntro}</p>
           ) : null}
-          {myFeedbackNotes(getExternalIdentityConfig()).map((note) => (
-            <p key={note} className="mt-1 text-sm leading-6 text-[var(--color-text-secondary)]">
-              {note}
-            </p>
-          ))}
+          <MyFeedbackNotes external={getExternalIdentityConfig()} />
         </div>
         {reports.length > 0 ? <SendFeedback variant="button" /> : null}
       </div>
