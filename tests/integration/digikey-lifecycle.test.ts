@@ -315,7 +315,16 @@ describe("a part's empty lifecycle status from DigiKey (#630)", () => {
     const id = await ws.part("NE555P");
     products = [product("NE555P", "Not For New Designs")];
 
-    await ok(await supplierItem(get(`/parts/${id}/supplier-item`, ws.readOnly), withId(id)));
+    // Reading orders is not enough to ask the supplier (#707).
+    const refused = await supplierItem(get(`/parts/${id}/supplier-item`, ws.readOnly), withId(id));
+    assert.equal(refused.status, 403);
+    assert.deepEqual(recorded, []);
+
+    const { value: ordersOnly } = await createTestToken(ws.actor.user.id, ws.workspace.id, {
+      access: "custom",
+      permissions: ["purchase-orders:write"]
+    });
+    await ok(await supplierItem(get(`/parts/${id}/supplier-item`, ordersOnly), withId(id)));
     assert.deepEqual(recorded, dialogSearch("NE555P", 1));
     assert.equal(await status(id), null);
 

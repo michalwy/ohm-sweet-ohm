@@ -191,7 +191,7 @@ Click **Add multiple items** (next to **Add item** in the detail panel, visible 
 - The add is all or nothing, as on a shopping list: a part named twice ends as one line holding the sum, and two adds sent at the same moment each add their quantity.
 - Price fields are not set at this stage; edit individual items afterwards to add prices.
 3. A computed panel shows the complementary price (gross if net mode, net if gross mode). If the order is marked as ordered and the currencies differ, primary-currency equivalents are also shown.
-4. Click **Look up** next to the supplier SKU field to auto-fill the SKU from the active DigiKey or TME integration.
+4. Click **Look up** next to the supplier SKU field to auto-fill the SKU from the active DigiKey or TME integration. This needs the **purchase-orders:write** permission.
 
 ### Marking An Order As Ordered
 
