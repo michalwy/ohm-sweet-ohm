@@ -303,7 +303,7 @@ shopping list uses it to estimate what a list will cost ([Estimated Cost](purcha
 
 The list shows each break on its own row, the quantity on the left and the price on the right. The
 currency is named in the column heading, or above each supplier's breaks when suppliers use
-different currencies.
+different currencies. A long list shows its first three breaks; **Show more** opens the rest.
 
 Prices come in two ways:
 
