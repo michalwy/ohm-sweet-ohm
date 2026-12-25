@@ -16,7 +16,7 @@ type Copy = {
   saved: string;
   noPermission: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   invalidTaxRate: string;
 };
 
@@ -30,7 +30,7 @@ type OrderingDefaultsClientProps = {
 
 function getErrorMsg(copy: Copy, error: string) {
   if (error === "workspace-permission-denied") return copy.permissionDenied;
-  if (error === "database-unavailable") return copy.databaseUnavailable;
+  if (error === "database-unavailable") return copy.requestFailed;
   if (error === "invalid-tax-rate") return copy.invalidTaxRate;
   return copy.invalidTaxRate;
 }

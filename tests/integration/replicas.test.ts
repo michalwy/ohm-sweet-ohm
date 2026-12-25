@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { readdir, readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -19,7 +20,8 @@ import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixt
  * way the container image starts them: the web process is `next start` of a production build, run by
  * node itself; the worker copies run the worker's own start and clean stop
  * (`fixtures/worker-copy.ts`). The build takes about a minute, so what else needs a production build
- * is here too: how the workspace pages are answered (#578), and the reporter's feedback pages (#651).
+ * is here too: how the workspace pages are answered (#578), the reporter's feedback pages (#651), and
+ * what a page opened before an update relies on (#676).
  */
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -597,6 +599,65 @@ describe("the reporter's feedback pages of a production build (#651, #652)", () 
     const foreign = await open(`/feedback/${waiting.id}`, strangerCookie);
     assert.equal(foreign.status, 404);
     assert.doesNotMatch(await foreign.text(), /The list jumps|screen\.png|Which browser/);
+
+    web.child.kill("SIGTERM");
+    await web.exited;
+  });
+});
+
+describe("a page opened before an update (#676, ADR 0051)", () => {
+  type Manifest = { node: Record<string, { exportedName: string; filename: string }> };
+
+  /**
+   * The id of one action, as the pages of the releases carry it. A build gives another one when the key
+   * in `next.config.mjs` changed, or Next.js makes ids in another way: every page opened before that
+   * update is then refused. Change it here only when that is accepted.
+   */
+  const PARTS_LIST_ACTION = "40462baf42dc66badde0236e4b18fb13d594d0a593";
+
+  async function callAction(web: Web, id: string) {
+    const response = await fetch(`${web.url}/w/no-such-workspace/parts`, {
+      method: "POST",
+      headers: { "next-action": id, accept: "text/x-component", "content-type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify([{ workspaceSlug: "no-such-workspace" }])
+    });
+
+    return {
+      code: response.status,
+      isUnknown: response.headers.get("x-nextjs-action-not-found") === "1",
+      body: await response.text()
+    };
+  }
+
+  test("an action keeps its id from build to build, and an id nobody knows runs nothing", async () => {
+    const manifest = JSON.parse(
+      await readFile(`${DIST_DIR}/server/server-reference-manifest.json`, "utf8")
+    ) as Manifest;
+
+    assert.equal(manifest.node[PARTS_LIST_ACTION]?.exportedName, "getPartsListPageForWorkspace");
+
+    const web = await startWeb("web for an old page", databaseUrl);
+    const known = await callAction(web, PARTS_LIST_ACTION);
+
+    assert.deepEqual([known.code, known.isUnknown], [200, false], known.body);
+    assert.match(known.body, /"ok":false/);
+
+    const unknown = await callAction(web, `40${"ab".repeat(20)}`);
+
+    assert.ok(unknown.isUnknown && unknown.code >= 400 && unknown.code < 500, `answered ${unknown.code}`);
+
+    // The page's code and the server name the same build, or every page would take itself for an old one.
+    const { code, body } = await status(`${web.url}/api/build`);
+    const { build } = body as { build: string };
+
+    assert.equal(code, 200);
+    assert.match(build, /^[0-9a-f-]{36}$/);
+
+    const chunks = `${DIST_DIR}/static/chunks`;
+    const files = (await readdir(chunks, { recursive: true })).filter((file) => file.endsWith(".js"));
+    const sources = await Promise.all(files.map((file) => readFile(`${chunks}/${file}`, "utf8")));
+
+    assert.ok(sources.some((source) => source.includes(build)), "no script of the page holds the build's id");
 
     web.child.kill("SIGTERM");
     await web.exited;

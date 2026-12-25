@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { QueryProvider } from "@/app/query-provider";
+import { PageRenewalProvider } from "@/app/page-renewal-provider";
 import { SIDEBAR_COLLAPSE_SCRIPT } from "@/app/sidebar-collapse";
 import { ThemeProvider } from "@/app/theme-provider";
 import "./globals.css";
@@ -27,9 +27,9 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: SIDEBAR_COLLAPSE_SCRIPT }} />
       </head>
       <body>
-        <QueryProvider>
+        <PageRenewalProvider>
           <ThemeProvider>{children}</ThemeProvider>
-        </QueryProvider>
+        </PageRenewalProvider>
       </body>
     </html>
   );

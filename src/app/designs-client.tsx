@@ -60,6 +60,7 @@ import { DetailPanel, useDetailsPanelWidth } from "@/app/detail-panel";
 import { BomLineItemDialog } from "@/app/bom-line-item-dialog";
 import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { DateDisplay } from "@/app/date-display";
+import { isErrorCode } from "@/app/page-renewal";
 import { ShortagePanel } from "@/app/shortage-panel";
 
 type Copy = PartLifecycleCopy & {
@@ -100,7 +101,7 @@ type Copy = PartLifecycleCopy & {
   outputPartHasInventoryHistory: string;
   notFound: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   createdToast: string;
   updatedToast: string;
   deletedToast: string;
@@ -171,8 +172,8 @@ function getErrorMsg(copy: Copy, error: string): string {
     case "output-part-has-inventory-history": return copy.outputPartHasInventoryHistory;
     case "not-found": return copy.notFound;
     case "workspace-permission-denied": return copy.permissionDenied;
-    case "database-unavailable": return copy.databaseUnavailable;
-    default: return copy.invalidInput;
+    case "database-unavailable": return copy.requestFailed;
+    default: return isErrorCode(error) ? copy.invalidInput : copy.requestFailed;
   }
 }
 

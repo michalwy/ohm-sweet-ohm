@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { PartsListClient } from "@/app/parts-list-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { workspacePages } from "@/app/workspace-pages";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
@@ -331,8 +332,7 @@ const copy = {
   missingList: "Choose a purchase order or shopping list.",
   missingSLName: "Enter a list name.",
   missingSupplier: "Choose a supplier.",
-  databaseUnavailable:
-    "Database is not available, so the list is shown empty for now."
+  requestFailed: requestFailedText
 };
 
 type PartsPageProps = {
@@ -399,7 +399,7 @@ export default async function PartsPage({
     <>
       {!isDatabaseAvailable ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {copy.databaseUnavailable}
+          {copy.requestFailed}
         </p>
       ) : null}
 

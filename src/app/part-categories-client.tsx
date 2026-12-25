@@ -138,7 +138,7 @@ type Copy = {
   invalidAttributeDefaultValue: string;
   emptyTitle: string;
   emptyBody: string;
-  databaseUnavailable: string;
+  requestFailed: string;
 };
 
 type CategoryTreeItem = TreeNode<PartCategoryListItem>;
@@ -2297,7 +2297,7 @@ function getCategoryErrorMessage(copy: Copy, error: string) {
     return copy.invalidAttributeDefaultValue;
   }
 
-  return copy.databaseUnavailable;
+  return copy.requestFailed;
 }
 
 const categoryAttributeInputClassName =

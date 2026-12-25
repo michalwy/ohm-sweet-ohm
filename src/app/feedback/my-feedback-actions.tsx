@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
 import { solidButtonClass } from "@/app/feedback/feedback-entry-classes";
 import { LocalTime } from "@/app/local-time";
+import { usePageRenewal } from "@/app/page-renewal-provider";
 import { commentOnMyFeedbackAction, reopenMyFeedbackAction } from "@/server/feedback/myFeedbackActions";
 
 const fieldClass =
@@ -34,6 +35,7 @@ export function MyFeedbackActions({
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const renewal = usePageRenewal();
 
   if (!canComment && !canReopen) {
     return (
@@ -53,17 +55,22 @@ export function MyFeedbackActions({
         event.preventDefault();
         setError(null);
         startTransition(async () => {
-          const result = reopening
-            ? await reopenMyFeedbackAction(feedbackId, body)
-            : await commentOnMyFeedbackAction(feedbackId, body);
+          try {
+            const result = reopening
+              ? await reopenMyFeedbackAction(feedbackId, body)
+              : await commentOnMyFeedbackAction(feedbackId, body);
 
-          if (!result.ok) {
-            setError(copy.actionErrors[result.error] ?? copy.actionErrors.unavailable);
-            return;
+            if (!result.ok) {
+              setError(copy.actionErrors[result.error] ?? copy.actionErrors.unavailable);
+              return;
+            }
+
+            setBody("");
+            router.refresh();
+          } catch (error) {
+            setError(copy.actionErrors.unavailable);
+            renewal.saveFailed(error, true);
           }
-
-          setBody("");
-          router.refresh();
         });
       }}
     >

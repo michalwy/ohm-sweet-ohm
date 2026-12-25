@@ -65,6 +65,9 @@
 - Use the semantic color tokens in `src/app/globals.css` for accent, success, error, warning and
   primary actions instead of hard-coding black action buttons.
 - User-facing copy is English, structured so it can be localized later.
+- A field whose value survives a reload by itself (a filter kept in the address) sits under
+  `data-reload-safe`; anything else somebody typed keeps the page from renewing itself after an update
+  (`architecture.md` § *An open page outlives a release*).
 
 ## Never `autoFocus` inside a dialog
 

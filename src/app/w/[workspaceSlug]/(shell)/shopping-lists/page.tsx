@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { ShoppingListsClient } from "@/app/shopping-lists-client";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
@@ -94,7 +95,7 @@ const copy = {
   fractionalQuantityNotAllowed: "This part is not divisible: enter a whole quantity.",
   orderNumberTaken: "This order number is already used by another order.",
   permissionDenied: "You do not have permission to perform this action.",
-  databaseUnavailable: "Database is not available.",
+  requestFailed: requestFailedText,
   configureList: "Configure list",
   configureListTitle: "Configure list",
   configureListBody: "Choose visible columns, order, sorting, and widths.",
@@ -126,7 +127,7 @@ const copy = {
     noMatchingPartsBody: "Try a different search or clear the filters.",
     loadingParts: "Loading parts…",
     loadingMoreParts: "Loading more…",
-    databaseUnavailable: "Database is not available.",
+    requestFailed: requestFailedText,
     // filter bar
     searchParts: "Search parts",
     searchPartsPlaceholder: "Search by catalog number or description",

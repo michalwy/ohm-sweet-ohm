@@ -53,7 +53,7 @@ export type PartPickerCopy = PartsListFiltersCopy &
     noMatchingPartsBody: string;
     loadingParts: string;
     loadingMoreParts: string;
-    databaseUnavailable: string;
+    requestFailed: string;
   };
 
 type PartPickerListModalProps = {
@@ -302,7 +302,7 @@ export function PartPickerListModal({
             }
             errorState={
               <p className="p-6 text-sm text-[var(--color-text-muted)]">
-                {copy.databaseUnavailable}
+                {copy.requestFailed}
               </p>
             }
             testId="part-picker-viewport"

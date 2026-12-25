@@ -11,6 +11,7 @@ import {
   type StockValuePart,
   type StockValueReport
 } from "@/server/inventory/stockValue";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,7 @@ const copy = {
   partsWithoutCostIntro:
     "These pieces are in stock but have no average cost, for example because they were received without a price. Each condition of a part has its own cost. They are not counted in any value above.",
   noPermission: "You do not have permission to read inventory in this workspace.",
-  databaseUnavailable: "Database is not available, so the report cannot be shown right now."
+  requestFailed: requestFailedText
 };
 
 type StockValuePageProps = {
@@ -77,7 +78,7 @@ export default async function StockValuePage({ params }: StockValuePageProps) {
         <p className="text-sm text-[var(--color-text-muted)]">{copy.noPermission}</p>
       ) : !isDatabaseAvailable || !report ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {copy.databaseUnavailable}
+          {copy.requestFailed}
         </p>
       ) : (
         <StockValueView report={report} workspaceSlug={workspaceSlug} />

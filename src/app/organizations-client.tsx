@@ -83,7 +83,7 @@ type Copy = {
   referencedByPurchaseOrders: string;
   notFound: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   createdToast: string;
   updatedToast: string;
   deletedToast: string;
@@ -127,7 +127,7 @@ function getErrorMsg(copy: Copy, error: string): string {
     case "referenced-by-purchase-orders": return copy.referencedByPurchaseOrders;
     case "not-found": return copy.notFound;
     case "permission-denied": return copy.permissionDenied;
-    case "database-unavailable": return copy.databaseUnavailable;
+    case "database-unavailable": return copy.requestFailed;
     default: return copy.invalidInput;
   }
 }

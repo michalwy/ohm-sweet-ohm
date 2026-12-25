@@ -65,6 +65,8 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   ready address before and after `pnpm migrate`, a request finished while its copy stops, no job lost
   or done twice. Limits are counted in the database, so a test file that sends feedback calls
   `setRateLimitNamespace` once to keep its counts to itself.
+- **A page from before an update** (#676): the same file pins the id of one server action and calls it and
+  an unknown one on a production copy.
 - **The MCP wire record** (#345): `mcp-wire-record.test.ts` compares what `/api/mcp` answers on the
   wire — the complete `tools/list` for a member and for an instance administrator, `initialize`, the
   unknown-tool error, the protocol revisions served and, on revision 2026-07-28 (#346),

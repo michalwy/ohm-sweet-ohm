@@ -129,7 +129,7 @@ export const FilterBar = forwardRef<FilterBarHandle, FilterBarProps>(function Fi
   }
 
   return (
-    <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+    <div className="flex flex-wrap items-end gap-x-3 gap-y-2" data-reload-safe="">
       {visibleFilters.map((filter) => (
         <FilterControl
           key={filter.id}

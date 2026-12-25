@@ -465,7 +465,7 @@ type Copy = PartLifecycleCopy & {
   orderDateInFuture: string;
   orderNumberTaken: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   orderedAt: string;
   receivedAt: string;
   created: string;
@@ -2477,7 +2477,7 @@ export function PurchaseOrdersClient({
           close: copy.close,
           supplierRequired: copy.nameRequired,
           permissionDenied: copy.permissionDenied,
-          databaseUnavailable: copy.databaseUnavailable,
+          requestFailed: copy.requestFailed,
           invalidInput: copy.invalidInput,
           orderNumberTaken: copy.orderNumberTaken,
         }}
@@ -3190,7 +3190,7 @@ function getString(formData: FormData, name: string) {
 
 function getErrorMsg(copy: Copy, error: string) {
   if (error === "workspace-permission-denied") return copy.permissionDenied;
-  if (error === "database-unavailable") return copy.databaseUnavailable;
+  if (error === "database-unavailable") return copy.requestFailed;
   if (error === "additional-costs-locked-after-receive") return copy.additionalCostsLockedNotice;
   if (error === "order-locked-after-receipt") return copy.orderLockedNotice;
   if (error === "duplicate-order-number") return copy.orderNumberTaken;

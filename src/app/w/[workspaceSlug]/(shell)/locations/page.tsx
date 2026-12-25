@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { LocationsClient } from "@/app/locations-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
@@ -111,8 +112,7 @@ const copy = {
     "This location still has stock. Move or adjust stock to zero before archiving it or making it organizational.",
   locationUsedByActiveBuild:
     "A build that is not completed or cancelled takes parts from or puts its output in this location. Complete or cancel it, or change its locations, before archiving it or making it organizational.",
-  databaseUnavailable:
-    "Database is not available, so locations cannot be managed right now.",
+  requestFailed: requestFailedText,
   storedParts: "Stored parts",
   includeSublocations: "Include sublocations",
   part: "Part",
@@ -195,7 +195,7 @@ export default async function LocationsPage({ params, searchParams }: LocationsP
     <>
       {!isDatabaseAvailable ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {copy.databaseUnavailable}
+          {copy.requestFailed}
         </p>
       ) : null}
 

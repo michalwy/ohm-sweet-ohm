@@ -68,7 +68,8 @@ process:
    - the MCP skills catalog, shared output shapes and MCP App view files: content of the build;
    - the Prisma client and pg-boss instance: connections;
    - Next.js's own caches (`.next/cache`). Copies of one image share its build-time keys; during an
-     update a page of the old version that calls the new one may be asked to reload.
+     update a page of the old version that calls the new one may be asked to reload. *Amended by ADR
+     0051 (#676):* the key of the action ids is the same in every build, and an open page goes on working.
 6. **Configuration comes only from the environment** (`.env`, `.env.prod.example`), and the app
    writes nothing to the container's disk that must survive it: data, files of feedback reports
    and limits are in the database. Every copy gets the same `DATABASE_URL` and

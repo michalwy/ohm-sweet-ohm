@@ -19,7 +19,7 @@ type Copy = LocationTreeSelectCopy & {
   saved: string;
   noPermission: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   invalidDefaultLocation: string;
 };
 
@@ -34,7 +34,7 @@ type InventoryDefaultsClientProps = {
 function getErrorMsg(copy: Copy, error: string) {
   if (error === "workspace-permission-denied") return copy.permissionDenied;
   if (error === "invalid-default-location") return copy.invalidDefaultLocation;
-  return copy.databaseUnavailable;
+  return copy.requestFailed;
 }
 
 /** Settings → Inventory (#39): the workspace's fallback default location. */

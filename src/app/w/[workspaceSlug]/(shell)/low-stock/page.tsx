@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { LowStockClient } from "@/app/low-stock-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 const copy = {
   noPermission: "You do not have permission to read parts in this workspace.",
-  databaseUnavailable: "Database is not available, so the list cannot be shown right now."
+  requestFailed: requestFailedText
 };
 
 /** More than this many low parts is not a shopping list; the page says the list is cut. */
@@ -71,7 +72,7 @@ export default async function LowStockPage({ params }: LowStockPageProps) {
         <p className="text-sm text-[var(--color-text-muted)]">{copy.noPermission}</p>
       ) : !isDatabaseAvailable ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {copy.databaseUnavailable}
+          {copy.requestFailed}
         </p>
       ) : (
         <LowStockClient

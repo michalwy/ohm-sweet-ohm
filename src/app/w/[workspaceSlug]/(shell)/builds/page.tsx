@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { BuildsClient, type BuildsCopy } from "@/app/builds-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
@@ -53,7 +54,7 @@ const copy: BuildsCopy = {
   revisionRequired: "Select a revision.",
   targetQuantityRequired: "Enter a whole quantity of at least 1.",
   permissionDenied: "You do not have permission to perform this action.",
-  databaseUnavailable: "Database is not available.",
+  requestFailed: requestFailedText,
   invalidInput: "Check the fields and try again.",
   actionFailed: "The server could not complete this. Nothing was changed; try again.",
   createdToast: "Build created",

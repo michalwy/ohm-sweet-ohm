@@ -70,6 +70,20 @@ If you are setting up a new workspace, this sequence usually works best:
   supplier, status and number of items for a purchase order; name, description and number of items
   for a shopping list. Click the icon to open that record.
 
+## When OSO Is Updated While You Work
+
+A page you have open goes on working after an update; you do not need to reload it.
+
+- **Come back after five minutes or more** and the page loads itself again, so that you get the new
+  version. It does not when you have typed something, have a dialog open, or a save is on its way. Filters
+  stay as they were.
+- **"OhmSweetOhm was updated"** appears when a page is too old for what you asked. Copy what you have
+  typed, then press **Reload page**.
+- **A list that gets no answer** tries again for about half a minute before it says that it could not be
+  loaded, which is longer than an update usually takes.
+- **"No answer from OhmSweetOhm"** after a save means that it is not certain whether it was saved. Look
+  whether your change is there before you try again: OSO never repeats a save by itself.
+
 ## Moving Between Pages
 
 The sidebar on the left groups the pages of a workspace:

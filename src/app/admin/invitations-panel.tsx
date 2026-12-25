@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { adminCopy as copy } from "@/app/admin/admin-copy";
 import { adminTableClass, adminTdClass, adminThClass } from "@/app/admin/admin-table-classes";
+import { usePageRenewal } from "@/app/page-renewal-provider";
 import { createInvitationAction, revokeInvitationAction } from "@/server/admin/adminActions";
 
 const buttonClass =
@@ -28,6 +29,7 @@ export type InvitationRow = {
 export function InvitationsPanel({ invitations }: { invitations: InvitationRow[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const renewal = usePageRenewal();
   const [note, setNote] = useState("");
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -37,30 +39,40 @@ export function InvitationsPanel({ invitations }: { invitations: InvitationRow[]
     setError(null);
     setCopied(false);
     startTransition(async () => {
-      const result = await createInvitationAction(note);
+      try {
+        const result = await createInvitationAction(note);
 
-      if (!result.ok) {
-        setError(copy.errors[result.error] ?? copy.errors.unavailable);
-        return;
+        if (!result.ok) {
+          setError(copy.errors[result.error] ?? copy.errors.unavailable);
+          return;
+        }
+
+        setLink(result.data.url);
+        setNote("");
+        router.refresh();
+      } catch (error) {
+        setError(copy.errors.unavailable);
+        renewal.saveFailed(error, true);
       }
-
-      setLink(result.data.url);
-      setNote("");
-      router.refresh();
     });
   }
 
   function revoke(id: string) {
     setError(null);
     startTransition(async () => {
-      const result = await revokeInvitationAction(id);
+      try {
+        const result = await revokeInvitationAction(id);
 
-      if (!result.ok) {
-        setError(copy.errors[result.error] ?? copy.errors.unavailable);
-        return;
+        if (!result.ok) {
+          setError(copy.errors[result.error] ?? copy.errors.unavailable);
+          return;
+        }
+
+        router.refresh();
+      } catch (error) {
+        setError(copy.errors.unavailable);
+        renewal.saveFailed(error, true);
       }
-
-      router.refresh();
     });
   }
 

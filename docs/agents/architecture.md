@@ -122,6 +122,25 @@ disagree, the ADR is the decision: fix this file. Read the file for the area as 
   (#619). Keep what needs a session in a module of its own (`instanceAdminSession.ts`);
   `worker-sign-in-library.serial.ts` fails otherwise.
 
+## An open page outlives a release
+
+People keep pages open over an update, and an action keeps its id over it (#676, ADR 0051), so **a server
+action is called by pages of the release before**:
+
+- **A new field in an action's input is optional, and what it stands for stays as it is when it is
+  missing**: not cleared, not set to a default. In a form, ask `formData.has("…")` first
+  (`getPartFormFields` in `createPart.ts`).
+- **Any other change to an input, or to what a field means, gives the action a new name.** The old call is
+  then refused before anything runs. `tests/unit/serverActionInputs.test.ts` fails on such a change and
+  says how to write its record again after one that is fine. It cannot see a changed meaning: that is yours.
+- A field an open page reads from an answer stays for one release after the new code stopped using it.
+- No inline server actions: the key behind the ids is public (`next.config.mjs`).
+
+In the browser, `useQuery` and `useMutation` bring the rest: repeated reads, a notice for a failed save that
+has no `onError`, a page that renews itself (`src/app/page-renewal.ts`). A call outside them catches its
+error and hands it to `usePageRenewal().saveFailed`. A fault without a known cause says `requestFailedText`,
+never "database".
+
 ## Input numbers and action errors
 
 - Server actions return a thrown domain code as it is and anything else as `internal-error`, logged

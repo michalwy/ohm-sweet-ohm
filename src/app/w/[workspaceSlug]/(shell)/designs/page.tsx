@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { DesignsClient } from "@/app/designs-client";
 import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
@@ -50,7 +51,7 @@ const copy = {
   outputPartHasInventoryHistory: "The output part has inventory history and cannot be deleted.",
   notFound: "Design not found.",
   permissionDenied: "You do not have permission to perform this action.",
-  databaseUnavailable: "Database is not available.",
+  requestFailed: requestFailedText,
   createdToast: "Design created",
   updatedToast: "Design updated",
   deletedToast: "Design deleted",

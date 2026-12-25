@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { InventoryDefaultsClient } from "@/app/inventory-defaults-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 import {
   getCurrentSession,
   getCurrentWorkspaceContextBySlug
@@ -23,7 +24,7 @@ const copy = {
   saved: "Saved",
   noPermission: "Only workspace admins can update inventory defaults.",
   permissionDenied: "You do not have permission to perform this action.",
-  databaseUnavailable: "Database is not available.",
+  requestFailed: requestFailedText,
   invalidDefaultLocation: "Choose a valid, non-archived location as the default."
 };
 

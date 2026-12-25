@@ -4,6 +4,7 @@ import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { adminCopy as copy } from "@/app/admin/admin-copy";
+import { usePageRenewal } from "@/app/page-renewal-provider";
 import { commentFeedbackAction, updateFeedbackAction } from "@/server/admin/adminActions";
 import { FEEDBACK_STATUSES, type FeedbackStatus } from "@/server/feedback/feedbackPolicy";
 
@@ -52,6 +53,7 @@ export function FeedbackTriageForm({
   const [fixCommittedAt, setFixCommittedAt] = useState(initialTime);
   const [message, setMessage] = useState<Message>(null);
   const [pending, startTransition] = useTransition();
+  const renewal = usePageRenewal();
 
   return (
     <form
@@ -60,22 +62,27 @@ export function FeedbackTriageForm({
         event.preventDefault();
         setMessage(null);
         startTransition(async () => {
-          const result = await updateFeedbackAction(feedbackId, {
-            status,
-            issueUrl,
-            adminNote,
-            fixCommitSha,
-            fixCommittedAt
-          });
+          try {
+            const result = await updateFeedbackAction(feedbackId, {
+              status,
+              issueUrl,
+              adminNote,
+              fixCommitSha,
+              fixCommittedAt
+            });
 
-          if (!result.ok) {
-            setMessage({ error: true, text: copy.errors[result.error] ?? copy.errors.unavailable });
-            return;
+            if (!result.ok) {
+              setMessage({ error: true, text: copy.errors[result.error] ?? copy.errors.unavailable });
+              return;
+            }
+
+            setIssueUrl(result.data.issueUrl ?? "");
+            setMessage({ error: false, text: copy.saved });
+            router.refresh();
+          } catch (error) {
+            setMessage({ error: true, text: copy.errors.unavailable });
+            renewal.saveFailed(error, true);
           }
-
-          setIssueUrl(result.data.issueUrl ?? "");
-          setMessage({ error: false, text: copy.saved });
-          router.refresh();
         });
       }}
     >
@@ -166,6 +173,7 @@ export function FeedbackCommentForm({ feedbackId }: { feedbackId: string }) {
   const [status, setStatus] = useState<FeedbackStatus | "">("");
   const [message, setMessage] = useState<Message>(null);
   const [pending, startTransition] = useTransition();
+  const renewal = usePageRenewal();
 
   return (
     <form
@@ -174,17 +182,22 @@ export function FeedbackCommentForm({ feedbackId }: { feedbackId: string }) {
         event.preventDefault();
         setMessage(null);
         startTransition(async () => {
-          const result = await commentFeedbackAction(feedbackId, { body, status: status || undefined });
+          try {
+            const result = await commentFeedbackAction(feedbackId, { body, status: status || undefined });
 
-          if (!result.ok) {
-            setMessage({ error: true, text: copy.errors[result.error] ?? copy.errors.unavailable });
-            return;
+            if (!result.ok) {
+              setMessage({ error: true, text: copy.errors[result.error] ?? copy.errors.unavailable });
+              return;
+            }
+
+            setBody("");
+            setStatus("");
+            setMessage({ error: false, text: copy.commentSent });
+            router.refresh();
+          } catch (error) {
+            setMessage({ error: true, text: copy.errors.unavailable });
+            renewal.saveFailed(error, true);
           }
-
-          setBody("");
-          setStatus("");
-          setMessage({ error: false, text: copy.commentSent });
-          router.refresh();
         });
       }}
     >
