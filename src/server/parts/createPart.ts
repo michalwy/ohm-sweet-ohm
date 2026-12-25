@@ -123,7 +123,8 @@ export async function deletePart(formData: FormData): Promise<PartDeleteResult> 
 
     await deletePartForActor(context, id);
   } catch (error) {
-    // A part with stock or history can only be archived (#410): the dialog offers that instead.
+    // A part with stock or history, or one something refers to (`part-in-use`), can only be archived
+    // (#410, #696): the dialog offers that instead.
     return getDeleteErrorState(
       error instanceof PartInUseError && error.reason === "stock-or-history"
         ? "part-has-stock-or-history"

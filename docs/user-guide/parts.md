@@ -244,8 +244,11 @@ offered only when adding a part, not when editing one.
 - Update fields and save, or remove the part if needed.
 - **Only a part without stock and without any stock movement history can be deleted.** Deleting
   would lose its history, so a part that has stock, or ever had a movement (even if its stock is back
-  to zero), cannot be deleted: the app offers to **archive** it instead. Neither can a part that
-  purchase orders, shopping lists, designs or builds refer to.
+  to zero), cannot be deleted: the app offers to **archive** it instead.
+- **Neither can a part that something refers to**: a purchase order, a shopping list, a build, or a
+  design, whether the design produces the part or a BOM line is
+  [pinned to it](designs.md#pinning-an-exact-part). The app offers to archive it here too. To delete
+  it, first remove it there, or pin the line to another part.
 - If deletion fails for another reason (for example, a server error), an error notification appears and the part remains in the list.
 
 ### Archiving A Part

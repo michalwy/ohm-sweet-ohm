@@ -514,9 +514,9 @@ describe("MCP elicitation (#357)", () => {
       await client.close();
     });
 
-    test("the question says how many BOM lines lose their pin", async () => {
+    test("a part a BOM line is pinned to is listed among those that stay (#696)", async () => {
       const { workspace, token } = await setup("elicit-parts-pinned");
-      const [output, twice, once, free] = await seedParts(workspace.id, 4);
+      const [output, pinned, free] = await seedParts(workspace.id, 3);
       const design = await prisma.design.create({
         data: {
           workspaceId: workspace.id,
@@ -526,31 +526,34 @@ describe("MCP elicitation (#357)", () => {
         },
         include: { revisions: true }
       });
-
-      for (const [index, part] of [twice, twice, once].entries()) {
-        await prisma.bomLineItem.create({
-          data: {
-            workspaceId: workspace.id,
-            revisionId: design.revisions[0]!.id,
-            pinnedPartId: part!.id,
-            designators: `U${index + 1}`,
-            quantity: 1
-          }
-        });
-      }
-
+      const line = await prisma.bomLineItem.create({
+        data: {
+          workspaceId: workspace.id,
+          revisionId: design.revisions[0]!.id,
+          pinnedPartId: pinned!.id,
+          designators: "U1",
+          quantity: 1
+        }
+      });
       const asked: Asked = [];
-      const client = await connect(token, { revision: "2026-07-28", answer: decline }, asked);
+      const client = await connect(token, { revision: "2026-07-28", answer: accept({ confirm: true }) }, asked);
+      const result = await client.callTool({ name: "delete_parts", arguments: { ids: [pinned!.id, free!.id] } });
 
-      await client.callTool({ name: "delete_parts", arguments: { ids: [twice!.id, once!.id, free!.id] } });
+      assert.deepEqual(asked[0]?.message.split("Will not be deleted:\n")[1]?.split("\n"), [
+        `${await lineOf(pinned!)}: used by a purchase order, shopping list, design or build`
+      ]);
+      assert.deepEqual(outcomes(result), [
+        [pinned!.id, "referenced"],
+        [free!.id, "deleted"]
+      ]);
 
-      assert.deepEqual(
-        asked[0]?.message.split("\n").filter((line) => line.startsWith("- ")),
-        [
-          `${await lineOf(twice!)}; 2 BOM lines are pinned to it and lose the pin`,
-          `${await lineOf(once!)}; 1 BOM line is pinned to it and loses the pin`,
-          await lineOf(free!)
-        ]
+      const alone = await client.callTool({ name: "delete_parts", arguments: { ids: [pinned!.id] } });
+
+      assert.equal(asked.length, 1, "with nothing to delete, nothing is asked");
+      assert.deepEqual(outcomes(alone), [[pinned!.id, "referenced"]]);
+      assert.equal(
+        (await prisma.bomLineItem.findUniqueOrThrow({ where: { id: line.id } })).pinnedPartId,
+        pinned!.id
       );
 
       await client.close();

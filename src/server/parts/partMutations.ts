@@ -490,48 +490,69 @@ export class PartInUseError extends Error {
   }
 }
 
-const stockOrHistorySelect = {
+/** What stands in the way of deleting a part: its stock and history, and the records that refer to it. */
+const deletionCheckSelect = {
   currentStock: true,
-  _count: { select: { inventoryEntries: true, locationStock: true } }
+  _count: {
+    select: {
+      inventoryEntries: true,
+      locationStock: true,
+      shoppingListItems: true,
+      purchaseOrderItems: true,
+      buildLineAllocations: true,
+      buildDesignatorAssignments: true,
+      pinnedByBomLineItems: true
+    }
+  },
+  assembledByDesign: { select: { id: true } }
 } satisfies Prisma.PartSelect;
 
-/** Whether a part has stock or stock movement history, which its deletion would lose (#410). */
-function hasStockOrHistory(part: Prisma.PartGetPayload<{ select: typeof stockOrHistorySelect }>) {
-  return (
-    !part.currentStock.isZero() || part._count.inventoryEntries > 0 || part._count.locationStock > 0
-  );
+/** Why a part cannot be deleted (#410, #696), or null when nothing stands in the way. */
+function getDeletionRefusal({
+  currentStock,
+  _count: { inventoryEntries, locationStock, ...references },
+  assembledByDesign
+}: Prisma.PartGetPayload<{ select: typeof deletionCheckSelect }>): PartInUseError["reason"] | null {
+  if (!currentStock.isZero() || inventoryEntries > 0 || locationStock > 0) {
+    return "stock-or-history";
+  }
+
+  return assembledByDesign || Object.values(references).some((count) => count > 0) ? "referenced" : null;
 }
 
 /**
  * Deletes a part with its attribute values (#410). A part with stock or any stock movement history
  * is refused with `part-in-use` (reason `stock-or-history`): it can only be archived. So is a part
- * that purchase orders, shopping lists, designs or builds refer to (reason `referenced`). The
- * database refuses both as well: movements and per-location stock RESTRICT the part's deletion, so
- * a movement recorded between the check and the delete still stops it.
+ * that purchase orders, shopping lists, designs or builds refer to (reason `referenced`), a BOM line
+ * pinned to it included (#696).
+ *
+ * The part's row is locked first: a record that refers to it, saved at the same moment, is either
+ * seen by the check or cannot be saved. The database refuses the deletion for most of them as well
+ * (RESTRICT), but not for a BOM line, whose pin it would clear.
  */
 export async function deletePartForActor(actor: WorkspaceActor, id: string): Promise<{ id: string }> {
   requireActorPermission(actor, "parts:write");
 
   const workspaceId = actor.workspace.id;
-  const part = await workspaceDb(workspaceId).part.findFirst({
-    where: { id, workspaceId },
-    select: stockOrHistorySelect
-  });
-
-  if (!part) {
-    throw new Error("part-not-found");
-  }
-
-  if (hasStockOrHistory(part)) {
-    throw new PartInUseError("stock-or-history");
-  }
 
   try {
-    const result = await workspaceDb(workspaceId).part.deleteMany({ where: { id, workspaceId } });
+    await workspaceDb(workspaceId).$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Part" WHERE "id" = ${id} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
 
-    if (result.count === 0) {
-      throw new Error("part-not-found");
-    }
+      const part = await tx.part.findFirst({ where: { id, workspaceId }, select: deletionCheckSelect });
+
+      if (!part) {
+        throw new Error("part-not-found");
+      }
+
+      const refusal = getDeletionRefusal(part);
+
+      if (refusal) {
+        throw new PartInUseError(refusal);
+      }
+
+      await tx.part.deleteMany({ where: { id, workspaceId } });
+    });
   } catch (error) {
     throw toPartWriteError(error);
   }
@@ -546,14 +567,12 @@ export type PartDeletionPreview = {
   part: { manufacturerName: string; catalogNumber: string; stock: string; unitSymbol: string } | null;
   /** Why `deletePartForActor` would refuse it; null when nothing known stands in its way. */
   refusal: "not-found" | PartInUseError["reason"] | null;
-  /** BOM lines pinned to it: they do not stop its deletion, which clears their pin. */
-  pinnedBomLines: number;
 };
 
 /**
  * The parts a call wants deleted, in the order given, each with what the user needs to recognise it
  * and whether it can be deleted (#687). It only informs the question put to the user: the deletion
- * itself checks every part again, and the database has the last word on what refers to a part.
+ * itself checks every part again.
  */
 export async function previewPartDeletions(
   actor: WorkspaceActor,
@@ -570,19 +589,7 @@ export async function previewPartDeletions(
       catalogNumber: true,
       manufacturer: { select: { name: true } },
       unit: { select: { symbol: true } },
-      currentStock: true,
-      // The records whose foreign key to the part is RESTRICT, and the BOM lines pinned to it.
-      _count: {
-        select: {
-          ...stockOrHistorySelect._count.select,
-          shoppingListItems: true,
-          purchaseOrderItems: true,
-          buildLineAllocations: true,
-          buildDesignatorAssignments: true,
-          pinnedByBomLineItems: true
-        }
-      },
-      assembledByDesign: { select: { id: true } }
+      ...deletionCheckSelect
     }
   });
   const partsById = new Map(parts.map((part) => [part.id, part]));
@@ -591,15 +598,8 @@ export async function previewPartDeletions(
     const part = partsById.get(id);
 
     if (!part) {
-      return { id, part: null, refusal: "not-found", pinnedBomLines: 0 };
+      return { id, part: null, refusal: "not-found" };
     }
-
-    const referenced =
-      part._count.shoppingListItems > 0 ||
-      part._count.purchaseOrderItems > 0 ||
-      part._count.buildLineAllocations > 0 ||
-      part._count.buildDesignatorAssignments > 0 ||
-      part.assembledByDesign !== null;
 
     return {
       id,
@@ -609,8 +609,7 @@ export async function previewPartDeletions(
         stock: part.currentStock.toString(),
         unitSymbol: part.unit.symbol
       },
-      refusal: hasStockOrHistory(part) ? "stock-or-history" : referenced ? "referenced" : null,
-      pinnedBomLines: part._count.pinnedByBomLineItems
+      refusal: getDeletionRefusal(part)
     };
   });
 }

@@ -4,7 +4,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { auth } from "../../src/server/auth/auth";
-import { createPart, updatePart } from "../../src/server/parts/createPart";
+import { createPart, deletePart, updatePart } from "../../src/server/parts/createPart";
 import { getPartsListPageForWorkspace } from "../../src/server/parts/listActions";
 import type { PartsListPageInput } from "../../src/server/parts/getParts";
 import {
@@ -53,6 +53,15 @@ export async function createPartScreenFixture(label: string) {
     /** Saves the part dialog for an existing part. */
     screenUpdate: (part: { id: string; catalogNumber: string }, fields: Record<string, string>) =>
       runInRequest(cookie, () => updatePart(dialogForm(part.catalogNumber, { id: part.id, ...fields }))),
+    /** Confirms the parts list's Delete. */
+    screenDelete(part: { id: string }) {
+      const data = new FormData();
+
+      data.set("workspaceSlug", workspace.slug);
+      data.set("id", part.id);
+
+      return runInRequest(cookie, () => deletePart(data));
+    },
     /** The parts list's page, as the screen reads it. */
     async screenList(input: PartsListPageInput = {}) {
       const result = await runInRequest(cookie, () =>

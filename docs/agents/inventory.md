@@ -34,7 +34,9 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   order detail, never ordered minus received: a replacement is on order again after its item was
   received in full.
 - Archived parts (#410): a part with stock or any `InventoryEntry` is never deleted, only archived
-  (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). A new part list,
+  (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). The
+  same goes for a part that an order, shopping list, design or build refers to; a pinned BOM line (#696)
+  is guarded by `deletePartForActor` alone, because its foreign key would clear the pin. A new part list,
   search or picker reads through `getPartsListPage`, whose archived filter hides archived parts by
   default; a by-id read (pinned part, `get_part`, a link) still returns one. Archiving changes no
   stock, history or record that refers to the part.

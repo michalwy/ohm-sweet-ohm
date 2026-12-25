@@ -172,6 +172,8 @@ const copy = {
   archiveInsteadTitle: "Archive {part} instead?",
   archiveInsteadBody:
     "This part has stock or stock movement history, so it cannot be deleted without losing that history. Archive it instead: an archived part is hidden from the parts list, search and pickers, keeps its stock and history, and can be unarchived at any time.",
+  archiveInsteadReferencedBody:
+    "A purchase order, shopping list, design or build refers to this part, so it cannot be deleted. Archive it instead: an archived part is hidden from the parts list, search and pickers, everything that refers to it stays as it is, and it can be unarchived at any time. A BOM line pinned to an archived part matches no part and shows a warning.",
   archiveInsteadConfirm: "Archive",
   saveChanges: "Save changes",
   cancel: "Cancel",
