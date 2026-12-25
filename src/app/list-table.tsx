@@ -12,6 +12,16 @@ import {
   useColumnResizeCursor
 } from "@/app/list-page-toolbar";
 
+// The active row's frame is drawn cell by cell: an outline on the <tr> is painted over by the
+// sticky actions cell, which leaves the frame open on the right (#621).
+const ACTIVE_ROW_FRAME_CLASS = [
+  // No browser ring on the row either; a transparent one stays for forced-colors mode.
+  "outline-hidden",
+  "[&>td]:shadow-[inset_0_2px_0_var(--color-accent),inset_0_-2px_0_var(--color-accent)]",
+  "[&>td:first-child]:shadow-[inset_0_2px_0_var(--color-accent),inset_0_-2px_0_var(--color-accent),inset_2px_0_0_var(--color-accent)]",
+  "[&>td:last-child]:shadow-[inset_0_2px_0_var(--color-accent),inset_0_-2px_0_var(--color-accent),inset_-2px_0_0_var(--color-accent)]"
+].join(" ");
+
 export type ListTableProps<TData> = {
   table: Table<TData>;
   columnDefs: ListColumnDefinition[];
@@ -174,7 +184,7 @@ export function ListTable<TData extends { id: string }>({
                     if (el) rowRefsMap.current.set(rowData.id, el);
                     else rowRefsMap.current.delete(rowData.id);
                   }}
-                  className={`group border-b border-[var(--color-border)] ${rowClass} ${onRowClick ? "cursor-pointer" : ""} ${isKeyboardActive ? "outline outline-2 outline-offset-[-2px] outline-[var(--color-accent)]" : ""}`}
+                  className={`group border-b border-[var(--color-border)] ${rowClass} ${onRowClick ? "cursor-pointer" : ""} ${isKeyboardActive ? ACTIVE_ROW_FRAME_CLASS : ""}`}
                   role={onRowClick ? "button" : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
                   onClick={onRowClick ? () => onRowClick(rowData) : undefined}
