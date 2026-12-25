@@ -40,7 +40,8 @@
 - The search and attribute tools carry the MCP `openWorldHint` (`openWorld: true` in `tools.ts`).
 - **`create_part_from_supplier`** (#510, `createPartFromSupplier.ts`) is the dialog's path in one
   call and sends exactly the dialog's requests: one search with the number as typed and the
-  dialog's page size, and for TME the parameter lookup the dialog makes after a pick
+  dialog's page size, and for TME the parameter lookup the dialog makes after a pick, or after a
+  search that did not find the part (#693, below)
   (`api-part-from-supplier.test.ts` compares the search with `search_supplier_parts`'). It picks
   the result with exactly that catalog number and chooses targets as the dialog's
   `applySuggestedTargetAttributes` does. Keep the two in step: a change to how the dialog maps a
@@ -54,6 +55,15 @@
   by either; an old TME symbol is accepted only as a single close match (a result's symbol that
   extends it), with a `close-match` warning. The TME price path matches by either too since #541
   (§ *Prices*).
+- **A TME number its search no longer lists** (#693): when the search did not find the part (nothing
+  exact, no single close match), `create_part_from_supplier` asks `GET /products/parameters` once for
+  exactly the number given and creates the part from the answer, with a `not-listed` warning. The owner
+  allowed that one request on 2026-12-25 (#693); it is the dialog's lookup, with the token request every
+  lookup makes. It is not sent for a number too short to search for, nor when the search lists that
+  symbol by another manufacturer than `supplierManufacturer`. The parameters bring no supplier category:
+  the attribute mappings are those learned for the chosen workspace category under any supplier category
+  (`anySourceCategory`), and no matching is recorded. TME's `Part status` parameter fills nothing (the
+  same decision). The add-part dialog does not do this.
 - **TME's `manufacturer_symbols` is a list** (#626), in each `/products/search` row: none, one or
   several numbers. Of several, `manufacturerPartNumber` is the one searched for (letter case
   ignored), else the first (the owner, 2026-12-25, #626); with none it is null and the part takes
@@ -61,8 +71,9 @@
   comes from TME's v2 documentation; no live answer with it has been captured yet.
 - **`create_parts`** (#511, `createPartsImplementation` in `partsApi.ts`) runs each item through
   `executeOperation` with the `create_part` or `create_part_from_supplier` implementation, so a
-  supplier item sends exactly what one `create_part_from_supplier` call sends (one search each, at
-  most 50 a call). Its item schema only names `fromSupplier` and refers to the two tools, to keep
+  supplier item sends exactly what one `create_part_from_supplier` call sends (one search and at most
+  one parameter lookup each, at most 50 of either a call). Its item schema only names `fromSupplier`
+  and refers to the two tools, to keep
   the MCP tool list within its budget; each item is still checked against its tool's full input.
 
 ## Prices (#421)

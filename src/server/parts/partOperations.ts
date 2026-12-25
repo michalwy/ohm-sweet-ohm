@@ -294,7 +294,9 @@ export const createPartFromSupplierOperation = defineOperation({
       .string()
       .trim()
       .min(1)
-      .describe("The supplier's number or the manufacturer's part number; an old TME symbol may close-match (warning)."),
+      .describe(
+        "The supplier's number or the manufacturer's part number. Old TME symbols work with a warning: close-match, or not-listed when only TME's parameters know it; that one has no supplier category, so give primaryCategoryId, and manufacturerName on manufacturer-name-required."
+      ),
     supplierManufacturer: z
       .string()
       .optional()
@@ -338,6 +340,7 @@ export const createPartFromSupplierOperation = defineOperation({
         z.object({
           reason: z.enum([
             "close-match",
+            "not-listed",
             "unmapped-category",
             "category-unavailable",
             "unmapped-attribute",
