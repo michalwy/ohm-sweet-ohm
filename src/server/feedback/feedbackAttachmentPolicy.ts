@@ -9,6 +9,13 @@ export const FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 export const FEEDBACK_ATTACHMENT_NAME_MAX = 200;
 
 /**
+ * What the files of one report sent over MCP may weigh together, before base64 (#644). Lower than the
+ * dialog's limit, because the files travel inside the call: base64 makes 4,000,000 characters of
+ * them, and the MCP server reads at most 4 MiB of one call.
+ */
+export const FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES = 3_000_000;
+
+/**
  * Quotas over time (#536), so the files a reporter, or every reporter together, may leave in the
  * database are bounded, not only one report's: what one account may attach in a rolling day, and
  * what the instance keeps of files on reports nobody has triaged yet (status `new`). A report over
@@ -34,6 +41,8 @@ export type FeedbackAttachmentError =
   | "feedback-attachment-too-large"
   | "feedback-attachments-too-large"
   | "feedback-attachment-empty"
+  /** The files of a report sent over MCP are over the lower limit that holds there (#644). */
+  | "feedback-attachments-over-mcp-limit"
   /** Files are taken from signed-in reporters only (#536); an anonymous report is text only. */
   | "feedback-attachments-sign-in"
   /** The reporter's daily quota, or the instance's quota of untriaged files, is used up (#536). */
@@ -61,6 +70,13 @@ export function attachmentLimitError(sizes: readonly number[]): FeedbackAttachme
   }
 
   return null;
+}
+
+/** The limit that holds only over MCP (#644), asked before the ones every report has. */
+export function mcpAttachmentLimitError(sizes: readonly number[]): FeedbackAttachmentError | null {
+  return sizes.reduce((sum, size) => sum + size, 0) > FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES
+    ? "feedback-attachments-over-mcp-limit"
+    : null;
 }
 
 function startsWith(bytes: Uint8Array, prefix: readonly number[], offset = 0) {

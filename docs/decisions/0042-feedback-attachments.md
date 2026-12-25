@@ -78,3 +78,16 @@ quotas. The per-report limits above stay; around them:
 Rejected: refusing every body without a `Content-Length` (a proxy in front may stream it; the count
 while reading is what bounds it), and a separate store for files (the quotas keep the database's
 share small).
+
+## Amendment (2026-12-25, #644)
+
+Decision 7 gave files sent over MCP the dialog's limits, which a call could never carry: the MCP
+server reads at most 4 MiB of one call, and base64 adds a third, so files over about 3.1 MB were
+refused by the transport while the tool promised 20 MB. Agreed on 2026-12-25: the files of one report
+over MCP are at most 5 and **3,000,000 bytes together, counted before base64** (one file alone may be
+that large). More is refused with `feedback-attachments-over-mcp-limit`, whose message names the
+limit. The dialog keeps its limits.
+
+A call that is itself over 4 MiB is still refused by the transport, before the tool can answer in
+words. Whether the server should read 8 MiB of a call, which would carry 6,000,000 bytes, is open in
+#644.

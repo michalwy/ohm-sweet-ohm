@@ -26,6 +26,7 @@ import {
   reopenMyFeedbackOperation,
   sendFeedbackOperation
 } from "./feedbackOperations";
+import { mcpAttachmentLimitError } from "./feedbackAttachmentPolicy";
 import { stripInvisibleDeep } from "./feedbackPolicy";
 import {
   getFeedbackAttachment,
@@ -216,7 +217,8 @@ export const reopenMyFeedbackImplementation = implementUserOperation(reopenMyFee
  * Sends a report as the actor's user, marked as sent through MCP (#352). It names the workspace a
  * call without the `workspace` argument acts in, and none when the connection reaches several (#348).
  * A browser report carries its page and diagnostic context; an MCP client has neither, so the page
- * is left empty and the context holds only the source. The rate limit is the user's, as in the app.
+ * is left empty and the context holds only the source. The rate limit is the user's, as in the app;
+ * the files may weigh less than there (#644).
  */
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
@@ -232,12 +234,19 @@ function decodeAttachment(file: { name: string; contentBase64: string }): Feedba
 }
 
 export const sendFeedbackImplementation = implementUserOperation(sendFeedbackOperation, async (actor, input) => {
+  const attachments = (input.attachments ?? []).map(decodeAttachment);
+  const limitError = mcpAttachmentLimitError(attachments.map((file) => file.bytes.length));
+
+  if (limitError) {
+    throw new Error(limitError);
+  }
+
   await submitFeedback({
     userId: actor.user.id,
     clientKey: `user:${actor.user.id}`,
     submission: { kind: input.kind, message: input.message, workspaceSlug: actor.defaultWorkspace?.slug },
     source: "mcp",
-    attachments: (input.attachments ?? []).map(decodeAttachment)
+    attachments
   });
 
   return { saved: true as const };
