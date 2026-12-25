@@ -11,7 +11,7 @@ import { getCurrentSession } from "@/server/auth/currentContext";
 import { getExternalIdentityConfig } from "@/server/auth/identitySource";
 import { listMyFeedback } from "@/server/feedback/feedbackConversation";
 import { feedbackExcerpt } from "@/server/feedback/feedbackPolicy";
-import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
+import { isFeedbackEnabled, readFeedbackRetention } from "@/server/feedback/feedbackSetting";
 import { workspaceListAddress } from "@/server/workspaces/workspaceListAddress";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +48,7 @@ export default async function MyFeedbackPage() {
           {reports.length > 0 ? (
             <p className="mt-1 text-sm leading-6 text-[var(--color-text-secondary)]">{copy.myFeedbackIntro}</p>
           ) : null}
-          <MyFeedbackNotes external={getExternalIdentityConfig()} />
+          <MyFeedbackNotes external={getExternalIdentityConfig()} retentionDays={readFeedbackRetention().days} />
         </div>
         {reports.length > 0 ? <SendFeedback variant="button" /> : null}
       </div>

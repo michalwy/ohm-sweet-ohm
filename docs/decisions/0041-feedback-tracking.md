@@ -69,3 +69,12 @@ sends no mail has no switch. OSO still sends none. Where the accounts are kept b
 feedback* then says when mail comes and links to the account page, where the switch is. The setting
 belongs to external mode, because only a provider has the switch: with the installation's own accounts
 it is not read, like the other `OSO_OIDC_…` settings, and the page says nothing about mail.
+
+## Amendment (2026-12-25, #668)
+
+The owner decided on 2026-12-25 that closed reports do not have to stay for good. An installation may
+set `OSO_FEEDBACK_RETENTION_DAYS`: the worker's daily `feedback-retention` job then deletes a report,
+with its files and comments, that many days after `closedAt`. Off by default, so that no update deletes
+anybody's reports; a value that is not a whole number above zero counts as not set. The time counts
+from `closedAt` also for a report whose fix has not reached the installation, and reopening clears it.
+A time shorter than the reopen window ends that window early; the Deployment guide says so.

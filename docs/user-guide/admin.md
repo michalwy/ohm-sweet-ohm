@@ -163,7 +163,9 @@ the fix's commit, then **Done**.
 - A reporter can **reopen** a report within 30 days of it being done or closed: it becomes **New**
   again, its fix commit is cleared, and their reason appears in the conversation marked *Reopened*.
 
-Deleting the reporter's account or the workspace keeps the report, without the link to them.
+Deleting the reporter's account or the workspace keeps the report, without the link to them. Closed
+reports are kept for good unless the installation sets
+[how long](deployment.md#in-app-feedback) (`OSO_FEEDBACK_RETENTION_DAYS`).
 
 ## From Claude (MCP)
 

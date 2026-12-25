@@ -86,11 +86,13 @@ async function runWorker(env: Record<string, string>): Promise<string> {
     await sendJob(boss, "retention-check", {});
     await sendJob(boss, "account-purge", {});
     await sendJob(boss, "ended-records-removal", {});
+    await sendJob(boss, "feedback-retention", {});
     await sendJob(boss, "workspace-deletion", { workspaceId: randomUUID(), triggeredBy: "manual" });
 
     await waitFor('"retention-sweep-complete"');
     await waitFor(`"account-purged","userId":"${account.id}"`);
     await waitFor('"ended-records-removed"');
+    await waitFor('"feedback-retention-complete"');
     // Queued by the worker itself as it starts.
     await waitFor('"feedback-fix-delivery-complete"');
     await waitFor('"workspace-deletion-started"');
@@ -104,15 +106,18 @@ async function runWorker(env: Record<string, string>): Promise<string> {
 
 describe("the worker and the sign-in library (#619)", () => {
   test("local identity: the worker runs its jobs without loading it", async () => {
-    const output = await runWorker({ OSO_IDENTITY_SOURCE: "local" });
+    const output = await runWorker({ OSO_IDENTITY_SOURCE: "local", OSO_FEEDBACK_RETENTION_DAYS: "30d" });
 
     assert.doesNotMatch(output, /sign-in-library-loaded/);
+    // A wrong retention setting is said once, however many jobs run (#668).
+    assert.equal(output.split('"setting":"OSO_FEEDBACK_RETENTION_DAYS"').length - 1, 1);
   });
 
   test("external identity: the worker runs its jobs without loading it or asking the provider", async () => {
     const { port } = provider.address() as { port: number };
     const output = await runWorker({
       OSO_IDENTITY_SOURCE: "external",
+      OSO_FEEDBACK_RETENTION_DAYS: "",
       OSO_OIDC_ISSUER: `http://127.0.0.1:${port}`,
       OSO_OIDC_CLIENT_ID: "oso-worker-test",
       OSO_OIDC_CLIENT_SECRET: "worker-test-secret",
@@ -122,6 +127,7 @@ describe("the worker and the sign-in library (#619)", () => {
 
     assert.doesNotMatch(output, /sign-in-library-loaded/);
     assert.doesNotMatch(output, /Better Auth/);
+    assert.doesNotMatch(output, /setting-ignored/);
     assert.deepEqual(asked, []);
   });
 });
