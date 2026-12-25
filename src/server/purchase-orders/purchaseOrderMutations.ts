@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import type { WorkspaceActor } from "@/server/access-control/actor";
 import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
@@ -2044,18 +2045,19 @@ export type SupplierLookupResult =
   | { ok: false; reason: "no-provider" | "not-found" | "lookup-failed" };
 
 export async function lookupSupplierItem(input: {
-  workspaceId: string;
+  actor: WorkspaceActor;
   partId: string;
 }): Promise<SupplierLookupResult> {
-  const part = await workspaceDb(input.workspaceId).part.findFirst({
-    where: { id: input.partId, workspaceId: input.workspaceId },
+  const workspaceId = input.actor.workspace.id;
+  const part = await workspaceDb(workspaceId).part.findFirst({
+    where: { id: input.partId, workspaceId },
     select: { catalogNumber: true }
   });
 
   if (!part) return { ok: false, reason: "not-found" };
 
-  const workspace = await workspaceDb(input.workspaceId).workspace.findUnique({
-    where: { id: input.workspaceId },
+  const workspace = await workspaceDb(workspaceId).workspace.findUnique({
+    where: { id: workspaceId },
     select: { activeSupplierProvider: true }
   });
 
@@ -2083,7 +2085,7 @@ export async function lookupSupplierItem(input: {
 
   try {
     const result = await provider.searchParts({
-      workspaceId: input.workspaceId,
+      workspaceId,
       query: part.catalogNumber,
       limit: 1
     });
@@ -2096,8 +2098,17 @@ export async function lookupSupplierItem(input: {
       // The answer's prices are saved to this part's price list (#421).
       const { savePricesFromLookup } = await import("@/server/parts/supplierPrices");
       await savePricesFromLookup({
-        workspaceId: input.workspaceId,
+        workspaceId,
         provider: providerKey === "digikey" ? "DIGIKEY" : "TME",
+        items: result.page.items,
+        onlyPartId: input.partId
+      });
+    }
+
+    if (providerKey === "digikey") {
+      // So is its lifecycle status, when the part has none (#630).
+      const { fillLifecycleStatusFromDigiKey } = await import("@/server/parts/digikeyLifecycleFill");
+      await fillLifecycleStatusFromDigiKey(input.actor, {
         items: result.page.items,
         onlyPartId: input.partId
       });

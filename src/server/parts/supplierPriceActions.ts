@@ -27,7 +27,9 @@ function failure(error: unknown): { ok: false; error: string } {
 export async function getPartPricesOnOpenForWorkspace(input: {
   workspaceSlug: string;
   partId: string;
-}): Promise<SupplierPriceActionResult<PartSupplierPrices & { asked: boolean }>> {
+}): Promise<
+  SupplierPriceActionResult<PartSupplierPrices & { asked: boolean; lifecycleStatusFilled: boolean }>
+> {
   try {
     const actor = await getAuthorizedSessionActor(input.workspaceSlug, "parts:read");
     return { ok: true, data: await refreshPartSupplierPrices(actor, input.partId) };

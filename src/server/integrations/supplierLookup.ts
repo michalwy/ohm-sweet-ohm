@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { WorkspaceActor } from "@/server/access-control/actor";
 import { workspaceDb } from "@/server/db/prisma";
 import {
   buildSourceAttributeKey,
@@ -12,6 +13,7 @@ import {
 import { getWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
 import { getSupplierPartSearchProvider } from "@/server/integrations/providers";
 import { fetchTmeProductParameters } from "@/server/integrations/tme";
+import { fillLifecycleStatusFromDigiKey } from "@/server/parts/digikeyLifecycleFill";
 import { savePricesFromLookup } from "@/server/parts/supplierPrices";
 import type {
   SupplierPartSearchItem,
@@ -23,7 +25,8 @@ import type {
  * Supplier lookup — searching the workspace's active supplier, reading a supplier part's
  * attributes, and the matching suggestions for a supplier part — shared by the server actions the
  * add-part dialog calls (`supplierActions.ts`, `matching.ts`) and the API and MCP (#285). The
- * caller has already resolved and authorized the actor; these functions take its workspace id.
+ * caller has already resolved and authorized the actor; these functions take its workspace id, and
+ * the search the actor itself, since what it fills in on the workspace's parts needs `parts:write`.
  *
  * Every request to DigiKey or TME is made by the provider modules (`digikey.ts`, `tme.ts`) from the
  * same arguments the UI passes, so the API sends exactly the payloads the UI sends (the owner's
@@ -39,12 +42,13 @@ export type SupplierSearchOutcome =
     };
 
 export async function searchSupplierParts(input: {
-  workspaceId: string;
+  actor: WorkspaceActor;
   query: string;
   limit?: number;
   offset?: number;
 }): Promise<SupplierSearchOutcome> {
-  const activeProvider = await getWorkspaceActiveSupplierProvider(input.workspaceId);
+  const workspaceId = input.actor.workspace.id;
+  const activeProvider = await getWorkspaceActiveSupplierProvider(workspaceId);
 
   if (!activeProvider) {
     return { ok: false, provider: null, error: "missing-credentials" };
@@ -65,7 +69,7 @@ export async function searchSupplierParts(input: {
         offset: input.offset
       }) ??
       (await provider.searchParts({
-        workspaceId: input.workspaceId,
+        workspaceId,
         query: input.query,
         limit: input.limit,
         offset: input.offset
@@ -74,10 +78,15 @@ export async function searchSupplierParts(input: {
     if (result.ok && (activeProvider === "digikey" || activeProvider === "tme")) {
       // Prices in the answer are saved to the matching parts' price lists (#421).
       await savePricesFromLookup({
-        workspaceId: input.workspaceId,
+        workspaceId,
         provider: activeProvider === "digikey" ? "DIGIKEY" : "TME",
         items: result.page.items
       });
+    }
+
+    if (result.ok && activeProvider === "digikey") {
+      // So are lifecycle statuses, to the matching parts that have none (#630).
+      await fillLifecycleStatusFromDigiKey(input.actor, { items: result.page.items });
     }
 
     return result.ok

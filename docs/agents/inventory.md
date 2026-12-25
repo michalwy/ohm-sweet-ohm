@@ -35,7 +35,8 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   stock, history or record that refers to the part.
 - Lifecycle status (#628, the owner, 2026-12-25): `Part.lifecycleStatus` is the user's own statement;
   null means unknown. It only marks a part: no rule blocks, skips or prefers a part because of it, and
-  whatever fills it in automatically writes an empty status only, never over the user's.
+  whatever fills it in automatically writes an empty status only, never over the user's. DigiKey's
+  answers do (#630, [`integrations.md`](integrations.md) § *Lifecycle status*).
 - Replacement part (#629, the owner, 2026-12-25): `Part.replacedById` is information only; nothing
   switches to it on its own. Whatever writes it calls `assertReplacementAllowed` first, in the same
   transaction.

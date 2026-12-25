@@ -15,6 +15,7 @@ import {
   getWorkspaceTmeIntegration,
   searchTmeParts
 } from "@/server/integrations/tme";
+import { fillLifecycleStatusFromDigiKey } from "@/server/parts/digikeyLifecycleFill";
 import type { SupplierItemPrices, SupplierPartSearchItem } from "@/server/integrations/types";
 import {
   ensureOrganizationWithRole,
@@ -263,20 +264,21 @@ export async function savePricesFromLookup(input: {
  * a supplier does not sell is not asked again for a day. Only a member who may add parts
  * (`parts:write`, which a supplier search needs) makes a supplier be asked; for anyone else it
  * reads the stored list. Returns the price list as it stands afterwards; `asked` says whether any
- * supplier was asked.
+ * supplier was asked, and `lifecycleStatusFilled` whether DigiKey's answer filled in the part's empty
+ * lifecycle status (#630).
  */
 export async function refreshPartSupplierPrices(
   actor: WorkspaceActor,
   partId: string,
   now = new Date()
-): Promise<PartSupplierPrices & { asked: boolean }> {
+): Promise<PartSupplierPrices & { asked: boolean; lifecycleStatusFilled: boolean }> {
   requireActorPermission(actor, "parts:read");
 
   const workspaceId = actor.workspace.id;
   const part = await assertPart(workspaceId, partId);
 
   if (!actorHasPermission(actor, "parts:write")) {
-    return { ...(await getPartSupplierPrices(actor, partId)), asked: false };
+    return { ...(await getPartSupplierPrices(actor, partId)), asked: false, lifecycleStatusFilled: false };
   }
 
   const [digikey, tme, checks] = await Promise.all([
@@ -298,19 +300,22 @@ export async function refreshPartSupplierPrices(
   if (askDigiKey) await recordCheck(workspaceId, partId, "DIGIKEY", now);
   if (askTme) await recordCheck(workspaceId, partId, "TME", now);
 
-  await Promise.all([
-    askDigiKey ? askDigiKeyForPrices(workspaceId, part, now) : null,
+  const [lifecycleStatusFilled] = await Promise.all([
+    askDigiKey ? askDigiKeyForPrices(actor, part, now) : false,
     askTme ? askTmeForPrices(workspaceId, part, now) : null
   ]);
 
-  return { ...(await getPartSupplierPrices(actor, partId)), asked: askDigiKey || askTme };
+  return { ...(await getPartSupplierPrices(actor, partId)), asked: askDigiKey || askTme, lifecycleStatusFilled };
 }
 
+/** Saves what DigiKey answers for one part; whether that filled in its empty lifecycle status. */
 async function askDigiKeyForPrices(
-  workspaceId: string,
+  actor: WorkspaceActor,
   part: PartForPrices,
   now: Date
-) {
+): Promise<boolean> {
+  const workspaceId = actor.workspace.id;
+
   try {
     const result = await searchDigiKeyParts({ workspaceId, query: part.catalogNumber, limit: 10 });
 
@@ -322,10 +327,18 @@ async function askDigiKeyForPrices(
         onlyPartId: part.id,
         now
       });
+
+      const filled = await fillLifecycleStatusFromDigiKey(actor, {
+        items: result.page.items,
+        onlyPartId: part.id
+      });
+      return filled.length > 0;
     }
   } catch (error) {
     console.error("[supplierPrices] Asking DigiKey for a part's prices failed:", error);
   }
+
+  return false;
 }
 
 /**

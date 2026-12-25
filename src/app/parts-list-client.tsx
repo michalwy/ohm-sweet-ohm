@@ -533,6 +533,7 @@ export function PartsListClient({
   const [dialogDivisibleTouched, setDialogDivisibleTouched] = useState(false);
   const [dialogMinimumStock, setDialogMinimumStock] = useState("");
   const [dialogLifecycleStatus, setDialogLifecycleStatus] = useState("");
+  const [dialogLifecycleTouched, setDialogLifecycleTouched] = useState(false);
   // The part that replaces this one (#629): the text in the picker, and the part chosen in it.
   const [dialogReplacement, setDialogReplacement] = useState<PartReplacementChoice>(NO_REPLACEMENT);
   const [dialogPrimaryCategoryId, setDialogPrimaryCategoryId] = useState("");
@@ -1108,6 +1109,7 @@ export function PartsListClient({
       setDialogDivisibleTouched(false);
       setDialogMinimumStock("");
       setDialogLifecycleStatus("");
+      setDialogLifecycleTouched(false);
       setDialogReplacement(NO_REPLACEMENT);
       setDialogPrimaryCategoryId(defaultPrimaryCategoryId);
       setDialogSecondaryCategoryId("");
@@ -2541,6 +2543,7 @@ export function PartsListClient({
                     lifecycleStatus={dialogLifecycleStatus}
                     onLifecycleStatusChange={(value) => {
                       setDialogLifecycleStatus(value);
+                      setDialogLifecycleTouched(true);
                       clearPartFieldError(setDialogFieldErrors, "lifecycleStatus");
                     }}
                     editedPartId={editingPart?.id}
@@ -2579,6 +2582,10 @@ export function PartsListClient({
                       setDialogCatalogNumber(getPartNumberFromSupplierResult(suggestion));
                       setDialogManufacturerName(suggestion.manufacturerName);
                       setDialogDescription(suggestion.description);
+                      // DigiKey's status fills in the field unless the user has chosen one (#630).
+                      if (!dialogLifecycleTouched) {
+                        setDialogLifecycleStatus(suggestion.lifecycleStatus ?? "");
+                      }
                       void (async () => {
                         const sourceAttributes =
                           await getSuggestionSourceAttributesForMatching({
@@ -3559,6 +3566,7 @@ function PartDetailsFields({
     description: string;
     sourceCategory: string | null;
     sourceAttributes: Array<{ name: string; value: string; unit: string | null }>;
+    lifecycleStatus?: PartLifecycleStatus | null;
   }) => void;
   onPrimaryCategoryChange: (categoryId: string) => void;
   onSecondaryCategoryChange: (categoryId: string) => void;
@@ -3711,6 +3719,7 @@ function PartDetailsFields({
     description: string;
     sourceCategory: string | null;
     sourceAttributes: Array<{ name: string; value: string; unit: string | null }>;
+    lifecycleStatus?: PartLifecycleStatus | null;
   }) {
     onCatalogNumberChange(getPartNumberFromSupplierResult(result));
     onManufacturerNameChange(result.manufacturerName);

@@ -77,7 +77,23 @@ A part can carry a **lifecycle** status, which says whether its manufacturer sti
 | **Obsolete** | no longer made |
 
 Set it in the part dialog's **Lifecycle** field; **Unknown**, the default, means that nobody has said.
-You set it yourself: nothing fills it in or changes it for you.
+
+When DigiKey is set up in [Integrations](integrations.md), OSO fills in an **Unknown** status from what
+DigiKey answers:
+
+- when you choose a DigiKey suggestion while adding a part, the **Lifecycle** field takes DigiKey's
+  status, unless you have already chosen one; you can change it before saving;
+- when a DigiKey search (adding a part, looking up a supplier SKU on an order) names a part you already
+  have, and when you open a part or press **Refresh prices**, at most once a day per part
+  ([Supplier Prices](#supplier-prices)).
+
+A status that is set is never changed, whoever set it: if DigiKey later marks the part obsolete, OSO does
+not tell you, and only you change the status. If you set a part back to **Unknown**, a later answer from
+DigiKey can fill it in again. An existing part takes the status only from a product with its catalog
+number made by its manufacturer: the same name, or a DigiKey manufacturer you matched to it when adding
+parts. *Discontinued at Digi-Key* says only that DigiKey stopped selling the part, so it stays **Unknown**,
+as does any status OSO does not know. TME's status is not used, because it says only whether TME sells the
+part. Nothing extra is sent to DigiKey for this, and only members who may edit parts fill anything in.
 
 A part that is not recommended for new designs (**NRND** for short), in its last time buy or obsolete
 carries a mark beside its catalog number in the parts list and on the part details panel, which also
@@ -196,7 +212,7 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
 1. Type at least 3 characters of the catalog number (2 for TME). After a short pause, a
    **Supplier suggestions** list opens below the field; scroll it to load more results.
 2. Choose a suggestion. The catalog number, manufacturer and description are filled in from the
-   supplier. The catalog number is the **manufacturer's part number** when the supplier gives it
+   supplier, and from DigiKey also the [lifecycle status](#lifecycle-status). The catalog number is the **manufacturer's part number** when the supplier gives it
    (TME lists its own symbol, such as `1N4007-DIO`, beside the manufacturer's `1N4007`; the
    suggestion shows both), otherwise the supplier's number. When TME lists several manufacturer's
    part numbers for one product, it is the one you typed, or the first when yours is not among them.

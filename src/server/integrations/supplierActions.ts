@@ -27,7 +27,7 @@ export async function searchSupplierPartsForWorkspace(input: {
     }
 
     const outcome = await searchSupplierParts({
-      workspaceId: context.workspace.id,
+      actor: context,
       query: input.query,
       limit: input.limit,
       offset: input.offset

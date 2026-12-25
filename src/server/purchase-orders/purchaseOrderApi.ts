@@ -417,7 +417,7 @@ export const lookupSupplierItemImplementation = implementOperation(
   async (actor, input) => {
     await assertPartBelongsToWorkspace(actor.workspace.id, input.id);
 
-    const result = await lookupSupplierItem({ workspaceId: actor.workspace.id, partId: input.id });
+    const result = await lookupSupplierItem({ actor, partId: input.id });
 
     return result.ok
       ? { ok: true, supplierSku: result.supplierSku, reason: null }

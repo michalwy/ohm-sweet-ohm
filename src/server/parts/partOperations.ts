@@ -329,7 +329,8 @@ export const createPartFromSupplierOperation = defineOperation({
         description: z.string().nullable(),
         primaryCategoryId: z.string().nullable(),
         secondaryCategoryId: z.string().nullable(),
-        attributeValues: z.record(z.string(), z.string()).describe("By attribute id, as typed.")
+        attributeValues: z.record(z.string(), z.string()).describe("By attribute id, as typed."),
+        lifecycleStatus: partLifecycleStatusSchema
       })
       .describe("The part's fields as created, or as they would be."),
     warnings: z
