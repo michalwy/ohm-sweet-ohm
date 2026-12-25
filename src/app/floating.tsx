@@ -159,13 +159,20 @@ function isFocusVisible(target: EventTarget) {
  * `aria-label`), so the tooltip itself is hidden from assistive technology; without a label the
  * control renders alone. Opens after
  * `TOOLTIP_OPEN_DELAY_MS` on hover or keyboard focus; closes on leave, blur, click, Escape or scroll.
+ *
+ * `disabled` keeps the control in place but never opens: for one whose text is sometimes visible.
+ * `className` is the box around the control, `inline-flex` unless the control has to fill its row.
  */
 export function Tooltip({
   children,
+  className = "inline-flex",
+  disabled = false,
   label,
   side = "top"
 }: {
   children: ReactNode;
+  className?: string;
+  disabled?: boolean;
   label: string | undefined;
   side?: FloatingSide;
 }) {
@@ -177,7 +184,7 @@ export function Tooltip({
   return (
     <span
       ref={anchorRef}
-      className="inline-flex"
+      className={className}
       onMouseEnter={hover.scheduleOpen}
       onMouseLeave={hover.close}
       onMouseDown={hover.close}
@@ -189,7 +196,7 @@ export function Tooltip({
       {children}
       <FloatingLayer
         anchorRef={anchorRef}
-        open={hover.open}
+        open={hover.open && !disabled}
         side={side}
         className="pointer-events-none max-w-xs whitespace-nowrap rounded border-0 bg-[var(--color-text-primary)] px-2 py-1 text-xs font-medium text-[var(--color-bg-elevated)] shadow-md"
       >

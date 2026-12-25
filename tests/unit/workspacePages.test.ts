@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { describe, test } from "node:test";
 
-import { findWorkspacePage, workspaceNavSections, workspacePages } from "../../src/app/workspace-pages";
+import {
+  findWorkspacePage,
+  isSettingsPage,
+  SETTINGS_ENTRY_PATH,
+  workspaceNavGroups,
+  workspacePages,
+  workspaceSettingsGroups
+} from "../../src/app/workspace-pages";
 
 /** The frame reads the link, the heading and the loading state of a page from the registry (#578). */
 
@@ -21,7 +28,43 @@ describe("the pages of a workspace", () => {
   });
 
   test("the navigation links every page once", () => {
-    assert.deepEqual(workspaceNavSections.flatMap((section) => section.pages).sort(), pagePaths);
+    assert.deepEqual(
+      [...workspaceNavGroups, ...workspaceSettingsGroups].flatMap((group) => group.pages).sort(),
+      pagePaths
+    );
+  });
+
+  test("the sidebar has the owner's groups in their order (#75)", () => {
+    assert.deepEqual(
+      workspaceNavGroups.map((group) => [group.label, group.pages.map((path) => workspacePages[path].label)]),
+      [
+        ["Inventory", ["Parts", "Storage Locations", "Low Stock", "Stock Value"]],
+        ["Production", ["Designs", "Builds"]],
+        ["Purchases", ["Shopping Lists", "Purchase Orders", "Organizations"]],
+        ["Dictionaries", ["Part categories", "Attributes", "Units"]]
+      ]
+    );
+  });
+
+  test("the settings are the workspace's and the person's, all behind one link (#75)", () => {
+    assert.deepEqual(
+      workspaceSettingsGroups.map((group) => [group.label, group.pages.map((path) => workspacePages[path].label)]),
+      [
+        ["Workspace", ["General", "Members", "Integrations", "Ordering", "Inventory", "Stock integrity"]],
+        ["Personal", ["Display", "API tokens", "Connected apps"]]
+      ]
+    );
+    assert.ok(workspaceSettingsGroups.some((group) => group.pages.includes(SETTINGS_ENTRY_PATH)));
+
+    for (const path of pagePaths) {
+      const listed = workspaceSettingsGroups.some((group) => (group.pages as readonly string[]).includes(path));
+      assert.equal(isSettingsPage(path.split("/")), listed, path);
+    }
+  });
+
+  test("no two pages share an icon: collapsed, the sidebar has nothing else to tell them apart (#76)", () => {
+    const icons = Object.values(workspacePages).map((page) => page.icon);
+    assert.equal(new Set(icons).size, icons.length);
   });
 
   test("a page is found by its segments; nothing else is", () => {

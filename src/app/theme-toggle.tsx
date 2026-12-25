@@ -12,7 +12,7 @@ export function ThemeToggle() {
   const { theme, setTheme, themes } = useTheme();
 
   return (
-    <div className="mb-2 flex items-center gap-2 px-3 py-1 text-sm text-[var(--color-text-muted)]">
+    <div className="flex min-h-10 items-center gap-2 px-3 py-1 text-sm text-[var(--color-text-muted)]">
       <span className="shrink-0">Theme</span>
       <div className="flex gap-1">
         {themes.map((t) => (

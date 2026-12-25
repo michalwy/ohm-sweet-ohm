@@ -2,51 +2,141 @@
 
 import Link from "next/link";
 import { useSelectedLayoutSegments } from "next/navigation";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { ContentSkeleton, ListSkeleton, LoadingState } from "@/app/loading-state";
-import { findWorkspacePage, workspaceNavSections, workspacePages } from "@/app/workspace-pages";
+import { NavIcon } from "@/app/nav-icons";
+import { SidebarItem } from "@/app/sidebar";
+import { sidebarLabelClass, sidebarLinkClass } from "@/app/sidebar-classes";
+import {
+  findWorkspacePage,
+  isSettingsPage,
+  SETTINGS_ENTRY_PATH,
+  workspaceNavGroups,
+  workspacePages,
+  workspaceSettingsGroups
+} from "@/app/workspace-pages";
 
 /**
  * The parts of the workspace frame that follow the address (#578). They change in the moment a link
  * is clicked, together with the loading state, while the page's data is still being read; the
  * page itself never says which link is current or what its heading is.
  *
- * All three read the segments below the frame's own layout, so they are used only there.
+ * All of them read the segments below the frame's own layout, so they are used only there.
  */
 
-function getNavLinkClass(isActive: boolean) {
-  if (isActive) {
-    return "flex min-h-10 items-center rounded-md bg-[var(--color-accent-soft)] px-3 text-sm font-semibold text-[var(--color-text-primary)]";
-  }
+const copy = {
+  settings: "Settings",
+  settingsNavigation: "Settings"
+};
 
-  return "flex min-h-10 items-center rounded-md px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-subtle)]";
-}
-
+/**
+ * The sidebar's links: the groups, which scroll when the window is low, and under them the one link
+ * to the settings, always in sight.
+ */
 export function WorkspaceNav({ workspaceSlug, label }: { workspaceSlug: string; label: string }) {
-  const activePath = useSelectedLayoutSegments().join("/");
+  const segments = useSelectedLayoutSegments();
+  const activePath = segments.join("/");
+  const inSettings = isSettingsPage(segments);
 
   return (
-    <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto p-3" aria-label={label}>
-      {workspaceNavSections.map((section, index) => (
-        <Fragment key={section.label}>
-          {index > 0 ? <div className="my-2 border-t border-[var(--color-border)]" /> : null}
-          <p className="px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-            {section.label}
+    <nav className="flex min-h-0 flex-1 flex-col" aria-label={label}>
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3 sidebar-collapsed:px-2 sidebar-collapsed:[scrollbar-width:thin]">
+        {workspaceNavGroups.map((group, index) => (
+          <Fragment key={group.label}>
+            {index > 0 ? <div className="my-2 shrink-0 border-t border-[var(--color-border)]" /> : null}
+            <div aria-label={group.label} className="flex flex-col gap-1" role="group">
+              <p
+                aria-hidden="true"
+                className="px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)] sidebar-collapsed:hidden"
+              >
+                {group.label}
+              </p>
+              {group.pages.map((path) => (
+                <SidebarItem key={path} label={workspacePages[path].label}>
+                  <Link
+                    aria-current={path === activePath ? "page" : undefined}
+                    className={sidebarLinkClass(path === activePath)}
+                    href={`/w/${workspaceSlug}/${path}`}
+                  >
+                    <NavIcon name={workspacePages[path].icon} />
+                    <span className={sidebarLabelClass}>{workspacePages[path].label}</span>
+                  </Link>
+                </SidebarItem>
+              ))}
+            </div>
+          </Fragment>
+        ))}
+      </div>
+      <div className="border-t border-[var(--color-border)] px-3 py-2 sidebar-collapsed:px-2">
+        <SidebarItem label={copy.settings}>
+          <Link
+            aria-current={inSettings ? "true" : undefined}
+            className={sidebarLinkClass(inSettings)}
+            href={`/w/${workspaceSlug}/${SETTINGS_ENTRY_PATH}`}
+          >
+            <NavIcon name="cog" />
+            <span className={sidebarLabelClass}>{copy.settings}</span>
+          </Link>
+        </SidebarItem>
+      </div>
+    </nav>
+  );
+}
+
+function getSettingsLinkClass(isActive: boolean) {
+  const base =
+    "flex min-h-9 items-center gap-2 rounded-md px-3 text-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-ring-strong)]";
+
+  return isActive
+    ? `${base} bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)]`
+    : `${base} font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]`;
+}
+
+function SettingsNav({ workspaceSlug, activePath }: { workspaceSlug: string; activePath: string }) {
+  return (
+    <nav aria-label={copy.settingsNavigation} className="w-48 shrink-0 space-y-4 overflow-auto p-1">
+      {workspaceSettingsGroups.map((group) => (
+        <div aria-label={group.label} className="flex flex-col gap-1" key={group.label} role="group">
+          <p
+            aria-hidden="true"
+            className="px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]"
+          >
+            {group.label}
           </p>
-          {section.pages.map((path) => (
+          {group.pages.map((path) => (
             <Link
-              key={path}
-              className={getNavLinkClass(path === activePath)}
-              href={`/w/${workspaceSlug}/${path}`}
               aria-current={path === activePath ? "page" : undefined}
+              className={getSettingsLinkClass(path === activePath)}
+              href={`/w/${workspaceSlug}/${path}`}
+              key={path}
             >
-              {workspacePages[path].label}
+              <NavIcon name={workspacePages[path].icon} />
+              <span>{workspacePages[path].label}</span>
             </Link>
           ))}
-        </Fragment>
+        </div>
       ))}
     </nav>
+  );
+}
+
+/**
+ * The place of the page under its heading. A settings page has the list of all settings beside it and
+ * scrolls next to it; the list is here, not in a layout of its own under `settings/`, so that a click
+ * on it is answered by the one loading state the pages share.
+ */
+export function WorkspacePageBody({ workspaceSlug, children }: { workspaceSlug: string; children: ReactNode }) {
+  const segments = useSelectedLayoutSegments();
+  const inSettings = isSettingsPage(segments);
+
+  return (
+    <div className="flex min-h-0 flex-1 gap-6">
+      {inSettings ? <SettingsNav activePath={segments.join("/")} workspaceSlug={workspaceSlug} /> : null}
+      <div className={`flex min-h-0 min-w-0 flex-1 flex-col gap-4 ${inSettings ? "overflow-auto p-1" : ""}`}>
+        {children}
+      </div>
+    </div>
   );
 }
 

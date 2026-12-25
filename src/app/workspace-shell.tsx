@@ -5,9 +5,12 @@ import { signOut } from "@/server/auth/actions";
 import { feedbackCopy } from "@/app/feedback/feedback-copy";
 import { FeedbackButton } from "@/app/feedback/feedback-dialog";
 import { ReportIssueLink } from "@/app/feedback/report-issue-link";
+import { NavIcon } from "@/app/nav-icons";
+import { SidebarCollapseButton, SidebarItem, SidebarThemeButton } from "@/app/sidebar";
+import { sidebarButtonClass, sidebarLabelClass } from "@/app/sidebar-classes";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { WorkspaceProvider } from "@/app/workspace-context";
-import { WorkspaceNav, WorkspacePageHeader } from "@/app/workspace-page-frame";
+import { WorkspaceNav, WorkspacePageBody, WorkspacePageHeader } from "@/app/workspace-page-frame";
 import { getAppVersionLabel } from "@/lib/version";
 import { getExternalIdentityConfig } from "@/server/auth/identitySource";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
@@ -48,12 +51,12 @@ export function WorkspaceShell({
   return (
     <main className="h-screen overflow-hidden bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
       <div className="flex h-full min-h-0">
-        <aside className="flex h-full w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-bg-elevated)]">
-          <div className="flex min-h-14 items-center gap-3 border-b border-[var(--color-border)] px-4">
-            <div className="grid h-8 w-8 place-items-center rounded-md bg-[var(--color-accent)] text-sm font-semibold text-white">
+        <aside className="flex h-full w-60 shrink-0 flex-col border-r border-[var(--color-border)] bg-[var(--color-bg-elevated)] sidebar-collapsed:w-14">
+          <div className="flex min-h-14 items-center gap-3 border-b border-[var(--color-border)] px-4 sidebar-collapsed:justify-center sidebar-collapsed:px-0">
+            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-[var(--color-accent)] text-sm font-semibold text-white">
               {copy.appShortName}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 sidebar-collapsed:sr-only">
               <p className="text-sm font-semibold leading-5 text-[var(--color-text-primary)]">
                 {copy.appName}
               </p>
@@ -63,62 +66,60 @@ export function WorkspaceShell({
             </div>
           </div>
           <WorkspaceNav label={copy.navigation} workspaceSlug={workspaceSlug} />
-          <div className="border-t border-[var(--color-border)] p-3">
-            <p className="mb-2 truncate text-xs leading-5 text-[var(--color-text-muted)]">{userEmail}</p>
-            <ThemeToggle />
+          <div className="border-t border-[var(--color-border)] p-3 sidebar-collapsed:px-2">
+            <div className="sidebar-collapsed:hidden">
+              <p className="mb-1 truncate px-3 text-xs leading-5 text-[var(--color-text-muted)]">{userEmail}</p>
+              <ThemeToggle />
+            </div>
+            <SidebarThemeButton />
             {isFeedbackEnabled() ? (
               <>
                 <FeedbackButton signedIn variant="sidebar" workspaceSlug={workspaceSlug} />
-                <Link
-                  className="mb-2 flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-                  href="/feedback"
-                >
-                  {feedbackCopy.myFeedback}
-                </Link>
+                <SidebarItem label={feedbackCopy.myFeedback}>
+                  <Link className={sidebarButtonClass} href="/feedback">
+                    <NavIcon name="inbox" />
+                    <span className={sidebarLabelClass}>{feedbackCopy.myFeedback}</span>
+                  </Link>
+                </SidebarItem>
               </>
             ) : (
               <ReportIssueLink variant="sidebar" />
             )}
-            <Link
-              className="mb-2 flex min-h-10 items-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-              href="https://github.com/michalwy/ohm-sweet-ohm/blob/main/docs/user-guide/index.md"
-              target="_blank"
-              rel="noreferrer"
-            >
-              <svg
-                aria-hidden="true"
-                className="h-4 w-4 text-[var(--color-text-muted)]"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-              >
-                <path d="M5 2.5A1.5 1.5 0 0 0 3.5 4v12A1.5 1.5 0 0 0 5 17.5h10A1.5 1.5 0 0 0 16.5 16V7.879a1.5 1.5 0 0 0-.44-1.06l-3.879-3.88A1.5 1.5 0 0 0 11.12 2.5H5Zm6 1.56c.067.02.13.057.182.11l3.648 3.648a.5.5 0 0 1 .11.182H11.5a.5.5 0 0 1-.5-.5V4.06ZM6.75 10a.75.75 0 0 1 .75-.75h5a.75.75 0 0 1 0 1.5h-5a.75.75 0 0 1-.75-.75Zm0 3a.75.75 0 0 1 .75-.75h5a.75.75 0 0 1 0 1.5h-5a.75.75 0 0 1-.75-.75Z" />
-              </svg>
-              {copy.userGuide}
-            </Link>
-            <Link
-              className="mb-2 flex min-h-10 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-              href={workspaceListAddress()}
-            >
-              {copy.switchWorkspace}
-            </Link>
-            {accountUrl ? (
-              <a
-                className="mb-2 flex min-h-10 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-                href={accountUrl}
+            <SidebarItem label={copy.userGuide}>
+              <Link
+                className={sidebarButtonClass}
+                href="https://github.com/michalwy/ohm-sweet-ohm/blob/main/docs/user-guide/index.md"
+                target="_blank"
                 rel="noreferrer"
               >
-                {copy.account}
-              </a>
+                <NavIcon name="document" />
+                <span className={sidebarLabelClass}>{copy.userGuide}</span>
+              </Link>
+            </SidebarItem>
+            <SidebarItem label={copy.switchWorkspace}>
+              <Link className={sidebarButtonClass} href={workspaceListAddress()}>
+                <NavIcon name="arrows-right-left" />
+                <span className={sidebarLabelClass}>{copy.switchWorkspace}</span>
+              </Link>
+            </SidebarItem>
+            {accountUrl ? (
+              <SidebarItem label={copy.account}>
+                <a className={sidebarButtonClass} href={accountUrl} rel="noreferrer">
+                  <NavIcon name="user-circle" />
+                  <span className={sidebarLabelClass}>{copy.account}</span>
+                </a>
+              </SidebarItem>
             ) : null}
             <form action={signOut}>
-              <button
-                className="min-h-10 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-left text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-                type="submit"
-              >
-                {copy.signOut}
-              </button>
+              <SidebarItem label={copy.signOut}>
+                <button className={sidebarButtonClass} type="submit">
+                  <NavIcon name="sign-out" />
+                  <span className={sidebarLabelClass}>{copy.signOut}</span>
+                </button>
+              </SidebarItem>
             </form>
-            <p className="mt-3 text-center text-[11px] leading-4 text-[var(--color-text-muted)]">
+            <SidebarCollapseButton />
+            <p className="mt-2 text-center text-[11px] leading-4 text-[var(--color-text-muted)] sidebar-collapsed:hidden">
               {copy.appShortName} {getAppVersionLabel()}
             </p>
           </div>
@@ -129,7 +130,7 @@ export function WorkspaceShell({
             <WorkspacePageHeader external={external !== null} />
 
             <WorkspaceProvider workspaceSlug={workspaceSlug}>
-              {children}
+              <WorkspacePageBody workspaceSlug={workspaceSlug}>{children}</WorkspacePageBody>
             </WorkspaceProvider>
           </div>
         </div>

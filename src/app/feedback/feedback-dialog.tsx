@@ -14,7 +14,10 @@ import {
   openDialog
 } from "@/app/dialog-shell";
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
-import { linkButtonClass, sidebarButtonClass } from "@/app/feedback/feedback-entry-classes";
+import { linkButtonClass } from "@/app/feedback/feedback-entry-classes";
+import { NavIcon } from "@/app/nav-icons";
+import { SidebarItem } from "@/app/sidebar";
+import { sidebarButtonClass, sidebarLabelClass } from "@/app/sidebar-classes";
 import { submitFeedbackAction, type SubmitFeedbackResult } from "@/server/feedback/feedbackActions";
 import {
   attachmentLimitError,
@@ -164,14 +167,18 @@ export function FeedbackButton({
 
   return (
     <>
-      <button className={variant === "sidebar" ? sidebarButtonClass : linkButtonClass} type="button" onClick={open}>
-        {variant === "sidebar" ? (
-          <svg aria-hidden="true" className="h-4 w-4 text-[var(--color-text-muted)]" viewBox="0 0 20 20" fill="currentColor">
-            <path d="M3.5 4.75A2.25 2.25 0 0 1 5.75 2.5h8.5a2.25 2.25 0 0 1 2.25 2.25v6.5a2.25 2.25 0 0 1-2.25 2.25H9.06l-3.28 2.95A.75.75 0 0 1 4.5 15.9V13.5h-.25A.75.75 0 0 1 3.5 12.75v-8Z" />
-          </svg>
-        ) : null}
-        {copy.open}
-      </button>
+      {variant === "sidebar" ? (
+        <SidebarItem label={copy.open}>
+          <button className={sidebarButtonClass} type="button" onClick={open}>
+            <NavIcon name="chat" />
+            <span className={sidebarLabelClass}>{copy.open}</span>
+          </button>
+        </SidebarItem>
+      ) : (
+        <button className={linkButtonClass} type="button" onClick={open}>
+          {copy.open}
+        </button>
+      )}
 
       <DialogShell
         ref={dialogRef}

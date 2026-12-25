@@ -2,6 +2,15 @@
 title: Settings & Permissions
 ---
 
+## Finding A Setting
+
+**Settings**, below the groups in the sidebar, holds every setting in two parts, listed beside each
+settings page:
+
+- **Workspace** — General, Members, Integrations, Ordering, Inventory, Stock integrity. They apply to
+  everyone in the workspace.
+- **Personal** — Display, API tokens, Connected apps. They are yours alone.
+
 ## Permissions And Read-Only Behavior
 
 What you can edit depends on your workspace permissions.

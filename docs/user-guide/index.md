@@ -72,6 +72,20 @@ If you are setting up a new workspace, this sequence usually works best:
 
 ## Moving Between Pages
 
+The sidebar on the left groups the pages of a workspace:
+
+- **Inventory** — Parts, Storage Locations, Low Stock, Stock Value
+- **Production** — Designs, Builds
+- **Purchases** — Shopping Lists, Purchase Orders, Organizations
+- **Dictionaries** — Part categories, Attributes, Units
+
+**Settings**, below the groups, opens the settings, with the list of all of them beside the page: the
+workspace's own and your personal ones (see [Settings & Permissions](settings.md)).
+
+To give the page more room, press **Collapse sidebar** at the bottom of the sidebar. Only the icons
+stay; rest the mouse on one to see its name. The same button, now a double arrow pointing right, opens
+the sidebar again. Your browser remembers which you chose.
+
 Click a page in the sidebar and it opens at once: the sidebar stays, the new page's heading appears, and grey placeholders show where its content will be until it has been read.
 
 ## Feedback And Support

@@ -338,8 +338,8 @@ you update on your own schedule with the update command above:
 docker compose pull && docker compose run --rm migrate && docker compose up -d --remove-orphans
 ```
 
-The running version is shown in the app's left sidebar (e.g. `OSO v1.4.0`), so you can see at a
-glance which release is deployed.
+The running version is shown at the bottom of the app's left sidebar (e.g. `OSO v1.4.0`) while the
+sidebar is not collapsed, so you can see at a glance which release is deployed.
 
 An update applies any new database changes on its own, in three steps:
 
