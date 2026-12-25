@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
+import { createApiTestWorkspace } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
+import { resolveMemberActor } from "../../src/server/access-control/actor";
+import { updatePartForActor } from "../../src/server/parts/partMutations";
 import { applyDemoPreset } from "../../src/server/workspaces/applyDemoPreset";
 import { DEMO_PRESET_FIXTURE } from "../../src/server/workspaces/demoPresetFixture";
 import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "../../src/server/units/defaultUnits";
@@ -216,5 +219,66 @@ describe("demo preset seeding", () => {
       pav.quantityBaseValue !== null && Number(pav.quantityBaseValue) === 10000,
       `Expected 10000 Ω, got ${pav.quantityBaseValue}`
     );
+  });
+
+  test("every part's values are shown, and saving the part unchanged keeps them (#641)", async () => {
+    const { workspace, owner } = await createApiTestWorkspace("demo-values");
+    const wid = workspace.id;
+
+    await ensureDefaultUnitsForWorkspace(prisma, wid);
+    await applyDemoPreset(prisma, wid, await getDefaultPartUnitId(prisma, wid), "parts-only", DEMO_PRESET_FIXTURE);
+
+    const actor = await resolveMemberActor({ userId: owner.id, workspace: { id: wid } });
+
+    assert.ok(actor);
+
+    const read = () =>
+      prisma.partAttributeValue.findMany({
+        where: { workspaceId: wid },
+        orderBy: [{ partId: "asc" }, { attributeId: "asc" }],
+        select: {
+          partId: true,
+          attributeId: true,
+          textValue: true,
+          numberValue: true,
+          quantityBaseValue: true,
+          booleanValue: true,
+          choiceOptionId: true,
+          displayValue: true
+        }
+      });
+    const before = await read();
+    const fixtureValues = DEMO_PRESET_FIXTURE.parts.flatMap((part) => part.attributes ?? []);
+
+    assert.equal(before.length, fixtureValues.length);
+    assert.deepEqual(before.filter(({ displayValue }) => !displayValue), []);
+
+    // What the part dialog sends: every value as it is shown.
+    for (const id of new Set(before.map(({ partId }) => partId))) {
+      const values = before.filter(({ partId }) => partId === id);
+
+      await updatePartForActor(actor, {
+        id,
+        attributeValues: {
+          values: new Map(values.map(({ attributeId, displayValue }) => [attributeId, displayValue ?? ""])),
+          mode: "form"
+        }
+      });
+    }
+
+    assert.deepEqual(await read(), before);
+
+    const shown = await prisma.partAttributeValue.findMany({
+      where: { part: { workspaceId: wid, catalogNumber: "RC0402FR-0710KL" } },
+      select: { displayValue: true, attribute: { select: { name: true } } }
+    });
+
+    assert.deepEqual(Object.fromEntries(shown.map((value) => [value.attribute.name, value.displayValue])), {
+      Resistance: "10 kΩ",
+      Tolerance: "±1%",
+      Package: "0402",
+      "Power Rating": "62.5 mW",
+      "Temperature Coefficient": "100 ppm/°C"
+    });
   });
 });
