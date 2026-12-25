@@ -1,8 +1,8 @@
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
 import { linkButtonClass } from "@/app/feedback/feedback-entry-classes";
 import { NavIcon } from "@/app/nav-icons";
-import { SidebarItem } from "@/app/sidebar";
-import { sidebarButtonClass, sidebarLabelClass } from "@/app/sidebar-classes";
+import { SidebarIconItem } from "@/app/sidebar";
+import { sidebarIconButtonClass } from "@/app/sidebar-classes";
 import { REPORT_ISSUE_URL } from "@/server/feedback/feedbackSetting";
 
 /**
@@ -15,12 +15,12 @@ export function ReportIssueLink({ variant }: { variant: "sidebar" | "link" }) {
 
   if (variant === "sidebar") {
     return (
-      <SidebarItem label={copy.reportIssue}>
-        <a {...link} className={sidebarButtonClass}>
+      <SidebarIconItem label={copy.reportIssue}>
+        <a {...link} className={sidebarIconButtonClass}>
           <NavIcon name="chat" />
-          <span className={sidebarLabelClass}>{copy.reportIssue}</span>
+          <span className="sr-only">{copy.reportIssue}</span>
         </a>
-      </SidebarItem>
+      </SidebarIconItem>
     );
   }
 

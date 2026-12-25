@@ -108,7 +108,7 @@ describe("My feedback in a menu (#654)", () => {
     }
   });
 
-  test("a number is amber, has a text for a screen reader, and stays in the collapsed sidebar", () => {
+  test("a number is amber, has a text for a screen reader, and is always seen in the sidebar", () => {
     for (const variant of ["sidebar", "link"] as const) {
       assert.match(render(variant, 1), /--color-warning[^>]*>1<\/span><span class="sr-only">, 1 report waits for your answer</);
       assert.match(render(variant, 3), />3<\/span><span class="sr-only">, 3 reports wait for your answer</);
@@ -116,7 +116,8 @@ describe("My feedback in a menu (#654)", () => {
     }
 
     const number = render("sidebar", 2).match(/<span aria-hidden="true" class="([^"]*)">2</)?.[1] ?? "";
-    assert.match(number, /sidebar-collapsed:absolute/);
-    assert.doesNotMatch(number, /sidebar-collapsed:(?:hidden|sr-only)/);
+    // On the corner of the icon, whether the sidebar is collapsed or not (#679).
+    assert.match(number, /(?:^|\s)absolute(?:\s|$)/);
+    assert.doesNotMatch(number, /hidden|sr-only/);
   });
 });

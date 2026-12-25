@@ -82,9 +82,16 @@ The sidebar on the left groups the pages of a workspace:
 **Settings**, below the groups, opens the settings, with the list of all of them beside the page: the
 workspace's own and your personal ones (see [Settings & Permissions](settings.md)).
 
-To give the page more room, press **Collapse sidebar** at the bottom of the sidebar. Only the icons
-stay; rest the mouse on one to see its name. The same button, now a double arrow pointing right, opens
-the sidebar again. Your browser remembers which you chose.
+At the bottom of the sidebar:
+
+- three icons: **Send feedback**, **My feedback** and **User guide** (rest the mouse on one to see its
+  name). While in-app feedback is off, **Report an issue on GitHub** stands in place of the first two;
+  see [Feedback](feedback.md);
+- the row with your email, which opens a menu with the theme, **Switch workspace** and **Sign out**.
+
+To give the page more room, press the double arrow at the top of the sidebar, beside the app's name
+(**Collapse sidebar**). Only the icons stay; rest the mouse on one to see its name. The same button, now
+pointing right under the logo, opens the sidebar again. Your browser remembers which you chose.
 
 Click a page in the sidebar and it opens at once: the sidebar stays, the new page's heading appears, and grey placeholders show where its content will be until it has been read.
 

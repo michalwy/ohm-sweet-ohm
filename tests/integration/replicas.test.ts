@@ -569,7 +569,7 @@ describe("the reporter's feedback pages of a production build (#651, #652)", () 
     assert.match(list, />Reply</);
     assert.doesNotMatch(list, /New reply/);
 
-    // The menu counts it (#654): beside the link, or on the icon of the collapsed sidebar.
+    // The menu counts it (#654): beside the link, or on the icon in the sidebar.
     for (const path of ["/workspaces", `/w/${workspace.slug}/units`]) {
       const menu = visible(await (await open(path, cookie)).text());
       assert.match(menu, /, 1 report waits for your answer</, path);
