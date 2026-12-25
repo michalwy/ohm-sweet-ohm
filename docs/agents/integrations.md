@@ -33,7 +33,7 @@
   API and MCP: `parts:write` for the search and the attributes, `purchase-orders:write` for
   `lookup_supplier_item`.
 - Credentials are never in an operation's input or output.
-- **`supplierCredentials.ts` is the only way to stored credentials** (#715, ADR 0052). The two columns hold
+- **`supplierCredentials.ts` is the only way to stored credentials** (#715, ADR 0053). The two columns hold
   either what was entered or `enc:v1:…`; a query that reads them past it would send the encrypted text
   to the supplier. Credentials that cannot be opened count as missing.
 - Accepted matches are recorded by `create_part`'s `supplierMatching`; its category and attribute ids

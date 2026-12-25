@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 /**
- * How a workspace's supplier credentials are written in the database (#715, ADR 0052): encrypted with
+ * How a workspace's supplier credentials are written in the database (#715, ADR 0053): encrypted with
  * a secret from the environment, or as entered when the installation has none.
  *
  * Pure: no connection and no `server-only`, so the unit tests and the migration step can load it.

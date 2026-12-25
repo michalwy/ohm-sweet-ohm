@@ -1,4 +1,4 @@
-# ADR 0052 — Supplier Credentials Encrypted at Rest
+# ADR 0053 — Supplier Credentials Encrypted at Rest
 
 **Status:** Accepted
 **Date:** 2026-12-25
