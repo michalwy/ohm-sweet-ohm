@@ -26,3 +26,17 @@ export function isInvitationUsable(
 ): boolean {
   return invitation.usedAt === null && invitation.revokedAt === null && invitation.expiresAt > now;
 }
+
+/**
+ * The `where` of a sign-up invitation that ended at `cutoff` or before (#671): when it was used or
+ * revoked, else when it ran out. Never a usable one, for a `cutoff` that is not in the future.
+ */
+export function endedSignUpInvitationWhere(cutoff: Date) {
+  return {
+    OR: [
+      { usedAt: { lte: cutoff } },
+      { revokedAt: { lte: cutoff } },
+      { usedAt: null, revokedAt: null, expiresAt: { lte: cutoff } }
+    ]
+  };
+}

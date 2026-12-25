@@ -6,7 +6,7 @@
 /** How long a workspace invitation can be accepted after it is made: as a sign-up invitation (#439). */
 export const WORKSPACE_INVITATION_LIFETIME_DAYS = 7;
 
-/** How long an invitation is kept after it was accepted, declined or cancelled, or ran out (#667). */
+/** How long an invitation is kept after it ended (#667); a sign-up invitation too (#671). */
 export const INVITATION_KEPT_DAYS = 90;
 
 /** The longest address accepted (RFC 5321's limit on a path). */

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { endedSignUpInvitationWhere } from "@/server/auth/registrationPolicy";
 import { instanceTaskDb, prisma, workspaceDb } from "@/server/db/prisma";
 import type { JobKind } from "@/server/jobs/jobClasses";
 import { endedInvitationWhere, invitationRemovalCutoff } from "@/server/members/invitationPolicy";
@@ -44,4 +45,17 @@ export async function removeOldInvitations(now: Date = new Date()): Promise<numb
   }
 
   return removed;
+}
+
+/**
+ * Removes sign-up invitations `INVITATION_KEPT_DAYS` after they were used or revoked, or ran out
+ * (#671): their note says who they were for. The account an invitation let in does not point at it
+ * and stays as it is. Returns how many went.
+ */
+export async function removeOldSignUpInvitations(now: Date = new Date()): Promise<number> {
+  const { count } = await prisma.signUpInvitation.deleteMany({
+    where: endedSignUpInvitationWhere(invitationRemovalCutoff(now))
+  });
+
+  return count;
 }

@@ -125,7 +125,8 @@ and send it to the person yourself; nothing is emailed.
 The link opens the sign-up page with the form, even while registration is closed. An invitation
 works **once** and **expires after 7 days**. The list shows the invitations that can still be used,
 who created them and when they expire; **Revoke** withdraws one. Used, revoked and expired
-invitations drop out of the list. If a link is lost, revoke it and create another. Someone who opens
+invitations drop out of the list, and are removed for good, with the note, 90 days later; the account
+someone made with one stays. If a link is lost, revoke it and create another. Someone who opens
 a used, revoked or expired link is told it can no longer be used. The invited person gets an account
 only; give them a workspace with **Attach an account** (above), or they create their own.
 

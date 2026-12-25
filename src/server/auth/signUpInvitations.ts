@@ -20,7 +20,8 @@ import { INVITATION_LIFETIME_DAYS, isInvitationUsable } from "./registrationPoli
  * runs inside it, so it stays closed.
  *
  * In external identity mode (ADR 0045 § 9) sign-up invitations do not exist: none can be made and
- * no link is usable. Existing rows are left alone.
+ * no link is usable. Existing rows only grow old: in every mode the worker removes an invitation
+ * 90 days after it ended (#671, `endedRecords.ts`).
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
