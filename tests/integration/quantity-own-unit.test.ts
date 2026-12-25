@@ -4,12 +4,18 @@ import "./isolation/nextRuntime";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { POST as createPartRoute } from "../../src/app/api/v1/parts/route";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+
+import { POST as mcpPost } from "../../src/app/api/mcp/route";
+import { PATCH as updateAttributeRoute } from "../../src/app/api/v1/attributes/[attributeId]/route";
+import { GET as getPartRoute } from "../../src/app/api/v1/parts/[id]/route";
+import { GET as listPartsRoute, POST as createPartRoute } from "../../src/app/api/v1/parts/route";
 import { auth } from "../../src/server/auth/auth";
 import { createBomLineItem } from "../../src/server/designs/bomLineItems";
 import { createDesign } from "../../src/server/designs/designs";
 import {
   attachOrOverrideCategoryAttribute,
+  attachOrOverrideWorkspaceAttribute,
   createAttribute
 } from "../../src/server/parts/attributeMutations";
 import { getEffectivePartCategoryAttributes } from "../../src/server/parts/attributes";
@@ -283,5 +289,186 @@ describe("a quantity in its attribute's own unit", () => {
         expected
       );
     }
+  });
+});
+
+describe("the display unit of a quantity attribute (#625)", () => {
+  type Listed = { items: Part[] };
+
+  async function read(ws: Awaited<ReturnType<typeof createQuantityWorkspace>>, query: Record<string, string>) {
+    const response = await listPartsRoute(
+      new Request(`${base}/parts?${new URLSearchParams(query)}`, { headers: bearer(ws.token) })
+    );
+
+    assert.equal(response.status, 200, await response.clone().text());
+    return ((await response.json()) as Listed).items;
+  }
+
+  function setAttribute(
+    ws: Awaited<ReturnType<typeof createQuantityWorkspace>>,
+    key: Key,
+    body: Record<string, unknown>
+  ) {
+    return updateAttributeRoute(
+      new Request(`${base}/attributes/${ws.attributeIds[key]}`, {
+        method: "PATCH",
+        headers: { ...bearer(ws.token), "content-type": "application/json" },
+        body: JSON.stringify(body)
+      }),
+      { params: Promise.resolve({ attributeId: ws.attributeIds[key] }) }
+    );
+  }
+
+  const shownIn = (part: Part, attributeId: string) =>
+    part.attributeValues.find((value) => value.attributeId === attributeId)?.displayValue;
+
+  test("changes how saved values are shown everywhere, not the values, sorting or filters", async () => {
+    const ws = await createQuantityWorkspace("display-unit");
+    const { slewRate } = ws.attributeIds;
+    const fast = await ws.create("FAST", { slewRate: "13M", length: "5" });
+    const slow = await ws.create("SLOW", { slewRate: "0.5M" });
+    const slowest = await ws.create("SLOWEST", { slewRate: "2000" });
+    const queries: Array<Record<string, string>> = [
+      { sortBy: `attribute:${slewRate}`, sortDir: "asc" },
+      { attributeFilters: `${slewRate}=gte:500000` },
+      { attributeFilters: `${slewRate}=gte:0.5 V/µs` }
+    ];
+    const before = [];
+    for (const query of queries) before.push((await read(ws, query)).map(({ id }) => id));
+
+    const set = await setAttribute(ws, "slewRate", { displayUnitSymbol: "V/\u03bcs" });
+
+    assert.equal(set.status, 200, await set.clone().text());
+    assert.equal((await set.json()).displayUnitSymbol, "V/µs");
+
+    // The dialog reads what is stored; the list and the API give the same text.
+    assert.deepEqual(await ws.stored(fast.id), {
+      length: ["5", "5 m"],
+      slewRate: ["13000000", "13 V/µs"]
+    });
+    assert.deepEqual((await ws.stored(slow.id)).slewRate, ["500000", "0.5 V/µs"]);
+    assert.deepEqual((await ws.stored(slowest.id)).slewRate, ["2000", "0.002 V/µs"]);
+
+    const listed = (await read(ws, {})).find(({ id }) => id === fast.id);
+    const one = await getPartRoute(new Request(`${base}/parts/${fast.id}`, { headers: bearer(ws.token) }), {
+      params: Promise.resolve({ id: fast.id })
+    });
+
+    assert.ok(listed);
+    assert.equal(shownIn(listed, slewRate), "13 V/µs");
+    assert.equal(shownIn((await one.json()) as Part, slewRate), "13 V/µs");
+
+    const client = new Client({ name: "oso-test", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL("http://localhost/api/mcp"), {
+        requestInit: { headers: bearer(ws.token) },
+        fetch: async (input, init) => mcpPost(new Request(input, init))
+      })
+    );
+    const viaMcp = await client.callTool({ name: "get_part", arguments: { id: fast.id } });
+    await client.close();
+    assert.equal(shownIn(viaMcp.structuredContent as Part, slewRate), "13 V/µs");
+
+    const after = [];
+    for (const query of queries) after.push((await read(ws, query)).map(({ id }) => id));
+    assert.deepEqual(after, before);
+    assert.deepEqual(before[1], before[2]);
+    assert.equal(before[1].length, 2);
+
+    // Saving the dialog as it is shown keeps the value; a new value is shown in the unit too.
+    await ws.saveUnchanged(listed);
+    assert.deepEqual((await ws.stored(fast.id)).slewRate, ["13000000", "13 V/µs"]);
+    assert.ok((await ws.submit(listed, { slewRate: "20 MV/s" })).ok);
+    assert.deepEqual((await ws.stored(fast.id)).slewRate, ["20000000", "20 V/µs"]);
+
+    // Other changes leave the unit; null goes back to the automatic prefix.
+    assert.equal((await (await setAttribute(ws, "slewRate", { name: "Slew" })).json()).displayUnitSymbol, "V/µs");
+    assert.equal((await setAttribute(ws, "slewRate", { displayUnitSymbol: null })).status, 200);
+    assert.deepEqual((await ws.stored(fast.id)).slewRate, ["20000000", "20 MV/s"]);
+    assert.deepEqual((await ws.stored(slow.id)).slewRate, ["500000", "500 kV/s"]);
+  });
+
+  test("rewrites the text of defaults and BOM requirements, and only in its own workspace", async () => {
+    const ws = await createQuantityWorkspace("display-unit-elsewhere");
+    const other = await createQuantityWorkspace("display-unit-other");
+    const workspaceId = ws.workspace.id;
+    const attributeId = ws.attributeIds.length;
+    const untouched = await other.create("OTHER", { length: "5" });
+
+    await attachOrOverrideCategoryAttribute({
+      workspaceId,
+      categoryId: ws.categoryId,
+      attributeId,
+      sortOrder: 0,
+      defaultValue: { rawValue: "5 m" },
+      isPrimary: false
+    });
+    await attachOrOverrideWorkspaceAttribute({
+      workspaceId,
+      attributeId,
+      sortOrder: 0,
+      defaultValue: { rawValue: "20 mm" },
+      isPrimary: false
+    });
+
+    const design = await createDesign({
+      userId: ws.user.id,
+      workspaceId,
+      workspaceName: ws.workspace.name,
+      name: "Cable",
+      catalogNumber: "CABLE-1",
+      unitId: ws.unitId
+    });
+    assert.ok(design.ok);
+
+    const revision = await prisma.designRevision.findFirstOrThrow({ where: { workspaceId }, select: { id: true } });
+    const addLine = (designators: string) =>
+      createBomLineItem({
+        userId: ws.user.id,
+        workspaceId,
+        revisionId: revision.id,
+        input: { designators, matchers: [{ attributeId, operator: "GTE", rawValue: "1.5" }] }
+      });
+    const matchers = async () =>
+      (await prisma.bomMatcher.findMany({ where: { workspaceId }, orderBy: { createdAt: "asc" } })).map(
+        ({ quantityBaseValue, displayValue }) => [quantityBaseValue?.toFixed(), displayValue]
+      );
+
+    assert.ok((await addLine("W1")).ok);
+    assert.deepEqual(await matchers(), [["1.5", "1.5 m"]]);
+    assert.equal((await setAttribute(ws, "length", { displayUnitSymbol: "mm" })).status, 200);
+    assert.ok((await addLine("W2")).ok);
+    assert.deepEqual(await matchers(), [["1.5", "1500 mm"], ["1.5", "1500 mm"]]);
+
+    const effective = await getEffectivePartCategoryAttributes({ workspaceId, categoryId: ws.categoryId });
+    const length = effective.find(({ attribute }) => attribute.id === attributeId);
+
+    assert.equal(length?.attribute.displayUnitSymbol, "mm");
+    assert.deepEqual(
+      [length?.defaultValue?.quantityBaseValue, length?.defaultValue?.displayValue],
+      ["5", "5000 mm"]
+    );
+    assert.deepEqual(
+      [length?.inheritedAttribute?.defaultValue?.quantityBaseValue, length?.inheritedAttribute?.defaultValue?.displayValue],
+      ["0.02", "20 mm"]
+    );
+    assert.deepEqual(await other.stored(untouched.id), { length: ["5", "5 m"] });
+  });
+
+  test("refuses a unit the values cannot be written in", async () => {
+    const ws = await createQuantityWorkspace("display-unit-refused");
+    const part = await ws.create("KEPT", { slewRate: "13M" });
+
+    for (const displayUnitSymbol of ["V", "k", "µs"]) {
+      const response = await setAttribute(ws, "slewRate", { displayUnitSymbol });
+
+      assert.equal(response.status, 400, displayUnitSymbol);
+      assert.equal((await response.json()).error.code, "invalid-display-unit");
+    }
+    assert.deepEqual((await ws.stored(part.id)).slewRate, ["13000000", "13 MV/s"]);
+
+    // An attribute that is no longer a quantity has no display unit.
+    assert.equal((await setAttribute(ws, "length", { displayUnitSymbol: "mm" })).status, 200);
+    assert.equal((await (await setAttribute(ws, "length", { type: "TEXT" })).json()).displayUnitSymbol, null);
   });
 });

@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseQuantityValue, parseNumberValue } from "../../src/lib/quantityParsing.js";
+import {
+  formatQuantityValue,
+  normalizeDisplayUnitSymbol,
+  parseNumberValue,
+  parseQuantityValue
+} from "../../src/lib/quantityParsing.js";
 import { DEMO_PRESET_FIXTURE } from "../../src/server/workspaces/demoPresetFixture.js";
 
 const MICRO_SIGN = "\u00b5";
@@ -253,6 +258,74 @@ describe("parseQuantityValue", () => {
       const result = parseQuantityValue({ rawValue: "1A", baseUnitSymbol: "V" });
       assert.ok(!result.ok);
     });
+  });
+});
+
+describe("the display unit (#625)", () => {
+  function show(rawValue: string, baseUnitSymbol: string, displayUnitSymbol: string | null) {
+    const result = parseQuantityValue({ rawValue, baseUnitSymbol, displayUnitSymbol });
+
+    assert.ok(result.ok, `${rawValue} in ${baseUnitSymbol}`);
+    return [result.baseValue, result.displayValue];
+  }
+
+  it("is what every value is shown in, whatever unit it was typed in", () => {
+    for (const typed of ["13000000", "13M", "13 V/µs", "13 MV/s", "13000 V/ms"]) {
+      assert.deepEqual(show(typed, "V/s", "V/µs"), ["13000000", "13 V/µs"], typed);
+    }
+    assert.deepEqual(show("1500", "ppm/°C", "ppm/°C"), ["1500", "1500 ppm/°C"]);
+    assert.deepEqual(show("0.5", "ppm/°C", "ppm/°C"), ["0.5", "0.5 ppm/°C"]);
+    assert.deepEqual(show("5 m", "m", "mm"), ["5", "5000 mm"]);
+    assert.deepEqual(show("2 V/s", "V/s", "V/µs"), ["2", "0.000002 V/µs"]);
+    assert.deepEqual(show("0", "V/s", "V/µs"), ["0", "0 V/µs"]);
+  });
+
+  it("does not change what a number typed alone means", () => {
+    assert.deepEqual(show("5", "m", "mm"), ["5", "5000 mm"]);
+  });
+
+  it("left empty keeps the automatic prefix", () => {
+    assert.deepEqual(show("13 V/µs", "V/s", null), ["13000000", "13 MV/s"]);
+    assert.deepEqual(show("10000", "Ω", null), ["10000", "10 kΩ"]);
+    assert.equal(formatQuantityValue({ baseValue: "0.000000047", baseUnitSymbol: "F" }), "47 nF");
+  });
+
+  it("reads back as the same value", () => {
+    for (const [baseUnitSymbol, displayUnitSymbol] of [
+      ["V/s", "V/µs"], ["V/s", "kV/ms"], ["ppm/°C", "ppm/°C"], ["m", "mm"], ["m", "m"], ["Ω", "kΩ"],
+      ["Ω", "ohm"], ["Hz", "MHz"], ["mm", "mm"], ["%", "%"], ["K", "K"], ["K", "mK"]
+    ]) {
+      for (const baseValue of ["0", "0.0000000047", "0.25", "1", "999.999", "1500", "-13000000"]) {
+        const displayValue = formatQuantityValue({ baseValue, baseUnitSymbol, displayUnitSymbol });
+
+        assert.deepEqual(show(displayValue, baseUnitSymbol, displayUnitSymbol), [baseValue, displayValue]);
+      }
+    }
+  });
+
+  it("is a unit the attribute's values can be typed in", () => {
+    assert.equal(normalizeDisplayUnitSymbol({ displayUnitSymbol: ` V/${GREEK_MU}s `, baseUnitSymbol: "V/s" }), "V/µs");
+    for (const [displayUnitSymbol, baseUnitSymbol] of [
+      ["V/µs", "V"], ["inch", "m"], ["k", "Ω"], ["m", "V"], ["", "V"], ["5 V", "V"], ["V/s", "V/µs"]
+    ]) {
+      assert.throws(
+        () => normalizeDisplayUnitSymbol({ displayUnitSymbol, baseUnitSymbol }),
+        { message: "invalid-display-unit" },
+        `${displayUnitSymbol} for ${baseUnitSymbol}`
+      );
+    }
+  });
+
+  it("of every starter attribute can be read", () => {
+    const shown = DEMO_PRESET_FIXTURE.attributes.filter(({ displayUnitSymbol }) => displayUnitSymbol);
+
+    assert.deepEqual(
+      shown.map(({ name, displayUnitSymbol }) => [name, displayUnitSymbol]),
+      [["Temperature Coefficient", "ppm/°C"], ["Slew Rate", "V/µs"]]
+    );
+    for (const { baseUnitSymbol, displayUnitSymbol } of shown) {
+      normalizeDisplayUnitSymbol({ displayUnitSymbol: displayUnitSymbol!, baseUnitSymbol: baseUnitSymbol! });
+    }
   });
 });
 

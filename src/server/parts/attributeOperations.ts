@@ -30,6 +30,10 @@ export const attributeSchema = z.object({
     .string()
     .nullable()
     .describe("The base unit of a QUANTITY attribute, e.g. \"Ω\" or \"F\"; null for other types."),
+  displayUnitSymbol: z
+    .string()
+    .nullable()
+    .describe("The unit values are always shown in; null: automatic prefix."),
   choiceOptions: z
     .array(choiceOptionSchema)
     .describe("The options of a CHOICE attribute, sorted; empty for other types.")
@@ -49,7 +53,7 @@ const defaultValueInput = z
   .string()
   .nullable()
   .describe(
-    "The default value parts get, as typed in the app (e.g. \"4.7k\" or \"4.7 kΩ\", \"yes\", a choice option's label); null for none."
+    "The default parts get, as typed in the app (\"4.7 kΩ\", \"yes\", a choice option's label); null for none."
   );
 
 const attributeConfigurationEntryInput = z.object({
@@ -59,19 +63,19 @@ const attributeConfigurationEntryInput = z.object({
   isPrimary: z
     .boolean()
     .optional()
-    .describe("Whether the attribute is shown in the parts list's primary columns; false when omitted.")
+    .describe("Shown in the parts list's primary columns; false when omitted.")
 });
 
 const effectiveDefaultValueSchema = z
   .object({
-    textValue: z.string().nullable().describe("The default of a TEXT attribute."),
-    numberValue: z.string().nullable().describe("The default of a NUMBER attribute, as a decimal string."),
+    textValue: z.string().nullable().describe("A TEXT attribute's default."),
+    numberValue: z.string().nullable().describe("A NUMBER attribute's, a decimal string."),
     quantityBaseValue: z
       .string()
       .nullable()
-      .describe("The default of a QUANTITY attribute in its base unit, as a decimal string."),
-    booleanValue: z.boolean().nullable().describe("The default of a BOOLEAN attribute."),
-    choiceOptionId: z.string().nullable().describe("The default option of a CHOICE attribute."),
+      .describe("A QUANTITY attribute's, in its base unit, a decimal string."),
+    booleanValue: z.boolean().nullable().describe("A BOOLEAN attribute's."),
+    choiceOptionId: z.string().nullable().describe("A CHOICE attribute's option."),
     displayValue: z.string().nullable().describe("The default as the app shows it, e.g. \"4.7 kΩ\".")
   })
   .nullable()
@@ -139,6 +143,7 @@ export const createAttributeOperation = defineOperation({
       .nullable()
       .optional()
       .describe("Required for a QUANTITY attribute: its base unit, e.g. \"Ω\", \"F\", \"V\". Ignored for other types."),
+    displayUnitSymbol: attributeSchema.shape.displayUnitSymbol.optional(),
     choiceOptions: z
       .array(
         z.object({
@@ -161,12 +166,13 @@ export const updateAttributeOperation = defineOperation({
     attributeId: attributeIdInput,
     name: z.string().min(1).optional().describe("The new name, unique in the workspace."),
     description: z.string().nullable().optional().describe("The new description; null clears it."),
-    type: attributeSchema.shape.type.optional(),
+    type: attributeSchema.shape.type.optional().describe("The new type."),
     baseUnitSymbol: z
       .string()
       .nullable()
       .optional()
       .describe("The base unit of a QUANTITY attribute."),
+    displayUnitSymbol: attributeSchema.shape.displayUnitSymbol.optional(),
     choiceOptions: z
       .array(
         z.object({
@@ -245,7 +251,7 @@ export const attachCategoryAttributeOperation = defineOperation({
     isPrimary: z
       .boolean()
       .optional()
-      .describe("Whether the attribute is shown in the parts list's primary columns; false when omitted.")
+      .describe("Shown in the parts list's primary columns; false when omitted.")
   }),
   output: effectiveAttributesOutput
 });

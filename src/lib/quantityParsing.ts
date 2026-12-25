@@ -84,21 +84,70 @@ export function normalizeDecimalString(value: string) {
  * values back as they are displayed (#623). So the unit itself wins over a prefix it looks like:
  * with the base unit "m", "5m" is five metres.
  *
- * `baseUnitSymbol` must be provided (e.g. "V", "Ω", "F").
+ * `baseUnitSymbol` must be provided (e.g. "V", "Ω", "F"). `displayUnitSymbol` is the attribute's
+ * display unit (#625), one that `normalizeDisplayUnitSymbol` accepted; it changes only the display
+ * string, and a number typed alone still counts base units.
  */
 export function parseQuantityValue({
   rawValue,
-  baseUnitSymbol
+  baseUnitSymbol,
+  displayUnitSymbol
 }: {
   rawValue: string;
   baseUnitSymbol: string;
+  displayUnitSymbol?: string | null;
 }): ParseQuantityResult {
   try {
-    const result = parseQuantityValueInternal({ rawValue, baseUnitSymbol });
+    const result = parseQuantityValueInternal({ rawValue, baseUnitSymbol, displayUnitSymbol });
     return { ok: true, baseValue: result.quantityBaseValue, displayValue: result.displayValue };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "invalid-quantity-value" };
   }
+}
+
+/**
+ * A stored base value (a plain decimal string) as the app shows it: always in the display unit
+ * when the attribute has one ("13 V/µs", never "13 MV/s"), else with the automatic prefix.
+ */
+export function formatQuantityValue({
+  baseValue,
+  baseUnitSymbol,
+  displayUnitSymbol
+}: {
+  baseValue: string;
+  baseUnitSymbol: string;
+  displayUnitSymbol?: string | null;
+}): string {
+  const unitSymbol = normalizeWhitespace(baseUnitSymbol);
+
+  if (displayUnitSymbol) {
+    const exponent = getDisplayUnitExponent({ displayUnitSymbol, baseUnitSymbol: unitSymbol });
+    return `${multiplyDecimalByPowerOfTen(baseValue, -exponent)} ${displayUnitSymbol}`;
+  }
+
+  return getNormalizedQuantityDisplay({
+    baseValue,
+    baseUnitSymbol: unitSymbol,
+    preserveBaseUnit: unitSymbol === "%"
+  });
+}
+
+/**
+ * A display unit as it is stored, or an `invalid-display-unit` error. It has to be a unit a value
+ * of the attribute can be typed in ("V/µs" for "V/s", "mm" for "m"), so that a value shown in it
+ * reads back as the same value; a prefix alone ("k") is not one.
+ */
+export function normalizeDisplayUnitSymbol({
+  displayUnitSymbol,
+  baseUnitSymbol
+}: {
+  displayUnitSymbol: string;
+  baseUnitSymbol: string;
+}): string {
+  const normalized = normalizeWhitespace(displayUnitSymbol).replaceAll("μ", "µ");
+
+  getDisplayUnitExponent({ displayUnitSymbol: normalized, baseUnitSymbol });
+  return normalized;
 }
 
 /**
@@ -120,10 +169,12 @@ export function parseNumberValue({ rawValue }: { rawValue: string }): ParseNumbe
 
 function parseQuantityValueInternal({
   rawValue,
-  baseUnitSymbol
+  baseUnitSymbol,
+  displayUnitSymbol
 }: {
   rawValue: string;
   baseUnitSymbol: string;
+  displayUnitSymbol?: string | null;
 }): { quantityBaseValue: string; displayValue: string } {
   const unitSymbol = normalizeWhitespace(baseUnitSymbol);
 
@@ -152,12 +203,34 @@ function parseQuantityValueInternal({
 
   return {
     quantityBaseValue,
-    displayValue: getNormalizedQuantityDisplay({
+    displayValue: formatQuantityValue({
       baseValue: quantityBaseValue,
       baseUnitSymbol: unitSymbol,
-      preserveBaseUnit: isPercentUnit
+      displayUnitSymbol
     })
   };
+}
+
+/** The power of ten between the display unit and the base unit. */
+function getDisplayUnitExponent({
+  displayUnitSymbol,
+  baseUnitSymbol
+}: {
+  displayUnitSymbol: string;
+  baseUnitSymbol: string;
+}): number {
+  const suffix = normalizeUnitSpelling(displayUnitSymbol);
+  const unit = normalizeUnitSpelling(baseUnitSymbol);
+
+  if (!suffix || (suffix !== unit && SI_PREFIX_EXPONENTS.has(suffix))) {
+    throw new Error("invalid-display-unit");
+  }
+
+  try {
+    return parseQuantitySuffixExponent({ suffix, unit });
+  } catch {
+    throw new Error("invalid-display-unit");
+  }
 }
 
 /** The power of ten between a number with this suffix and the base unit. */
@@ -234,7 +307,7 @@ function getNormalizedQuantityDisplay({
   preserveBaseUnit: boolean;
 }) {
   if (preserveBaseUnit) {
-    return `${baseValue} ${baseUnitSymbol}`;
+    return `${multiplyDecimalByPowerOfTen(baseValue, 0)} ${baseUnitSymbol}`;
   }
 
   if (isZeroDecimal(baseValue)) {

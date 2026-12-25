@@ -138,6 +138,7 @@ function makeAttribute(
     description: null,
     type,
     baseUnitSymbol,
+    displayUnitSymbol: null,
     choiceOptions: []
   };
 }

@@ -477,15 +477,17 @@ enum AttributeType {
 }
 
 model Attribute {
-  id             String        @id @default(cuid())
-  workspaceId    String
-  name           String
-  normalizedName String
-  description    String?
-  type           AttributeType
-  baseUnitSymbol String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  id                String        @id @default(cuid())
+  workspaceId       String
+  name              String
+  normalizedName    String
+  description       String?
+  type              AttributeType
+  baseUnitSymbol    String?
+  /// The unit values are always shown in, e.g. "V/µs" for "V/s"; null keeps the automatic prefix (#625).
+  displayUnitSymbol String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   workspace                     Workspace                      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   choiceOptions                 AttributeChoiceOption[]

@@ -55,6 +55,7 @@ async function readAttributes(workspaceId: string, db: Prisma.TransactionClient)
       description: attribute.description,
       type: attribute.type,
       baseUnitSymbol: attribute.baseUnitSymbol,
+      displayUnitSymbol: attribute.displayUnitSymbol,
       choiceOptions: attribute.choiceOptions
     }))
   };

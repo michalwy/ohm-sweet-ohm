@@ -90,6 +90,7 @@ export async function createAttributeForWorkspace(input: {
   description?: string | null;
   type: AttributeValueType;
   baseUnitSymbol?: string | null;
+  displayUnitSymbol?: string | null;
   choiceOptions?: AttributeChoiceOptionInput[];
 }): Promise<AttributeActionResult<AttributeListItem>> {
   try {
@@ -103,6 +104,7 @@ export async function createAttributeForWorkspace(input: {
       description: input.description,
       type: input.type,
       baseUnitSymbol: input.baseUnitSymbol,
+      displayUnitSymbol: input.displayUnitSymbol,
       choiceOptions: input.choiceOptions
     });
 
@@ -119,6 +121,7 @@ export async function updateAttributeForWorkspace(input: {
   description?: string | null;
   type: AttributeValueType;
   baseUnitSymbol?: string | null;
+  displayUnitSymbol?: string | null;
   choiceOptions?: AttributeChoiceOptionUpdateInput[];
 }): Promise<AttributeActionResult<AttributeListItem>> {
   try {
@@ -133,6 +136,7 @@ export async function updateAttributeForWorkspace(input: {
       description: input.description,
       type: input.type,
       baseUnitSymbol: input.baseUnitSymbol,
+      displayUnitSymbol: input.displayUnitSymbol,
       choiceOptions: input.choiceOptions
     });
 

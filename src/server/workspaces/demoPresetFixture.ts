@@ -3,6 +3,8 @@ export type AttributeFixture = {
   name: string;
   type: "TEXT" | "NUMBER" | "QUANTITY" | "BOOLEAN" | "CHOICE";
   baseUnitSymbol?: string;
+  /** The unit values are always shown in (#625); without it, an automatic prefix. */
+  displayUnitSymbol?: string;
   choices?: Array<{ key: string; label: string; sortOrder: number }>;
 };
 
@@ -127,7 +129,7 @@ export const DEMO_PRESET_FIXTURE: DemoPresetFixture = {
     { key: "ramSize", name: "RAM Size", type: "TEXT" },
     { key: "pinCount", name: "Pin Count", type: "NUMBER" },
     { key: "pitch", name: "Pitch", type: "QUANTITY", baseUnitSymbol: "m" },
-    { key: "temperatureCoefficient", name: "Temperature Coefficient", type: "QUANTITY", baseUnitSymbol: "ppm/°C" },
+    { key: "temperatureCoefficient", name: "Temperature Coefficient", type: "QUANTITY", baseUnitSymbol: "ppm/°C", displayUnitSymbol: "ppm/°C" },
     { key: "dcr", name: "DCR", type: "QUANTITY", baseUnitSymbol: "Ω" },
     { key: "selfResonantFrequency", name: "Self-Resonant Frequency", type: "QUANTITY", baseUnitSymbol: "Hz" },
     { key: "forwardVoltage", name: "Forward Voltage", type: "QUANTITY", baseUnitSymbol: "V" },
@@ -139,7 +141,7 @@ export const DEMO_PRESET_FIXTURE: DemoPresetFixture = {
     { key: "clockMax", name: "Clock Max", type: "QUANTITY", baseUnitSymbol: "Hz" },
     { key: "supplyVoltageMin", name: "Supply Voltage Min", type: "QUANTITY", baseUnitSymbol: "V" },
     { key: "supplyVoltageMax", name: "Supply Voltage Max", type: "QUANTITY", baseUnitSymbol: "V" },
-    { key: "slewRate", name: "Slew Rate", type: "QUANTITY", baseUnitSymbol: "V/s" },
+    { key: "slewRate", name: "Slew Rate", type: "QUANTITY", baseUnitSymbol: "V/s", displayUnitSymbol: "V/µs" },
     { key: "inputOffsetVoltage", name: "Input Offset Voltage", type: "QUANTITY", baseUnitSymbol: "V" },
     { key: "dropoutVoltage", name: "Dropout Voltage", type: "QUANTITY", baseUnitSymbol: "V" },
     {

@@ -138,6 +138,7 @@ async function resolveMatchers(
         id: true,
         type: true,
         baseUnitSymbol: true,
+        displayUnitSymbol: true,
         choiceOptions: { select: { id: true, label: true } }
       }
     });
@@ -151,6 +152,7 @@ async function resolveMatchers(
       type: attribute.type,
       rawValue: matcher.rawValue,
       baseUnitSymbol: attribute.baseUnitSymbol,
+      displayUnitSymbol: attribute.displayUnitSymbol,
       choiceOptions: attribute.choiceOptions
     });
     resolved.push({
@@ -284,6 +286,7 @@ export async function getBomCategoryAttributes({
     description: entry.attribute.description,
     type: entry.attribute.type,
     baseUnitSymbol: entry.attribute.baseUnitSymbol,
+    displayUnitSymbol: entry.attribute.displayUnitSymbol,
     choiceOptions: entry.attribute.choiceOptions
   }));
 }

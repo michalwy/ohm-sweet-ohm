@@ -56,11 +56,14 @@ export function parseAttributeValue({
   type,
   rawValue,
   baseUnitSymbol,
+  displayUnitSymbol,
   choiceOptions = []
 }: {
   type: AttributeValueType;
   rawValue: string;
   baseUnitSymbol?: string | null;
+  /** The attribute's display unit (#625); it changes only `displayValue`. */
+  displayUnitSymbol?: string | null;
   choiceOptions?: ChoiceOptionInput[];
 }): ParsedAttributeValue {
   switch (type) {
@@ -93,7 +96,11 @@ export function parseAttributeValue({
         throw new Error("quantity-unit-required");
       }
 
-      const result = parseQuantityValueLib({ rawValue, baseUnitSymbol: unitSymbol });
+      const result = parseQuantityValueLib({
+        rawValue,
+        baseUnitSymbol: unitSymbol,
+        displayUnitSymbol
+      });
 
       if (!result.ok) {
         throw new Error(result.error);
