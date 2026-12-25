@@ -13,10 +13,12 @@ import {
   InvalidAttributeValueError,
   PartInUseError,
   setPartArchivedForActor,
+  UnitChangeNotConfirmedError,
   updatePartForActor,
   type PartFields,
   type RefusedAttributeValue,
-  type SupplierMatchingPayload
+  type SupplierMatchingPayload,
+  type UnitChange
 } from "@/server/parts/partMutations";
 import { IGNORE_SUPPLIER_ATTRIBUTE } from "@/server/integrations/matchingKeys";
 import type { SupplierProviderKey } from "@/server/integrations/types";
@@ -32,6 +34,8 @@ export type PartMutationResult =
       error: string;
       /** The values `invalid-attribute-value` refuses (#624). */
       refusedValues?: RefusedAttributeValue[];
+      /** What `unit-change-not-confirmed` asks about (#709). */
+      unitChange?: UnitChange;
       submittedAt: number;
     };
 
@@ -97,7 +101,9 @@ export async function updatePart(
     await updatePartForActor(context, {
       id,
       ...fields,
-      attributeValues: { values: getSubmittedAttributeValues(formData), mode: "form" }
+      attributeValues: { values: getSubmittedAttributeValues(formData), mode: "form" },
+      confirmUnitChange:
+        formData.has("confirmUnitChange") && getRequiredFormValue(formData, "confirmUnitChange") === "true"
     });
 
     return await getPartResult(id, context.workspace.id);
@@ -201,7 +207,8 @@ function getPartFormFields(formData: FormData): PartFields | null {
 function getPartFormFailure(error: unknown): PartMutationResult {
   return {
     ...getFormErrorState(getPartFormError(error)),
-    ...(error instanceof InvalidAttributeValueError ? { refusedValues: error.refused } : {})
+    ...(error instanceof InvalidAttributeValueError ? { refusedValues: error.refused } : {}),
+    ...(error instanceof UnitChangeNotConfirmedError ? { unitChange: error.change } : {})
   };
 }
 

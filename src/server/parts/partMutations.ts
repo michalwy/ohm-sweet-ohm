@@ -241,6 +241,10 @@ async function validateNewPart(
  * Changes a part. A field left `undefined` keeps its current value and is not validated again (so
  * a part whose default location was archived since can still have its description changed); the
  * parts dialog always sends every field.
+ *
+ * Another unit converts nothing: 100 pieces become 100 metres. For a part that has stock that must
+ * be confirmed (`confirmUnitChange`), else it is refused with `unit-change-not-confirmed` (the
+ * owner, 2026-12-25, #709: allowed with a warning).
  */
 export async function updatePartForActor(
   actor: WorkspaceActor,
@@ -248,6 +252,8 @@ export async function updatePartForActor(
     attributeValues: PartAttributeValuesInput;
     /** Archives (true) or unarchives (false) the part (#410); `undefined` leaves it as it is. */
     isArchived?: boolean;
+    /** Changes the unit of a part that has stock, whose number stays the same (#709). */
+    confirmUnitChange?: boolean;
   }
 ): Promise<{ id: string }> {
   requireActorPermission(actor, "parts:write");
@@ -257,6 +263,8 @@ export async function updatePartForActor(
     where: { id: input.id, workspaceId },
     select: {
       unitId: true,
+      unit: { select: { symbol: true } },
+      currentStock: true,
       catalogNumber: true,
       description: true,
       manufacturer: { select: { name: true } },
@@ -299,7 +307,15 @@ export async function updatePartForActor(
   }
 
   if (input.unitId !== undefined) {
-    await validatePartUnit({ workspaceId, unitId: input.unitId });
+    const unit = await validatePartUnit({ workspaceId, unitId: input.unitId });
+
+    if (input.unitId !== current.unitId && !current.currentStock.isZero() && !input.confirmUnitChange) {
+      throw new UnitChangeNotConfirmedError({
+        stock: current.currentStock.toString(),
+        unit: current.unit.symbol,
+        newUnit: unit.symbol
+      });
+    }
   }
 
   const attributeValueWrites = await getAttributeValueWrites({
@@ -679,7 +695,7 @@ async function validatePartCategoryAssignment({
 async function validatePartUnit({ workspaceId, unitId }: { workspaceId: string; unitId: string }) {
   const unit = await workspaceDb(workspaceId).unit.findFirst({
     where: { id: unitId, workspaceId },
-    select: { id: true, allowsFraction: true }
+    select: { id: true, symbol: true, allowsFraction: true }
   });
 
   if (!unit) {
@@ -812,6 +828,28 @@ export async function getEffectivePartAttributesForCategories({
     ...primaryAttributes,
     ...secondaryAttributes.filter((attribute) => !primaryAttributeIds.has(attribute.attribute.id))
   ];
+}
+
+export type UnitChange = { stock: string; unit: string; newUnit: string };
+
+/** A part with stock would change its unit without the caller having confirmed it (#709). */
+export class UnitChangeNotConfirmedError extends Error {
+  readonly change: UnitChange;
+
+  constructor(change: UnitChange) {
+    super("unit-change-not-confirmed");
+    this.change = change;
+  }
+
+  /** Passed on by the API, so a caller learns what would happen and how to confirm it. */
+  get details(): Record<string, string> {
+    const { stock, unit, newUnit } = this.change;
+
+    return {
+      ...this.change,
+      suggestion: `The part has stock and its number stays the same: ${stock} ${unit} become ${stock} ${newUnit}. Send confirmUnitChange true to change the unit anyway.`
+    };
+  }
 }
 
 export type RefusedAttributeValue = { attributeId: string; attributeName: string; value: string };

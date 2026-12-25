@@ -27,6 +27,13 @@ All of these columns support sorting with cursor-based pagination so they work e
 
 The **Value** column and every column for a **Quantity** attribute (e.g. `10 kΩ`, `100 nF`) are centered, header and cells, so measured values are easy to scan down the column. The same holds in the part picker and in the **Value** column of the attribute table on the part details panel.
 
+### Changing the unit
+
+A part's unit can be changed in the part dialog. The part's numbers are not converted: with 100 pieces
+in stock, changing pieces to metres leaves 100 metres. When the part has stock, saving another unit
+therefore asks you to confirm first and shows the stock before and after; **Cancel** saves nothing and
+leaves the dialog open. A part without stock changes its unit without a question.
+
 ### Divisible parts
 
 A part is **divisible** when it takes fractional quantities: 0.5 m of wire, 12.5 g of solder paste.

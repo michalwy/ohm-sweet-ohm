@@ -152,7 +152,8 @@ export const updatePartImplementation = implementOperation(
       lifecycleStatus: input.lifecycleStatus,
       replacedById: optionalEmptyToNull(input.replacedById),
       attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
-      isArchived: input.isArchived
+      isArchived: input.isArchived,
+      confirmUnitChange: input.confirmUnitChange
     });
 
     return readPart(actor, input.id);
