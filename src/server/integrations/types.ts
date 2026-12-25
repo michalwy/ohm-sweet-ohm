@@ -20,9 +20,10 @@ export type SupplierPartSearchItem = {
    */
   catalogNumber: string;
   /**
-   * The manufacturer's part number when the supplier gives it (TME's original symbol, DigiKey's
-   * manufacturer product number); null when it does not. A part created from the result takes it
-   * as its catalog number (the owner, 2026-12-17, #534).
+   * The manufacturer's part number when the supplier gives it (from TME's `manufacturer_symbols`,
+   * DigiKey's manufacturer product number); null when it does not. When TME lists several, the one
+   * searched for, else the first (the owner, 2026-12-25, #626). A part created from the result
+   * takes it as its catalog number (the owner, 2026-12-17, #534).
    */
   manufacturerPartNumber: string | null;
   description: string;

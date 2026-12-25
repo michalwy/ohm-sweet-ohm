@@ -156,7 +156,9 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
 2. Choose a suggestion. The catalog number, manufacturer and description are filled in from the
    supplier. The catalog number is the **manufacturer's part number** when the supplier gives it
    (TME lists its own symbol, such as `1N4007-DIO`, beside the manufacturer's `1N4007`; the
-   suggestion shows both), otherwise the supplier's number. You can change it before saving.
+   suggestion shows both), otherwise the supplier's number. When TME lists several manufacturer's
+   part numbers for one product, it is the one you typed, or the first when yours is not among them.
+   You can change it before saving.
 3. The **Supplier matching** dialog opens. Map the supplier's manufacturer, category and attributes
    to your own manufacturer, categories and attributes, and adjust the values. Your mapping is
    remembered and proposed the next time a part from that supplier uses the same names. Choose

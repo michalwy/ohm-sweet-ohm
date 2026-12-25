@@ -393,9 +393,9 @@ async function askTmeForPrices(
 /**
  * The TME symbols among search results that are the part, most likely first (#541). A result is the
  * part when its symbol is the part's catalog number (a part named by TME's symbol), or when its
- * manufacturer's part number (TME's original symbol) is (a part named by its MPN). A result made by
- * the part's manufacturer — the same name, or a TME manufacturer the workspace's stored matching
- * maps to it — comes first. A result by symbol is taken whatever its manufacturer, as before #541,
+ * manufacturer's part number is (a part named by its MPN; the search was for that number, so a
+ * result for which TME lists several carries it, #626). A result made by the part's manufacturer —
+ * the same name, or a TME manufacturer the workspace's stored matching maps to it — comes first. A result by symbol is taken whatever its manufacturer, as before #541,
  * since a TME symbol names one product; one by MPN alone only when its manufacturer is the part's,
  * or when every such result is by one manufacturer, since several manufacturers make parts with
  * the same number.

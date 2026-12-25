@@ -34,13 +34,13 @@ import {
  * accepted matching is recorded as the dialog records it, unless the caller turns that off (on by
  * default, the owner, 2026-12-17, #510).
  *
- * The part's catalog number is the manufacturer's part number when the supplier gives it (TME's
- * original symbol), else the supplier's number; `partCatalogNumber` and `manufacturerName`
- * override the two (the owner, 2026-12-17, #534). The number asked for is found among the search
- * results by the supplier's number or by the manufacturer's part number. A TME symbol with no
- * exact result is taken as a close match only when exactly one result's symbol extends it (TME
- * adds suffixes to old symbols), with a `close-match` warning; several are listed in the error
- * (the owner, 2026-12-17, #534). None of it changes what is sent: the search is still the one the
+ * The part's catalog number is the manufacturer's part number when the supplier gives it (of the
+ * several TME may list, the one asked for, else the first, #626), else the supplier's number;
+ * `partCatalogNumber` and `manufacturerName` override the two (the owner, 2026-12-17, #534). The
+ * number asked for is found among the search results by the supplier's number or by the
+ * manufacturer's part number. A TME symbol with no exact result is taken as a close match only
+ * when exactly one result's symbol extends it (TME adds suffixes to old symbols), with a
+ * `close-match` warning; several are listed in the error (the owner, 2026-12-17, #534). None of it changes what is sent: the search is still the one the
  * dialog makes, and the parameter lookup still names TME's own symbol.
  */
 

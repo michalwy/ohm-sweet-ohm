@@ -84,15 +84,15 @@ async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
 
   if (url.startsWith("https://api.tme.eu/products/search") && new URL(url).searchParams.get("phrase") === "LM358DR") {
     // A manufacturer part number several manufacturers make (#541): TME's symbols differ, the
-    // original symbol is the MPN.
+    // MPN is in `manufacturer_symbols`, for one of them as the second of two (#626).
     return json({
       status: "OK",
       data: {
         products: {
           elements: [
-            { symbol: "LM358DR-ST", originalSymbol: "LM358DR", manufacturer: "STMICROELECTRONICS", description: "IC: op-amp", category: { id: 1, name: "Timers" } },
-            { symbol: "LM358DR-TI", originalSymbol: "LM358DR", manufacturer: "TEXAS INSTRUMENTS", description: "IC: op-amp", category: { id: 1, name: "Timers" } },
-            { symbol: "LM358DT", originalSymbol: "LM358DT", manufacturer: "STMICROELECTRONICS", description: "IC: op-amp", category: { id: 1, name: "Timers" } }
+            { symbol: "LM358DR-ST", manufacturer_symbols: ["LM358DR"], manufacturer: "STMICROELECTRONICS", description: "IC: op-amp", category: { id: 1, name: "Timers" } },
+            { symbol: "LM358DR-TI", manufacturer_symbols: ["LM358DRG4", "LM358DR"], manufacturer: "TEXAS INSTRUMENTS", description: "IC: op-amp", category: { id: 1, name: "Timers" } },
+            { symbol: "LM358DT", manufacturer_symbols: ["LM358DT"], manufacturer: "STMICROELECTRONICS", description: "IC: op-amp", category: { id: 1, name: "Timers" } }
           ]
         },
         counters: { total: 3 }
@@ -106,8 +106,8 @@ async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
       data: {
         products: {
           elements: [
-            { symbol: "NE555P", manufacturer: "TEXAS INSTRUMENTS", description: "IC: timer", category: { id: 1, name: "Timers" } },
-            { symbol: "NE555PWR", manufacturer: "TEXAS INSTRUMENTS", description: "IC: timer", category: { id: 1, name: "Timers" } }
+            { symbol: "NE555P", manufacturer_symbols: [], manufacturer: "TEXAS INSTRUMENTS", description: "IC: timer", category: { id: 1, name: "Timers" } },
+            { symbol: "NE555PWR", manufacturer_symbols: [], manufacturer: "TEXAS INSTRUMENTS", description: "IC: timer", category: { id: 1, name: "Timers" } }
           ]
         },
         counters: { total: 2 }
@@ -718,7 +718,7 @@ describe("TME prices (#483)", () => {
     assert.equal(first.asked, true);
 
     // The dialog's search for the part's number, then one price request for the Texas Instruments
-    // product whose original symbol is the part's number: not STMicroelectronics', not LM358DT.
+    // product with the part's number among its manufacturer's numbers: not STMicroelectronics', not LM358DT.
     const search = tmeRequests().filter((url) => url.includes("/products/search"));
     assert.equal(search.length, 1);
     assert.equal(new URL(search[0]).searchParams.get("phrase"), "LM358DR");
