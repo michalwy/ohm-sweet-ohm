@@ -3,7 +3,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { cache } from "react";
 
-import { auth } from "@/server/auth/auth";
+import { readSession } from "@/server/auth/auth";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import { prisma, userDb } from "@/server/db/prisma";
 
@@ -12,11 +12,7 @@ import { prisma, userDb } from "@/server/db/prisma";
  * ask (React's `cache` lives as long as one render of one request, so nothing is shared between
  * people or kept for the next page); a server action or route handler reads it at every call.
  */
-export const getCurrentSession = cache(async () =>
-  auth.api.getSession({
-    headers: await headers()
-  })
-);
+export const getCurrentSession = cache(async () => readSession(await headers()));
 
 export async function getCurrentUser() {
   const session = await getCurrentSession();

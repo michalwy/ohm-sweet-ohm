@@ -136,10 +136,14 @@ action is called by pages of the release before**:
 - A field an open page reads from an answer stays for one release after the new code stopped using it.
 - **An action whose answer is shown only once (a token, a link) takes the page's build and refuses another one before
   it makes anything** (`isPageOfThisBuild`, `src/lib/pageBuild.ts`; #688): after a save that marks pages as changed or
-  renews the session's cookie, a page of another build loads again in full, and the answer is gone. What shows it is
+  writes a cookie, a page of another build loads again in full, and the answer is gone. What shows it is
   under `data-shown-once`, so the page does not renew itself meanwhile. `tests/integration/shown-once.test.ts` has them all.
 - **A save that marks pages as changed or calls `router.refresh()`, on a page where another part can show such a value or hold
   typed text, asks `usePageRenewal().holdsBackSave(form)` first** and is not done when it says so (#700).
+- **A server action writes no cookie, unless it leaves the page: not itself, not through the sign-in library, not through
+  `src/proxy.ts`.** Next.js takes one for a change of the page: it draws the page anew after every read, and loads an old one in
+  full. Read the session with `getCurrentSession` or `readSession`, which never renew it; the page has it renewed (#702).
+- **A save goes through `useMutation`**, which brings the page up to date after it, or calls `router.refresh()` itself.
 - No inline server actions: the key behind the ids is public (`next.config.mjs`).
 
 In the browser, `useQuery` and `useMutation` bring the rest: repeated reads, a notice for a failed save that

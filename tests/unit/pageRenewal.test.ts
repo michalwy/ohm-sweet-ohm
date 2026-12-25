@@ -7,6 +7,7 @@ import {
   createPageRenewal,
   isErrorCode,
   PAUSE_BETWEEN_RELOADS_MS,
+  PAUSE_BETWEEN_SESSION_RENEWALS_MS,
   repeatDelay,
   shouldRepeatRead,
   type PageNotice
@@ -16,7 +17,7 @@ import { UnrecognizedActionError } from "next/dist/client/components/unrecognize
 /** When an open page renews itself, and what it says when it cannot (#676, ADR 0051). */
 
 function openPage(server: { build: string; fails?: boolean }) {
-  const page = { now: 1_000_000, work: false, typedIn: null as Element | null, reloads: 0, lastReload: null as number | null, notices: [] as PageNotice[] };
+  const page = { now: 1_000_000, work: false, typedIn: null as Element | null, reloads: 0, lastReload: null as number | null, notices: [] as PageNotice[], refreshes: 0, sessionRenewals: 0, lastSessionRenewal: null as number | null };
   let whileAsked: () => void = () => {};
   const renewal = createPageRenewal({
     pageBuild: "old",
@@ -32,7 +33,15 @@ function openPage(server: { build: string; fails?: boolean }) {
       page.reloads += 1;
       page.lastReload = page.now;
     },
-    notify: (notice) => page.notices.push(notice)
+    refresh: () => {
+      page.refreshes += 1;
+    },
+    notify: (notice) => page.notices.push(notice),
+    lastSessionRenewal: () => page.lastSessionRenewal,
+    renewSession: () => {
+      page.sessionRenewals += 1;
+      page.lastSessionRenewal = page.now;
+    }
   });
 
   return {
@@ -207,5 +216,41 @@ describe("a save beside something that would be lost (#700)", () => {
     const { renewal, whenAsked } = openPage({ build: "new" });
     whenAsked(() => assert.fail("asked"));
     assert.equal(await renewal.holdsBackSave(form), false);
+  });
+});
+
+describe("the session is renewed by the page (#702)", () => {
+  test("when it is opened and when the person comes back, at most once an hour", async () => {
+    const { page, renewal, away } = openPage({ build: "old" });
+    renewal.opened();
+    assert.equal(page.sessionRenewals, 1);
+
+    await away(PAUSE_BETWEEN_SESSION_RENEWALS_MS - 1);
+    assert.equal(page.sessionRenewals, 1);
+
+    // Another tab, or a page opened anew, counts the same hour.
+    renewal.opened();
+    assert.equal(page.sessionRenewals, 1);
+
+    await away(1);
+    assert.equal(page.sessionRenewals, 2);
+  });
+});
+
+describe("a save brings the page up to date (#702)", () => {
+  test("always on the running version, and on an old page when nothing is lost by a full load", async () => {
+    for (const [build, work] of [["old", false], ["old", true], ["new", false]] as const) {
+      const { page, renewal } = openPage({ build });
+      page.work = work;
+      await renewal.saved();
+      assert.deepEqual([page.refreshes, page.notices], [1, []]);
+    }
+  });
+
+  test("an old page that holds something stays as it is and says so", async () => {
+    const { page, renewal } = openPage({ build: "new" });
+    page.work = true;
+    await renewal.saved();
+    assert.deepEqual([page.refreshes, page.reloads, page.notices], [0, 0, ["saved-on-old-page"]]);
   });
 });

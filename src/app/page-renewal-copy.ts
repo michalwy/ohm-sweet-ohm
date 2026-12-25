@@ -6,6 +6,10 @@ export const pageRenewalCopy = {
       title: "OhmSweetOhm was updated",
       body: "This page is from another version and cannot do that. Copy what you have typed, then reload the page."
     },
+    "saved-on-old-page": {
+      title: "OhmSweetOhm was updated",
+      body: "Your last change was sent. This page is from another version: reload it once nothing you typed is left to save."
+    },
     "no-answer": {
       title: "No answer from OhmSweetOhm",
       body: "Your last change may not have been saved. Look whether it is there, then try again."

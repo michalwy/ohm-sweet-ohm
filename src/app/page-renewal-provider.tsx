@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 
 import {
   callFailure,
@@ -20,8 +21,14 @@ import {
 import { pageRenewalCopy as copy } from "@/app/page-renewal-copy";
 
 const LAST_RELOAD_KEY = "oso:page-renewed-at";
+const LAST_SESSION_RENEWAL_KEY = "oso:session-renewed-at";
 
-function createClientWithRenewal(notify: (notice: PageNotice) => void) {
+function storedTime(storage: Storage, key: string) {
+  const value = Number(storage.getItem(key));
+  return value > 0 ? value : null;
+}
+
+function createClientWithRenewal(notify: (notice: PageNotice) => void, refresh: () => void) {
   // Fields somebody typed in or chose from, while they are on the page. A field whose value survives a
   // reload by itself (a filter, kept in the address) is under `data-reload-safe` and does not count.
   // What is shown only once, such as a link, is under `data-shown-once` and counts while it is there.
@@ -49,15 +56,21 @@ function createClientWithRenewal(notify: (notice: PageNotice) => void) {
         queryClient.isMutating() > 0
       );
     },
-    lastReload: () => {
-      const value = Number(window.sessionStorage.getItem(LAST_RELOAD_KEY));
-      return value > 0 ? value : null;
-    },
+    lastReload: () => storedTime(window.sessionStorage, LAST_RELOAD_KEY),
     reload: () => {
       window.sessionStorage.setItem(LAST_RELOAD_KEY, String(Date.now()));
       window.location.reload();
     },
-    notify
+    refresh,
+    notify,
+    lastSessionRenewal: () => storedTime(window.localStorage, LAST_SESSION_RENEWAL_KEY),
+    renewSession: () => {
+      window.localStorage.setItem(LAST_SESSION_RENEWAL_KEY, String(Date.now()));
+      // The library's own address, not a server action. Without an answer the next page asks again.
+      fetch("/api/auth/get-session", { cache: "no-store" }).catch(() => {
+        window.localStorage.removeItem(LAST_SESSION_RENEWAL_KEY);
+      });
+    }
   });
 
   const queryClient: QueryClient = new QueryClient({
@@ -68,7 +81,9 @@ function createClientWithRenewal(notify: (notice: PageNotice) => void) {
     }),
     mutationCache: new MutationCache({
       onError: (error, _variables, _onMutateResult, mutation) =>
-        renewal.saveFailed(error, mutation.options.onError !== undefined)
+        renewal.saveFailed(error, mutation.options.onError !== undefined),
+      // After the save's own code, which closes its dialog, and once it no longer counts as on its way.
+      onSuccess: () => void window.setTimeout(() => void renewal.saved())
     }),
     defaultOptions: {
       queries: { staleTime: 30_000, retry: shouldRepeatRead, retryDelay: repeatDelay }
@@ -76,6 +91,8 @@ function createClientWithRenewal(notify: (notice: PageNotice) => void) {
   });
 
   function watch() {
+    renewal.opened();
+
     const left = () => renewal.left();
     const returned = () => void renewal.returned();
     const used = () => renewal.used();
@@ -123,8 +140,9 @@ export function usePageRenewal() {
 }
 
 export function PageRenewalProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [notice, setNotice] = useState<PageNotice | null>(null);
-  const [{ queryClient, renewal, watch }] = useState(() => createClientWithRenewal(setNotice));
+  const [{ queryClient, renewal, watch }] = useState(() => createClientWithRenewal(setNotice, router.refresh));
 
   useEffect(() => watch(), [watch]);
 
@@ -167,7 +185,7 @@ function PageNoticeBox({ notice, onDismiss }: { notice: PageNotice; onDismiss: (
         <button className={noticeButtonClassName} type="button" onClick={onDismiss}>
           {copy.dismiss}
         </button>
-        {notice === "page-too-old" ? (
+        {notice === "page-too-old" || notice === "saved-on-old-page" ? (
           <button className={noticeButtonClassName} type="button" onClick={() => window.location.reload()}>
             {copy.reload}
           </button>

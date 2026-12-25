@@ -284,6 +284,15 @@ function externalOptions(config: ExternalIdentityConfig) {
 
 export const auth = betterAuth<BetterAuthOptions>(external ? externalOptions(external) : localOptions);
 
+/**
+ * The session of a page, a read or a save, **never renewed here** (#702, ADR 0051 point 8). A renewal writes a cookie,
+ * and in a server action Next.js takes that for a change of the page: one from before an update then loads again in
+ * full, over whatever was typed. The page asks for the renewal itself, by a plain call (`page-renewal-provider.tsx`).
+ */
+export function readSession(headers: Headers) {
+  return auth.api.getSession({ headers, query: { disableRefresh: true } });
+}
+
 const PROVIDER_RETRY_MS = 30_000;
 let lastProviderAttempt = 0;
 
