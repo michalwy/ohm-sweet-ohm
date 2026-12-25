@@ -95,10 +95,11 @@ describe("following a feedback report (#514)", () => {
       [["admin", "Which browser?"]]
     );
 
-    const before = await countNewFeedbackReports();
+    // Of this reporter only: test files that run beside this one send reports too.
+    assert.equal(await countNewFeedbackReports({ userId: owner.id }), 0, "a question waits for the reporter");
     const answered = await commentOnMyFeedback(owner.id, reportId, "Firefox 140");
     assert.equal(answered.status, "in_progress", "back to where the question found it");
-    assert.equal(await countNewFeedbackReports(), before + 1, "the reporter wrote last: it needs attention");
+    assert.equal(await countNewFeedbackReports({ userId: owner.id }), 1, "the reporter wrote last: it needs attention");
 
     const attention = await listFeedbackReports({ needsAttention: true, limit: 200 });
     assert.ok(attention.reports.some((report) => report.id === reportId && report.lastCommentBy === "reporter"));
