@@ -88,6 +88,10 @@ instance takes at most 20 reports an hour from people who are not signed in.
 What you send **signed in** is listed under **My feedback** — in the workspace sidebar under
 **Send feedback**, and on the **Workspaces** screen. A report sent without signing in cannot be followed.
 
+When a report is **Waiting on you**, **My feedback** in both places shows in amber how many of your
+reports wait for your answer, whichever workspace you sent them from. With the sidebar collapsed, the
+number is on the icon. It goes when you have answered; a new question shows with the next page you load.
+
 The list has the report (the start of your message, and when you sent it), its kind, its status and
 its last change, with the newest activity first; a click anywhere in a row opens the report. A report
 an assistant sent for you says so, and **Reply** marks one where the last word is not yours. **Send

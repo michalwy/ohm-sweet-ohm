@@ -43,6 +43,9 @@ export const feedbackCopy = {
   myFeedback: "My feedback",
   myFeedbackIntro:
     "The feedback you sent while signed in, latest activity first. The people who run OhmSweetOhm may ask you something here; you can answer, and reopen a report within 30 days of it being done or closed.",
+  /** Beside the number in the menu, for a screen reader and the tooltip (#654). */
+  waitingOnYou: (count: number) =>
+    count === 1 ? "1 report waits for your answer" : `${count} reports wait for your answer`,
   backToWorkspaces: "Workspaces",
   backToMyFeedback: "My feedback",
   noReports:

@@ -9,6 +9,7 @@ import { prisma } from "./ownerPrisma";
 import {
   addAdminFeedbackComment,
   commentOnMyFeedback,
+  countFeedbackWaitingOnReporter,
   getMyFeedback,
   listMyFeedback,
   reopenMyFeedback
@@ -190,6 +191,32 @@ describe("following a feedback report (#514)", () => {
 
     assert.equal((await getFeedbackReport(reportId)).adminNote, "Reporter is the owner's neighbour");
     assert.equal(JSON.stringify(await getMyFeedback(owner.id, reportId)).includes("neighbour"), false);
+  });
+
+  test("the menu's number counts the person's own reports that wait for them, and goes with the answer (#654)", async () => {
+    const { admin } = await createAdmin();
+    const { owner, reportId } = await sendReport("conversation-count");
+    const stranger = await sendReport("conversation-count-stranger");
+
+    assert.equal(await countFeedbackWaitingOnReporter(owner.id), 0, "a new report waits for nobody");
+
+    await addAdminFeedbackComment(stranger.reportId, admin.id, { body: "Which browser?" });
+    assert.equal(await countFeedbackWaitingOnReporter(owner.id), 0, "another person's question is not theirs");
+
+    // Sent from no workspace at all: the number is the person's, not a workspace's.
+    await submitFeedback({ userId: owner.id, clientKey: "x", submission: { kind: "idea", message: "Second" } });
+    const second = await prisma.feedbackReport.findFirstOrThrow({ where: { userId: owner.id, message: "Second" } });
+
+    await addAdminFeedbackComment(reportId, admin.id, { body: "Which browser?" });
+    await addAdminFeedbackComment(second.id, admin.id, { body: "What for?" });
+    assert.equal(await countFeedbackWaitingOnReporter(owner.id), 2);
+
+    await addAdminFeedbackComment(second.id, admin.id, { body: "Never mind, done.", status: "resolved" });
+    assert.equal(await countFeedbackWaitingOnReporter(owner.id), 1, "an answer alone is not a question");
+
+    await commentOnMyFeedback(owner.id, reportId, "Firefox");
+    assert.equal(await countFeedbackWaitingOnReporter(owner.id), 0, "answered");
+    assert.equal(await countFeedbackWaitingOnReporter(stranger.owner.id), 1);
   });
 
   test("a reporter sees the files they sent by name and size, and which way each report was sent", async () => {

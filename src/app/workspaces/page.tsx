@@ -15,9 +15,8 @@ import { ArchivedWorkspacesSection } from "@/app/workspaces/archived-workspaces-
 import { WorkspaceInvitationsSection } from "@/app/workspaces/workspace-invitations-section";
 import { WorkspaceStartingDataFields } from "@/app/workspaces/workspace-starting-data-fields";
 import { listInvitationsForUser } from "@/server/members/workspaceInvitations";
-import { feedbackCopy } from "@/app/feedback/feedback-copy";
+import { MyFeedbackLink } from "@/app/feedback/my-feedback-link";
 import { SendFeedback } from "@/app/feedback/send-feedback";
-import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
 
@@ -277,14 +276,7 @@ export default async function WorkspacesPage({
           )}
         </div>
         <div className="mt-6 flex items-center justify-end gap-4">
-          {isFeedbackEnabled() ? (
-            <Link
-              className="text-xs text-[var(--color-text-muted)] underline-offset-2 transition hover:text-[var(--color-text-secondary)] hover:underline"
-              href="/feedback"
-            >
-              {feedbackCopy.myFeedback}
-            </Link>
-          ) : null}
+          <MyFeedbackLink variant="link" />
           <SendFeedback variant="link" />
         </div>
       </div>

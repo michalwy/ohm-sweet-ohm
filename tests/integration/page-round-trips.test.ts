@@ -8,6 +8,7 @@ import { resolveMemberActor, type WorkspaceActor } from "../../src/server/access
 import { getBuildPickList, getBuildsForWorkspace } from "../../src/server/builds/builds";
 import { prisma as appPrisma } from "../../src/server/db/prisma";
 import { getDesignsForWorkspace } from "../../src/server/designs/designs";
+import { countFeedbackWaitingOnReporter } from "../../src/server/feedback/feedbackConversation";
 import { getStorageLocations } from "../../src/server/inventory/locationMutations";
 import { getOrganizationsForWorkspace } from "../../src/server/organizations/organizations";
 import { getEffectivePartCategoryAttributes } from "../../src/server/parts/attributes";
@@ -119,6 +120,20 @@ describe("round trips of a page's reads (#579)", () => {
 
     assert.equal(result?.workspace.id, side.ids.workspaceId);
     assert.ok(roundTrips <= 7, `${roundTrips} round trips`);
+  });
+
+  test("the menu's number of waiting reports takes one query, and none with feedback off (#654)", async () => {
+    const count = () => countFeedbackWaitingOnReporter(side.ids.userId);
+
+    assert.equal((await countQueries(count)).roundTrips, 1);
+
+    delete process.env.OSO_FEEDBACK_ENABLED;
+    try {
+      const off = await countQueries(count);
+      assert.deepEqual([off.result, off.roundTrips], [0, 0]);
+    } finally {
+      process.env.OSO_FEEDBACK_ENABLED = "1";
+    }
   });
 
   test("one read takes three, and nobody waits for the last: its COMMIT", async () => {
