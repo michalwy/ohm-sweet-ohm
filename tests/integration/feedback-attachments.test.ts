@@ -33,12 +33,15 @@ const MB = 1024 * 1024;
 
 const endpoint = new URL("http://localhost/api/mcp");
 
-async function connect(token: string) {
+async function connect(token: string, revision?: string) {
   const transport = new StreamableHTTPClientTransport(endpoint, {
     requestInit: { headers: bearer(token) },
     fetch: async (input, init) => mcpPost(new Request(input, init))
   });
-  const client = new Client({ name: "oso-feedback-attachments-test", version: "1.0.0" });
+  const client = new Client(
+    { name: "oso-feedback-attachments-test", version: "1.0.0" },
+    revision ? { versionNegotiation: { mode: { pin: revision } } } : undefined
+  );
 
   await client.connect(transport);
 
@@ -435,4 +438,39 @@ describe("feedback attachments (#515)", () => {
     assert.equal(missing.isError, true);
     await adminClient.close();
   });
+
+  for (const revision of [undefined, "2026-07-28"]) {
+    test(`over MCP 3,000,000 bytes together arrive whole, one more is refused in words (${revision ?? "2025"} client, #644)`, async () => {
+      const reporter = await createApiTestWorkspace("attachments-mcp-limit");
+      const token = await createTestToken(reporter.owner.id, reporter.workspace.id, { access: "read-only" });
+      const client = await connect(token.value, revision);
+      const files = [randomBytes(1_000_000), randomBytes(2_000_000)];
+      const send = (message: string, contents: Buffer[]) =>
+        client.callTool({
+          name: "send_feedback",
+          arguments: {
+            kind: "problem",
+            message,
+            attachments: contents.map((bytes, index) => ({ name: `${index}.bin`, contentBase64: bytes.toString("base64") }))
+          }
+        });
+
+      const message = `MCP limit ${uniqueSuffix()}`;
+      const sent = await send(message, files);
+      assert.ok(!sent.isError, JSON.stringify(sent));
+      const report = await findReport(message);
+      assert.ok(report);
+      const stored = await prisma.feedbackAttachment.findMany({ where: { reportId: report.id }, orderBy: { fileName: "asc" } });
+      assert.equal(stored.length, 2);
+      assert.ok(files.every((bytes, index) => bytes.equals(stored[index].data)), "every byte arrived");
+
+      const overMessage = `MCP over the limit ${uniqueSuffix()}`;
+      const refused = await send(overMessage, [...files, randomBytes(1)]);
+      assert.equal(refused.isError, true);
+      assert.match(JSON.stringify(refused.content), /feedback-attachments-over-mcp-limit/);
+      assert.match(JSON.stringify(refused.content), /at most 3,000,000 bytes together/);
+      assert.equal(await findReport(overMessage), null, "nothing was saved");
+      await client.close();
+    });
+  }
 });
