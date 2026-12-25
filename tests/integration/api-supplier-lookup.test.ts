@@ -9,6 +9,7 @@ import { POST as createPart } from "../../src/app/api/v1/parts/route";
 import { POST as matchingSuggestions } from "../../src/app/api/v1/supplier-matching-suggestions/route";
 import { GET as supplierAttributes } from "../../src/app/api/v1/supplier-parts/attributes/route";
 import { GET as searchSupplierParts } from "../../src/app/api/v1/supplier-parts/route";
+import { PUT as saveMatching } from "../../src/app/api/v1/supplier-matchings/route";
 import { prisma } from "./ownerPrisma";
 import {
   searchDigiKeyParts,
@@ -19,7 +20,10 @@ import {
   fetchTmeProductParameters,
   upsertWorkspaceTmeIntegration
 } from "../../src/server/integrations/tme";
-import { createAttribute } from "../../src/server/parts/attributeMutations";
+import {
+  attachOrOverrideCategoryAttribute,
+  createAttribute
+} from "../../src/server/parts/attributeMutations";
 import { createPartCategory } from "../../src/server/parts/categories";
 import {
   ensureDefaultUnitsForWorkspace,
@@ -84,7 +88,7 @@ async function supplierStub(input: RequestInfo | URL, init?: RequestInit): Promi
         elements: [
           {
             symbol: "NE555P",
-            parameters: { elements: [{ name: "Frequency", values: [{ value: "100kHz" }] }] }
+            parameters: { elements: tmeParameters }
           }
         ]
       }
@@ -130,6 +134,7 @@ const tmeFilterPanel = [
 ];
 
 let tmeSearchAnswer: unknown = null;
+let tmeParameters = [{ name: "Frequency", values: [{ value: "100kHz" }] }];
 
 before(() => {
   globalThis.fetch = supplierStub as typeof fetch;
@@ -717,6 +722,69 @@ describe("the manufacturer's part number as the part number (#534)", () => {
     const plain = await fromSupplier(ws.readWrite, { catalogNumber: "NE555P", unitId: ws.unitId, dryRun: true });
 
     assert.equal(((await plain.json()) as FromSupplierAnswer).part.catalogNumber, "NE555P");
+  });
+
+  test("TME: an operating voltage written with DC fills an attribute in volts (#692)", async () => {
+    const ws = await createSupplierWorkspace("supplier-tme-voltage-dc", "tme");
+    const voltage = await createAttribute({
+      workspaceId: ws.workspace.id,
+      name: "Voltage rating",
+      type: "QUANTITY",
+      baseUnitSymbol: "V"
+    });
+
+    await attachOrOverrideCategoryAttribute({
+      workspaceId: ws.workspace.id,
+      categoryId: ws.timersId,
+      attributeId: voltage.id,
+      sortOrder: 0,
+      defaultValue: null,
+      isPrimary: false
+    });
+
+    const saved = await saveMatching(
+      new Request(`${base}/supplier-matchings`, {
+        method: "PUT",
+        headers: { ...bearer(ws.readWrite), "content-type": "application/json" },
+        body: JSON.stringify({
+          provider: "tme",
+          sourceCategoryKey: "Diodes",
+          targetCategoryId: ws.timersId,
+          attributeMappings: [{ sourceAttributeKey: "Operating voltage", targetAttributeId: voltage.id }]
+        })
+      })
+    );
+    assert.equal(saved.status, 200, await saved.clone().text());
+
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: { elements: [tmeProduct("NE555P", [], "TEXAS INSTRUMENTS")] },
+        parameters: { elements: [] },
+        counters: { total: 1 }
+      }
+    };
+    const usualParameters = tmeParameters;
+    tmeParameters = [{ name: "Operating voltage", values: [{ value: "50V DC" }] }];
+
+    try {
+      const response = await fromSupplier(ws.readWrite, { catalogNumber: "NE555P", unitId: ws.unitId });
+      assert.equal(response.status, 200, await response.clone().text());
+
+      const body = (await response.json()) as FromSupplierAnswer;
+      assert.deepEqual(body.warnings.filter((warning) => warning.reason === "invalid-value"), []);
+
+      const values = await prisma.partAttributeValue.findMany({
+        where: { partId: body.partId ?? "", attributeId: voltage.id },
+        select: { displayValue: true, quantityBaseValue: true }
+      });
+      assert.deepEqual(
+        values.map((value) => [value.displayValue, value.quantityBaseValue?.toString()]),
+        [["50 V", "50"]]
+      );
+    } finally {
+      tmeParameters = usualParameters;
+    }
   });
 
   test("TME: of several manufacturer's numbers the part takes the one searched for, else the first (#626)", async () => {

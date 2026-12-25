@@ -385,6 +385,7 @@ The same forms are accepted everywhere a quantity is entered: a part's values, s
 - **The unit itself comes before a prefix that looks like it.** For an attribute in metres, `5m` is 5 metres; write `5mm` for millimetres. For one in kelvins, `300K` is 300 kelvins and `300k` is 300 000.
 - **For a unit per second**, such as `V/s`, a value per `ms`, `µs` or `ns` is converted: `13 V/µs` is 13 000 000 V/s, shown as `13 MV/s` unless the attribute has a display unit.
 - A decimal comma works like a decimal point (`4,7k`).
+- **For a voltage or a current** (an attribute in `V` or `A`), `DC` or `AC` may follow the unit, with or without spaces and in any letter case, as suppliers write it: `50V DC`, `50 VDC`, `1kV DC`, `250V AC`, `20mA DC`. The mark is not stored: `50V DC` is shown as `50 V`. It is refused without the unit (`50 DC`) and after any other unit, and so are several values in one text (`63V AC, 100V DC`) and ranges (`4.5...16V DC`).
 
 A different unit is refused: `5 µm` cannot be entered for an attribute in `nm`.
 
