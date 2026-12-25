@@ -13,6 +13,9 @@ and a way to use another account. An **Account** link beside *Sign out* opens yo
 provider, where your name, email and password are managed. Signing out also signs you out at the
 provider. See [Signing in through your own identity provider](deployment.md#signing-in-through-your-own-identity-provider).
 
+While you are signed in, OSO keeps your network address and your browser's description with your
+session. Signing out removes them at once; a session that ran out by itself is removed within a day.
+
 After sign-in, you land on **Workspaces**. This is your entry point to everything else:
 
 - create a new workspace by entering a name
@@ -59,6 +62,10 @@ person depends on how your installation signs people in:
 addressed to your account's email, **Workspaces** lists it with the workspace's name, who invited
 you and until when it is valid. **Accept** opens the workspace; **Decline** removes the invitation.
 An invitation to a workspace you already belong to is not shown.
+
+**How long invitations are kept.** An invitation holds the invited email address. It is removed 90
+days after it was accepted, declined or cancelled, or after it ran out. A member who joined through
+it stays a member.
 
 Removing a member takes effect at their next request: the workspace disappears from their list and
 its pages and API calls are refused. What they created stays in the workspace.

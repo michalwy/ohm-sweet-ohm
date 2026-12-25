@@ -407,7 +407,8 @@ export function readUser<T>(userId: string, fn: (tx: UserTransaction) => Promise
  *   Archived workspaces' own rows only.
  * - `workspace-invitation`: an invited person's view of their invitations (#58), before they are a
  *   member: an invitation found by its link's token or by the person's email, and the workspace's
- *   own row behind an invitation to it (its name). Nothing else inside the workspace.
+ *   own row behind an invitation to it (its name). Nothing else inside the workspace. Also the
+ *   worker's search for the workspaces that have an invitation old enough to remove (#667).
  */
 type InstanceTaskTransactions = {
   "workspace-directory": InstanceTransaction &

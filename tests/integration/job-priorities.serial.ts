@@ -5,7 +5,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { PgBoss } from "pg-boss";
 
 import { prisma } from "./ownerPrisma";
-import { jobPriority } from "../../src/server/jobs/jobClasses";
+import { JOB_KINDS, jobPriority } from "../../src/server/jobs/jobClasses";
 import { sendJob } from "../../src/server/jobs/jobQueue";
 import { raiseAllOverdueJobs } from "../../src/server/jobs/worker";
 import { deletionJobClass, type WorkspaceDeletionJobData } from "../../src/server/workspaces/deletionQueue";
@@ -22,7 +22,7 @@ before(async () => {
   boss = new PgBoss(connectionString);
   await boss.start();
   await boss.createQueue(QUEUE);
-  for (const queue of ["retention-check", "account-purge", "feedback-fix-delivery"]) {
+  for (const queue of JOB_KINDS.filter((kind) => kind !== QUEUE)) {
     await boss.createQueue(queue);
   }
 });
