@@ -226,6 +226,32 @@ const copy = {
     replaced: "Replacement received",
     "given-up": "Replacement: {replaced} of {quantity} received, the rest given up when the order was closed"
   },
+  receiptUndoneToast: "Receipt undone",
+  receipts: {
+    heading: "Received",
+    line: "{quantity} × {item}",
+    lineTarget: "to {location}, {condition}",
+    lineReplacement: "for returned pieces",
+    undone: "Undone",
+    undo: "Undo",
+    confirmTitle: "Undo this receipt?",
+    confirmBody:
+      "These pieces leave stock, the average cost becomes what it would be without them, and the order waits for them again.",
+    confirm: "Undo receipt",
+    refusals: {
+      "receipt-already-undone": "This receipt has already been undone.",
+      "purchase-order-receipt-not-found": "This receipt is no longer on the order. Open the order again.",
+      "receipt-followed-by-receipt": "{item} was received again after this. Undo the later receipt first.",
+      "receipt-pieces-used":
+        "Some of {item} left stock after this receipt (issued, used in a build, returned or adjusted down), so it can no longer be undone. Correct the quantity with an adjustment instead.",
+      "receipt-pieces-moved":
+        "This receipt put {needed} of {item} ({condition}) at {location}, and only {held} are there now. Move them back, in the same condition, and try again.",
+      "receipt-cannot-be-undone":
+        "The stock of {item} no longer matches its movements, so this receipt cannot be undone. Correct the quantity with an adjustment instead.",
+      "stock-reserved-by-build":
+        "Some of {item} at {location} is reserved by a started build: {builds}. Cancel the build or give it other pieces first."
+    }
+  },
   returnDialog: {
     title: "Return to the supplier",
     body: "The pieces leave stock at the price they came in at. The received quantity stays; the return is shown beside it.",

@@ -255,6 +255,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     markOrderedForWorkspace: { tool: "mark_purchase_order_ordered" },
     receiveItemsForWorkspace: { tool: "receive_purchase_order_items" },
     returnItemForWorkspace: { tool: "return_purchase_order_item" },
+    undoReceiptForWorkspace: { tool: "undo_purchase_order_receipt" },
     revertOrderToDraftForWorkspace: { tool: "revert_purchase_order_to_draft" },
     closeOrderForWorkspace: { tool: "close_purchase_order" },
     cancelOrderForWorkspace: { tool: "cancel_purchase_order" },

@@ -225,9 +225,10 @@ A movement that brings stock in records its cost per unit, net, in the workspace
   Where there is no average cost yet, it records no cost.
 - Salvaged pieces received by hand cost what you enter, or nothing.
 
-A movement that takes stock out leaves the average as it is, except one: pieces
+A movement that takes stock out leaves the average as it is, with two exceptions: pieces
 [returned to the supplier](purchasing.md#returning-items-to-the-supplier) leave at the price they
-came in at.
+came in at, and [undoing a receipt](purchasing.md#undoing-a-receipt) puts the average back to what it
+would be without it.
 
 **Each [condition](#condition-of-stock) has its own average cost**, so salvaged pieces at no cost do
 not lower the price of new ones. A build costs the pieces it really took. When you change the

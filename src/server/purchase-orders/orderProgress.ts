@@ -62,6 +62,13 @@ export async function getOrderReturns(tx: Prisma.TransactionClient, input: { wor
   return tx.purchaseOrderReturn.findMany({
     where: { workspaceId: input.workspaceId, purchaseOrderItem: { purchaseOrderId: input.orderId } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, purchaseOrderItemId: true, quantity: true, awaitedQuantity: true, replacedQuantity: true }
+    select: {
+      id: true,
+      purchaseOrderItemId: true,
+      quantity: true,
+      replacement: true,
+      awaitedQuantity: true,
+      replacedQuantity: true
+    }
   });
 }

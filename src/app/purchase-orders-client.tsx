@@ -47,6 +47,7 @@ import {
   updatePurchaseOrderForWorkspace
 } from "@/server/purchase-orders/purchaseOrderActions";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
+import { PurchaseOrderReceipts, type PurchaseOrderReceiptsCopy } from "@/app/purchase-order-receipts";
 import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/purchase-order-return-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { PurchaseOrderPlatformInput, usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
@@ -574,6 +575,8 @@ type Copy = PartLifecycleCopy & {
   /** `{awaited}`, `{replaced}` and `{quantity}` are filled in. */
   returnStateLabels: Record<ReturnState, string>;
   returnDialog: PurchaseOrderReturnCopy;
+  receipts: PurchaseOrderReceiptsCopy;
+  receiptUndoneToast: string;
 };
 
 type PurchaseOrdersClientProps = {
@@ -2204,6 +2207,24 @@ export function PurchaseOrdersClient({
                 </div>
               )}
 
+              {detail && detail.receipts.length > 0 ? (
+                <PurchaseOrderReceipts
+                  canWrite={canWrite}
+                  closeLabel={copy.close}
+                  copy={copy.receipts}
+                  getErrorMessage={(error) => getErrorMsg(copy, error)}
+                  items={detailItems}
+                  orderId={detail.id}
+                  receipts={detail.receipts}
+                  workspaceSlug={workspaceSlug}
+                  onUndone={() => {
+                    addToast(copy.receiptUndoneToast);
+                    refreshDetail(detail.id);
+                    reloadOrders();
+                  }}
+                />
+              ) : null}
+
               {detail && detail.returns.length > 0 ? (
                 <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-2 text-sm">
                   <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.returns}</p>
@@ -3238,7 +3259,7 @@ function browserTimeZone() {
 
 /**
  * Received, closed and cancelled orders are final: nothing on them changes (#408), except that a
- * return for a replacement opens the first two again (#423).
+ * return for a replacement (#423) and undoing a receipt (#713) open the first two again.
  */
 function isFinalStatus(status: PurchaseOrderStatusValue | undefined) {
   return status === "RECEIVED" || status === "CLOSED" || status === "CANCELLED";

@@ -61,6 +61,7 @@ type Copy = {
   historyRateManual: string;
   historyColSource: string;
   historyReturnedTo: string;
+  historyReceiptUndone: string;
   configureList: string;
   visibleColumns: string;
 };
@@ -303,10 +304,10 @@ export function PartMovementHistoryDialog({
                   reference={purchaseOrder.orderNumber ?? purchaseOrder.id.slice(0, 8)}
                 />
               );
-              // An order takes pieces out of stock only by a return to its supplier (#423).
+              // An order takes pieces out of stock by a return to its supplier (#423) or by undoing a receipt (#713).
               return info.row.original.entryType === "ISSUE" ? (
                 <span className="text-[var(--color-text-secondary)]">
-                  {copy.historyReturnedTo} {link}
+                  {info.row.original.undoesEntryId ? copy.historyReceiptUndone : copy.historyReturnedTo} {link}
                 </span>
               ) : (
                 link
@@ -335,7 +336,8 @@ export function PartMovementHistoryDialog({
         copy.historyColExchangeRate,
         copy.historyRateManual,
         copy.historyColSource,
-        copy.historyReturnedTo
+        copy.historyReturnedTo,
+        copy.historyReceiptUndone
       ]
     ),
     state: {

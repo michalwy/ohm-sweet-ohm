@@ -159,6 +159,23 @@ const purchaseOrderReturnSchema = z.object({
   authorName: z.string().nullable()
 });
 
+const purchaseOrderReceiptSchema = z.object({
+  id: z.string(),
+  createdAt: z.iso.datetime(),
+  authorName: z.string().nullable(),
+  undoneAt: z.iso.datetime().nullable().describe("Null while the receipt stands."),
+  undoneByName: z.string().nullable(),
+  lines: z.array(
+    z.object({
+      itemId: z.string(),
+      quantity: z.string(),
+      replacement: z.boolean().describe("Came for returned pieces."),
+      locationName: z.string().nullable(),
+      condition: z.enum(STOCK_CONDITIONS).nullable()
+    })
+  )
+});
+
 export const additionalCostSchema = z.object({
   id: z.string(),
   label: z.string().describe("What it is, e.g. Shipping."),
@@ -207,6 +224,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
     ),
   lockedAfterReceipt: lockedAfterReceiptSchema,
   items: z.array(purchaseOrderItemSchema).describe("The order's items, oldest first."),
+  receipts: z.array(purchaseOrderReceiptSchema).describe("Deliveries received, oldest first; see undo_purchase_order_receipt."),
   returns: z.array(purchaseOrderReturnSchema).describe("What went back to the supplier, oldest first.")
 }));
 
@@ -525,6 +543,15 @@ export const returnPurchaseOrderItemOperation = defineOperation({
     reason: z.string().nullish(),
     requestId: requestIdSchema
   }),
+  output: purchaseOrderSchema
+});
+
+export const undoPurchaseOrderReceiptOperation = defineOperation({
+  name: "undo_purchase_order_receipt",
+  description:
+    "Undo a delivery received by mistake (receiptId from the order's receipts), whole: its pieces leave stock, the parts' average costs become what they would be without it, and the order waits for it again (ORDERED). Refused once pieces of a part were taken out of stock since (receipt-pieces-used), are not where it put them (receipt-pieces-moved) or its item was received again (receipt-followed-by-receipt).",
+  permission: "purchase-orders:write",
+  input: z.object({ orderId: orderIdSchema, receiptId: z.string().min(1) }),
   output: purchaseOrderSchema
 });
 
