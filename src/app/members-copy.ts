@@ -30,6 +30,7 @@ export const membersCopy = {
   invitationsTitle: "Pending invitations",
   noInvitations: "No pending invitations.",
   invitedByColumn: "Invited by",
+  invitedByOperator: "The operator",
   expiresColumn: "Expires",
   cancelInvitation: "Cancel invitation",
   cancelTitle: "Cancel the invitation for",

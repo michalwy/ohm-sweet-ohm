@@ -347,7 +347,7 @@ export function MembersClient({ workspaceSlug, currentUserId, canManage, externa
                   <tr key={invitation.id} className="border-t border-[var(--color-border)] text-[var(--color-text-secondary)]">
                     <td className="px-3 py-2 font-medium text-[var(--color-text-primary)]">{invitation.email}</td>
                     <td className="px-3 py-2">{invitation.roles.join(", ")}</td>
-                    <td className="px-3 py-2">{invitation.invitedBy ?? ""}</td>
+                    <td className="px-3 py-2">{invitation.invitedByOperator ? membersCopy.invitedByOperator : (invitation.invitedBy ?? "")}</td>
                     <td className="px-3 py-2">
                       <DateDisplay value={invitation.expiresAt} />
                     </td>

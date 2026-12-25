@@ -23,6 +23,7 @@ const copy = {
   title: "Join a workspace",
   invited: (workspace: string) => `You were invited to join the workspace ${workspace}.`,
   invitedBy: (name: string) => `Invited by ${name}.`,
+  invitedByOperator: "Invited by the operator.",
   signedInAs: (email: string) => `You are signed in as ${email}.`,
   join: "Join workspace",
   notNow: "Not now",
@@ -93,8 +94,10 @@ export default async function JoinPage({ params, searchParams }: JoinPageProps) 
         ) : (
           <>
             <p className="mt-4 text-sm text-[var(--color-text-secondary)]">{copy.invited(invitation.workspaceName)}</p>
-            {invitation.invitedBy ? (
-              <p className="mt-1 text-sm text-[var(--color-text-muted)]">{copy.invitedBy(invitation.invitedBy)}</p>
+            {invitation.invitedByOperator || invitation.invitedBy ? (
+              <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+                {invitation.invitedBy ? copy.invitedBy(invitation.invitedBy) : copy.invitedByOperator}
+              </p>
             ) : null}
 
             {session ? (

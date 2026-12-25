@@ -67,7 +67,10 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   accept and decline, admission and acceptance on arrival in external mode (`admission.ts`, the
   session hook in `auth.ts`). Finding an invitation before its invitee is a member is the way
   through `workspace-invitation` (ADR 0047); accepting writes acting for the workspace. The app sends
-  no email (the owner, 2026-12-18).
+  no email (the owner, 2026-12-18). `createdByOperator` marks an invitation that the operator of the
+  installation made in the database (#685): the app never sets it, shows "the operator" as the inviter
+  (`invitedByOperator` over the API), and treats the invitation like any other. An empty
+  `createdByUserId` alone means only that the inviter's account is gone.
 
 ## In-app feedback
 
