@@ -140,6 +140,8 @@ function InlinePriceCell({
   onSave,
   onInvalid,
   noAttributeLabel,
+  estimateLabel,
+  estimateHelp,
 }: {
   item: PurchaseOrderItem;
   isGrossMode: boolean;
@@ -151,6 +153,8 @@ function InlinePriceCell({
   onSave: (vars: InlinePriceSaveVars) => void;
   onInvalid: () => void;
   noAttributeLabel: string;
+  estimateLabel: string;
+  estimateHelp: string;
 }) {
   const [editing, setEditing] = useState(false);
   const [inputValue, setInputValue] = useState("");
@@ -225,6 +229,11 @@ function InlinePriceCell({
       >
         {displayText}
       </span>
+      {item.priceEstimated ? (
+        <div className="font-sans text-xs text-amber-700" title={estimateHelp}>
+          {estimateLabel}
+        </div>
+      ) : null}
       {editing && (
         <input
           ref={inputRef}
@@ -504,6 +513,12 @@ type Copy = PartLifecycleCopy & {
   additionalCostRemovedToast: string;
   labelRequired: string;
   unitPriceInvalid: string;
+  priceEstimated: string;
+  priceEstimatedHelp: string;
+  pricesEstimatedNotice: string;
+  pricesEstimatedLockedNotice: string;
+  confirmPrices: string;
+  pricesCheckedToast: string;
   lineTotalInvalid: string;
   taxRateInvalid: string;
   amountRequired: string;
@@ -1089,6 +1104,15 @@ export function PurchaseOrdersClient({
     }
   });
 
+  const confirmPricesMutation = useMutation({
+    mutationFn: updatePurchaseOrderForWorkspace,
+    onSuccess: (result, variables) => {
+      if (!result.ok) { addToast(getErrorMsg(copy, result.error)); return; }
+      addToast(copy.pricesCheckedToast);
+      refreshDetail(variables.orderId);
+    }
+  });
+
   const removeItemMutation = useMutation({
     mutationFn: removeOrderItemForWorkspace,
     onSuccess: (result, variables) => {
@@ -1523,6 +1547,8 @@ export function PurchaseOrdersClient({
   const detailItems = useMemo(() => detail?.items ?? [], [detail]);
   // Once anything is received, items, prices and order details are fixed; only notes change (#407).
   const detailLocked = detail?.lockedAfterReceipt ?? false;
+  /** Prices carried over from a shopping list and not checked yet (#712). */
+  const estimatedPriceCount = detailItems.filter((item) => item.priceEstimated).length;
   const editingLocked = editingOrder?.lockedAfterReceipt ?? false;
   const existingParts = useMemo(
     () => new Map(
@@ -2005,6 +2031,25 @@ export function PurchaseOrdersClient({
                 ) : null}
               </div>
 
+              {detail && estimatedPriceCount > 0 && !isFinalStatus(detail.status) ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  <p className="min-w-0 flex-1">
+                    {(detailLocked ? copy.pricesEstimatedLockedNotice : copy.pricesEstimatedNotice).replace(
+                      "{count}",
+                      String(estimatedPriceCount)
+                    )}
+                  </p>
+                  <button
+                    className="min-h-8 rounded-md border border-amber-300 bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
+                    type="button"
+                    disabled={!canWrite || confirmPricesMutation.isPending}
+                    onClick={() => confirmPricesMutation.mutate({ workspaceSlug, orderId: detail.id, pricesChecked: true })}
+                  >
+                    {copy.confirmPrices}
+                  </button>
+                </div>
+              ) : null}
+
               {detailItems.length === 0 ? (
                 <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
                   {copy.noItems}
@@ -2070,6 +2115,8 @@ export function PurchaseOrdersClient({
                               onSave={updateItemPriceMutation.mutate}
                               onInvalid={() => addToast(copy.unitPriceInvalid)}
                               noAttributeLabel={copy.noAttribute}
+                              estimateLabel={copy.priceEstimated}
+                              estimateHelp={copy.priceEstimatedHelp}
                             />
                             <td className="px-3 py-2 text-right text-[var(--color-text-muted)] whitespace-nowrap">
                               {`${effectiveTaxRate(item.taxRate, detail?.taxRate) ?? 0}%`}

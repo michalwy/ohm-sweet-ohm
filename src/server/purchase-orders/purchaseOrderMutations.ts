@@ -33,6 +33,7 @@ import {
   isStoredPrice,
   lineFigures,
   pricesForEdit,
+  sameAmount,
   taxFactor,
   typedGrossUnitPrice,
   UNPRICED_LINE,
@@ -75,6 +76,8 @@ export type PurchaseOrderItem = {
   unitPrice: string | null;
   /** The gross unit price: as typed on a gross order, else worked out from the net one (#607). */
   unitGrossPrice: string | null;
+  /** The price came from a shopping list's estimate and is still to be checked (#712). */
+  priceEstimated: boolean;
   lineNetValue: string | null;
   lineGrossValue: string | null;
   lineNetValuePrimary: string | null;
@@ -610,6 +613,7 @@ export async function getPurchaseOrderDetail(
           supplierSku: true,
           unitPrice: true,
           unitGrossPrice: true,
+          priceEstimated: true,
           lineNetValue: true,
           lineGrossValue: true,
           lineNetValuePrimary: true,
@@ -725,6 +729,7 @@ export async function getPurchaseOrderDetail(
       supplierSku: item.supplierSku,
       unitPrice: item.unitPrice?.toString() ?? null,
       unitGrossPrice: formatOptionalUnit(grossUnitPrice(item, item.taxRate ?? order.taxRate ?? NO_TAX)),
+      priceEstimated: item.priceEstimated,
       lineNetValue: item.lineNetValue?.toFixed(2) ?? null,
       lineGrossValue: item.lineGrossValue?.toFixed(2) ?? null,
       lineNetValuePrimary: item.lineNetValuePrimary?.toFixed(2) ?? null,
@@ -881,6 +886,8 @@ export async function updatePurchaseOrder(input: {
   /** The caller's IANA time zone, when known: it decides which calendar day a new order date falls on. */
   timeZone?: string | null;
   notes?: string | null;
+  /** True: the prices carried over from a shopping list are checked, so none is marked any more (#712). */
+  pricesChecked?: boolean;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
   assertOrderOpen(order.status);
@@ -966,6 +973,12 @@ export async function updatePurchaseOrder(input: {
         ...(input.notes !== undefined ? { notes: normalizeOptionalText(input.notes) } : {})
       }
     });
+    if (input.pricesChecked) {
+      await tx.purchaseOrderItem.updateMany({
+        where: { purchaseOrderId: input.orderId, priceEstimated: true },
+        data: { priceEstimated: false }
+      });
+    }
     if (plan.dayMoved) {
       await applyRateToAllItems(tx, input.orderId, rate);
     }
@@ -1327,6 +1340,7 @@ export async function updateOrderItem(input: {
         taxRate: true,
         unitPrice: true,
         unitGrossPrice: true,
+        priceEstimated: true,
         lineNetValue: true,
         lineGrossValue: true
       }
@@ -1353,6 +1367,8 @@ export async function updateOrderItem(input: {
         // Left out, it stays (#594); null clears it.
         supplierSku: input.supplierSku !== undefined ? normalizeOptionalText(input.supplierSku) : undefined,
         ...figures,
+        // An estimate stays one until its unit price is changed or removed (#712).
+        priceEstimated: currentItem.priceEstimated && sameAmount(figures.unitPrice, currentItem.unitPrice),
         currency: normalizeOptionalText(input.currency),
         taxRate: newTaxRate,
         notes: normalizeOptionalText(input.notes)
@@ -2269,7 +2285,33 @@ function formatOptionalUnit(amount: Prisma.Decimal | null): string | null {
   return amount ? formatUnitDecimal(amount) : null;
 }
 
-async function recomputeOrderTotalsFromItems(
+/**
+ * Prices the lines a shopping list puts on a draft order (#712): each at its proposed net unit price,
+ * marked as an estimate to be checked. A line without a proposal has no price and no mark.
+ */
+export function estimatedItemFigures(
+  order: { taxRate: Prisma.Decimal | null },
+  unitPrice: Prisma.Decimal | null,
+  quantity: Prisma.Decimal,
+  primaryRate: Prisma.Decimal | null
+): LineFigures & { priceEstimated: boolean } {
+  return {
+    ...lineFigures({ basis: "net", unit: unitPrice, lineTotal: null }, quantity, order.taxRate ?? NO_TAX, primaryRate),
+    priceEstimated: unitPrice !== null
+  };
+}
+
+/**
+ * Today's rate from a draft order's currency into the primary one, or null when none can be had: the
+ * order is then priced in its own currency only, until it is marked as ordered. Never called inside
+ * a transaction.
+ */
+export async function resolveDraftOrderRate(workspaceId: string, currency: string | null): Promise<Prisma.Decimal | null> {
+  const primaryCurrency = await getWorkspacePrimaryCurrency(workspaceId);
+  return resolvePrimaryRate(workspaceId, currency, primaryCurrency, calendarDay(new Date()), true);
+}
+
+export async function recomputeOrderTotalsFromItems(
   tx: Prisma.TransactionClient,
   orderId: string
 ): Promise<void> {

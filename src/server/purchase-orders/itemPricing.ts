@@ -123,6 +123,7 @@ export function pricesForEdit(
     : prices;
 }
 
-function sameAmount(a: Decimal | null, b: Decimal | null): boolean {
+/** Whether two amounts are equal; two missing ones are. */
+export function sameAmount(a: Decimal | null, b: Decimal | null): boolean {
   return a === null || b === null ? a === b : a.equals(b);
 }

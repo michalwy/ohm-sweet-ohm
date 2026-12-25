@@ -1387,6 +1387,9 @@ model PurchaseOrderItem {
   /// The gross unit price as it was typed, on an order whose prices are entered gross; unitPrice is
   /// worked out from it. Null for a price typed net, and on items priced before #607.
   unitGrossPrice           Decimal? @db.Decimal(65, 4)
+  /// True while the unit price is an estimate carried over from a shopping list and nobody has
+  /// checked it yet (#712).
+  priceEstimated           Boolean  @default(false)
   lineNetValue             Decimal? @db.Decimal(65, 2)
   lineGrossValue           Decimal? @db.Decimal(65, 2)
   lineNetValuePrimary      Decimal? @db.Decimal(65, 2)

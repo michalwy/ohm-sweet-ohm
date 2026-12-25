@@ -202,6 +202,8 @@ export async function updatePurchaseOrderForWorkspace(input: {
   /** The browser's IANA time zone: it decides which calendar day a new order date falls on. */
   timeZone?: string;
   notes?: string | null;
+  /** True once the user says the prices taken from a shopping list are right (#712). */
+  pricesChecked?: boolean;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
@@ -222,7 +224,8 @@ export async function updatePurchaseOrderForWorkspace(input: {
       taxRate: input.taxRate,
       orderedAt,
       timeZone: input.timeZone,
-      notes: input.notes
+      notes: input.notes,
+      pricesChecked: input.pricesChecked
     });
     return success(null);
   } catch (error) {
