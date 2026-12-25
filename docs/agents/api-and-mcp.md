@@ -59,7 +59,8 @@ actor, built by `createMcpServer`. After the method check (405) and authenticati
 `createMcpHandler(factory, { legacy: 'reject' })`, which receives the actor and the offered tools in
 `authInfo.extra`; a 2025-era request to the stateless `WebStandardStreamableHTTPServerTransport` with
 `enableJsonResponse`, because the SDK's own fallback would answer with an event stream instead of one
-plain JSON body. `tools/list` carries `cacheScope: 'private'` on 2026-07-28 (`cacheHints`), as does
+plain JSON body. The body is read before that, by `requestBody.ts` (#644): at most 8 MiB, and at most
+2 calls over 4 MiB held at once. `tools/list` carries `cacheScope: 'private'` on 2026-07-28 (`cacheHints`), as does
 `server/discover` by default; `subscriptions/listen` is acknowledged and closed at once, because the
 server declares no `listChanged`. What a client sees on the wire is recorded
 ([`testing.md`](testing.md) § *Integration tests*).

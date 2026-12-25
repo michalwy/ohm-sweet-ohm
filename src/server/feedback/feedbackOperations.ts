@@ -277,7 +277,7 @@ export const sendFeedbackOperation = defineOperation({
       .array(z.object({ name: z.string().min(1).max(FEEDBACK_ATTACHMENT_NAME_MAX), contentBase64: z.string() }))
       .max(FEEDBACK_ATTACHMENT_MAX_FILES)
       .optional()
-      .describe("Files, e.g. a screenshot: at most 5, 3,000,000 bytes together before base64.")
+      .describe("Files, e.g. a screenshot: at most 5, 6,000,000 bytes together before base64.")
   }),
   output: z.object({
     saved: z.literal(true).describe("The report was saved.")

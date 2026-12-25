@@ -88,6 +88,10 @@ over MCP are at most 5 and **3,000,000 bytes together, counted before base64** (
 that large). More is refused with `feedback-attachments-over-mcp-limit`, whose message names the
 limit. The dialog keeps its limits.
 
-A call that is itself over 4 MiB is still refused by the transport, before the tool can answer in
-words. Whether the server should read 8 MiB of a call, which would carry 6,000,000 bytes, is open in
-#644.
+**The same day the owner raised it to 6,000,000 bytes together, and one MCP call to 8 MiB** (#644):
+
+- The size holds for `/api/mcp` only, and the body is read only once the token is found valid.
+- A call is held whole in memory, so one copy of the app holds at most 2 calls over 4 MiB at once
+  (`src/server/mcp/requestBody.ts`). One more is answered `429` with `Retry-After`, unread where its
+  length was announced. Calls up to 4 MiB, the size until now, are not limited in number.
+- A call over 8 MiB is answered `413` with a message that names both limits.

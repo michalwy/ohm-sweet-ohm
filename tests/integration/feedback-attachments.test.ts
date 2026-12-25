@@ -440,11 +440,11 @@ describe("feedback attachments (#515)", () => {
   });
 
   for (const revision of [undefined, "2026-07-28"]) {
-    test(`over MCP 3,000,000 bytes together arrive whole, one more is refused in words (${revision ?? "2025"} client, #644)`, async () => {
+    test(`over MCP 6,000,000 bytes together arrive whole, one more is refused in words (${revision ?? "2025"} client, #644)`, async () => {
       const reporter = await createApiTestWorkspace("attachments-mcp-limit");
       const token = await createTestToken(reporter.owner.id, reporter.workspace.id, { access: "read-only" });
       const client = await connect(token.value, revision);
-      const files = [randomBytes(1_000_000), randomBytes(2_000_000)];
+      const files = [randomBytes(1_000_000), randomBytes(5_000_000)];
       const send = (message: string, contents: Buffer[]) =>
         client.callTool({
           name: "send_feedback",
@@ -468,9 +468,62 @@ describe("feedback attachments (#515)", () => {
       const refused = await send(overMessage, [...files, randomBytes(1)]);
       assert.equal(refused.isError, true);
       assert.match(JSON.stringify(refused.content), /feedback-attachments-over-mcp-limit/);
-      assert.match(JSON.stringify(refused.content), /at most 3,000,000 bytes together/);
+      assert.match(JSON.stringify(refused.content), /at most 6,000,000 bytes together/);
       assert.equal(await findReport(overMessage), null, "nothing was saved");
       await client.close();
     });
   }
+
+  test("large MCP calls beyond the places are told to try again, small ones go on (#644)", async () => {
+    const reporter = await createApiTestWorkspace("attachments-mcp-places");
+    const token = await createTestToken(reporter.owner.id, reporter.workspace.id, { access: "read-only" });
+    const headers = {
+      ...bearer(token.value),
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-11-25"
+    };
+    const list = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+    // A large call is a small one behind five megabytes of white space.
+    const large = () => mcpPost(new Request(endpoint, { method: "POST", headers, body: " ".repeat(5 * MB) + list }));
+
+    // Two calls whose last piece has not arrived hold both places.
+    const finish: Array<() => void> = [];
+    const held = [1, 2].map(() =>
+      mcpPost(
+        new Request(endpoint, {
+          method: "POST",
+          headers,
+          duplex: "half",
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(" ".repeat(5 * MB)));
+              finish.push(() => {
+                controller.enqueue(new TextEncoder().encode(list));
+                controller.close();
+              });
+            }
+          })
+        } as RequestInit)
+      )
+    );
+
+    let refused = await large();
+    for (let tries = 0; refused.status === 200 && tries < 50; tries += 1) {
+      refused = await large();
+    }
+    assert.equal(refused.status, 429);
+    assert.equal(refused.headers.get("retry-after"), "5");
+
+    const small = await mcpPost(new Request(endpoint, { method: "POST", headers, body: list }));
+    assert.equal(small.status, 200);
+
+    finish.forEach((end) => end());
+    assert.deepEqual((await Promise.all(held)).map((response) => response.status), [200, 200]);
+    assert.equal((await large()).status, 200, "the places are free again");
+
+    const over = await mcpPost(new Request(endpoint, { method: "POST", headers, body: " ".repeat(8 * MB) + list }));
+    assert.equal(over.status, 413);
+    assert.match(await over.text(), /6,000,000 bytes together/);
+  });
 });
