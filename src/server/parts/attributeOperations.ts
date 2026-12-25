@@ -29,25 +29,25 @@ export const attributeSchema = z.object({
   baseUnitSymbol: z
     .string()
     .nullable()
-    .describe("The base unit of a QUANTITY attribute, e.g. \"Ω\" or \"F\"; null for other types."),
+    .describe("A QUANTITY attribute's, e.g. \"Ω\" or \"F\"; null for other types."),
   displayUnitSymbol: z
     .string()
     .nullable()
     .describe("The unit values are always shown in; null: automatic prefix."),
   choiceOptions: z
     .array(choiceOptionSchema)
-    .describe("The options of a CHOICE attribute, sorted; empty for other types.")
+    .describe("A CHOICE attribute's, sorted; empty for other types.")
 });
 
-const attributeIdInput = z.string().min(1).describe("The attribute's id, from list_attributes.");
+const attributeIdInput = z.string().min(1).describe("From list_attributes.");
 const categoryIdInput = z
   .string()
   .min(1)
-  .describe("The category's id, from get_part_category_tree.");
+  .describe("From get_part_category_tree.");
 const optionIdInput = z
   .string()
   .min(1)
-  .describe("The choice option's id, from list_attributes in choiceOptions.");
+  .describe("From list_attributes, in choiceOptions.");
 
 const defaultValueInput = z
   .string()
@@ -84,7 +84,7 @@ const effectiveDefaultValueSchema = z
 const sourceCategoryIdSchema = z
   .string()
   .nullable()
-  .describe("The category this configuration is set on; null when it is set on the workspace (every part gets it).");
+  .describe("Where this configuration is set; null: on the workspace (every part gets it).");
 
 export const effectiveAttributeSchema = z.object({
   attribute: attributeSchema.describe("The attribute."),
@@ -93,8 +93,8 @@ export const effectiveAttributeSchema = z.object({
   defaultValue: effectiveDefaultValueSchema,
   isValue: z
     .boolean()
-    .describe("Whether this is the category's value attribute, set on it or inherited: the one that names a part's value (e.g. Resistance for resistors)."),
-  isPrimary: z.boolean().describe("Whether the attribute is shown in the parts list's primary columns."),
+    .describe("Whether it is the category's value attribute, set or inherited: the one that names a part's value (e.g. Resistance)."),
+  isPrimary: z.boolean().describe("Shown in the parts list's primary columns."),
   overrides: z
     .array(
       z.object({
@@ -105,7 +105,7 @@ export const effectiveAttributeSchema = z.object({
       })
     )
     .describe(
-      "The configurations of the same attribute further up (a parent category, then the workspace) that this one overrides, nearest first; empty when it overrides none."
+      "The same attribute's configurations further up (a parent category, then the workspace) that this one overrides, nearest first."
     )
 });
 
@@ -160,7 +160,7 @@ export const createAttributeOperation = defineOperation({
 export const updateAttributeOperation = defineOperation({
   name: "update_attribute",
   description:
-    "Change an attribute. Fields left out keep their current value. Its type or base unit cannot change while parts or defaults hold values of it (attribute-shape-in-use). Passing choiceOptions replaces a CHOICE attribute's whole option list: options with an id are kept and updated, options without one are added, and options left out are deleted (an option a part uses cannot be: choice-option-in-use).",
+    "Change an attribute. Fields left out keep their value. Its type or base unit cannot change while parts or defaults hold values of it (attribute-shape-in-use). choiceOptions replaces a CHOICE attribute's whole list: options with an id are updated, those without one added, those left out deleted (not one a part uses: choice-option-in-use).",
   permission: "attributes:write",
   input: z.object({
     attributeId: attributeIdInput,
@@ -182,7 +182,7 @@ export const updateAttributeOperation = defineOperation({
         })
       )
       .optional()
-      .describe("The CHOICE attribute's complete option list; omit to leave the options alone.")
+      .describe("The complete list; omit to leave the options alone.")
   }),
   output: attributeSchema
 });
@@ -210,7 +210,7 @@ export const createChoiceOptionOperation = defineOperation({
 
 export const updateChoiceOptionOperation = defineOperation({
   name: "update_attribute_choice_option",
-  description: "Rename or reorder an option of a CHOICE attribute. Fields left out keep their current value.",
+  description: "Rename or reorder an option of a CHOICE attribute. Fields left out keep their value.",
   permission: "attributes:write",
   input: z.object({
     optionId: optionIdInput,
@@ -282,7 +282,7 @@ export const setCategoryValueAttributeOperation = defineOperation({
 export const saveCategoryAttributeConfigurationOperation = defineOperation({
   name: "save_category_attribute_configuration",
   description:
-    "Replace a category's own attribute configuration in one call: every listed attribute is attached or updated, the category's own attributes not listed are detached (inherited ones stay), and the value attribute is set.",
+    "Replace a category's own attribute configuration: every listed attribute is attached or updated, its own ones not listed are detached (inherited ones stay), and the value attribute is set.",
   permission: "attributes:write",
   input: z.object({
     categoryId: categoryIdInput,
@@ -307,7 +307,7 @@ export const getWorkspaceAttributesOperation = defineOperation({
 export const saveWorkspaceAttributeConfigurationOperation = defineOperation({
   name: "save_workspace_attribute_configuration",
   description:
-    "Replace the attributes set on the workspace itself in one call: every listed attribute is attached or updated, and the ones not listed are removed from the workspace (not from the dictionary).",
+    "Replace the attributes set on the workspace itself: every listed one is attached or updated, those not listed are removed from the workspace (not from the dictionary).",
   permission: "attributes:write",
   input: z.object({
     attributes: z

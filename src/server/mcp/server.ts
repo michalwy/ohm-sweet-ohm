@@ -67,6 +67,7 @@ import {
   withMcpDefaultPageSize,
   withMcpPageSizeDescription
 } from "@/server/mcp/listPageSize";
+import { withoutNameEchoes } from "@/server/mcp/nameEchoes";
 import { compactOutputSchema } from "@/server/mcp/sharedShapes";
 import {
   MCP_APP_MIME_TYPE,
@@ -554,11 +555,15 @@ function buildToolDescription(tool: McpTool): Tool {
     name: operation.name,
     title: tool.title,
     description,
-    inputSchema: withoutRedundantKeywords(
-      tool.implementation.actsIn === "workspace" ? withWorkspaceArgument(inputSchema) : inputSchema
+    inputSchema: withoutNameEchoes(
+      withoutRedundantKeywords(
+        tool.implementation.actsIn === "workspace" ? withWorkspaceArgument(inputSchema) : inputSchema
+      )
     ) as Tool["inputSchema"],
-    outputSchema: withoutRedundantKeywords(
-      withoutClosedObjects(compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema)
+    outputSchema: withoutNameEchoes(
+      withoutRedundantKeywords(
+        withoutClosedObjects(compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema)
+      )
     ) as Tool["outputSchema"],
     annotations: toAnnotations(tool.behavior),
     ...(tool.view ? { _meta: viewToolMeta(getMcpAppView(tool.view)) } : {})

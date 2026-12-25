@@ -36,8 +36,8 @@ export const shoppingListSummarySchema = linkedRecord("shopping-list", z.object(
   name: z.string().describe("The list's name."),
   description: z.string().nullable().describe("The list's description; null when unset."),
   itemCount: z.number().int().describe("How many items (lines) the list has."),
-  createdAt: z.iso.datetime().describe("When the list was created (ISO 8601, UTC)."),
-  updatedAt: z.iso.datetime().describe("When the list last changed (ISO 8601, UTC)."),
+  createdAt: z.iso.datetime().describe("In UTC."),
+  updatedAt: z.iso.datetime().describe("In UTC."),
   createdByName: z
     .string()
     .nullable()
@@ -57,7 +57,7 @@ export const shoppingListItemSchema = z.object({
     .string()
     .nullable()
     .describe(
-      "The purchase order this item was converted to; null while it is not on an order. An item on an order no longer counts towards the part's planned quantity."
+      "The order this item was converted to; null when none. An item on an order no longer counts as planned."
     ),
   orderedInPurchaseOrderNumber: z
     .string()
@@ -87,8 +87,8 @@ export const shoppingListSchema = linkedRecord("shopping-list", z.object({
   id: z.string().describe("The shopping list's id."),
   name: z.string().describe("The list's name."),
   description: z.string().nullable().describe("The list's description; null when unset."),
-  createdAt: z.iso.datetime().describe("When the list was created (ISO 8601, UTC)."),
-  updatedAt: z.iso.datetime().describe("When the list last changed (ISO 8601, UTC)."),
+  createdAt: z.iso.datetime().describe("In UTC."),
+  updatedAt: z.iso.datetime().describe("In UTC."),
   items: z.array(shoppingListItemSchema).describe("The list's items, oldest first."),
   primaryCurrency: z.string().describe("The currency of the estimates."),
   estimatedTotal: z.string().describe("Sum of the lines' estimated costs."),
@@ -165,7 +165,7 @@ export const deleteShoppingListOperation = defineOperation({
 export const addShoppingListItemOperation = defineOperation({
   name: "add_shopping_list_item",
   description:
-    "Add one part to a shopping list as a new item, even if the part is already on the list, and raise the part's planned quantity by it. To add several parts, merging into the lines already there, use add_shopping_list_items.",
+    "Add one part to a shopping list as a new item, even if the part is already on the list, and raise the part's planned quantity by it. For several parts, merging into the lines there, use add_shopping_list_items.",
   permission: "shopping-lists:write",
   input: z.object({
     listId: listIdSchema,
@@ -254,7 +254,7 @@ export const convertShoppingListToPurchaseOrderOperation = defineOperation({
     purchaseOrderId: z
       .string()
       .nullish()
-      .describe("An existing purchase order of the workspace, still a draft, to add the items to.")
+      .describe("An existing draft order to add the items to.")
   }),
   output: z.object({
     purchaseOrderId: z.string().describe("The purchase order the items are now on.")

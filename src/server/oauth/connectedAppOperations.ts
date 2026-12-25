@@ -15,7 +15,7 @@ import { OAUTH_GRANT_ACCESS_LEVELS } from "./oauthValues";
 const connectedAppWorkspaceSchema = z.object({
   id: z.string().describe("The workspace's id."),
   name: z.string().describe("The workspace's name."),
-  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>.")
+  slug: z.string().describe("As in its URL /w/<slug>.")
 });
 
 export const connectedAppSchema = z.object({
@@ -25,16 +25,16 @@ export const connectedAppSchema = z.object({
   workspace: connectedAppWorkspaceSchema
     .nullable()
     .describe(
-      "The workspace the app was given access to, when it was given exactly one; null when it reaches several or all (see workspaces and allWorkspaces)."
+      "The one it was given, when exactly one; null when it reaches several or all (see workspaces and allWorkspaces)."
     ),
   allWorkspaces: z
     .boolean()
-    .describe("Whether the app reaches every workspace of the user, including ones created or joined later."),
+    .describe("Whether it reaches every workspace of the user, also those created or joined later."),
   workspaces: z
     .array(connectedAppWorkspaceSchema)
-    .describe("The workspaces the app was given access to, oldest membership first; empty when it reaches all of them."),
+    .describe("Those it was given, oldest membership first; empty when it reaches all."),
   access: z.enum(OAUTH_GRANT_ACCESS_LEVELS).describe("read-only or read-write."),
-  connectedAt: z.iso.datetime().describe("When the user approved the app (ISO 8601, UTC)."),
+  connectedAt: z.iso.datetime().describe("When the user approved the app (UTC)."),
   lastUsedAt: z.iso.datetime().nullable().describe("When the app last used OSO (to the minute); null when never.")
 });
 

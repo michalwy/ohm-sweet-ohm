@@ -16,7 +16,7 @@ const partIdSchema = z.string().min(1).describe("Part id.");
 const buildStateSchema = z
   .enum(["ALLOCATING", "STARTED", "IN_PROGRESS", "COMPLETED", "CANCELLED"])
   .describe(
-    "ALLOCATING (planned), STARTED (reserved), IN_PROGRESS, COMPLETED or CANCELLED."
+    "ALLOCATING: parts planned; STARTED: reserved."
   );
 
 const unitStatusSchema = z
@@ -48,7 +48,7 @@ const allocationEntrySchema = z.object({
     .string()
     .nullable()
     .describe(
-      "The location to take the parts from; null plans against incoming stock (on order or in production), with which the build cannot start."
+      "Where to take the parts from; null plans against incoming stock (on order or in production), with which the build cannot start."
     ),
   quantity: z
     .number()
@@ -61,7 +61,7 @@ const allocationEntrySchema = z.object({
 const allocationEntriesSchema = z
   .array(allocationEntrySchema)
   .describe(
-    "The line's whole allocation, replacing what it had; an empty array clears it. It may be partial; start_build needs every line fully allocated from on-hand stock."
+    "The line's whole allocation, replacing what it had; empty clears it. May be partial; start_build needs every line fully allocated from on-hand stock."
   );
 
 export const buildSummarySchema = linkedRecord("build", z.object({
@@ -74,11 +74,11 @@ export const buildSummarySchema = linkedRecord("build", z.object({
   unitsTotal: z
     .number()
     .int()
-    .describe("Designator-units the build needs: designators of every line × target quantity."),
+    .describe("Designators of every line × target quantity."),
   unitsAllocated: z.number().int().describe("Designator-units covered by allocation entries."),
   unitsAssembled: z.number().int().describe("Designator-units already assembled."),
   createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime().describe("When the build last changed (ISO 8601, UTC).")
+  updatedAt: z.iso.datetime().describe("In UTC.")
 }));
 
 const matchCandidateSchema = z.object({
@@ -166,7 +166,7 @@ const buildLineSchema = z.object({
         .extend({
           isArchived: z
             .boolean()
-            .describe("True when the pinned part is archived: archived parts never match, so the line has no candidates.")
+            .describe("True: archived parts never match, so the line has no candidates.")
         })
         .nullable()
         .describe("The part the BOM line is pinned to, if any."),
@@ -265,13 +265,13 @@ export const listBuildsOperation = defineOperation({
       .enum(["asc", "desc"])
       .optional()
       .describe("Sort direction; descending when omitted."),
-    searchQuery: z.string().nullish().describe("Only builds whose design name contains this text, ignoring case."),
+    searchQuery: z.string().nullish().describe("Text in the design name, ignoring case."),
     stateFilter: buildStateSchema.nullish().describe("Only builds in this state."),
     createdAtFilter: z
       .string()
       .nullish()
       .describe(
-        "Only builds created in a date range: after:YYYY-MM-DD, before:YYYY-MM-DD or between:YYYY-MM-DD:YYYY-MM-DD."
+        "Created after:YYYY-MM-DD, before:YYYY-MM-DD or between:YYYY-MM-DD:YYYY-MM-DD."
       ),
     designIdFilter: z.string().nullish().describe("Only builds of this design.")
   }),
@@ -308,7 +308,7 @@ export const getBuildCreateOptionsOperation = defineOperation({
           defaultLocationId: z
             .string()
             .nullable()
-            .describe("The output part's default location; the UI preselects it as the output location."),
+            .describe("The output part's; the UI preselects it as the output location."),
           revisions: z
             .array(
               z.object({
@@ -325,7 +325,7 @@ export const getBuildCreateOptionsOperation = defineOperation({
       .string()
       .nullable()
       .describe(
-        "The workspace's default location; the UI preselects it as the output location when the output part has no default location of its own."
+        "The workspace's; the UI preselects it as the output location when the output part has none of its own."
       )
   })
 });
@@ -341,7 +341,7 @@ export const createBuildOperation = defineOperation({
     outputLocationId: z
       .string()
       .min(1)
-      .describe("The storage location the output part is received into when the build completes.")
+      .describe("Where the output part is received when the build completes.")
   }),
   output: buildSchema
 });
@@ -390,7 +390,7 @@ export const setBuildAllocationsOperation = defineOperation({
 export const reassignBuildDesignatorOperation = defineOperation({
   name: "reassign_build_designator",
   description:
-    "Change the part or source location of one not yet assembled designator of a started build, moving its reservation; the part must fit the line, and the new source must have a unit no other build reserves (stock-reserved-by-build otherwise). Answers the build.",
+    "Change the part or source location of one not yet assembled designator of a started build, moving its reservation; the part must fit the line, and the new source must have a unit no other build reserves (else stock-reserved-by-build). Answers the build.",
   permission: "builds:write",
   input: z.object({
     buildId: buildIdSchema,
@@ -404,7 +404,7 @@ export const reassignBuildDesignatorOperation = defineOperation({
 export const startBuildOperation = defineOperation({
   name: "start_build",
   description:
-    "Start a fully allocated build (every line covered from on-hand stock): allocations become per-designator, per-unit reservations, and the output part counts as in production. Each source location must hold the allocated quantity net of what other started builds reserve there; otherwise stock-reserved-by-build, whose details give the free quantity and the builds holding the rest.",
+    "Start a fully allocated build (every line covered from on-hand stock): allocations become per-designator, per-unit reservations, and the output part counts as in production. Each source location must hold the allocated quantity net of what other started builds reserve there (else stock-reserved-by-build, details give the free quantity and the builds holding the rest).",
   permission: "builds:write",
   input: z.object({ buildId: buildIdSchema }),
   output: buildStateResultSchema
@@ -460,7 +460,7 @@ export const receiveBuildUnitsOperation = defineOperation({
 export const closeBuildOperation = defineOperation({
   name: "close_build",
   description:
-    "Complete a started build early: finished units not received yet are received, the reservations of designators not assembled are released, and the rest stops counting as in production. Needs at least one finished unit (else build-has-no-finished-units: cancel_build instead).",
+    "Complete a started build early: finished units not received yet are received, reservations of designators not assembled released, and the rest stops counting as in production. Needs at least one finished unit (else build-has-no-finished-units: cancel_build instead).",
   permission: "builds:write",
   input: z.object({ buildId: buildIdSchema }),
   output: buildStateResultSchema.extend({

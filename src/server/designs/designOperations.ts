@@ -18,7 +18,7 @@ const lineItemIdSchema = z.string().min(1).describe("The BOM line item's id.");
 
 const operatorSchema = z
   .enum(["EQ", "NEQ", "LT", "LTE", "GT", "GTE"])
-  .describe("Part value <operator> matcher value; TEXT, CHOICE and BOOLEAN attributes take only EQ and NEQ.");
+  .describe("Part value <operator> matcher value; TEXT, CHOICE and BOOLEAN take only EQ and NEQ.");
 
 const attributeTypeSchema = z
   .enum(["TEXT", "NUMBER", "QUANTITY", "BOOLEAN", "CHOICE"])
@@ -35,25 +35,25 @@ export const designRevisionSchema = z.object({
   id: z.string().describe("The revision's id."),
   revisionNumber: z.number().int().describe("The revision's number, from 1."),
   notes: z.string().nullable().describe("The revision's notes; null when unset."),
-  createdAt: z.iso.datetime().describe("When the revision was created (ISO 8601, UTC)."),
-  updatedAt: z.iso.datetime().describe("When the revision last changed (ISO 8601, UTC).")
+  createdAt: z.iso.datetime().describe("In UTC."),
+  updatedAt: z.iso.datetime().describe("In UTC.")
 });
 
 export const designOutputPartSchema = z.object({
   id: z.string().describe("The output part's id."),
-  catalogNumber: z.string().describe("The output part's catalog number (the design's catalog number)."),
-  currentStock: z.string().describe("The output part's current stock, as a decimal string.")
+  catalogNumber: z.string().describe("The output part's (the design's)."),
+  currentStock: z.string().describe("The output part's, a decimal string.")
 });
 
 const designSummaryShape = {
   id: z.string().describe("The design's id."),
   name: z.string().describe("The design's name."),
   description: z.string().nullable().describe("The design's description; null when unset."),
-  outputPart: designOutputPartSchema.describe("The part the design produces: made by the workspace's internal organization when the design is created."),
+  outputPart: designOutputPartSchema.describe("What the design produces: made by the workspace's internal organization when the design is created."),
   revisionCount: z.number().int().describe("How many revisions the design has."),
   latestRevisionNumber: z.number().int().nullable().describe("The newest revision's number; null when none."),
-  createdAt: z.iso.datetime().describe("When the design was created (ISO 8601, UTC)."),
-  updatedAt: z.iso.datetime().describe("When the design last changed (ISO 8601, UTC).")
+  createdAt: z.iso.datetime().describe("In UTC."),
+  updatedAt: z.iso.datetime().describe("In UTC.")
 };
 
 export const designSummarySchema = z.object(designSummaryShape);
@@ -64,12 +64,12 @@ export const designSchema = z.object({
 });
 
 const matcherInputSchema = z.object({
-  attributeId: z.string().min(1).describe("The attribute to compare (get_category_attributes lists a category's)."),
+  attributeId: z.string().min(1).describe("What to compare (get_category_attributes lists a category's)."),
   operator: operatorSchema,
   rawValue: z
     .string()
     .describe(
-      'The value as typed in the UI: text, a number, a quantity ("10k", "10kΩ"), "true"/"false", or a choice option\'s label.'
+      'As typed in the app: text, a number, a quantity ("10k", "10kΩ"), "true"/"false", or a choice option\'s label.'
     )
 });
 
@@ -77,22 +77,22 @@ const matchSpecInputShape = {
   categoryId: z
     .string()
     .nullish()
-    .describe("Only parts in this category or its descendants; omit or null for any category."),
+    .describe("This category or its descendants; omit or null for any."),
   pinnedPartId: z
     .string()
     .nullish()
-    .describe("Pin the line to exactly this part; the matchers then narrow nothing further."),
+    .describe("The line takes exactly this part; the matchers then narrow nothing."),
   matchers: z
     .array(matcherInputSchema)
     .optional()
-    .describe("Attribute conditions a part must meet, at most one per attribute; none when omitted.")
+    .describe("Conditions a part must meet, at most one per attribute; none when omitted.")
 };
 
 const lineItemInputShape = {
   designators: z
     .string()
     .min(1)
-    .describe('The line\'s designators, comma-separated, ranges allowed: e.g. "R1, R2" or "R1-R4". Their count is the line\'s quantity per unit.'),
+    .describe('Comma-separated, ranges allowed, e.g. "R1, R2" or "R1-R4". Their count is the line\'s quantity per unit.'),
   ...matchSpecInputShape,
   quantityPerDesignator: z
     .string()
@@ -122,7 +122,7 @@ export const bomLineItemSchema = z.object({
       catalogNumber: z.string().describe("Its catalog number."),
       isArchived: z
         .boolean()
-        .describe("True when the pinned part is archived: archived parts never match, so the line matches nothing."),
+        .describe("True: archived parts never match, so the line matches nothing."),
       lifecycleStatus: partLifecycleStatusSchema
     })
     .nullable()
@@ -173,7 +173,7 @@ export const shortageAnalysisSchema = z.object({
         pinnedPartId: z.string().nullable().describe("The part the line is pinned to; null when none."),
         pinnedPartArchived: z
           .boolean()
-          .describe("True when the line is pinned to an archived part: archived parts never match, so nothing covers it."),
+          .describe("True: archived parts never match, so nothing covers the line."),
         requiredQty: z.number().describe("Parts the line needs for the target quantity."),
         availableQty: z.number().describe("How many of them stock on hand covers."),
         incomingQty: z
@@ -192,7 +192,7 @@ export const shortageAnalysisSchema = z.object({
         sourcingLatestRevisionId: z
           .string()
           .nullable()
-          .describe("The sub-assembly design's newest revision, which the analysis explodes; null when it has none."),
+          .describe("The design's newest revision, which the analysis explodes; null when none."),
         matchers: z
           .array(
             z.object({
@@ -263,11 +263,11 @@ export const listDesignsOperation = defineOperation({
     searchQuery: z
       .string()
       .nullish()
-      .describe("Only designs whose name, description or catalog number contains this text, ignoring case."),
+      .describe("Text in the name, description or catalog number, ignoring case."),
     createdAtFilter: z
       .string()
       .nullish()
-      .describe("Only designs created in a date range: after:YYYY-MM-DD, before:YYYY-MM-DD or between:YYYY-MM-DD:YYYY-MM-DD.")
+      .describe("Created after:YYYY-MM-DD, before:YYYY-MM-DD or between:YYYY-MM-DD:YYYY-MM-DD.")
   }),
   output: listPageOutputSchema(designSummarySchema)
 });

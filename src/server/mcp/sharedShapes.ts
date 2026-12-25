@@ -78,7 +78,7 @@ export type SharedShape = {
   noun: string;
   /** The tool whose output schema describes it in full. */
   describedBy: string;
-  /** Where in that tool's result it is, when not the whole result: "each of its items". */
+  /** Where in that tool's result it is, as a path, when not the whole result: "items[]". */
   at?: string;
   schema: z.ZodType;
 };
@@ -91,13 +91,13 @@ export const sharedShapes: readonly SharedShape[] = [
   {
     noun: "The price entries",
     describedBy: "get_part_prices",
-    at: "its prices",
+    at: "prices",
     schema: partSupplierPriceEntriesSchema
   },
   {
     noun: "An attribute",
     describedBy: "list_attributes",
-    at: "each of its items",
+    at: "items[]",
     schema: attributeSchema
   },
   // #509: a category's attributes is the whole result of every attribute configuration tool (seven
@@ -111,21 +111,21 @@ export const sharedShapes: readonly SharedShape[] = [
   {
     noun: "A choice option",
     describedBy: "list_attributes",
-    at: "each choice option of its items",
+    at: "items[].choiceOptions[]",
     schema: choiceOptionSchema
   },
-  { noun: "A unit", describedBy: "list_units", at: "each of its items", schema: unitSchema },
+  { noun: "A unit", describedBy: "list_units", at: "items[]", schema: unitSchema },
   {
     noun: "A workspace's id, name and slug",
     describedBy: "whoami",
-    at: "its workspace",
+    at: "workspace",
     schema: actorWorkspaceSummarySchema
   },
   // #510: more of them, to make room for create_part_from_supplier and create_parts.
   {
     noun: "A location's id, name and path",
     describedBy: "get_build_assembly_list",
-    at: "each unit entry's sourceLocation",
+    at: "units[].entries[].sourceLocation",
     schema: locationRefSchema
   },
   { noun: "A build's id and state", describedBy: "start_build", schema: buildStateResultSchema },
@@ -137,33 +137,33 @@ export const sharedShapes: readonly SharedShape[] = [
   {
     noun: "A supplier attribute",
     describedBy: "search_supplier_parts",
-    at: "each of its items' sourceAttributes",
+    at: "items[].sourceAttributes[]",
     schema: supplierSourceAttributeSchema
   },
   { noun: "A shopping list", describedBy: "get_shopping_list", schema: shoppingListSchema },
   {
     noun: "A shopping list item",
     describedBy: "get_shopping_list",
-    at: "each of the list's items",
+    at: "items[]",
     schema: shoppingListItemSchema
   },
   { noun: "A design", describedBy: "get_design", schema: designSchema },
   {
     noun: "A design revision",
     describedBy: "get_design",
-    at: "each of the design's revisions",
+    at: "revisions[]",
     schema: designRevisionSchema
   },
   {
     noun: "A BOM line item",
     describedBy: "list_bom_line_items",
-    at: "each of its items",
+    at: "items[]",
     schema: bomLineItemSchema
   },
   {
     noun: "A workspace",
     describedBy: "list_workspaces",
-    at: "each of its items",
+    at: "items[]",
     schema: userWorkspaceSchema
   },
   { noun: "The workspace's settings", describedBy: "get_workspace", schema: workspaceDetailsSchema },
@@ -172,7 +172,7 @@ export const sharedShapes: readonly SharedShape[] = [
   {
     noun: "A part category",
     describedBy: "get_part_category_tree",
-    at: "each of its categories",
+    at: "categories[]",
     schema: partCategorySchema
   },
   {
@@ -191,42 +191,42 @@ export const sharedShapes: readonly SharedShape[] = [
   {
     noun: "An inventory entry",
     describedBy: "list_inventory_entries",
-    at: "each of its items",
+    at: "items[]",
     schema: inventoryEntrySchema
   },
   // #58: smaller shapes two tools write out, to make room for the members tools; a member is returned by set_workspace_member_roles, an invitation by invite_workspace_member.
-  { noun: "A member", describedBy: "list_workspace_members", at: "each of its members", schema: memberSchema },
+  { noun: "A member", describedBy: "list_workspace_members", at: "members[]", schema: memberSchema },
   {
     noun: "An invitation",
     describedBy: "list_workspace_members",
-    at: "each of its invitations",
+    at: "invitations[]",
     schema: invitationSchema
   },
   { noun: "The result", describedBy: "assemble_build_designator", schema: assembledResultSchema },
-  { noun: "The output part", describedBy: "get_design", at: "its outputPart", schema: designOutputPartSchema },
+  { noun: "The output part", describedBy: "get_design", at: "outputPart", schema: designOutputPartSchema },
   {
     noun: "A comment",
     describedBy: "get_my_feedback",
-    at: "each of its comments",
+    at: "comments[]",
     schema: feedbackCommentSchema
   },
   {
     noun: "An attachment",
     describedBy: "admin_get_feedback",
-    at: "each of its attachments",
+    at: "attachments[]",
     schema: feedbackAttachmentSchema
   },
   {
     noun: "The workspace",
     describedBy: "admin_get_feedback",
-    at: "its workspace",
+    at: "workspace",
     schema: feedbackWorkspaceSchema
   },
-  { noun: "The reporter", describedBy: "admin_get_feedback", at: "its reporter", schema: feedbackReporterSchema },
+  { noun: "The reporter", describedBy: "admin_get_feedback", at: "reporter", schema: feedbackReporterSchema },
   {
     noun: "A deleted workspace",
     describedBy: "admin_delete_user_data",
-    at: "each of its deletedWorkspaces",
+    at: "deletedWorkspaces[]",
     schema: workspaceRefSchema
   }
 ];
@@ -238,9 +238,8 @@ export type ShapeReference = { pointer: string; shape: SharedShape };
 
 /** The text of a reference to a shared shape. */
 export function referenceDescription(shape: SharedShape, ownDescription?: string) {
-  const where = shape.at ? `${shape.at} in the result of ${shape.describedBy}` : `the result of ${shape.describedBy}`;
-  // Kept short (#415): it is written wherever a shape is referred to, ~70 times in tools/list.
-  const reference = `${shape.noun}: same as ${where}.`;
+  // Kept short (#415, #691): it is written wherever a shape is referred to, ~100 times in tools/list.
+  const reference = `${shape.noun}: same as ${shape.describedBy}'s ${shape.at ?? "result"}.`;
 
   return ownDescription ? `${ownDescription} ${reference}` : reference;
 }

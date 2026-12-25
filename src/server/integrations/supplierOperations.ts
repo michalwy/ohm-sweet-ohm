@@ -21,7 +21,7 @@ export const SUPPLIER_SEARCH_PAGE_SIZE = 10;
 
 export const supplierProviderSchema = z
   .enum(["digikey", "mouser", "tme"])
-  .describe("The supplier: digikey or tme (mouser is reserved and has no search).");
+  .describe("mouser is reserved and has no search.");
 
 export const supplierSourceAttributeSchema = z.object({
   name: z.string().describe("The attribute's name at the supplier, e.g. \"Resistance\"."),
@@ -40,7 +40,7 @@ export const supplierPartSchema = z.object({
   sourceCategory: z
     .string()
     .nullable()
-    .describe("The supplier's category path, e.g. \"Resistors » Chip Resistor\"; null when none."),
+    .describe("The path, e.g. \"Resistors » Chip Resistor\"; null when none."),
   sourceAttributes: z
     .array(supplierSourceAttributeSchema)
     .describe("The supplier's parameters for the part.")
@@ -69,7 +69,7 @@ export const searchSupplierPartsOperation = defineOperation({
       .int()
       .min(0)
       .optional()
-      .describe("How many results to skip: the nextOffset of the previous page; 0 by default.")
+      .describe("The previous page's nextOffset; 0 by default.")
   }),
   output: z.object({
     provider: supplierProviderSchema.describe("The supplier that was searched."),
@@ -92,7 +92,7 @@ export const getSupplierPartAttributesOperation = defineOperation({
       .string()
       .trim()
       .min(1)
-      .describe("The supplier part's catalogNumber, from search_supplier_parts.")
+      .describe("From search_supplier_parts.")
   }),
   output: z.object({
     provider: supplierProviderSchema
@@ -108,7 +108,7 @@ export const getSupplierPartAttributesOperation = defineOperation({
 export const getSupplierMatchingSuggestionsOperation = defineOperation({
   name: "get_supplier_matching_suggestions",
   description:
-    "Suggest how to map a supplier part onto the workspace — its category, its manufacturer and, per supplier attribute, a workspace attribute — from the matches accepted for earlier parts. Makes no request to the supplier. To record accepted matches, pass them to create_part as supplierMatching, with the keys this returns.",
+    "Suggest a supplier part's category, manufacturer and, per supplier attribute, attribute in the workspace, from the matches accepted for earlier parts. Makes no request to the supplier. To record accepted matches, pass them to create_part as supplierMatching, with the keys this returns.",
   permission: "parts:write",
   input: z.object({
     provider: supplierProviderSchema.describe("The supplier the part came from (search_supplier_parts' provider)."),
@@ -120,30 +120,30 @@ export const getSupplierMatchingSuggestionsOperation = defineOperation({
     sourceCategory: z.string().nullable().describe("The supplier part's sourceCategory."),
     sourceAttributes: z
       .array(supplierSourceAttributeSchema)
-      .describe("The supplier part's sourceAttributes, as search_supplier_parts or get_supplier_part_attributes returned them."),
+      .describe("As search_supplier_parts or get_supplier_part_attributes returned them."),
     targetCategoryId: z
       .string()
       .nullable()
       .optional()
       .describe(
-        "The workspace category the part will have, when already chosen: attribute suggestions are learned per category. Omit or null to ask for the category suggestion first."
+        "The workspace category the part will have, when chosen: attribute suggestions are learned per category. Omit or null to get the category suggestion first."
       )
   }),
   output: z.object({
     sourceCategoryKey: z
       .string()
-      .describe("The supplier category's key; pass it to create_part's supplierMatching."),
+      .describe("For create_part's supplierMatching."),
     sourceManufacturerKey: z
       .string()
-      .describe("The supplier manufacturer's key; pass it to create_part's supplierMatching."),
+      .describe("For create_part's supplierMatching."),
     suggestedTargetCategoryId: z
       .string()
       .nullable()
-      .describe("The workspace category this supplier category was matched to most; null when none."),
+      .describe("The one this supplier category was matched to most; null when none."),
     suggestedTargetManufacturerName: z
       .string()
       .nullable()
-      .describe("The workspace manufacturer this supplier manufacturer was matched to most; null when none."),
+      .describe("The one this supplier manufacturer was matched to most; null when none."),
     attributeRows: z
       .array(
         z.object({
@@ -152,12 +152,12 @@ export const getSupplierMatchingSuggestionsOperation = defineOperation({
           sourceUnit: z.string().nullable().describe("The supplier attribute's unit; null when none."),
           sourceAttributeKey: z
             .string()
-            .describe("The supplier attribute's key; pass it to create_part's supplierMatching."),
+            .describe("For create_part's supplierMatching."),
           sourceValue: z.string().describe("The supplier's value, normalized."),
           suggestedTargetAttributeId: z
             .string()
             .nullable()
-            .describe("The workspace attribute this supplier attribute was matched to most; null when none."),
+            .describe("The one this supplier attribute was matched to most; null when none."),
           ignored: z.boolean().describe("True when the attribute is marked \"ignore\": leave it unmapped.")
         })
       )
@@ -190,7 +190,7 @@ export const supplierMatchingInputSchema = z
       .describe("The supplier attributes matched to workspace attributes.")
   })
   .describe(
-    "Record the supplier matches accepted for this part — its category, manufacturer and attributes — so get_supplier_matching_suggestions suggests them next time."
+    "Record the supplier matches accepted for this part (category, manufacturer, attributes), for get_supplier_matching_suggestions to suggest next time."
   );
 
 /**
@@ -201,13 +201,13 @@ export const supplierMatchingInputSchema = z
 export const getSupplierIntegrationsOperation = defineOperation({
   name: "get_supplier_integrations",
   description:
-    "Whether the workspace's supplier integrations (DigiKey, TME) are set up, and which one is active for part lookups. Credentials are never returned; a workspace owner sets them in the app. search_supplier_parts needs the active supplier to be set up.",
+    "Whether the supplier integrations (DigiKey, TME) are set up, and which is active for part lookups. Credentials are never returned; a workspace owner sets them in the app. search_supplier_parts needs the active supplier to be set up.",
   permission: "workspace:read",
   input: z.object({}),
   output: z.object({
     activeProvider: supplierProviderSchema
       .nullable()
-      .describe("The supplier used for part lookups; null when none is active."),
+      .describe("Used for part lookups; null when none is active."),
     suppliers: z
       .array(
         z.object({

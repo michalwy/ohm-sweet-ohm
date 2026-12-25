@@ -148,6 +148,12 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    `mcpToolListBudget.test.ts` reports it, and a smaller one may be when the list needs the room. Do
    not try `$ref`s instead: MCP allows only a schema's own `$defs`, and those made the list larger.
    What a tool returns is still checked against the full zod schema, and REST's OpenAPI is untouched.
+   **Every description is paid for in every conversation**, so write what the schema does not say
+   (#691): not the enum's values, the `format`, a numeric bound or a `pattern` again, nor what the
+   field's name says (`"From list_attributes."` on `attributeId`, not "The attribute's id, from …").
+   A description that only repeats the field's name (`"Build id."` on `buildId`) stays in zod and is
+   left out of `tools/list` (`src/server/mcp/nameEchoes.ts`). Never shorten away an error code, a
+   condition or where a value comes from.
    **A list tool's page is 15 items over MCP when the call names no `pageSize`** (`listPageSize.ts`),
    50 over REST and in the app: a model reads it, and Claude Code moves a text result over 50,000
    characters to a file.
