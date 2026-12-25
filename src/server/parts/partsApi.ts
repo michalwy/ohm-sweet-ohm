@@ -122,7 +122,7 @@ export const createPartsImplementation = implementOperation(
         index,
         ok: false,
         partId: null,
-        error: { code: outcome.error.code, message: outcome.error.message }
+        error: outcome.error
       });
 
       if (input.stopOnError) {

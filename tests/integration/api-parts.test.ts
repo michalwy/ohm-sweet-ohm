@@ -160,7 +160,7 @@ async function connect(token: string) {
 
 function toolError(result: unknown) {
   const [content] = (result as { content: Array<{ text: string }> }).content;
-  return (JSON.parse(content.text) as { error: { code: string } }).error;
+  return (JSON.parse(content.text) as { error: { code: string; issues?: unknown } }).error;
 }
 
 describe("parts REST API", () => {
@@ -366,7 +366,47 @@ describe("parts REST API", () => {
     });
 
     assert.equal(badValue.status, 400);
-    assert.equal((await badValue.json()).error.code, "invalid-attribute-value");
+
+    const issues = [
+      {
+        path: `attributeValues.${ws.resistanceId}`,
+        code: "invalid-attribute-value",
+        message: 'Resistance: "lots" is not a quantity in Ω.'
+      }
+    ];
+    const badValueError = (await badValue.json()).error;
+
+    assert.equal(badValueError.code, "invalid-attribute-value");
+    assert.deepEqual(badValueError.issues, issues, "the refused attribute and value are named (#624)");
+
+    const good = (await (
+      await restCreate(ws.readWrite, { ...body, catalogNumber: "DUP-3", primaryCategoryId: ws.resistorsId })
+    ).json()) as Part;
+    const client = await connect(ws.readWrite);
+
+    for (const call of [
+      {
+        name: "create_part",
+        arguments: {
+          ...body,
+          catalogNumber: "DUP-4",
+          primaryCategoryId: ws.resistorsId,
+          attributeValues: { [ws.resistanceId]: "lots" }
+        }
+      },
+      { name: "update_part", arguments: { id: good.id, attributeValues: { [ws.resistanceId]: "lots" } } }
+    ]) {
+      const result = await client.callTool(call);
+
+      assert.equal(result.isError, true, call.name);
+      assert.deepEqual(
+        { code: toolError(result).code, issues: toolError(result).issues },
+        { code: "invalid-attribute-value", issues },
+        call.name
+      );
+    }
+
+    await client.close();
 
     const missing = await restCreate(ws.readWrite, { catalogNumber: "X" });
 

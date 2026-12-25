@@ -130,6 +130,12 @@ async function createQuantityWorkspace(label: string) {
 
   /** Saves the part from its dialog, which submits every attribute as the app displays it. */
   async function saveUnchanged(part: Part) {
+    const result = await submit(part);
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+  }
+
+  async function submit(part: Part, changed: Partial<Record<Key, string>> = {}) {
     const form = new FormData();
 
     form.set("workspaceSlug", workspace.slug);
@@ -141,13 +147,14 @@ async function createQuantityWorkspace(label: string) {
     for (const { attributeId, displayValue } of part.attributeValues) {
       form.set(`attributeValue:${attributeId}`, displayValue);
     }
+    for (const [key, value] of Object.entries(changed)) {
+      form.set(`attributeValue:${attributeIds[key as Key]}`, value);
+    }
 
-    const result = await runInRequest(cookie, () => updatePart(form));
-
-    assert.equal(result.ok, true, JSON.stringify(result));
+    return runInRequest(cookie, () => updatePart(form));
   }
 
-  return { workspace, user, unitId: unitId as string, categoryId: category.id, attributeIds, token, create, stored, saveUnchanged };
+  return { workspace, user, unitId: unitId as string, categoryId: category.id, attributeIds, token, create, stored, saveUnchanged, submit };
 }
 
 describe("a quantity in its attribute's own unit", () => {
@@ -173,6 +180,20 @@ describe("a quantity in its attribute's own unit", () => {
     });
     await ws.saveUnchanged(part);
     assert.deepEqual(await ws.stored(part.id), before);
+  });
+
+  test("the dialog is told every value that was refused, and nothing is saved (#624)", async () => {
+    const ws = await createQuantityWorkspace("refused");
+    const part = await ws.create("REFUSED-1", { tempco: "50", length: "5" });
+    const result = await ws.submit(part, { tempco: "50 ppm", length: "7", slewRate: "fast" });
+
+    assert.ok(!result.ok);
+    assert.equal(result.error, "invalid-attribute-value");
+    assert.deepEqual(result.refusedValues, [
+      { attributeId: ws.attributeIds.tempco, attributeName: "tempco", value: "50 ppm" },
+      { attributeId: ws.attributeIds.slewRate, attributeName: "slewRate", value: "fast" }
+    ]);
+    assert.deepEqual(await ws.stored(part.id), { tempco: ["50", "50 ppm/°C"], length: ["5", "5 m"] });
   });
 
   test("a part is created from values as a datasheet writes them", async () => {

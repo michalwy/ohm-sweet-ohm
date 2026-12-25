@@ -10,10 +10,12 @@ import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
 import {
   createPartForActor,
   deletePartForActor,
+  InvalidAttributeValueError,
   PartInUseError,
   setPartArchivedForActor,
   updatePartForActor,
   type PartFields,
+  type RefusedAttributeValue,
   type SupplierMatchingPayload
 } from "@/server/parts/partMutations";
 import { IGNORE_SUPPLIER_ATTRIBUTE } from "@/server/integrations/matchingKeys";
@@ -28,6 +30,8 @@ export type PartMutationResult =
   | {
       ok: false;
       error: string;
+      /** The values `invalid-attribute-value` refuses (#624). */
+      refusedValues?: RefusedAttributeValue[];
       submittedAt: number;
     };
 
@@ -68,7 +72,7 @@ export async function createPart(
 
     return await getPartResult(id, context.workspace.id);
   } catch (error) {
-    return getFormErrorState(getPartFormError(error));
+    return getPartFormFailure(error);
   }
 }
 
@@ -98,7 +102,7 @@ export async function updatePart(
 
     return await getPartResult(id, context.workspace.id);
   } catch (error) {
-    return getFormErrorState(getPartFormError(error));
+    return getPartFormFailure(error);
   }
 }
 
@@ -190,6 +194,13 @@ function getPartFormFields(formData: FormData): PartFields | null {
     replacedById: formData.has("replacedById")
       ? getOptionalFormValue(formData, "replacedById")
       : undefined
+  };
+}
+
+function getPartFormFailure(error: unknown): PartMutationResult {
+  return {
+    ...getFormErrorState(getPartFormError(error)),
+    ...(error instanceof InvalidAttributeValueError ? { refusedValues: error.refused } : {})
   };
 }
 
@@ -314,7 +325,7 @@ function getFormSuccessState(part: PartsListItem): PartMutationResult {
   };
 }
 
-function getFormErrorState(error: string): PartMutationResult {
+function getFormErrorState(error: string): Extract<PartMutationResult, { ok: false }> {
   return {
     ok: false,
     error,

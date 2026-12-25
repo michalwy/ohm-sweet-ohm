@@ -21,12 +21,12 @@ const errorSchema = z.object({
         .array(
           z.object({
             path: z.string().describe("Dot-separated path of the field in the input; empty for the input itself."),
-            code: z.string().describe("The validation rule that failed."),
+            code: z.string().describe("The validation rule or error code that failed."),
             message: z.string().describe("What is wrong with the field.")
           })
         )
         .optional()
-        .describe("Present for invalid-input: one entry per invalid field."),
+        .describe("Present for invalid-input and invalid-attribute-value: one entry per refused field."),
       details: z
         .record(z.string(), z.string())
         .optional()

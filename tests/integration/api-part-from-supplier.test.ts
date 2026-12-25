@@ -283,6 +283,104 @@ describe("create a part from a supplier catalog number (#510)", () => {
     }
   });
 
+  test("a dry run refuses what the creation refuses, with the same error, and leaves nothing behind (#624)", async () => {
+    const ws = await createWorkspace("from-supplier-refusals");
+    const workspaceId = ws.workspace.id;
+    const outside = await createAttribute({
+      workspaceId,
+      name: "Resistance",
+      type: "QUANTITY",
+      baseUnitSymbol: "Ω"
+    });
+    const shelf = await createPartCategory({ workspaceId, parentId: null, name: "Folder", isAssignable: false });
+    const existing = await fromSupplier(
+      send("POST", "/parts/from-supplier", ws.token, { catalogNumber: "NE555PWR", unitId: ws.unitId })
+    );
+
+    assert.equal(existing.status, 200, await existing.clone().text());
+
+    async function rowsLeft() {
+      const [parts, organizations, roles, matchings] = await Promise.all([
+        prisma.part.count({ where: { workspaceId } }),
+        prisma.organization.findMany({ where: { workspaceId }, select: { name: true }, orderBy: { name: "asc" } }),
+        prisma.organizationRole.count({ where: { organization: { workspaceId } } }),
+        listMatchings(send("GET", "/supplier-matchings", ws.token)).then((response) => response.json())
+      ]);
+
+      return { parts, organizations, roles, matchings };
+    }
+
+    const before = await rowsLeft();
+    const refusals: Array<[string, Record<string, unknown>]> = [
+      ["invalid-attribute-value", { attributeValues: { [ws.supplyId]: "five", [ws.frequencyId]: "5 V" } }],
+      ["invalid-attribute", { attributeValues: { [outside.id]: "10k" } }],
+      ["invalid-unit", { unitId: "no-such-unit" }],
+      ["category-not-found", { primaryCategoryId: "no-such-category" }],
+      ["invalid-category", { primaryCategoryId: shelf.id }],
+      ["invalid-category", { secondaryCategoryId: shelf.id }],
+      ["secondary-without-primary", { primaryCategoryId: null, secondaryCategoryId: ws.timersId }],
+      ["duplicate-categories", { secondaryCategoryId: ws.timersId }],
+      ["invalid-default-location", { defaultLocationId: "no-such-location" }],
+      ["invalid-minimum-stock", { minimumStock: "-1" }],
+      ["invalid-minimum-stock", { minimumStock: "1.5", divisible: false }],
+      ["duplicate-part", { catalogNumber: "NE555PWR", manufacturerName: "TI" }],
+      // Two faults: the creation reports the value before the duplicate.
+      [
+        "invalid-attribute-value",
+        { catalogNumber: "NE555PWR", manufacturerName: "TI", attributeValues: { [ws.supplyId]: "five" } }
+      ]
+    ];
+
+    for (const [code, input] of refusals) {
+      const answer = async (dryRun: boolean) => {
+        const response = await fromSupplier(
+          send("POST", "/parts/from-supplier", ws.token, {
+            catalogNumber: "NE555P",
+            unitId: ws.unitId,
+            manufacturerName: "Nobody Yet",
+            ...input,
+            dryRun
+          })
+        );
+
+        return { status: response.status, body: (await response.json()) as { error?: { code: string } } };
+      };
+      const label = `${code} ${JSON.stringify(input)}`;
+      const dry = await answer(true);
+
+      assert.equal(dry.body.error?.code, code, label);
+      assert.deepEqual(await rowsLeft(), before, `${label}: the dry run wrote something`);
+      assert.deepEqual(await answer(false), dry, `${label}: the creation answers the same`);
+      assert.equal((await rowsLeft()).parts, before.parts, label);
+    }
+
+    const refused = await fromSupplier(
+      send("POST", "/parts/from-supplier", ws.token, {
+        catalogNumber: "NE555P",
+        unitId: ws.unitId,
+        attributeValues: { [ws.supplyId]: "five", [ws.frequencyId]: "5 V" },
+        dryRun: true
+      })
+    );
+    const { error } = (await refused.json()) as { error: { issues: Array<{ path: string }> } };
+
+    assert.deepEqual(
+      [...error.issues].sort((a, b) => a.path.localeCompare(b.path)),
+      [
+        {
+          path: `attributeValues.${ws.frequencyId}`,
+          code: "invalid-attribute-value",
+          message: 'Frequency: "5 V" is not a quantity in Hz.'
+        },
+        {
+          path: `attributeValues.${ws.supplyId}`,
+          code: "invalid-attribute-value",
+          message: 'Supply voltage: "five" is not a quantity in V.'
+        }
+      ].sort((a, b) => a.path.localeCompare(b.path))
+    );
+  });
+
   test("overrides, recordMatching false, and a number the supplier does not have", async () => {
     const ws = await createWorkspace("from-supplier-options");
     const created = await fromSupplier(

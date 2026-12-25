@@ -287,7 +287,7 @@ export const createPartOperation = defineOperation({
 export const createPartFromSupplierOperation = defineOperation({
   name: "create_part_from_supplier",
   description:
-    "Create a part from a supplier catalog number as the add-part dialog does: search the active supplier, apply the stored matchings (list_supplier_matchings) and write the supplier's values; what is left out is listed in warnings. dryRun creates nothing.",
+    "Create a part from a supplier catalog number as the add-part dialog does: search the active supplier, apply the stored matchings (list_supplier_matchings) and write the supplier's values; what is left out is listed in warnings.",
   permission: "parts:write",
   input: z.object({
     catalogNumber: z
@@ -317,7 +317,7 @@ export const createPartFromSupplierOperation = defineOperation({
       .boolean()
       .optional()
       .describe("Record the matching used (default true)."),
-    dryRun: z.boolean().optional().describe("Only return the part that would be created.")
+    dryRun: z.boolean().optional().describe("Create nothing: return the part or error the creation would.")
   }),
   output: z.object({
     partId: z.string().nullable().describe("The new part's id (get_part); null on a dry run."),
@@ -387,7 +387,12 @@ export const createPartsOperation = defineOperation({
           index: z.number().int(),
           ok: z.boolean(),
           partId: z.string().nullable(),
-          error: z.object({ code: z.string(), message: z.string() }).optional(),
+          // Loose: `issues` and `details` pass as the single call gives them (#624). They are not
+          // written out, for the tool list's size budget.
+          error: z
+            .looseObject({ code: z.string(), message: z.string() })
+            .optional()
+            .describe("As the single call's, with issues and details."),
           warnings: z.array(z.unknown()).optional().describe("As create_part_from_supplier's.")
         })
       )

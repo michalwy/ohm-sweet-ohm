@@ -3,12 +3,14 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { requireActorPermission, type WorkspaceActor } from "@/server/access-control/actor";
 import { isPartLifecycleStatus, type PartLifecycleStatus } from "@/lib/partLifecycle";
+import type { InputIssue } from "@/server/api/operations";
 import { workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 import { learnSupplierMatching } from "@/server/integrations/matchingLearning";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 import {
   ensureOrganizationWithRole,
+  normalizeOrganizationName,
   ORGANIZATION_ROLE_MANUFACTURER
 } from "@/server/organizations/organizations";
 import {
@@ -34,7 +36,8 @@ import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
  * `invalid-lifecycle-status`,
  * `invalid-replacement-part` (not a part of the workspace), `part-replacement-loop` (the part would
  * replace itself, directly or through a chain, #629),
- * `invalid-attribute-value`, `invalid-attribute`; anything else is unexpected and rethrown as it is.
+ * `invalid-attribute-value` (an `InvalidAttributeValueError`, which names every refused value),
+ * `invalid-attribute`; anything else is unexpected and rethrown as it is.
  *
  * Part attribute values survive category changes (`docs/agents/inventory.md`): only attributes
  * effective for the part's categories are ever written or cleared, so a value of an attribute that
@@ -108,26 +111,10 @@ export async function createPartForActor(
   requireActorPermission(actor, "parts:write");
 
   const workspaceId = actor.workspace.id;
-
-  await validatePartCategoryAssignment({
+  const { divisible, minimumStock, lifecycleStatus, attributeValueWrites } = await validateNewPart(
     workspaceId,
-    primaryCategoryId: input.primaryCategoryId,
-    secondaryCategoryId: input.secondaryCategoryId
-  });
-  const unit = await validatePartUnit({ workspaceId, unitId: input.unitId });
-  const divisible = input.divisible ?? unit.allowsFraction;
-  const minimumStock = parseMinimumStock(input.minimumStock, divisible);
-  const lifecycleStatus = parseLifecycleStatus(input.lifecycleStatus);
-
-  const attributeValueWrites = await getAttributeValueWrites({
-    workspaceId,
-    primaryCategoryId: input.primaryCategoryId,
-    secondaryCategoryId: input.secondaryCategoryId,
-    attributeValues: input.attributeValues
-  });
-
-  await validateDefaultLocation({ workspaceId, defaultLocationId: input.defaultLocationId });
-
+    input
+  );
   const manufacturer = await ensureOrganizationWithRole({
     workspaceId,
     name: input.manufacturerName,
@@ -187,6 +174,63 @@ export async function createPartForActor(
   } catch (error) {
     throw toPartWriteError(error);
   }
+}
+
+/**
+ * Refuses what `createPartForActor` would refuse for the same input, with the same error, and
+ * writes nothing: a dry run (#624). The duplicate comes last, as it does when the row is written.
+ */
+export async function assertPartCanBeCreated(
+  actor: WorkspaceActor,
+  input: Omit<PartFields, "replacedById"> & { attributeValues: PartAttributeValuesInput }
+): Promise<void> {
+  requireActorPermission(actor, "parts:write");
+
+  const workspaceId = actor.workspace.id;
+
+  await validateNewPart(workspaceId, input);
+
+  const existing = await workspaceDb(workspaceId).part.findFirst({
+    where: {
+      workspaceId,
+      catalogNumber: input.catalogNumber,
+      manufacturer: {
+        normalizedName: normalizeOrganizationName(input.manufacturerName.trim().replace(/\s+/g, " "))
+      }
+    },
+    select: { id: true }
+  });
+
+  if (existing) {
+    throw new Error("duplicate-part");
+  }
+}
+
+/** Every check of a new part's fields, and what they are stored as. Reads only. */
+async function validateNewPart(
+  workspaceId: string,
+  input: PartFields & { attributeValues: PartAttributeValuesInput }
+) {
+  await validatePartCategoryAssignment({
+    workspaceId,
+    primaryCategoryId: input.primaryCategoryId,
+    secondaryCategoryId: input.secondaryCategoryId
+  });
+  const unit = await validatePartUnit({ workspaceId, unitId: input.unitId });
+  const divisible = input.divisible ?? unit.allowsFraction;
+  const minimumStock = parseMinimumStock(input.minimumStock, divisible);
+  const lifecycleStatus = parseLifecycleStatus(input.lifecycleStatus);
+
+  const attributeValueWrites = await getAttributeValueWrites({
+    workspaceId,
+    primaryCategoryId: input.primaryCategoryId,
+    secondaryCategoryId: input.secondaryCategoryId,
+    attributeValues: input.attributeValues
+  });
+
+  await validateDefaultLocation({ workspaceId, defaultLocationId: input.defaultLocationId });
+
+  return { divisible, minimumStock, lifecycleStatus, attributeValueWrites };
 }
 
 /**
@@ -686,6 +730,44 @@ export async function getEffectivePartAttributesForCategories({
   ];
 }
 
+export type RefusedAttributeValue = { attributeId: string; attributeName: string; value: string };
+
+/** Values their attributes cannot take (`invalid-attribute-value`, #624): all of them, not the first. */
+export class InvalidAttributeValueError extends Error {
+  readonly refused: RefusedAttributeValue[];
+  /** Passed on by the API: the attribute's id in the path, its name and the value in the message. */
+  readonly issues: InputIssue[];
+
+  constructor(refused: Array<{ attribute: EffectiveCategoryAttribute["attribute"]; value: string }>) {
+    super("invalid-attribute-value");
+    this.refused = refused.map(({ attribute, value }) => ({
+      attributeId: attribute.id,
+      attributeName: attribute.name,
+      value
+    }));
+    this.issues = refused.map(({ attribute, value }) => ({
+      path: `attributeValues.${attribute.id}`,
+      code: "invalid-attribute-value",
+      message: `${attribute.name}: "${value}" is not ${describeExpectedValue(attribute)}.`
+    }));
+  }
+}
+
+function describeExpectedValue({ type, baseUnitSymbol }: EffectiveCategoryAttribute["attribute"]) {
+  switch (type) {
+    case "QUANTITY":
+      return `a quantity in ${baseUnitSymbol ?? "the attribute's unit"}`;
+    case "NUMBER":
+      return "a number";
+    case "BOOLEAN":
+      return "yes or no";
+    case "CHOICE":
+      return "one of the attribute's options";
+    case "TEXT":
+      return "a text";
+  }
+}
+
 type AttributeValueWrite = {
   attributeId: string;
   data: ReturnType<typeof getPartAttributeValueData> | null;
@@ -727,18 +809,28 @@ async function getAttributeValueWrites({
       ? effectiveAttributes
       : effectiveAttributes.filter((attribute) => values.has(attribute.attribute.id));
 
-  try {
-    return targets.map((effectiveAttribute) => {
-      const rawValue = (values.get(effectiveAttribute.attribute.id) ?? "").trim();
+  const writes: AttributeValueWrite[] = [];
+  const refused: ConstructorParameters<typeof InvalidAttributeValueError>[0] = [];
 
-      return {
-        attributeId: effectiveAttribute.attribute.id,
+  for (const effectiveAttribute of targets) {
+    const { attribute } = effectiveAttribute;
+    const rawValue = (values.get(attribute.id) ?? "").trim();
+
+    try {
+      writes.push({
+        attributeId: attribute.id,
         data: rawValue ? getPartAttributeValueData({ effectiveAttribute, rawValue }) : null
-      };
-    });
-  } catch {
-    throw new Error("invalid-attribute-value");
+      });
+    } catch {
+      refused.push({ attribute, value: rawValue });
+    }
   }
+
+  if (refused.length > 0) {
+    throw new InvalidAttributeValueError(refused);
+  }
+
+  return writes;
 }
 
 function getPartAttributeValueData({
