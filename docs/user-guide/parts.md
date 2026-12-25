@@ -321,7 +321,10 @@ Prices come in two ways:
 
 - **From DigiKey.** When DigiKey is set up in [Integrations](integrations.md), every DigiKey search
   OSO makes (adding a part, looking up a supplier SKU on an order) saves the prices it answers for
-  the parts it names, under the supplier **DigiKey**. Opening a part also asks DigiKey for that
+  the parts it names, under the supplier **DigiKey**. A product is your part when it has the part's
+  catalog number and its manufacturer: the same name, or a DigiKey manufacturer you matched to it when
+  adding parts. When only other manufacturers have a product with that number, no DigiKey price is
+  saved, so a part can stay without one. Opening a part also asks DigiKey for that
   part's prices, and so does **Refresh prices**, but at most once a day per part: within 24 hours
   of the last ask the stored prices are shown as they are. Only members who may add parts make
   DigiKey be asked. Prices are in the currency DigiKey answers in.

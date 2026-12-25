@@ -102,6 +102,9 @@
   size 10), so DigiKey sees nothing new. Prices are read from
   `Products[].ProductVariations[].StandardPricing[]` (`BreakQuantity`, `UnitPrice`) in
   `SearchLocaleUsed.Currency`.
+- **A DigiKey price is saved only for the part's own manufacturer** (the owner, 2026-12-25, #708):
+  `getSupplierProductFinder` (`supplierProductMatch.ts`) finds the product by number **and**
+  manufacturer (name or stored matching), for prices and the lifecycle status alike.
 - TME's `/products/search` answer has no prices. The owner extended the rules to TME on 2026-12-17
   (recorded on #483): on part open or refresh, under the same 24-hour check (per supplier), OSO
   sends the dialog's TME search for the catalog number and then `GET /products/data`
@@ -127,8 +130,7 @@
 - **Only an empty status is written**, and one that is set stays when DigiKey changes it later (the
   owner, 2026-12-25, #630). "Discontinued at Digi-Key" is about DigiKey's own offer, so it is unknown
   (the same decision); so is any text not in the list. TME's status is not read, for the same reason.
-- An existing part is matched by its number **and** its manufacturer (name or stored matching), stricter
-  than prices: a wrong status would stay. It writes a part, so it needs `parts:write`, which a SKU lookup
+- An existing part is matched as for prices (`getSupplierProductFinder`). It writes a part, so it needs `parts:write`, which a SKU lookup
   does not.
 - No live answer with `ProductStatus` has been captured yet: the shape (`{ Id, Status }`) and the texts
   come from other public clients of version 4.

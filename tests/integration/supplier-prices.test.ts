@@ -53,6 +53,9 @@ const digikeyProduct = {
   ]
 };
 
+/** What DigiKey answers a keyword search with; a test that changes it puts it back. */
+let digikeyProducts: Array<typeof digikeyProduct> = [digikeyProduct];
+
 const tmePrices: Record<string, Array<{ amount: number; price: number }>> = {
   NE555P: [
     { amount: 10, price: 0.98 },
@@ -75,7 +78,7 @@ async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
   }
 
   if (url.includes("digikey.com")) {
-    return json({ Products: [digikeyProduct], ProductsCount: 1, SearchLocaleUsed: { Currency: "USD" } });
+    return json({ Products: digikeyProducts, ProductsCount: digikeyProducts.length, SearchLocaleUsed: { Currency: "USD" } });
   }
 
   if (url.startsWith("https://api.tme.eu/auth/token")) {
@@ -320,6 +323,55 @@ describe("supplier price list (#421)", () => {
       await getPrices(request(`${base}/parts/${ws.other.id}/prices`, ws.token), params({ id: ws.other.id }))
     );
     assert.deepEqual(other.prices, []);
+  });
+
+  test("a DigiKey price is saved only from a product of the part's manufacturer, by name or stored matching (#708)", async () => {
+    const ws = await fixture("prices-maker");
+    const by = (maker: string, price: number) => ({
+      ...digikeyProduct,
+      Manufacturer: { Name: maker },
+      ProductVariations: [
+        { DigiKeyProductNumber: `${maker}-ND`, StandardPricing: [{ BreakQuantity: 1, UnitPrice: price }] }
+      ]
+    });
+    const search = async () =>
+      ok(await searchSupplierParts(request(`${base}/supplier-parts?query=NE555P`, ws.token)));
+    const skus = async () =>
+      (
+        await ok<Prices>(await getPrices(request(`${base}/parts/${ws.part.id}/prices`, ws.token), params({ id: ws.part.id })))
+      ).prices.map((entry) => entry.supplierSku);
+
+    try {
+      // Only another manufacturer's product: nothing, by a search or by opening the part.
+      digikeyProducts = [by("STMicroelectronics", 0.1)];
+      await search();
+      const opened = await refreshPartSupplierPrices(ws.actor, ws.part.id);
+      assert.equal(opened.asked, true);
+      assert.deepEqual(await skus(), []);
+
+      digikeyProducts = [by("STMicroelectronics", 0.1), by("Texas Instruments", 0.5)];
+      await search();
+      assert.deepEqual(await skus(), ["Texas Instruments-ND"]);
+
+      // A later answer without the part's manufacturer leaves the stored price.
+      digikeyProducts = [by("National Semiconductor", 0.2)];
+      await search();
+      assert.deepEqual(await skus(), ["Texas Instruments-ND"]);
+
+      await prisma.supplierManufacturerMappingStat.create({
+        data: {
+          workspaceId: ws.workspace.id,
+          provider: "digikey",
+          sourceManufacturerKey: "national semiconductor",
+          targetManufacturerId: ws.part.manufacturerId,
+          score: 1
+        }
+      });
+      await search();
+      assert.deepEqual(await skus(), ["National Semiconductor-ND"]);
+    } finally {
+      digikeyProducts = [digikeyProduct];
+    }
   });
 
   test("opening a part asks DigiKey at most once in 24 hours, never read-only, never without DigiKey set up", async () => {
