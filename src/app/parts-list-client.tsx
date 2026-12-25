@@ -245,6 +245,7 @@ type Copy = {
   archiveError: string;
   archiveInsteadTitle: string;
   archiveInsteadBody: string;
+  archiveInsteadReferencedBody: string;
   archiveInsteadConfirm: string;
   saveChanges: string;
   close: string;
@@ -564,9 +565,11 @@ export function PartsListClient({
   const [editingPart, setEditingPart] = useState<PartsListItem | null>(null);
   const [partPendingDelete, setPartPendingDelete] =
     useState<PartsListItem | null>(null);
-  // A part whose deletion was refused for its stock or history: the dialog offers archiving (#410).
+  // A part whose deletion was refused for its stock or history (#410), or because something refers
+  // to it (#696): the dialog offers archiving.
   const [partToArchiveInstead, setPartToArchiveInstead] =
     useState<PartsListItem | null>(null);
+  const [archiveInsteadIsReferenced, setArchiveInsteadIsReferenced] = useState(false);
   const [partForStockDialog, setPartForStockDialog] = useState<PartsListItem | null>(
     null
   );
@@ -1003,7 +1006,11 @@ export function PartsListClient({
           currentPartsById.get(partPendingDelete?.id ?? "") ?? partPendingDelete ?? editingPart;
         setPartPendingDelete(null);
 
-        if (result.error === "part-has-stock-or-history" && refusedPart) {
+        if (
+          (result.error === "part-has-stock-or-history" || result.error === "part-in-use") &&
+          refusedPart
+        ) {
+          setArchiveInsteadIsReferenced(result.error === "part-in-use");
           setPartToArchiveInstead(refusedPart);
           return;
         }
@@ -2895,7 +2902,7 @@ export function PartsListClient({
       />
 
       <ArchiveInsteadDialog
-        body={copy.archiveInsteadBody}
+        body={archiveInsteadIsReferenced ? copy.archiveInsteadReferencedBody : copy.archiveInsteadBody}
         cancelLabel={copy.cancel}
         closeLabel={copy.close}
         confirmLabel={copy.archiveInsteadConfirm}

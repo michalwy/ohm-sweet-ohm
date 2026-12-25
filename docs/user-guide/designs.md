@@ -102,7 +102,8 @@ A part matches a line item when it satisfies **all** of the line item's matchers
 
 For components that must be a specific part (for example a particular IC), use the
 **pinned part** field to select that part directly. When a part is pinned, the attribute
-matchers are ignored and the line item resolves to exactly that part.
+matchers are ignored and the line item resolves to exactly that part. A part that a line of any
+revision is pinned to cannot be deleted, only archived.
 
 ### Archived Parts
 

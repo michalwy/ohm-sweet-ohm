@@ -53,8 +53,7 @@ with no session and no stream that outlives it (ADR 0030, ADR 0032).
    deletes up to 50 parts after one question (`confirmPartDeletion`):
    - the question lists **every** part of the call, never "and 12 more", each on one line with its
      manufacturer, catalog number and stock; parts already known to be refused stand apart, with the
-     reason, and a part that BOM lines are pinned to says how many lose the pin. When none can be
-     deleted, nothing is asked and the call answers why;
+     reason. When none can be deleted, nothing is asked and the call answers why;
    - `requestState` carries the workspace and the parts as the question showed them. The answer counts
      only for a call with the same workspace and the same parts, and never deletes a part the
      question showed as one that stays: otherwise the question is asked again. This matters because
