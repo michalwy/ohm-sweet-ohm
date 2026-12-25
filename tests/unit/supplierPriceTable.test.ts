@@ -43,3 +43,20 @@ test("different currencies are each named once, above that supplier's breaks", (
   assert.equal(count(html, "PLN"), 1);
   assert.equal(count(html, "EUR"), 1);
 });
+
+test("a long list shows three breaks and offers the rest; hiding a single one is not worth it", () => {
+  const withBreaks = (total: number) => ({
+    ...entry("a", "PLN"),
+    breaks: Array.from({ length: total }, (_, index) => ({ minQuantity: String(index + 1), unitPrice: "1.0000" }))
+  });
+
+  const long = render([withBreaks(10)]);
+  assert.equal(count(long, "1.0000"), 3);
+  assert.match(long, /<button aria-expanded="false"[^>]*>Show 7 more<\/button>/);
+
+  const short = render([withBreaks(4)]);
+  assert.equal(count(short, "1.0000"), 4);
+  assert.doesNotMatch(short, /<button/);
+
+  assert.equal(count(render([withBreaks(5)]), "1.0000"), 3);
+});

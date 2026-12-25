@@ -1,10 +1,13 @@
+import { useState } from "react";
+
 import { DateTimeDisplay } from "@/app/date-display";
 import type { PartSupplierPriceEntry } from "@/server/parts/supplierPrices";
 
 /**
  * The table of a part's supplier prices (#675): each price break on its own row, the quantity on the
  * left and the price on the right. The currency is named once: in the column heading when every
- * supplier uses the same one, otherwise above each supplier's breaks.
+ * supplier uses the same one, otherwise above each supplier's breaks. A long list shows its first
+ * breaks and opens the rest on demand (#682).
  */
 
 const copy = {
@@ -14,8 +17,12 @@ const copy = {
   edit: "Edit",
   manual: "typed in",
   fromQuantity: "From quantity",
-  unitPrice: "Unit price"
+  unitPrice: "Unit price",
+  showMore: (hidden: number) => `Show ${hidden} more`,
+  showLess: "Show less"
 };
+
+const COLLAPSED_BREAKS = 3;
 
 export function SupplierPriceTable({
   prices,
@@ -85,27 +92,44 @@ function PriceBreaks({
   breaks: PartSupplierPriceEntry["breaks"];
   currency: string | null;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  // Hiding a single break would save no room: the button takes its row.
+  const collapsible = breaks.length > COLLAPSED_BREAKS + 1;
+  const shown = collapsible && !expanded ? breaks.slice(0, COLLAPSED_BREAKS) : breaks;
+
   return (
-    <table className="w-full max-w-36 whitespace-nowrap tabular-nums">
-      <thead className={currency ? "text-xs text-[var(--color-text-muted)]" : "sr-only"}>
-        <tr>
-          <th className="font-normal">
-            <span className="sr-only">{copy.fromQuantity}</span>
-          </th>
-          <th className="text-right font-normal">
-            <span className="sr-only">{copy.unitPrice} </span>
-            {currency}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {breaks.map((row) => (
-          <tr key={row.minQuantity}>
-            <td className="pr-3">{row.minQuantity}+</td>
-            <td className="text-right">{row.unitPrice}</td>
+    <>
+      <table className="w-full max-w-36 whitespace-nowrap tabular-nums">
+        <thead className={currency ? "text-xs text-[var(--color-text-muted)]" : "sr-only"}>
+          <tr>
+            <th className="font-normal">
+              <span className="sr-only">{copy.fromQuantity}</span>
+            </th>
+            <th className="text-right font-normal">
+              <span className="sr-only">{copy.unitPrice} </span>
+              {currency}
+            </th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {shown.map((row) => (
+            <tr key={row.minQuantity}>
+              <td className="pr-3">{row.minQuantity}+</td>
+              <td className="text-right">{row.unitPrice}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {collapsible ? (
+        <button
+          aria-expanded={expanded}
+          className="text-xs text-[var(--color-action-primary)] hover:underline"
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? copy.showLess : copy.showMore(breaks.length - COLLAPSED_BREAKS)}
+        </button>
+      ) : null}
+    </>
   );
 }
