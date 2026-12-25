@@ -364,6 +364,13 @@ $db_hint" "$(dflt DATABASE_URL "")"
     ;;
   esac
 
+  # The secret for the supplier credentials (#715): made for a new installation only. On an existing one
+  # it has to come after the update that knows it; the deployment guide has the order.
+  if [ "$is_reconfigure" -eq 0 ]; then
+    set_env OSO_SUPPLIER_CREDENTIALS_SECRET "$(gen_secret)"
+    info "Generated a secret to encrypt supplier credentials with."
+  fi
+
   # Watchtower auto-updates were retired (#250). An install that had them on
   # still carries COMPOSE_PROFILES=autoupdate; the profile no longer starts
   # anything, so clear it, and --remove-orphans below removes its old container.

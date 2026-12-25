@@ -1,7 +1,8 @@
 import "server-only";
 
-import { workspaceDb } from "@/server/db/prisma";
+import type { SupplierCredentials } from "@/server/integrations/credentialEncryption";
 import { readDigiKeyLifecycleStatus } from "@/server/integrations/digikeyLifecycle";
+import { readSupplierCredentials, saveSupplierCredentials } from "@/server/integrations/supplierCredentials";
 import { PART_CATEGORY_PATH_SEPARATOR } from "@/server/parts/categories";
 import type {
   SupplierPartSearchInput,
@@ -32,43 +33,17 @@ export type DigiKeyPartSearchItem = SupplierPartSearchItem;
 type SupplierItemPrices = NonNullable<SupplierPartSearchItem["prices"]>;
 export type DigiKeyPartSearchResult = SupplierPartSearchResult;
 
-export async function getWorkspaceDigiKeyIntegration(workspaceId: string) {
-  return workspaceDb(workspaceId).workspaceDigiKeyIntegration.findUnique({
-    where: {
-      workspaceId
-    },
-    select: {
-      workspaceId: true,
-      clientId: true,
-      clientSecret: true,
-      updatedAt: true
-    }
-  });
+/** The workspace's DigiKey credentials as entered; null when none are stored or they cannot be read. */
+export async function getWorkspaceDigiKeyIntegration(workspaceId: string): Promise<SupplierCredentials | null> {
+  return (await readSupplierCredentials(workspaceId, "DIGIKEY")).credentials;
 }
 
 export async function upsertWorkspaceDigiKeyIntegration(input: {
   workspaceId: string;
   clientId: string;
   clientSecret: string;
-}) {
-  const now = new Date();
-
-  return workspaceDb(input.workspaceId).workspaceDigiKeyIntegration.upsert({
-    where: {
-      workspaceId: input.workspaceId
-    },
-    create: {
-      workspaceId: input.workspaceId,
-      clientId: input.clientId,
-      clientSecret: input.clientSecret,
-      updatedAt: now
-    },
-    update: {
-      clientId: input.clientId,
-      clientSecret: input.clientSecret,
-      updatedAt: now
-    }
-  });
+}): Promise<void> {
+  await saveSupplierCredentials({ ...input, provider: "DIGIKEY" });
 }
 
 export async function searchDigiKeyParts(

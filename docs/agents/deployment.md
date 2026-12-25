@@ -57,7 +57,8 @@ commands; this file has the rules.
   workflow, crosses the deploy / CI-trigger guardrail in `merge-checklist.md`.
 - What a deployment relies on is the image's contract (#550, ADR 0046; #554, ADR 0047):
   `pnpm migrate` is the migration step (Prisma, then the job queue's tables, then the app's
-  restricted database role and its rights) and exits; `DATABASE_URL` names the role that owns the
+  restricted database role and its rights, then the stored supplier credentials, § *Supplier
+  credentials*) and exits; `DATABASE_URL` names the role that owns the
   schema and only that step connects with it, while the web process and the worker connect with the
   app's role (derived from `DATABASE_URL` as `<database>_app`, renamed by `OSO_APP_DATABASE_ROLE`,
   or given whole in `OSO_APP_DATABASE_URL`) and report not ready with any role that row-level
@@ -88,6 +89,13 @@ commands; this file has the rules.
   `provisionDatabaseRoles.ts` is the step. The local stacks (`docker-compose.yml`, the dev overlay)
   get the role the same way, from their start command; without Docker, run `pnpm migrate` once
   before `pnpm dev`.
+
+- **Supplier credentials** (#715, ADR 0052): `OSO_SUPPLIER_CREDENTIALS_SECRET` encrypts them, without it they are
+  stored as entered, and the migration step rewrites what is stored to what the settings ask for. The web
+  process and the migration step need the setting; the worker never reads a credential. Two copies with
+  different settings run side by side in every roll-out, so a new secret is given as
+  `OSO_SUPPLIER_CREDENTIALS_OTHER_SECRET` (read only) before it writes, and encryption is turned off before
+  going back to a release from before the setting. The order is a table in the ADR.
 
 **Keep these in sync** when changing runtime environment variables, the worker command,
 migrations-on-start behavior, or the Dockerfile `runner` target: the prod compose file, the env

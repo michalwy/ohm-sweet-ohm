@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupplierProvider } from "@/generated/prisma/enums";
 import { workspaceDb } from "@/server/db/prisma";
+import { readSupplierCredentials, type StoredSupplierCredentials } from "@/server/integrations/supplierCredentials";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 
 export const supplierProviderToKey: Record<SupplierProvider, SupplierProviderKey> = {
@@ -49,22 +50,22 @@ export async function setWorkspaceActiveSupplierProvider(input: {
 
 /**
  * Whether each supplier integration of the workspace is set up (#352), as Settings → Integrations
- * shows it: a yes or no per supplier, true when both its client id and its secret are saved. The
- * credentials themselves are read only to test them for emptiness and never leave this function.
+ * shows it: a yes or no per supplier, true when both its client id and its secret are saved and can
+ * be read. The credentials themselves are read only to test them for emptiness and never leave this
+ * function.
  */
 export async function getWorkspaceSupplierIntegrationStatus(workspaceId: string): Promise<{
   activeProvider: SupplierProviderKey | null;
   digikey: boolean;
   tme: boolean;
 }> {
-  const credentialSelect = { clientId: true, clientSecret: true } as const;
   const [workspace, digikey, tme] = await Promise.all([
     workspaceDb(workspaceId).workspace.findUnique({ where: { id: workspaceId }, select: { activeSupplierProvider: true } }),
-    workspaceDb(workspaceId).workspaceDigiKeyIntegration.findUnique({ where: { workspaceId }, select: credentialSelect }),
-    workspaceDb(workspaceId).workspaceTmeIntegration.findUnique({ where: { workspaceId }, select: credentialSelect })
+    readSupplierCredentials(workspaceId, "DIGIKEY"),
+    readSupplierCredentials(workspaceId, "TME")
   ]);
-  const isSet = (row: { clientId: string; clientSecret: string } | null) =>
-    Boolean(row?.clientId.trim() && row.clientSecret.trim());
+  const isSet = ({ credentials }: StoredSupplierCredentials) =>
+    Boolean(credentials?.clientId.trim() && credentials.clientSecret.trim());
 
   return {
     activeProvider: workspace?.activeSupplierProvider
