@@ -10,10 +10,10 @@ export const FEEDBACK_ATTACHMENT_NAME_MAX = 200;
 
 /**
  * What the files of one report sent over MCP may weigh together, before base64 (#644). Lower than the
- * dialog's limit, because the files travel inside the call: base64 makes 4,000,000 characters of
- * them, and the MCP server reads at most 4 MiB of one call.
+ * dialog's limit, because the files travel inside the call: base64 makes 8,000,000 characters of
+ * them, and the MCP server reads at most 8 MiB of one call (`MCP_CALL_MAX_BYTES`).
  */
-export const FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES = 3_000_000;
+export const FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES = 6_000_000;
 
 /**
  * Quotas over time (#536), so the files a reporter, or every reporter together, may leave in the

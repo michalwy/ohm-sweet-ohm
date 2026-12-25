@@ -30,13 +30,13 @@ describe("feedback attachments (#515)", () => {
     assert.equal(attachmentLimitError([0]), "feedback-attachment-empty");
   });
 
-  test("over MCP at most 3,000,000 bytes together, in one file or several (#644)", () => {
-    assert.equal(FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES, 3_000_000);
+  test("over MCP at most 6,000,000 bytes together, in one file or several (#644)", () => {
+    assert.equal(FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES, 6_000_000);
     assert.equal(mcpAttachmentLimitError([]), null);
-    assert.equal(mcpAttachmentLimitError([3_000_000]), null);
-    assert.equal(mcpAttachmentLimitError([1_000_000, 2_000_000]), null);
-    assert.equal(mcpAttachmentLimitError([3_000_001]), "feedback-attachments-over-mcp-limit");
-    assert.equal(mcpAttachmentLimitError([1_000_000, 2_000_000, 1]), "feedback-attachments-over-mcp-limit");
+    assert.equal(mcpAttachmentLimitError([6_000_000]), null);
+    assert.equal(mcpAttachmentLimitError([1_000_000, 5_000_000]), null);
+    assert.equal(mcpAttachmentLimitError([6_000_001]), "feedback-attachments-over-mcp-limit");
+    assert.equal(mcpAttachmentLimitError([1_000_000, 5_000_000, 1]), "feedback-attachments-over-mcp-limit");
   });
 
   test("a file is an image only when its bytes are one", () => {

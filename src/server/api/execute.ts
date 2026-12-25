@@ -227,7 +227,7 @@ function getDomainErrorCode(error: unknown): string | null {
 const domainErrorMessages: Record<string, string> = {
   // The files of a report sent over MCP (#644, FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES).
   "feedback-attachments-over-mcp-limit":
-    "The files can be at most 3,000,000 bytes together when sent this way, counted before base64. Nothing was saved. Send fewer or smaller files, or attach them in the app's Send feedback dialog.",
+    "The files can be at most 6,000,000 bytes together when sent this way, counted before base64. Nothing was saved. Send fewer or smaller files, or attach them in the app's Send feedback dialog.",
   // External identity mode (ADR 0045 § 6): a grant is presented only in the browser.
   "workspace-grant-required":
     "This installation creates a workspace only in the browser, with a grant from its sign-in provider; it cannot be created through the API or MCP."

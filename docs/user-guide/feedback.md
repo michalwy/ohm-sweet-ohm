@@ -61,7 +61,7 @@ dialog, at most **10 MB each** and **20 MB together**. Files can be attached onl
 administrator can open them. A picture (PNG, JPEG, WebP or GIF) is shown to them as a picture; any
 other file is only downloaded.
 
-Through MCP, `send_feedback` takes files as base64 (`attachments`): up to 5, at most **3,000,000
+Through MCP, `send_feedback` takes files as base64 (`attachments`): up to 5, at most **6,000,000
 bytes** together, counted before base64. When they are over that, the report is not sent and the
 answer says so; larger files go through the dialog.
 

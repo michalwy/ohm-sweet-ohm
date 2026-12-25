@@ -87,7 +87,14 @@ import {
   readElicitation,
   supplyExchangeRate
 } from "@/server/mcp/elicitation";
+import {
+  MCP_CALL_MAX_BYTES,
+  MCP_LARGE_CALLS_AT_ONCE,
+  mcpCallRefused,
+  readMcpCall
+} from "@/server/mcp/requestBody";
 import { splitWorkspaceArgument, withWorkspaceArgument } from "@/server/mcp/workspaceArgument";
+import { createConcurrencyGate } from "@/server/feedback/feedbackAttachmentPolicy";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 /**
@@ -122,6 +129,9 @@ import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
  * (#350) from the same folder (`skills.ts`). A client that does not load skills still gets every
  * tool; the skills only describe workflows over them.
  */
+
+/** The large calls this copy of the app is handling (#644). */
+const largeCalls = createConcurrencyGate(MCP_LARGE_CALLS_AT_ONCE);
 
 const SERVER_INFO = { name: "ohm-sweet-ohm", title: "OhmSweetOhm" };
 
@@ -174,7 +184,25 @@ export async function handleMcpRequest(
     : feedbackOffered;
   const caller: McpCaller = { ...connection, tools: offered, skills: await getMcpSkills() };
 
-  if (await isLegacyRequest(request)) {
+  // Read only now, so that nobody without a valid token has a body held (#644).
+  const body = await readMcpCall(request, largeCalls);
+
+  if (!body.ok) {
+    return mcpCallRefused(body.reason);
+  }
+
+  try {
+    return await serveMcpCall(
+      new Request(request.url, { method: "POST", headers: request.headers, body: body.bytes, signal: request.signal }),
+      caller
+    );
+  } finally {
+    body.release();
+  }
+}
+
+async function serveMcpCall(request: Request, caller: McpCaller): Promise<Response> {
+  if (await isLegacyRequest(request, undefined, { maxRequestBodySize: MCP_CALL_MAX_BYTES })) {
     return serveLegacyRequest(request, caller);
   }
 
@@ -214,7 +242,7 @@ const modernHandler = createMcpHandler(
 
     return createMcpServer(caller, caller.tools, caller.skills);
   },
-  { legacy: "reject" }
+  { legacy: "reject", maxRequestBodySize: MCP_CALL_MAX_BYTES }
 );
 
 /**
@@ -226,7 +254,8 @@ async function serveLegacyRequest(request: Request, caller: McpCaller) {
   const server = createMcpServer(caller, caller.tools, caller.skills);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
-    enableJsonResponse: true
+    enableJsonResponse: true,
+    maxRequestBodySize: MCP_CALL_MAX_BYTES
   });
 
   await server.connect(transport);
