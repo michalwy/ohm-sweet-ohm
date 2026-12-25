@@ -24,6 +24,11 @@ export const FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES = 3_000_000;
 export const FEEDBACK_ATTACHMENT_USER_DAILY_BYTES = 60 * 1024 * 1024;
 export const FEEDBACK_ATTACHMENT_PENDING_MAX_BYTES = 200 * 1024 * 1024;
 
+/** A file's size for people, in the units of the limits above (1 MB is 1,048,576 bytes). */
+export function formatFileSize(bytes: number): string {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 /** How many uploads the instance reads at once (#536); one more is answered "try again" unread. */
 export const FEEDBACK_UPLOAD_CONCURRENCY = 2;
 

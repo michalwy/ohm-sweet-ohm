@@ -1,3 +1,5 @@
+import type { FeedbackCommentAuthor, ReporterStatus } from "@/server/feedback/feedbackPolicy";
+
 /** User-facing copy of "Send feedback" (#325), in one place so it can be localized later. */
 export const feedbackCopy = {
   open: "Send feedback",
@@ -42,17 +44,27 @@ export const feedbackCopy = {
     "The feedback you sent while signed in, latest activity first. The people who run OhmSweetOhm may ask you something here; you can answer, and reopen a report within 30 days of it being done or closed.",
   backToWorkspaces: "Workspaces",
   backToMyFeedback: "My feedback",
-  noReports: "You have not sent any feedback while signed in.",
-  columnSent: "Sent",
+  noReports:
+    "Here you follow what became of the feedback you sent while signed in, and answer when you are asked something. You have not sent any yet.",
+  /** Only where accounts are kept outside this installation (#652). */
+  sentFromHere:
+    "This page lists the reports you sent from here. If you also use OhmSweetOhm at another address, what you sent there is listed there.",
+  columnReport: "Report",
   columnKind: "Kind",
   columnStatus: "Status",
-  columnMessage: "Message",
-  newReply: "New reply",
+  columnLastChange: "Last change",
+  sentAt: "Sent",
+  /** On a report where the other side wrote last. The app does not know whether it was read. */
+  reply: "Reply",
+  /** On a report that came through MCP, as the server marked it. */
+  viaAssistant: "Sent through an assistant",
   reportTitle: (kind: string) => `Your ${kind.toLowerCase()}`,
   yourMessage: "What you sent",
+  sentFiles: "Files",
   conversation: "Conversation",
+  assistantNote: "Answers from Support may be written by an AI assistant.",
   noComments: "No replies yet.",
-  author: { reporter: "You", admin: "OhmSweetOhm" } as Record<string, string>,
+  author: { reporter: "You", admin: "Support" } satisfies Record<FeedbackCommentAuthor, string>,
   reopenedMark: "Reopened",
   status: {
     new: "New",
@@ -62,19 +74,26 @@ export const feedbackCopy = {
     fix_ready: "Fix ready, awaiting release",
     done: "Done",
     closed: "Closed without change"
-  } as Record<string, string>,
-  statusHelp: {
-    waiting: "They asked you something: answer below.",
-    fix_ready: "A fix is ready and reaches this instance with its next update.",
-    done: "The fix runs here now.",
-    closed: "Closed without a change."
-  } as Record<string, string>,
+  } satisfies Record<ReporterStatus, string>,
+  /** What each status means, on the report's page; `reportStatusSentence` picks it (#651). */
+  statusSentence: {
+    new: "Nobody has looked at it yet.",
+    accepted: "It was read and is on our list.",
+    in_progress: "Somebody is working on it.",
+    waiting: "There is a question for you below.",
+    fix_ready: "It reaches you with the next update.",
+    done: "It is settled. If something was changed, it is in the version you use.",
+    closed: "The conversation says why."
+  } satisfies Record<ReporterStatus, string>,
   commentLabel: "Your comment",
   commentSend: "Send comment",
   reopenLabel: "What is still wrong?",
   reopenSend: "Reopen",
-  reopenUntil: (date: string) => `You can reopen it until ${date}.`,
-  reopenExpired: "It can no longer be reopened. Send new feedback that mentions this one.",
+  reopenUntil: "You can reopen it until",
+  reopenExpired: "It can no longer be reopened. If something is still wrong, send new feedback that names this report.",
+  followUpOpen: "Send new feedback about it",
+  /** What the form starts with then: enough for the other side to find the old report. */
+  followUpMessage: (excerpt: string, id: string) => `About my earlier report "${excerpt}" (${id}):\n\n`,
   actionErrors: {
     "not-signed-in": "Sign in again.",
     "feedback-not-found": "This report no longer exists.",

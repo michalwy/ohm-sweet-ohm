@@ -2,7 +2,8 @@
 
 - **Desktop only.** Do not design, implement or test mobile layouts, responsive mobile breakpoints,
   mobile navigation patterns or mobile-specific fallbacks unless a future product decision reverses
-  this.
+  this. One such decision: the reporter's own feedback pages (`src/app/feedback/`) are usable at the width
+  of a phone (#652).
 - Use modal dialogs for list actions such as adding, editing and similar focused workflows.
 - Build dialogs with the shared `src/app/dialog-shell.tsx` primitives. Do not duplicate the dialog
   header, close button, viewport constraint or default-tab height behavior in feature components;

@@ -15,7 +15,7 @@ export function MyFeedbackLayout({
 }) {
   return (
     <main className="min-h-screen bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
-      <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col px-6 py-6">
+      <div className="mx-auto flex min-h-screen w-full max-w-5xl flex-col px-4 py-6 sm:px-6">
         <header className="flex min-h-14 items-center justify-between gap-4 border-b border-[var(--color-border)] pb-4">
           <Link
             className="text-sm font-medium text-[var(--color-text-secondary)] underline-offset-2 hover:underline"
@@ -32,4 +32,4 @@ export function MyFeedbackLayout({
 }
 
 export const myFeedbackCardClass =
-  "rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-5 shadow-sm";
+  "rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-4 shadow-sm sm:p-5";

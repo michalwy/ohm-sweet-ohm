@@ -3,15 +3,19 @@ import { notFound, redirect } from "next/navigation";
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
 import { MyFeedbackActions } from "@/app/feedback/my-feedback-actions";
 import { MyFeedbackLayout, myFeedbackCardClass } from "@/app/feedback/my-feedback-layout";
+import { ReportStatus, reportStatusSentence } from "@/app/feedback/report-status";
+import { LocalTime } from "@/app/local-time";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getMyFeedback } from "@/server/feedback/feedbackConversation";
+import { formatFileSize } from "@/server/feedback/feedbackAttachmentPolicy";
+import { feedbackExcerpt } from "@/server/feedback/feedbackPolicy";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
 
 /**
- * One of the signed-in user's own reports (#514): what they sent, its status as they see it, the
- * conversation, and a comment box or Reopen. Anybody else's report is "page not found".
+ * One of the signed-in user's own reports (#514, #651): what they sent, its status as they see it and
+ * what that means, the conversation, and a comment box, Reopen or a new report about it. Anybody else's report is "page not found".
  */
 export default async function MyFeedbackReportPage({ params }: { params: Promise<{ feedbackId: string }> }) {
   // Off (#546), feedback pages do not exist; stored reports are kept for when it is turned on.
@@ -32,15 +36,18 @@ export default async function MyFeedbackReportPage({ params }: { params: Promise
     notFound();
   }
 
-  const help = copy.statusHelp[report.status];
+  const sentence = reportStatusSentence(report.status, report.comments);
 
   return (
     <MyFeedbackLayout backHref="/feedback" backLabel={copy.backToMyFeedback}>
       <div className="py-6">
         <h1 className="text-2xl font-semibold tracking-normal">{copy.reportTitle(copy.kinds[report.kind])}</h1>
-        <p className="mt-1 text-sm leading-6 text-[var(--color-text-secondary)]">
-          {report.createdAt.toISOString().slice(0, 10)} · {copy.status[report.status]}
-          {help ? ` · ${help}` : ""}
+        <p className="mt-1 text-sm leading-6 text-[var(--color-text-muted)]">
+          {copy.sentAt} <LocalTime value={report.createdAt.toISOString()} />
+          {report.source === "mcp" ? ` · ${copy.viaAssistant}` : ""}
+        </p>
+        <p className="mt-2 text-sm leading-6 text-[var(--color-text-secondary)]">
+          <ReportStatus status={report.status} /> {sentence}
         </p>
       </div>
       <div className="grid gap-6">
@@ -48,12 +55,25 @@ export default async function MyFeedbackReportPage({ params }: { params: Promise
           <h2 id="my-feedback-message" className="mb-3 text-lg font-semibold">
             {copy.yourMessage}
           </h2>
-          <p className="text-sm leading-6 whitespace-pre-wrap">{report.message}</p>
+          <p className="text-sm leading-6 break-words whitespace-pre-wrap">{report.message}</p>
+          {report.files.length > 0 ? (
+            <>
+              <h3 className="mt-4 mb-1 text-sm font-semibold">{copy.sentFiles}</h3>
+              <ul className="grid gap-1 text-sm text-[var(--color-text-secondary)]">
+                {report.files.map((file, index) => (
+                  <li key={index} className="break-words">
+                    {file.name} · {formatFileSize(file.size)}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
         </section>
         <section aria-labelledby="my-feedback-conversation" className={myFeedbackCardClass}>
-          <h2 id="my-feedback-conversation" className="mb-3 text-lg font-semibold">
+          <h2 id="my-feedback-conversation" className="text-lg font-semibold">
             {copy.conversation}
           </h2>
+          <p className="mt-1 mb-3 text-xs text-[var(--color-text-muted)]">{copy.assistantNote}</p>
           {report.comments.length === 0 ? (
             <p className="mb-4 text-sm text-[var(--color-text-muted)]">{copy.noComments}</p>
           ) : (
@@ -63,9 +83,9 @@ export default async function MyFeedbackReportPage({ params }: { params: Promise
                   <p className="mb-1 text-xs text-[var(--color-text-muted)]">
                     {copy.author[comment.author]}
                     {comment.kind === "reopened" ? ` · ${copy.reopenedMark}` : ""} ·{" "}
-                    {comment.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC
+                    <LocalTime value={comment.createdAt.toISOString()} />
                   </p>
-                  <p className="text-sm leading-6 whitespace-pre-wrap">{comment.body}</p>
+                  <p className="text-sm leading-6 break-words whitespace-pre-wrap">{comment.body}</p>
                 </li>
               ))}
             </ol>
@@ -74,7 +94,8 @@ export default async function MyFeedbackReportPage({ params }: { params: Promise
             canComment={report.canComment}
             canReopen={report.canReopen}
             feedbackId={report.id}
-            reopenUntil={report.reopenUntil?.toISOString().slice(0, 10) ?? null}
+            followUpMessage={copy.followUpMessage(feedbackExcerpt(report.message, 80), report.id)}
+            reopenUntil={report.reopenUntil?.toISOString() ?? null}
           />
         </section>
       </div>

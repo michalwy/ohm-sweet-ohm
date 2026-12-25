@@ -155,6 +155,13 @@ export function normalizeFixCommit(input: { sha?: string; committedAt?: string }
 }
 
 export const FEEDBACK_MESSAGE_MAX = 4000;
+
+/** The start of a message on one line, cut to `max` characters with an ellipsis, for a list. */
+export function feedbackExcerpt(message: string, max = 120): string {
+  const characters = [...message.replace(/\s+/g, " ").trim()];
+
+  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : characters.join("");
+}
 export const FEEDBACK_ISSUE_URL_MAX = 300;
 export const FEEDBACK_RECENT_ERRORS_MAX = 5;
 

@@ -83,25 +83,36 @@ What you send **signed in** is listed under **My feedback** — in the workspace
 **Send feedback**, on the **Workspaces** screen, and in the confirmation after sending. A report sent
 without signing in cannot be followed.
 
-Each report shows its status:
+The list has the report (the start of your message, and when you sent it), its kind, its status and
+its last change, with the newest activity first; a click anywhere in a row opens the report. A report
+an assistant sent for you says so, and **Reply** marks one where the last word is not yours. **Send
+feedback** is on this page too. Times are in your own time zone. Where you sign in through an
+external sign-in provider, you may use OhmSweetOhm at another address as well: the page lists the
+reports you sent from this one.
+
+Each report shows its status, and its page says what the status means:
 
 | Status | Means |
 |---|---|
-| New | not looked at yet |
-| Accepted | it was read and is on the list of things to do |
-| In progress | someone works on it |
-| Waiting on you | you were asked something: answer in the report |
-| Fix ready, awaiting release | it is fixed, and the fix reaches this instance with its next update |
-| Done | the fix runs on this instance now |
-| Closed without change | nothing will change, for example because it is not a problem |
+| New | Nobody has looked at it yet. |
+| Accepted | It was read and is on our list. |
+| In progress | Somebody is working on it. |
+| Waiting on you | There is a question for you below. |
+| Fix ready, awaiting release | It reaches you with the next update. |
+| Done | It is settled. If something was changed, it is in the version you use. |
+| Closed without change | The conversation says why. (Said only when somebody wrote to you there.) |
 
-Open a report to read the conversation and write a comment; **New reply** in the list marks a report
-with an answer you have not seen. A comment you write is read by the administrator like a new
-report, and answering a question returns the report to where it was.
+**Waiting on you** is the only one in amber: it is your move.
+
+A report's page shows what you sent, the names and sizes of your files (they cannot be downloaded
+again), and the conversation between **You** and **Support**. Answers from Support may be written by
+an AI assistant. A comment you write is read by the administrator like a new report, and answering a
+question returns the report to where it was.
 
 A report that is **Done** or **Closed without change** takes no more comments, but you can
-**Reopen** it within 30 days, saying what is still wrong: it starts again as **New**. After that,
-send new feedback that mentions the old one.
+**Reopen** it within 30 days, saying what is still wrong: it starts again as **New**. The page says
+until when. After that, **Send new feedback about it** opens the form with a line that names the old
+report.
 
 An assistant can do the same through MCP: `list_my_feedback`, `get_my_feedback`,
 `comment_on_my_feedback` and `reopen_my_feedback`, on a read-only connection too.

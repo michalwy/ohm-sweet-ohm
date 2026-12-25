@@ -6,10 +6,12 @@ import { prisma, type InstanceTransaction } from "@/server/db/prisma";
 import { notifyNewFeedback } from "./feedbackNotify";
 import {
   FEEDBACK_COMMENT_MAX,
+  feedbackContextSchema,
   reporterActions,
   statusAfterAdminComment,
   statusAfterReporterComment,
   type FeedbackKind,
+  type FeedbackSource,
   type FeedbackStatus,
   type ReporterStatus
 } from "./feedbackPolicy";
@@ -95,9 +97,13 @@ export type MyFeedbackSummary = {
   updatedAt: Date;
   /** Who wrote last; "admin" means there is an answer to read. */
   lastCommentBy: "reporter" | "admin" | null;
+  /** How it was sent, as the server marked it (#352). */
+  source: FeedbackSource;
 };
 
 export type MyFeedbackDetail = MyFeedbackSummary & {
+  /** The files sent with it, by name and size (#651); a reporter does not get them back (ADR 0042). */
+  files: { name: string; size: number }[];
   comments: FeedbackCommentView[];
   canComment: boolean;
   canReopen: boolean;
@@ -126,15 +132,22 @@ export async function listMyFeedback(
   requireFeedbackEnabled();
 
   const build = getBuildCommitDate();
-  const [rows, total] = await Promise.all([
+  const [rows, throughMcp, total] = await Promise.all([
     prisma.feedbackReport.findMany({
       where: { userId },
       select: reporterSelect,
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       take: limit
     }),
+    // Asked as a filter, so that no report's whole context is read for one word of it.
+    prisma.feedbackReport.findMany({
+      where: { userId, context: { path: ["source"], equals: "mcp" } },
+      select: { id: true }
+    }),
     prisma.feedbackReport.count({ where: { userId } })
   ]);
+
+  const sentThroughMcp = new Set(throughMcp.map((row) => row.id));
 
   return {
     reports: rows.map((row) => ({
@@ -144,7 +157,8 @@ export async function listMyFeedback(
       status: reporterActions(row, build, now).status,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      lastCommentBy: row.lastCommentBy
+      lastCommentBy: row.lastCommentBy,
+      source: sentThroughMcp.has(row.id) ? "mcp" : "app"
     })),
     total
   };
@@ -158,6 +172,11 @@ export async function getMyFeedback(userId: string, reportId: string, now: Date 
     where: { id: reportId, userId },
     select: {
       ...reporterSelect,
+      context: true,
+      attachments: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { fileName: true, size: true }
+      },
       comments: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, author: true, kind: true, body: true, createdAt: true }
@@ -179,6 +198,8 @@ export async function getMyFeedback(userId: string, reportId: string, now: Date 
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     lastCommentBy: row.lastCommentBy,
+    source: feedbackContextSchema.parse(row.context ?? {}).source ?? "app",
+    files: row.attachments.map((file) => ({ name: file.fileName, size: file.size })),
     comments: row.comments,
     canComment: actions.canComment,
     canReopen: actions.canReopen,

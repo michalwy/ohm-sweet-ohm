@@ -192,6 +192,29 @@ describe("following a feedback report (#514)", () => {
     assert.equal(JSON.stringify(await getMyFeedback(owner.id, reportId)).includes("neighbour"), false);
   });
 
+  test("a reporter sees the files they sent by name and size, and which way each report was sent", async () => {
+    const { owner } = await createApiTestWorkspace("conversation-files");
+    const send = (message: string, extra: object) =>
+      submitFeedback({ userId: owner.id, clientKey: "x", submission: { kind: "problem", message }, ...extra });
+
+    await send("From the app", { attachments: [{ name: "notes.txt", bytes: new Uint8Array(3000) }] });
+    await send("From an assistant", { source: "mcp" });
+
+    const { reports } = await listMyFeedback(owner.id);
+    assert.deepEqual(
+      new Map(reports.map((report) => [report.message, report.source])),
+      new Map([["From an assistant", "mcp"], ["From the app", "app"]])
+    );
+
+    const fromApp = await getMyFeedback(owner.id, reports.find((report) => report.source === "app")!.id);
+    assert.deepEqual(fromApp.files, [{ name: "notes.txt", size: 3000 }]);
+    assert.equal(fromApp.source, "app");
+
+    const fromMcp = await getMyFeedback(owner.id, reports.find((report) => report.source === "mcp")!.id);
+    assert.deepEqual(fromMcp.files, []);
+    assert.equal(fromMcp.source, "mcp");
+  });
+
   test("over MCP a reporter follows their report and an administrator comments", async () => {
     const { workspace, admin } = await createAdmin();
     const { owner, workspace: reporterWorkspace, reportId } = await sendReport("conversation-mcp");
