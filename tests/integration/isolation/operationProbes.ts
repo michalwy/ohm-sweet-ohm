@@ -30,6 +30,12 @@ export type ProbeSpec = {
   input: (context: ProbeContext) => Record<string, unknown>;
   /** Refusal codes besides "…-not-found" and "permission-denied" this probe may get, with why. */
   refusals?: Record<string, string>;
+  /**
+   * For an operation that answers one result per id it was sent (#687): why the id may stand in the
+   * answer. Only a result that says `part-not-found`, and nothing else, about an id of this very
+   * call has that id set aside; everything else in the answer is judged as for any probe.
+   */
+  notFoundResults?: string;
 };
 
 export type OperationIsolation = {
@@ -273,6 +279,10 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     replacedById: id("part2Id")
   })),
   delete_part: probe(({ id }) => ({ id: id("part2Id") })),
+  delete_parts: probes({
+    input: ({ id }) => ({ ids: [id("part2Id")] }),
+    notFoundResults: "each result names the id it is about, as the caller sent it (#687)"
+  }),
   list_low_stock_parts: probe(() => ({})),
   get_part_prices: probe(({ id }) => ({ id: id("partId") })),
   refresh_part_prices: probe(({ id }) => ({ id: id("partId") })),

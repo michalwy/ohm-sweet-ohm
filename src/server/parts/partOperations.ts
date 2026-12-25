@@ -439,6 +439,34 @@ export const deletePartOperation = defineOperation({
   output: z.object({ id: z.string().describe("The deleted part's id.") })
 });
 
+/** The most parts `delete_parts` takes in one call, as `create_parts` does (#687). */
+export const DELETE_PARTS_MAX_ITEMS = 50;
+
+/**
+ * `delete_parts` (#687): up to 50 parts in one call, each deleted on its own as `delete_part` would
+ * delete it. Over MCP one question lists them all (`confirmPartDeletion`, `elicitation.ts`). What a
+ * refusal means is described by `delete_part` and not repeated, for the tool list's size budget.
+ */
+export const deletePartsOperation = defineOperation({
+  name: "delete_parts",
+  description: `Delete up to ${DELETE_PARTS_MAX_ITEMS} parts, each as delete_part would: a refused one does not stop the rest. First show the user the full list (manufacturer, catalog number, stock) and get their yes.`,
+  permission: "parts:write",
+  input: z.object({ ids: z.array(z.string().min(1)).min(1).max(DELETE_PARTS_MAX_ITEMS) }),
+  output: z.object({
+    deleted: z.number().int(),
+    results: z
+      .array(
+        z.object({
+          id: z.string(),
+          ok: z.boolean(),
+          // Loose, as in `create_parts`: `details` passes as the single call gives it.
+          error: z.looseObject({ code: z.string(), message: z.string() }).optional().describe("As delete_part's.")
+        })
+      )
+      .describe("One per part, in order.")
+  })
+});
+
 const quantity = (what: string) => z.string().describe(`${what}, a decimal string.`);
 
 export const listLowStockPartsOperation = defineOperation({

@@ -20,6 +20,7 @@ import {
   createPartFromSupplierOperation,
   createPartOperation,
   deletePartOperation,
+  deletePartsOperation,
   getPartOperation,
   listLowStockPartsOperation,
   listPartsOperation,
@@ -165,6 +166,28 @@ export const listLowStockPartsImplementation = implementOperation(
 
 export const deletePartImplementation = implementOperation(deletePartOperation, (actor, input) =>
   deletePartForActor(actor, input.id)
+);
+
+/**
+ * Up to 50 parts in one call (#687). Each runs as its own `delete_part` call, with the same checks,
+ * made when its turn comes, and the same errors, so a refused part leaves the others to be deleted.
+ * An id sent twice is handled once.
+ */
+export const deletePartsImplementation = implementOperation(
+  deletePartsOperation,
+  async (actor, input) => {
+    const results = [];
+    let deleted = 0;
+
+    for (const id of new Set(input.ids)) {
+      const outcome = await executeOperation(actor, deletePartImplementation, { id });
+
+      deleted += outcome.ok ? 1 : 0;
+      results.push(outcome.ok ? { id, ok: true } : { id, ok: false, error: outcome.error });
+    }
+
+    return { deleted, results };
+  }
 );
 
 /** One part as the parts list shows it, or `part-not-found` (also for another workspace's part). */

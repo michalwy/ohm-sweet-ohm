@@ -47,8 +47,9 @@ DigiKey/TME credentials are never exposed.
   `src/server/mcp/elicitation.ts`): a client that declares elicitation is asked for a missing exchange
   rate, for the location of a received part line without one, and to confirm a tool in
   `CONFIRMED_TOOLS`; every other client gets the plain result. A new tool that deletes something or
-  ends it for good goes on that list, and `tests/integration/mcp-elicitation.test.ts` calls it. A new
-  situation that asks is a product decision for the owner, never a thread's.
+  ends it for good goes on that list, and `tests/integration/mcp-elicitation.test.ts` calls it. One
+  that does so to several records at once lists them all in its question and ties the answer to them
+  (`confirmPartDeletion`, #687, ADR 0044 point 6). A new situation that asks is a product decision for the owner, never a thread's.
 
 ### How `/api/mcp` serves two protocol generations
 

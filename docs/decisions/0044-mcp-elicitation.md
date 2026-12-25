@@ -35,7 +35,7 @@ with no session and no stream that outlives it (ADR 0030, ADR 0032).
      stock, preselecting the part's default location, else the workspace's;
    - a tool in `CONFIRMED_TOOLS` — one that deletes something or ends it for good — asks for a
      confirmation before it runs. Declined, cancelled or left unticked, it answers
-     `declined-by-user` and runs nothing.
+     `declined-by-user` and runs nothing. `delete_parts` asks once for a whole call (point 6).
 3. **A call that would be refused anyway asks nothing**: the caller must hold the operation's
    permission and the input must be valid before a question is asked.
 4. **Declining never leaves a partial change**: a declined confirmation runs nothing; a declined
@@ -49,6 +49,20 @@ with no session and no stream that outlives it (ADR 0030, ADR 0032).
    *Amended by [ADR 0046](0046-several-copies-and-updates-without-a-stop.md) (#550):* the key is
    now derived from `BETTER_AUTH_SECRET` (HKDF), still with no new setting, so that every copy of
    the app accepts what another signed and a restart no longer drops a call in progress.
+6. **A confirmation that lists records is tied to them** (*added 2026-12-25, #687*). `delete_parts`
+   deletes up to 50 parts after one question (`confirmPartDeletion`):
+   - the question lists **every** part of the call, never "and 12 more", each on one line with its
+     manufacturer, catalog number and stock; parts already known to be refused stand apart, with the
+     reason. When none can be deleted, nothing is asked and the call answers why;
+   - `requestState` carries the workspace and the parts as the question showed them. The answer counts
+     only for a call with the same workspace and the same parts, and never deletes a part the
+     question showed as one that stays: otherwise the question is asked again. This matters because
+     the client sends the arguments anew with each round, and the server keeps none of them;
+   - the question informs, the deletion decides: every part is checked again when it is deleted, so
+     one that gained stock or a reference meanwhile is refused and the others go.
+
+   A later tool that asks once about several records follows the same three rules. The confirmation of
+   a tool that names one record is not tied to its arguments.
 
 Rejected: asking 2025-era clients through MCP sessions (it gives up the stateless server of ADR
 0030 and ADR 0032); an exchange-rate argument on every tool that converts prices (it changes many

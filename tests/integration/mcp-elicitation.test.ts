@@ -8,7 +8,8 @@ import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { prisma } from "./ownerPrisma";
 import { CONFIRMED_TOOLS } from "../../src/server/mcp/elicitation";
 import { adminMcpTools, mcpTools } from "../../src/server/mcp/tools";
-import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
+import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
+import { createApiTestWorkspace, createTestToken, insertTestTokenRow, uniqueSuffix } from "./apiFixtures";
 
 /**
  * Asking the user in the middle of a tool call (#357, ADR 0044).
@@ -39,22 +40,44 @@ function randomCurrency() {
   return Array.from(randomBytes(3), (byte) => letters[byte % 26]).join("");
 }
 
-type Answer = (request: ElicitRequest["params"]) => ElicitResult;
+type Answer = (request: ElicitRequest["params"]) => ElicitResult | Promise<ElicitResult>;
 
 type Asked = ElicitRequest["params"][];
 
 /**
  * A real MCP client whose requests go straight to the route handler. With `answer`, it declares
- * form elicitation and answers each question with it; `asked` collects the questions.
+ * form elicitation and answers each question with it; `asked` collects the questions. `rewriteArgs`
+ * changes a tool call's arguments on their way out, for a client that answers with another call.
  */
 async function connect(
   token: string,
-  { revision, answer }: { revision: "2026-07-28" | "2025-11-25"; answer?: Answer },
+  {
+    revision,
+    answer,
+    rewriteArgs
+  }: {
+    revision: "2026-07-28" | "2025-11-25";
+    answer?: Answer;
+    rewriteArgs?: (args: Record<string, unknown>) => Record<string, unknown>;
+  },
   asked: Asked = []
 ) {
   const transport = new StreamableHTTPClientTransport(new URL("http://localhost/api/mcp"), {
     requestInit: { headers: { authorization: `Bearer ${token}` } },
-    fetch: async (input, init) => mcpPost(new Request(input, init))
+    fetch: async (input, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        method?: string;
+        params?: { arguments?: Record<string, unknown> };
+      };
+
+      if (!rewriteArgs || body.method !== "tools/call" || !body.params) {
+        return mcpPost(new Request(input, init));
+      }
+
+      body.params.arguments = rewriteArgs(body.params.arguments ?? {});
+
+      return mcpPost(new Request(input, { ...init, body: JSON.stringify(body) }));
+    }
   });
   const client = new Client(
     { name: "oso-elicitation-test", version: "1.0.0" },
@@ -273,7 +296,9 @@ describe("MCP elicitation (#357)", () => {
     });
 
     test("every tool on the list asks, and a decline runs nothing", async () => {
-      const { owner, token } = await setup("elicit-every-tool");
+      const { workspace, owner, token } = await setup("elicit-every-tool");
+      // `delete_parts` asks only when a part of the call can be deleted (#687).
+      const deletable = await seedPart(workspace.id);
 
       // The administrator's tools are offered to an instance administrator only.
       await prisma.user.update({ where: { id: owner.id }, data: { isInstanceAdmin: true } });
@@ -290,6 +315,7 @@ describe("MCP elicitation (#357)", () => {
         delete_attribute_choice_option: { optionId: missing },
         delete_unit: { unitId: missing },
         delete_part: { id: missing },
+        delete_parts: { ids: [deletable.id] },
         delete_supplier_matchings: { kind: "manufacturer", provider: "tme", sourceKey: missing },
         delete_shopping_list: { listId: missing },
         remove_shopping_list_item: { listId: missing, itemId: missing },
@@ -326,6 +352,8 @@ describe("MCP elicitation (#357)", () => {
         assert.equal(errorCode(result), "declined-by-user", `${name}: ${JSON.stringify(result)}`);
       }
 
+      assert.equal(await prisma.part.count({ where: { id: deletable.id } }), 1);
+
       await client.close();
     });
 
@@ -342,6 +370,313 @@ describe("MCP elicitation (#357)", () => {
         assert.equal(!tool.behavior.readOnly && tool.behavior.destructive, true, name);
       }
     });
+  });
+
+  describe("deleting several parts at once (#687)", () => {
+    type DeleteResult = {
+      deleted: number;
+      results: Array<{ id: string; ok: boolean; error?: { code: string; details?: Record<string, string> } }>;
+    };
+
+    const outcomes = (result: unknown) =>
+      ((result as { structuredContent?: DeleteResult }).structuredContent?.results ?? []).map(({ id, ok, error }) => [
+        id,
+        ok ? "deleted" : (error?.details?.reason ?? error?.code)
+      ]);
+
+    const partsLeft = async (parts: Array<{ id: string }>) =>
+      new Set(
+        (await prisma.part.findMany({ where: { id: { in: parts.map((part) => part.id) } }, select: { id: true } })).map(
+          (part) => part.id
+        )
+      );
+
+    async function seedParts(workspaceId: string, count: number) {
+      const parts = [];
+
+      for (let index = 0; index < count; index += 1) {
+        parts.push(await seedPart(workspaceId));
+      }
+
+      return parts;
+    }
+
+    async function receive(workspaceId: string, partId: string, quantity: string) {
+      const location = await seedLocation(workspaceId);
+
+      await createInventoryEntry({ workspaceId, partId, entryType: "RECEIPT", quantity, toLocationId: location.id });
+    }
+
+    async function lineOf(part: { id: string }) {
+      const { catalogNumber, manufacturer, currentStock, unit } = await prisma.part.findUniqueOrThrow({
+        where: { id: part.id },
+        include: { manufacturer: true, unit: true }
+      });
+
+      return `- ${manufacturer.name} ${catalogNumber}, stock ${currentStock.toString()} ${unit.symbol}`;
+    }
+
+    test("one question names every part of a 50-part call, and then they go", async () => {
+      const { workspace, token } = await setup("elicit-parts-50");
+      const parts = await seedParts(workspace.id, 50);
+      const stocked = parts[7]!;
+
+      await prisma.part.update({ where: { id: stocked.id }, data: { divisible: true } });
+      await receive(workspace.id, stocked.id, "12.5");
+
+      const lines = await Promise.all(parts.map(lineOf));
+      const asked: Asked = [];
+      const client = await connect(token, { revision: "2026-07-28", answer: accept({ confirm: true }) }, asked);
+      const result = await client.callTool({ name: "delete_parts", arguments: { ids: parts.map((part) => part.id) } });
+
+      assert.ok(!result.isError, JSON.stringify(result));
+      assert.equal(asked.length, 1);
+
+      const message = asked[0]?.message ?? "";
+      const [going, staying] = message.split("Will not be deleted:");
+
+      assert.match(message, /Delete 49 parts\. This cannot be undone/);
+      assert.deepEqual(
+        going?.split("\n").filter((line) => line.startsWith("- ")),
+        lines.filter((_, index) => index !== 7)
+      );
+      assert.match(lines[7]!, /stock 12\.5 u$/);
+      assert.equal(staying?.trim(), `${lines[7]}: has stock or stock movement history`);
+
+      assert.equal((result.structuredContent as DeleteResult).deleted, 49);
+      assert.deepEqual(
+        outcomes(result),
+        parts.map((part) => [part.id, part === stocked ? "stock-or-history" : "deleted"])
+      );
+      assert.deepEqual(await partsLeft(parts), new Set([stocked.id]));
+
+      await client.close();
+    });
+
+    for (const [label, answer] of [
+      ["declines", decline],
+      ["cancels", cancel],
+      ["accepts without ticking the box", accept({ confirm: false })]
+    ] as const) {
+      test(`a user who ${label} deletes nothing`, async () => {
+        const { workspace, token } = await setup("elicit-parts-no");
+        const parts = await seedParts(workspace.id, 2);
+        const asked: Asked = [];
+        const client = await connect(token, { revision: "2026-07-28", answer }, asked);
+        const result = await client.callTool({ name: "delete_parts", arguments: { ids: parts.map((part) => part.id) } });
+
+        assert.equal(errorCode(result), "declined-by-user");
+        assert.equal(asked.length, 1);
+        assert.equal((await partsLeft(parts)).size, 2);
+
+        await client.close();
+      });
+    }
+
+    test("what cannot be deleted is listed apart, a part of another workspace as not found", async () => {
+      const { workspace, token } = await setup("elicit-parts-apart");
+      const { workspace: elsewhere } = await setup("elicit-parts-elsewhere");
+      const [free, listed] = await seedParts(workspace.id, 2);
+      const foreign = await seedPart(elsewhere.id);
+      const list = await prisma.shoppingList.create({ data: { workspaceId: workspace.id, name: `L ${uniqueSuffix()}` } });
+
+      await prisma.shoppingListItem.create({ data: { shoppingListId: list.id, partId: listed!.id, quantity: 1 } });
+      await prisma.part.update({
+        where: { id: free!.id },
+        data: { catalogNumber: "ODD\n- Acme SAFE-1, stock 0 u" }
+      });
+
+      const asked: Asked = [];
+      const client = await connect(token, { revision: "2026-07-28", answer: accept({ confirm: true }) }, asked);
+      const result = await client.callTool({
+        name: "delete_parts",
+        arguments: { ids: [foreign.id, listed!.id, free!.id, free!.id] }
+      });
+
+      assert.equal(asked.length, 1);
+
+      const message = asked[0]?.message ?? "";
+
+      assert.match(message, /Delete 1 part\. /);
+      assert.match(message, /ODD - Acme SAFE-1, stock 0 u/, "a line break in a name does not make another line");
+      assert.ok(!message.includes(foreign.catalogNumber), "nothing of another workspace is shown");
+      assert.deepEqual(message.split("Will not be deleted:\n")[1]?.split("\n"), [
+        `- ${foreign.id}: not found`,
+        `${await lineOf(listed!)}: used by a purchase order, shopping list, design or build`
+      ]);
+      assert.deepEqual(outcomes(result), [
+        [foreign.id, "part-not-found"],
+        [listed!.id, "referenced"],
+        [free!.id, "deleted"]
+      ]);
+      assert.equal((await partsLeft([foreign])).size, 1);
+
+      await client.close();
+    });
+
+    test("a confirmation given for some parts does not delete others: it asks again", async () => {
+      const { workspace, token } = await setup("elicit-parts-other");
+      const [shown, added, swapped] = await seedParts(workspace.id, 3);
+
+      for (const other of [[swapped!.id], [shown!.id, added!.id]]) {
+        const asked: Asked = [];
+        const client = await connect(
+          token,
+          {
+            revision: "2026-07-28",
+            // Yes to the first question; the call comes back with other ids; no to the second.
+            answer: () =>
+              asked.length === 1 ? { action: "accept", content: { confirm: true } } : { action: "decline" },
+            rewriteArgs: (args) => (asked.length === 0 ? args : { ...args, ids: other })
+          },
+          asked
+        );
+        const result = await client.callTool({ name: "delete_parts", arguments: { ids: [shown!.id] } });
+
+        assert.equal(asked.length, 2);
+        assert.ok(!asked[0]?.message.includes(added!.catalogNumber));
+
+        for (const part of [shown, added, swapped]) {
+          assert.equal(asked[1]?.message.includes(part!.catalogNumber), other.includes(part!.id));
+        }
+
+        assert.equal(errorCode(result), "declined-by-user");
+        assert.equal((await partsLeft([shown!, added!, swapped!])).size, 3);
+
+        await client.close();
+      }
+    });
+
+    test("nor does it hold in another workspace, or for a part shown as one that stays", async () => {
+      const { workspace, owner } = await createApiTestWorkspace("elicit-parts-scope");
+      const { workspace: second } = await createApiTestWorkspace("elicit-parts-scope-2");
+      const role = await prisma.role.findFirstOrThrow({ where: { workspaceId: second.id, name: "owner" } });
+
+      await prisma.workspaceMember.create({
+        data: { userId: owner.id, workspaceId: second.id, roles: { create: { roleId: role.id } } }
+      });
+
+      const both = await insertTestTokenRow(owner.id, workspace.id);
+      const here = await seedPart(workspace.id);
+      const there = await seedPart(second.id);
+      const ids = [here.id, there.id];
+      const answerOnce = (asked: Asked, between?: () => Promise<unknown>): Answer => async () => {
+        if (asked.length > 1) {
+          return { action: "decline" };
+        }
+
+        await between?.();
+
+        return { action: "accept", content: { confirm: true } };
+      };
+
+      const moved: Asked = [];
+      const mover = await connect(
+        both.value,
+        {
+          revision: "2026-07-28",
+          answer: answerOnce(moved),
+          rewriteArgs: (args) => (moved.length === 0 ? args : { ...args, workspace: second.slug })
+        },
+        moved
+      );
+      const elsewhere = await mover.callTool({ name: "delete_parts", arguments: { ids, workspace: workspace.slug } });
+
+      assert.equal(moved.length, 2);
+      assert.equal(errorCode(elsewhere), "declined-by-user");
+      assert.equal((await partsLeft([here, there])).size, 2);
+
+      const listed = await seedPart(workspace.id);
+      const list = await prisma.shoppingList.create({ data: { workspaceId: workspace.id, name: `L ${uniqueSuffix()}` } });
+
+      await prisma.shoppingListItem.create({ data: { shoppingListId: list.id, partId: listed.id, quantity: 1 } });
+
+      const freed: Asked = [];
+      const freer = await connect(
+        both.value,
+        {
+          revision: "2026-07-28",
+          answer: answerOnce(freed, () => prisma.shoppingListItem.deleteMany({ where: { partId: listed.id } }))
+        },
+        freed
+      );
+      const again = await freer.callTool({
+        name: "delete_parts",
+        arguments: { ids: [here.id, listed.id], workspace: workspace.slug }
+      });
+
+      assert.equal(freed.length, 2);
+      assert.equal(errorCode(again), "declined-by-user");
+      assert.equal((await partsLeft([here, listed])).size, 2);
+
+      await Promise.all([mover.close(), freer.close()]);
+    });
+
+    test("a part that gains stock after the question is refused, and the others go", async () => {
+      const { workspace, token } = await setup("elicit-parts-race");
+      const parts = await seedParts(workspace.id, 3);
+      const asked: Asked = [];
+      const client = await connect(
+        token,
+        {
+          revision: "2026-07-28",
+          answer: async () => {
+            await receive(workspace.id, parts[1]!.id, "3");
+
+            return { action: "accept", content: { confirm: true } };
+          }
+        },
+        asked
+      );
+      const result = await client.callTool({ name: "delete_parts", arguments: { ids: parts.map((part) => part.id) } });
+
+      assert.equal(asked.length, 1);
+      assert.match(asked[0]?.message ?? "", /Delete 3 parts/);
+      assert.deepEqual(outcomes(result), [
+        [parts[0]!.id, "deleted"],
+        [parts[1]!.id, "stock-or-history"],
+        [parts[2]!.id, "deleted"]
+      ]);
+      assert.deepEqual(await partsLeft(parts), new Set([parts[1]!.id]));
+
+      await client.close();
+    });
+
+    test("a call in which no part can be deleted asks nothing and says why", async () => {
+      const { workspace, token } = await setup("elicit-parts-none");
+      const stocked = await seedPart(workspace.id);
+
+      await receive(workspace.id, stocked.id, "1");
+
+      const asked: Asked = [];
+      const client = await connect(token, { revision: "2026-07-28", answer: accept({ confirm: true }) }, asked);
+      const result = await client.callTool({ name: "delete_parts", arguments: { ids: [stocked.id, "no-such-part"] } });
+
+      assert.equal(asked.length, 0);
+      assert.equal((result.structuredContent as DeleteResult).deleted, 0);
+      assert.deepEqual(outcomes(result), [
+        [stocked.id, "stock-or-history"],
+        ["no-such-part", "part-not-found"]
+      ]);
+
+      await client.close();
+    });
+
+    for (const { label, revision, answer } of UNASKABLE) {
+      test(`${label} is not asked: the parts are deleted`, async () => {
+        const { workspace, token } = await setup("elicit-parts-noask");
+        const parts = await seedParts(workspace.id, 2);
+        const asked: Asked = [];
+        const client = await connect(token, { revision, answer }, asked);
+        const result = await client.callTool({ name: "delete_parts", arguments: { ids: parts.map((part) => part.id) } });
+
+        assert.equal(asked.length, 0);
+        assert.equal((result.structuredContent as DeleteResult).deleted, 2);
+        assert.equal((await partsLeft(parts)).size, 0);
+
+        await client.close();
+      });
+    }
   });
 
   describe("receiving a purchase order line without a location", () => {
