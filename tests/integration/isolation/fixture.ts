@@ -331,6 +331,12 @@ export async function createIsolationSide(
     condition: "NEW",
     reason: `Isolation return ${marker}`
   });
+  // It raises the average of the pieces received above (#714).
+  await runAs(actor, "add_purchase_order_cost", {
+    orderId: receivedOrder.id,
+    label: `Customs ${marker}`,
+    amount: "2.50"
+  });
   const undoableOrder = await runAs<{ id: string }>(actor, "create_purchase_order", { supplierId: supplier.id });
   const { itemId: undoableItemId } = await runAs<{ itemId: string }>(actor, "add_purchase_order_item", {
     orderId: undoableOrder.id,

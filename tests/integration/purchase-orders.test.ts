@@ -554,7 +554,7 @@ describe("purchase orders — additional costs", () => {
     assert.equal(afterDelete?.totalNetValue, "10.00");
   });
 
-  test("locks additional costs once any item on the order has been received", async () => {
+  test("locks the additional costs there are once any item on the order has been received", async () => {
     const suffix = uniqueSuffix("addl-locked");
     const { workspaceId, supplierId, partId, locationId, userId } = await createFixture(suffix);
 
@@ -570,10 +570,8 @@ describe("purchase orders — additional costs", () => {
       items: [{ itemId: item.id, quantity: "1", locationId }]
     });
 
-    await assert.rejects(
-      () => addAdditionalCost({ workspaceId, orderId: order.id, label: "Customs", amount: "1.00" }),
-      { message: "additional-costs-locked-after-receive" }
-    );
+    // A cost that comes later is added, not refused (the owner, 2026-12-25, #714): purchase-order-late-costs.
+    await addAdditionalCost({ workspaceId, orderId: order.id, label: "Customs", amount: "1.00" });
     await assert.rejects(
       () => updateAdditionalCost({ workspaceId, orderId: order.id, costId: cost.id, label: "Shipping", amount: "9.00" }),
       { message: "additional-costs-locked-after-receive" }

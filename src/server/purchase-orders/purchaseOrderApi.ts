@@ -292,7 +292,9 @@ export const addAdditionalCostImplementation = implementOperation(
       orderId: input.orderId,
       label: input.label,
       amount: input.amount,
-      taxRate: input.taxRate
+      taxRate: input.taxRate,
+      currency: input.currency,
+      timeZone: input.timeZone
     });
 
     return { costId: cost.id, purchaseOrder: await readPurchaseOrder(actor, input.orderId) };
@@ -314,8 +316,9 @@ export const updateAdditionalCostImplementation = implementOperation(
       orderId: input.orderId,
       costId: input.costId,
       label: input.label ?? current.label,
-      amount: input.amount ?? current.amount,
-      taxRate: input.taxRate === undefined ? current.taxRate : input.taxRate
+      amount: input.amount ?? current.entered?.amount ?? current.amount,
+      taxRate: input.taxRate === undefined ? current.taxRate : input.taxRate,
+      currency: input.currency
     });
 
     return readPurchaseOrder(actor, input.orderId);

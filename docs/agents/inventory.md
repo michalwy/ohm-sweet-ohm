@@ -36,8 +36,11 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
 - Undoing a receipt (ADR 0052, #713) works the averages out again from the state before the delivery,
   through the movements since (`stockState.ts`, `applyMovement`). A change to how a movement moves an
   average goes into `getChangedConditionCosts`, which both use; a new way to change an average
-  without a movement has to be known to `putAveragesBack`. A query that sums an order item's receipts
+  without a movement has to be known to `averageReplay.ts`. A query that sums an order item's receipts
   leaves out the undone ones (`undoneByEntry: { is: null }`).
+- An additional cost added after a receipt (ADR 0015, #714) is the only thing that changes an average
+  without a movement (`lateCosts.ts`): it takes the locks of the order and its parts, and writes the
+  part's state before it so that it can be taken back.
 - Archived parts (#410): a part with stock or any `InventoryEntry` is never deleted, only archived
   (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). The
   same goes for a part that an order, shopping list, design or build refers to; a pinned BOM line (#696)

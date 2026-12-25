@@ -103,7 +103,7 @@ perUnitAllocatedGross(item) = allocatedGrossShare(item) / item.quantity
 
 `perUnitAllocatedNet` is added to the item's `unitPrice` before deriving `InventoryEntry.unitCost` / `unitCostPrimary`. `perUnitAllocatedGross` (converted to the primary currency) is added to the item's per-unit gross primary cost before deriving `InventoryEntry.unitGrossCostPrimary`. Because the formula only depends on static order/line state, the per-unit figures are naturally stable across multiple partial receive sessions — no separate "locked at first receive" snapshot is needed.
 
-Once any item on the order has `receivedQuantity > 0`, additional costs become immutable (create/update/delete are rejected) — consistent with `unitCostPrimary` being frozen at receive time (see below).
+Once any item on the order has `receivedQuantity > 0`, the additional costs there are become immutable (update/delete are rejected) — consistent with `unitCostPrimary` being frozen at receive time (see below). Since #714 a cost can still be added then; see *Amendments*, 2026-12-25.
 
 **An order closed short books its additional costs only for what was received** (#466, 2026-12-17, owner delegated: recommended option). The per-unit share is worked out over the ordered quantity, so the share of units never delivered is booked into no part's cost: 10 × 1.00 plus 20.00 shipping, 4 received (3.00 each) and the order closed books 12.00 of the 24.00 paid. The rule stays: re-valuing stock when an order is closed was considered and left out, since it would change the average cost of stock that may already have been used, for an amount that is small and rare.
 
@@ -331,3 +331,37 @@ proposal, marked as to be checked, so only the prices that differ are typed.
   and no transition asks about it.
 - A release that does not know the column leaves the mark standing when it changes a price; the worst
   outcome is a price asked about once more.
+
+## 2026-12-25: additional costs after a receipt, and in another currency (#714)
+
+The owner, 2026-12-25: a cost can be added after the first receipt, also in another currency than the
+order's. It raises the average cost of the pieces still in stock; the share of the used ones stays only
+on the order. This replaces "costs cannot be added after a receipt" (#407); those entered before one stay
+locked. A statement marked **(reading)** is this ADR's own and the owner can change it.
+
+- **The same spreading**: by line value over the ordered quantity (`costAllocation.ts`), so pieces
+  received later carry their share with their receipt and need nothing special.
+- **What is still in stock (reading)**: pieces of a part are not told apart, so as many of an item's
+  received and not returned pieces as the part has on hand, at most. They are looked for in the
+  conditions the item was received in, then in those its pieces were changed to since; never in another
+  one, so a purchase's customs do not land on salvaged pieces. Pieces whose cost is not known take none.
+- **No movement is booked.** Nothing moved, and a movement of no pieces would need a new kind that the
+  previous release cannot read. `PurchaseOrderCostShare` says how much went onto how many pieces of
+  which item and condition; `PurchaseOrderCostPart` keeps the part's state before it, as a receipt does
+  (ADR 0052).
+- **A return** of such pieces takes their share out again: `getReceivedCost` counts it. A replacement
+  still awaited when the cost was added comes in at what its piece left at, without a share (reading).
+- **It can be removed, not edited (reading)**, while nothing of a part it raised was taken out of stock
+  and nothing more of the order was received. The averages are worked out again from the state before it
+  (`averageReplay.ts`), which receipts and later costs of other orders go through too. Undoing a receipt
+  asks for the later costs of its order to be removed first; a later cost of another order is put on the
+  pieces that would have been there without the receipt.
+- **Currency**: `amount` stays in the order's currency, so every reader and the totals work as before;
+  `enteredCurrency` and its amounts keep what was typed. The rate is that of the day it is entered on and
+  is kept on the cost (`exchangeRate`), as is the one of a cost in the order's currency added after a
+  receipt. Such a cost is fixed in the primary currency: neither the order's rate day nor a receipt's
+  rate changes it, and a receipt adds its share after converting the rest.
+- Rejected: re-valuing builds that used the pieces (the owner keeps their share on the order), and
+  spreading the whole cost over the pieces left, which would make the last ones carry the used ones'.
+- **While both releases run**, the previous one refuses a cost after a receipt as before, and receives
+  an order with a cost in another currency at the receipt's rate instead of the cost's own.

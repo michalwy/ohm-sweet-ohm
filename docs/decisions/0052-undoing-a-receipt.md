@@ -43,6 +43,8 @@ What the owner's decision left open **(reading)**:
   started builds reserve. Moved ones can be moved back.
 - **The same item's later delivery is undone first.** Its share of the line's cost depends on what had
   come before it.
+- **An additional cost added to the order after the delivery is removed first** (#714, ADR 0015): its
+  share is on these pieces.
 - **The order waits for the pieces again.** One received in full or closed since is `ORDERED` and
   waits for everything it has not received. A replacement is awaited again.
 - **Deliveries booked before #713 cannot be undone**: nothing says what belonged together or what the
@@ -65,7 +67,8 @@ The migration only adds: three tables with their row-level security policies, an
 
 - A new path that writes `InventoryEntry` rows needs nothing: what it books is read when a delivery is
   undone. A new way to **change an average without a movement** has to be known to
-  `putAveragesBack` (`purchaseOrderReceipts.ts`), or undoing an older delivery would lose it.
+  `averageReplay.ts`, as additional costs added after a receipt are, or undoing an older delivery
+  would lose it.
 - What was received of an order item is the sum of its movements less those that undo them.
 - While both releases run, a delivery booked by the previous one has no receipt and cannot be undone,
   and it stops an earlier delivery of the same item from being undone.

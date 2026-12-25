@@ -26,7 +26,6 @@ import {
   type ListPage
 } from "@/server/pagination";
 import type { PartLifecycleStatus } from "@/lib/partLifecycle";
-import { computeAllocatedUnitCosts } from "@/lib/purchaseOrderCostAllocation";
 import {
   amountFigures,
   grossUnitPrice,
@@ -45,6 +44,8 @@ import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-ran
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 import { readStockStates, storeStockState } from "@/server/inventory/stockState";
+import { allocateCosts, getAllocationBase, hasOwnRate } from "@/server/purchase-orders/costAllocation";
+import { bookLateCost, splitLateCost, takeBackLateCost, type LateCostSplit } from "@/server/purchase-orders/lateCosts";
 import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import { getReturnedCosts, type ReturnedCost } from "@/server/purchase-orders/returnedCosts";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
@@ -134,6 +135,12 @@ export type PurchaseOrderAdditionalCost = {
   grossAmount: string | null;
   amountPrimary: string | null;
   grossAmountPrimary: string | null;
+  /** The currency and amounts it was entered in, when that is not the order's currency (#714). */
+  entered: { currency: string; amount: string; grossAmount: string } | null;
+  /** The rate of its own that converted it into the primary currency; null for the order's rate or none. */
+  exchangeRate: { rate: string; source: "PROVIDER" | "MANUAL"; date: string } | null;
+  /** For a cost added after a receipt (#714): where it went, net, in the primary currency. */
+  afterReceipt: LateCostSplit | null;
 };
 
 export type PurchaseOrderDetail = {
@@ -612,7 +619,7 @@ export async function getPurchaseOrderDetail(
       totalGrossValuePrimary: true,
       additionalCosts: {
         orderBy: { createdAt: "asc" },
-        select: { id: true, label: true, amount: true, taxRate: true, grossAmount: true, amountPrimary: true, grossAmountPrimary: true }
+        include: { shares: { select: { quantity: true, unitCostPrimary: true } } }
       },
       supplier: {
         select: {
@@ -636,6 +643,7 @@ export async function getPurchaseOrderDetail(
               purchaseOrderItemId: true,
               purchaseOrderReturnId: true,
               quantity: true,
+              coveredQuantity: true,
               inventoryEntry: { select: { condition: true, toLocation: { select: { name: true } } } }
             }
           }
@@ -737,7 +745,33 @@ export async function getPurchaseOrderDetail(
       taxRate: cost.taxRate?.toString() ?? null,
       grossAmount: cost.grossAmount?.toFixed(2) ?? null,
       amountPrimary: cost.amountPrimary?.toFixed(2) ?? null,
-      grossAmountPrimary: cost.grossAmountPrimary?.toFixed(2) ?? null
+      grossAmountPrimary: cost.grossAmountPrimary?.toFixed(2) ?? null,
+      entered:
+        cost.enteredCurrency && cost.enteredAmount
+          ? {
+              currency: cost.enteredCurrency,
+              amount: cost.enteredAmount.toFixed(2),
+              grossAmount: (cost.enteredGrossAmount ?? cost.enteredAmount).toFixed(2)
+            }
+          : null,
+      exchangeRate:
+        cost.exchangeRate && cost.exchangeRateSource && cost.exchangeRateDate
+          ? {
+              rate: cost.exchangeRate.toString(),
+              source: cost.exchangeRateSource,
+              date: cost.exchangeRateDate.toISOString().slice(0, 10)
+            }
+          : null,
+      afterReceipt: cost.addedAfterReceiptAt
+        ? splitLateCost({
+            cost: { ...cost, addedAfterReceiptAt: cost.addedAfterReceiptAt },
+            orderCurrency: order.currency,
+            isOpen: order.status === "ORDERED",
+            items: order.items,
+            replacements: replacementsByItem,
+            receipts: order.receipts
+          })
+        : null
     })),
     additionalCostsLocked: order.items.some((item) =>
       new Prisma.Decimal(item.receivedQuantity).greaterThan(0)
@@ -1492,17 +1526,27 @@ export async function removeOrderItem(input: {
   });
 }
 
-export async function addAdditionalCost(input: {
-  workspaceId: string;
-  orderId: string;
+type AdditionalCostInput = {
   label: string;
   /** The amount, net or typed gross: one of the two (#607). */
   amount?: string | null;
   grossAmount?: string | null;
   taxRate?: string | null;
-}) {
-  const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertAdditionalCostsEditable(input.workspaceId, input.orderId, order.status);
+  /** What the amount is in, when that is not the order's currency (#714). */
+  currency?: string | null;
+  /** The user's time zone: its calendar day gives the rate of a cost that needs one of its own. */
+  timeZone?: string | null;
+};
+
+/**
+ * Adds an additional cost. Once something on the order was received it also raises the average cost of
+ * the order's pieces that are still in stock (the owner, 2026-12-25, #714; `lateCosts.ts`).
+ */
+export async function addAdditionalCost(input: { workspaceId: string; orderId: string } & AdditionalCostInput) {
+  const { workspaceId, orderId } = input;
+  const order = await assertOrderBelongsToWorkspace(workspaceId, orderId);
+  const isLate = await hasReceivedAnything(workspaceDb(workspaceId), orderId);
+  if (!isLate) assertOrderOpen(order.status);
 
   const label = normalizeOptionalText(input.label);
   if (!label) throw new Error("missing-required-fields");
@@ -1512,31 +1556,44 @@ export async function addAdditionalCost(input: {
   // Effective tax rate cascade matches PO items: row override → order default → 0.
   // (Supplier/workspace defaults only pre-fill order.taxRate at PO creation time.)
   const effectiveTaxRate = taxRate ?? order.taxRate ?? NO_TAX;
-  const { rate } = await resolveOrderRate(input.workspaceId, order);
-
-  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
-    await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, order);
-    const cost = await tx.purchaseOrderAdditionalCost.create({
-      data: { purchaseOrderId: input.orderId, label, taxRate, ...additionalCostFigures(given, effectiveTaxRate, rate) }
-    });
-    await recomputeOrderTotalsFromItems(tx, input.orderId);
-    return cost;
+  const rates = await resolveCostRates(workspaceId, order, {
+    currency: parseCurrency(input.currency),
+    day: calendarDay(new Date(), input.timeZone),
+    needsOwnRate: isLate
   });
+  const data = { label, taxRate, ...additionalCostFigures(given, effectiveTaxRate, rates) };
+
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
+    if (!isLate) {
+      await lockAdditionalCostsForChange(tx, workspaceId, orderId, order, { received: CONCURRENT_CHANGE_TRY_AGAIN });
+      const cost = await tx.purchaseOrderAdditionalCost.create({ data: { purchaseOrderId: orderId, ...data } });
+      await recomputeOrderTotalsFromItems(tx, orderId);
+      return cost;
+    }
+
+    const locked = await lockPurchaseOrder(tx, workspaceId, orderId);
+    // The receipt was undone meanwhile: the cost is one to spread with the next receipt again.
+    if (!(await hasReceivedAnything(tx, orderId))) throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
+    assertPricedForOrder(locked, order);
+    await lockOrderParts(tx, workspaceId, orderId);
+    const cost = await tx.purchaseOrderAdditionalCost.create({
+      data: { purchaseOrderId: orderId, ...data, addedAfterReceiptAt: new Date() }
+    });
+    await bookLateCost(tx, { workspaceId, orderId, orderCurrency: locked.currency, costId: cost.id });
+    await recomputeOrderTotalsFromItems(tx, orderId);
+    return cost;
+  }, LARGE_TRANSACTION_OPTIONS);
 }
 
-export async function updateAdditionalCost(input: {
-  workspaceId: string;
-  orderId: string;
-  costId: string;
-  label: string;
-  /** The amount, net or typed gross: one of the two (#607). */
-  amount?: string | null;
-  grossAmount?: string | null;
-  taxRate?: string | null;
-}) {
-  const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertAdditionalCostsEditable(input.workspaceId, input.orderId, order.status);
-  await assertAdditionalCostBelongsToOrder(input.workspaceId, input.orderId, input.costId);
+/** Changes a cost, until anything is received; one added after a receipt is removed and added again. */
+export async function updateAdditionalCost(
+  // The currency is kept when it is left out; null is the order's.
+  input: { workspaceId: string; orderId: string; costId: string } & AdditionalCostInput
+) {
+  const { workspaceId, orderId, costId } = input;
+  const order = await assertOrderBelongsToWorkspace(workspaceId, orderId);
+  await assertAdditionalCostsEditable(workspaceId, orderId, order.status);
+  const before = await getAdditionalCostOfOrder(workspaceDb(workspaceId), orderId, costId);
 
   const label = normalizeOptionalText(input.label);
   if (!label) throw new Error("missing-required-fields");
@@ -1544,42 +1601,62 @@ export async function updateAdditionalCost(input: {
   const taxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
 
   const effectiveTaxRate = taxRate ?? order.taxRate ?? NO_TAX;
-  const { rate } = await resolveOrderRate(input.workspaceId, order);
+  const rates = await resolveCostRates(workspaceId, order, {
+    currency: input.currency === undefined ? before.enteredCurrency : parseCurrency(input.currency),
+    day: calendarDay(new Date(), input.timeZone),
+    needsOwnRate: false,
+    // A cost keeps the rate of the day it was entered on.
+    known: before
+  });
 
-  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
-    await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, order, input.costId);
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
+    await lockAdditionalCostsForChange(tx, workspaceId, orderId, order, { costId });
     // An unchanged net amount at an unchanged rate keeps the gross one, which may have been typed (#607).
-    const current = await tx.purchaseOrderAdditionalCost.findUniqueOrThrow({
-      where: { id: input.costId },
-      select: { amount: true, grossAmount: true, taxRate: true }
-    });
+    const current = await tx.purchaseOrderAdditionalCost.findUniqueOrThrow({ where: { id: costId } });
+    if (current.enteredCurrency !== before.enteredCurrency) throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
+    const [currentNet, currentGross] = current.enteredCurrency
+      ? [current.enteredAmount ?? current.amount, current.enteredGrossAmount]
+      : [current.amount, current.grossAmount];
     const unchanged =
       given.basis === "net" &&
-      given.amount.equals(current.amount) &&
+      given.amount.equals(currentNet) &&
+      rates.enteredCurrency === current.enteredCurrency &&
       effectiveTaxRate.equals(current.taxRate ?? order.taxRate ?? NO_TAX);
-    const kept = unchanged && current.grossAmount ? { basis: "gross" as const, amount: current.grossAmount } : given;
+    const kept = unchanged && currentGross ? { basis: "gross" as const, amount: currentGross } : given;
     await tx.purchaseOrderAdditionalCost.update({
-      where: { id: input.costId },
-      data: { label, taxRate, ...additionalCostFigures(kept, effectiveTaxRate, rate) }
+      where: { id: costId },
+      data: { label, taxRate, ...additionalCostFigures(kept, effectiveTaxRate, rates) }
     });
-    await recomputeOrderTotalsFromItems(tx, input.orderId);
+    await recomputeOrderTotalsFromItems(tx, orderId);
   });
 }
 
+/**
+ * Removes a cost, until anything is received. One added after a receipt can go too, as long as nothing
+ * it raised was used and nothing more was received since (#714): the averages go back.
+ */
 export async function deleteAdditionalCost(input: {
   workspaceId: string;
   orderId: string;
   costId: string;
 }) {
-  const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  await assertAdditionalCostsEditable(input.workspaceId, input.orderId, order.status);
-  await assertAdditionalCostBelongsToOrder(input.workspaceId, input.orderId, input.costId);
+  const { workspaceId, orderId, costId } = input;
+  const order = await assertOrderBelongsToWorkspace(workspaceId, orderId);
+  const { addedAfterReceiptAt } = await getAdditionalCostOfOrder(workspaceDb(workspaceId), orderId, costId);
+  if (!addedAfterReceiptAt) await assertAdditionalCostsEditable(workspaceId, orderId, order.status);
 
-  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
-    await lockAdditionalCostsForChange(tx, input.workspaceId, input.orderId, null, input.costId);
-    await tx.purchaseOrderAdditionalCost.delete({ where: { id: input.costId } });
-    await recomputeOrderTotalsFromItems(tx, input.orderId);
-  });
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
+    if (addedAfterReceiptAt) {
+      await lockPurchaseOrder(tx, workspaceId, orderId);
+      await lockOrderParts(tx, workspaceId, orderId);
+      const { label } = await getAdditionalCostOfOrder(tx, orderId, costId);
+      await takeBackLateCost(tx, { workspaceId, orderId, cost: { id: costId, label, addedAfterReceiptAt } });
+    } else {
+      await lockAdditionalCostsForChange(tx, workspaceId, orderId, null, { costId });
+    }
+    await tx.purchaseOrderAdditionalCost.delete({ where: { id: costId } });
+    await recomputeOrderTotalsFromItems(tx, orderId);
+  }, LARGE_TRANSACTION_OPTIONS);
 }
 
 export async function markOrdered(input: {
@@ -1876,8 +1953,7 @@ export async function receiveItems(input: {
     await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     const additionalCostRows = await tx.purchaseOrderAdditionalCost.findMany({
-      where: { purchaseOrderId: input.orderId },
-      select: { amount: true, grossAmount: true }
+      where: { purchaseOrderId: input.orderId }
     });
     const allOrderItems = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId },
@@ -1967,41 +2043,20 @@ export async function receiveItems(input: {
     // totals are allocated separately (using the same lineNetValue weights) so each
     // cost row's own effective tax rate carries through to the gross unit cost. See
     // docs/decisions/0015-po-pricing-and-costing.md.
-    const totalAdditionalCostsNet = additionalCostRows.reduce(
-      (acc, cost) => acc.plus(cost.amount),
-      new Prisma.Decimal(0)
-    );
-    const totalAdditionalCostsGross = additionalCostRows.reduce(
-      (acc, cost) => acc.plus(cost.grossAmount ?? cost.amount),
-      new Prisma.Decimal(0)
-    );
-    const allocationBase = allOrderItems
-      .filter((item) => item.lineNetValue !== null)
-      .map((item) => ({
-        itemId: item.id,
-        lineNetValue: item.lineNetValue!.toNumber(),
-        quantity: item.quantity.toNumber(),
-        eligible: (item.currency ?? orderPricing.currency) === orderPricing.currency
-      }));
-    const allocatedNetUnitCostByItemId = totalAdditionalCostsNet.isZero()
-      ? new Map<string, number>()
-      : computeAllocatedUnitCosts(allocationBase, totalAdditionalCostsNet.toNumber());
-    const allocatedGrossUnitCostByItemId = totalAdditionalCostsGross.isZero()
-      ? new Map<string, number>()
-      : computeAllocatedUnitCosts(allocationBase, totalAdditionalCostsGross.toNumber());
+    const allocationBase = getAllocationBase(allOrderItems, orderPricing.currency);
+    const allCosts = allocateCosts(allocationBase, additionalCostRows);
+    // A cost with a rate of its own is in the primary currency already (#714); the others follow the
+    // receipt's rate, as the prices do.
+    const costsAtReceiptRate = allocateCosts(allocationBase, additionalCostRows.filter((cost) => !hasOwnRate(cost)));
+    const costsAtOwnRate = allocateCosts(allocationBase, additionalCostRows.filter(hasOwnRate));
 
     // What one ordered piece costs, for inventory tracking, including the item's allocated share of
     // the order's additional costs.
     const getOrderedCost = (orderItem: (typeof allOrderItems)[number]) => {
-      // toFixed(10) strips floating-point noise (e.g. 8.4/7 -> 1.2000000000000002)
-      // introduced by the plain-number ratio math in computeAllocatedUnitCosts.
-      const allocatedPerUnitNetRaw = allocatedNetUnitCostByItemId.get(orderItem.id) ?? 0;
-      const allocatedPerUnitGrossRaw = allocatedGrossUnitCostByItemId.get(orderItem.id) ?? 0;
-      const allocatedPerUnit = allocatedPerUnitNetRaw !== 0 ? new Prisma.Decimal(allocatedPerUnitNetRaw.toFixed(10)) : null;
-      const allocatedPerUnitGross = allocatedPerUnitGrossRaw !== 0 ? new Prisma.Decimal(allocatedPerUnitGrossRaw.toFixed(10)) : null;
-
-      const hasCost = orderItem.unitPrice != null || allocatedPerUnit !== null;
-      const hasGrossCost = orderItem.lineGrossValue != null || allocatedPerUnitGross !== null;
+      const zero = new Prisma.Decimal(0);
+      const shareOf = (shares: Map<string, Prisma.Decimal>) => shares.get(orderItem.id) ?? zero;
+      const hasCost = orderItem.unitPrice != null || allCosts.net.has(orderItem.id);
+      const hasGrossCost = orderItem.lineGrossValue != null || allCosts.gross.has(orderItem.id);
       // An order without a currency is priced in the primary currency, as its totals are (#373).
       const costCurrency =
         hasCost || hasGrossCost ? (orderItem.currency ?? orderPricing.currency ?? primaryCurrency) : null;
@@ -2017,16 +2072,19 @@ export async function receiveItems(input: {
       let unitCostPrimary: Prisma.Decimal | null = null;
       let unitGrossCostPrimary: Prisma.Decimal | null = null;
       if (hasCost) {
-        unitCost = (orderItem.unitPrice ?? new Prisma.Decimal(0)).plus(allocatedPerUnit ?? new Prisma.Decimal(0));
-        unitCostPrimary = toPrimary(unitCost);
+        const unitPrice = orderItem.unitPrice ?? zero;
+        unitCost = unitPrice.plus(shareOf(allCosts.net));
+        unitCostPrimary = toPrimary(unitPrice.plus(shareOf(costsAtReceiptRate.net))).plus(shareOf(costsAtOwnRate.netPrimary));
       }
       if (hasGrossCost) {
         // From the unit price and the tax rate, not from the line's gross value rounded to cents,
         // which drifts for sub-cent prices: 0.0012 at 23 % is 0.0015, not 0.01 / 5 = 0.002 (#414).
         // A unit price typed gross is used as typed (#607).
         const effectiveTaxRate = orderItem.taxRate ?? orderPricing.taxRate ?? NO_TAX;
-        const baseGrossPerUnit = grossUnitPrice(orderItem, effectiveTaxRate) ?? new Prisma.Decimal(0);
-        unitGrossCostPrimary = toPrimary(baseGrossPerUnit.plus(allocatedPerUnitGross ?? new Prisma.Decimal(0)));
+        const baseGrossPerUnit = grossUnitPrice(orderItem, effectiveTaxRate) ?? zero;
+        unitGrossCostPrimary = toPrimary(baseGrossPerUnit.plus(shareOf(costsAtReceiptRate.gross))).plus(
+          shareOf(costsAtOwnRate.grossPrimary)
+        );
       }
 
       return { unitCost, costCurrency, unitCostPrimary, unitGrossCostPrimary, rate: usedRate };
@@ -2449,7 +2507,7 @@ export async function recomputeOrderTotalsFromItems(
       grossPrimary: item.lineGrossValuePrimary
     }));
 
-  // Additional costs are always in the order's currency and priced the same way as
+  // Additional costs are stored in the order's currency (#714) and priced the same way as
   // items (net amount + tax cascade, computed and frozen at write time), so they're
   // folded into totals as regular priced lines.
   const costLines = additionalCostRows.map((cost) => ({
@@ -2518,16 +2576,21 @@ async function applyOrderTaxRate(
 
   const costs = await tx.purchaseOrderAdditionalCost.findMany({
     where: { purchaseOrderId: orderId, taxRate: null },
-    select: { id: true, amount: true, amountPrimary: true }
+    select: { id: true, amount: true, amountPrimary: true, enteredCurrency: true, enteredAmount: true }
   });
   for (const cost of costs) {
     const gross = cost.amount.mul(factor).toDecimalPlaces(2);
+    // A cost in another currency has a rate of its own, not the order's (#714).
+    const costRate = cost.enteredCurrency ? null : primaryRate;
     await tx.purchaseOrderAdditionalCost.update({
       where: { id: cost.id },
       data: {
         grossAmount: gross,
         ...(cost.amountPrimary !== null
-          ? { grossAmountPrimary: grossPrimary(gross, cost.amountPrimary, factor, primaryRate) }
+          ? { grossAmountPrimary: grossPrimary(gross, cost.amountPrimary, factor, costRate) }
+          : {}),
+        ...(cost.enteredAmount !== null
+          ? { enteredGrossAmount: cost.enteredAmount.mul(factor).toDecimalPlaces(2) }
           : {})
       }
     });
@@ -2572,10 +2635,29 @@ async function applyRateToAllItems(
 
   const additionalCosts = await tx.purchaseOrderAdditionalCost.findMany({
     where: { purchaseOrderId: orderId },
-    select: { id: true, amount: true, grossAmount: true }
+    select: {
+      id: true,
+      amount: true,
+      grossAmount: true,
+      amountPrimary: true,
+      grossAmountPrimary: true,
+      enteredCurrency: true
+    }
   });
 
   for (const cost of additionalCosts) {
+    if (cost.enteredCurrency) {
+      // Its primary figures stay at its own rate; what it is in the order's currency follows them (#714).
+      if (!rate || !cost.amountPrimary) continue;
+      await tx.purchaseOrderAdditionalCost.update({
+        where: { id: cost.id },
+        data: {
+          amount: cost.amountPrimary.div(rate).toDecimalPlaces(2),
+          grossAmount: (cost.grossAmountPrimary ?? cost.amountPrimary).div(rate).toDecimalPlaces(2)
+        }
+      });
+      continue;
+    }
     await tx.purchaseOrderAdditionalCost.update({
       where: { id: cost.id },
       data: {
@@ -2658,14 +2740,98 @@ function priceItemLine(
   return lineFigures(prices, quantity, taxRate ?? locked.taxRate ?? NO_TAX, orderRate.rate);
 }
 
+/** The rates an additional cost is priced at, looked up before the transaction. */
+type CostRates = {
+  /** The currency it was entered in, when that is not the order's (#714). */
+  enteredCurrency: string | null;
+  /** From its own currency into the primary one. */
+  toPrimary: Prisma.Decimal;
+  /** That rate, when it is the cost's own and not the order's. */
+  own: ResolvedExchangeRate | null;
+  /** From the order's currency into the primary one. */
+  orderRate: Prisma.Decimal;
+};
+
+/**
+ * A cost in the order's currency is priced at the order's rate, as its items are. One in another
+ * currency, or one added after a receipt (`needsOwnRate`), gets the rate of the day it is entered on
+ * and keeps it (#714). Never called inside a transaction (`resolvePrimaryRate`).
+ */
+async function resolveCostRates(
+  workspaceId: string,
+  order: { currency: string | null; orderedAt: Date | null; rateDay: Date | null },
+  cost: {
+    currency: string | null;
+    day: string;
+    needsOwnRate: boolean;
+    known?: {
+      enteredCurrency: string | null;
+      exchangeRate: Prisma.Decimal | null;
+      exchangeRateSource: ResolvedExchangeRate["source"] | null;
+      exchangeRateDate: Date | null;
+    };
+  }
+): Promise<CostRates> {
+  const primaryCurrency = await getWorkspacePrimaryCurrency(workspaceId);
+  const orderCurrency = order.currency ?? primaryCurrency;
+  const enteredCurrency = cost.currency && cost.currency !== orderCurrency ? cost.currency : null;
+  const one = new Prisma.Decimal(1);
+  const orderRate = async () => (await resolveOrderRate(workspaceId, order)).rate ?? one;
+  if (!enteredCurrency && !cost.needsOwnRate) {
+    const rate = await orderRate();
+    return { enteredCurrency, toPrimary: rate, own: null, orderRate: rate };
+  }
+
+  const costCurrency = enteredCurrency ?? orderCurrency;
+  const { known } = cost;
+  let own: ResolvedExchangeRate | null = null;
+  if (costCurrency !== primaryCurrency) {
+    own =
+      known?.enteredCurrency === enteredCurrency && known.exchangeRate && known.exchangeRateSource && known.exchangeRateDate
+        ? {
+            rate: known.exchangeRate,
+            source: known.exchangeRateSource,
+            date: known.exchangeRateDate.toISOString().slice(0, 10)
+          }
+        : await resolveExchangeRateOrThrow(workspaceId, costCurrency, primaryCurrency, cost.day);
+  }
+  return { enteredCurrency, toPrimary: own?.rate ?? one, own, orderRate: enteredCurrency ? await orderRate() : one };
+}
+
 /** What is stored for an additional cost: it is priced as a line of one piece. */
 function additionalCostFigures(
   given: { basis: "net" | "gross"; amount: Prisma.Decimal },
   taxRate: Prisma.Decimal,
-  primaryRate: Prisma.Decimal | null
+  { enteredCurrency, toPrimary, own, orderRate }: CostRates
 ) {
-  const { net, gross, netPrimary, grossPrimary } = amountFigures(given.basis, given.amount, taxRate, primaryRate);
-  return { amount: net, grossAmount: gross, amountPrimary: netPrimary, grossAmountPrimary: grossPrimary };
+  const figures = amountFigures(given.basis, given.amount, taxRate, toPrimary);
+  const primary = { amountPrimary: figures.netPrimary, grossAmountPrimary: figures.grossPrimary };
+  const ownRate = {
+    exchangeRate: own?.rate ?? null,
+    exchangeRateSource: own?.source ?? null,
+    exchangeRateDate: own ? dayToDate(own.date) : null
+  };
+  if (!enteredCurrency) {
+    return {
+      amount: figures.net,
+      grossAmount: figures.gross,
+      ...primary,
+      ...ownRate,
+      enteredCurrency: null,
+      enteredAmount: null,
+      enteredGrossAmount: null
+    };
+  }
+  const toOrder = (amount: Prisma.Decimal) => amount.mul(toPrimary).div(orderRate).toDecimalPlaces(2);
+  return {
+    amount: toOrder(figures.net),
+    grossAmount: toOrder(figures.gross),
+    ...primary,
+    ...ownRate,
+    enteredCurrency,
+    enteredAmount: figures.net,
+    enteredGrossAmount: figures.gross
+  };
 }
 
 async function getWorkspacePrimaryCurrency(workspaceId: string): Promise<string> {
@@ -2741,7 +2907,7 @@ export async function lockOrderParts(tx: Prisma.TransactionClient, workspaceId: 
  * (`lockPurchaseOrder`), which every receive also takes, so the answer cannot change before the
  * transaction ends (#370).
  */
-async function hasReceivedAnything(tx: Prisma.TransactionClient, orderId: string): Promise<boolean> {
+async function hasReceivedAnything(tx: Pick<Prisma.TransactionClient, "purchaseOrderItem">, orderId: string): Promise<boolean> {
   const received = await tx.purchaseOrderItem.findFirst({
     where: { purchaseOrderId: orderId, receivedQuantity: { gt: 0 } },
     select: { id: true }
@@ -2822,45 +2988,55 @@ export async function assertPartBelongsToWorkspace(workspaceId: string, partId: 
   return part;
 }
 
-async function assertAdditionalCostBelongsToOrder(workspaceId: string, orderId: string, costId: string) {
-  const cost = await workspaceDb(workspaceId).purchaseOrderAdditionalCost.findFirst({
-    where: { id: costId, purchaseOrderId: orderId },
-    select: { id: true }
-  });
+async function getAdditionalCostOfOrder(
+  db: Pick<Prisma.TransactionClient, "purchaseOrderAdditionalCost">,
+  orderId: string,
+  costId: string
+) {
+  const cost = await db.purchaseOrderAdditionalCost.findFirst({ where: { id: costId, purchaseOrderId: orderId } });
   if (!cost) throw new Error("additional-cost-not-found");
+  return cost;
 }
 
 /**
- * Takes the order's lock for a change of its additional costs and judges the order as it is now
- * (#491): adding, changing and deleting a cost run before or after a receive, a transition or an
- * item change of the same order, never alongside one. Refused as `additional-costs-locked-after-receive`
- * once anything is received; `additional-cost-not-found` when the cost was deleted meanwhile (#498);
- * `concurrent-change-try-again` when the order's currency, tax rate or rate day changed after the amounts
- * were priced, outside the transaction.
+ * Takes the order's lock for a change of the additional costs that its receipts spread, and judges the
+ * order as it is now (#491): adding, changing and deleting one run before or after a receive, a
+ * transition or an item change of the same order, never alongside one. Refused as
+ * `additional-costs-locked-after-receive` once anything is received, or with `received` instead;
+ * `additional-cost-not-found` when the cost was deleted meanwhile (#498); `concurrent-change-try-again`
+ * when the order's currency, tax rate or rate day changed after the amounts were priced, outside the
+ * transaction.
  */
 async function lockAdditionalCostsForChange(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   orderId: string,
-  pricedFor: { currency: string | null; orderedAt: Date | null; rateDay: Date | null; taxRate: Prisma.Decimal | null } | null,
-  costId?: string
+  pricedFor: OrderPricedFor | null,
+  options: { costId?: string; received?: string } = {}
 ) {
   const locked = await lockPurchaseOrder(tx, workspaceId, orderId);
   // Received first: a receive that ran meanwhile answers as a receive made before this call does.
-  if (await hasReceivedAnything(tx, orderId)) throw new Error("additional-costs-locked-after-receive");
-  assertOrderOpen(locked.status);
-  if (costId) {
-    const cost = await tx.purchaseOrderAdditionalCost.findFirst({
-      where: { id: costId, purchaseOrderId: orderId },
-      select: { id: true }
-    });
-    if (!cost) throw new Error("additional-cost-not-found");
+  if (await hasReceivedAnything(tx, orderId)) {
+    throw new Error(options.received ?? "additional-costs-locked-after-receive");
   }
+  assertOrderOpen(locked.status);
+  if (options.costId) await getAdditionalCostOfOrder(tx, orderId, options.costId);
+  if (pricedFor) assertPricedForOrder(locked, pricedFor);
+}
+
+type OrderPricedFor = {
+  currency: string | null;
+  orderedAt: Date | null;
+  rateDay: Date | null;
+  taxRate: Prisma.Decimal | null;
+};
+
+/** The amounts were priced before the lock; what they were priced for has to be what the order is now. */
+function assertPricedForOrder(locked: OrderPricedFor, pricedFor: OrderPricedFor) {
   if (
-    pricedFor &&
-    (locked.currency !== pricedFor.currency ||
-      (locked.taxRate?.toString() ?? null) !== (pricedFor.taxRate?.toString() ?? null) ||
-      orderRateDay(locked) !== orderRateDay(pricedFor))
+    locked.currency !== pricedFor.currency ||
+    (locked.taxRate?.toString() ?? null) !== (pricedFor.taxRate?.toString() ?? null) ||
+    orderRateDay(locked) !== orderRateDay(pricedFor)
   ) {
     throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
   }

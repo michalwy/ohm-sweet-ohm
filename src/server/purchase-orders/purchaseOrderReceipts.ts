@@ -1,22 +1,14 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import type { StockCondition } from "@/lib/stockConditions";
 import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
 import { createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
 import { conditionQuantitySelect, emptyConditionQuantities, toConditionQuantities } from "@/server/inventory/stockConditions";
-import {
-  applyMovement,
-  holdSamePieces,
-  loadStockState,
-  readStockStates,
-  restoreAverages,
-  stockStateMovementSelect,
-  storeStockState,
-  takesPiecesOut
-} from "@/server/inventory/stockState";
+import { loadStockState, takesPiecesOut } from "@/server/inventory/stockState";
+import { getPartEvents, restorePartAverages, type PartEvents } from "@/server/purchase-orders/averageReplay";
 import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import { lockOrderParts, lockPurchaseOrder } from "@/server/purchase-orders/purchaseOrderMutations";
+import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 
 /**
  * Taking back a delivery booked by mistake (the owner, 2026-12-25, #713; ADR 0052).
@@ -26,39 +18,6 @@ import { lockOrderParts, lockPurchaseOrder } from "@/server/purchase-orders/purc
  * against each of those movements, puts the parts' averages back to what they would be without the
  * delivery, and puts the order back to waiting for it.
  */
-
-/** Why a delivery cannot be undone, and for which part: the refusal's `details`. */
-export type UndoRefusalDetails = {
-  /** The part's catalog number, or the free-text item's description. */
-  item: string;
-  locationName?: string;
-  condition?: StockCondition;
-  /** How many pieces have to be there, and how many are. */
-  neededQuantity?: string;
-  heldQuantity?: string;
-};
-
-/**
- * - `receipt-followed-by-receipt`: the item was received again since; that delivery is undone first.
- * - `receipt-pieces-used`: pieces of the part were taken out of stock since, or sent back.
- * - `receipt-pieces-moved`: fewer pieces than it brought are where it put them, in that condition.
- * - `receipt-cannot-be-undone`: the part's stock no longer follows from its movements.
- *
- * Pieces a started build holds there are `stock-reserved-by-build`, as for any issue.
- */
-export class UndoRefusedError extends Error {
-  constructor(
-    code:
-      | "receipt-followed-by-receipt"
-      | "receipt-pieces-used"
-      | "receipt-pieces-moved"
-      | "receipt-cannot-be-undone",
-    readonly details: UndoRefusalDetails
-  ) {
-    super(code);
-    this.name = "UndoRefusedError";
-  }
-}
 
 export async function undoReceipt(input: {
   workspaceId: string;
@@ -78,7 +37,8 @@ export async function undoReceipt(input: {
     await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     await assertItemsUntouchedSince(tx, input.workspaceId, receipt);
-    const laterMovements = await getLaterMovements(tx, input.workspaceId, receipt);
+    await assertNoCostAddedSince(tx, input.orderId, receipt);
+    const laterEvents = await getLaterPartEvents(tx, input.workspaceId, receipt);
     await assertPiecesWhereReceived(tx, input.workspaceId, receipt);
 
     // One issue for each movement of the delivery, at the same cost. The history keeps both.
@@ -99,7 +59,7 @@ export async function undoReceipt(input: {
         undoesEntryId: entry.id
       });
     }
-    await putAveragesBack(tx, input.workspaceId, receipt, laterMovements);
+    await putAveragesBack(tx, input.workspaceId, receipt, laterEvents);
     await putOrderBack(tx, { ...input, status: order.status }, receipt);
 
     await tx.purchaseOrderReceipt.update({
@@ -190,56 +150,48 @@ async function assertItemsUntouchedSince(tx: Prisma.TransactionClient, workspace
   if (sentBack) throw new UndoRefusedError("receipt-pieces-used", { item: nameOf(sentBack.purchaseOrderItemId) });
 }
 
-const laterMovementSelect = {
-  ...stockStateMovementSelect,
-  partId: true,
-  purchaseOrderItemId: true,
-  receiptLine: { select: { receiptId: true, purchaseOrderReturnId: true } }
-} satisfies Prisma.InventoryEntrySelect;
-
-type LaterMovement = Prisma.InventoryEntryGetPayload<{ select: typeof laterMovementSelect }>;
+/** A cost added after the delivery put its share on these pieces (#714); it is removed first. */
+async function assertNoCostAddedSince(tx: Prisma.TransactionClient, orderId: string, receipt: Receipt) {
+  const cost = await tx.purchaseOrderAdditionalCost.findFirst({
+    where: { purchaseOrderId: orderId, addedAfterReceiptAt: { gt: receipt.createdAt } },
+    orderBy: { createdAt: "desc" },
+    select: { label: true }
+  });
+  if (cost) throw new UndoRefusedError("receipt-followed-by-cost", { cost: cost.label });
+}
 
 /**
- * What happened to each part after the delivery, oldest first, without deliveries that were undone:
- * those count as never booked. Pieces of a part are not told apart, so when any of the part were taken
- * out of stock since, the delivery's pieces count as used.
+ * What happened to each part after the delivery. Pieces of a part are not told apart, so when any of
+ * the part were taken out of stock since, the delivery's pieces count as used.
  */
-async function getLaterMovements(
+async function getLaterPartEvents(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   receipt: Receipt
-): Promise<Map<string, LaterMovement[]>> {
+): Promise<Map<string, PartEvents>> {
   const lines = stockLines(receipt);
   const itemIds = new Set(lines.map(({ item }) => item.id));
-  const byPart = new Map<string, LaterMovement[]>();
+  const byPart = new Map<string, PartEvents>();
 
   for (const partId of new Set(lines.map(({ item }) => item.partId))) {
     const own = lines.filter(({ item }) => item.partId === partId);
-    const ownIds = own.map(({ inventoryEntry }) => inventoryEntry.id);
-    const first = own.reduce(
+    const from = own.reduce(
       (earliest, { inventoryEntry }) => (inventoryEntry.createdAt < earliest ? inventoryEntry.createdAt : earliest),
       own[0].inventoryEntry.createdAt
     );
-    // The part's lock puts its movements in one order, and their time follows it.
-    const movements = await tx.inventoryEntry.findMany({
-      where: {
-        workspaceId,
-        partId,
-        createdAt: { gte: first },
-        id: { notIn: ownIds },
-        undoesEntryId: null,
-        undoneByEntry: { is: null }
-      },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: laterMovementSelect
+    const events = await getPartEvents(tx, {
+      workspaceId,
+      partId,
+      from,
+      exceptEntryIds: own.map(({ inventoryEntry }) => inventoryEntry.id)
     });
     const item = itemName(own[0].item);
-    if (movements.some(takesPiecesOut)) throw new UndoRefusedError("receipt-pieces-used", { item });
+    if (events.movements.some(takesPiecesOut)) throw new UndoRefusedError("receipt-pieces-used", { item });
     // A delivery booked by a release that wrote no receipts.
-    if (movements.some((movement) => movement.purchaseOrderItemId && itemIds.has(movement.purchaseOrderItemId))) {
+    if (events.movements.some(({ purchaseOrderItemId }) => purchaseOrderItemId && itemIds.has(purchaseOrderItemId))) {
       throw new UndoRefusedError("receipt-followed-by-receipt", { item });
     }
-    byPart.set(partId, movements);
+    byPart.set(partId, events);
   }
   return byPart;
 }
@@ -273,44 +225,22 @@ async function assertPiecesWhereReceived(tx: Prisma.TransactionClient, workspace
   }
 }
 
-/**
- * Sets each part's averages to what they would be had the delivery never come: from the state before
- * it, through everything booked since. A later delivery's own "state before" is written again on the
- * way, so that undoing that one too starts from the right place.
- */
+/** Sets each part's averages to what they would be had the delivery never come. */
 async function putAveragesBack(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   receipt: Receipt,
-  laterMovements: Map<string, LaterMovement[]>
+  eventsByPart: Map<string, PartEvents>
 ) {
-  const partIds = [...laterMovements.keys()];
-  const now = await readStockStates(tx, { workspaceId, partIds });
-
-  for (const [partId, movements] of laterMovements) {
-    const item = itemName(stockLines(receipt).find((line) => line.item.partId === partId)!.item);
+  for (const [partId, events] of eventsByPart) {
     const before = receipt.parts.find((part) => part.partId === partId);
-    if (!before) throw new UndoRefusedError("receipt-cannot-be-undone", { item });
-
-    let state = loadStockState(before.stockBefore);
-    const receiptsSeen = new Set<string>();
-    for (const movement of movements) {
-      const receiptId = movement.receiptLine?.receiptId;
-      if (receiptId && !receiptsSeen.has(receiptId)) {
-        receiptsSeen.add(receiptId);
-        await tx.purchaseOrderReceiptPart.update({
-          where: { receiptId_partId: { receiptId, partId } },
-          data: { stockBefore: storeStockState(state) }
-        });
-      }
-      state = applyMovement(state, {
-        ...movement,
-        hasOwnCost: Boolean(movement.receiptLine?.purchaseOrderReturnId)
-      });
+    const restored = before
+      ? await restorePartAverages(tx, { workspaceId, partId, before: loadStockState(before.stockBefore), events })
+      : false;
+    if (!restored) {
+      const { item } = stockLines(receipt).find((line) => line.item.partId === partId)!;
+      throw new UndoRefusedError("receipt-cannot-be-undone", { item: itemName(item) });
     }
-
-    if (!holdSamePieces(state, now.get(partId)!)) throw new UndoRefusedError("receipt-cannot-be-undone", { item });
-    await restoreAverages(tx, { workspaceId, partId, state });
   }
 }
 

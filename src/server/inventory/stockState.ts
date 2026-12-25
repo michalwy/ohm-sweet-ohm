@@ -171,6 +171,48 @@ export function applyMovement(state: PartStockState, movement: StockStateMovemen
   return { onHand, costs, average: averageOverConditions(onHand, costs, state.average) };
 }
 
+/** What one piece in a condition costs in a state. */
+export function getStateCost(state: PartStockState, condition: StockCondition): UnitCosts {
+  return getConditionCost(
+    { avgNetCostPrimary: state.average.net, avgGrossCostPrimary: state.average.gross },
+    state.costs,
+    condition
+  );
+}
+
+/**
+ * The state after a cost put `unitCostPrimary` more on each of some pieces in stock (#714): their
+ * condition's average rises by what they carry, shared by all of its pieces. A condition whose cost is
+ * not known stays so.
+ */
+export function raiseAverages(
+  state: PartStockState,
+  shares: Array<{
+    condition: StockCondition;
+    quantity: Prisma.Decimal;
+    unitCostPrimary: Prisma.Decimal;
+    unitGrossCostPrimary: Prisma.Decimal;
+  }>
+): PartStockState {
+  const raised: ConditionCosts = new Map();
+  for (const condition of STOCK_CONDITIONS) {
+    const own = shares.filter((share) => share.condition === condition);
+    const held = state.onHand[condition];
+    if (own.length === 0 || !held.greaterThan(0)) continue;
+    const cost = getStateCost(state, condition);
+    const raise = (average: Prisma.Decimal | null, field: "unitCostPrimary" | "unitGrossCostPrimary") => {
+      if (average === null) return null;
+      const added = own.reduce((sum, share) => sum.plus(share[field].mul(share.quantity)), new Prisma.Decimal(0));
+      return average.mul(held).plus(added).div(held).toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
+    };
+    raised.set(condition, { net: raise(cost.net, "unitCostPrimary"), gross: raise(cost.gross, "unitGrossCostPrimary") });
+  }
+  if (raised.size === 0) return state;
+  if (state.costs === undefined) return { ...state, average: raised.get("NOT_STATED") ?? state.average };
+  const costs: ConditionCosts = new Map([...state.costs, ...raised]);
+  return { ...state, costs, average: averageOverConditions(state.onHand, costs, state.average) };
+}
+
 /** The part's own average as `refreshPartAverages` works it out; the last one when nothing is held. */
 function averageOverConditions(onHand: ConditionQuantities, costs: ConditionCosts, last: UnitCosts): UnitCosts {
   const held = STOCK_CONDITIONS.filter((condition) => onHand[condition].greaterThan(0));

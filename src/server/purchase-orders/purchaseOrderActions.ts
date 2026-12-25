@@ -37,7 +37,8 @@ import {
 } from "@/server/purchase-orders/purchaseOrderMutations";
 import { getExchangeRateOperation } from "@/server/purchase-orders/purchaseOrderOperations";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
-import { undoReceipt, UndoRefusedError } from "@/server/purchase-orders/purchaseOrderReceipts";
+import { undoReceipt } from "@/server/purchase-orders/purchaseOrderReceipts";
+import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 import { returnItem, type ReturnItemInput } from "@/server/purchase-orders/purchaseOrderReturns";
 import {
   assertDay,
@@ -349,6 +350,8 @@ export async function addAdditionalCostForWorkspace(input: {
   amount?: string | null;
   grossAmount?: string | null;
   taxRate?: string | null;
+  currency?: string | null;
+  timeZone?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
@@ -358,7 +361,9 @@ export async function addAdditionalCostForWorkspace(input: {
       label: input.label,
       amount: input.amount,
       grossAmount: input.grossAmount,
-      taxRate: input.taxRate
+      taxRate: input.taxRate,
+      currency: input.currency,
+      timeZone: input.timeZone
     });
     return success(null);
   } catch (error) {
@@ -374,6 +379,8 @@ export async function updateAdditionalCostForWorkspace(input: {
   amount?: string | null;
   grossAmount?: string | null;
   taxRate?: string | null;
+  currency?: string | null;
+  timeZone?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
@@ -384,7 +391,9 @@ export async function updateAdditionalCostForWorkspace(input: {
       label: input.label,
       amount: input.amount,
       grossAmount: input.grossAmount,
-      taxRate: input.taxRate
+      taxRate: input.taxRate,
+      currency: input.currency,
+      timeZone: input.timeZone
     });
     return success(null);
   } catch (error) {
@@ -392,11 +401,12 @@ export async function updateAdditionalCostForWorkspace(input: {
   }
 }
 
+/** Removes a cost; one added after a receipt only while the averages it raised can go back (#714). */
 export async function deleteAdditionalCostForWorkspace(input: {
   workspaceSlug: string;
   orderId: string;
   costId: string;
-}): Promise<PurchaseOrderActionResult<null>> {
+}): Promise<UndoActionResult> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
     await deleteAdditionalCost({
@@ -404,9 +414,9 @@ export async function deleteAdditionalCostForWorkspace(input: {
       orderId: input.orderId,
       costId: input.costId
     });
-    return success(null);
+    return { ok: true, submittedAt: Date.now() };
   } catch (error) {
-    return failure(error);
+    return undoFailure(error);
   }
 }
 
@@ -471,8 +481,8 @@ export async function returnItemForWorkspace(
   }
 }
 
-/** Why a delivery stays: the part it is about, and what the refusal says of it (#713). */
-export type UndoReceiptResult =
+/** Taking something back: when it is refused, `details` say which part it is about and why (#713). */
+export type UndoActionResult =
   | { ok: true; submittedAt: number }
   | { ok: false; error: string; details: Record<string, string>; submittedAt: number };
 
@@ -481,7 +491,7 @@ export async function undoReceiptForWorkspace(input: {
   workspaceSlug: string;
   orderId: string;
   receiptId: string;
-}): Promise<UndoReceiptResult> {
+}): Promise<UndoActionResult> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
     await undoReceipt({
@@ -492,9 +502,7 @@ export async function undoReceiptForWorkspace(input: {
     });
     return { ok: true, submittedAt: Date.now() };
   } catch (error) {
-    const details =
-      error instanceof UndoRefusedError || error instanceof StockReservedByBuildError ? { ...error.details } : {};
-    return { ok: false, error: toActionErrorCode(error, "internal-error"), details, submittedAt: Date.now() };
+    return undoFailure(error);
   }
 }
 
@@ -612,6 +620,11 @@ function failure(error: unknown): PurchaseOrderActionResult<never> {
   }
   // A domain code is passed on; anything else is logged and reported as `internal-error` (#379).
   return { ok: false, error: toActionErrorCode(error, "internal-error"), submittedAt: Date.now() };
+}
+
+function undoFailure(error: unknown): UndoActionResult {
+  const details = error instanceof UndoRefusedError || error instanceof StockReservedByBuildError ? { ...error.details } : {};
+  return { ok: false, error: toActionErrorCode(error, "internal-error"), details, submittedAt: Date.now() };
 }
 
 export async function saveManualExchangeRateForWorkspace(input: {

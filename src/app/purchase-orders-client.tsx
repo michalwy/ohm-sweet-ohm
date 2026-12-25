@@ -47,7 +47,8 @@ import {
   updatePurchaseOrderForWorkspace
 } from "@/server/purchase-orders/purchaseOrderActions";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
-import { PurchaseOrderReceipts, type PurchaseOrderReceiptsCopy } from "@/app/purchase-order-receipts";
+import { CURRENCIES } from "@/app/currencies";
+import { describeRefusal, PurchaseOrderReceipts, type PurchaseOrderReceiptsCopy } from "@/app/purchase-order-receipts";
 import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/purchase-order-return-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { PurchaseOrderPlatformInput, usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
@@ -509,6 +510,18 @@ type Copy = PartLifecycleCopy & {
   costAmountGross: string;
   removeCost: string;
   removeAdditionalCostConfirmBody: string;
+  /** For a cost added after a receipt (#714). */
+  removeLateCostConfirmBody: string;
+  /** Why such a cost stays, by error code; filled in like `receipts.refusals`. */
+  lateCostRefusals: Record<string, string>;
+  /** In the dialog, once something was received. */
+  lateCostHelp: string;
+  /** `{date}` and `{rate}` are filled in: "1 USD = 0.92 EUR". */
+  costRate: string;
+  /** `{amount}` is filled in, with its currency. */
+  lateCostInStock: string;
+  lateCostAwaiting: string;
+  lateCostOnOrderOnly: string;
   additionalCostAddedToast: string;
   additionalCostUpdatedToast: string;
   additionalCostRemovedToast: string;
@@ -734,6 +747,7 @@ export function PurchaseOrdersClient({
   const [costLabel, setCostLabel] = useState("");
   const [costAmount, setCostAmount] = useState("");
   const [costTaxRate, setCostTaxRate] = useState("");
+  const [costCurrency, setCostCurrency] = useState("");
   const [costFormErrors, setCostFormErrors] = useState<Record<string, string>>({});
   const [costPendingRemove, setCostPendingRemove] = useState<PurchaseOrderAdditionalCost | null>(null);
 
@@ -1189,7 +1203,11 @@ export function PurchaseOrdersClient({
   const deleteAdditionalCostMutation = useMutation({
     mutationFn: deleteAdditionalCostForWorkspace,
     onSuccess: (result, variables) => {
-      if (!result.ok) { addToast(getErrorMsg(copy, result.error)); return; }
+      if (!result.ok) {
+        addToast(describeRefusal(copy.lateCostRefusals, result) ?? getErrorMsg(copy, result.error));
+        setCostPendingRemove(null);
+        return;
+      }
       setCostPendingRemove(null);
       addToast(copy.additionalCostRemovedToast);
       refreshDetail(variables.orderId);
@@ -1344,6 +1362,7 @@ export function PurchaseOrdersClient({
     setCostLabel("");
     setCostAmount("");
     setCostTaxRate("");
+    setCostCurrency(detail?.currency ?? primaryCurrency);
     setDialogFormKey((k) => k + 1);
     window.requestAnimationFrame(() => openDialog(costDialogRef.current));
   }
@@ -1355,7 +1374,9 @@ export function PurchaseOrdersClient({
     setCostLabel(cost.label);
     setCostTaxRate(cost.taxRate ?? "");
     const mode = detail?.priceEntryMode ?? selectedOrder?.priceEntryMode ?? "net";
-    setCostAmount(mode === "gross" ? (cost.grossAmount ?? cost.amount) : cost.amount);
+    const shown = cost.entered ?? cost;
+    setCostAmount(mode === "gross" ? (shown.grossAmount ?? shown.amount) : shown.amount);
+    setCostCurrency(cost.entered?.currency ?? detail?.currency ?? primaryCurrency);
     setDialogFormKey((k) => k + 1);
     window.requestAnimationFrame(() => openDialog(costDialogRef.current));
   }
@@ -1378,7 +1399,15 @@ export function PurchaseOrdersClient({
     const taxRate = getString(formData, "taxRate") || null;
 
     if (costDialogMode === "create" && selectedOrderId) {
-      addAdditionalCostMutation.mutate({ workspaceSlug, orderId: selectedOrderId, label, ...cost.cost, taxRate });
+      addAdditionalCostMutation.mutate({
+        workspaceSlug,
+        orderId: selectedOrderId,
+        label,
+        ...cost.cost,
+        taxRate,
+        currency: costCurrency,
+        timeZone: browserTimeZone()
+      });
     } else if (editingCost && selectedOrderId) {
       updateAdditionalCostMutation.mutate({
         workspaceSlug,
@@ -1386,7 +1415,9 @@ export function PurchaseOrdersClient({
         costId: editingCost.id,
         label,
         ...cost.cost,
-        taxRate
+        taxRate,
+        currency: costCurrency,
+        timeZone: browserTimeZone()
       });
     }
   }
@@ -2278,7 +2309,7 @@ export function PurchaseOrdersClient({
                 <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-1.5 text-sm">
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.additionalCosts}</p>
-                    {canWrite && !detail.additionalCostsLocked ? (
+                    {canWrite && detail.status !== "CANCELLED" ? (
                       <button
                         type="button"
                         className="text-xs font-medium text-[var(--color-accent)] hover:underline"
@@ -2292,41 +2323,52 @@ export function PurchaseOrdersClient({
                     <p className="text-[var(--color-text-placeholder)]">{copy.additionalCostsEmpty}</p>
                   ) : (
                     detail.additionalCosts.map((cost) => (
-                      <div key={cost.id} className="flex items-center justify-between gap-4">
-                        <span className="text-[var(--color-text-secondary)]">{cost.label}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[var(--color-text-primary)]">
-                            {isGrossMode ? (cost.grossAmount ?? cost.amount) : cost.amount}{detail.currency ? ` ${detail.currency}` : ""}
-                          </span>
-                          {canWrite && !detail.additionalCostsLocked ? (
-                            <div className="flex items-center gap-1">
-                              <Tooltip label={copy.editAdditionalCost}>
-                                <button
-                                  aria-label={copy.editAdditionalCost}
-                                  className="min-h-6 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
-                                  type="button"
-                                  onClick={() => openEditCostDialog(cost)}
-                                >
-                                  <svg aria-hidden="true" className="h-3 w-3" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                                  </svg>
-                                </button>
-                              </Tooltip>
-                              <Tooltip label={copy.removeCost}>
-                                <button
-                                  aria-label={copy.removeCost}
-                                  className="min-h-6 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)]"
-                                  type="button"
-                                  onClick={() => setCostPendingRemove(cost)}
-                                >
-                                  <svg aria-hidden="true" className="h-3 w-3" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                                  </svg>
-                                </button>
-                              </Tooltip>
-                            </div>
-                          ) : null}
+                      <div key={cost.id}>
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-[var(--color-text-secondary)]">{cost.label}</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[var(--color-text-primary)]">
+                              {isGrossMode ? (cost.grossAmount ?? cost.amount) : cost.amount}{detail.currency ? ` ${detail.currency}` : ""}
+                            </span>
+                            {canWrite && (cost.afterReceipt || !detail.additionalCostsLocked) ? (
+                              <div className="flex items-center gap-1">
+                                {cost.afterReceipt ? null : (
+                                  <Tooltip label={copy.editAdditionalCost}>
+                                    <button
+                                      aria-label={copy.editAdditionalCost}
+                                      className="min-h-6 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
+                                      type="button"
+                                      onClick={() => openEditCostDialog(cost)}
+                                    >
+                                      <svg aria-hidden="true" className="h-3 w-3" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+                                        <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+                                      </svg>
+                                    </button>
+                                  </Tooltip>
+                                )}
+                                <Tooltip label={copy.removeCost}>
+                                  <button
+                                    aria-label={copy.removeCost}
+                                    className="min-h-6 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)]"
+                                    type="button"
+                                    onClick={() => setCostPendingRemove(cost)}
+                                  >
+                                    <svg aria-hidden="true" className="h-3 w-3" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+                                      <path d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+                                    </svg>
+                                  </button>
+                                </Tooltip>
+                              </div>
+                            ) : null}
+                          </div>
                         </div>
+                        <CostDetails
+                          copy={copy}
+                          cost={cost}
+                          grossMode={isGrossMode}
+                          orderCurrency={detail.currency}
+                          primaryCurrency={primaryCurrency}
+                        />
                       </div>
                     ))
                   )}
@@ -3030,19 +3072,38 @@ export function PurchaseOrdersClient({
                 </div>
               </div>
 
-              <div className="grid gap-2">
-                <LabelWithError error={costFormErrors.taxRate} htmlFor="po-cost-tax-rate">{copy.taxRate}</LabelWithError>
-                <input
-                  id="po-cost-tax-rate"
-                  name="taxRate"
-                  type="text"
-                  inputMode="decimal"
-                  value={costTaxRate}
-                  onChange={(e) => setCostTaxRate(e.target.value)}
-                  placeholder={detail?.taxRate ?? copy.taxRatePlaceholder}
-                  className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(costFormErrors.taxRate))}
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-2">
+                  <label htmlFor="po-cost-currency" className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.currency}</label>
+                  <select
+                    id="po-cost-currency"
+                    value={costCurrency}
+                    onChange={(e) => setCostCurrency(e.target.value)}
+                    className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                  >
+                    {/* The order's and the cost's own may be codes the list does not have. */}
+                    {[...new Set([detail?.currency ?? primaryCurrency, costCurrency, ...CURRENCIES.map((c) => c.code)])]
+                      .filter(Boolean)
+                      .map((code) => <option key={code} value={code}>{code}</option>)}
+                  </select>
+                </div>
+                <div className="grid gap-2">
+                  <LabelWithError error={costFormErrors.taxRate} htmlFor="po-cost-tax-rate">{copy.taxRate}</LabelWithError>
+                  <input
+                    id="po-cost-tax-rate"
+                    name="taxRate"
+                    type="text"
+                    inputMode="decimal"
+                    value={costTaxRate}
+                    onChange={(e) => setCostTaxRate(e.target.value)}
+                    placeholder={detail?.taxRate ?? copy.taxRatePlaceholder}
+                    className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(costFormErrors.taxRate))}
+                  />
+                </div>
               </div>
+              {costDialogMode === "create" && detail?.lockedAfterReceipt ? (
+                <p className="text-xs leading-5 text-[var(--color-text-muted)]">{copy.lateCostHelp}</p>
+              ) : null}
             </DialogBody>
             <DialogActions
               actionLabel={costDialogMode === "create" ? copy.addAdditionalCost : copy.saveChanges}
@@ -3055,7 +3116,7 @@ export function PurchaseOrdersClient({
 
       {/* Remove additional cost confirmation */}
       <DeleteConfirmationDialog
-        body={copy.removeAdditionalCostConfirmBody}
+        body={costPendingRemove?.afterReceipt ? copy.removeLateCostConfirmBody : copy.removeAdditionalCostConfirmBody}
         cancelLabel={copy.cancelDelete}
         closeLabel={copy.close}
         confirmLabel={copy.confirmDelete}
@@ -3263,6 +3324,41 @@ function browserTimeZone() {
  */
 function isFinalStatus(status: PurchaseOrderStatusValue | undefined) {
   return status === "RECEIVED" || status === "CLOSED" || status === "CANCELLED";
+}
+
+/** Under a cost: what it was entered in and at which rate, and where one added after a receipt went (#714). */
+function CostDetails({
+  copy,
+  cost,
+  grossMode,
+  orderCurrency,
+  primaryCurrency
+}: {
+  copy: Copy;
+  cost: PurchaseOrderAdditionalCost;
+  grossMode: boolean;
+  orderCurrency: string | null;
+  primaryCurrency: string;
+}) {
+  const { afterReceipt, entered, exchangeRate } = cost;
+  const parts = [
+    entered ? `${grossMode ? entered.grossAmount : entered.amount} ${entered.currency}` : null,
+    exchangeRate
+      ? copy.costRate
+          .replace("{rate}", `1 ${entered?.currency ?? orderCurrency ?? ""} = ${exchangeRate.rate} ${primaryCurrency}`)
+          .replace("{date}", exchangeRate.date)
+      : null,
+    ...(afterReceipt
+      ? [
+          { text: copy.lateCostInStock, amount: afterReceipt.inStock },
+          { text: copy.lateCostAwaiting, amount: afterReceipt.awaitingReceipt },
+          { text: copy.lateCostOnOrderOnly, amount: afterReceipt.onOrderOnly }
+        ].map(({ text, amount }) =>
+          Number(amount) > 0 ? text.replace("{amount}", `${amount} ${primaryCurrency}`) : null
+        )
+      : [])
+  ].filter(Boolean);
+  return parts.length > 0 ? <p className="text-xs text-[var(--color-text-muted)]">{parts.join(" · ")}</p> : null;
 }
 
 function getString(formData: FormData, name: string) {
