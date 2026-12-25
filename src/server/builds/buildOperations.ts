@@ -48,7 +48,7 @@ const allocationEntrySchema = z.object({
     .string()
     .nullable()
     .describe(
-      "The storage location to take the parts from; null plans against incoming stock (on order or in production), which keeps the build from starting until it is replaced by on-hand stock."
+      "The location to take the parts from; null plans against incoming stock (on order or in production), with which the build cannot start."
     ),
   quantity: z
     .number()
@@ -61,7 +61,7 @@ const allocationEntrySchema = z.object({
 const allocationEntriesSchema = z
   .array(allocationEntrySchema)
   .describe(
-    "The line's whole allocation, replacing what it had; an empty array clears it. Partial totals are allowed while allocating; start_build requires every line to be fully allocated from on-hand stock."
+    "The line's whole allocation, replacing what it had; an empty array clears it. It may be partial; start_build needs every line fully allocated from on-hand stock."
   );
 
 export const buildSummarySchema = linkedRecord("build", z.object({

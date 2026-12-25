@@ -22,6 +22,13 @@ import {
 } from "@/lib/partLifecycle";
 import { parseNumberValue, parseQuantityValue } from "@/lib/quantityParsing";
 
+/** A part named by another one: its replacement, or a part it replaces (#629). */
+export type PartReference = {
+  id: string;
+  catalogNumber: string;
+  manufacturerName: string;
+};
+
 export type PartsListItem = {
   id: string;
   unitId: string;
@@ -37,6 +44,10 @@ export type PartsListItem = {
   minimumStock: string | null;
   /** Whether the manufacturer still makes it (#628); null when unknown. */
   lifecycleStatus: PartLifecycleStatus | null;
+  /** The part that replaces this one, as the user recorded it (#629); null when none. */
+  replacedBy: PartReference | null;
+  /** The parts this one replaces, by catalog number. */
+  replaces: PartReference[];
   valueDisplayValue: string | null;
   primaryCategoryId: string | null;
   primaryCategoryPath: string | null;
@@ -174,7 +185,7 @@ export async function getPartsListPage(
   const { pinnedId } = input;
 
   if (pinnedId) {
-    const { parts, valueAttributeIdsByCategoryId } = await readWorkspace(context.workspace.id, async (db) => {
+    const { parts, valueAttributeIdsByCategoryId, replacementsByPartId } = await readWorkspace(context.workspace.id, async (db) => {
       const parts = await db.part.findMany({
         where: { id: pinnedId, workspaceId: context.workspace.id },
         take: 1,
@@ -187,7 +198,8 @@ export async function getPartsListPage(
           workspaceId: context.workspace.id,
           parts,
           db
-        })
+        }),
+        replacementsByPartId: await getPartReplacements({ workspaceId: context.workspace.id, parts, db })
       };
     });
     const [part] = parts;
@@ -195,7 +207,7 @@ export async function getPartsListPage(
       return { items: [], nextCursor: null, totalCount, filteredCount: 0 };
     }
     return {
-      items: [mapPartListItem({ part, categoryPathsById, valueAttributeIdsByCategoryId })],
+      items: [mapPartListItem({ part, categoryPathsById, valueAttributeIdsByCategoryId, replacementsByPartId })],
       nextCursor: null,
       totalCount,
       filteredCount: 1
@@ -404,7 +416,7 @@ export async function getPartsListPage(
     const where = cursor
       ? { AND: [baseWhere, getPartsCursorWhere(cursor)] }
       : baseWhere;
-    const { parts, valueAttributeIdsByCategoryId, filteredCount } = await readPageParts({
+    const { parts, valueAttributeIdsByCategoryId, replacementsByPartId, filteredCount } = await readPageParts({
       workspaceId: context.workspace.id,
       where,
       baseWhere,
@@ -423,6 +435,7 @@ export async function getPartsListPage(
           part,
           categoryPathsById,
           valueAttributeIdsByCategoryId,
+          replacementsByPartId
         })
       ),
       nextCursor:
@@ -439,6 +452,50 @@ export async function getPartsListPage(
   }
 
   return page;
+}
+
+type PartReplacement = Pick<PartsListItem, "replacedBy" | "replaces">;
+
+/**
+ * Both sides of the parts' recorded replacements (#629), by part id. One query for all of them, so
+ * the parts list goes to the database once for it however many parts it shows (#579).
+ */
+export async function getPartReplacements({
+  workspaceId,
+  parts,
+  db = workspaceDb(workspaceId)
+}: {
+  workspaceId: string;
+  parts: Array<{ id: string; replacedById: string | null }>;
+  db?: Pick<Prisma.TransactionClient, "$queryRaw">;
+}): Promise<Map<string, PartReplacement>> {
+  if (parts.length === 0) {
+    return new Map();
+  }
+
+  const partIds = parts.map((part) => part.id);
+  const replacementIds = parts.flatMap((part) => part.replacedById ?? []);
+  const rows = await db.$queryRaw<Array<PartReference & { replacedById: string | null }>>`
+    SELECT p."id", p."catalogNumber", o."name" AS "manufacturerName", p."replacedById"
+    FROM "Part" p
+    JOIN "Organization" o ON o."id" = p."manufacturerId"
+    WHERE p."workspaceId" = ${workspaceId}
+      AND (p."id" = ANY(${replacementIds}) OR p."replacedById" = ANY(${partIds}))
+    ORDER BY p."catalogNumber" ASC, p."id" ASC
+  `;
+  const references = rows.map(({ replacedById, ...reference }) => ({ replacedById, reference }));
+
+  return new Map(
+    parts.map((part) => [
+      part.id,
+      {
+        replacedBy: references.find(({ reference }) => reference.id === part.replacedById)?.reference ?? null,
+        replaces: references
+          .filter(({ replacedById }) => replacedById === part.id)
+          .map(({ reference }) => reference)
+      }
+    ])
+  );
 }
 
 const partListSelect = {
@@ -461,6 +518,7 @@ const partListSelect = {
   divisible: true,
   minimumStock: true,
   lifecycleStatus: true,
+  replacedById: true,
   manufacturer: {
     select: {
       name: true,
@@ -471,7 +529,6 @@ const partListSelect = {
     select: { id: true }
   },
   primaryCategoryId: true,
-  primaryCategory: { select: { sortPath: true } },
   secondaryCategoryId: true,
   defaultLocation: {
     select: {
@@ -530,7 +587,7 @@ async function getDecimalFieldSortedPartsListPage({
     ? getDecimalFieldCursorWhere({ field, cursor: decodedCursor, sortDirection })
     : null;
   const where = cursorWhere ? { AND: [baseWhere, cursorWhere] } : baseWhere;
-  const { parts, valueAttributeIdsByCategoryId, filteredCount } = await readPageParts({
+  const { parts, valueAttributeIdsByCategoryId, replacementsByPartId, filteredCount } = await readPageParts({
     workspaceId,
     where,
     baseWhere,
@@ -546,6 +603,7 @@ async function getDecimalFieldSortedPartsListPage({
         part,
         categoryPathsById,
         valueAttributeIdsByCategoryId,
+        replacementsByPartId
       })
     ),
     nextCursor:
@@ -595,7 +653,7 @@ async function getStringFieldSortedPartsListPage({
     ? getStringFieldCursorWhere({ field, cursor: decodedCursor, sortDirection })
     : null;
   const where = cursorWhere ? { AND: [baseWhere, cursorWhere] } : baseWhere;
-  const { parts, valueAttributeIdsByCategoryId, filteredCount } = await readPageParts({
+  const { parts, valueAttributeIdsByCategoryId, replacementsByPartId, filteredCount } = await readPageParts({
     workspaceId,
     where,
     baseWhere,
@@ -611,12 +669,13 @@ async function getStringFieldSortedPartsListPage({
         part,
         categoryPathsById,
         valueAttributeIdsByCategoryId,
+        replacementsByPartId
       })
     ),
     nextCursor:
       parts.length > pageSize && lastPart
         ? encodeListCursor<StringFieldCursor>({
-            value: getStringFieldValue(lastPart, field),
+            value: await getStringFieldValue(workspaceId, lastPart, field),
             id: lastPart.id
           })
         : null,
@@ -652,7 +711,7 @@ function getStringFieldOrderBy({
   }
 }
 
-function getStringFieldValue(part: SelectedPartListItem, field: StringSortField) {
+async function getStringFieldValue(workspaceId: string, part: SelectedPartListItem, field: StringSortField) {
   switch (field) {
     case "manufacturerName":
       return part.manufacturer.name;
@@ -661,8 +720,18 @@ function getStringFieldValue(part: SelectedPartListItem, field: StringSortField)
     case "description":
       return part.description;
     case "categories":
-      return part.primaryCategory?.sortPath ?? null;
+      return part.primaryCategoryId ? getCategorySortPath(workspaceId, part.primaryCategoryId) : null;
   }
+}
+
+/** Read for the cursor of a list sorted by category only, not with the rows of every list (#579). */
+async function getCategorySortPath(workspaceId: string, categoryId: string) {
+  const category = await workspaceDb(workspaceId).partCategory.findFirst({
+    where: { id: categoryId, workspaceId },
+    select: { sortPath: true }
+  });
+
+  return category?.sortPath ?? null;
 }
 
 function getStringFieldCursorWhere({
@@ -921,7 +990,7 @@ async function getAttributeFieldSortedPartsListPage({
   const pageRows = rows.slice(0, pageSize);
   const pageIds = pageRows.map((r) => r.id);
 
-  const { pageParts, valueAttributeIdsByCategoryId } = await readWorkspace(workspaceId, async (db) => {
+  const { pageParts, valueAttributeIdsByCategoryId, replacementsByPartId } = await readWorkspace(workspaceId, async (db) => {
     const pageParts = await db.part.findMany({
       where: { id: { in: pageIds } },
       select: partListSelect
@@ -929,7 +998,8 @@ async function getAttributeFieldSortedPartsListPage({
 
     return {
       pageParts,
-      valueAttributeIdsByCategoryId: await getValueAttributeIdsOfParts({ workspaceId, parts: pageParts, db })
+      valueAttributeIdsByCategoryId: await getValueAttributeIdsOfParts({ workspaceId, parts: pageParts, db }),
+      replacementsByPartId: await getPartReplacements({ workspaceId, parts: pageParts, db })
     };
   });
 
@@ -943,7 +1013,7 @@ async function getAttributeFieldSortedPartsListPage({
 
   return {
     items: orderedParts.map((part) =>
-      mapPartListItem({ part, categoryPathsById, valueAttributeIdsByCategoryId })
+      mapPartListItem({ part, categoryPathsById, valueAttributeIdsByCategoryId, replacementsByPartId })
     ),
     nextCursor:
       rows.length > pageSize && lastRow
@@ -960,11 +1030,13 @@ async function getAttributeFieldSortedPartsListPage({
 function mapPartListItem({
   part,
   categoryPathsById,
-  valueAttributeIdsByCategoryId
+  valueAttributeIdsByCategoryId,
+  replacementsByPartId
 }: {
   part: SelectedPartListItem;
   categoryPathsById: Map<string, string>;
   valueAttributeIdsByCategoryId: Map<string, string | null>;
+  replacementsByPartId: Map<string, PartReplacement>;
 }): PartsListItem {
   const attributeValues = part.attributeValues
     .filter((attributeValue) => attributeValue.displayValue !== null)
@@ -987,6 +1059,7 @@ function mapPartListItem({
     divisible: part.divisible,
     minimumStock: part.minimumStock?.toString() ?? null,
     lifecycleStatus: part.lifecycleStatus,
+    ...(replacementsByPartId.get(part.id) ?? { replacedBy: null, replaces: [] }),
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId
@@ -1491,8 +1564,9 @@ async function readPageParts({
         select: partListSelect
       });
       const valueAttributeIdsByCategoryId = await getValueAttributeIdsOfParts({ workspaceId, parts, db });
+      const replacementsByPartId = await getPartReplacements({ workspaceId, parts, db });
 
-      return { parts, valueAttributeIdsByCategoryId };
+      return { parts, valueAttributeIdsByCategoryId, replacementsByPartId };
     }),
     workspaceDb(workspaceId).part.count({ where: baseWhere })
   ]);

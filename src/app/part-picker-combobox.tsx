@@ -24,6 +24,8 @@ type PartPickerComboboxProps = {
   placeholder: string;
   loadingLabel: string;
   noMatchesLabel: string;
+  /** A part that must not be offered: the one being edited. */
+  excludedPartId?: string;
   onInputChange: (value: string) => void;
   onSelect: (part: PartPickerOption) => void;
 };
@@ -35,6 +37,7 @@ export function PartPickerCombobox({
   placeholder,
   loadingLabel,
   noMatchesLabel,
+  excludedPartId,
   onInputChange,
   onSelect,
 }: PartPickerComboboxProps) {
@@ -63,7 +66,9 @@ export function PartPickerCombobox({
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
 
-  const allParts = isDebouncing ? [] : (partsQuery.data?.pages.flatMap((p) => p.items) ?? []);
+  const allParts = isDebouncing
+    ? []
+    : (partsQuery.data?.pages.flatMap((p) => p.items) ?? []).filter((part) => part.id !== excludedPartId);
 
   return (
     <ComboboxBase
