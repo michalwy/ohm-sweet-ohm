@@ -12,7 +12,7 @@
  *
  * - `value-not-a-number` for a NaN;
  * - `movement-quantity-zero` for a movement of zero;
- * - `quantity-not-positive` for an order item or shopping list item of zero or less;
+ * - `quantity-not-positive` for an order item, shopping list item or return of zero or less;
  * - `amount-below-zero` for a negative received quantity, unit price, line value, additional cost
  *   or average cost.
  *
@@ -60,6 +60,11 @@ export const STOCK_RULE_CONSTRAINTS: Readonly<Record<string, string>> = {
   PurchaseOrderItem_amounts_not_negative: AMOUNT_BELOW_ZERO,
   PurchaseOrderItem_unitGrossPrice_not_nan: VALUE_NOT_A_NUMBER,
   PurchaseOrderItem_unitGrossPrice_not_negative: AMOUNT_BELOW_ZERO,
+  PurchaseOrderItem_undeliveredQuantity_not_nan: VALUE_NOT_A_NUMBER,
+  PurchaseOrderItem_undeliveredQuantity_not_negative: AMOUNT_BELOW_ZERO,
+  PurchaseOrderReturn_numbers_not_nan: VALUE_NOT_A_NUMBER,
+  PurchaseOrderReturn_quantity_positive: QUANTITY_NOT_POSITIVE,
+  PurchaseOrderReturn_replacements_within_quantity: AMOUNT_BELOW_ZERO,
   PurchaseOrderAdditionalCost_amounts_not_negative: AMOUNT_BELOW_ZERO,
   Part_average_costs_not_negative: AMOUNT_BELOW_ZERO,
   PartConditionCost_average_costs_not_negative: AMOUNT_BELOW_ZERO

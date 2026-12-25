@@ -48,7 +48,8 @@ import { getPurchaseOrderImplementation } from "@/server/purchase-orders/purchas
 
 /**
  * The tools that ask the user to confirm (#357, situation 3): those that delete something, and
- * those that end something for good (a closed or cancelled order or build cannot be reopened).
+ * those that end something for good (a closed or cancelled order or build cannot be reopened, except
+ * a closed order by a return for a replacement, #423).
  *
  * Not on the list, though annotated destructive: updates, sets and saves (what they overwrite can
  * be written again), archiving a workspace (it can be restored), reverting an order to draft (it can

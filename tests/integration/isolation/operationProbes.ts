@@ -538,6 +538,13 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     orderId: id("orderedOrderId"),
     items: [{ itemId: id("orderedItemId"), quantity: "1", locationId: id("locationId") }]
   })),
+  return_purchase_order_item: probe(({ id }) => ({
+    orderId: id("receivedOrderId"),
+    itemId: id("receivedItemId"),
+    quantity: "1",
+    locationId: id("receivedLocationId"),
+    replacement: true
+  })),
   revert_purchase_order_to_draft: probe(({ id }) => ({ orderId: id("orderedOrderId") })),
   close_purchase_order: probe(({ id }) => ({ orderId: id("orderedOrderId") })),
   cancel_purchase_order: probe(({ id }) => ({ orderId: id("orderedOrderId") })),

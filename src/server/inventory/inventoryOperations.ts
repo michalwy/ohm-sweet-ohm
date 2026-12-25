@@ -76,7 +76,7 @@ export const inventoryEntrySchema = z.object({
     z.object({
       id: z.string().describe("The order's id."),
       orderNumber: z.string().nullable().describe("Its number; null when none."),
-      itemId: z.string().describe("The order item received.")
+      itemId: z.string().describe("The order item received or returned.")
     })
   )
     .nullable()
@@ -296,23 +296,24 @@ export const getStockValueReportOperation = defineOperation({
   })
 });
 
-// Short descriptions: these fields are written out in every section of the report (#468).
+// No descriptions where the name says it: these fields are written out in every section of the
+// report (#468, #423).
 const integrityPartShape = {
   partId: z.string(),
   catalogNumber: z.string(),
-  manufacturerName: z.string().describe("Manufacturer.")
+  manufacturerName: z.string()
 };
 
 const integrityLocationShape = {
   ...integrityPartShape,
-  locationId: z.string().describe("Location id."),
-  locationName: z.string().describe("Location name.")
+  locationId: z.string(),
+  locationName: z.string()
 };
 
 function integritySection<T extends z.ZodType>(row: T, what: string) {
   return z.object({
-    rows: z.array(row).describe(`${what}, at most 500.`),
-    total: z.number().int().describe("Rows in all.")
+    rows: z.array(row).describe(what),
+    total: z.number().int()
   });
 }
 
@@ -323,7 +324,7 @@ function integritySection<T extends z.ZodType>(row: T, what: string) {
 export const getStockIntegrityReportOperation = defineOperation({
   name: "get_stock_integrity_report",
   description:
-    "Read-only check of the workspace's stored stock figures against the values recomputed from movements, orders, shopping lists and builds, only where they differ; plus other inconsistencies, one list for each. Workspace administrators only (workspace-requires-admin).",
+    "Read-only check of the workspace's stored stock figures against the values recomputed from movements, orders, shopping lists and builds, only where they differ; plus other inconsistencies, one list for each: at most 500 rows, and the total of all. Workspace administrators only (workspace-requires-admin).",
   permission: "workspace:read",
   input: z.object({}),
   output: z.object({
@@ -332,8 +333,7 @@ export const getStockIntegrityReportOperation = defineOperation({
       z.object({
         ...integrityPartShape,
         field: z
-          .enum(["currentStock", "onOrderQty", "plannedQty", "allocatedQty", "reservedQty", "inProductionQty"])
-          .describe("The stored quantity that differs."),
+          .enum(["currentStock", "onOrderQty", "plannedQty", "allocatedQty", "reservedQty", "inProductionQty"]),
         stored: z.string().describe("The stored value, as a decimal string."),
         expected: z.string().describe("The value recomputed from its source, as a decimal string.")
       }),
@@ -364,17 +364,17 @@ export const getStockIntegrityReportOperation = defineOperation({
       z.object({
         orderId: z.string().describe("Purchase order id."),
         orderNumber: z.string().nullable().describe("The order number; null when it has none."),
-        supplierName: z.string().describe("The supplier."),
+        supplierName: z.string(),
         status: z.string().describe("The order's status (DRAFT or ORDERED)."),
         itemCount: z.number().int().describe("How many items the order has.")
       }),
-      "Orders whose items are all received but that are not marked received"
+      "Orders with nothing left to receive that are not marked received"
     ),
     notANumber: integritySection(
       z.object({
         record: z.string().describe("The table, e.g. Part."),
-        recordId: z.string().describe("The row's id."),
-        field: z.string().describe("The column.")
+        recordId: z.string(),
+        field: z.string()
       }),
       "Stored numbers that are NaN"
     ),
@@ -399,7 +399,7 @@ export const getStockIntegrityReportOperation = defineOperation({
         ...integrityPartShape,
         orderId: z.string().describe("Purchase order id."),
         orderNumber: z.string().nullable().describe("Order number; null when none."),
-        itemId: z.string().describe("Order item id."),
+        itemId: z.string(),
         received: z.string().describe("Its received quantity."),
         booked: z.string().describe("Sum of the receipts naming it.")
       }),

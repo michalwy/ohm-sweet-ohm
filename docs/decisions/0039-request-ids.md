@@ -38,6 +38,7 @@ a purchase order are not: a repeat books the stock twice.
 ## Consequences
 
 - A retry with the same id is always safe for these two calls. Other write calls do not take an
-  id, because their state already refuses a repeat.
+  id, because their state already refuses a repeat. (Since #423 `return_purchase_order_item` takes
+  one too, for the same reason as the first two.)
 - A client must use a new id for each new movement or delivery. Reusing one for a different
   request is refused instead of silently ignored.

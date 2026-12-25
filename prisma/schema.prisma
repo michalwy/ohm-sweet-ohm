@@ -8,20 +8,20 @@ datasource db {
 }
 
 model Part {
-  id                  String   @id @default(cuid())
+  id                  String               @id @default(cuid())
   workspaceId         String
   unitId              String
   defaultLocationId   String?
-  currentStock        Decimal  @default(0)
-  plannedQty          Decimal  @default(0) @db.Decimal
-  onOrderQty          Decimal  @default(0) @db.Decimal
-  reservedQty         Decimal  @default(0)
-  allocatedQty        Decimal  @default(0)
-  inProductionQty     Decimal  @default(0)
-  availableQty        Decimal  @default(dbgenerated())
-  balanceQty          Decimal  @default(dbgenerated())
-  avgNetCostPrimary   Decimal? @db.Decimal(65, 4)
-  avgGrossCostPrimary Decimal? @db.Decimal(65, 4)
+  currentStock        Decimal              @default(0)
+  plannedQty          Decimal              @default(0) @db.Decimal
+  onOrderQty          Decimal              @default(0) @db.Decimal
+  reservedQty         Decimal              @default(0)
+  allocatedQty        Decimal              @default(0)
+  inProductionQty     Decimal              @default(0)
+  availableQty        Decimal              @default(dbgenerated())
+  balanceQty          Decimal              @default(dbgenerated())
+  avgNetCostPrimary   Decimal?             @db.Decimal(65, 4)
+  avgGrossCostPrimary Decimal?             @db.Decimal(65, 4)
   valueSortNumber     Decimal?
   catalogNumber       String
   description         String?
@@ -30,18 +30,18 @@ model Part {
   secondaryCategoryId String?
   /// Archived parts are hidden from the parts list, search and pickers, and keep their stock and
   /// history (#410). A part with stock or movement history cannot be deleted, only archived.
-  isArchived          Boolean  @default(false)
+  isArchived          Boolean              @default(false)
   /// Whether the part is used in fractions (#418, the owner's decision Q12): a divisible part takes
   /// fractional quantities in BOMs, builds and stock movements; any other part whole numbers only.
   /// New parts take it from their unit's `allowsFraction`; it can be changed per part.
-  divisible           Boolean  @default(false)
+  divisible           Boolean              @default(false)
   /// The stock below which the part needs buying (#415, the owner's decision Q8); null means no
   /// minimum. Never negative, a whole number for a part that is not divisible.
-  minimumStock        Decimal? @db.Decimal
+  minimumStock        Decimal?             @db.Decimal
   /// How much is missing to the minimum: minimumStock − currentStock − onOrderQty, never below 0;
   /// null without a minimum. A STORED generated column (the migration spells it out), so the parts
   /// list can filter on it and the low-stock list can read it without arithmetic in queries.
-  lowStockGapQty      Decimal? @default(dbgenerated()) @db.Decimal
+  lowStockGapQty      Decimal?             @default(dbgenerated()) @db.Decimal
   /// Whether the manufacturer still makes the part (#628), set by hand; null means unknown. It only
   /// marks the part: nothing is blocked by it.
   lifecycleStatus     PartLifecycleStatus?
@@ -49,8 +49,8 @@ model Part {
   /// never this part itself, directly or through a chain. Information only. Deleting the replacement
   /// clears it.
   replacedById        String?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
 
   workspace                  Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   unit                       Unit                        @relation(fields: [unitId], references: [id], onDelete: Restrict)
@@ -415,46 +415,50 @@ enum StockCondition {
 }
 
 model InventoryEntry {
-  id                   String                     @id @default(cuid())
-  workspaceId          String
-  partId               String
-  entryType            InventoryEntryType
-  quantity             Decimal
+  id                    String                     @id @default(cuid())
+  workspaceId           String
+  partId                String
+  entryType             InventoryEntryType
+  quantity              Decimal
   /// The condition of the pieces moved (#627).
-  condition            StockCondition             @default(NOT_STATED)
+  condition             StockCondition             @default(NOT_STATED)
   /// Set only on a change of condition: a `TRANSFER` whose two locations are the same, which turns
   /// pieces of `condition` into pieces of `toCondition` where they lie (#627).
-  toCondition          StockCondition?
-  fromLocationId       String?
-  toLocationId         String?
-  note                 String?
+  toCondition           StockCondition?
+  fromLocationId        String?
+  toLocationId          String?
+  note                  String?
   /// Set on every adjustment and on nothing else (#416); the note stays optional for any reason.
-  adjustmentReason     InventoryAdjustmentReason?
-  unitCost             Decimal?                   @db.Decimal(65, 4)
-  costCurrency         String?
-  unitCostPrimary      Decimal?                   @db.Decimal(65, 4)
-  unitGrossCostPrimary Decimal?                   @db.Decimal(65, 4)
+  adjustmentReason      InventoryAdjustmentReason?
+  unitCost              Decimal?                   @db.Decimal(65, 4)
+  costCurrency          String?
+  unitCostPrimary       Decimal?                   @db.Decimal(65, 4)
+  unitGrossCostPrimary  Decimal?                   @db.Decimal(65, 4)
   /// A receipt priced in another currency than the primary one keeps the rate that converted its
   /// cost: 1 costCurrency in the primary currency, where it came from, and the day it is for (the
   /// provider's own date, which can be earlier than the receipt's day) (#411).
-  exchangeRate         Decimal?
-  exchangeRateSource   ExchangeRateSource?
-  exchangeRateDate     DateTime?                  @db.Date
-  createdByUserId      String?
+  exchangeRate          Decimal?
+  exchangeRateSource    ExchangeRateSource?
+  exchangeRateDate      DateTime?                  @db.Date
+  createdByUserId       String?
   /// Where a movement came from (#468): the order item a purchase order receipt received, or the
   /// build whose assembly issued it or whose output it is. Null for movements recorded by hand or
   /// by a stock-take, and for every movement booked before #468 (not back-filled).
-  purchaseOrderItemId  String?
-  buildId              String?
-  createdAt            DateTime                   @default(now())
+  purchaseOrderItemId   String?
+  buildId               String?
+  /// Set on the issue that takes pieces returned to their supplier out of stock (#423): the return
+  /// it belongs to, and through it the order item. Such an issue records what the pieces came in at.
+  purchaseOrderReturnId String?
+  createdAt             DateTime                   @default(now())
 
-  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderItemId], references: [id], onDelete: SetNull)
-  build             Build?             @relation(fields: [buildId], references: [id], onDelete: SetNull)
-  part              Part               @relation(fields: [partId], references: [id], onDelete: Restrict)
-  fromLocation      StorageLocation?   @relation("InventoryEntryFromLocation", fields: [fromLocationId], references: [id], onDelete: Restrict)
-  toLocation        StorageLocation?   @relation("InventoryEntryToLocation", fields: [toLocationId], references: [id], onDelete: Restrict)
-  createdByUser     User?              @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  purchaseOrderItem   PurchaseOrderItem?   @relation(fields: [purchaseOrderItemId], references: [id], onDelete: SetNull)
+  build               Build?               @relation(fields: [buildId], references: [id], onDelete: SetNull)
+  purchaseOrderReturn PurchaseOrderReturn? @relation(fields: [purchaseOrderReturnId], references: [id], onDelete: SetNull)
+  part                Part                 @relation(fields: [partId], references: [id], onDelete: Restrict)
+  fromLocation        StorageLocation?     @relation("InventoryEntryFromLocation", fields: [fromLocationId], references: [id], onDelete: Restrict)
+  toLocation          StorageLocation?     @relation("InventoryEntryToLocation", fields: [toLocationId], references: [id], onDelete: Restrict)
+  createdByUser       User?                @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, partId, createdAt])
   @@index([workspaceId, fromLocationId])
@@ -462,6 +466,7 @@ model InventoryEntry {
   @@index([workspaceId, entryType, createdAt])
   @@index([purchaseOrderItemId])
   @@index([buildId])
+  @@index([purchaseOrderReturnId])
 }
 
 /// A part's stock at one location: the sum of its movements there (receipts, adjustments and
@@ -761,6 +766,7 @@ model User {
   inventoryEntriesCreated      InventoryEntry[]
   shoppingListsCreated         ShoppingList[]
   purchaseOrdersCreated        PurchaseOrder[]
+  purchaseOrderReturnsCreated  PurchaseOrderReturn[]
   buildsCreated                Build[]
   apiTokens                    ApiToken[]
   oauthGrants                  OAuthGrant[]
@@ -940,6 +946,7 @@ model Workspace {
   supplierManufacturerMappingStats SupplierManufacturerMappingStat[]
   shoppingLists                    ShoppingList[]
   purchaseOrders                   PurchaseOrder[]
+  purchaseOrderReturns             PurchaseOrderReturn[]
   exchangeRates                    WorkspaceExchangeRate[]
   partSupplierPrices               PartSupplierPrice[]
   partSupplierPriceChecks          PartSupplierPriceCheck[]
@@ -1346,6 +1353,10 @@ model PurchaseOrderItem {
   sourceShoppingListItemId String?
   quantity                 Decimal
   receivedQuantity         Decimal  @default(0)
+  /// Ordered pieces that will not come (#423): what an order closed short had left undelivered,
+  /// written when a return for a replacement opens that order again, so that only the replacement is
+  /// on order. 0 on every other item, also of a closed order.
+  undeliveredQuantity      Decimal  @default(0)
   supplierSku              String?
   unitPrice                Decimal? @db.Decimal(65, 4)
   /// The gross unit price as it was typed, on an order whose prices are entered gross; unitPrice is
@@ -1367,10 +1378,38 @@ model PurchaseOrderItem {
 
   /// The receipts that received this item (#468); receipts booked before #468 name no item.
   inventoryEntries InventoryEntry[]
+  returns          PurchaseOrderReturn[]
 
   @@index([purchaseOrderId])
   @@index([partId])
   @@index([sourceShoppingListItemId])
+}
+
+/// Received pieces of an order item sent back to the supplier (#423, ADR 0050): an entry in the
+/// order's history. The movement that takes them out of stock names it
+/// (`InventoryEntry.purchaseOrderReturnId`); a free-text item has none.
+model PurchaseOrderReturn {
+  id                  String   @id @default(cuid())
+  workspaceId         String
+  purchaseOrderItemId String
+  quantity            Decimal
+  /// True when the supplier sends a replacement, false when the money comes back.
+  replacement         Boolean  @default(false)
+  /// Replacements still to come: they count as on order while the order is `ORDERED`. A receipt moves
+  /// them to `replacedQuantity`; closing the order gives them up. Both are 0 for a return for money.
+  awaitedQuantity     Decimal  @default(0)
+  replacedQuantity    Decimal  @default(0)
+  reason              String?
+  createdByUserId     String?
+  createdAt           DateTime @default(now())
+
+  workspace         Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
+  createdByUser     User?             @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  inventoryEntries  InventoryEntry[]
+
+  @@index([workspaceId])
+  @@index([purchaseOrderItemId])
 }
 
 /// An OAuth client registered through dynamic client registration (#322, ADR 0031), e.g. a

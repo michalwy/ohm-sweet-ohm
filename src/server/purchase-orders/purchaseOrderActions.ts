@@ -34,6 +34,7 @@ import {
   updateOrderItem,
   updatePurchaseOrder
 } from "@/server/purchase-orders/purchaseOrderMutations";
+import { returnItem, type ReturnItemInput } from "@/server/purchase-orders/purchaseOrderReturns";
 import {
   assertDay,
   ExchangeRateUnavailableError,
@@ -434,6 +435,29 @@ export async function receiveItemsForWorkspace(input: {
         exchangeRate: input.exchangeRate
       })
     );
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Sends received pieces of an order item back to the supplier (#423). */
+export async function returnItemForWorkspace(
+  input: { workspaceSlug: string; orderId: string } & ReturnItemInput
+): Promise<PurchaseOrderActionResult<null>> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    await returnItem({
+      workspaceId: context.workspace.id,
+      orderId: input.orderId,
+      createdByUserId: context.user.id,
+      itemId: input.itemId,
+      quantity: input.quantity,
+      locationId: input.locationId,
+      condition: input.condition,
+      replacement: input.replacement,
+      reason: input.reason
+    });
+    return success(null);
   } catch (error) {
     return failure(error);
   }

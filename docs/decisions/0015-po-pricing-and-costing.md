@@ -5,6 +5,8 @@
 - Amended: 2026-12-16 (#382), see *Amendments* at the end
 - Amended by: [ADR 0049](0049-condition-of-stock.md) (2026-12-25, #627): each condition of a part's
   stock has its own average cost
+- Amended by: [ADR 0050](0050-returns-to-suppliers.md) (2026-12-25, #423): pieces returned to the
+  supplier leave at what they came in at, which moves the average
 
 ## Context
 

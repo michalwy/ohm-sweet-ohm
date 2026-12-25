@@ -47,6 +47,7 @@ import {
   updatePurchaseOrderForWorkspace
 } from "@/server/purchase-orders/purchaseOrderActions";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
+import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/purchase-order-return-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { PurchaseOrderPlatformInput, usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
 import { PartPickerCombobox, type PartPickerOption } from "@/app/part-picker-combobox";
@@ -87,6 +88,8 @@ import { MultiAddToPODialog, type MultiAddToPOCopy } from "@/app/multi-add-to-po
 import { PartLink } from "@/app/entity-links";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
+import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
+import { getReturnState, returnableQuantity, type ReturnState } from "@/lib/purchaseOrderReturns";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
 import { formatUnitAmount } from "@/lib/unitAmount";
 import {
@@ -541,6 +544,20 @@ type Copy = PartLifecycleCopy & {
   itemDescriptionPlaceholder: string;
   descriptionRequired: string;
   noInventoryEffect: string;
+  /** Under an item's received quantity, once some of it went back (#423); `{quantity}` is filled in. */
+  returnedCount: string;
+  /** Beside it while replacements are on order; `{quantity}` is filled in. */
+  awaitedCount: string;
+  returnItem: string;
+  returnedToast: string;
+  returns: string;
+  /** `{quantity}` and `{item}` are filled in. */
+  returnSummary: string;
+  /** `{location}` and `{condition}` are filled in. */
+  returnSource: string;
+  /** `{awaited}`, `{replaced}` and `{quantity}` are filled in. */
+  returnStateLabels: Record<ReturnState, string>;
+  returnDialog: PurchaseOrderReturnCopy;
 };
 
 type PurchaseOrdersClientProps = {
@@ -667,6 +684,7 @@ export function PurchaseOrdersClient({
   const [itemDescription, setItemDescription] = useState("");
   const [itemPendingRemove, setItemPendingRemove] = useState<PurchaseOrderItem | null>(null);
   const [receiveDialogOpen, setReceiveDialogOpen] = useState(false);
+  const [itemToReturn, setItemToReturn] = useState<PurchaseOrderItem | null>(null);
   const [receiveRows, setReceiveRows] = useState<Map<string, ReceiveRowState>>(new Map());
   const [partSearchQuery, setPartSearchQuery] = useState("");
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
@@ -1257,7 +1275,7 @@ export function PurchaseOrdersClient({
     if (!detail) return;
     const rows = new Map<string, ReceiveRowState>();
     for (const item of detail.items) {
-      const remaining = outstandingQuantity(item);
+      const remaining = item.outstandingQuantity;
       if (remaining !== "0") {
         // The part's default location, else the workspace's (#39); a free-text item has no
         // inventory effect and gets none.
@@ -1510,7 +1528,9 @@ export function PurchaseOrdersClient({
     ),
     [detailItems]
   );
-  const unreceived = detailItems.filter((item) => outstandingQuantity(item) !== "0");
+  // Received items can go back to the supplier in any state of the order (#423).
+  const showReturns = canWrite && detailItems.some((item) => returnableQuantity(item) !== "0");
+  const unreceived = detailItems.filter((item) => item.outstandingQuantity !== "0");
 
   const isGrossMode = (detail?.priceEntryMode ?? selectedOrder?.priceEntryMode ?? "net") === "gross";
   const orderPricing = { grossMode: isGrossMode, orderTaxRate: detail ? detail.taxRate : selectedOrder?.taxRate };
@@ -2000,6 +2020,7 @@ export function PurchaseOrdersClient({
                         </th>
                         <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">{copy.quantity}</th>
                         <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">{copy.received}</th>
+                        {showReturns ? <th className="px-3 py-2" /> : null}
                         {!isFinalStatus(detail?.status) && !detailLocked ? (
                           <th className="px-3 py-2" />
                         ) : null}
@@ -2007,9 +2028,13 @@ export function PurchaseOrdersClient({
                     </thead>
                     <tbody>
                       {detailItems.map((item) => {
-                        const isFullyReceived = outstandingQuantity(item) === "0";
+                        // All that was ordered came, and no replacement is awaited (#423).
+                        const isFullyReceived = outstandingQuantity(item) === "0" && item.outstandingQuantity === "0";
                         return (
-                          <tr key={item.id} className={`group border-b border-[var(--color-border)] last:border-b-0 ${isFullyReceived ? "opacity-60" : ""}`}>
+                          <tr key={item.id} className={`group border-b border-[var(--color-border)] last:border-b-0 ${
+                              // The Return button at the end stays as clear as it is usable.
+                              !isFullyReceived ? "" : showReturns ? "[&>td:not(:last-child)]:opacity-60" : "opacity-60"
+                            }`}>
                             <td className="px-3 py-2">
                               {item.partId ? (
                                 <>
@@ -2063,7 +2088,31 @@ export function PurchaseOrdersClient({
                               {isFullyReceived ? (
                                 <span className="ml-1 text-xs text-[var(--color-success)]">✓</span>
                               ) : null}
+                              {item.returnedQuantity !== "0" ? (
+                                <div className="text-xs text-[var(--color-text-muted)]">
+                                  {copy.returnedCount.replace("{quantity}", item.returnedQuantity)}
+                                </div>
+                              ) : null}
+                              {item.returnedQuantity !== "0" && item.outstandingQuantity !== "0" ? (
+                                <div className="text-xs text-amber-700">
+                                  {copy.awaitedCount.replace("{quantity}", item.outstandingQuantity)}
+                                </div>
+                              ) : null}
                             </td>
+                            {showReturns ? (
+                              <td className="px-3 py-2 text-right">
+                                {returnableQuantity(item) !== "0" ? (
+                                  <button
+                                    aria-label={`${copy.returnItem}: ${item.partCatalogNumber ?? item.description ?? ""}`}
+                                    className="min-h-7 whitespace-nowrap rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
+                                    type="button"
+                                    onClick={() => setItemToReturn(item)}
+                                  >
+                                    {copy.returnItem}
+                                  </button>
+                                ) : null}
+                              </td>
+                            ) : null}
                             {!isFinalStatus(detail?.status) && !detailLocked ? (
                               <td className="px-3 py-2">
                                 <div className="flex justify-end gap-1">
@@ -2103,6 +2152,51 @@ export function PurchaseOrdersClient({
                   </table>
                 </div>
               )}
+
+              {detail && detail.returns.length > 0 ? (
+                <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-2 text-sm">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.returns}</p>
+                  <ul className="grid gap-2">
+                    {detail.returns.map((row) => {
+                      const item = detailItems.find((candidate) => candidate.id === row.itemId);
+                      return (
+                        <li key={row.id}>
+                          <div className="flex justify-between gap-4">
+                            <span className="text-[var(--color-text-primary)]">
+                              {copy.returnSummary
+                                .replace("{quantity}", row.quantity)
+                                .replace("{item}", () => item?.partCatalogNumber ?? item?.description ?? "")}
+                            </span>
+                            <DateDisplay
+                              value={row.createdAt}
+                              className="whitespace-nowrap text-xs text-[var(--color-text-muted)]"
+                            />
+                          </div>
+                          <div className="text-xs text-[var(--color-text-secondary)]">
+                            {copy.returnStateLabels[getReturnState(row)]
+                              .replace("{awaited}", row.awaitedQuantity)
+                              .replace("{replaced}", row.replacedQuantity)
+                              .replace("{quantity}", row.quantity)}
+                          </div>
+                          <div className="text-xs text-[var(--color-text-muted)]">
+                            {[
+                              row.locationName && row.condition
+                                ? copy.returnSource
+                                    .replace("{location}", () => row.locationName ?? "")
+                                    .replace("{condition}", STOCK_CONDITION_LABELS[row.condition])
+                                : null,
+                              row.authorName,
+                              row.reason
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ) : null}
 
               {detail?.status === "ORDERED" && detailLocked ? (
                 <p className="text-xs text-[var(--color-text-placeholder)]">{copy.orderLockedNotice}</p>
@@ -2668,7 +2762,7 @@ export function PurchaseOrdersClient({
                           locationId: null,
                           condition: RECEIVED_CONDITION
                         };
-                        const remaining = outstandingQuantity(item);
+                        const remaining = item.outstandingQuantity;
                         const extra = overDeliveredQuantity(row.quantity, remaining);
                         const isNonInventory = item.partId === null;
                         return (
@@ -2785,6 +2879,25 @@ export function PurchaseOrdersClient({
           </div>
         ) : null}
       </DialogShell>
+
+      {itemToReturn && detail ? (
+        <PurchaseOrderReturnDialog
+          key={itemToReturn.id}
+          closeLabel={copy.close}
+          copy={copy.returnDialog}
+          getErrorMessage={(error) => getErrorMsg(copy, error)}
+          item={itemToReturn}
+          locations={allLocations}
+          orderId={detail.id}
+          workspaceSlug={workspaceSlug}
+          onClose={() => setItemToReturn(null)}
+          onReturned={() => {
+            addToast(copy.returnedToast);
+            refreshDetail(detail.id);
+            reloadOrders();
+          }}
+        />
+      ) : null}
 
       {/* Add / edit additional cost dialog */}
       <DialogShell
@@ -3062,7 +3175,10 @@ function browserTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-/** Received, closed and cancelled orders are final: nothing on them changes (#408). */
+/**
+ * Received, closed and cancelled orders are final: nothing on them changes (#408), except that a
+ * return for a replacement opens the first two again (#423).
+ */
 function isFinalStatus(status: PurchaseOrderStatusValue | undefined) {
   return status === "RECEIVED" || status === "CLOSED" || status === "CANCELLED";
 }

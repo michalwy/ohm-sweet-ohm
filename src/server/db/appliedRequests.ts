@@ -7,8 +7,9 @@ import { workspaceDb } from "@/server/db/prisma";
 
 /**
  * Request ids that make a repeated call harmless (#469). A caller that got no answer (a timeout, a
- * dropped connection) sends its call again; for the two calls whose repeat would book stock twice,
- * `create_inventory_entry` and `receive_purchase_order_items`, it may send an id of its own.
+ * dropped connection) sends its call again; for the calls whose repeat would book stock twice,
+ * `create_inventory_entry`, `receive_purchase_order_items` and `return_purchase_order_item`, it may
+ * send an id of its own.
  *
  * - The first call with an id claims it in the same transaction that books the call, so the id is
  *   applied exactly when the booking commits.
@@ -16,7 +17,7 @@ import { workspaceDb } from "@/server/db/prisma";
  *   first call stored.
  * - Two calls at once with one id: the second waits on the first's claim (the primary key) and then
  *   answers from it; if the first fails, the second books.
- * - The same id with another request, or for the other call, is refused with `request-id-reused`.
+ * - The same id with another request, or for another call, is refused with `request-id-reused`.
  *
  * Ids are per workspace, kept for at least 24 hours; a claim prunes the workspace's ids older than
  * {@link APPLIED_REQUEST_RETENTION_DAYS} days.

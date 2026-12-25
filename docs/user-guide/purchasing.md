@@ -217,7 +217,7 @@ If you need to make changes after marking an order as ordered, click **Revert to
 
 ### Closing An Order Short
 
-When a supplier will not deliver the rest of an order (a line was cancelled, or out of stock for good), click **Close order** in the detail panel of an ordered order that has anything received. The order ends with what was delivered: whatever was not delivered leaves the **On order** column in the parts list, nothing more can be received, and the order shows as **Closed**, with its received quantities. A closed order is final, like a received one: it cannot be edited, reverted or deleted. Its additional costs stay booked only for what was received ([Additional costs](#additional-costs-shipping-customs-handling)).
+When a supplier will not deliver the rest of an order (a line was cancelled, or out of stock for good), click **Close order** in the detail panel of an ordered order that has anything received. The order ends with what was delivered: whatever was not delivered leaves the **On order** column in the parts list, nothing more can be received, and the order shows as **Closed**, with its received quantities. A closed order is final, like a received one: it cannot be edited, reverted or deleted; only a [return for a replacement](#returning-items-to-the-supplier) opens it again. Its additional costs stay booked only for what was received ([Additional costs](#additional-costs-shipping-customs-handling)).
 
 ### Cancelling An Order
 
@@ -253,3 +253,20 @@ Partial receives are supported — you can receive in multiple sessions until th
 **More than ordered.** Suppliers sometimes send more than ordered — a full reel or tape length, or free extras. You can receive more than is outstanding: the dialog warns under the quantity before you save, and the API and MCP list the item under `overDeliveries` in their answer. Everything received goes into stock, only what was outstanding leaves **On order**, and the line's cost is spread over every unit received, so the unit cost goes down: 12 received of 10 ordered at a line cost of 10.00 come in at 0.8333 each. Extra units that arrive after the line was already received in full come at no cost, so the line's cost is booked exactly once.
 
 A receive is all or nothing: if any item is refused (for example an archived location, or a fraction of a part counted in whole units), nothing from that save is booked, so you can correct it and save again. If the same receive is sent twice — from two tabs, or by an assistant or API client that retries — the second one sees the first: once the order is received in full it is refused with "already received", but a repeated partial receive is booked again, as more of the item, and is flagged as an over-delivery once it goes past the ordered quantity. An assistant or API client avoids that by sending a `requestId` of its own with the receive: a repeat with the same id receives nothing and answers what the first one did ([request ids](api-and-mcp.md)). The same holds for **Mark as ordered**, **Revert to draft** and deleting an order: a repeated request is refused and changes no quantity.
+
+### Returning Items To The Supplier
+
+A damaged or wrong part that was already received can go back to its supplier:
+
+1. Open the order and click **Return** at the item. The button is there as long as some of what was received has not been returned.
+2. Enter the quantity, and choose where the pieces are taken from and in which [condition](inventory.md#condition-of-stock) they are. A single location or condition is filled in for you. Only pieces that no started build has reserved can go back.
+3. Choose what you get **in return**:
+   - **Money back** (the default): the order stays as it is.
+   - **A replacement**: the pieces are **On order** again and the order is open until you receive them, also when it was already received or closed. Receive them with **Receive items**, as any delivery; they come in at the price of the pieces they replace.
+4. Add a reason if you like, and save.
+
+The **Received** quantity does not change; what was returned, and what is still to come, is shown under it. The returns are listed below the items with their date, location, condition, reason and what became of them, and each is in the part's movement history as an **ISSUE** whose **Source** says *Returned* with a link to the order.
+
+**Cost.** The pieces leave stock at the price they came in at, with their share of the order's [additional costs](#additional-costs-shipping-customs-handling), not at the average. Example: 10 pieces at 4.00 and 10 at 8.00 have an average cost of 6.00; when the ten at 8.00 go back, the average is 4.00 again. If the item came in several receipts at different costs, their average is used. The average never goes below zero.
+
+The order's totals stay what was ordered. OSO does not track the parcel or the refund. If the replacement never comes, [close the order](#closing-an-order-short). A return cannot be undone: if you recorded one by mistake, put the pieces back with an [adjustment](inventory.md#adjustment-reasons).

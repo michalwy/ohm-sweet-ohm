@@ -225,6 +225,10 @@ A movement that brings stock in records its cost per unit, net, in the workspace
   Where there is no average cost yet, it records no cost.
 - Salvaged pieces received by hand cost what you enter, or nothing.
 
+A movement that takes stock out leaves the average as it is, except one: pieces
+[returned to the supplier](purchasing.md#returning-items-to-the-supplier) leave at the price they
+came in at.
+
 **Each [condition](#condition-of-stock) has its own average cost**, so salvaged pieces at no cost do
 not lower the price of new ones. A build costs the pieces it really took. When you change the
 condition of pieces, their cost goes with them and the value of your stock stays the same. The
@@ -299,7 +303,7 @@ shows at most its first 500 rows and says how many there are.
   - **Stock**: the sum of the part's movements (receipts and adjustments add, issues subtract,
     transfers do not change it);
   - **On order**: what ordered purchase orders still await (ordered quantity minus received, per
-    item);
+    item, and replacements for returned pieces);
   - **Planned**: shopping list items not yet put on an order, items of draft orders, and the target
     quantity of allocating builds that produce the part;
   - **Allocated**: allocations of builds that are still allocating;
@@ -310,7 +314,7 @@ shows at most its first 500 rows and says how many there are.
 - **Stock per condition** — the stored quantity of each condition at a location against the movements
   in it, and a location where *Not stated* is below zero. Put it right with **Change condition**.
 - **Negative balances** — stored balances below zero at a location.
-- **Orders received but not closed** — purchase orders whose items are all received while the order
+- **Orders received but not closed** — purchase orders with nothing left to receive while the order
   is not marked received.
 - **Values that are not a number** — stored quantities, prices, amounts, rates and average costs
   holding "not a number" (NaN), by table, row and column. Such a value equals itself, so it passes

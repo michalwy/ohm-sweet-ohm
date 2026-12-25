@@ -34,7 +34,7 @@ const lockedAfterReceiptSchema = z
 const statusSchema = z
   .enum(["DRAFT", "ORDERED", "RECEIVED", "CLOSED", "CANCELLED"])
   .describe(
-    "DRAFT, ORDERED (on order), RECEIVED (all in), CLOSED (ended part-delivered) or CANCELLED (nothing received); the last three are final."
+    "DRAFT, ORDERED (on order), RECEIVED (all in), CLOSED (ended part-delivered) or CANCELLED (nothing received)."
   );
 
 const orderIdSchema = z.string().min(1).describe("Purchase order id.");
@@ -82,40 +82,40 @@ const totalsShape = {
   totalNetValuePrimary: z
     .string()
     .nullable()
-    .describe("Net total in the workspace's primary currency; null when no exchange rate is known."),
+    .describe("Net total in the workspace's primary currency; null without an exchange rate."),
   totalGrossValuePrimary: z
     .string()
     .nullable()
-    .describe("Gross total in the workspace's primary currency; null when no exchange rate is known.")
+    .describe("Gross total in the workspace's primary currency; null without an exchange rate.")
 };
 
 export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.object({
-  id: z.string().describe("Purchase order id."),
-  supplierId: z.string().describe("The supplier organization's id."),
-  supplierName: z.string().describe("The supplier's name."),
+  id: z.string(),
+  supplierId: z.string(),
+  supplierName: z.string(),
   status: statusSchema,
   orderNumber: z.string().nullable().describe("The workspace's own order number, e.g. PO-2026-001."),
   supplierOrderNumber: z.string().nullable().describe("The supplier's number for this order."),
   platform: z.string().nullable().describe("Marketplace it was bought through, e.g. Allegro."),
-  currency: z.string().nullable().describe("The order's currency."),
+  currency: z.string().nullable(),
   taxRate: z.string().nullable().describe("The order's default tax rate, in percent."),
   priceEntryMode: z.enum(["net", "gross"]).describe("Whether the UI shows and takes prices net or gross."),
   orderedAt: z.iso.datetime().nullable().describe("When it was ordered (ISO 8601, UTC)."),
   receivedAt: z.iso.datetime().nullable().describe("When it was received in full or closed (ISO 8601, UTC)."),
-  notes: z.string().nullable().describe("Free-text notes."),
+  notes: z.string().nullable(),
   createdByName: z.string().nullable().describe("Name of the user who created it; null when unknown."),
-  itemCount: z.number().int().describe("How many items (lines) the order has."),
+  itemCount: z.number().int(),
   lockedAfterReceipt: lockedAfterReceiptSchema,
   ...totalsShape,
-  createdAt: z.iso.datetime().describe("When it was created (ISO 8601, UTC)."),
-  updatedAt: z.iso.datetime().describe("When it last changed (ISO 8601, UTC).")
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime()
 }));
 
 export const purchaseOrderItemSchema = z.object({
-  id: z.string().describe("The item's id."),
+  id: z.string(),
   partId: z.string().nullable().describe("The part bought; null for a free-text item."),
   partCatalogNumber: z.string().nullable(),
-  partDescription: z.string().nullable().describe("The part's description."),
+  partDescription: z.string().nullable(),
   manufacturerName: z.string().nullable(),
   partLifecycleStatus: partLifecycleStatusSchema,
   description: z.string().nullable().describe("A free-text item's description."),
@@ -124,7 +124,9 @@ export const purchaseOrderItemSchema = z.object({
     .nullable()
     .describe("The shopping list item this item was converted from; null when added directly."),
   quantity: z.string().describe("How many are ordered, as a decimal string."),
-  receivedQuantity: z.string().describe("How many have been received so far."),
+  receivedQuantity: z.string().describe("How many arrived so far, replacements included."),
+  returnedQuantity: z.string().describe("How many went back to the supplier."),
+  outstandingQuantity: z.string().describe("How many are still to come, replacements included."),
   supplierSku: z.string().nullable().describe("The supplier's catalog number for it."),
   unitPrice: z.string().nullable().describe("Net unit price; null when not priced."),
   lineNetValue: z.string().nullable().describe("Net line total."),
@@ -133,7 +135,7 @@ export const purchaseOrderItemSchema = z.object({
   lineGrossValuePrimary: z.string().nullable().describe("Gross line total in the workspace's primary currency."),
   currency: z.string().nullable().describe("The item's currency: the order's, or null for the order's."),
   taxRate: z.string().nullable().describe("The item's own tax rate; null means the order's."),
-  notes: z.string().nullable().describe("Free-text notes."),
+  notes: z.string().nullable(),
   partDefaultLocationId: z
     .string()
     .nullable()
@@ -142,20 +144,34 @@ export const purchaseOrderItemSchema = z.object({
     )
 });
 
+const purchaseOrderReturnSchema = z.object({
+  id: z.string(),
+  itemId: z.string(),
+  quantity: z.string(),
+  replacement: z.boolean().describe("A replacement was agreed; else the money comes back."),
+  awaitedQuantity: z.string().describe("Replacements still to come."),
+  replacedQuantity: z.string().describe("Replacements received."),
+  reason: z.string().nullable(),
+  locationName: z.string().nullable().describe("Where they were taken from."),
+  condition: z.enum(STOCK_CONDITIONS).nullable(),
+  createdAt: z.iso.datetime(),
+  authorName: z.string().nullable()
+});
+
 export const additionalCostSchema = z.object({
-  id: z.string().describe("The additional cost's id."),
+  id: z.string(),
   label: z.string().describe("What it is, e.g. Shipping."),
   amount: z.string().describe("Net amount, in the order's currency."),
   taxRate: z.string().nullable().describe("Its own tax rate; null means the order's."),
-  grossAmount: z.string().nullable().describe("Gross amount."),
+  grossAmount: z.string().nullable(),
   amountPrimary: z.string().nullable().describe("Net amount in the workspace's primary currency."),
   grossAmountPrimary: z.string().nullable().describe("Gross amount in the workspace's primary currency.")
 });
 
 export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
-  id: z.string().describe("Purchase order id."),
-  supplierId: z.string().describe("The supplier organization's id."),
-  supplierName: z.string().describe("The supplier's name."),
+  id: z.string(),
+  supplierId: z.string(),
+  supplierName: z.string(),
   sourceShoppingListId: z
     .string()
     .nullable()
@@ -164,15 +180,15 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   orderNumber: z.string().nullable().describe("The workspace's own order number."),
   supplierOrderNumber: z.string().nullable().describe("The supplier's number for this order."),
   platform: z.string().nullable().describe("Marketplace it was bought through, e.g. Allegro."),
-  currency: z.string().nullable().describe("The order's currency."),
+  currency: z.string().nullable(),
   taxRate: z.string().nullable().describe("The order's default tax rate, in percent."),
   priceEntryMode: z.enum(["net", "gross"]).describe("Whether the UI shows and takes prices net or gross."),
-  supplierDefaultTaxRate: z.string().nullable().describe("The supplier's default tax rate."),
-  supplierDefaultPriceEntryMode: z.string().nullable().describe("The supplier's default price entry mode."),
+  supplierDefaultTaxRate: z.string().nullable(),
+  supplierDefaultPriceEntryMode: z.string().nullable(),
   orderedAt: z.iso.datetime().nullable().describe("When it was ordered (ISO 8601, UTC)."),
-  notes: z.string().nullable().describe("Free-text notes."),
-  createdAt: z.iso.datetime().describe("When it was created (ISO 8601, UTC)."),
-  updatedAt: z.iso.datetime().describe("When it last changed (ISO 8601, UTC)."),
+  notes: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
   ...totalsShape,
   additionalCosts: z.array(additionalCostSchema).describe("Shipping, customs and other costs, oldest first."),
   additionalCostsLocked: z
@@ -189,7 +205,8 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
       "For an order not in the primary currency: the latest rate up to its order date (today for a draft). Receipts use their own day's rate."
     ),
   lockedAfterReceipt: lockedAfterReceiptSchema,
-  items: z.array(purchaseOrderItemSchema).describe("The order's items, oldest first.")
+  items: z.array(purchaseOrderItemSchema).describe("The order's items, oldest first."),
+  returns: z.array(purchaseOrderReturnSchema).describe("What went back to the supplier, oldest first.")
 }));
 
 const itemPriceFields = {
@@ -483,6 +500,27 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
       .describe("Warnings: the items this receipt took beyond their ordered quantity; empty when none."),
     purchaseOrder: purchaseOrderSchema
   })
+});
+
+export const returnPurchaseOrderItemOperation = defineOperation({
+  name: "return_purchase_order_item",
+  description:
+    "Send received pieces of an order item back to the supplier, up to receivedQuantity less returnedQuantity (return-exceeds-received). They leave stock at what they came in at, not at the average. With replacement they are on order again: a RECEIVED or CLOSED order becomes ORDERED until they are received.",
+  permission: "purchase-orders:write",
+  input: z.object({
+    orderId: orderIdSchema,
+    itemId: itemIdSchema,
+    quantity: quantitySchema,
+    locationId: z.string().nullish().describe("Where the pieces are now; only a free-text item needs none."),
+    condition: z
+      .enum(STOCK_CONDITIONS)
+      .nullish()
+      .describe("Their condition; needed when the location holds several (stock-condition-required)."),
+    replacement: z.boolean().optional().describe("true: a replacement comes; false or omitted: the money comes back."),
+    reason: z.string().nullish(),
+    requestId: requestIdSchema
+  }),
+  output: purchaseOrderSchema
 });
 
 export const closePurchaseOrderOperation = defineOperation({

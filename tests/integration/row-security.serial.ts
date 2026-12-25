@@ -59,6 +59,7 @@ const WORKSPACE_TABLES = [
   "PartSupplierPrice",
   "PartSupplierPriceCheck",
   "PurchaseOrder",
+  "PurchaseOrderReturn",
   "Role",
   "ShoppingList",
   "StorageLocation",

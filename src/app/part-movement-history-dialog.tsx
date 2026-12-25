@@ -60,6 +60,7 @@ type Copy = {
   historyColExchangeRate: string;
   historyRateManual: string;
   historyColSource: string;
+  historyReturnedTo: string;
   configureList: string;
   visibleColumns: string;
 };
@@ -296,11 +297,19 @@ export function PartMovementHistoryDialog({
           cell: (info) => {
             const { purchaseOrder, build } = info.row.original;
             if (purchaseOrder) {
-              return (
+              const link = (
                 <PoLink
                   poId={purchaseOrder.id}
                   reference={purchaseOrder.orderNumber ?? purchaseOrder.id.slice(0, 8)}
                 />
+              );
+              // An order takes pieces out of stock only by a return to its supplier (#423).
+              return info.row.original.entryType === "ISSUE" ? (
+                <span className="text-[var(--color-text-secondary)]">
+                  {copy.historyReturnedTo} {link}
+                </span>
+              ) : (
+                link
               );
             }
             if (build) {
@@ -325,7 +334,8 @@ export function PartMovementHistoryDialog({
         copy.historyColAuthor,
         copy.historyColExchangeRate,
         copy.historyRateManual,
-        copy.historyColSource
+        copy.historyColSource,
+        copy.historyReturnedTo
       ]
     ),
     state: {
