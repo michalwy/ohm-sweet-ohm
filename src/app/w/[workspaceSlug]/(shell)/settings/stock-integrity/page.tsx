@@ -11,6 +11,7 @@ import {
   getStockIntegrityReport,
   type StockIntegrityReport
 } from "@/server/inventory/stockIntegrity";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export const dynamic = "force-dynamic";
 
 const copy = {
   noPermission: "Only workspace admins can see the stock integrity report.",
-  databaseUnavailable: "Database is not available, so the report cannot be shown right now.",
+  requestFailed: requestFailedText,
   consistent: "No differences found: every stored quantity matches its source.",
   none: "None.",
   shown: (shown: number, total: number) =>
@@ -124,7 +125,7 @@ export default async function StockIntegrityPage({ params }: StockIntegrityPageP
         <p className="text-sm text-[var(--color-text-muted)]">{copy.noPermission}</p>
       ) : !isDatabaseAvailable || !report ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {copy.databaseUnavailable}
+          {copy.requestFailed}
         </p>
       ) : (
         <StockIntegrityView report={report} workspaceSlug={workspaceSlug} />

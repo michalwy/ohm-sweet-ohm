@@ -6,6 +6,7 @@ import {
 } from "@/server/auth/currentContext";
 import { actorHasPermission } from "@/server/access-control/actor";
 import { OrderingDefaultsClient } from "@/app/ordering-defaults-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ const copy = {
   saved: "Saved",
   noPermission: "Only workspace admins can update ordering defaults.",
   permissionDenied: "You do not have permission to perform this action.",
-  databaseUnavailable: "Database is not available.",
+  requestFailed: requestFailedText,
   invalidTaxRate: "Enter a valid tax rate between 0 and 99.99."
 };
 

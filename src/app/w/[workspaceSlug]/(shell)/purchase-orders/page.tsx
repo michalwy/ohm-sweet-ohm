@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { PurchaseOrdersClient } from "@/app/purchase-orders-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
@@ -135,7 +136,7 @@ const copy = {
   orderDateInFuture: "The order date cannot be in the future.",
   orderNumberTaken: "This order number is already used by another order.",
   permissionDenied: "You do not have permission to perform this action.",
-  databaseUnavailable: "Database is not available.",
+  requestFailed: requestFailedText,
   orderedAt: "Ordered",
   receivedAt: "Received",
   noAttribute: "—",
@@ -267,7 +268,7 @@ const copy = {
     noMatchingPartsBody: "Try a different search or clear the filters.",
     loadingParts: "Loading parts…",
     loadingMoreParts: "Loading more…",
-    databaseUnavailable: "Database is not available.",
+    requestFailed: requestFailedText,
     // filter bar
     searchParts: "Search parts",
     searchPartsPlaceholder: "Search by catalog number or description",

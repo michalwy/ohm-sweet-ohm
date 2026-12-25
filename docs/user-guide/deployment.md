@@ -376,7 +376,8 @@ An update applies any new database changes on its own, in three steps:
 3. **`up -d`** replaces the app and the worker. Each old container is stopped cleanly: the app
    takes no new requests and finishes the ones it is serving, the worker finishes the jobs it has
    in hand (or gives them back to the queue after 25 seconds). The app is unreachable only while
-   the new one starts, a few seconds.
+   the new one starts, a few seconds. Pages people have open go on working
+   ([When OSO is updated while you work](index.md#when-oso-is-updated-while-you-work)).
 
 The shorter `docker compose pull && docker compose up -d --remove-orphans` also works: the
 `migrate` service runs before the new app and worker start, but Compose stops the old ones first,

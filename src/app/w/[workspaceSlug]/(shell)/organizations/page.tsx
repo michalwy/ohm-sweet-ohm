@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { OrganizationsClient } from "@/app/organizations-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
@@ -44,7 +45,7 @@ const copy = {
     "This organization is used as a supplier on one or more purchase orders and cannot be deleted.",
   notFound: "Organization not found.",
   permissionDenied: "You do not have permission to perform this action.",
-  databaseUnavailable: "Database is not available.",
+  requestFailed: requestFailedText,
   createdToast: "Organization created",
   updatedToast: "Organization updated",
   deletedToast: "Organization deleted",

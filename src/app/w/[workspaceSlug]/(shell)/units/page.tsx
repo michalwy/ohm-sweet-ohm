@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import { requestFailedText } from "@/app/request-failed-copy";
 import { UnitsClient } from "@/app/units-client";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
@@ -39,7 +40,7 @@ const copy = {
   unitInUse: "This unit is used by parts and cannot be deleted.",
   unitNotFound: "This unit is no longer available.",
   permissionDenied: "You do not have permission to manage units.",
-  databaseUnavailable: "Database is not available right now.",
+  requestFailed: requestFailedText,
   noUnits: "No units yet.",
   createdToast: "Unit created",
   updatedToast: "Unit updated",
@@ -50,9 +51,8 @@ const copy = {
   listCountSummary: "{visible} of {total}",
   loadingUnits: "Loading units...",
   loadingMore: "Loading more units...",
-  loadError: "Database is not available right now.",
-  databaseUnavailableBanner:
-    "Database is not available, so units cannot be managed right now."
+  loadError: requestFailedText,
+  requestFailedBanner: requestFailedText
 };
 
 type UnitsPageProps = {
@@ -99,7 +99,7 @@ export default async function UnitsPage({ params }: UnitsPageProps) {
     <>
       {!isDatabaseAvailable ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {copy.databaseUnavailableBanner}
+          {copy.requestFailedBanner}
         </p>
       ) : null}
 

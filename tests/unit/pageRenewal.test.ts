@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import {
+  AWAY_BEFORE_RENEWAL_MS,
+  callFailure,
+  createPageRenewal,
+  isErrorCode,
+  PAUSE_BETWEEN_RELOADS_MS,
+  repeatDelay,
+  shouldRepeatRead,
+  type PageNotice
+} from "../../src/app/page-renewal";
+import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
+
+/** When an open page renews itself, and what it says when it cannot (#676, ADR 0051). */
+
+function openPage(server: { build: string; fails?: boolean }) {
+  const page = { now: 1_000_000, work: false, reloads: 0, lastReload: null as number | null, notices: [] as PageNotice[] };
+  let whileAsked: () => void = () => {};
+  const renewal = createPageRenewal({
+    pageBuild: "old",
+    serverBuild: async () => {
+      whileAsked();
+      if (server.fails) throw new TypeError("Failed to fetch");
+      return server.build;
+    },
+    now: () => page.now,
+    hasWork: () => page.work,
+    lastReload: () => page.lastReload,
+    reload: () => {
+      page.reloads += 1;
+      page.lastReload = page.now;
+    },
+    notify: (notice) => page.notices.push(notice)
+  });
+
+  return {
+    page,
+    renewal,
+    async away(milliseconds: number) {
+      renewal.left();
+      page.now += milliseconds;
+      await renewal.returned();
+    },
+    whenAsked: (action: () => void) => {
+      whileAsked = action;
+    }
+  };
+}
+
+describe("coming back to a page after an update (#676)", () => {
+  test("it renews itself after a while away", async () => {
+    const { page, away } = openPage({ build: "new" });
+    await away(AWAY_BEFORE_RENEWAL_MS);
+    assert.equal(page.reloads, 1);
+    assert.deepEqual(page.notices, []);
+  });
+
+  test("not after a short look elsewhere, and the time counts from when the page was left", async () => {
+    const { page, renewal, away } = openPage({ build: "new" });
+    await away(AWAY_BEFORE_RENEWAL_MS - 1);
+    assert.equal(page.reloads, 0);
+
+    // A window that loses focus and is then hidden is left once.
+    renewal.left();
+    page.now += AWAY_BEFORE_RENEWAL_MS - 1;
+    await away(1);
+    assert.equal(page.reloads, 1);
+  });
+
+  test("not when the same version answers, or none", async () => {
+    for (const server of [{ build: "old" }, { build: "" }, { build: "new", fails: true }]) {
+      const { page, away } = openPage(server);
+      await away(AWAY_BEFORE_RENEWAL_MS);
+      assert.equal(page.reloads, 0);
+    }
+  });
+
+  test("not over typed text, an open dialog or a save on its way", async () => {
+    const { page, away } = openPage({ build: "new" });
+    page.work = true;
+    await away(AWAY_BEFORE_RENEWAL_MS);
+    assert.equal(page.reloads, 0);
+    assert.deepEqual(page.notices, [], "the page still works, so there is nothing to say");
+  });
+
+  test("not when the person has started to work before the answer came", async () => {
+    const { page, renewal, away, whenAsked } = openPage({ build: "new" });
+    whenAsked(() => renewal.used());
+    await away(AWAY_BEFORE_RENEWAL_MS);
+    assert.equal(page.reloads, 0);
+  });
+
+  test("never in a loop while two versions answer in turn", async () => {
+    const { page, renewal } = openPage({ build: "new" });
+    await renewal.readRefused();
+    await renewal.readRefused();
+    assert.equal(page.reloads, 1);
+    assert.deepEqual(page.notices, ["page-too-old"]);
+
+    page.now += PAUSE_BETWEEN_RELOADS_MS;
+    await renewal.readRefused();
+    assert.equal(page.reloads, 2);
+  });
+});
+
+describe("a call that fails (#676)", () => {
+  const tooOld = new UnrecognizedActionError('Server Action "40ab" was not found on the server.');
+
+  test("why it failed is told apart", () => {
+    assert.equal(callFailure(tooOld), "page-too-old");
+    assert.equal(callFailure(new Error("part-not-found")), "refused");
+    assert.equal(callFailure(Object.assign(new Error("An error occurred"), { digest: "123" })), "refused");
+    assert.equal(callFailure(new TypeError("Failed to fetch")), "no-answer");
+    assert.equal(callFailure(new Error("An unexpected response was received from the server.")), "no-answer");
+    assert.equal(callFailure(new Error("error code: 502")), "no-answer");
+    assert.ok(isErrorCode("BOM".toLowerCase()) && !isErrorCode("Something went wrong."));
+  });
+
+  test("a read waits out half a minute without an answer, and any other failure as briefly as before", () => {
+    const waited = (error: Error) => {
+      let failures = 0;
+      let total = 0;
+      while (shouldRepeatRead(failures, error)) total += repeatDelay(failures++);
+      return total;
+    };
+
+    assert.equal(waited(new TypeError("Failed to fetch")), 31_000);
+    assert.equal(waited(new Error("part-not-found")), 7_000);
+    assert.equal(waited(tooOld), 7_000);
+  });
+
+  test("a read the server does not know renews the page, or says so when that would lose something", async () => {
+    const idle = openPage({ build: "new" });
+    await idle.renewal.readRefused();
+    assert.equal(idle.page.reloads, 1);
+
+    const typing = openPage({ build: "new" });
+    typing.page.work = true;
+    await typing.renewal.readRefused();
+    assert.equal(typing.page.reloads, 0);
+    assert.deepEqual(typing.page.notices, ["page-too-old"]);
+  });
+
+  test("a failed save is never silent, is said once, and never reloads the page", () => {
+    const { page, renewal } = openPage({ build: "new" });
+    renewal.saveFailed(tooOld, true);
+    renewal.saveFailed(tooOld, false);
+    renewal.saveFailed(new TypeError("Failed to fetch"), true);
+    renewal.saveFailed(new TypeError("Failed to fetch"), false);
+    renewal.saveFailed(new Error("part-not-found"), true);
+    renewal.saveFailed(new Error("part-not-found"), false);
+    assert.deepEqual(page.notices, ["page-too-old", "page-too-old", "no-answer", "save-refused"]);
+    assert.equal(page.reloads, 0);
+  });
+
+  test("a page that broke renews itself only when the version changed", async () => {
+    assert.equal(await openPage({ build: "new" }).renewal.broke(), true);
+    assert.equal(await openPage({ build: "old" }).renewal.broke(), false);
+  });
+});

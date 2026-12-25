@@ -28,7 +28,7 @@ type Copy = {
   missingRequiredFields: string;
   invalidProvider: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
 };
 
 export function DigiKeyIntegrationSettingsClient({
@@ -70,7 +70,7 @@ export function DigiKeyIntegrationSettingsClient({
       }
     },
     onError: () => {
-      setFormMessage(copy.databaseUnavailable);
+      setFormMessage(copy.requestFailed);
     }
   });
 
@@ -83,7 +83,7 @@ export function DigiKeyIntegrationSettingsClient({
       }
     },
     onError: () => {
-      setFormMessage(copy.databaseUnavailable);
+      setFormMessage(copy.requestFailed);
     }
   });
 
@@ -91,7 +91,7 @@ export function DigiKeyIntegrationSettingsClient({
     mutationFn: updateActiveSupplierProviderSettings,
     onSuccess: handleResult,
     onError: () => {
-      setFormMessage(copy.databaseUnavailable);
+      setFormMessage(copy.requestFailed);
     }
   });
 
@@ -123,7 +123,7 @@ export function DigiKeyIntegrationSettingsClient({
         return;
       }
 
-      setFormMessage(copy.databaseUnavailable);
+      setFormMessage(copy.requestFailed);
       return;
     }
 

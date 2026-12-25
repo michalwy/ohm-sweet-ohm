@@ -4,24 +4,31 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { adminCopy as copy } from "@/app/admin/admin-copy";
+import { usePageRenewal } from "@/app/page-renewal-provider";
 import { setRegistrationOpenAction } from "@/server/admin/adminActions";
 
 export function RegistrationToggle({ open }: { open: boolean }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const renewal = usePageRenewal();
   const [error, setError] = useState<string | null>(null);
 
   function toggle() {
     setError(null);
     startTransition(async () => {
-      const result = await setRegistrationOpenAction(!open);
+      try {
+        const result = await setRegistrationOpenAction(!open);
 
-      if (!result.ok) {
-        setError(copy.errors[result.error] ?? copy.errors.unavailable);
-        return;
+        if (!result.ok) {
+          setError(copy.errors[result.error] ?? copy.errors.unavailable);
+          return;
+        }
+
+        router.refresh();
+      } catch (error) {
+        setError(copy.errors.unavailable);
+        renewal.saveFailed(error, true);
       }
-
-      router.refresh();
     });
   }
 

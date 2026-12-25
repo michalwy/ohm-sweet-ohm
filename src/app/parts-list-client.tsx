@@ -339,7 +339,7 @@ type Copy = {
   noMatchingPartsBody: string;
   loadingParts: string;
   loadingMoreParts: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   deleteError: string;
   locationsAndStock: string;
   noAttributes: string;
@@ -1984,7 +1984,7 @@ export function PartsListClient({
           }
           errorState={
             <p className="p-6 text-sm text-[var(--color-text-muted)]">
-              {copy.databaseUnavailable}
+              {copy.requestFailed}
             </p>
           }
           testId="parts-list-viewport"
@@ -2169,7 +2169,7 @@ export function PartsListClient({
                   ) : selectedPartBalancesQuery.isError ||
                     detailsPanelLocationsQuery.isError ? (
                     <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
-                      {copy.databaseUnavailable}
+                      {copy.requestFailed}
                     </p>
                   ) : selectedPartLocationRows.length === 0 ? (
                     <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
@@ -3441,7 +3441,7 @@ function getPartFormErrorMessage(copy: Copy, error: string) {
     return copy.invalidDefaultLocation;
   }
 
-  return copy.databaseUnavailable;
+  return copy.requestFailed;
 }
 function PartDialogTabs({
   activeTab,

@@ -9,6 +9,7 @@ import { getWorkspaceDigiKeyIntegration } from "@/server/integrations/digikey";
 import { getWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
 import { getWorkspaceTmeIntegration } from "@/server/integrations/tme";
 import { DigiKeyIntegrationSettingsClient } from "@/app/digikey-integration-settings-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 
 export const dynamic = "force-dynamic";
 
@@ -38,8 +39,7 @@ const copy = {
   missingRequiredFields: "Enter all required credentials.",
   invalidProvider: "Choose a valid provider.",
   permissionDenied: "You do not have permission to update integrations.",
-  databaseUnavailable:
-    "Database is not available, so integrations cannot be updated right now."
+  requestFailed: requestFailedText
 };
 
 type IntegrationsPageProps = {
@@ -92,7 +92,7 @@ export default async function IntegrationsPage({ params }: IntegrationsPageProps
     <>
       {!isDatabaseAvailable ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {copy.databaseUnavailable}
+          {copy.requestFailed}
         </p>
       ) : null}
 

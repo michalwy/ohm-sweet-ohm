@@ -84,7 +84,7 @@ type Copy = {
   createdToast: string;
   updatedToast: string;
   deletedToast: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   invalidInput: string;
   configureList: string;
   visibleColumns: string;
@@ -587,7 +587,7 @@ export function AttributesClient({
           loadingLabel={copy.loadingAttributes}
           loadingMoreLabel={copy.loadingMoreAttributes}
           emptyState={<p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.noAttributes}</p>}
-          errorState={<p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.databaseUnavailable}</p>}
+          errorState={<p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.requestFailed}</p>}
           testId="attributes-list-viewport"
           setColumnOrder={setColumnOrder}
         />
@@ -1010,7 +1010,7 @@ function getErrorMessage(copy: Copy, error: string) {
     return error;
   }
 
-  return copy.databaseUnavailable;
+  return copy.requestFailed;
 }
 
 function validateAttributeForm(

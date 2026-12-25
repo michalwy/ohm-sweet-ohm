@@ -41,7 +41,7 @@ type Copy = {
   movementHistory: string;
   noHistory: string;
   loadingParts: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   historyColType: string;
   historyColQuantity: string;
   historyColFrom: string;
@@ -410,7 +410,7 @@ export function PartMovementHistoryDialog({
             {historyQuery.isLoading ? (
               <p className="px-4 py-6 text-sm text-[var(--color-text-muted)]">{copy.loadingParts}</p>
             ) : historyQuery.isError ? (
-              <p className="px-4 py-6 text-sm text-[var(--color-text-muted)]">{copy.databaseUnavailable}</p>
+              <p className="px-4 py-6 text-sm text-[var(--color-text-muted)]">{copy.requestFailed}</p>
             ) : historyData.length === 0 ? (
               <p className="px-4 py-6 text-sm text-[var(--color-text-muted)]">
                 {reasonFilter ? copy.noHistoryForReason : copy.noHistory}

@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { AttributesClient } from "@/app/attributes-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { workspacePages } from "@/app/workspace-pages";
 import { actorHasPermission, requireActorPermission } from "@/server/access-control/actor";
 import {
@@ -57,8 +58,7 @@ const copy = {
   updatedToast: "Attribute updated",
   deletedToast: "Attribute deleted",
   invalidInput: "Check the attribute fields and try again.",
-  databaseUnavailable:
-    "Database is not available, so the attribute dictionary is shown empty for now.",
+  requestFailed: requestFailedText,
   configureList: "Configure list",
   visibleColumns: "Visible columns",
   listCountSummary: "{visible} of {total}"
@@ -107,7 +107,7 @@ export default async function AttributesPage({ params }: AttributesPageProps) {
     <>
       {!isDatabaseAvailable ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {copy.databaseUnavailable}
+          {copy.requestFailed}
         </p>
       ) : null}
 

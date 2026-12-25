@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { PartCategoriesClient } from "@/app/part-categories-client";
+import { requestFailedText } from "@/app/request-failed-copy";
 import { workspacePages } from "@/app/workspace-pages";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
@@ -98,8 +99,7 @@ const copy = {
     "Choose a valid default value for each category attribute.",
   emptyTitle: "No categories yet",
   emptyBody: "Create a root category to start organizing the parts tree.",
-  databaseUnavailable:
-    "Database is not available, so the category tree is shown empty for now."
+  requestFailed: requestFailedText
 };
 
 type PartCategoriesPageProps = {
@@ -153,7 +153,7 @@ export default async function PartCategoriesPage({
     <>
       {!isDatabaseAvailable ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          {copy.databaseUnavailable}
+          {copy.requestFailed}
         </p>
       ) : null}
 

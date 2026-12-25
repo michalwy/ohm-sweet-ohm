@@ -66,6 +66,7 @@ import {
   type LocationTreeItem,
   type LocationTreeSelectCopy
 } from "@/app/location-tree-select";
+import { isErrorCode } from "@/app/page-renewal";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
 import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 
@@ -113,7 +114,7 @@ export type BuildsCopy = {
   revisionRequired: string;
   targetQuantityRequired: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   invalidInput: string;
   actionFailed: string;
   createdToast: string;
@@ -226,7 +227,7 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "nothing-to-assemble": return copy.nothingToAssemble;
     case "source-location-required": return copy.sourceLocationRequired;
     case "workspace-permission-denied": return copy.permissionDenied;
-    case "database-unavailable": return copy.databaseUnavailable;
+    case "database-unavailable": return copy.requestFailed;
     // A failure the server could not complete, with its detail kept in the server log (#379).
     case "internal-error":
     case "start-failed":
@@ -238,7 +239,7 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "delete-failed":
     case "allocation-failed":
       return copy.actionFailed;
-    default: return copy.invalidInput;
+    default: return isErrorCode(error) ? copy.invalidInput : copy.requestFailed;
   }
 }
 

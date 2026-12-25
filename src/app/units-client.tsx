@@ -68,7 +68,7 @@ type Copy = {
   unitInUse: string;
   unitNotFound: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   noUnits: string;
   createdToast: string;
   updatedToast: string;
@@ -660,7 +660,7 @@ function getErrorMessage(copy: Copy, error: string) {
   }
 
   if (error === "database-unavailable") {
-    return copy.databaseUnavailable;
+    return copy.requestFailed;
   }
 
   return copy.invalidInput;

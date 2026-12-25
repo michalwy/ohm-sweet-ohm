@@ -155,7 +155,7 @@ type Copy = PartLifecycleCopy & {
   fractionalQuantityNotAllowed: string;
   orderNumberTaken: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   configureList: string;
   configureListTitle: string;
   configureListBody: string;
@@ -1308,7 +1308,7 @@ export function ShoppingListsClient({
           close: copy.close,
           supplierRequired: copy.supplierRequired,
           permissionDenied: copy.permissionDenied,
-          databaseUnavailable: copy.databaseUnavailable,
+          requestFailed: copy.requestFailed,
           invalidInput: copy.invalidInput,
           orderNumberTaken: copy.orderNumberTaken,
           currency: "Currency",
@@ -1395,7 +1395,7 @@ function getString(formData: FormData, name: string) {
 
 function getErrorMsg(copy: Copy, error: string) {
   if (error === "workspace-permission-denied") return copy.permissionDenied;
-  if (error === "database-unavailable") return copy.databaseUnavailable;
+  if (error === "database-unavailable") return copy.requestFailed;
   if (error === "fractional-quantity-not-allowed") return copy.fractionalQuantityNotAllowed;
   return copy.invalidInput;
 }

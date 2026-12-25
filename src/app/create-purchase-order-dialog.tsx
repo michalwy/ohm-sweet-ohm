@@ -42,7 +42,7 @@ export type CreatePurchaseOrderDialogCopy = {
   close: string;
   supplierRequired: string;
   permissionDenied: string;
-  databaseUnavailable: string;
+  requestFailed: string;
   invalidInput: string;
   orderNumberTaken: string;
   loadingSuppliers: string;
@@ -62,7 +62,7 @@ type CreatePurchaseOrderDialogProps = {
 
 function getErrorMsg(copy: CreatePurchaseOrderDialogCopy, error: string) {
   if (error === "workspace-permission-denied") return copy.permissionDenied;
-  if (error === "database-unavailable") return copy.databaseUnavailable;
+  if (error === "database-unavailable") return copy.requestFailed;
   if (error === "duplicate-order-number") return copy.orderNumberTaken;
   return copy.invalidInput;
 }
