@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
 import { workspaceDb } from "@/server/db/prisma";
+import { splitAcDcRating } from "@/server/integrations/acDcRatings";
 import type {
   SupplierItemPrices,
   SupplierPartSearchInput,
@@ -656,7 +657,7 @@ function extractSourceAttributes(source: Record<string, unknown>) {
       continue;
     }
 
-    result.push({ name, value, unit });
+    result.push(...splitAcDcRating({ name, value, unit }));
   }
 
   return result;
@@ -712,11 +713,9 @@ function mapParameterRowsToSourceAttributes(rows: unknown[]) {
       continue;
     }
 
-    sourceAttributes.push({
-      name: parameterName,
-      value: joinedValues.join(", "),
-      unit: null
-    });
+    sourceAttributes.push(
+      ...splitAcDcRating({ name: parameterName, value: joinedValues.join(", "), unit: null })
+    );
   }
 
   return sourceAttributes;

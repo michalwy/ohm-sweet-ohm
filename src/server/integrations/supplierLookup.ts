@@ -2,6 +2,7 @@ import "server-only";
 
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import { workspaceDb } from "@/server/db/prisma";
+import { splitAcDcRating } from "@/server/integrations/acDcRatings";
 import {
   buildSourceAttributeKey,
   formatSourceAttributeDisplay,
@@ -225,7 +226,17 @@ export async function getSupplierMatchingSuggestions(input: {
     }
   }
 
-  const rows: SupplierAttributeDraft[] = input.sourceAttributes
+  // TME's attributes come split already (`tme.ts`); this is for a caller that sends the field as TME
+  // writes it (#694).
+  const sourceAttributes =
+    input.provider === "tme"
+      ? input.sourceAttributes.flatMap((item) =>
+          splitAcDcRating({ name: item.sourceAttribute, value: item.sourceValue, unit: item.sourceUnit ?? null }).map(
+            ({ name, value, unit }) => ({ sourceAttribute: name, sourceValue: value, sourceUnit: unit })
+          )
+        )
+      : input.sourceAttributes;
+  const rows: SupplierAttributeDraft[] = sourceAttributes
     .map((item) => {
       const sourceValue = normalizeSourceValue(item.sourceValue);
       if (!sourceValue) {

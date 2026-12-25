@@ -15,6 +15,9 @@
   broad queries. A search result therefore takes them only when the search matched exactly one
   product (counter total 1); otherwise it carries only its own row's parameters, often none (#533).
 - For per-product attributes, use `GET /products/parameters` with the selected symbol.
+- A parameter with one AC and one DC value is two supplier attributes, `… (AC)` and `… (DC)` (#694,
+  `splitAcDcRating`, applied where `tme.ts` reads parameters). A supplier attribute's name is its
+  matching's key: renaming one loses what the workspace has matched.
 - For full source category paths, derive from cached `GET /products/categories/list` data (`id` +
   `parent_id`) rather than relying on the immediate `product.category.name` alone.
 

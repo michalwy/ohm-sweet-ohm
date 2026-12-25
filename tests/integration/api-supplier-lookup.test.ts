@@ -943,6 +943,172 @@ describe("the manufacturer's part number as the part number (#534)", () => {
   });
 });
 
+describe("an AC and a DC rating in one TME field (#694)", () => {
+  const usualParameters = tmeParameters;
+
+  before(() => {
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: {
+          elements: [{ symbol: "NE555P", producer: "WIMA", description: "Capacitor", category: { id: 3 } }]
+        },
+        parameters: { elements: [] },
+        counters: { total: 1 }
+      }
+    };
+  });
+
+  after(() => {
+    tmeParameters = usualParameters;
+  });
+
+  test("its halves are matched, ignored and remembered on their own", async () => {
+    const ws = await createSupplierWorkspace("supplier-tme-ac-dc", "tme");
+    const [acVoltage, dcVoltage] = await Promise.all(
+      ["AC voltage", "DC voltage"].map((name) =>
+        createAttribute({ workspaceId: ws.workspace.id, name, type: "QUANTITY", baseUnitSymbol: "V" })
+      )
+    );
+
+    for (const [sortOrder, attribute] of [acVoltage, dcVoltage].entries()) {
+      await attachOrOverrideCategoryAttribute({
+        workspaceId: ws.workspace.id,
+        categoryId: ws.timersId,
+        attributeId: attribute.id,
+        sortOrder,
+        defaultValue: null,
+        isPrimary: false
+      });
+    }
+
+    const save = async (attributeMappings: Array<{ sourceAttributeKey: string; targetAttributeId: string }>) => {
+      const response = await saveMatching(
+        new Request(`${base}/supplier-matchings`, {
+          method: "PUT",
+          headers: { ...bearer(ws.readWrite), "content-type": "application/json" },
+          body: JSON.stringify({
+            provider: "tme",
+            sourceCategoryKey: "Diodes",
+            targetCategoryId: ws.timersId,
+            attributeMappings
+          })
+        })
+      );
+
+      assert.equal(response.status, 200, await response.clone().text());
+    };
+    const create = async (partCatalogNumber: string) => {
+      const { result, requests } = await takeRecorded(() =>
+        createPartFromSupplier(
+          post(`${base}/parts/from-supplier`, ws.readWrite, {
+            catalogNumber: "NE555P",
+            partCatalogNumber,
+            unitId: ws.unitId
+          })
+        )
+      );
+
+      assert.equal(result.status, 200, await result.clone().text());
+
+      const body = (await result.json()) as {
+        part: { attributeValues: Record<string, string> };
+        warnings: Array<{ reason: string; source: string }>;
+      };
+
+      return {
+        values: body.part.attributeValues,
+        warnings: body.warnings.map((warning) => [warning.reason, warning.source]),
+        requests: requests.filter((request) => !request.url.includes("/products/categories/list"))
+      };
+    };
+    const operatingVoltage = (...values: string[]) => {
+      tmeParameters = [{ name: "Operating voltage", values: values.map((value) => ({ value })) }];
+    };
+
+    // The matching of the undivided field fills neither half, and stays for a single value.
+    await save([{ sourceAttributeKey: "Operating voltage", targetAttributeId: dcVoltage.id }]);
+    operatingVoltage("50V DC");
+
+    const single = await create("SINGLE");
+
+    assert.deepEqual(single.values, { [dcVoltage.id]: "50V DC" });
+
+    operatingVoltage("63V AC, 100V DC");
+
+    const unmatched = await create("PAIR-1");
+
+    assert.deepEqual(unmatched.values, {});
+    assert.deepEqual(unmatched.warnings, [
+      ["unmapped-attribute", "Operating voltage (AC)"],
+      ["unmapped-attribute", "Operating voltage (DC)"]
+    ]);
+    assert.deepEqual(unmatched.requests, single.requests, "the requests do not depend on the answer");
+
+    // Matched to two attributes, for the next parts too, however TME sends the pair.
+    await save([
+      { sourceAttributeKey: "Operating voltage (AC)", targetAttributeId: acVoltage.id },
+      { sourceAttributeKey: "Operating voltage (DC)", targetAttributeId: dcVoltage.id }
+    ]);
+
+    for (const [index, values] of [["63V AC, 100V DC"], ["63V AC", "100V DC"], ["100V DC", "63V AC"]].entries()) {
+      operatingVoltage(...values);
+
+      const matched = await create(`PAIR-MATCHED-${index}`);
+
+      assert.deepEqual(matched.values, { [acVoltage.id]: "63V AC", [dcVoltage.id]: "100V DC" });
+      assert.deepEqual(matched.warnings, []);
+      assert.deepEqual(matched.requests, single.requests);
+    }
+
+    // One half ignored.
+    await save([{ sourceAttributeKey: "Operating voltage (AC)", targetAttributeId: "ignore" }]);
+
+    for (const number of ["PAIR-IGNORED-1", "PAIR-IGNORED-2"]) {
+      const ignored = await create(number);
+
+      assert.deepEqual(ignored.values, { [dcVoltage.id]: "100V DC" });
+      assert.deepEqual(ignored.warnings, []);
+    }
+
+    // The two read tools show the same two attributes, also for the field as TME writes it.
+    const attributes = (await (
+      await supplierAttributes(get(`${base}/supplier-parts/attributes?catalogNumber=NE555P`, ws.readWrite))
+    ).json()) as { sourceAttributes: Array<{ name: string; value: string; unit: string | null }> };
+
+    assert.deepEqual(attributes.sourceAttributes, [
+      { name: "Operating voltage (DC)", value: "100V DC", unit: null },
+      { name: "Operating voltage (AC)", value: "63V AC", unit: null }
+    ]);
+
+    for (const [provider, sourceAttributes, names] of [
+      ["tme", attributes.sourceAttributes, ["Operating voltage (DC)", "Operating voltage (AC)"]],
+      [
+        "tme",
+        [{ name: "Operating voltage", value: "100V DC, 63V AC", unit: null }],
+        ["Operating voltage (DC)", "Operating voltage (AC)"]
+      ],
+      ["digikey", [{ name: "Operating voltage", value: "100V DC, 63V AC", unit: null }], ["Operating voltage"]]
+    ] as const) {
+      const suggestions = (await (
+        await matchingSuggestions(
+          post(`${base}/supplier-matching-suggestions`, ws.readWrite, {
+            provider,
+            sourceCategory: "Diodes",
+            sourceAttributes,
+            targetCategoryId: ws.timersId
+          })
+        )
+      ).json()) as { attributeRows: Array<{ sourceAttribute: string }> };
+
+      assert.deepEqual(
+        suggestions.attributeRows.map((row) => row.sourceAttribute),
+        names
+      );
+    }
+  });
+});
+
 describe("a TME number that its search no longer lists (#693)", () => {
   const parameter = (name: string, value: string): TmeParameter => ({ name, values: [{ value }] });
   const noResults = {
