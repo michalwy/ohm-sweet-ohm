@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { linkedRecord } from "@/server/api/recordLinks";
+import { STOCK_CONDITIONS } from "@/lib/stockConditions";
 import { defineOperation } from "@/server/api/operations";
 import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
 
@@ -113,9 +114,9 @@ export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.objec
 export const purchaseOrderItemSchema = z.object({
   id: z.string().describe("The item's id."),
   partId: z.string().nullable().describe("The part bought; null for a free-text item."),
-  partCatalogNumber: z.string().nullable().describe("Catalog number."),
+  partCatalogNumber: z.string().nullable(),
   partDescription: z.string().nullable().describe("The part's description."),
-  manufacturerName: z.string().nullable().describe("The part's manufacturer."),
+  manufacturerName: z.string().nullable(),
   partLifecycleStatus: partLifecycleStatusSchema,
   description: z.string().nullable().describe("A free-text item's description."),
   sourceShoppingListItemId: z
@@ -198,7 +199,7 @@ const itemPriceFields = {
     .nullable()
     .optional()
     .describe(
-      "Net line total, kept exactly instead of unit price × quantity (as the UI does when you type a line total). Sent without unitPrice, the unit price is derived from it."
+      "Net line total, kept exactly instead of unit price × quantity. Sent without unitPrice, the unit price is derived from it."
     ),
   taxRate: taxRateSchema.nullable().optional().describe("The item's own tax rate; null means the order's."),
   notes: optionalText("Free-text notes.").optional()
@@ -271,7 +272,7 @@ export const getPurchaseOrderOperation = defineOperation({
 export const createPurchaseOrderOperation = defineOperation({
   name: "create_purchase_order",
   description:
-    "Create an empty draft purchase order for a supplier (see search_suppliers). A field left out gets what the UI's dialog pre-fills: the next order number, the supplier's currency (else the workspace's primary currency), and the supplier's tax rate and price entry mode (else the workspace's defaults). Send null for no value.",
+    "Create an empty draft purchase order for a supplier (see search_suppliers). A field left out gets its default: the next order number, and the supplier's currency, tax rate and price entry mode, else the workspace's. Send null for no value.",
   permission: "purchase-orders:write",
   input: z.object({
     supplierId: z.string().min(1).describe("The supplier organization's id."),
@@ -330,7 +331,7 @@ export const deletePurchaseOrderOperation = defineOperation({
 export const addPurchaseOrderItemOperation = defineOperation({
   name: "add_purchase_order_item",
   description:
-    "Add one item to a draft purchase order, or to an ordered one with nothing received yet (order-locked-after-receipt otherwise): a part (partId), or a free-text item (description). The part's planned quantity rises by it on a draft order, and its on-order quantity on an ordered one. To add several parts, merging into the lines already there, use add_purchase_order_items.",
+    "Add one item to a draft purchase order, or to an ordered one with nothing received yet (order-locked-after-receipt otherwise): a part (partId), or a free-text item (description). To add several parts, merging into the lines already there, use add_purchase_order_items.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -348,7 +349,7 @@ export const addPurchaseOrderItemOperation = defineOperation({
 export const addPurchaseOrderItemsOperation = defineOperation({
   name: "add_purchase_order_items",
   description:
-    "Add several parts to a purchase order at once, as the UI's bulk add does: a part already on the order gets its quantity added to that item; any other part becomes a new item, unpriced. Not once anything on the order is received (order-locked-after-receipt).",
+    "Add several parts to a purchase order at once: a part already on the order gets its quantity added to that item; any other part becomes a new item, unpriced. Not once anything on the order is received (order-locked-after-receipt).",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -366,7 +367,7 @@ export const addPurchaseOrderItemsOperation = defineOperation({
 export const updatePurchaseOrderItemOperation = defineOperation({
   name: "update_purchase_order_item",
   description:
-    "Change an item of a draft purchase order, or of an ordered one with nothing received yet (order-locked-after-receipt otherwise). Only the fields sent change; null clears a field. When neither quantity nor a price is sent, the line total stays as it is; otherwise it becomes unit price × quantity unless lineNetTotal is sent. The part's planned quantity (draft order) or on-order quantity (ordered order) follows the new quantity.",
+    "Change an item of a draft purchase order, or of an ordered one with nothing received yet (order-locked-after-receipt otherwise). Only the fields sent change; null clears a field. When neither quantity nor a price is sent, the line total stays as it is; otherwise it becomes unit price × quantity unless lineNetTotal is sent.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -454,7 +455,8 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
             .nullable()
             .describe(
               "The storage location (not archived) to put a part item into, usually its partDefaultLocationId, or the workspace's defaultLocationId (get_workspace) when the part has none; null only for a free-text item."
-            )
+            ),
+          condition: z.enum(STOCK_CONDITIONS).nullish().describe("The pieces' condition; NEW when omitted.")
         })
       )
       .min(1)
@@ -584,7 +586,7 @@ export const searchSuppliersOperation = defineOperation({
 export const lookupSupplierItemOperation = defineOperation({
   name: "lookup_supplier_item",
   description:
-    "Look a part up at the workspace's active supplier integration (DigiKey or TME), by its catalog number, as the purchase order item dialog does, to get the supplier's catalog number (SKU). Answers ok false with a reason when there is no active integration, nothing is found, or the lookup fails.",
+    "Look a part up at the workspace's active supplier integration (DigiKey or TME), by its catalog number, to get the supplier's catalog number (SKU). Answers ok false with a reason when there is no active integration, nothing is found, or the lookup fails.",
   permission: "purchase-orders:read",
   input: z.object({ id: partIdSchema }),
   output: z.object({

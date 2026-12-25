@@ -1,9 +1,28 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import { isStockCondition, type StockCondition } from "@/lib/stockConditions";
 import { groupByAmount } from "@/server/db/groupByAmount";
 import { workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
+import {
+  addConditionQuantities,
+  conditionQuantitySelect,
+  emptyConditionQuantities,
+  getConditionCost,
+  getConditionCostOrStandIn,
+  getConditionCostsForParts,
+  getTotalQuantity,
+  refreshPartAverages,
+  resolveHeldCondition,
+  saveConditionCosts,
+  takeInBuildOrder,
+  toConditionQuantities,
+  toConditionSplit,
+  type ConditionCosts,
+  type ConditionQuantities,
+  type UnitCosts
+} from "@/server/inventory/stockConditions";
 import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import {
   adjustmentReasonFitsQuantity,
@@ -31,6 +50,23 @@ export type CreateInventoryEntryInput = {
   quantity: string;
   fromLocationId?: string | null;
   toLocationId?: string | null;
+  /**
+   * The condition of the pieces (#627). Left out, a receipt brings pieces whose condition is not
+   * stated; any other movement is about the only condition held at its location, and is refused
+   * where there are several (`stock-condition-required`).
+   */
+  condition?: StockCondition | null;
+  /**
+   * Turns pieces of `condition` into pieces of this one, where they lie (#627): only on a
+   * `TRANSFER` from a location to itself (`toLocationId` may be left out), else
+   * `invalid-condition-change`.
+   */
+  toCondition?: StockCondition | null;
+  /**
+   * What one salvaged piece received by hand cost, in the primary currency (#627); 0 when left
+   * out. Refused on any other movement (`unit-cost-not-allowed`).
+   */
+  salvagedUnitCost?: string | null;
   note?: string | null;
   /**
    * Why an adjustment changed the stock (#416); `OTHER` when an adjustment gives none. Any other
@@ -72,12 +108,17 @@ export async function createInventoryEntryWithinTx(
   if (adjustmentReason && !adjustmentReasonFitsQuantity(adjustmentReason, quantity.isNegative())) {
     throw new Error("invalid-adjustment-reason-sign");
   }
+  const toCondition = parseCondition(input.toCondition);
   const nextEntryShape = {
     fromLocationId: input.fromLocationId ?? null,
-    toLocationId: input.toLocationId ?? null
+    toLocationId: input.toLocationId ?? (toCondition ? (input.fromLocationId ?? null) : null)
   };
 
-  validateEntryShape(input.entryType, nextEntryShape);
+  if (toCondition) {
+    validateConditionChangeShape(input.entryType, nextEntryShape);
+  } else {
+    validateEntryShape(input.entryType, nextEntryShape);
+  }
 
   {
     await lockPartRow(tx, {
@@ -114,17 +155,34 @@ export async function createInventoryEntryWithinTx(
       toLocationId: nextEntryShape.toLocationId
     });
 
-    await assertLocationBalanceRules(tx, {
+    const stockByLocation = await getPartConditionStockWithDb(tx, input);
+    const givenCondition = parseCondition(input.condition);
+    const sourceStock =
+      stockByLocation.get(locations.fromLocationId ?? locations.toLocationId ?? "") ??
+      emptyConditionQuantities();
+    const condition =
+      input.entryType === "RECEIPT"
+        ? (givenCondition ?? "NOT_STATED")
+        : resolveHeldCondition(givenCondition, sourceStock);
+    if (toCondition === condition) {
+      throw new Error("invalid-condition-change");
+    }
+
+    const movement = {
       workspaceId: input.workspaceId,
       partId: input.partId,
       entryType: input.entryType,
       quantity,
       fromLocationId: locations.fromLocationId,
-      toLocationId: locations.toLocationId
-    });
+      toLocationId: locations.toLocationId,
+      condition,
+      toCondition
+    };
+
+    await assertLocationBalanceRules(tx, { ...movement, heldInCondition: sourceStock[condition] });
 
     const relocation =
-      input.entryType === "TRANSFER" && locations.fromLocationId
+      input.entryType === "TRANSFER" && !toCondition && locations.fromLocationId
         ? await computeReservationUnitsToRelocate(tx, {
             workspaceId: input.workspaceId,
             partId: input.partId,
@@ -133,32 +191,24 @@ export async function createInventoryEntryWithinTx(
           })
         : null;
 
-    // Unit costs keep 4 decimals, as does the average they feed (#414).
-    const unitCost = toUnitAmount(input.unitCost);
-    const cost = getMovementCost(
-      {
-        entryType: input.entryType,
-        unitCost,
-        unitCostPrimary: toUnitAmount(input.unitCostPrimary),
-        unitGrossCostPrimary: toUnitAmount(input.unitGrossCostPrimary)
-      },
-      quantity,
-      part
-    );
+    // Each condition has its own average (#627); a part that never had a movement in a stated
+    // condition has only its own, for its not stated pieces.
+    const storedCosts = (
+      await getConditionCostsForParts(tx, { workspaceId: input.workspaceId, partIds: [part.id] })
+    ).get(part.id);
+    const costOf = (held: StockCondition) => getConditionCost(part, storedCosts, held);
+    const averageCost = getConditionCostOrStandIn(condition, costOf);
+
+    const cost = await getMovementCost(tx, { ...input, condition, averageCost }, quantity);
 
     const entry = await tx.inventoryEntry.create({
       data: {
-        workspaceId: input.workspaceId,
-        partId: input.partId,
-        entryType: input.entryType,
-        quantity,
-        fromLocationId: locations.fromLocationId,
-        toLocationId: locations.toLocationId,
+        ...movement,
         note: normalizeOptionalText(input.note ?? null),
         adjustmentReason,
         createdByUserId: input.createdByUserId ?? null,
-        unitCost,
-        costCurrency: input.costCurrency ?? null,
+        unitCost: cost.unitCost,
+        costCurrency: cost.costCurrency,
         unitCostPrimary: cost.unitCostPrimary,
         unitGrossCostPrimary: cost.unitGrossCostPrimary,
         exchangeRate: input.exchangeRate?.rate ?? null,
@@ -169,14 +219,7 @@ export async function createInventoryEntryWithinTx(
       }
     });
 
-    await applyMovementToLocationStock(tx, {
-      workspaceId: input.workspaceId,
-      partId: input.partId,
-      entryType: input.entryType,
-      quantity,
-      fromLocationId: locations.fromLocationId,
-      toLocationId: locations.toLocationId
-    });
+    await applyMovementsToLocationStock(tx, { workspaceId: input.workspaceId, movements: [movement] });
 
     if (relocation && relocation.toRelocate.greaterThan(0) && locations.fromLocationId && locations.toLocationId) {
       await relocateReservationsForTransfer(tx, {
@@ -190,14 +233,18 @@ export async function createInventoryEntryWithinTx(
       });
     }
 
-    const isReceipt = input.entryType === "RECEIPT";
-    const stockBefore = new Prisma.Decimal(part.currentStock);
-    const newAvgNet = isReceipt
-      ? computeMovingAverage(part.avgNetCostPrimary, stockBefore, cost.unitCostPrimary, quantity)
-      : undefined;
-    const newAvgGross = isReceipt
-      ? computeMovingAverage(part.avgGrossCostPrimary, stockBefore, cost.unitGrossCostPrimary, quantity)
-      : undefined;
+    const onHand = [...stockByLocation.values()].reduce(addConditionQuantities, emptyConditionQuantities());
+    const changedCosts = getChangedConditionCosts({
+      entryType: input.entryType,
+      quantity,
+      condition,
+      toCondition,
+      cost: { net: cost.unitCostPrimary, gross: cost.unitGrossCostPrimary },
+      onHand,
+      averageOf: costOf
+    });
+    const usesConditions = storedCosts !== undefined || condition !== "NOT_STATED" || toCondition !== null;
+    const partAverage = usesConditions ? undefined : changedCosts.get("NOT_STATED");
 
     await tx.part.update({
       where: {
@@ -210,12 +257,89 @@ export async function createInventoryEntryWithinTx(
             quantity
           })
         },
-        ...(newAvgNet !== undefined && { avgNetCostPrimary: newAvgNet }),
-        ...(newAvgGross !== undefined && { avgGrossCostPrimary: newAvgGross })
+        ...(partAverage && { avgNetCostPrimary: partAverage.net, avgGrossCostPrimary: partAverage.gross })
       }
     });
 
+    if (usesConditions) {
+      if (changedCosts.size > 0) {
+        await saveConditionCosts(tx, {
+          workspaceId: input.workspaceId,
+          partId: part.id,
+          part,
+          stored: storedCosts,
+          changed: changedCosts
+        });
+      }
+      await refreshPartAverages(tx, { workspaceId: input.workspaceId, partIds: [part.id] });
+    }
+
     return entry;
+  }
+}
+
+/**
+ * The averages a movement changes, per condition (#627): a receipt averages its cost into its own
+ * condition's; a change of condition averages what the pieces cost into the condition they join and
+ * leaves the one they left as it was, so the value of stock stays the same. Nothing else changes an
+ * average, except the first pieces of a condition that come in by an adjustment with a cost.
+ */
+function getChangedConditionCosts(input: {
+  entryType: InventoryEntryType;
+  quantity: Prisma.Decimal;
+  condition: StockCondition;
+  toCondition: StockCondition | null;
+  cost: UnitCosts;
+  onHand: ConditionQuantities;
+  averageOf: (condition: StockCondition) => UnitCosts;
+}): ConditionCosts {
+  const changed: ConditionCosts = new Map();
+  const joined = input.toCondition ?? input.condition;
+  const bringsPieces =
+    input.toCondition !== null ||
+    input.entryType === "RECEIPT" ||
+    (input.entryType === "ADJUSTMENT" && input.quantity.greaterThan(0));
+  if (!bringsPieces) return changed;
+
+  const average = input.averageOf(joined);
+  const averageWith = (old: Prisma.Decimal | null, cost: Prisma.Decimal | null) =>
+    computeMovingAverage(old, input.onHand[joined], cost, input.quantity);
+  changed.set(
+    joined,
+    input.entryType === "ADJUSTMENT"
+      ? { net: average.net ?? input.cost.net, gross: average.gross ?? input.cost.gross }
+      : { net: averageWith(average.net, input.cost.net), gross: averageWith(average.gross, input.cost.gross) }
+  );
+
+  // The first known cost of new pieces also prices the not stated ones that have none (#457), and
+  // the other way round.
+  for (const condition of ["NEW", "NOT_STATED"] as const) {
+    if (condition !== joined && input.onHand[condition].lessThanOrEqualTo(0)) continue;
+    const own = changed.get(condition) ?? input.averageOf(condition);
+    if (own.net !== null && own.gross !== null) continue;
+    const cost = getConditionCostOrStandIn(condition, (held) => changed.get(held) ?? input.averageOf(held));
+    if (cost.net !== own.net || cost.gross !== own.gross) changed.set(condition, cost);
+  }
+  return changed;
+}
+
+function parseCondition(value: StockCondition | null | undefined): StockCondition | null {
+  if (value === null || value === undefined) return null;
+  if (!isStockCondition(value)) throw new Error("invalid-stock-condition");
+  return value;
+}
+
+/** A change of condition moves nothing: a transfer whose two locations are the same (#627). */
+function validateConditionChangeShape(
+  entryType: InventoryEntryType,
+  locations: { fromLocationId: string | null; toLocationId: string | null }
+) {
+  if (
+    entryType !== "TRANSFER" ||
+    !locations.fromLocationId ||
+    locations.fromLocationId !== locations.toLocationId
+  ) {
+    throw new Error("invalid-condition-change");
   }
 }
 
@@ -393,7 +517,9 @@ export async function assertMovementLocations(
  * negative adjustment takes only stock no build has reserved there (Q4): more than the location
  * holds is `insufficient-stock`; more than is free once started builds' reservations there are set
  * aside is `stock-reserved-by-build`, naming the free quantity and the builds. A transfer may take
- * reserved stock, because it carries those reservations along to its destination.
+ * reserved stock, because it carries those reservations along to its destination. A movement also
+ * never takes more pieces of its condition than the location holds (#627); reservations name no
+ * condition, so what is free is counted over all of them.
  */
 async function assertLocationBalanceRules(
   db: Prisma.TransactionClient,
@@ -404,8 +530,23 @@ async function assertLocationBalanceRules(
   quantity: Prisma.Decimal;
   fromLocationId: string | null;
   toLocationId: string | null;
+  toCondition: StockCondition | null;
+  /** The pieces of the movement's condition held where it takes them from (#627). */
+  heldInCondition: Prisma.Decimal;
 }
 ) {
+  const takes =
+    input.entryType === "ADJUSTMENT"
+      ? input.quantity.negated()
+      : input.entryType === "RECEIPT"
+        ? new Prisma.Decimal(0)
+        : input.quantity;
+  if (takes.greaterThan(0) && input.heldInCondition.lessThan(takes)) {
+    throw new Error("insufficient-stock");
+  }
+  // The pieces stay where they are, whoever has reserved them.
+  if (input.toCondition) return;
+
   if (input.entryType === "ISSUE" && input.fromLocationId) {
     await assertTakesOnlyFreeStock(db, {
       workspaceId: input.workspaceId,
@@ -592,33 +733,85 @@ function toUnitAmount(value: Prisma.Decimal | null | undefined): Prisma.Decimal 
   return value == null ? null : value.toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
 }
 
+type MovementCost = {
+  unitCost: Prisma.Decimal | null;
+  costCurrency: string | null;
+  unitCostPrimary: Prisma.Decimal | null;
+  unitGrossCostPrimary: Prisma.Decimal | null;
+};
+
 /**
  * The cost a movement records (#412, the owner's decision Q6). A receipt or a positive adjustment
- * that brings no cost of its own (neither `unitCost` nor `unitCostPrimary`) is valued at the part's
- * current average cost, net and gross, and records it; under the moving average that leaves the
- * average as it was. Such an entry is recognised by a primary cost without a `unitCost`
- * ({@link isCostFromAverage}). Every other movement records what it was given.
+ * that brings no cost of its own (neither `unitCost` nor `unitCostPrimary`) is valued at the current
+ * average cost of its condition (#627), net and gross, and records it; under the moving average that
+ * leaves the average as it was. Such an entry is recognised by a primary cost without a `unitCost`
+ * ({@link isCostFromAverage}). A change of condition records the average the pieces take along. Every
+ * other movement records what it was given.
+ *
+ * Salvaged pieces are the exception (the owner, 2026-12-25, #627): received without a cost they cost
+ * what was entered, else nothing, and that is a cost of their own.
  */
-function getMovementCost(
-  input: Pick<CreateInventoryEntryInput, "entryType" | "unitCost" | "unitCostPrimary" | "unitGrossCostPrimary">,
-  quantity: Prisma.Decimal,
-  part: { avgNetCostPrimary: Prisma.Decimal | null; avgGrossCostPrimary: Prisma.Decimal | null }
-) {
-  const unitCostPrimary = input.unitCostPrimary ?? null;
-  const unitGrossCostPrimary = input.unitGrossCostPrimary ?? null;
-  const bringsStock =
-    input.entryType === "RECEIPT" || (input.entryType === "ADJUSTMENT" && quantity.greaterThan(0));
-  const costless = input.unitCost == null && unitCostPrimary === null && unitGrossCostPrimary === null;
+async function getMovementCost(
+  tx: Prisma.TransactionClient,
+  input: CreateInventoryEntryInput & { condition: StockCondition; averageCost: UnitCosts },
+  quantity: Prisma.Decimal
+): Promise<MovementCost> {
+  // Unit costs keep 4 decimals, as does the average they feed (#414).
+  const unitCost = toUnitAmount(input.unitCost);
+  const unitCostPrimary = toUnitAmount(input.unitCostPrimary);
+  const unitGrossCostPrimary = toUnitAmount(input.unitGrossCostPrimary);
+  const given = { unitCost, costCurrency: input.costCurrency ?? null, unitCostPrimary, unitGrossCostPrimary };
+  const { averageCost } = input;
+  const fromAverage = {
+    unitCost: null,
+    costCurrency: null,
+    unitCostPrimary: averageCost.net,
+    unitGrossCostPrimary: averageCost.gross
+  };
 
-  if (bringsStock && costless) {
-    return { unitCostPrimary: part.avgNetCostPrimary, unitGrossCostPrimary: part.avgGrossCostPrimary };
+  const entered = parseSalvagedUnitCost(input);
+
+  if (input.toCondition) return fromAverage;
+
+  const isReceipt = input.entryType === "RECEIPT";
+  const bringsStock = isReceipt || (input.entryType === "ADJUSTMENT" && quantity.greaterThan(0));
+  const costless = unitCost === null && unitCostPrimary === null && unitGrossCostPrimary === null;
+  if (!bringsStock || !costless) return given;
+
+  const averageKnown = averageCost.net !== null || averageCost.gross !== null;
+  if (input.condition === "SALVAGED" && (isReceipt || !averageKnown)) {
+    const own = entered ?? new Prisma.Decimal(0);
+    const workspace = await tx.workspace.findUniqueOrThrow({
+      where: { id: input.workspaceId },
+      select: { primaryCurrency: true }
+    });
+    return {
+      unitCost: own,
+      costCurrency: workspace.primaryCurrency,
+      unitCostPrimary: own,
+      unitGrossCostPrimary: own
+    };
   }
 
-  return { unitCostPrimary, unitGrossCostPrimary };
+  return fromAverage;
+}
+
+/** The cost entered for salvaged pieces received by hand (#627), or null; zero or more. */
+function parseSalvagedUnitCost(
+  input: Pick<CreateInventoryEntryInput, "entryType" | "condition" | "salvagedUnitCost">
+): Prisma.Decimal | null {
+  const raw = input.salvagedUnitCost?.trim();
+  if (!raw) return null;
+  if (input.entryType !== "RECEIPT" || input.condition !== "SALVAGED") {
+    throw new Error("unit-cost-not-allowed");
+  }
+  const value = parseDecimalInput(raw, "invalid-unit-cost", UNIT_AMOUNT_DECIMALS);
+  if (value.isNegative()) throw new Error("invalid-unit-cost");
+  return value;
 }
 
 /**
- * Whether an entry's cost was taken from the part's average cost (#412): it has a primary cost but
+ * Whether an entry's cost was taken from an average cost (#412): it has a primary cost but
  * no cost of its own. A purchase-order receipt and a build's output always record `unitCost` beside
  * the primary one.
  */
@@ -630,9 +823,10 @@ export function isCostFromAverage(entry: {
 }
 
 /**
- * The part's average cost after a receipt (ADR 0015). Stock on hand without a known cost — a part
- * with no average yet, such as stock entered by hand — is valued at the first known cost (#457), so
- * that cost becomes the average of the whole stock instead of being averaged in against zero.
+ * A condition's average cost after pieces joined it (ADR 0015, ADR 0049). Pieces on hand in that
+ * condition without a known cost — no average yet, such as stock entered by hand — are valued at the
+ * first known cost (#457), so that cost becomes the average of them all instead of being averaged in
+ * against zero.
  */
 function computeMovingAverage(
   oldAvg: Prisma.Decimal | null,
@@ -696,29 +890,56 @@ export async function getPartLocationBalancesWithDb(
   return new Map(rows.map((row) => [row.locationId, new Prisma.Decimal(row.quantity)]));
 }
 
-/**
- * The change a movement makes to the stock at each location: receipts, adjustments and incoming
- * transfers add at the destination; issues and outgoing transfers subtract at the source.
- */
-export function getLocationStockDeltas(input: {
+/** `getPartLocationBalancesWithDb` with each location's balance split by condition (#627). */
+async function getPartConditionStockWithDb(
+  db: Prisma.TransactionClient,
+  input: { workspaceId: string; partId: string }
+): Promise<Map<string, ConditionQuantities>> {
+  const rows = await db.partLocationStock.findMany({
+    where: { workspaceId: input.workspaceId, partId: input.partId },
+    orderBy: [{ createdAt: "asc" }, { locationId: "asc" }],
+    select: { locationId: true, ...conditionQuantitySelect }
+  });
+  return new Map(rows.map((row) => [row.locationId, toConditionQuantities(row)]));
+}
+
+/** A movement as it is booked into the per-location balances. */
+export type LocationStockMovement = {
+  partId: string;
   entryType: InventoryEntryType;
   quantity: Prisma.Decimal;
   fromLocationId: string | null;
   toLocationId: string | null;
-}) {
-  const deltas: Array<{ locationId: string; delta: Prisma.Decimal }> = [];
+  /** The condition of the pieces (#627); not stated when left out. */
+  condition?: StockCondition;
+  /** Set on a change of condition only. */
+  toCondition?: StockCondition | null;
+};
+
+/**
+ * The change a movement makes to the stock at each location: receipts, adjustments and incoming
+ * transfers add at the destination; issues and outgoing transfers subtract at the source. A change
+ * of condition (#627) takes from one condition and adds to the other at the same location.
+ */
+export function getLocationStockDeltas(input: Omit<LocationStockMovement, "partId">) {
+  const condition = input.condition ?? "NOT_STATED";
+  const deltas: Array<{ locationId: string; condition: StockCondition; delta: Prisma.Decimal }> = [];
 
   if (input.entryType === "RECEIPT" || input.entryType === "ADJUSTMENT") {
     if (input.toLocationId) {
-      deltas.push({ locationId: input.toLocationId, delta: input.quantity });
+      deltas.push({ locationId: input.toLocationId, condition, delta: input.quantity });
     }
   } else if (input.entryType === "ISSUE") {
     if (input.fromLocationId) {
-      deltas.push({ locationId: input.fromLocationId, delta: input.quantity.negated() });
+      deltas.push({ locationId: input.fromLocationId, condition, delta: input.quantity.negated() });
     }
   } else if (input.fromLocationId && input.toLocationId) {
-    deltas.push({ locationId: input.fromLocationId, delta: input.quantity.negated() });
-    deltas.push({ locationId: input.toLocationId, delta: input.quantity });
+    deltas.push({ locationId: input.fromLocationId, condition, delta: input.quantity.negated() });
+    deltas.push({
+      locationId: input.toLocationId,
+      condition: input.toCondition ?? condition,
+      delta: input.quantity
+    });
   }
 
   return deltas;
@@ -727,106 +948,82 @@ export function getLocationStockDeltas(input: {
 /**
  * Books a movement into the stored per-location balances, inside the transaction that writes the
  * movement, so the two never disagree (#378, ADR 0034). Every writer of an `InventoryEntry` calls
- * this with the same movement.
+ * this, or its batch form, with the same movement.
  */
 export async function applyMovementToLocationStock(
   tx: Prisma.TransactionClient,
-  input: {
-    workspaceId: string;
-    partId: string;
-    entryType: InventoryEntryType;
-    quantity: Prisma.Decimal;
-    fromLocationId: string | null;
-    toLocationId: string | null;
-  }
+  input: { workspaceId: string } & LocationStockMovement
 ) {
-  for (const { locationId, delta } of getLocationStockDeltas(input)) {
-    // The row is made at 0 if missing, then the change applied: an upsert would check its proposed
-    // insert (the bare delta) against the database's stock rules (#381) before finding the row,
-    // and so refuse taking stock out of a row that holds it.
-    await tx.partLocationStock.createMany({
-      data: [{ workspaceId: input.workspaceId, partId: input.partId, locationId, quantity: 0 }],
-      skipDuplicates: true
-    });
-    await tx.partLocationStock.update({
-      where: { partId_locationId: { partId: input.partId, locationId } },
-      data: { quantity: { increment: delta } }
-    });
-  }
+  const { workspaceId, ...movement } = input;
+  await applyMovementsToLocationStock(tx, { workspaceId, movements: [movement] });
 }
 
 /**
- * `applyMovementToLocationStock` for many movements at once (#379): the same rows end up with the
- * same balances, in a number of statements that does not grow with the number of movements — one
- * read, one insert for the rows that do not exist yet, and one update per distinct net change.
- * A location a movement touched gets its row even when the net change is zero (ADR 0034).
+ * `applyMovementToLocationStock` for many movements at once (#379), in two statements whatever their
+ * number: one makes the rows that do not exist yet, at 0; one applies each row's net change, to its
+ * total and to the conditions in it (#627), together. The rows are made at 0 first because an upsert
+ * would check its proposed insert (the bare change) against the database's stock rules (#381) before
+ * finding the row, and so refuse taking stock out of a row that holds it. A location a movement
+ * touched gets its row even when the net change is zero (ADR 0034).
  */
 export async function applyMovementsToLocationStock(
   tx: Prisma.TransactionClient,
-  input: {
-    workspaceId: string;
-    movements: Array<{
-      partId: string;
-      entryType: InventoryEntryType;
-      quantity: Prisma.Decimal;
-      fromLocationId: string | null;
-      toLocationId: string | null;
-    }>;
-  }
+  input: { workspaceId: string; movements: LocationStockMovement[] }
 ) {
-  const changes = new Map<string, { partId: string; locationId: string; delta: Prisma.Decimal }>();
+  const changes = new Map<
+    string,
+    { partId: string; locationId: string; total: Prisma.Decimal; byCondition: ConditionQuantities }
+  >();
   for (const movement of input.movements) {
-    for (const { locationId, delta } of getLocationStockDeltas(movement)) {
+    for (const { locationId, condition, delta } of getLocationStockDeltas(movement)) {
       const key = getPartLocationKey(movement.partId, locationId);
-      const change = changes.get(key);
-      if (change) {
-        change.delta = change.delta.plus(delta);
-      } else {
-        changes.set(key, { partId: movement.partId, locationId, delta });
-      }
+      const change = changes.get(key) ?? {
+        partId: movement.partId,
+        locationId,
+        total: new Prisma.Decimal(0),
+        byCondition: emptyConditionQuantities()
+      };
+      change.total = change.total.plus(delta);
+      change.byCondition[condition] = change.byCondition[condition].plus(delta);
+      changes.set(key, change);
     }
   }
   if (changes.size === 0) return;
 
-  const pairs = [...changes.values()];
-  const existing = await tx.partLocationStock.findMany({
-    where: {
+  const rows = [...changes.values()];
+  await tx.partLocationStock.createMany({
+    data: rows.map(({ partId, locationId }) => ({
       workspaceId: input.workspaceId,
-      partId: { in: [...new Set(pairs.map((pair) => pair.partId))] },
-      locationId: { in: [...new Set(pairs.map((pair) => pair.locationId))] }
-    },
-    select: { partId: true, locationId: true }
+      partId,
+      locationId,
+      quantity: 0
+    })),
+    skipDuplicates: true
   });
-  const existingKeys = new Set(existing.map((row) => getPartLocationKey(row.partId, row.locationId)));
 
-  const missing = pairs.filter((pair) => !existingKeys.has(getPartLocationKey(pair.partId, pair.locationId)));
-  if (missing.length > 0) {
-    await tx.partLocationStock.createMany({
-      data: missing.map((pair) => ({
-        workspaceId: input.workspaceId,
-        partId: pair.partId,
-        locationId: pair.locationId,
-        quantity: pair.delta
-      }))
-    });
-  }
-
-  const byDelta = groupByAmount(
-    new Map(
-      pairs
-        .filter((pair) => existingKeys.has(getPartLocationKey(pair.partId, pair.locationId)))
-        .map((pair) => [pair, pair.delta] as const)
-    )
-  );
-  for (const { amount, keys } of byDelta) {
-    await tx.partLocationStock.updateMany({
-      where: {
-        workspaceId: input.workspaceId,
-        OR: keys.map((pair) => ({ partId: pair.partId, locationId: pair.locationId }))
-      },
-      data: { quantity: { increment: amount } }
-    });
-  }
+  // Plain notation, so that PostgreSQL reads every digit of a very small or very large number.
+  const deltasOf = (condition: StockCondition) => rows.map((row) => row.byCondition[condition].toFixed());
+  await tx.$executeRaw`
+    UPDATE "PartLocationStock" s
+    SET "quantity" = s."quantity" + change.total,
+        "newQuantity" = s."newQuantity" + change.new,
+        "nosQuantity" = s."nosQuantity" + change.nos,
+        "usedQuantity" = s."usedQuantity" + change.used,
+        "salvagedQuantity" = s."salvagedQuantity" + change.salvaged,
+        "updatedAt" = ${new Date()}
+    FROM UNNEST(
+      ${rows.map((row) => row.partId)}::text[],
+      ${rows.map((row) => row.locationId)}::text[],
+      ${rows.map((row) => row.total.toFixed())}::numeric[],
+      ${deltasOf("NEW")}::numeric[],
+      ${deltasOf("NOS")}::numeric[],
+      ${deltasOf("USED")}::numeric[],
+      ${deltasOf("SALVAGED")}::numeric[]
+    ) AS change("partId", "locationId", total, new, nos, used, salvaged)
+    WHERE s."workspaceId" = ${input.workspaceId}
+      AND s."partId" = change."partId"
+      AND s."locationId" = change."locationId"
+  `;
 }
 
 /**
@@ -835,6 +1032,12 @@ export async function applyMovementsToLocationStock(
  * of issues nor the number of parts. Each issue is still its own movement with its own note
  * (assembly keeps one per designator, ADR 0024) and its own quantity — one piece, or the fraction a
  * designator of a divisible part takes (#418).
+ *
+ * An issue names no condition: the pieces are taken new first, then NOS, not stated, used and
+ * salvaged (the owner, 2026-12-25, #627), and one that takes from two conditions is a movement for
+ * each. The answer has, per issue and in their order, what one piece of it cost: the averages of the
+ * conditions it took from, weighed by how many it took of each. A condition without a known cost
+ * adds nothing to it, as a part without one adds nothing to a build (ADR 0015).
  *
  * The parts are locked (in id order) before any balance is read, as a single movement does. The
  * whole batch is refused, with the codes a single issue has, when a part or a location is not
@@ -861,8 +1064,8 @@ export async function issueQuantitiesWithinTx(
     /** The build whose assembly issues the stock, recorded on every movement (#468). */
     buildId?: string | null;
   }
-) {
-  if (input.issues.length === 0) return;
+): Promise<UnitCosts[]> {
+  if (input.issues.length === 0) return [];
 
   const perPart = new Map<string, Prisma.Decimal>();
   const perPartLocation = new Map<
@@ -885,8 +1088,15 @@ export async function issueQuantitiesWithinTx(
   }
   const partIds = [...perPart.keys()];
 
-  const locked = await tx.$queryRaw<Array<{ id: string; divisible: boolean }>>`
-    SELECT id, divisible
+  const locked = await tx.$queryRaw<
+    Array<{
+      id: string;
+      divisible: boolean;
+      avgNetCostPrimary: Prisma.Decimal | null;
+      avgGrossCostPrimary: Prisma.Decimal | null;
+    }>
+  >`
+    SELECT id, divisible, "avgNetCostPrimary", "avgGrossCostPrimary"
     FROM "Part"
     WHERE "workspaceId" = ${input.workspaceId}
       AND id IN (${Prisma.join(partIds)})
@@ -896,12 +1106,12 @@ export async function issueQuantitiesWithinTx(
   if (locked.length !== partIds.length) {
     throw new Error("part-not-found");
   }
-  const divisibleById = new Map(locked.map((part) => [part.id, part.divisible]));
+  const partsById = new Map(locked.map((part) => [part.id, part]));
   for (const issue of input.issues) {
     if (issue.quantity.lessThanOrEqualTo(0)) {
       throw new Error("invalid-quantity");
     }
-    if (!divisibleById.get(issue.partId) && !issue.quantity.isInteger()) {
+    if (!partsById.get(issue.partId)!.divisible && !issue.quantity.isInteger()) {
       throw new Error("fractional-quantity-not-allowed");
     }
   }
@@ -911,37 +1121,62 @@ export async function issueQuantitiesWithinTx(
     locationIds: [...perPartLocation.values()].map((pair) => pair.locationId)
   });
 
-  const balances = await getLocationBalancesForParts(tx, { workspaceId: input.workspaceId, partIds });
-  for (const { partId, locationId, quantity } of perPartLocation.values()) {
-    const balance = balances.get(partId)?.get(locationId) ?? new Prisma.Decimal(0);
-    if (balance.lessThan(quantity)) {
+  const [stockRows, costsByPart] = await Promise.all([
+    tx.partLocationStock.findMany({
+      where: { workspaceId: input.workspaceId, partId: { in: partIds } },
+      select: { partId: true, locationId: true, ...conditionQuantitySelect }
+    }),
+    getConditionCostsForParts(tx, { workspaceId: input.workspaceId, partIds })
+  ]);
+  const balances = new Map(
+    stockRows.map((row) => [getPartLocationKey(row.partId, row.locationId), new Prisma.Decimal(row.quantity)])
+  );
+  for (const [key, { quantity }] of perPartLocation) {
+    if ((balances.get(key) ?? new Prisma.Decimal(0)).lessThan(quantity)) {
       throw new Error("insufficient-stock");
     }
   }
 
+  const available = new Map(
+    stockRows.map((row) => [getPartLocationKey(row.partId, row.locationId), toConditionQuantities(row)])
+  );
+  const takes = input.issues.map((issue) => ({
+    issue,
+    taken: takeInBuildOrder(
+      available.get(getPartLocationKey(issue.partId, issue.fromLocationId))!,
+      issue.quantity
+    )
+  }));
+
   await tx.inventoryEntry.createMany({
-    data: input.issues.map((issue) => ({
-      workspaceId: input.workspaceId,
-      partId: issue.partId,
-      entryType: "ISSUE" as const,
-      quantity: issue.quantity,
-      fromLocationId: issue.fromLocationId,
-      toLocationId: null,
-      note: normalizeOptionalText(issue.note),
-      createdByUserId: input.createdByUserId,
-      buildId: input.buildId ?? null
-    }))
+    data: takes.flatMap(({ issue, taken }) =>
+      taken.map(({ condition, quantity }) => ({
+        workspaceId: input.workspaceId,
+        partId: issue.partId,
+        entryType: "ISSUE" as const,
+        quantity,
+        condition,
+        fromLocationId: issue.fromLocationId,
+        toLocationId: null,
+        note: normalizeOptionalText(issue.note),
+        createdByUserId: input.createdByUserId,
+        buildId: input.buildId ?? null
+      }))
+    )
   });
 
   await applyMovementsToLocationStock(tx, {
     workspaceId: input.workspaceId,
-    movements: [...perPartLocation.values()].map((pair) => ({
-      partId: pair.partId,
-      entryType: "ISSUE" as const,
-      quantity: pair.quantity,
-      fromLocationId: pair.locationId,
-      toLocationId: null
-    }))
+    movements: takes.flatMap(({ issue, taken }) =>
+      taken.map(({ condition, quantity }) => ({
+        partId: issue.partId,
+        entryType: "ISSUE" as const,
+        quantity,
+        fromLocationId: issue.fromLocationId,
+        toLocationId: null,
+        condition
+      }))
+    )
   });
 
   for (const { amount, keys } of groupByAmount(perPart)) {
@@ -952,6 +1187,36 @@ export async function issueQuantitiesWithinTx(
         : { currentStock: { decrement: amount } }
     });
   }
+
+  // Taking pieces of one condition changes the mix, and with it the average over all of them.
+  await refreshPartAverages(tx, { workspaceId: input.workspaceId, partIds: [...costsByPart.keys()] });
+
+  return takes.map(({ issue, taken }) =>
+    getTakenUnitCosts(
+      issue.quantity,
+      taken.map(({ condition, quantity }) => ({
+        quantity,
+        cost: getConditionCost(partsById.get(issue.partId)!, costsByPart.get(issue.partId), condition)
+      }))
+    )
+  );
+}
+
+/** What one piece of a take cost, over the conditions it took from; null when none has a cost. */
+function getTakenUnitCosts(
+  total: Prisma.Decimal,
+  taken: Array<{ quantity: Prisma.Decimal; cost: UnitCosts }>
+): UnitCosts {
+  const perPiece = (kind: "net" | "gross") => {
+    const known = taken.filter(({ cost }) => cost[kind] !== null);
+    if (known.length === 0) return null;
+    if (taken.length === 1) return known[0]!.cost[kind];
+    return known
+      .reduce((sum, { quantity, cost }) => sum.plus(quantity.times(cost[kind]!)), new Prisma.Decimal(0))
+      .div(total)
+      .toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
+  };
+  return { net: perPiece("net"), gross: perPiece("gross") };
 }
 
 /**
@@ -1253,6 +1518,10 @@ export type InventoryHistoryItem = {
   id: string;
   entryType: "RECEIPT" | "ISSUE" | "TRANSFER" | "ADJUSTMENT";
   quantity: string;
+  /** The condition of the pieces moved (#627). */
+  condition: StockCondition;
+  /** On a change of condition, what the pieces became; null for any other movement. */
+  toCondition: StockCondition | null;
   fromLocationName: string | null;
   toLocationName: string | null;
   /** Set on adjustments only (#416). */
@@ -1350,6 +1619,8 @@ export async function getPartInventoryHistory(input: {
       id: true,
       entryType: true,
       quantity: true,
+      condition: true,
+      toCondition: true,
       adjustmentReason: true,
       unitCost: true,
       unitCostPrimary: true,
@@ -1370,6 +1641,8 @@ export async function getPartInventoryHistory(input: {
     id: entry.id,
     entryType: entry.entryType,
     quantity: entry.quantity.toString(),
+    condition: entry.condition,
+    toCondition: entry.toCondition,
     fromLocationName: entry.fromLocation?.name ?? null,
     toLocationName: entry.toLocation?.name ?? null,
     adjustmentReason: entry.adjustmentReason,
@@ -1428,30 +1701,72 @@ export async function assertPartInWorkspace(input: { workspaceId: string; partId
   }
 }
 
+/** How many pieces are in one condition (#627). */
+export type ConditionQuantity = { condition: StockCondition; quantity: string };
+
 export type PartStockBalance = {
   locationId: string;
   quantity: string;
   availableQuantity: string;
+  /** The balance split by condition; only conditions with pieces there. */
+  conditions: ConditionQuantity[];
 };
 
+/** A part's pieces in one condition over all locations, with their average net cost (#627). */
+export type PartConditionStock = ConditionQuantity & {
+  /** In the primary currency, 2 to 4 decimals; null when not known. */
+  avgNetCost: string | null;
+};
+
+export type PartStockBreakdown = { balances: PartStockBalance[]; conditions: PartConditionStock[] };
+
 /**
- * A part's balance and available quantity per location (the part stock breakdown): every location
- * a movement of the part touched, so a balance may be zero.
+ * A part's balance and available quantity per location: every location a movement of the part
+ * touched, so a balance may be zero.
  */
 export async function getPartStockBalances(input: {
   workspaceId: string;
   partId: string;
 }): Promise<PartStockBalance[]> {
-  const [balances, availableBalances] = await Promise.all([
-    getPartLocationBalances(input),
-    getPartLocationAvailableBalances(input)
+  return (await getPartStockBreakdown(input)).balances;
+}
+
+/** The part stock breakdown: `getPartStockBalances`, and the part's pieces per condition (#627). */
+export async function getPartStockBreakdown(input: {
+  workspaceId: string;
+  partId: string;
+}): Promise<PartStockBreakdown> {
+  const db = workspaceDb(input.workspaceId);
+  const [stockByLocation, reservedByLocation, part, costsByPart] = await Promise.all([
+    getPartConditionStockWithDb(db, input),
+    getReservedQuantitiesByLocationWithDb(db, input),
+    db.part.findFirst({
+      where: { id: input.partId, workspaceId: input.workspaceId },
+      select: { avgNetCostPrimary: true, avgGrossCostPrimary: true }
+    }),
+    getConditionCostsForParts(db, { workspaceId: input.workspaceId, partIds: [input.partId] })
   ]);
 
-  return [...balances.entries()].map(([locationId, quantity]) => ({
-    locationId,
-    quantity: quantity.toString(),
-    availableQuantity: (availableBalances.get(locationId) ?? quantity).toString()
-  }));
+  const balances = [...stockByLocation.entries()].map(([locationId, quantities]) => {
+    const quantity = getTotalQuantity(quantities);
+    return {
+      locationId,
+      quantity: quantity.toString(),
+      availableQuantity: quantity.minus(reservedByLocation.get(locationId) ?? 0).toString(),
+      conditions: toConditionSplit(quantities)
+    };
+  });
+  const onHand = [...stockByLocation.values()].reduce(addConditionQuantities, emptyConditionQuantities());
+
+  return {
+    balances,
+    conditions: toConditionSplit(onHand).map((row) => ({
+      ...row,
+      avgNetCost: part
+        ? formatUnitCost(getConditionCost(part, costsByPart.get(input.partId), row.condition).net)
+        : null
+    }))
+  };
 }
 
 export type InventoryEntryDetail = {
@@ -1459,6 +1774,8 @@ export type InventoryEntryDetail = {
   partId: string;
   entryType: InventoryEntryType;
   quantity: string;
+  condition: StockCondition;
+  toCondition: StockCondition | null;
   fromLocationId: string | null;
   fromLocationName: string | null;
   toLocationId: string | null;
@@ -1482,6 +1799,8 @@ const inventoryEntryDetailSelect = {
   partId: true,
   entryType: true,
   quantity: true,
+  condition: true,
+  toCondition: true,
   fromLocationId: true,
   toLocationId: true,
   adjustmentReason: true,
@@ -1507,6 +1826,8 @@ function toInventoryEntryDetail(
     partId: entry.partId,
     entryType: entry.entryType,
     quantity: entry.quantity.toString(),
+    condition: entry.condition,
+    toCondition: entry.toCondition,
     fromLocationId: entry.fromLocationId,
     fromLocationName: entry.fromLocation?.name ?? null,
     toLocationId: entry.toLocationId,

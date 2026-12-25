@@ -22,6 +22,12 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   edited on its own. Whatever writes an `InventoryEntry` calls `applyMovementToLocationStock` in the
   same transaction (`applyMovementsToLocationStock` for a batch, #379); read balances with
   `getPartLocationBalancesWithDb`, never by summing the history.
+- Condition of stock (ADR 0049, #627): a movement says which pieces it is about (`condition`). A new
+  path that writes an `InventoryEntry` passes the condition on to the balances; one that takes stock
+  resolves it with `resolveHeldCondition` (a person or a caller says which) or `takeInBuildOrder` (a
+  build). Read a cost with `getConditionCost`, never from `Part.avgNetCostPrimary` alone, which is an
+  average over the conditions. "Not stated" is derived, never stored, and a part nobody gave a
+  condition to keeps the single average it always had.
 - Archived parts (#410): a part with stock or any `InventoryEntry` is never deleted, only archived
   (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). A new part list,
   search or picker reads through `getPartsListPage`, whose archived filter hides archived parts by
@@ -56,7 +62,7 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
 - **Stock integrity report (#422; a workspace's since #547)** — `getStockIntegrityReport`
   (`src/server/inventory/stockIntegrity.ts`, page `/w/<slug>/settings/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
   only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,
-  `reservedQty`, `inProductionQty`, `PartLocationStock.quantity`, plus negative stored location
+  `reservedQty`, `inProductionQty`, `PartLocationStock.quantity` and its split by condition, plus negative stored location
   balances and draft/ordered orders whose items are all received; since #462 also stored numbers
   that are NaN (the tables and columns are listed in `NUMBER_COLUMNS`: a new stored decimal column
   belongs there), locations holding less than started builds reserve there, and started builds'

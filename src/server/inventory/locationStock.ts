@@ -5,9 +5,15 @@ import { getLocationPathBelow, getLocationSubtreeIds } from "@/lib/locationTree"
 import { workspaceDb } from "@/server/db/prisma";
 import {
   getPartLocationKey,
-  getReservedQuantitiesAtLocations
+  getReservedQuantitiesAtLocations,
+  type ConditionQuantity
 } from "@/server/inventory/entryMutations";
 import { getStorageLocations } from "@/server/inventory/locationMutations";
+import {
+  conditionQuantitySelect,
+  toConditionQuantities,
+  toConditionSplit
+} from "@/server/inventory/stockConditions";
 
 export type LocationStockItem = {
   partId: string;
@@ -19,6 +25,8 @@ export type LocationStockItem = {
   locationPath: string;
   quantity: string;
   availableQuantity: string;
+  /** The quantity split by condition; only conditions with pieces there (#627). */
+  conditions: ConditionQuantity[];
 };
 
 /**
@@ -81,7 +89,8 @@ export async function getLocationStock(input: {
       locationId: balance.locationId,
       locationPath: getLocationPathBelow(locations, input.locationId, balance.locationId),
       quantity: quantity.toString(),
-      availableQuantity: quantity.minus(reservedHere).toString()
+      availableQuantity: quantity.minus(reservedHere).toString(),
+      conditions: toConditionSplit(toConditionQuantities(balance))
     });
   }
 
@@ -104,7 +113,7 @@ async function getBalancesAtLocations(workspaceId: string, locationIds: string[]
       locationId: { in: locationIds },
       quantity: { not: 0 }
     },
-    select: { partId: true, locationId: true, quantity: true }
+    select: { partId: true, locationId: true, ...conditionQuantitySelect }
   });
 }
 

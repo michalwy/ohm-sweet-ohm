@@ -6,8 +6,9 @@ import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
   createInventoryEntry,
   getPartInventoryHistory,
-  getPartStockBalances,
-  type InventoryHistoryItem
+  getPartStockBreakdown,
+  type InventoryHistoryItem,
+  type PartStockBreakdown
 } from "@/server/inventory/entryMutations";
 import {
   createInventoryEntryOperation,
@@ -27,6 +28,7 @@ import {
   isInventoryAdjustmentReason,
   type InventoryAdjustmentReason
 } from "@/lib/adjustmentReasons";
+import type { StockCondition } from "@/lib/stockConditions";
 
 export type InventoryActionResult<T> =
   | {
@@ -52,6 +54,9 @@ export async function createInventoryEntryForWorkspace(input: {
   quantity: string;
   fromLocationId?: string | null;
   toLocationId?: string | null;
+  condition?: StockCondition | null;
+  toCondition?: StockCondition | null;
+  unitCost?: string | null;
   adjustmentReason?: InventoryAdjustmentReason | null;
   note?: string | null;
 }): Promise<InventoryActionResult<null>> {
@@ -62,9 +67,11 @@ export async function createInventoryEntryForWorkspace(input: {
     });
 
     // The schema strips the workspace slug: the workspace is the session's.
+    const { unitCost, ...movement } = parseActionInput(createInventoryEntryOperation, input);
     await createInventoryEntry({
       workspaceId: context.workspace.id,
-      ...parseActionInput(createInventoryEntryOperation, input),
+      ...movement,
+      salvagedUnitCost: unitCost,
       createdByUserId: context.user.id
     });
     return getSuccessState(null);
@@ -80,7 +87,7 @@ export async function getPartBalancesForWorkspace(input: {
   workspaceSlug: string;
   partId: string;
 }): Promise<
-  InventoryActionResult<Array<{ locationId: string; quantity: string; availableQuantity: string }>>
+  InventoryActionResult<PartStockBreakdown>
 > {
   try {
     const context = await getAuthorizedInventoryContext({
@@ -89,7 +96,7 @@ export async function getPartBalancesForWorkspace(input: {
     });
 
     return getSuccessState(
-      await getPartStockBalances({
+      await getPartStockBreakdown({
         workspaceId: context.workspace.id,
         partId: input.partId
       })

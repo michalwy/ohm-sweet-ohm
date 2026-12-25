@@ -47,9 +47,9 @@ export const shoppingListSummarySchema = linkedRecord("shopping-list", z.object(
 export const shoppingListItemSchema = z.object({
   id: z.string().describe("The item's id."),
   partId: z.string().describe("The part to buy."),
-  partCatalogNumber: z.string().describe("Catalog number."),
+  partCatalogNumber: z.string(),
   partDescription: z.string().nullable().describe("The part's description."),
-  manufacturerName: z.string().describe("The part's manufacturer."),
+  manufacturerName: z.string(),
   partLifecycleStatus: partLifecycleStatusSchema,
   quantity: z.string().describe("How many to buy, as a decimal string."),
   description: z.string().nullable().describe("The item's note; null when unset."),
@@ -179,7 +179,7 @@ export const addShoppingListItemOperation = defineOperation({
 export const addShoppingListItemsOperation = defineOperation({
   name: "add_shopping_list_items",
   description:
-    "Add several parts to a shopping list at once, as the UI's bulk add does: a part already on the list gets its quantity added to that item; any other part becomes a new item. Each part's planned quantity rises accordingly. Answers the whole list.",
+    "Add several parts to a shopping list at once: a part already on the list gets its quantity added to that item; any other part becomes a new item. Each part's planned quantity rises accordingly. Answers the whole list.",
   permission: "shopping-lists:write",
   input: z.object({
     listId: listIdSchema,
@@ -239,7 +239,7 @@ export const getPartShoppingListsOperation = defineOperation({
 export const convertShoppingListToPurchaseOrderOperation = defineOperation({
   name: "convert_shopping_list_to_purchase_order",
   description:
-    "Put items of a shopping list on a purchase order: a new draft order for supplierId (with the supplier's, else the workspace's, currency, tax rate and price entry mode, and a generated order number, as create_purchase_order gives), or the existing draft order purchaseOrderId (which wins when both are sent). Items already on an order are refused (items-already-on-order). The items stay on the list, marked as ordered. Also needs purchase-orders:write.",
+    "Put items of a shopping list on a purchase order: a new draft order for supplierId (with create_purchase_order's defaults), or the existing draft order purchaseOrderId (which wins when both are sent). Items already on an order are refused (items-already-on-order). The items stay on the list, marked as ordered. Also needs purchase-orders:write.",
   permission: "shopping-lists:write",
   input: z.object({
     listId: listIdSchema,

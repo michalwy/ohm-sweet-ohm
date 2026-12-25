@@ -6,6 +6,7 @@ import {
   useRef,
   useState
 } from "react";
+import { StockConditionSelect } from "@/app/stock-condition-select";
 import { Tooltip } from "@/app/floating";
 import { FilterBar } from "@/app/list-filter-bar";
 import type { FilterBarHandle } from "@/app/list-filter-bar";
@@ -85,6 +86,7 @@ import { DateDisplay } from "@/app/date-display";
 import { MultiAddToPODialog, type MultiAddToPOCopy } from "@/app/multi-add-to-po-dialog";
 import { PartLink } from "@/app/entity-links";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
+import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
 import { formatUnitAmount } from "@/lib/unitAmount";
 import {
@@ -400,6 +402,7 @@ type Copy = PartLifecycleCopy & {
   part: string;
   quantity: string;
   receivedQty: string;
+  condition: string;
   location: string;
   chooseLocation: string;
   noLocations: string;
@@ -555,7 +558,7 @@ type PurchaseOrdersClientProps = {
   workspaceDefaultLocationId?: string | null;
 };
 
-type ReceiveRowState = { quantity: string; locationId: string | null };
+type ReceiveRowState = { quantity: string; locationId: string | null; condition: StockCondition };
 
 function SupplierFilterControl({
   value,
@@ -1267,7 +1270,8 @@ export function PurchaseOrdersClient({
                   item.partDefaultLocationId,
                   workspaceDefaultLocationId,
                   assignableLocations
-                )
+                ),
+          condition: RECEIVED_CONDITION
         });
       }
     }
@@ -1444,7 +1448,12 @@ export function PurchaseOrdersClient({
 
   function handleReceiveSubmit() {
     if (!selectedOrderId) return;
-    const itemsToReceive: Array<{ itemId: string; quantity: string; locationId: string | null }> = [];
+    const itemsToReceive: Array<{
+      itemId: string;
+      quantity: string;
+      locationId: string | null;
+      condition: StockCondition | null;
+    }> = [];
 
     const missingLocations = new Set<string>();
     for (const [itemId, row] of receiveRows) {
@@ -1452,7 +1461,12 @@ export function PurchaseOrdersClient({
       const item = unreceived.find((i) => i.id === itemId);
       const isNonInventory = item?.partId === null || item?.partId === undefined;
       if (!isNonInventory && !row.locationId) { missingLocations.add(itemId); continue; }
-      itemsToReceive.push({ itemId, quantity: row.quantity, locationId: row.locationId ?? null });
+      itemsToReceive.push({
+        itemId,
+        quantity: row.quantity,
+        locationId: row.locationId ?? null,
+        condition: isNonInventory ? null : row.condition
+      });
     }
 
     if (missingLocations.size > 0) {
@@ -2622,7 +2636,7 @@ export function PurchaseOrdersClient({
         title={copy.receiveItemsTitle}
         titleId="receive-dialog-title"
         description={copy.receiveItemsBody}
-        widthClassName="w-[min(44rem,calc(100vw-3rem))]"
+        widthClassName="w-[min(54rem,calc(100vw-3rem))]"
         onClose={closeReceiveDialog}
       >
         {receiveDialogOpen ? (
@@ -2643,12 +2657,17 @@ export function PurchaseOrdersClient({
                         <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.part}</th>
                         <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.remaining}</th>
                         <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.receivedQty}</th>
+                        <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.condition}</th>
                         <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.location}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {unreceived.map((item) => {
-                        const row = receiveRows.get(item.id) ?? { quantity: "", locationId: null };
+                        const row = receiveRows.get(item.id) ?? {
+                          quantity: "",
+                          locationId: null,
+                          condition: RECEIVED_CONDITION
+                        };
                         const remaining = outstandingQuantity(item);
                         const extra = overDeliveredQuantity(row.quantity, remaining);
                         const isNonInventory = item.partId === null;
@@ -2687,6 +2706,20 @@ export function PurchaseOrdersClient({
                                   {copy.overDeliveryWarning.replace("{extra}", extra)}
                                 </p>
                               ) : null}
+                            </td>
+                            <td className="px-3 py-2">
+                              {isNonInventory ? null : (
+                                <StockConditionSelect
+                                  ariaLabel={`${copy.condition}: ${item.partCatalogNumber}`}
+                                  className="w-36 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                                  onChange={(condition) => setReceiveRows((prev) => {
+                                    const next = new Map(prev);
+                                    next.set(item.id, { ...row, condition: condition || RECEIVED_CONDITION });
+                                    return next;
+                                  })}
+                                  value={row.condition}
+                                />
+                              )}
                             </td>
                             <td className="px-3 py-2">
                               {isNonInventory ? (

@@ -2,6 +2,8 @@
 
 **Status:** Accepted
 **Date:** 2026-12-16
+**Amended by:** [ADR 0049](0049-condition-of-stock.md) (2026-12-25, #627): the balance is also split by
+the condition of the pieces.
 
 Built by #378 (milestone "Stock and pricing integrity"; finding P1 of the stock and pricing audit of
 2026-12-16). The issue left the how to the thread and asked for an ADR if a stored balance was

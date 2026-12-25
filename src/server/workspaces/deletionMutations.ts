@@ -60,6 +60,7 @@ export async function deleteWorkspaceRows(
   // InventoryEntry and PartLocationStock RESTRICT-reference StorageLocation
   await tx.inventoryEntry.deleteMany({ where: { workspaceId } });
   await tx.partLocationStock.deleteMany({ where: { workspaceId } });
+  await tx.partConditionCost.deleteMany({ where: { workspaceId } });
 
   // Attribute/AttributeChoiceOption are RESTRICT-referenced by these tables
   await tx.partAttributeValue.deleteMany({ where: { workspaceId } });

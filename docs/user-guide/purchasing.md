@@ -129,7 +129,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 **Order totals** — the detail panel shows a totals footer (net and gross) whenever at least one item has a price. If the order currency differs from your primary currency and the order has been marked as ordered, primary-currency equivalents are shown alongside.
 
-**Average cost column** — the parts list has an **Avg. cost** column (hidden by default). It shows a **moving average** of the net receipt cost in your workspace primary currency. Every receipt that carries a cost (a received purchase order item with a price, or additional costs allocated to it) blends its unit cost into the average, weighted by the stock already on hand and the quantity received. A completed build's output blends in at the cost of the parts it consumed. A receipt or positive adjustment without a cost, such as one recorded by hand, is valued at the current average and records it, marked as such in the movement history, so the average stays unchanged ([what a movement costs](inventory.md#what-a-movement-costs)). A part that holds stock but has no average yet (stock entered by hand) takes the first receipt's cost as the average of its whole stock, rather than averaging it with the unpriced stock as if that were free ([the first known cost](inventory.md#what-a-movement-costs)). Issues, transfers and negative adjustments never change the average.
+**Average cost column** — the parts list has an **Avg. cost** column (hidden by default). It shows a **moving average** of the net receipt cost in your workspace primary currency. Each [condition](inventory.md#condition-of-stock) of the pieces keeps its own average; the column shows them together, over all pieces whose cost is known. Every receipt that carries a cost (a received purchase order item with a price, or additional costs allocated to it) blends its unit cost into the average, weighted by the stock already on hand and the quantity received. A completed build's output blends in at the cost of the parts it consumed. A receipt or positive adjustment without a cost, such as one recorded by hand, is valued at the current average and records it, marked as such in the movement history, so the average stays unchanged ([what a movement costs](inventory.md#what-a-movement-costs)). A part that holds stock but has no average yet (stock entered by hand) takes the first receipt's cost as the average of its whole stock, rather than averaging it with the unpriced stock as if that were free ([the first known cost](inventory.md#what-a-movement-costs)). Issues, transfers and negative adjustments never change the average.
 
 ### Additional Costs (Shipping, Customs, Handling)
 
@@ -239,7 +239,8 @@ When parts arrive:
 
 1. Click **Receive items** in the detail panel.
 2. For each item, enter the quantity received and choose a destination storage location using the tree picker. If the part has a default location set, the picker is pre-filled with that location; a part without one gets the [workspace default location](inventory.md#workspace-default-location), if set. The picker shows your full location hierarchy — click the arrow to expand a node, or type in the search box to filter by name.
-3. Save.
+3. The pieces are booked as **New**; choose another [condition](inventory.md#condition-of-stock) for a line that brings used, NOS or salvaged ones.
+4. Save.
 
 With Claude connected to OSO, an order can also be received in the conversation, in a form like this dialog ([Receiving a purchase order in the conversation](api-and-mcp.md#receiving-a-purchase-order-in-the-conversation)).
 

@@ -1,19 +1,31 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import { compareStockConditions, type StockCondition } from "@/lib/stockConditions";
 import { workspaceDb } from "@/server/db/prisma";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import {
   buildStorageLocationPaths,
   getStorageLocations
 } from "@/server/inventory/locationMutations";
+import {
+  addConditionQuantities,
+  conditionQuantitySelect,
+  emptyConditionQuantities,
+  getConditionCost,
+  getConditionCostsForParts,
+  getHeldConditions,
+  toConditionQuantities,
+  type ConditionQuantities
+} from "@/server/inventory/stockConditions";
 import { getPartCategories } from "@/server/parts/categories";
 
 /**
  * The stock value report (#413): what on-hand stock is worth, in total, per primary category and
- * per storage location. Values are net, in the workspace's primary currency: on-hand quantity × the
- * part's moving average net cost (`avgNetCostPrimary`). A part with stock but no average cost is
- * listed apart, never counted as zero. Read-only.
+ * per storage location. Values are net, in the workspace's primary currency. Each condition of a part
+ * has its own moving average net cost (#627, ADR 0049), so a part's value is the sum over its
+ * conditions of on-hand quantity × that average, and the report has a line per part and condition.
+ * Pieces of a condition without an average cost are listed apart, never counted as zero. Read-only.
  *
  * Unit costs are given with 2 to 4 decimal places and values with 2 (the owner, 2026-12-16, audit Q17);
  * every total is summed from unrounded values and rounded once.
@@ -24,6 +36,7 @@ export type StockValuePart = {
   catalogNumber: string;
   manufacturerName: string;
   description: string | null;
+  condition: StockCondition;
   quantity: string;
   unitCost: string;
   value: string;
@@ -50,6 +63,7 @@ export type StockValuePartWithoutCost = {
   catalogNumber: string;
   manufacturerName: string;
   description: string | null;
+  condition: StockCondition;
   quantity: string;
 };
 
@@ -66,8 +80,10 @@ type Decimal = Prisma.Decimal;
 
 type GroupLine = { part: ReportPart; quantity: Decimal; value: Decimal };
 
+/** A part's pieces in one condition. */
 type ReportPart = {
   id: string;
+  condition: StockCondition;
   catalogNumber: string;
   description: string | null;
   manufacturerName: string;
@@ -82,7 +98,7 @@ export async function getStockValueReport(input: {
 }): Promise<StockValueReport> {
   const { workspaceId } = input;
 
-  const [workspace, partRows, locationRows, categories, locations] = await Promise.all([
+  const [workspace, partRows, locationRows, costsByPart, categories, locations] = await Promise.all([
     workspaceDb(workspaceId).workspace.findUniqueOrThrow({
       where: { id: workspaceId },
       select: { primaryCurrency: true }
@@ -96,28 +112,47 @@ export async function getStockValueReport(input: {
         primaryCategoryId: true,
         currentStock: true,
         avgNetCostPrimary: true,
+        avgGrossCostPrimary: true,
         manufacturer: { select: { name: true } }
       }
     }),
     workspaceDb(workspaceId).partLocationStock.findMany({
       where: { workspaceId, quantity: { gt: 0 } },
-      select: { partId: true, locationId: true, quantity: true }
+      select: { partId: true, locationId: true, ...conditionQuantitySelect }
     }),
+    getConditionCostsForParts(workspaceDb(workspaceId), { workspaceId }),
     getPartCategories(workspaceId),
     getStorageLocations(workspaceId)
   ]);
 
-  const parts: ReportPart[] = partRows.map((row) => ({
-    id: row.id,
-    catalogNumber: row.catalogNumber,
-    description: row.description,
-    manufacturerName: row.manufacturer.name,
-    primaryCategoryId: row.primaryCategoryId,
-    quantity: new Prisma.Decimal(row.currentStock),
-    unitCost: row.avgNetCostPrimary === null ? null : new Prisma.Decimal(row.avgNetCostPrimary)
-  }));
+  const stockByLocation = locationRows.map((row) => ({ ...row, quantities: toConditionQuantities(row) }));
+  // The pieces of each stated condition over all locations; the rest of a part's stock is not stated.
+  const statedByPart = new Map<string, ConditionQuantities>();
+  for (const { partId, quantities } of stockByLocation) {
+    statedByPart.set(
+      partId,
+      addConditionQuantities(statedByPart.get(partId) ?? emptyConditionQuantities(), quantities)
+    );
+  }
+
+  const parts: ReportPart[] = partRows.flatMap((row) => {
+    const quantities = statedByPart.get(row.id) ?? emptyConditionQuantities();
+    const stated = quantities.NEW.plus(quantities.NOS).plus(quantities.USED).plus(quantities.SALVAGED);
+    const onHand = { ...quantities, NOT_STATED: new Prisma.Decimal(row.currentStock).minus(stated) };
+
+    return getHeldConditions(onHand).map((condition) => ({
+      id: row.id,
+      condition,
+      catalogNumber: row.catalogNumber,
+      description: row.description,
+      manufacturerName: row.manufacturer.name,
+      primaryCategoryId: row.primaryCategoryId,
+      quantity: onHand[condition],
+      unitCost: getConditionCost(row, costsByPart.get(row.id), condition).net
+    }));
+  });
   const costedParts = parts.filter((part) => part.unitCost !== null);
-  const costedById = new Map(costedParts.map((part) => [part.id, part]));
+  const costedByKey = new Map(costedParts.map((part) => [getLineKey(part.id, part.condition), part]));
 
   const categoryPaths = new Map(categories.map((category) => [category.id, category.path]));
   const locationPaths = buildStorageLocationPaths(locations);
@@ -132,10 +167,12 @@ export async function getStockValueReport(input: {
     costedParts.map((part) => ({ key: part.primaryCategoryId, line: lineOf(part, part.quantity) }))
   );
   const byLocation = groupLines(
-    locationRows.flatMap((row) => {
-      const part = costedById.get(row.partId);
-      return part ? [{ key: row.locationId, line: lineOf(part, new Prisma.Decimal(row.quantity)) }] : [];
-    })
+    stockByLocation.flatMap((row) =>
+      getHeldConditions(row.quantities).flatMap((condition) => {
+        const part = costedByKey.get(getLineKey(row.partId, condition));
+        return part ? [{ key: row.locationId, line: lineOf(part, row.quantities[condition]) }] : [];
+      })
+    )
   );
 
   const total = sum(costedParts.map((part) => part.quantity.times(part.unitCost ?? 0)));
@@ -143,7 +180,7 @@ export async function getStockValueReport(input: {
   return {
     currency: workspace.primaryCurrency,
     totalValue: formatValue(total),
-    partCount: costedParts.length,
+    partCount: new Set(costedParts.map((part) => part.id)).size,
     categories: sortGroups(
       [...byCategory].map(([categoryId, lines]) => ({
         categoryId,
@@ -171,16 +208,23 @@ export async function getStockValueReport(input: {
       .sort(
         (left, right) =>
           compareText(left.manufacturerName, right.manufacturerName) ||
-          compareText(left.catalogNumber, right.catalogNumber)
+          compareText(left.catalogNumber, right.catalogNumber) ||
+          left.id.localeCompare(right.id) ||
+          compareStockConditions(left.condition, right.condition)
       )
       .map((part) => ({
         partId: part.id,
         catalogNumber: part.catalogNumber,
         manufacturerName: part.manufacturerName,
         description: part.description,
+        condition: part.condition,
         quantity: part.quantity.toString()
       }))
   };
+}
+
+function getLineKey(partId: string, condition: StockCondition) {
+  return `${partId}:${condition}`;
 }
 
 function groupLines(entries: Array<{ key: string | null; line: GroupLine }>) {
@@ -206,13 +250,15 @@ function toGroup(lines: GroupLine[], includeParts: boolean) {
       (left, right) =>
         right.value.comparedTo(left.value) ||
         compareText(left.part.manufacturerName, right.part.manufacturerName) ||
-        compareText(left.part.catalogNumber, right.part.catalogNumber)
+        compareText(left.part.catalogNumber, right.part.catalogNumber) ||
+        compareStockConditions(left.part.condition, right.part.condition)
     )
     .map((line) => ({
       partId: line.part.id,
       catalogNumber: line.part.catalogNumber,
       manufacturerName: line.part.manufacturerName,
       description: line.part.description,
+      condition: line.part.condition,
       quantity: line.quantity.toString(),
       unitCost: formatUnitDecimal(line.part.unitCost ?? new Prisma.Decimal(0)),
       value: formatValue(line.value)

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { INVENTORY_ADJUSTMENT_REASONS } from "@/lib/adjustmentReasons";
+import { STOCK_CONDITIONS } from "@/lib/stockConditions";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { defineOperation } from "@/server/api/operations";
 import { linkedRecord } from "@/server/api/recordLinks";
@@ -30,6 +31,13 @@ const adjustmentReasonSchema = z
   .enum(INVENTORY_ADJUSTMENT_REASONS)
   .describe("Why an adjustment changed the stock: LOST, DAMAGED, FOUND, STOCK_TAKE or OTHER.");
 
+const conditionSchema = z.enum(STOCK_CONDITIONS);
+
+/** A quantity split by condition (#627). */
+const conditionSplitSchema = z
+  .array(z.object({ condition: conditionSchema, quantity: z.string() }))
+  .describe("The quantity per condition of the pieces.");
+
 export const inventoryEntrySchema = z.object({
   id: z.string().describe("The entry's id."),
   partId: z.string().describe("The part moved."),
@@ -37,6 +45,8 @@ export const inventoryEntrySchema = z.object({
   quantity: z
     .string()
     .describe("The quantity moved, a decimal string; negative only for an adjustment that lowers stock."),
+  condition: conditionSchema.describe("The pieces' condition."),
+  toCondition: conditionSchema.nullable().describe("What a change of condition turned them into; else null."),
   fromLocationId: z.string().nullable().describe("Where the stock left; null for a receipt or adjustment."),
   fromLocationName: z.string().nullable().describe("That location's own name; null when none."),
   toLocationId: z.string().nullable().describe("Where the stock arrived; null for an issue."),
@@ -86,7 +96,7 @@ export const inventoryEntrySchema = z.object({
 export const createInventoryEntryOperation = defineOperation({
   name: "create_inventory_entry",
   description:
-    "Record a stock movement of a part: receipt, issue, transfer or adjustment, at assignable, unarchived locations. Stock never goes below zero (insufficient-stock); an issue or negative adjustment cannot take stock a started build reserved (stock-reserved-by-build, details give the free quantity and builds); a transfer carries reservations along; fractions only for divisible parts. Stock brought in without a cost is valued at the average.",
+    "Record a stock movement of a part: receipt, issue, transfer or adjustment, at assignable, unarchived locations. Stock never goes below zero (insufficient-stock); an issue or negative adjustment cannot take stock a started build reserved (stock-reserved-by-build, details give the free quantity and builds); a transfer carries reservations along; fractions only for divisible parts. Stock brought in without a cost is valued at the average of its condition.",
   permission: "inventory:write",
   input: z.object({
     partId: partIdSchema,
@@ -104,6 +114,18 @@ export const createInventoryEntryOperation = defineOperation({
       .min(1)
       .nullish()
       .describe("The destination location: required for RECEIPT, TRANSFER and ADJUSTMENT, absent for ISSUE."),
+    condition: conditionSchema
+      .nullish()
+      .describe(
+        "The pieces' condition. Omitted: NOT_STATED for a RECEIPT, else the only one held there (stock-condition-required when several)."
+      ),
+    toCondition: conditionSchema
+      .nullish()
+      .describe("Changes the condition of pieces where they are: a TRANSFER with fromLocationId only."),
+    unitCost: z
+      .string()
+      .nullish()
+      .describe("Only for a RECEIPT of SALVAGED pieces: what one cost, primary currency; 0 when omitted."),
     adjustmentReason: adjustmentReasonSchema
       .nullish()
       .describe(
@@ -140,7 +162,8 @@ const stockBalanceShape = {
   quantity: z.string().describe("The stock there, a decimal string: the balance of every movement."),
   availableQuantity: z
     .string()
-    .describe("The stock there not held by a running build's reservation, a decimal string.")
+    .describe("The stock there not held by a running build's reservation, a decimal string."),
+  conditions: conditionSplitSchema
 };
 
 export const getPartStockBalancesOperation = defineOperation({
@@ -150,7 +173,16 @@ export const getPartStockBalancesOperation = defineOperation({
   permission: "inventory:read",
   input: z.object({ partId: partIdSchema }),
   output: z.object({
-    items: z.array(z.object(stockBalanceShape)).describe("One row per location, sorted by path.")
+    items: z.array(z.object(stockBalanceShape)).describe("One row per location, sorted by path."),
+    conditions: z
+      .array(
+        z.object({
+          condition: conditionSchema,
+          quantity: z.string(),
+          avgNetCost: z.string().nullable().describe("Average net unit cost, primary currency; null when unknown.")
+        })
+      )
+      .describe("The part's stock per condition; each has its own average cost.")
   })
 });
 
@@ -170,9 +202,9 @@ export const getLocationStockOperation = defineOperation({
     items: z
       .array(
         z.object({
-          partId: z.string().describe("Part id."),
-          catalogNumber: z.string().describe("Catalog number."),
-          manufacturerName: z.string().describe("The part's manufacturer."),
+          partId: z.string(),
+          catalogNumber: z.string(),
+          manufacturerName: z.string(),
           description: z.string().nullable().describe("The part's description; null when none."),
           ...stockBalanceShape,
           locationPath: z
@@ -185,10 +217,11 @@ export const getLocationStockOperation = defineOperation({
 });
 
 const stockValuePartSchema = z.object({
-  partId: z.string().describe("Part id."),
-  catalogNumber: z.string().describe("Catalog number."),
-  manufacturerName: z.string().describe("The part's manufacturer."),
+  partId: z.string(),
+  catalogNumber: z.string(),
+  manufacturerName: z.string(),
   description: z.string().nullable().describe("The part's description; null when none."),
+  condition: conditionSchema,
   quantity: z.string().describe("On-hand quantity in this group."),
   unitCost: z.string().describe("Average net unit cost, primary currency."),
   value: z.string().describe("quantity × unitCost, 2 decimals.")
@@ -206,7 +239,7 @@ const stockValueGroupShape = {
 export const getStockValueReportOperation = defineOperation({
   name: "get_stock_value_report",
   description:
-    "Net value of on-hand stock (quantity × the part's average net cost) in the primary currency: total, per primary category and per storage location. Parts with stock but no average cost are left out and listed in partsWithoutCost.",
+    "Net value of on-hand stock (quantity × average net cost, per part and condition) in the primary currency: total, per primary category and per storage location. Parts with stock but no average cost are left out and listed in partsWithoutCost.",
   permission: "inventory:read",
   input: z.object({
     includeParts: z
@@ -251,10 +284,11 @@ export const getStockValueReportOperation = defineOperation({
     partsWithoutCost: z
       .array(
         z.object({
-          partId: z.string().describe("Part id."),
-          catalogNumber: z.string().describe("Catalog number."),
-          manufacturerName: z.string().describe("The part's manufacturer."),
+          partId: z.string(),
+          catalogNumber: z.string(),
+          manufacturerName: z.string(),
           description: z.string().nullable().describe("The part's description; null when none."),
+          condition: conditionSchema,
           quantity: z.string().describe("The part's on-hand quantity, a decimal string.")
         })
       )
@@ -264,8 +298,8 @@ export const getStockValueReportOperation = defineOperation({
 
 // Short descriptions: these fields are written out in every section of the report (#468).
 const integrityPartShape = {
-  partId: z.string().describe("Part id."),
-  catalogNumber: z.string().describe("Catalog number."),
+  partId: z.string(),
+  catalogNumber: z.string(),
   manufacturerName: z.string().describe("Manufacturer.")
 };
 
@@ -289,7 +323,7 @@ function integritySection<T extends z.ZodType>(row: T, what: string) {
 export const getStockIntegrityReportOperation = defineOperation({
   name: "get_stock_integrity_report",
   description:
-    "Read-only check of the workspace's stored stock figures: each stored quantity (stock, on order, planned, allocated, reserved, in production; stock per location) against the value recomputed from movements, orders, shopping lists and builds, only where they differ; plus negative location balances, orders fully received but not marked received, NaN values, over-reserved locations, reservations without a location, and order items whose received quantity differs from their receipts. Needs the user's administrative role in the workspace (workspace-requires-admin).",
+    "Read-only check of the workspace's stored stock figures against the values recomputed from movements, orders, shopping lists and builds, only where they differ; plus other inconsistencies, one list for each. Workspace administrators only (workspace-requires-admin).",
   permission: "workspace:read",
   input: z.object({}),
   output: z.object({
@@ -312,6 +346,15 @@ export const getStockIntegrityReportOperation = defineOperation({
         expected: z.string().describe("The sum of the movements into and out of the location.")
       }),
       "Per-location balances that differ from their movements"
+    ),
+    conditionStock: integritySection(
+      z.object({
+        ...integrityLocationShape,
+        condition: conditionSchema,
+        stored: z.string(),
+        expected: z.string()
+      }),
+      "Pieces per condition at a location that differ from their movements, or NOT_STATED below zero"
     ),
     negativeLocationBalances: integritySection(
       z.object({ ...integrityLocationShape, quantity: z.string().describe("The stored, negative balance.") }),
@@ -368,7 +411,8 @@ export const getStockIntegrityReportOperation = defineOperation({
 export const STOCK_TAKE_PROBLEMS = [
   "invalid-quantity",
   "fractional-quantity-not-allowed",
-  "stock-reserved-by-build"
+  "stock-reserved-by-build",
+  "stock-condition-required"
 ] as const;
 
 export const postStockTakeOperation = defineOperation({
@@ -382,6 +426,9 @@ export const postStockTakeOperation = defineOperation({
       .array(
         z.object({
           partId: partIdSchema,
+          condition: conditionSchema
+            .nullish()
+            .describe("Which pieces; needed where several conditions are held (stock-condition-required)."),
           countedQuantity: quantitySchema.describe("What was counted there, 0 or more."),
           recordedQuantity: quantitySchema
             .nullish()
@@ -389,7 +436,7 @@ export const postStockTakeOperation = defineOperation({
         })
       )
       .min(1)
-      .describe("Each part once; also parts not recorded there."),
+      .describe("Each part once per condition; also parts not recorded there."),
     note: z.string().nullish().describe("An optional note for every adjustment."),
     previewOnly: z.boolean().optional().describe("Only return the differences; false when omitted.")
   }),
@@ -400,11 +447,12 @@ export const postStockTakeOperation = defineOperation({
       .array(
         z.object({
           partId: z.string(),
+          condition: conditionSchema,
           catalogNumber: z.string(),
           recordedQuantity: z.string(),
           countedQuantity: z.string(),
           difference: z.string().describe("counted − recorded"),
-          reservedQuantity: z.string().describe("Held there by started builds: the lowest count allowed."),
+          reservedQuantity: z.string().describe("Held there by started builds: the least that may be left of the part."),
           problem: z.enum(STOCK_TAKE_PROBLEMS).nullable()
         })
       )

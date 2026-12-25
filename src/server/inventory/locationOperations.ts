@@ -135,7 +135,7 @@ const generatorLevelSchema = z.object({
 
 export const generateLocationsOperation = defineOperation({
   name: "generate_locations",
-  description: `Create a whole location hierarchy at once, as the location generator does: each level is a counter wrapped in a prefix and suffix, and every location of a level gets the whole next level below it. A location whose name already exists under the same parent is reused untouched, so running it again only adds what is missing. At most ${LOCATION_GENERATOR_MAX_NEW} new and ${LOCATION_GENERATOR_MAX_PLANNED} planned locations per run.`,
+  description: `Create a whole location hierarchy at once: each level is a counter wrapped in a prefix and suffix, and every location of a level gets the whole next level below it. A location whose name already exists under the same parent is reused untouched. At most ${LOCATION_GENERATOR_MAX_NEW} new and ${LOCATION_GENERATOR_MAX_PLANNED} planned locations per run.`,
   permission: "locations:write",
   input: z.object({
     parentId: parentIdSchema

@@ -30,6 +30,7 @@ import {
 } from "@/app/dialog-shell";
 import { DateDisplay } from "@/app/date-display";
 import { BuildLink, PoLink } from "@/app/entity-links";
+import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import {
   INVENTORY_ADJUSTMENT_REASONS,
   type InventoryAdjustmentReason
@@ -47,6 +48,7 @@ type Copy = {
   historyColTo: string;
   historyColNote: string;
   historyColReason: string;
+  historyColCondition: string;
   historyColUnitCost: string;
   historyCostFromAverage: string;
   historyReasonFilter: string;
@@ -118,6 +120,7 @@ export function PartMovementHistoryDialog({
       { id: "quantity", label: copy.historyColQuantity, defaultWidth: 80, minWidth: 60, sortable: true, align: "right" },
       { id: "from", label: copy.historyColFrom, defaultWidth: 150, minWidth: 100, sortable: true },
       { id: "to", label: copy.historyColTo, defaultWidth: 150, minWidth: 100, sortable: true },
+      { id: "condition", label: copy.historyColCondition, defaultWidth: 130, minWidth: 90, sortable: true },
       { id: "reason", label: copy.historyColReason, defaultWidth: 120, minWidth: 80, sortable: true },
       { id: "unitCost", label: copy.historyColUnitCost, defaultWidth: 130, minWidth: 90, sortable: true, align: "right" },
       { id: "note", label: copy.historyColNote, defaultWidth: 200, minWidth: 120, sortable: true },
@@ -131,6 +134,7 @@ export function PartMovementHistoryDialog({
       copy.historyColQuantity,
       copy.historyColFrom,
       copy.historyColTo,
+      copy.historyColCondition,
       copy.historyColReason,
       copy.historyColUnitCost,
       copy.historyColNote,
@@ -194,6 +198,20 @@ export function PartMovementHistoryDialog({
             <span className="text-[var(--color-text-secondary)]">{info.getValue() || null}</span>
           )
         }),
+        // Two conditions where the movement changed it (#627).
+        columnHelper.accessor(
+          (row) =>
+            row.toCondition
+              ? `${STOCK_CONDITION_LABELS[row.condition]} → ${STOCK_CONDITION_LABELS[row.toCondition]}`
+              : STOCK_CONDITION_LABELS[row.condition],
+          {
+            id: "condition",
+            header: () => copy.historyColCondition,
+            enableSorting: true,
+            sortingFn: "alphanumeric",
+            cell: (info) => <span className="text-[var(--color-text-secondary)]">{info.getValue()}</span>
+          }
+        ),
         columnHelper.accessor(
           (row) => (row.adjustmentReason ? copy.adjustmentReasonLabels[row.adjustmentReason] : ""),
           {
@@ -297,6 +315,7 @@ export function PartMovementHistoryDialog({
         copy.historyColQuantity,
         copy.historyColFrom,
         copy.historyColTo,
+        copy.historyColCondition,
         copy.historyColReason,
         copy.adjustmentReasonLabels,
         copy.historyColUnitCost,

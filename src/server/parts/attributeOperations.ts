@@ -268,7 +268,7 @@ export const detachCategoryAttributeOperation = defineOperation({
 export const setCategoryValueAttributeOperation = defineOperation({
   name: "set_category_value_attribute",
   description:
-    "Choose the category's value attribute — the one that names its parts' value and sorts them (e.g. Resistance for resistors) — or clear it, so the category inherits its parent's again. It must be one of the category's effective attributes (primary-attribute-not-effective).",
+    "Choose the category's value attribute (it names and sorts its parts, e.g. Resistance) or clear it, so the category inherits its parent's again. It must be one of the category's effective attributes (primary-attribute-not-effective).",
   permission: "attributes:write",
   input: z.object({
     categoryId: categoryIdInput,
@@ -282,7 +282,7 @@ export const setCategoryValueAttributeOperation = defineOperation({
 export const saveCategoryAttributeConfigurationOperation = defineOperation({
   name: "save_category_attribute_configuration",
   description:
-    "Replace a category's own attribute configuration in one call, as the category's attribute editor saves it: every listed attribute is attached or updated, the category's own attributes not listed are detached (inherited ones stay), and the value attribute is set.",
+    "Replace a category's own attribute configuration in one call: every listed attribute is attached or updated, the category's own attributes not listed are detached (inherited ones stay), and the value attribute is set.",
   permission: "attributes:write",
   input: z.object({
     categoryId: categoryIdInput,

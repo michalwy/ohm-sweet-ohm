@@ -199,8 +199,8 @@ describe("overlapping requests on the same parts do not deadlock (#463)", () => 
           workspaceId: scope.workspaceId,
           locationId: scope.locationId,
           counts: [
-            { partId: a, countedQuantity: String(100 + round) },
-            { partId: b, countedQuantity: String(100 + round) }
+            { partId: a, condition: "NOT_STATED", countedQuantity: String(100 + round) },
+            { partId: b, condition: "NOT_STATED", countedQuantity: String(100 + round) }
           ],
           createdByUserId: scope.userId
         })
@@ -271,7 +271,7 @@ describe("overlapping requests on the same parts do not deadlock (#463)", () => 
           locationId: scope.locationId,
           counts: [
             { partId: component, countedQuantity: "1000" },
-            { partId: outputPartId, countedQuantity: String(round + 5) }
+            { partId: outputPartId, condition: "NEW", countedQuantity: String(round + 5) }
           ],
           createdByUserId: scope.userId
         })

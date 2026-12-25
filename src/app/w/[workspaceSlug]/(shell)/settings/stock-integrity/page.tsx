@@ -11,6 +11,7 @@ import {
   getStockIntegrityReport,
   type StockIntegrityReport
 } from "@/server/inventory/stockIntegrity";
+import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,9 @@ const copy = {
     "Stock is the sum of movements; on order is what ordered purchase orders still await; planned is shopping list items not yet on an order, draft order items and allocating builds' output; allocated and reserved come from builds; in production is started builds' output.",
   locationsTitle: "Stock per location",
   locationsNote: "The stored balance at each location against the sum of the movements in and out of it.",
+  conditionsTitle: "Stock per condition",
+  conditionsNote:
+    "The stored quantity of each condition at a location against the sum of the movements in it. A difference, or a condition below zero, is put right with \"Change condition\" on the part.",
   negativeTitle: "Negative balances",
   negativeNote: "Stored balances below zero at a location.",
   ordersTitle: "Orders received but not closed",
@@ -53,6 +57,7 @@ const copy = {
   columnStored: "Stored",
   columnExpected: "Recomputed",
   columnLocation: "Location",
+  columnCondition: "Condition",
   columnBalance: "Balance",
   columnOrder: "Order",
   columnSupplier: "Supplier",
@@ -271,6 +276,33 @@ function StockIntegrityView({
             <tr className={rowClass} key={`${row.partId}:${row.locationId}`}>
               {part(row)}
               <td className={tdClass}>{row.locationName}</td>
+              <td className={numericTdClass}>{row.stored}</td>
+              <td className={numericTdClass}>{row.expected}</td>
+            </tr>
+          ))}
+        </tbody>
+      </ReportSection>
+
+      <ReportSection
+        id="integrity-conditions-heading"
+        title={copy.conditionsTitle}
+        note={copy.conditionsNote}
+        shown={report.conditionStock.rows.length}
+        total={report.conditionStock.total}
+      >
+        <HeaderRow>
+          <th className={thClass}>{copy.columnPart}</th>
+          <th className={thClass}>{copy.columnLocation}</th>
+          <th className={thClass}>{copy.columnCondition}</th>
+          <th className={numericThClass}>{copy.columnStored}</th>
+          <th className={numericThClass}>{copy.columnExpected}</th>
+        </HeaderRow>
+        <tbody>
+          {report.conditionStock.rows.map((row) => (
+            <tr className={rowClass} key={`${row.partId}:${row.locationId}:${row.condition}`}>
+              {part(row)}
+              <td className={tdClass}>{row.locationName}</td>
+              <td className={tdClass}>{STOCK_CONDITION_LABELS[row.condition]}</td>
               <td className={numericTdClass}>{row.stored}</td>
               <td className={numericTdClass}>{row.expected}</td>
             </tr>

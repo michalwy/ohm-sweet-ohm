@@ -26,7 +26,7 @@ export const listPageInputShape = {
 /** The page every list operation returns, for an item schema. */
 export function listPageOutputSchema<TItem extends z.ZodType>(item: TItem) {
   return z.object({
-    items: z.array(item).describe("This page's items, in order."),
+    items: z.array(item),
     nextCursor: z
       .string()
       .nullable()

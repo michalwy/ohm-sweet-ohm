@@ -287,7 +287,7 @@ export const createPartOperation = defineOperation({
 export const createPartFromSupplierOperation = defineOperation({
   name: "create_part_from_supplier",
   description:
-    "Create a part from a supplier catalog number as the add-part dialog does: search the active supplier, apply the stored matchings (list_supplier_matchings) and write the supplier's values; what is left out is listed in warnings.",
+    "Create a part from a supplier catalog number: search the active supplier, apply the stored matchings (list_supplier_matchings) and write the supplier's values; what is left out is listed in warnings.",
   permission: "parts:write",
   input: z.object({
     catalogNumber: z
@@ -451,9 +451,9 @@ export const listLowStockPartsOperation = defineOperation({
   }),
   output: listPageOutputSchema(
     z.object({
-      partId: z.string().describe("Part id."),
-      catalogNumber: z.string().describe("Catalog number."),
-      manufacturerName: z.string().describe("The part's manufacturer."),
+      partId: z.string(),
+      catalogNumber: z.string(),
+      manufacturerName: z.string(),
       description: z.string().nullable().describe("The part's description; null when none."),
       minimumStock: quantity("The minimum"),
       currentStock: quantity("In stock"),
