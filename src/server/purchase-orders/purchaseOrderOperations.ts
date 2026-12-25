@@ -129,6 +129,7 @@ export const purchaseOrderItemSchema = z.object({
   outstandingQuantity: z.string().describe("How many are still to come, replacements included."),
   supplierSku: z.string().nullable().describe("The supplier's catalog number for it."),
   unitPrice: z.string().nullable().describe("Net unit price; null when not priced."),
+  priceEstimated: z.boolean().describe("The price is a shopping list's estimate, still to be checked."),
   lineNetValue: z.string().nullable().describe("Net line total."),
   lineGrossValue: z.string().nullable().describe("Gross line total."),
   lineNetValuePrimary: z.string().nullable().describe("Net line total in the workspace's primary currency."),
@@ -315,7 +316,7 @@ export const createPurchaseOrderOperation = defineOperation({
 export const updatePurchaseOrderOperation = defineOperation({
   name: "update_purchase_order",
   description:
-    "Change a purchase order. Only the fields sent change; null clears a field. The currency is fixed. orderedAt can change only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber and platform can change (else order-locked-after-receipt).",
+    "Change a purchase order. Only the fields sent change; null clears a field. The currency is fixed. orderedAt can change only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber, platform and pricesChecked can be sent (else order-locked-after-receipt).",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -331,7 +332,11 @@ export const updatePurchaseOrderOperation = defineOperation({
       .nullable()
       .optional()
       .describe("When it was ordered (ISO 8601); only on an ordered order (order-not-ordered otherwise)."),
-    notes: optionalText("Free-text notes.").optional()
+    notes: optionalText("Free-text notes.").optional(),
+    pricesChecked: z
+      .literal(true)
+      .optional()
+      .describe("The user confirmed the estimated prices (priceEstimated): clears the mark on every item.")
   }),
   output: purchaseOrderSchema
 });

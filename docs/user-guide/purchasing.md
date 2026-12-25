@@ -65,6 +65,7 @@ and the list's estimated total, in the workspace's primary currency:
   wait for it), and the line stays without a price until a rate is known, for example a
   manual rate saved for the workspace, or the next day's.
 - Lines already on a purchase order are not estimated; their price is on the order.
+- An estimate goes along to the purchase order as a price to check ([Estimated prices](#estimated-prices-on-the-order)).
 
 ### Converting Items To A Purchase Order
 
@@ -74,6 +75,27 @@ and the list's estimated total, in the workspace's primary currency:
 4. To create a new purchase order instead, click **New order**. Fill in the supplier (required), optional order number, and optional notes, then click **Create order**. The selected items are added to the new order automatically.
 
 In both cases the original shopping list items remain on the list and show an **On order** badge.
+
+#### Estimated Prices On The Order
+
+Each item takes its likely price along, so you correct only the prices that differ:
+
+- If the order's supplier has a price for the part in the part's
+  [price list](parts.md#supplier-prices), the item gets that price, at the price break its quantity reaches.
+  Otherwise it gets the price the shopping list showed as its estimate, also when that is another
+  supplier's.
+- A price in another currency is converted into the order's currency at the latest known exchange
+  rate. An item without a price, or without a rate to convert it, starts without a price. Nothing is
+  refused because of it.
+- The prices are net. On an order in **Gross** mode the gross price is worked out from them.
+
+Such a price counts in the order's totals like any other. It is marked **Estimate** in the items table,
+and the order says how many prices are to be checked. The mark goes away when you change or clear the
+item's unit price; changing something else, such as the quantity or a note, keeps it. Click **Prices
+checked** when the rest are right: it clears every mark on the order. The mark blocks nothing: the
+order can be marked as ordered and received with it, and the stock is then costed at the estimated
+price. Once anything is received, prices can no longer change, but the marks can still be cleared until
+the order is received in full.
 
 Converting creates or extends a purchase order, so it needs permission to change both shopping lists
 and purchase orders; without the latter, **Convert to order** is disabled.

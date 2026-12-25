@@ -309,3 +309,23 @@ with only the net kept, to the cent, 15.00 at 23 % read back as 15.01.
 - **The column is trusted only while it fits the net unit price** (within a ten-thousandth): a
   release that does not know it, running next to this one or after a roll-back, changes the net price alone.
 - The screen sends what was typed; REST and MCP keep taking net amounts and their shape does not change.
+
+## 2026-12-25: a shopping list's estimate becomes the order's price, to be checked (#712)
+
+The owner, 2026-12-25: converting a shopping list carries the estimated price over to the order as a
+proposal, marked as to be checked, so only the prices that differ are typed.
+
+- **Which price**: the order's supplier's own (`PartSupplierPrice`, at the break the quantity reaches)
+  when the part has one, else the one the list shows as its estimate. `readOrderPriceProposals` reads
+  prices and rates before the transaction; the line is priced inside it, from the quantity it has under
+  its lock.
+- **Currency**: another currency is converted through the primary one at the latest known rates. No rate,
+  no price: a conversion never fails over a price. The primary-currency figures of a draft are filled
+  only when today's rate can be had; marking the order as ordered works them out again.
+- **Net**: supplier prices are net and stored as net (`unitGrossPrice` null), on a gross order too.
+- **The mark** is `PurchaseOrderItem.priceEstimated`. It is about the unit price: it stays while that is
+  the same and goes when it is changed or cleared, or for the whole order with `pricesChecked` on the
+  order's update. It is no price of a second class: totals, receipts and costs treat it as any other,
+  and no transition asks about it.
+- A release that does not know the column leaves the mark standing when it changes a price; the worst
+  outcome is a price asked about once more.

@@ -5,8 +5,11 @@ import { readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 import {
+  estimatedItemFigures,
   getPurchaseOrderCreateDefaults,
   lockPurchaseOrder,
+  recomputeOrderTotalsFromItems,
+  resolveDraftOrderRate,
   withGeneratedOrderNumber
 } from "@/server/purchase-orders/purchaseOrderMutations";
 import {
@@ -19,6 +22,8 @@ import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-ran
 import {
   estimateShoppingListLines,
   NO_LINE_ESTIMATE,
+  readOrderPriceProposals,
+  type OrderPriceProposal,
   type ShoppingListEstimate,
   type ShoppingListLineEstimate
 } from "@/server/shopping-lists/shoppingListEstimates";
@@ -644,7 +649,11 @@ export async function convertShoppingListToOrder(input: {
   // Under the list items' locks, read after taking them: of two overlapping conversions of the
   // same items the second sees the first's order items and is refused, as it is when the two run
   // one after the other (#458).
-  const takeItems = async (tx: Prisma.TransactionClient) => {
+  const takeItems = async (
+    tx: Prisma.TransactionClient,
+    order: { supplierId: string; currency: string | null; taxRate: Prisma.Decimal | null },
+    prices: ProposedPrices
+  ) => {
     await lockShoppingList(tx, input.workspaceId, input.listId);
     await lockShoppingListItems(tx, input.selectedItemIds);
     const items = await tx.shoppingListItem.findMany({
@@ -677,22 +686,31 @@ export async function convertShoppingListToOrder(input: {
       partId: item.partId,
       sourceShoppingListItemId: item.id,
       quantity: item.quantity,
-      notes: item.description
+      notes: item.description,
+      ...estimatedItemFigures(order, prices.propose?.(item, order) ?? null, item.quantity, prices.primaryRate)
     }));
   };
 
   if (input.existingOrderId) {
     const existingOrderId = input.existingOrderId;
+    const target = await workspaceDb(input.workspaceId).purchaseOrder.findFirst({
+      where: { id: existingOrderId, workspaceId: input.workspaceId },
+      select: { currency: true }
+    });
+    if (!target) throw new Error("purchase-order-not-found");
+    // The currency is fixed once the order exists (#502), so what is read here holds under the lock.
+    const prices = await readProposedPrices(input.workspaceId, input.listId, input.selectedItemIds, target.currency);
     return workspaceDb(input.workspaceId).$transaction(async (tx) => {
       // The order's lock first, as every other item change and transition of an order takes it:
       // the items are added to the order as it is now, a draft or refused (#370, #458).
       const order = await lockPurchaseOrder(tx, input.workspaceId, existingOrderId);
       if (order.status !== "DRAFT") throw new Error("order-not-in-draft");
-      const newItems = await takeItems(tx);
+      const newItems = await takeItems(tx, order, prices);
 
       await tx.purchaseOrderItem.createMany({
         data: newItems.map((item) => ({ ...item, purchaseOrderId: existingOrderId }))
       });
+      await recomputeOrderTotalsFromItems(tx, existingOrderId);
 
       return tx.purchaseOrder.findUniqueOrThrow({ where: { id: existingOrderId } });
     });
@@ -707,26 +725,52 @@ export async function convertShoppingListToOrder(input: {
   // the supplier's, else the workspace's, currency, tax rate and price entry mode, a generated
   // order number and its creator (#373).
   const defaults = await getPurchaseOrderCreateDefaults(input.workspaceId, input.supplierId!);
+  const taxRate = defaults.taxRate ? new Prisma.Decimal(defaults.taxRate) : null;
+  const prices = await readProposedPrices(input.workspaceId, input.listId, input.selectedItemIds, defaults.currency);
   // One transaction per attempt: a clashing order number aborts it, and the next attempt takes
   // the items' locks again.
   return withGeneratedOrderNumber(input.workspaceId, (orderNumber) =>
     workspaceDb(input.workspaceId).$transaction(async (tx) => {
-      const newItems = await takeItems(tx);
-      return tx.purchaseOrder.create({
+      const newItems = await takeItems(
+        tx,
+        { supplierId: input.supplierId!, currency: defaults.currency, taxRate },
+        prices
+      );
+      const order = await tx.purchaseOrder.create({
         data: {
           workspaceId: input.workspaceId,
           supplierId: input.supplierId!,
           createdByUserId: input.createdByUserId ?? null,
           orderNumber,
           currency: defaults.currency,
-          taxRate: defaults.taxRate ? new Prisma.Decimal(defaults.taxRate) : null,
+          taxRate,
           priceEntryMode: defaults.priceEntryMode,
           sourceShoppingListId: input.listId,
           items: { create: newItems }
         }
       });
+      await recomputeOrderTotalsFromItems(tx, order.id);
+      return tx.purchaseOrder.findUniqueOrThrow({ where: { id: order.id } });
     })
   );
+}
+
+/** What a list's items are priced from on an order: their proposed prices and the order's primary rate. */
+type ProposedPrices = { propose: OrderPriceProposal | null; primaryRate: Prisma.Decimal | null };
+
+/** Read before the transaction, which never waits for the rate provider (#411, #712). */
+async function readProposedPrices(
+  workspaceId: string,
+  listId: string,
+  itemIds: string[],
+  currency: string | null
+): Promise<ProposedPrices> {
+  const items = await workspaceDb(workspaceId).shoppingListItem.findMany({
+    where: { id: { in: itemIds }, shoppingListId: listId },
+    select: { partId: true }
+  });
+  const propose = await readOrderPriceProposals(workspaceId, items.map((item) => item.partId), currency);
+  return { propose, primaryRate: propose ? await resolveDraftOrderRate(workspaceId, currency) : null };
 }
 
 async function assertListBelongsToWorkspace(workspaceId: string, listId: string) {
