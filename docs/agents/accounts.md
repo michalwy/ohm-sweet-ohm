@@ -88,7 +88,8 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   persona is [`feedback-triage.md`](feedback-triage.md).
 - **The form** (#653): a page puts `SendFeedback` (`src/app/feedback/send-feedback.tsx`) in, never
   `FeedbackButton`: it reads the session, the setting and what the server adds, so the form can show all
-  that is sent. **Every signed-in screen has it**, a new page outside the workspace frame included. The
+  that is sent. **Every signed-in screen has it whatever the state of what it shows**, a new page outside the
+  workspace frame included; a report's own page had it only in some states until #678. The
   browser cleans the context with `cleanFeedbackContext`, the server's own rule, which changes nothing the
   second time (`feedbackPolicy.test.ts`); keep it so. Saving answers a signed-in reporter with the
   report's id, an anonymous one with nothing.

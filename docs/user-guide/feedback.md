@@ -27,7 +27,8 @@ The rest of this page describes an installation where it is on.
 - In a workspace: **Send feedback** in the sidebar, under your email and the theme switch; on a
   build's printed lists, at the top of the page (it is not printed).
 - On the **Workspaces** screen: the small **Send feedback** link at the bottom right.
-- On **My feedback**, and at the top of every page of **Instance administration**.
+- On **My feedback** and on each report's page, and at the top of every page of **Instance
+  administration**.
 - On the pages where you join or create a workspace or connect an app: the small link under the text.
 - Not signed in: the small **Send feedback** link at the bottom of the **Sign in** and **Create
   account** pages, so you can report a problem with signing in too.

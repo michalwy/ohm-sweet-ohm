@@ -215,6 +215,15 @@ describe("following a report (#514)", () => {
     });
     assert.equal(reporterActions(done, newerBuild, new Date(until.getTime() + 1)).canReopen, false);
 
+    // The fix was in the build before triage named it, and the worker has not recorded the moment yet (#678).
+    const unrecorded = { ...done, deliveredAt: null };
+    assert.deepEqual(reporterActions(unrecorded, newerBuild, deliveredAt), {
+      status: "done",
+      canComment: false,
+      canReopen: true,
+      reopenUntil: until
+    });
+
     const dismissed = { ...open, status: "dismissed" as const, closedAt: deliveredAt };
     assert.equal(reporterActions(dismissed, null, deliveredAt).canReopen, true);
     assert.equal(reporterActions(dismissed, null, deliveredAt).canComment, false);

@@ -143,19 +143,34 @@ describe("following a feedback report (#514)", () => {
     assert.equal((await getFeedbackReport(row.id)).followable, false);
   });
 
-  test("a fix is done once this build contains it, and can be reopened for 30 days", async () => {
+  test("a fix is done once this build contains it, and can be reopened for 30 days", async (t) => {
     const { owner, reportId } = await sendReport("conversation-fix");
     const now = new Date();
     const committedAt = new Date(now.getTime() + day).toISOString();
+    const runBuildOf = (time: Date) => {
+      process.env.OSO_COMMIT_DATE = time.toISOString();
+    };
+    t.after(() => {
+      delete process.env.OSO_COMMIT_DATE;
+    });
 
-    // Under test the build has no commit time, so a fix from the future is "in the build": record it
-    // through the service with a build time before it to see "fix ready" first.
+    runBuildOf(new Date(now.getTime() - day));
     await updateFeedbackReport(reportId, { status: "resolved", fixCommitSha: "abcdef1", fixCommittedAt: committedAt }, now);
-    await prisma.feedbackReport.update({ where: { id: reportId }, data: { deliveredAt: null } });
 
     const waitingForRelease = await getMyFeedback(owner.id, reportId, now);
+    assert.equal(waitingForRelease.status, "fix_ready");
+    assert.equal(waitingForRelease.canComment, true);
     assert.equal(waitingForRelease.canReopen, false);
     assert.equal(waitingForRelease.reopenUntil, null);
+    await assert.rejects(reopenMyFeedback(owner.id, reportId, "Too early", now), /feedback-not-reopenable/);
+
+    // A build with the fix, before the worker has recorded it: done, and nothing waits for the worker (#678).
+    runBuildOf(new Date(now.getTime() + 2 * day));
+    const unrecorded = await getMyFeedback(owner.id, reportId, now);
+    assert.equal((await getFeedbackReport(reportId)).deliveredAt, null);
+    assert.equal(unrecorded.status, "done");
+    assert.equal(unrecorded.canReopen, true);
+    assert.deepEqual(unrecorded.reopenUntil, new Date(now.getTime() + 30 * day));
 
     await deliverFeedbackFixes(now, new Date(now.getTime() - day));
     assert.equal((await getFeedbackReport(reportId)).deliveredAt, null, "an older build does not deliver it");
@@ -181,6 +196,19 @@ describe("following a feedback report (#514)", () => {
     assert.equal(report.fixCommitSha, null);
     assert.equal(report.closedAt, null);
     assert.equal(report.deliveredAt, null);
+  });
+
+  test("a report done before the worker has recorded it can be reopened (#678)", async () => {
+    const { owner, reportId } = await sendReport("conversation-unrecorded");
+    const now = new Date();
+
+    // As it is left when triage arrives from outside the app, naming a fix this build already has.
+    await updateFeedbackReport(reportId, { status: "resolved", fixCommitSha: "abcdef1", fixCommittedAt: now.toISOString() }, now);
+    await prisma.feedbackReport.update({ where: { id: reportId }, data: { deliveredAt: null } });
+
+    const reopened = await reopenMyFeedback(owner.id, reportId, "Still slow", now);
+    assert.equal(reopened.status, "new");
+    assert.deepEqual([reopened.canComment, reopened.canReopen, reopened.reopenUntil], [true, false, null]);
   });
 
   test("a fix commit must be well formed, and the internal note is not the reporter's to read", async () => {

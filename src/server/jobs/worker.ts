@@ -92,9 +92,10 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   });
 
   // Feedback fixes this build contains become "Done" for their reporters (#514, ADR 0041): once
-  // when the worker starts, which every deploy does, and daily after that.
+  // when the worker starts, which every deploy does, and hourly after that, for a fix that triage
+  // records after the build that has it began to run (#678).
   await boss.createQueue(FEEDBACK_DELIVERY_JOB);
-  await scheduleJob(boss, FEEDBACK_DELIVERY_JOB, "45 2 * * *");
+  await scheduleJob(boss, FEEDBACK_DELIVERY_JOB, "45 * * * *");
   await boss.work(FEEDBACK_DELIVERY_JOB, async () => {
     const delivered = await deliverFeedbackFixes();
     console.log(JSON.stringify({ event: "feedback-fix-delivery-complete", deliveredCount: delivered }));
