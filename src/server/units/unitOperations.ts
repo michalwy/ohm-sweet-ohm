@@ -48,7 +48,7 @@ export const createUnitOperation = defineOperation({
 
 export const updateUnitOperation = defineOperation({
   name: "update_unit",
-  description: "Change a unit of measure. Fields left out keep their current value.",
+  description: "Change a unit of measure. Fields left out keep their value.",
   permission: "units:write",
   input: z.object({
     unitId: unitIdInput,

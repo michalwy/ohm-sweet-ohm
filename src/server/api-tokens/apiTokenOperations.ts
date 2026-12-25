@@ -20,7 +20,7 @@ import { API_TOKEN_ACCESS_LEVELS } from "./apiTokenPermissions";
 const workspaceRefSchema = z.object({
   id: z.string().describe("The workspace's id."),
   name: z.string().describe("The workspace's name."),
-  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>.")
+  slug: z.string().describe("As in its URL /w/<slug>.")
 });
 
 export const apiTokenSummarySchema = z.object({
@@ -28,23 +28,23 @@ export const apiTokenSummarySchema = z.object({
   name: z.string().describe("The name the user gave the token."),
   workspace: workspaceRefSchema
     .nullable()
-    .describe("The workspace the token works in when it was given exactly one; null when it reaches several or all."),
+    .describe("The one it works in when given exactly one; null when it reaches several or all."),
   allWorkspaces: z
     .boolean()
-    .describe("True: the token reaches every workspace of the user, including ones created or joined later."),
+    .describe("Whether it reaches every workspace of the user, also those created or joined later."),
   workspaces: z
     .array(workspaceRefSchema)
-    .describe("The workspaces the token was given, in the order chosen; empty when allWorkspaces is true."),
+    .describe("Those it was given, in the order chosen; empty when allWorkspaces is true."),
   access: z.enum(API_TOKEN_ACCESS_LEVELS).describe("The preset, or custom."),
   permissions: z
     .array(z.enum(PERMISSIONS))
-    .describe("The token's own permission set, before the intersection with the user's roles."),
-  createdAt: z.iso.datetime().describe("When the token was created (ISO 8601, UTC)."),
+    .describe("Its own set, before the intersection with the user's roles."),
+  createdAt: z.iso.datetime().describe("In UTC."),
   expiresAt: z.iso.datetime().nullable().describe("When the token expires; null when it never does."),
   lastUsedAt: z.iso.datetime().nullable().describe("When the token was last used (to the minute); null when never."),
   status: z
     .enum(["active", "expired", "workspace-archived", "no-access"])
-    .describe("Whether the token is accepted now: active, expired, workspace-archived when every workspace it reaches is archived, or no-access when the user is a member of none of them.")
+    .describe("Whether it is accepted now. workspace-archived: every workspace it reaches is archived; no-access: the user is a member of none.")
 });
 
 export const listApiTokensOperation = defineOperation({

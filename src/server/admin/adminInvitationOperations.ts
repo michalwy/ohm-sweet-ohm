@@ -8,7 +8,7 @@ import { defineOperation } from "@/server/api/operations";
  * instance administrator, and a read-write token for a change.
  */
 
-const ADMIN_ONLY = "Instance administrators only.";
+const ADMIN_ONLY = "Instance admins only.";
 
 export const adminInvitationSchema = z.object({
   id: z.string().describe("The invitation's id."),
@@ -28,7 +28,7 @@ export const adminListInvitationsOperation = defineOperation({
 
 export const adminCreateInvitationOperation = defineOperation({
   name: "admin_create_invitation",
-  description: `${ADMIN_ONLY} Create a sign-up invitation: a link that lets one person create an account while registration is closed. It works once and expires after 7 days. The link is returned only now; nothing is emailed.`,
+  description: `${ADMIN_ONLY} Create a sign-up invitation: a link with which one person can create an account while registration is closed. It works once, for 7 days. The link is returned only now; nothing is emailed.`,
   permission: null,
   input: z.object({
     note: z.string().max(200).optional().describe("Who it is for, seen only by administrators.")

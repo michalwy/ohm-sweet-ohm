@@ -32,7 +32,7 @@ const TAX_RATE_PATTERN = /^\d{1,2}(\.\d+)?$/;
 const organizationRolesSchema = z
   .array(z.enum(ORGANIZATION_ROLES))
   .min(1)
-  .describe("The organization's roles: at least one of \"manufacturer\" and \"supplier\".");
+  .describe("At least one of \"manufacturer\" and \"supplier\".");
 
 const currencySchema = z
   .enum(ORGANIZATION_CURRENCIES)
@@ -45,7 +45,7 @@ const priceEntryModeSchema = z
   .enum(["net", "gross"])
   .nullable()
   .describe(
-    "Whether prices on its purchase orders are entered \"net\" or \"gross\" by default; null for the workspace's default."
+    "How prices on its purchase orders are entered; null for the workspace's default."
   );
 
 const taxRateSchema = z
@@ -53,7 +53,7 @@ const taxRateSchema = z
   .regex(TAX_RATE_PATTERN)
   .nullable()
   .describe(
-    "Default tax rate in percent for its purchase orders, a decimal string from 0 to below 100 (e.g. \"23\" or \"8.5\"); null for the workspace's default."
+    "For its purchase orders, in percent, from 0 to below 100 (e.g. \"23\" or \"8.5\"); null for the workspace's default."
   );
 
 const organizationIdSchema = z.string().min(1).describe("The organization's id.");
@@ -67,7 +67,7 @@ export const organizationSchema = z.object({
   currency: z
     .string()
     .nullable()
-    .describe("ISO 4217 code of the currency the organization sells in; null when unset."),
+    .describe("ISO 4217 code of the currency it sells in; null when unset."),
   defaultPriceEntryMode: z
     .string()
     .nullable()
@@ -76,7 +76,7 @@ export const organizationSchema = z.object({
     .string()
     .nullable()
     .describe("Default tax rate in percent, as a decimal string; null when unset."),
-  createdAt: z.iso.datetime().describe("When the organization was created (ISO 8601, UTC).")
+  createdAt: z.iso.datetime().describe("In UTC.")
 });
 
 export const listOrganizationsOperation = defineOperation({
@@ -89,7 +89,7 @@ export const listOrganizationsOperation = defineOperation({
     searchQuery: z
       .string()
       .nullish()
-      .describe("Only organizations whose name contains this text, ignoring case."),
+      .describe("Text in the name, ignoring case."),
     roleFilter: z
       .enum(ORGANIZATION_ROLES)
       .nullish()

@@ -88,6 +88,26 @@ function* pointers(node: unknown, pointer = ""): Generator<[string, JsonObject]>
   }
 }
 
+/** The schemas at a shape's path in a tool's result ("items[].choiceOptions[]"), through any union. */
+function schemasAtPath(schema: JsonObject, resultPath: string | undefined): JsonObject[] {
+  const branches = (node: JsonObject): JsonObject[] =>
+    Array.isArray(node.anyOf) ? (node.anyOf as JsonObject[]).flatMap(branches) : [node];
+  let nodes = branches(schema);
+
+  for (const step of resultPath?.split(".") ?? []) {
+    nodes = nodes
+      .map((node) => (node.properties as JsonObject | undefined)?.[step.replace("[]", "")] as JsonObject)
+      .filter(Boolean)
+      .flatMap(branches);
+
+    if (step.endsWith("[]")) {
+      nodes = nodes.flatMap((node) => (node.items ? branches(node.items as JsonObject) : []));
+    }
+  }
+
+  return nodes;
+}
+
 describe("MCP shared output shapes (#347)", async () => {
   const operations = await loadOperations();
   const byName = new Map(operations.map((operation) => [operation.name, operation]));
@@ -167,6 +187,20 @@ describe("MCP shared output shapes (#347)", async () => {
     }
   });
 
+  test("a shape is where its reference says it is (#691)", () => {
+    for (const shape of sharedShapes) {
+      const key = shapeKey(
+        getOperationJsonSchemas({ input: shape.schema, output: shape.schema }).output as JsonObject
+      );
+      const full = fullOutputSchema(byName.get(shape.describedBy) as Operation);
+
+      assert.ok(
+        schemasAtPath(full, shape.at).some((node) => shapeKey(node) === key),
+        `${shape.noun} is ${shape.describedBy}'s ${shape.at ?? "result"}`
+      );
+    }
+  });
+
   test("a reference names the shape and the tool, after the place's own description", () => {
     const [shape] = sharedShapes;
     const { schema, references } = compactOutputSchema("some_tool", {
@@ -184,7 +218,7 @@ describe("MCP shared output shapes (#347)", async () => {
     assert.deepEqual((schema.properties as JsonObject).order, {
       type: "object",
       description:
-        "The order after the change. A purchase order: same as the result of get_purchase_order."
+        "The order after the change. A purchase order: same as get_purchase_order's result."
     });
   });
 });

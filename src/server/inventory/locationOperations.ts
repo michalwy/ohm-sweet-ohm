@@ -25,13 +25,13 @@ const parentIdSchema = z
 const nameSchema = z
   .string()
   .describe(
-    "The location's name, unique among its siblings (ignoring case and repeated spaces); surrounding spaces are trimmed."
+    "Unique among its siblings (ignoring case and repeated spaces); trimmed."
   );
 
 const isAssignableSchema = z
   .boolean()
   .describe(
-    "true when it holds stock (a drawer, a bin); false when it only groups others and takes none (a room, a cabinet)."
+    "true: holds stock (a drawer, a bin); false: only groups others (a room, a cabinet)."
   );
 
 export const locationSchema = linkedRecord("location", z.object({
@@ -40,10 +40,10 @@ export const locationSchema = linkedRecord("location", z.object({
   name: z.string().describe("The location's own name."),
   path: z
     .string()
-    .describe("The full path from the top level, names joined with \" / \" (e.g. \"Cabinet A / Drawer 5\")."),
+    .describe("The full path from the top, e.g. \"Cabinet A / Drawer 5\"."),
   isAssignable: z
     .boolean()
-    .describe("Whether the location holds stock (false: organizational, only groups locations)."),
+    .describe("Whether it holds stock; false: organizational, only groups locations."),
   isArchived: z
     .boolean()
     .describe("Archived locations keep showing their stock history but cannot be used in new stock movements.")
@@ -82,7 +82,7 @@ export const createLocationOperation = defineOperation({
 export const updateLocationOperation = defineOperation({
   name: "update_location",
   description:
-    "Change a storage location: rename it, move it under another parent (null: to the top level), change whether it holds stock, or archive/unarchive it. Only the fields sent change. Archiving it or making it organizational is refused while any part has stock there (location-has-stock) or an open build uses it as output or source (location-used-by-active-build).",
+    "Rename a storage location, move it under another parent (null: the top level), change whether it holds stock, or archive/unarchive it. Only the fields sent change. Archiving it or making it organizational is refused while it has stock (location-has-stock) or an open build uses it as output or source (location-used-by-active-build).",
   permission: "locations:write",
   input: z.object({
     id: locationIdSchema,
@@ -92,7 +92,7 @@ export const updateLocationOperation = defineOperation({
     isArchived: z
       .boolean()
       .optional()
-      .describe("true archives the location (only with zero stock of every part and no active build using it), false restores it.")
+      .describe("true archives it (only with zero stock of every part and no active build using it), false restores it.")
   }),
   output: locationSchema
 });
@@ -110,7 +110,7 @@ const generatorLevelSchema = z.object({
   prefix: z
     .string()
     .describe(
-      "Text before the counter. {1}, {2}, … insert the counter of that level (1 = the top level of this run), e.g. \"Bin {1}-\" under a shelf counter gives \"Bin 2-01\"."
+      "Before the counter. {1}, {2}, … insert the counter of that level (1 = the top level of this run), e.g. \"Bin {1}-\" under a shelf counter gives \"Bin 2-01\"."
     ),
   suffix: z.string().describe("Text after the counter; may use {1}, {2}, … like prefix."),
   counter: z
@@ -135,7 +135,7 @@ const generatorLevelSchema = z.object({
 
 export const generateLocationsOperation = defineOperation({
   name: "generate_locations",
-  description: `Create a whole location hierarchy at once: each level is a counter wrapped in a prefix and suffix, and every location of a level gets the whole next level below it. A location whose name already exists under the same parent is reused untouched. At most ${LOCATION_GENERATOR_MAX_NEW} new and ${LOCATION_GENERATOR_MAX_PLANNED} planned locations per run.`,
+  description: `Create a location hierarchy at once: each level is a counter wrapped in a prefix and suffix, and every location of a level gets the whole next level below it. One whose name exists under the same parent is reused untouched. At most ${LOCATION_GENERATOR_MAX_NEW} new and ${LOCATION_GENERATOR_MAX_PLANNED} planned locations per run.`,
   permission: "locations:write",
   input: z.object({
     parentId: parentIdSchema

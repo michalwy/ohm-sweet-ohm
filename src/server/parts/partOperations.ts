@@ -64,7 +64,7 @@ export const partSchema = linkedRecord("part", z.object({
   isArchived: z
     .boolean()
     .describe(
-      "Archived: hidden from the parts list, search and pickers, stock and history kept."
+      "Hidden from the parts list, search and pickers, stock and history kept."
     ),
   primaryCategoryId: z.string().nullable().describe("The primary category's id; null when unset."),
   primaryCategoryPath: z
@@ -109,7 +109,7 @@ export const partSchema = linkedRecord("part", z.object({
   avgNetCost: z
     .string()
     .nullable()
-    .describe("Average net unit cost in the workspace's primary currency; null when unknown."),
+    .describe("Average net unit cost in the primary currency; null when unknown."),
   avgGrossCost: z
     .string()
     .nullable()
@@ -153,46 +153,46 @@ export const listPartsOperation = defineOperation({
       .string()
       .optional()
       .describe(
-        "Text to look for, case-insensitively, in the catalog number, description, manufacturer, attribute values and category paths."
+        "Text in the catalog number, description, manufacturer, attribute values or category paths, ignoring case."
       ),
     categoryId: z
       .string()
       .optional()
       .describe(
-        `Only parts whose primary or secondary category is this category or one below it; "${NONE}" for parts without a category.`
+        `Parts whose primary or secondary category is this or one below it; "${NONE}": parts without one.`
       ),
     manufacturer: z
       .string()
       .optional()
-      .describe("Only parts whose manufacturer's name contains this text (case-insensitive)."),
+      .describe("Text in the manufacturer's name, ignoring case."),
     locationId: z
       .string()
       .optional()
       .describe(
-        `Only parts whose default location is this location or one below it; "${NONE}" for parts without one.`
+        `Parts whose default location is this or one below it; "${NONE}": parts without one.`
       ),
     archived: z
       .enum(partArchivedFilters)
       .optional()
       .describe(
-        "\"active\" (the default) leaves archived parts out, \"archived\" lists only them, \"all\" both."
+        "\"active\" (default) leaves archived parts out, \"archived\" lists only them, \"all\" both."
       ),
     lifecycleStatus: z
       .enum(partLifecycleFilters)
       .optional()
-      .describe(`Only parts with this lifecycle status; "${NONE}" for unknown.`),
+      .describe(`Parts with this one; "${NONE}": unknown.`),
     stockFilter: z
       .string()
       .regex(numericFilterPattern)
       .optional()
       .describe(
-        "Filter on the quantity in stock: \"<op>:<value>\" with op eq, neq, gt, gte, lt or lte (e.g. \"gte:5\"), or \"between:<min>:<max>\" / \"not-between:<min>:<max>\"."
+        "Quantity in stock: \"<op>:<value>\" with op eq, neq, gt, gte, lt or lte (e.g. \"gte:5\"), or \"between:<min>:<max>\" / \"not-between:<min>:<max>\"."
       ),
     attributeFilters: z
       .array(z.string().regex(/^[^=]+=.+$/))
       .optional()
       .describe(
-        `Attribute filters, each "<attributeId>=<filter>"; all must match. The filter is text to look for, "<op>:<value>" as in stockFilter with values such as "gte:10k" (number and quantity attributes), "true" or "false" (yes/no), or a choice option's id or "${NONE}".`
+        `Each "<attributeId>=<filter>"; all must match. A filter is text to look for, "<op>:<value>" as in stockFilter, e.g. "gte:10k" (number and quantity attributes), "true" or "false" (yes/no), or a choice option's id or "${NONE}".`
       )
   }),
   output: listPageOutputSchema(partSchema)
@@ -210,7 +210,7 @@ export const getPartOperation = defineOperation({
 });
 
 const attributeValuesInputDescription =
-  "Values by attribute id, as typed in the part dialog (\"10k\", \"10 kΩ\", \"true\", a choice option's label); null or an empty string clears one. Only attributes of the part's categories.";
+  "Values by attribute id, as typed in the app (\"10k\", \"10 kΩ\", \"true\", a choice option's label); null or \"\" clears one. Only attributes of the part's categories.";
 
 const partWriteFields = {
   catalogNumber: z.string().trim().min(1).describe("The manufacturer's catalog number."),
@@ -220,23 +220,23 @@ const partWriteFields = {
     .trim()
     .min(1)
     .describe(
-      "The manufacturer's name; an organization is created for a new one."
+      "An organization is created for a new name."
     ),
   unitId: z.string().min(1).describe("Id of the unit of measure (see list_units)."),
   primaryCategoryId: z
     .string()
     .nullable()
-    .describe("The primary category's id (an assignable category); null for none."),
+    .describe("An assignable category; null for none."),
   secondaryCategoryId: z
     .string()
     .nullable()
     .describe(
-      "The secondary category's id; needs a primary category and must differ from it; null for none."
+      "Needs a primary category and must differ from it; null for none."
     ),
   defaultLocationId: z
     .string()
     .nullable()
-    .describe("The default storage location's id (not archived); null for none."),
+    .describe("A storage location, not archived; null for none."),
   divisible: z
     .boolean()
     .describe(
@@ -250,7 +250,7 @@ const partWriteFields = {
   replacedById: z
     .string()
     .nullable()
-    .describe("The part that replaces it (its id), information only; null for none."),
+    .describe("The part that replaces it, information only; null for none."),
   attributeValues: z
     .record(z.string(), z.string().nullable())
     .describe(attributeValuesInputDescription)
@@ -259,7 +259,7 @@ const partWriteFields = {
 export const createPartOperation = defineOperation({
   name: "create_part",
   description:
-    "Create a part. A part is unique in the workspace by manufacturer and catalog number (duplicate-part otherwise). For a part taken from a supplier result (search_supplier_parts), pass the accepted matches as supplierMatching. Returns the new part.",
+    "Create a part. A part is unique in the workspace by manufacturer and catalog number (else duplicate-part). For a part taken from a supplier result (search_supplier_parts), pass the accepted matches as supplierMatching. Returns the new part.",
   permission: "parts:write",
   input: z.object({
     catalogNumber: partWriteFields.catalogNumber,
@@ -424,7 +424,7 @@ export const updatePartOperation = defineOperation({
       .boolean()
       .optional()
       .describe(
-        "true hides the part from the parts list, search and pickers, keeping its stock and history (it may have stock); false unarchives it."
+        "true hides it from the parts list, search and pickers, stock (it may have some) and history kept; false unarchives it."
       )
   }),
   output: partSchema

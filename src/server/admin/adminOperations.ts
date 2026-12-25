@@ -15,14 +15,14 @@ import { ACCOUNT_FILTERS, ACCOUNT_STATES } from "./accountDeletionPolicy";
  * administrator. There are no REST endpoints for them.
  */
 
-const ADMIN_ONLY = "Instance administrators only.";
+const ADMIN_ONLY = "Instance admins only.";
 
-const userIdInput = z.string().min(1).max(64).describe("The user's id, from admin_list_users.");
+const userIdInput = z.string().min(1).max(64).describe("From admin_list_users.");
 
 export const adminUserWorkspaceSchema = z.object({
   id: z.string().describe("The workspace's id."),
   name: z.string().describe("The workspace's name."),
-  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>."),
+  slug: z.string().describe("As in its URL /w/<slug>."),
   roles: z.array(z.string()).describe("The user's role names in the workspace, sorted."),
   owner: z.boolean().describe("Whether the user holds the owner role in the workspace."),
   solelyOwned: z
@@ -36,7 +36,7 @@ export const adminUserSchema = z.object({
   id: z.string().describe("The user's id."),
   email: z.string().describe("The user's email address."),
   name: z.string().nullable().describe("The user's display name; null when unset."),
-  createdAt: z.iso.datetime().describe("When the account was created (ISO 8601, UTC)."),
+  createdAt: z.iso.datetime().describe("In UTC."),
   instanceAdmin: z.boolean().describe("Whether the user is an instance administrator."),
   state: z
     .enum(ACCOUNT_STATES)
@@ -89,7 +89,7 @@ export const adminGetUserOperation = defineOperation({
 
 export const adminDeleteUserOperation = defineOperation({
   name: "admin_delete_user",
-  description: `${ADMIN_ONLY} Delete an account. By default softly: it is signed out and its API tokens and connected apps are removed at once, it cannot sign in, and everything else is kept, restorable with admin_restore_user until it is purged 30 days later. With permanently, at once and not restorable: the account, its memberships and every workspace it was the only member of. An administrator cannot delete themselves or another administrator.`,
+  description: `${ADMIN_ONLY} Delete an account. By default softly: signed out, unable to sign in, its API tokens and connected apps removed at once; the rest is kept, restorable with admin_restore_user until purged 30 days later. With permanently, at once and not restorable: the account, its memberships and every workspace it was the only member of. Not yourself or another administrator.`,
   permission: null,
   input: z.object({
     userId: userIdInput,

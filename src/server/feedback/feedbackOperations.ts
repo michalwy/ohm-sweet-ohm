@@ -23,9 +23,9 @@ import { FEEDBACK_ATTACHMENT_MAX_FILES, FEEDBACK_ATTACHMENT_NAME_MAX } from "./f
  * implementation checks the instance administrator itself.
  */
 
-const ADMIN_ONLY = "Instance administrators only.";
+const ADMIN_ONLY = "Instance admins only.";
 
-const feedbackIdInput = z.string().min(1).max(64).describe("The report's id, from admin_list_feedback.");
+const feedbackIdInput = z.string().min(1).max(64).describe("From admin_list_feedback.");
 
 export const feedbackReporterSchema = z.object({
   userId: z.string().describe("The reporter's account id."),
@@ -38,13 +38,13 @@ const reporterSchema = feedbackReporterSchema
 
 export const feedbackWorkspaceSchema = z.object({
   id: z.string().describe("The workspace's id."),
-  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>."),
+  slug: z.string().describe("As in its URL /w/<slug>."),
   name: z.string().describe("The workspace's name.")
 });
 
 const workspaceSchema = feedbackWorkspaceSchema
   .nullable()
-  .describe("The workspace the reporter was in; null when none (or it was deleted).");
+  .describe("Where the reporter was; null when none (or it was deleted).");
 
 export const feedbackSummarySchema = z.object({
   id: z.string().describe("The report's id."),
@@ -54,8 +54,8 @@ export const feedbackSummarySchema = z.object({
     .describe("waiting: on the reporter."),
   message: z.string().describe("The reporter's own words."),
   issueUrl: z.string().nullable().describe("The GitHub issue the report became; null when none."),
-  createdAt: z.iso.datetime().describe("When the report was sent (ISO 8601, UTC)."),
-  updatedAt: z.iso.datetime().describe("When the report last changed (ISO 8601, UTC)."),
+  createdAt: z.iso.datetime().describe("When the report was sent (UTC)."),
+  updatedAt: z.iso.datetime().describe("In UTC."),
   reporter: reporterSchema,
   workspace: workspaceSchema,
   lastCommentBy: z
@@ -148,7 +148,7 @@ export const adminListFeedbackOperation = defineOperation({
 
 export const adminGetFeedbackOperation = defineOperation({
   name: "admin_get_feedback",
-  description: `${ADMIN_ONLY} One feedback report with everything sent with it (message, page with credentials redacted, app version, browser context, recent errors, reporter, workspace), the triage fields and its conversation.`,
+  description: `${ADMIN_ONLY} One feedback report with everything sent with it (page with credentials redacted), the triage fields and its conversation.`,
   permission: null,
   input: z.object({ feedbackId: feedbackIdInput }),
   output: feedbackDetailSchema
@@ -165,7 +165,7 @@ export const adminUpdateFeedbackOperation = defineOperation({
       .string()
       .max(FEEDBACK_ISSUE_URL_MAX)
       .optional()
-      .describe("The GitHub issue URL; an empty string clears it."),
+      .describe("The GitHub issue URL; \"\" clears it."),
     adminNote: z.string().max(FEEDBACK_NOTE_MAX).optional().describe("The internal note; empty clears it."),
     fixCommitSha: z.string().max(40).optional().describe("The fix's commit SHA; empty clears the fix."),
     fixCommittedAt: z.string().max(40).optional().describe("Its committer time, ISO 8601.")
@@ -185,7 +185,7 @@ export const adminCommentFeedbackOperation = defineOperation({
   output: feedbackDetailSchema
 });
 
-const myFeedbackIdInput = z.string().min(1).max(64).describe("The report's id, from send_feedback or list_my_feedback.");
+const myFeedbackIdInput = z.string().min(1).max(64).describe("From send_feedback or list_my_feedback.");
 
 const myFeedbackSummarySchema = z.object({
   id: z.string().describe("The report's id."),
@@ -196,7 +196,7 @@ const myFeedbackSummarySchema = z.object({
     .describe(
       "As you see it. waiting: answer with comment_on_my_feedback; fix_ready: arrives with this instance's next update."
     ),
-  createdAt: z.iso.datetime().describe("When you sent it (ISO 8601, UTC)."),
+  createdAt: z.iso.datetime().describe("When you sent it (UTC)."),
   updatedAt: z.iso.datetime().describe("When it last changed."),
   lastCommentBy: z.enum(FEEDBACK_COMMENT_AUTHORS).nullable().describe("Who wrote last; admin means a reply to read.")
 });
@@ -266,7 +266,7 @@ export const reopenMyFeedbackOperation = defineOperation({
 export const sendFeedbackOperation = defineOperation({
   name: "send_feedback",
   description:
-    "Send feedback to the people who run this OSO instance: a problem, an idea or a question about the app, not about the user's data in it. It goes out in the user's name, with the workspace, marked as sent through MCP. Leave out names, addresses and the like of other people unless the user wants them in. Tell the user what you sent. Follow it with get_my_feedback. Errors: invalid-feedback (an empty or over-long message), feedback-rate-limited (too many reports in a short time; try again later).",
+    "Send feedback to the people who run this OSO instance: a problem, an idea or a question about the app, not about the user's data in it. It goes out in the user's name, with the workspace, marked as sent through MCP. Leave out other people's names, addresses and the like unless the user wants them in. Tell the user what you sent. Follow it with get_my_feedback. Errors: invalid-feedback (empty or too long), feedback-rate-limited (too many in a short time; try later).",
   permission: null,
   input: z.object({
     kind: z.enum(FEEDBACK_KINDS).describe("What it is: problem, idea or question."),

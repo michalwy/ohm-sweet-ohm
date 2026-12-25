@@ -34,7 +34,7 @@ const lockedAfterReceiptSchema = z
 const statusSchema = z
   .enum(["DRAFT", "ORDERED", "RECEIVED", "CLOSED", "CANCELLED"])
   .describe(
-    "DRAFT, ORDERED (on order), RECEIVED (all in), CLOSED (ended part-delivered) or CANCELLED (nothing received)."
+    "ORDERED: on order; RECEIVED: all in; CLOSED: ended part-delivered; CANCELLED: nothing received."
   );
 
 const orderIdSchema = z.string().min(1).describe("Purchase order id.");
@@ -45,7 +45,7 @@ const timeZoneSchema = z
   .nullish()
   .describe("Your IANA time zone, e.g. Europe/Warsaw: today's rate is your calendar day's. UTC if left out.");
 
-const rateSourceSchema = z.enum(["PROVIDER", "MANUAL"]).describe("PROVIDER (ECB reference rates) or MANUAL (typed by hand).");
+const rateSourceSchema = z.enum(["PROVIDER", "MANUAL"]).describe("PROVIDER: ECB reference rates; MANUAL: typed by hand.");
 const itemIdSchema = z.string().min(1).describe("The purchase order item's id.");
 const costIdSchema = z.string().min(1).describe("The additional cost's id.");
 const partIdSchema = z.string().min(1).describe("Part id.");
@@ -58,12 +58,12 @@ const quantitySchema = z
 const priceSchema = z
   .string()
   .regex(DECIMAL_PATTERN)
-  .describe("A net amount, as a decimal string, e.g. \"0.125\".");
+  .describe("A net amount, e.g. \"0.125\".");
 
 const taxRateSchema = z
   .string()
   .regex(DECIMAL_PATTERN)
-  .describe("Tax rate in percent, from 0 to below 100, as a decimal string, e.g. \"23\".");
+  .describe("Tax rate in percent, from 0 to below 100, e.g. \"23\".");
 
 const currencySchema = z
   .string()
@@ -82,11 +82,11 @@ const totalsShape = {
   totalNetValuePrimary: z
     .string()
     .nullable()
-    .describe("Net total in the workspace's primary currency; null without an exchange rate."),
+    .describe("In the primary currency; null without an exchange rate."),
   totalGrossValuePrimary: z
     .string()
     .nullable()
-    .describe("Gross total in the workspace's primary currency; null without an exchange rate.")
+    .describe("In the primary currency; null without an exchange rate.")
 };
 
 export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.object({
@@ -100,8 +100,8 @@ export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.objec
   currency: z.string().nullable(),
   taxRate: z.string().nullable().describe("The order's default tax rate, in percent."),
   priceEntryMode: z.enum(["net", "gross"]).describe("Whether the UI shows and takes prices net or gross."),
-  orderedAt: z.iso.datetime().nullable().describe("When it was ordered (ISO 8601, UTC)."),
-  receivedAt: z.iso.datetime().nullable().describe("When it was received in full or closed (ISO 8601, UTC)."),
+  orderedAt: z.iso.datetime().nullable().describe("When it was ordered (UTC)."),
+  receivedAt: z.iso.datetime().nullable().describe("When it was received in full or closed (UTC)."),
   notes: z.string().nullable(),
   createdByName: z.string().nullable().describe("Name of the user who created it; null when unknown."),
   itemCount: z.number().int(),
@@ -122,7 +122,7 @@ export const purchaseOrderItemSchema = z.object({
   sourceShoppingListItemId: z
     .string()
     .nullable()
-    .describe("The shopping list item this item was converted from; null when added directly."),
+    .describe("What it was converted from; null when added directly."),
   quantity: z.string().describe("How many are ordered, as a decimal string."),
   receivedQuantity: z.string().describe("How many arrived so far, replacements included."),
   returnedQuantity: z.string().describe("How many went back to the supplier."),
@@ -140,7 +140,7 @@ export const purchaseOrderItemSchema = z.object({
     .string()
     .nullable()
     .describe(
-      "The part's own default storage location, where receiving usually puts it; when null, the UI preselects the workspace's defaultLocationId (get_workspace) instead."
+      "Where receiving usually puts it; when null, the UI preselects the workspace's defaultLocationId (get_workspace)."
     )
 });
 
@@ -175,7 +175,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   sourceShoppingListId: z
     .string()
     .nullable()
-    .describe("The shopping list it was created from; null when created directly."),
+    .describe("What it was created from; null when created directly."),
   status: statusSchema,
   orderNumber: z.string().nullable().describe("The workspace's own order number."),
   supplierOrderNumber: z.string().nullable().describe("The supplier's number for this order."),
@@ -185,7 +185,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   priceEntryMode: z.enum(["net", "gross"]).describe("Whether the UI shows and takes prices net or gross."),
   supplierDefaultTaxRate: z.string().nullable(),
   supplierDefaultPriceEntryMode: z.string().nullable(),
-  orderedAt: z.iso.datetime().nullable().describe("When it was ordered (ISO 8601, UTC)."),
+  orderedAt: z.iso.datetime().nullable().describe("When it was ordered (UTC)."),
   notes: z.string().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -251,7 +251,7 @@ export const listPurchaseOrdersOperation = defineOperation({
     searchQuery: z
       .string()
       .nullish()
-      .describe("Only orders whose order number, notes or supplier name contains this text, ignoring case."),
+      .describe("Text in the order number, notes or supplier name, ignoring case."),
     status: statusSchema.nullish().describe("Only orders in this status."),
     supplierId: z.string().nullish().describe("Only orders from this supplier organization."),
     platform: z.string().nullish().describe("Only orders through this platform (any case)."),
@@ -260,7 +260,7 @@ export const listPurchaseOrdersOperation = defineOperation({
       .regex(DATE_RANGE_FILTER_PATTERN)
       .nullish()
       .describe(
-        "Only orders ordered in a date range (UTC days): \"after:YYYY-MM-DD\", \"before:YYYY-MM-DD\" or \"between:YYYY-MM-DD:YYYY-MM-DD\"."
+        "Ordered in a range of UTC days: \"after:YYYY-MM-DD\", \"before:YYYY-MM-DD\" or \"between:YYYY-MM-DD:YYYY-MM-DD\"."
       ),
     receivedAt: z
       .string()
@@ -294,7 +294,7 @@ export const createPurchaseOrderOperation = defineOperation({
   input: z.object({
     supplierId: z.string().min(1).describe("The supplier organization's id."),
     orderNumber: optionalText(
-      "The order number, unique in the workspace (duplicate-order-number otherwise); the next free PO-<year>-<n> when empty."
+      "The order number, unique in the workspace (else duplicate-order-number); the next free PO-<year>-<n> when empty."
     ).optional(),
     currency: currencySchema
       .nullable()
@@ -315,13 +315,13 @@ export const createPurchaseOrderOperation = defineOperation({
 export const updatePurchaseOrderOperation = defineOperation({
   name: "update_purchase_order",
   description:
-    "Change a purchase order that is not received yet. Only the fields sent change; null clears a field. The currency is fixed once the order exists. orderedAt can be changed only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber and platform can change (order-locked-after-receipt otherwise).",
+    "Change a purchase order. Only the fields sent change; null clears a field. The currency is fixed. orderedAt can change only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber and platform can change (else order-locked-after-receipt).",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
     supplierId: z.string().min(1).optional().describe("Another supplier organization."),
     orderNumber: optionalText(
-      "The order number, unique in the workspace (duplicate-order-number otherwise)."
+      "The order number, unique in the workspace (else duplicate-order-number)."
     ).optional(),
     supplierOrderNumber: optionalText("The supplier's number for this order.").optional(),
     platform: optionalText("Marketplace it is bought through.").optional(),
@@ -339,7 +339,7 @@ export const updatePurchaseOrderOperation = defineOperation({
 export const deletePurchaseOrderOperation = defineOperation({
   name: "delete_purchase_order",
   description:
-    "Delete a purchase order with nothing received yet, with its items (order-locked-after-receipt once anything is received); a cancelled one too. The parts' planned and on-order quantities are put back; shopping list items its items were converted from count as planned again.",
+    "Delete a purchase order with nothing received yet (else order-locked-after-receipt), with its items; a cancelled one too. The parts' planned and on-order quantities are put back; shopping list items its items were converted from count as planned again.",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema }),
   output: z.object({ orderId: z.string().describe("The deleted order's id.") })
@@ -348,7 +348,7 @@ export const deletePurchaseOrderOperation = defineOperation({
 export const addPurchaseOrderItemOperation = defineOperation({
   name: "add_purchase_order_item",
   description:
-    "Add one item to a draft purchase order, or to an ordered one with nothing received yet (order-locked-after-receipt otherwise): a part (partId), or a free-text item (description). To add several parts, merging into the lines already there, use add_purchase_order_items.",
+    "Add one item to a draft purchase order, or to an ordered one with nothing received yet (else order-locked-after-receipt): a part (partId), or a free-text item (description). For several parts, merging into the lines there, use add_purchase_order_items.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -384,7 +384,7 @@ export const addPurchaseOrderItemsOperation = defineOperation({
 export const updatePurchaseOrderItemOperation = defineOperation({
   name: "update_purchase_order_item",
   description:
-    "Change an item of a draft purchase order, or of an ordered one with nothing received yet (order-locked-after-receipt otherwise). Only the fields sent change; null clears a field. When neither quantity nor a price is sent, the line total stays as it is; otherwise it becomes unit price × quantity unless lineNetTotal is sent.",
+    "Change an item of a draft purchase order, or of an ordered one with nothing received yet (else order-locked-after-receipt). Only the fields sent change; null clears a field. Without a quantity or price the line total stays; else it becomes unit price × quantity unless lineNetTotal is sent.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -399,7 +399,7 @@ export const updatePurchaseOrderItemOperation = defineOperation({
 export const removePurchaseOrderItemOperation = defineOperation({
   name: "remove_purchase_order_item",
   description:
-    "Remove an item from a draft purchase order, or from an ordered one with nothing received yet (order-locked-after-receipt otherwise); the part's planned or on-order quantity drops by it, and a shopping list item it was converted from counts as planned again.",
+    "Remove an item from a draft purchase order, or from an ordered one with nothing received yet (else order-locked-after-receipt); the part's planned or on-order quantity drops by it, and a shopping list item it was converted from counts as planned again.",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, itemId: itemIdSchema }),
   output: purchaseOrderSchema
@@ -458,7 +458,7 @@ export const markPurchaseOrderOrderedOperation = defineOperation({
 export const receivePurchaseOrderItemsOperation = defineOperation({
   name: "receive_purchase_order_items",
   description:
-    "Receive items of an ordered purchase order, in full or in part, into locations: each becomes a stock receipt with its unit cost (including its share of additional costs). Receiving more than outstanding puts it all into stock, spreads the line's cost over every unit and lists it in overDeliveries. When all is received the order becomes RECEIVED.",
+    "Receive items of an ordered purchase order, in full or in part, into locations: each becomes a stock receipt with its unit cost (including its share of additional costs). A quantity over the outstanding one all goes into stock, spreads the line's cost over every unit and is listed in overDeliveries. When all is received the order becomes RECEIVED.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -471,7 +471,7 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
             .string()
             .nullable()
             .describe(
-              "The storage location (not archived) to put a part item into, usually its partDefaultLocationId, or the workspace's defaultLocationId (get_workspace) when the part has none; null only for a free-text item."
+              "Where to put a part item (not archived): usually its partDefaultLocationId, else the workspace's defaultLocationId (get_workspace); null only for a free-text item."
             ),
           condition: z.enum(STOCK_CONDITIONS).nullish().describe("The pieces' condition; NEW when omitted.")
         })
@@ -484,7 +484,7 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
       .regex(DECIMAL_PATTERN)
       .nullish()
       .describe(
-        "A rate typed for this receipt (1 of the order's currency in the primary one), stored as MANUAL; else today's rate is used (exchange-rate-unavailable if none)."
+        "A rate for this receipt (1 of the order's currency in the primary one), stored as MANUAL; else today's rate (exchange-rate-unavailable if none)."
       ),
     requestId: requestIdSchema
   }),
@@ -535,7 +535,7 @@ export const closePurchaseOrderOperation = defineOperation({
 export const cancelPurchaseOrderOperation = defineOperation({
   name: "cancel_purchase_order",
   description:
-    "Cancel an ordered purchase order with nothing received (order-locked-after-receipt otherwise; close it instead): its whole quantity leaves the parts' on-order quantities and it becomes CANCELLED.",
+    "Cancel an ordered purchase order with nothing received (else order-locked-after-receipt; close it instead): its whole quantity leaves the parts' on-order quantities and it becomes CANCELLED.",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema }),
   output: purchaseOrderSchema
@@ -544,7 +544,7 @@ export const cancelPurchaseOrderOperation = defineOperation({
 export const revertPurchaseOrderToDraftOperation = defineOperation({
   name: "revert_purchase_order_to_draft",
   description:
-    "Put an ordered purchase order with nothing received yet back to draft (order-locked-after-receipt once anything is received): its order date is cleared and its parts move from on order back to planned.",
+    "Put an ordered purchase order with nothing received yet back to draft (else order-locked-after-receipt): its order date is cleared and its parts move from on order back to planned.",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema }),
   output: purchaseOrderSchema
@@ -624,7 +624,7 @@ export const searchSuppliersOperation = defineOperation({
 export const lookupSupplierItemOperation = defineOperation({
   name: "lookup_supplier_item",
   description:
-    "Look a part up at the workspace's active supplier integration (DigiKey or TME), by its catalog number, to get the supplier's catalog number (SKU). Answers ok false with a reason when there is no active integration, nothing is found, or the lookup fails.",
+    "Get the supplier's catalog number (SKU) of a part by its catalog number, from the workspace's active supplier (DigiKey or TME). Answers ok false with a reason when none is active, nothing is found, or the lookup fails.",
   permission: "purchase-orders:read",
   input: z.object({ id: partIdSchema }),
   output: z.object({

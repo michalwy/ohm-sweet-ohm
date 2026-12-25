@@ -10,14 +10,14 @@ import { defineOperation } from "@/server/api/operations";
  * tool that changes anything has a token that may write.
  */
 
-const ADMIN_ONLY = "Instance administrators only.";
+const ADMIN_ONLY = "Instance admins only.";
 
 const workspaceIdInput = z
   .string()
   .min(1)
   .max(64)
-  .describe("The workspace's id, from admin_list_workspaces or admin_list_users.");
-const userIdInput = z.string().min(1).max(64).describe("The user's id, from admin_list_users.");
+  .describe("From admin_list_workspaces or admin_list_users.");
+const userIdInput = z.string().min(1).max(64).describe("From admin_list_users.");
 const roleNamesInput = z
   .array(z.string().min(1).max(100))
   .min(1)
@@ -27,8 +27,8 @@ const roleNamesInput = z
 export const adminWorkspaceSummarySchema = z.object({
   id: z.string().describe("The workspace's id."),
   name: z.string().describe("The workspace's name."),
-  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>."),
-  createdAt: z.iso.datetime().describe("When the workspace was created (ISO 8601, UTC)."),
+  slug: z.string().describe("As in its URL /w/<slug>."),
+  createdAt: z.iso.datetime().describe("In UTC."),
   state: z
     .enum(["active", "archived", "deleting"])
     .describe("active; archived (restorable until deleted); deleting (permanent deletion scheduled, not restorable)."),
@@ -36,7 +36,7 @@ export const adminWorkspaceSummarySchema = z.object({
   deletionDueAt: z.iso
     .datetime()
     .nullable()
-    .describe("When an archived workspace is due for automatic deletion; null when it is not archived."),
+    .describe("When it is due for automatic deletion; null when not archived."),
   deletionScheduledAt: z.iso
     .datetime()
     .nullable()
@@ -56,7 +56,7 @@ export const adminWorkspaceSchema = adminWorkspaceSummarySchema.extend({
         deleted: z.boolean().describe("Whether the account is deleted (restorable; admin_restore_user)."),
         roles: z.array(z.string()).describe("The member's role names, sorted."),
         administers: z.boolean().describe("Whether one of the member's roles holds the administrator permission."),
-        joinedAt: z.iso.datetime().describe("When the member joined (ISO 8601, UTC).")
+        joinedAt: z.iso.datetime().describe("In UTC.")
       })
     )
     .describe("Every member, earliest first.")
@@ -101,7 +101,7 @@ export const adminRestoreWorkspaceOperation = defineOperation({
 
 export const adminDeleteWorkspaceOperation = defineOperation({
   name: "admin_delete_workspace",
-  description: `${ADMIN_ONLY} Permanently delete an archived workspace now, with everything in it — not restorable. Archive it first. confirmSlug must repeat the workspace's slug. The deletion runs in the background; the workspace shows state deleting until it is gone.`,
+  description: `${ADMIN_ONLY} Permanently delete an archived workspace now, with everything in it — not restorable. Archive it first. confirmSlug must repeat the workspace's slug. It runs in the background; the workspace shows state deleting until gone.`,
   permission: null,
   input: z.object({
     workspaceId: workspaceIdInput,
@@ -116,7 +116,7 @@ export const adminAttachUserOperation = defineOperation({
   permission: null,
   input: z.object({
     workspaceId: workspaceIdInput,
-    userId: userIdInput.optional().describe("The user's id, from admin_list_users. Give this or email."),
+    userId: userIdInput.optional().describe("From admin_list_users. Give this or email."),
     email: z.string().min(3).max(320).optional().describe("The account's email address, when userId is not given."),
     roleNames: roleNamesInput.default(["owner"]).describe("Role names of the workspace to give. Default [\"owner\"].")
   }),
@@ -133,7 +133,7 @@ export const adminSetMemberRolesOperation = defineOperation({
 
 export const adminDetachUserOperation = defineOperation({
   name: "admin_detach_user",
-  description: `${ADMIN_ONLY} Take an account out of a workspace. Refused when it would leave the workspace without a member who administers it (its last member included); archive or delete the workspace instead. Refused for an archived workspace. Nobody is notified.`,
+  description: `${ADMIN_ONLY} Take an account out of a workspace. Refused when nobody who administers the workspace would remain (its last member included; archive or delete it instead) and for an archived one. Nobody is notified.`,
   permission: null,
   input: z.object({ workspaceId: workspaceIdInput, userId: userIdInput }),
   output: adminWorkspaceSchema

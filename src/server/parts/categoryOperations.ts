@@ -17,14 +17,14 @@ export const partCategorySchema = z.object({
   isAssignable: z
     .boolean()
     .describe(
-      "Whether parts can be put in this category (true), or it only groups other categories (false, an organizational category)."
+      "Whether parts can be put in it; false: organizational, it only groups others."
     ),
   path: z
     .string()
-    .describe("The category's full path from the top, joined with \" » \", e.g. \"Passives » Resistors\".")
+    .describe("The full path from the top, e.g. \"Passives » Resistors\".")
 });
 
-const categoryIdInput = z.string().min(1).describe("The category's id, from get_part_category_tree.");
+const categoryIdInput = z.string().min(1).describe("From get_part_category_tree.");
 
 const parentIdInput = z
   .string()
@@ -52,7 +52,7 @@ export const createPartCategoryOperation = defineOperation({
     parentId: parentIdInput.optional(),
     isAssignable: z
       .boolean()
-      .describe("true for a category parts can be put in; false for an organizational one that only groups others.")
+      .describe("Whether parts can be put in it; false for an organizational one, which only groups others.")
   }),
   output: partCategorySchema
 });
@@ -60,7 +60,7 @@ export const createPartCategoryOperation = defineOperation({
 export const createPartCategoryPathOperation = defineOperation({
   name: "create_part_category_path",
   description:
-    "Create a whole path of categories at once, e.g. \"Passives/Resistors/SMD\": a segment that already exists at its place (same name, ignoring case) is reused, a missing one is created. Every segment but the last is made organizational — an existing one too; the last is assignable unless finalIsAssignable is false. Returns the last category of the path.",
+    "Create a whole path of categories at once, e.g. \"Passives/Resistors/SMD\": a segment that exists at its place (same name, ignoring case) is reused, a missing one created. Every segment but the last is made organizational, an existing one too; the last is assignable unless finalIsAssignable is false. Returns the last one.",
   permission: "part-categories:write",
   input: z.object({
     path: z.string().min(1).describe("Category names separated by \"/\", e.g. \"Passives/Resistors/SMD\"."),
@@ -70,7 +70,7 @@ export const createPartCategoryPathOperation = defineOperation({
     finalIsAssignable: z
       .boolean()
       .optional()
-      .describe("Whether parts can be put in the last category of the path; true when omitted.")
+      .describe("Whether parts can be put in the last one; true when omitted.")
   }),
   output: partCategorySchema
 });
@@ -78,18 +78,18 @@ export const createPartCategoryPathOperation = defineOperation({
 export const updatePartCategoryOperation = defineOperation({
   name: "update_part_category",
   description:
-    "Rename a part category, change whether parts can be put in it, or move it under another parent. Fields left out keep their current value.",
+    "Rename a part category, change whether parts can be put in it, or move it under another parent. Fields left out keep their value.",
   permission: "part-categories:write",
   input: z.object({
     categoryId: categoryIdInput,
     name: z.string().min(1).optional().describe("The new name."),
     parentId: parentIdInput
       .optional()
-      .describe("The new parent's id, or null to move it to the top level; omit to keep its parent. A category cannot move under itself or its own descendants."),
+      .describe("The new parent; null: the top level; omit to keep it. Not the category itself or a descendant."),
     isAssignable: z
       .boolean()
       .optional()
-      .describe("true for a category parts can be put in; false for an organizational one.")
+      .describe("Whether parts can be put in it; false: organizational.")
   }),
   output: partCategorySchema
 });
@@ -102,7 +102,7 @@ export const movePartCategoryOperation = defineOperation({
   input: z.object({
     categoryId: categoryIdInput,
     parentId: parentIdInput.describe(
-      "The new parent's id, or null for the top level. A category cannot move under itself or its own descendants."
+      "The new parent; null: the top level. Not the category itself or a descendant."
     )
   }),
   output: partCategorySchema

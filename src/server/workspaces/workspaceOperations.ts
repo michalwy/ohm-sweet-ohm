@@ -31,7 +31,7 @@ export const actorUserSchema = z.object({
 export const actorWorkspaceSummarySchema = z.object({
   id: z.string().describe("The workspace's id."),
   name: z.string().describe("The workspace's name."),
-  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>.")
+  slug: z.string().describe("As in its URL /w/<slug>.")
 });
 
 const permissionKeysSchema = z.array(z.enum(API_TOKEN_PERMISSION_KEYS));
@@ -39,7 +39,7 @@ const permissionKeysSchema = z.array(z.enum(API_TOKEN_PERMISSION_KEYS));
 export const whoamiOperation = defineOperation({
   name: "whoami",
   description:
-    "Who the caller is: the user it acts as, the workspaces this connection reaches and the permissions it holds in each (its own set intersected with the user's roles there). Every other call acts in one of these workspaces.",
+    "Who the caller is: the user it acts as, the workspaces this connection reaches and the permissions it holds in each (its own set intersected with the user's roles there). Every other call acts in one of them.",
   permission: null,
   input: z.object({}),
   output: z.object({
@@ -47,15 +47,15 @@ export const whoamiOperation = defineOperation({
     workspace: actorWorkspaceSummarySchema
       .nullable()
       .describe(
-        "The workspace a call without the workspace argument acts in: set when the connection reaches exactly one workspace, null when it reaches several."
+        "Where a call without the workspace argument acts: set when the connection reaches exactly one, null when several."
       ),
     permissions: permissionKeysSchema.describe(
-      "Permission keys the caller holds in that workspace, sorted; when workspace is null, the connection's own set before any role is applied. An operation needing a key the caller does not hold in the workspace of the call is refused."
+      "The keys the caller holds in that workspace, sorted; when workspace is null, the connection's own set before any role. A call needing a key not held in its workspace is refused."
     ),
     allWorkspaces: z
       .boolean()
       .describe(
-        "Whether the connection reaches every workspace of the user, including ones created or joined later; false when it reaches chosen workspaces."
+        "Whether it reaches every workspace of the user, also those created or joined later; false when it reaches chosen ones."
       ),
     workspaces: z
       .array(
@@ -63,7 +63,7 @@ export const whoamiOperation = defineOperation({
           permissions: permissionKeysSchema.describe("Permission keys the caller holds in this workspace, sorted.")
         })
       )
-      .describe("The active workspaces the connection reaches now, oldest membership first; name one in a call's workspace argument.")
+      .describe("The active workspaces it reaches now, oldest membership first; name one in a call's workspace argument.")
   })
 });
 
@@ -72,7 +72,7 @@ const supplierProviderSchema = z.enum(["DIGIKEY", "MOUSER", "TME"]);
 export const workspaceDetailsSchema = z.object({
   id: z.string().describe("The workspace's id."),
   name: z.string().describe("The workspace's name."),
-  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>."),
+  slug: z.string().describe("As in its URL /w/<slug>."),
   primaryCurrency: z
     .string()
     .describe("ISO 4217 code of the currency prices are reported in, e.g. \"EUR\"."),
@@ -85,15 +85,15 @@ export const workspaceDetailsSchema = z.object({
     .describe("Default tax rate in percent, as a decimal string (e.g. \"23\"); null when unset."),
   activeSupplierProvider: supplierProviderSchema
     .nullable()
-    .describe("The supplier catalogue used for part lookups; null when none is active."),
+    .describe("Used for part lookups; null when none is active."),
   defaultLocationId: z
     .string()
     .nullable()
     .describe(
-      "The workspace's default storage location: preselected where a part's own default location would be (receiving a purchase order, a build's output) when the part has none; null when unset."
+      "Preselected where a part's own default location would be (receiving a purchase order, a build's output) when the part has none; null when unset."
     ),
-  createdAt: z.iso.datetime().describe("When the workspace was created (ISO 8601, UTC)."),
-  updatedAt: z.iso.datetime().describe("When the workspace was last changed (ISO 8601, UTC).")
+  createdAt: z.iso.datetime().describe("In UTC."),
+  updatedAt: z.iso.datetime().describe("In UTC.")
 });
 
 export const getWorkspaceOperation = defineOperation({
@@ -112,39 +112,39 @@ const workspaceIdInput = z
 export const userWorkspaceSchema = z.object({
   id: z.string().describe("The workspace's id."),
   name: z.string().describe("The workspace's name."),
-  slug: z.string().describe("The workspace's slug, as in its URL /w/<slug>."),
+  slug: z.string().describe("As in its URL /w/<slug>."),
   primaryCurrency: z.string().describe("ISO 4217 code of the workspace's primary currency."),
   archivedAt: z.iso
     .datetime()
     .nullable()
-    .describe("When the workspace was archived (ISO 8601, UTC); null while it is active."),
+    .describe("In UTC; null while it is active."),
   deletionScheduledAt: z.iso
     .datetime()
     .nullable()
     .describe(
-      "When the workspace's permanent deletion was scheduled (ISO 8601, UTC); null when it is not. Such a workspace cannot be restored."
+      "When its permanent deletion was scheduled (UTC); null when it is not. It can then not be restored."
     ),
-  createdAt: z.iso.datetime().describe("When the workspace was created (ISO 8601, UTC)."),
+  createdAt: z.iso.datetime().describe("In UTC."),
   isTokenWorkspace: z
     .boolean()
     .describe(
-      "Whether a call without the workspace argument acts in this workspace: true only when the connection reaches this one workspace and no other."
+      "Whether a call without the workspace argument acts here: only when the connection reaches no other workspace."
     ),
   permissions: permissionKeysSchema.describe(
-    "Permission keys the caller holds in this workspace, sorted; empty where it cannot act (an archived workspace, or one the connection does not reach)."
+    "The keys the caller holds here, sorted; empty where it cannot act (archived, or not reached by the connection)."
   )
 });
 
 export const listWorkspacesOperation = defineOperation({
   name: "list_workspaces",
   description:
-    "List the user's workspaces, oldest membership first: for a connected app, the ones it was given access to; for a personal API token, every workspace of the user, though it acts only in its own (isTokenWorkspace). permissions says what the caller may do in each.",
+    "List the user's workspaces, oldest membership first: for a connected app, those it was given; for a personal API token, every one, though it acts only in its own (isTokenWorkspace). permissions says what the caller may do in each.",
   permission: "workspace:read",
   input: z.object({
     includeArchived: z
       .boolean()
       .optional()
-      .describe("Whether to include archived workspaces; only active ones when omitted.")
+      .describe("Also archived workspaces; only active ones when omitted.")
   }),
   output: z.object({
     items: z.array(userWorkspaceSchema).describe("The user's workspaces.")
@@ -154,7 +154,7 @@ export const listWorkspacesOperation = defineOperation({
 export const createWorkspaceOperation = defineOperation({
   name: "create_workspace",
   description:
-    "Create a new workspace owned by the user. A connection given access to all workspaces reaches it at once; one given chosen workspaces, or a personal API token, does not (the result's permissions are then empty).",
+    "Create a new workspace owned by the user. A connection given all workspaces reaches it at once; one given chosen ones, or a personal API token, does not (the result's permissions are then empty).",
   permission: "workspace:write",
   input: z.object({
     name: z.string().min(1).describe("The workspace's name; its URL slug is derived from it."),
@@ -192,7 +192,7 @@ export const restoreWorkspaceOperation = defineOperation({
 export const updateWorkspaceSettingsOperation = defineOperation({
   name: "update_workspace_settings",
   description:
-    "Change the settings of the workspace of the call: the ordering defaults, the default storage location and the supplier catalogue used for part lookups. Fields left out keep their value. Workspace administrators only (workspace-requires-admin).",
+    "Change the workspace's settings: ordering defaults, default storage location and the supplier catalogue used for part lookups. Fields left out keep their value. Workspace admins only (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({
     defaultPriceEntryMode: z
@@ -204,7 +204,7 @@ export const updateWorkspaceSettingsOperation = defineOperation({
       .nullable()
       .optional()
       .describe(
-        "Default tax rate in percent, as a decimal string from 0 up to (not including) 100, e.g. \"23\"; null clears it."
+        "Default tax rate in percent, from 0 to below 100, e.g. \"23\"; null clears it."
       ),
     activeSupplierProvider: supplierProviderSchema
       .optional()
@@ -215,7 +215,7 @@ export const updateWorkspaceSettingsOperation = defineOperation({
       .nullable()
       .optional()
       .describe(
-        "The workspace's default storage location, used when a part has no default location of its own: a location of this workspace that is not archived (invalid-default-location otherwise); null clears it."
+        "Used when a part has no default location of its own: a location of this workspace, not archived (else invalid-default-location); null clears it."
       )
   }),
   output: workspaceDetailsSchema
@@ -224,7 +224,7 @@ export const updateWorkspaceSettingsOperation = defineOperation({
 export const loadStarterDictionariesOperation = defineOperation({
   name: "load_starter_dictionaries",
   description:
-    "Add the starter dictionaries to the workspace of the call: categories, attributes, common manufacturers and suppliers, and extra units. Safe to repeat: nothing existing is duplicated or overwritten, and no parts or stock are added. Workspace administrators only (workspace-requires-admin).",
+    "Add the starter dictionaries: categories, attributes, common manufacturers and suppliers, extra units. Safe to repeat: nothing existing is duplicated or overwritten, no parts or stock are added. Workspace admins only (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({}),
   output: z.object({

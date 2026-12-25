@@ -4,7 +4,7 @@ import { DEFAULT_LIST_PAGE_SIZE, MAX_LIST_PAGE_SIZE } from "@/server/paginationL
 
 /** How the `pageSize` input is described, for the default page size a caller gets. */
 export function listPageSizeDescription(defaultPageSize: number) {
-  return `Items per page, 1–${MAX_LIST_PAGE_SIZE}; ${defaultPageSize} when omitted.`;
+  return `Items per page; ${defaultPageSize} when omitted.`;
 }
 
 /** The cursor-paging input every list operation shares (see `src/server/pagination.ts`). */
@@ -12,7 +12,7 @@ export const listPageInputShape = {
   cursor: z
     .string()
     .nullish()
-    .describe("The previous page's nextCursor; omit for the first page."),
+    .describe("The previous page's nextCursor; omit for the first."),
   pageSize: z
     .number()
     .int()
@@ -30,8 +30,8 @@ export function listPageOutputSchema<TItem extends z.ZodType>(item: TItem) {
     nextCursor: z
       .string()
       .nullable()
-      .describe("The cursor of the next page; null on the last."),
-    totalCount: z.number().int().describe("Items in the workspace before any filter."),
+      .describe("The next page's cursor; null on the last."),
+    totalCount: z.number().int().describe("Items before any filter."),
     filteredCount: z.number().int().describe("Items matching the filters.")
   });
 }

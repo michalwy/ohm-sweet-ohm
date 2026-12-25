@@ -24,12 +24,12 @@ const quantitySchema = z
 const entryTypeSchema = z
   .enum(INVENTORY_ENTRY_TYPES)
   .describe(
-    "RECEIPT: stock arrives at toLocationId. ISSUE: stock leaves fromLocationId. TRANSFER: stock moves from fromLocationId to toLocationId. ADJUSTMENT: a correction at toLocationId; a negative quantity lowers the stock there."
+    "RECEIPT: arrives at toLocationId. ISSUE: leaves fromLocationId. TRANSFER: from fromLocationId to toLocationId. ADJUSTMENT: a correction at toLocationId; a negative quantity lowers the stock."
   );
 
 const adjustmentReasonSchema = z
   .enum(INVENTORY_ADJUSTMENT_REASONS)
-  .describe("Why an adjustment changed the stock: LOST, DAMAGED, FOUND, STOCK_TAKE or OTHER.");
+  .describe("Why an adjustment changed the stock.");
 
 const conditionSchema = z.enum(STOCK_CONDITIONS);
 
@@ -53,11 +53,11 @@ export const inventoryEntrySchema = z.object({
   toLocationName: z.string().nullable().describe("That location's own name; null when none."),
   adjustmentReason: adjustmentReasonSchema
     .nullable()
-    .describe("Why an adjustment changed the stock (LOST, DAMAGED, FOUND, STOCK_TAKE, OTHER); null for any other movement."),
+    .describe("Why an adjustment changed the stock; null for any other movement."),
   unitCost: z.string().nullable().describe("Net cost per unit, primary currency; null when unknown."),
   costFromAverage: z.boolean().describe("unitCost is the part's average: the movement had no cost."),
   note: z.string().nullable().describe("The note recorded with the movement; null when none."),
-  createdAt: z.iso.datetime().describe("When the movement was recorded (ISO 8601, UTC)."),
+  createdAt: z.iso.datetime().describe("When it was recorded (UTC)."),
   authorName: z
     .string()
     .nullable()
@@ -66,7 +66,7 @@ export const inventoryEntrySchema = z.object({
     .object({
       rate: z.string().describe("1 currency in the primary currency."),
       currency: z.string().describe("The cost's currency."),
-      source: z.enum(["PROVIDER", "MANUAL"]).describe("PROVIDER (ECB reference rates) or MANUAL (typed by hand)."),
+      source: z.enum(["PROVIDER", "MANUAL"]).describe("PROVIDER: ECB reference rates; MANUAL: typed by hand."),
       date: z.string().describe("The day the rate is for, YYYY-MM-DD.")
     })
     .nullable()
@@ -96,7 +96,7 @@ export const inventoryEntrySchema = z.object({
 export const createInventoryEntryOperation = defineOperation({
   name: "create_inventory_entry",
   description:
-    "Record a stock movement of a part: receipt, issue, transfer or adjustment, at assignable, unarchived locations. Stock never goes below zero (insufficient-stock); an issue or negative adjustment cannot take stock a started build reserved (stock-reserved-by-build, details give the free quantity and builds); a transfer carries reservations along; fractions only for divisible parts. Stock brought in without a cost is valued at the average of its condition.",
+    "Record a stock movement of a part: receipt, issue, transfer or adjustment, at assignable, unarchived locations. Stock never goes below zero (insufficient-stock); an issue or negative adjustment cannot take stock reserved by a started build (stock-reserved-by-build, details give the free quantity and builds); a transfer carries reservations along; fractions only for divisible parts. Stock brought in without a cost is valued at the average of its condition.",
   permission: "inventory:write",
   input: z.object({
     partId: partIdSchema,
@@ -108,12 +108,12 @@ export const createInventoryEntryOperation = defineOperation({
       .string()
       .min(1)
       .nullish()
-      .describe("The source location: required for ISSUE and TRANSFER, absent otherwise."),
+      .describe("The source: required for ISSUE and TRANSFER, absent otherwise."),
     toLocationId: z
       .string()
       .min(1)
       .nullish()
-      .describe("The destination location: required for RECEIPT, TRANSFER and ADJUSTMENT, absent for ISSUE."),
+      .describe("The destination: required for RECEIPT, TRANSFER and ADJUSTMENT, absent for ISSUE."),
     condition: conditionSchema
       .nullish()
       .describe(
@@ -246,14 +246,14 @@ export const getStockValueReportOperation = defineOperation({
       .boolean()
       .optional()
       .describe(
-        "Also list, in every category and location, the parts that make up its value; false when omitted (the totals and the parts without cost are always returned)."
+        "Also list the parts that make up the value of every category and location; false when omitted (the totals and the parts without cost are always returned)."
       )
   }),
   output: z.object({
     currency: z.string().describe("The workspace's primary currency (ISO 4217) all values are in."),
     totalValue: z
       .string()
-      .describe("The value of all costed on-hand stock, rounded to 2 decimal places."),
+      .describe("All costed on-hand stock, rounded to 2 decimal places."),
     partCount: z.number().int().describe("How many parts with stock and an average cost are counted."),
     categories: z
       .array(
@@ -279,7 +279,7 @@ export const getStockValueReportOperation = defineOperation({
         })
       )
       .describe(
-        "One row per storage location directly holding costed stock (not rolled up into parent locations), highest value first."
+        "One row per location directly holding costed stock (not rolled up into parents), highest value first."
       ),
     partsWithoutCost: z
       .array(
@@ -292,7 +292,7 @@ export const getStockValueReportOperation = defineOperation({
           quantity: z.string().describe("The part's on-hand quantity, a decimal string.")
         })
       )
-      .describe("Parts that have stock but no average cost, so are left out of every value; by manufacturer and catalog number.")
+      .describe("Parts with stock but no average cost, left out of every value; by manufacturer and catalog number.")
   })
 });
 
@@ -324,7 +324,7 @@ function integritySection<T extends z.ZodType>(row: T, what: string) {
 export const getStockIntegrityReportOperation = defineOperation({
   name: "get_stock_integrity_report",
   description:
-    "Read-only check of the workspace's stored stock figures against the values recomputed from movements, orders, shopping lists and builds, only where they differ; plus other inconsistencies, one list for each: at most 500 rows, and the total of all. Workspace administrators only (workspace-requires-admin).",
+    "Where the workspace's stored stock figures differ from those recomputed from movements, orders, shopping lists and builds, plus other inconsistencies, one list for each: at most 500 rows, and the total of all. Workspace admins only (workspace-requires-admin).",
   permission: "workspace:read",
   input: z.object({}),
   output: z.object({
