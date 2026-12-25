@@ -17,7 +17,7 @@ import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from ".
 
 type ErrorBody = { code: string; message: string; details?: Record<string, string> };
 
-type BatchResult = { deleted: number; results: Array<{ id: string; ok: boolean; error?: ErrorBody }> };
+type BatchResult = { deleted: number; results: Array<{ index: number; id?: string; ok: boolean; error?: ErrorBody }> };
 
 type Answer = { status: number | null; body: BatchResult | null; error: ErrorBody | null };
 
@@ -129,17 +129,19 @@ for (const [adapter, call] of [
 
       assert.equal(body?.deleted, 2);
       assert.deepEqual(
-        body?.results.map(({ id, ok, error }) => [id, ok, error?.code ?? null, error?.details?.reason ?? null]),
+        body?.results.map(({ index, id, ok, error }) => [index, id ?? null, ok, error?.code ?? null, error?.details?.reason ?? null]),
         [
-          [first.id, true, null, null],
-          [stocked.id, false, "part-in-use", "stock-or-history"],
-          [emptied.id, false, "part-in-use", "stock-or-history"],
-          [listed.id, false, "part-in-use", "referenced"],
-          ["no-such-part", false, "part-not-found", null],
-          [foreign.id, false, "part-not-found", null],
-          [last.id, true, null, null]
+          [0, first.id, true, null, null],
+          [1, stocked.id, false, "part-in-use", "stock-or-history"],
+          [2, emptied.id, false, "part-in-use", "stock-or-history"],
+          [3, listed.id, false, "part-in-use", "referenced"],
+          [4, null, false, "part-not-found", null],
+          [5, null, false, "part-not-found", null],
+          [7, last.id, true, null, null]
         ]
       );
+      // An id that is no part of the workspace is never repeated, whoever sent it.
+      assert.ok(!JSON.stringify(body).includes(foreign.id));
       assert.match(body?.results[1]?.error?.details?.suggestion ?? "", /archive/i);
 
       const left = await prisma.part.findMany({

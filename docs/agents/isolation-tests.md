@@ -68,9 +68,7 @@ until it gets an entry:
   new name through `fresh("…")`. Need a record the fixture lacks? Create it in
   `createIsolationSide` and add its key to `WorkspaceIds`. A tool that acts for the user or the
   instance gets `byDesign("what it may see", …)`; a refusal code other than not-found or
-  permission-denied is listed in the probe's `refusals` with the reason. An operation that answers one
-  result per id it was sent says why in `notFoundResults` (`delete_parts`, #687): the id of a bare
-  `part-not-found` result is then not taken for a leak, and everything else in the answer still is;
+  permission-denied is listed in the probe's `refusals` with the reason;
 - **a server action** — add `name: probe(module.action, ({ id }, workspaceSlug) => [ … ])` to
   `actionProbes.ts` under its file (`userProbe` for one that names no workspace). Set
   `notInOwnWorkspace` for one that would destroy the fixture when run in A (archive, reset), and

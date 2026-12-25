@@ -457,7 +457,8 @@ export const deletePartsOperation = defineOperation({
     results: z
       .array(
         z.object({
-          id: z.string(),
+          index: z.number().int(),
+          id: z.string().optional().describe("Absent when not found."),
           ok: z.boolean(),
           // Loose, as in `create_parts`: `details` passes as the single call gives it.
           error: z.looseObject({ code: z.string(), message: z.string() }).optional().describe("As delete_part's.")

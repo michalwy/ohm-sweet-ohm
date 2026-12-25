@@ -171,7 +171,9 @@ export const deletePartImplementation = implementOperation(deletePartOperation, 
 /**
  * Up to 50 parts in one call (#687). Each runs as its own `delete_part` call, with the same checks,
  * made when its turn comes, and the same errors, so a refused part leaves the others to be deleted.
- * An id sent twice is handled once.
+ * An id sent twice is handled once. A result names its part by the position in the list sent, and by
+ * its id too, unless the part was not found: an answer never repeats an id that is no part of the
+ * workspace, so the isolation suite can take any such id for a leak.
  */
 export const deletePartsImplementation = implementOperation(
   deletePartsOperation,
@@ -179,11 +181,24 @@ export const deletePartsImplementation = implementOperation(
     const results = [];
     let deleted = 0;
 
-    for (const id of new Set(input.ids)) {
+    for (const [index, id] of input.ids.entries()) {
+      if (input.ids.indexOf(id) !== index) {
+        continue;
+      }
+
       const outcome = await executeOperation(actor, deletePartImplementation, { id });
 
       deleted += outcome.ok ? 1 : 0;
-      results.push(outcome.ok ? { id, ok: true } : { id, ok: false, error: outcome.error });
+      results.push(
+        outcome.ok
+          ? { index, id, ok: true }
+          : {
+              index,
+              ...(outcome.error.code === "part-not-found" ? {} : { id }),
+              ok: false,
+              error: outcome.error
+            }
+      );
     }
 
     return { deleted, results };

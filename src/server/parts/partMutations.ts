@@ -546,6 +546,8 @@ export type PartDeletionPreview = {
   part: { manufacturerName: string; catalogNumber: string; stock: string; unitSymbol: string } | null;
   /** Why `deletePartForActor` would refuse it; null when nothing known stands in its way. */
   refusal: "not-found" | PartInUseError["reason"] | null;
+  /** BOM lines pinned to it: they do not stop its deletion, which clears their pin. */
+  pinnedBomLines: number;
 };
 
 /**
@@ -569,14 +571,15 @@ export async function previewPartDeletions(
       manufacturer: { select: { name: true } },
       unit: { select: { symbol: true } },
       currentStock: true,
-      // The records whose foreign key to the part is RESTRICT.
+      // The records whose foreign key to the part is RESTRICT, and the BOM lines pinned to it.
       _count: {
         select: {
           ...stockOrHistorySelect._count.select,
           shoppingListItems: true,
           purchaseOrderItems: true,
           buildLineAllocations: true,
-          buildDesignatorAssignments: true
+          buildDesignatorAssignments: true,
+          pinnedByBomLineItems: true
         }
       },
       assembledByDesign: { select: { id: true } }
@@ -588,7 +591,7 @@ export async function previewPartDeletions(
     const part = partsById.get(id);
 
     if (!part) {
-      return { id, part: null, refusal: "not-found" };
+      return { id, part: null, refusal: "not-found", pinnedBomLines: 0 };
     }
 
     const referenced =
@@ -606,7 +609,8 @@ export async function previewPartDeletions(
         stock: part.currentStock.toString(),
         unitSymbol: part.unit.symbol
       },
-      refusal: hasStockOrHistory(part) ? "stock-or-history" : referenced ? "referenced" : null
+      refusal: hasStockOrHistory(part) ? "stock-or-history" : referenced ? "referenced" : null,
+      pinnedBomLines: part._count.pinnedByBomLineItems
     };
   });
 }
