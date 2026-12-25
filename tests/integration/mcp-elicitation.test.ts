@@ -375,12 +375,12 @@ describe("MCP elicitation (#357)", () => {
   describe("deleting several parts at once (#687)", () => {
     type DeleteResult = {
       deleted: number;
-      results: Array<{ id: string; ok: boolean; error?: { code: string; details?: Record<string, string> } }>;
+      results: Array<{ index: number; id?: string; ok: boolean; error?: { code: string; details?: Record<string, string> } }>;
     };
 
     const outcomes = (result: unknown) =>
-      ((result as { structuredContent?: DeleteResult }).structuredContent?.results ?? []).map(({ id, ok, error }) => [
-        id,
+      ((result as { structuredContent?: DeleteResult }).structuredContent?.results ?? []).map(({ index, id, ok, error }) => [
+        id ?? index,
         ok ? "deleted" : (error?.details?.reason ?? error?.code)
       ]);
 
@@ -505,11 +505,53 @@ describe("MCP elicitation (#357)", () => {
         `${await lineOf(listed!)}: used by a purchase order, shopping list, design or build`
       ]);
       assert.deepEqual(outcomes(result), [
-        [foreign.id, "part-not-found"],
+        [0, "part-not-found"],
         [listed!.id, "referenced"],
         [free!.id, "deleted"]
       ]);
       assert.equal((await partsLeft([foreign])).size, 1);
+
+      await client.close();
+    });
+
+    test("the question says how many BOM lines lose their pin", async () => {
+      const { workspace, token } = await setup("elicit-parts-pinned");
+      const [output, twice, once, free] = await seedParts(workspace.id, 4);
+      const design = await prisma.design.create({
+        data: {
+          workspaceId: workspace.id,
+          name: "Board",
+          outputPartId: output!.id,
+          revisions: { create: { workspaceId: workspace.id, revisionNumber: 1 } }
+        },
+        include: { revisions: true }
+      });
+
+      for (const [index, part] of [twice, twice, once].entries()) {
+        await prisma.bomLineItem.create({
+          data: {
+            workspaceId: workspace.id,
+            revisionId: design.revisions[0]!.id,
+            pinnedPartId: part!.id,
+            designators: `U${index + 1}`,
+            quantity: 1
+          }
+        });
+      }
+
+      const asked: Asked = [];
+      const client = await connect(token, { revision: "2026-07-28", answer: decline }, asked);
+
+      await client.callTool({ name: "delete_parts", arguments: { ids: [twice!.id, once!.id, free!.id] } });
+
+      assert.deepEqual(
+        asked[0]?.message.split("\n").filter((line) => line.startsWith("- ")),
+        [
+          `${await lineOf(twice!)}; 2 BOM lines are pinned to it and lose the pin`,
+          `${await lineOf(once!)}; 1 BOM line is pinned to it and loses the pin`,
+          await lineOf(free!)
+        ]
+      );
 
       await client.close();
     });
@@ -656,7 +698,7 @@ describe("MCP elicitation (#357)", () => {
       assert.equal((result.structuredContent as DeleteResult).deleted, 0);
       assert.deepEqual(outcomes(result), [
         [stocked.id, "stock-or-history"],
-        ["no-such-part", "part-not-found"]
+        [1, "part-not-found"]
       ]);
 
       await client.close();

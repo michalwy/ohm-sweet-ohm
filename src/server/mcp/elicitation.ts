@@ -324,7 +324,7 @@ function partDeletionMessage(deletable: readonly PartDeletionPreview[], refused:
     `OhmSweetOhm: Delete ${count}. This cannot be undone. Go ahead?`,
     "",
     "Will be deleted:",
-    ...deletable.map((preview) => `- ${describePart(preview)}`)
+    ...deletable.map((preview) => `- ${describePart(preview)}${describePins(preview)}`)
   ];
 
   if (refused.length > 0) {
@@ -336,6 +336,17 @@ function partDeletionMessage(deletable: readonly PartDeletionPreview[], refused:
   }
 
   return lines.join("\n");
+}
+
+/** Deleting a part unpins the BOM lines pinned to it, which the user should know before agreeing. */
+function describePins({ pinnedBomLines }: PartDeletionPreview) {
+  if (pinnedBomLines === 0) {
+    return "";
+  }
+
+  return pinnedBomLines === 1
+    ? "; 1 BOM line is pinned to it and loses the pin"
+    : `; ${pinnedBomLines} BOM lines are pinned to it and lose the pin`;
 }
 
 /** One line, whatever a name holds: a line break in it could pass for another part of the list. */

@@ -112,52 +112,10 @@ function variantsOf(spec: ProbeSpec, a: IsolationSide, b: IsolationSide): Varian
 
 const REFUSAL = /(^|-)not-found$|^permission-denied$/;
 
-/**
- * An answer without the ids that its "not found" results repeat from the call (`notFoundResults`).
- * A result is `{ id, ok: false, error }` with the generic not-found error and no other field: one
- * that says anything more about the part keeps its id, and so fails the check. Over MCP the answer
- * comes twice, as an object and as its text; both are treated alike.
- */
-function withoutNotFoundIds(body: unknown, sentIds: unknown): unknown {
-  const sent = new Set(sentIds as string[]);
-  const refusal = JSON.stringify({ code: "part-not-found", message: "The operation failed: part not found." });
-  const strip = (answer: { results: Array<{ id: string; ok: boolean; error?: unknown }> }) => ({
-    ...answer,
-    results: answer.results.map((result) =>
-      sent.has(result.id) &&
-      Object.keys(result).sort().join() === "error,id,ok" &&
-      result.ok === false &&
-      JSON.stringify(result.error) === refusal
-        ? { ok: result.ok, error: result.error }
-        : result
-    )
-  });
-  const answer = body as Partial<{
-    results: Array<{ id: string; ok: boolean }>;
-    structuredContent: { results: Array<{ id: string; ok: boolean }> };
-    content: Array<{ type: string; text: string }>;
-  }>;
-
-  if (answer.results) {
-    return strip({ ...answer, results: answer.results });
-  }
-
-  if (answer.structuredContent && answer.content) {
-    return {
-      ...answer,
-      structuredContent: strip(answer.structuredContent),
-      content: answer.content.map((block) => ({ ...block, text: strip(JSON.parse(block.text)) }))
-    };
-  }
-
-  return body;
-}
-
 /** The problems of one answer: B's identifiers in it, or a refusal that did not reach the lookup. */
 function judge(where: string, spec: ProbeSpec, variant: Variant, outcome: Outcome): string[] {
   const problems: string[] = [];
-  const body = spec.notFoundResults ? withoutNotFoundIds(outcome.body, variant.input.ids) : outcome.body;
-  const leaked = findSecrets(body, world.secrets);
+  const leaked = findSecrets(outcome.body, world.secrets);
 
   if (leaked.length > 0) {
     problems.push(
