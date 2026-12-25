@@ -20,7 +20,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { createPart, deletePart, setPartArchived, updatePart } from "@/server/parts/createPart";
-import type { RefusedAttributeValue } from "@/server/parts/partMutations";
+import type { RefusedAttributeValue, UnitChange } from "@/server/parts/partMutations";
 import { toPartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
   PART_LIFECYCLE_STATUSES,
@@ -248,6 +248,9 @@ type Copy = {
   archiveInsteadBody: string;
   archiveInsteadReferencedBody: string;
   archiveInsteadConfirm: string;
+  unitChangeTitle: string;
+  unitChangeBody: string;
+  unitChangeConfirm: string;
   saveChanges: string;
   close: string;
   quantity: string;
@@ -572,6 +575,11 @@ export function PartsListClient({
   const [partToArchiveInstead, setPartToArchiveInstead] =
     useState<PartsListItem | null>(null);
   const [archiveInsteadIsReferenced, setArchiveInsteadIsReferenced] = useState(false);
+  // The part dialog's submit that changes the unit of a part with stock, until confirmed (#709).
+  const [unitChangeToConfirm, setUnitChangeToConfirm] = useState<{
+    change: UnitChange;
+    formData: FormData;
+  } | null>(null);
   const [partForStockDialog, setPartForStockDialog] = useState<PartsListItem | null>(
     null
   );
@@ -960,8 +968,13 @@ export function PartsListClient({
         submit: getPartFormErrorMessage(copy, "database-unavailable")
       });
     },
-    onSuccess: async (result) => {
+    onSuccess: async (result, formData) => {
       if (!result.ok) {
+        if (result.unitChange) {
+          setUnitChangeToConfirm({ change: result.unitChange, formData });
+          return;
+        }
+
         const nextErrors = getPartFormErrors(copy, result.error, result.refusedValues);
         setDialogFieldErrors(nextErrors);
         const firstErrorTab = getFirstTabWithErrors(nextErrors);
@@ -2961,7 +2974,7 @@ export function PartsListClient({
         onConfirm={confirmDeletePart}
       />
 
-      <ArchiveInsteadDialog
+      <ConfirmationDialog
         body={archiveInsteadIsReferenced ? copy.archiveInsteadReferencedBody : copy.archiveInsteadBody}
         cancelLabel={copy.cancel}
         closeLabel={copy.close}
@@ -2975,6 +2988,7 @@ export function PartsListClient({
               )
             : ""
         }
+        titleId="archive-instead-dialog-title"
         open={Boolean(partToArchiveInstead)}
         onCancel={() => setPartToArchiveInstead(null)}
         onConfirm={() => {
@@ -2985,6 +2999,35 @@ export function PartsListClient({
           setEditingPart(null);
           closeDialog(partDialogRef.current);
           handleSetPartArchived(partToArchiveInstead, true);
+        }}
+      />
+
+      <ConfirmationDialog
+        body={
+          unitChangeToConfirm
+            ? copy.unitChangeBody.replace(
+                /\{(stock|unit|newUnit)\}/g,
+                (_, name: keyof UnitChange) => unitChangeToConfirm.change[name]
+              )
+            : ""
+        }
+        cancelLabel={copy.cancel}
+        closeLabel={copy.close}
+        confirmLabel={copy.unitChangeConfirm}
+        isPending={updatePartMutation.isPending}
+        title={copy.unitChangeTitle}
+        titleId="unit-change-dialog-title"
+        open={Boolean(unitChangeToConfirm)}
+        onCancel={() => setUnitChangeToConfirm(null)}
+        onConfirm={() => {
+          if (!unitChangeToConfirm) {
+            return;
+          }
+
+          const { formData } = unitChangeToConfirm;
+          formData.set("confirmUnitChange", "true");
+          setUnitChangeToConfirm(null);
+          updatePartMutation.mutate(formData);
         }}
       />
 
@@ -3076,13 +3119,14 @@ export function PartsListClient({
  * Offers archiving a part whose deletion was refused because it has stock or stock movement
  * history (#410): such a part can only be archived, which hides it and keeps its history.
  */
-function ArchiveInsteadDialog({
+function ConfirmationDialog({
   body,
   cancelLabel,
   closeLabel,
   confirmLabel,
   isPending,
   title,
+  titleId,
   open,
   onCancel,
   onConfirm
@@ -3093,13 +3137,14 @@ function ArchiveInsteadDialog({
   confirmLabel: string;
   isPending: boolean;
   title: string;
+  titleId: string;
   open: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
-  function closeArchiveDialog() {
+  function closeConfirmationDialog() {
     closeDialog(dialogRef.current);
     onCancel();
   }
@@ -3126,10 +3171,10 @@ function ArchiveInsteadDialog({
       ref={dialogRef}
       closeLabel={closeLabel}
       title={title}
-      titleId="archive-instead-dialog-title"
+      titleId={titleId}
       widthClassName="w-[min(32rem,calc(100vw-3rem))]"
       onClose={onCancel}
-      onCloseClick={closeArchiveDialog}
+      onCloseClick={closeConfirmationDialog}
     >
       <DialogBody>
         <p className="text-sm leading-6 text-[var(--color-text-secondary)]">{body}</p>
@@ -3139,7 +3184,7 @@ function ArchiveInsteadDialog({
           data-dialog-initial-focus
           disabled={isPending}
           type="button"
-          onClick={closeArchiveDialog}
+          onClick={closeConfirmationDialog}
         >
           {cancelLabel}
         </DialogSecondaryButton>

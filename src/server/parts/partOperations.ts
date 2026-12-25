@@ -414,6 +414,12 @@ export const updatePartOperation = defineOperation({
     catalogNumber: partWriteFields.catalogNumber.optional(),
     manufacturerName: partWriteFields.manufacturerName.optional(),
     unitId: partWriteFields.unitId.optional(),
+    confirmUnitChange: z
+      .boolean()
+      .optional()
+      .describe(
+        "true, once the user agrees, for a new unitId on a part with stock: the number stays (100 pcs become 100 m). Else unit-change-not-confirmed."
+      ),
     description: partWriteFields.description.optional(),
     primaryCategoryId: partWriteFields.primaryCategoryId.optional(),
     secondaryCategoryId: partWriteFields.secondaryCategoryId.optional(),

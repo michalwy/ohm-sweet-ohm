@@ -114,7 +114,7 @@
   "src/server/parts/categoryActions.ts#createPartCategoryPathFromForm": {"0":"FormData"},
   "src/server/parts/categoryActions.ts#deletePartCategoryFromForm": {"0":"FormData"},
   "src/server/parts/categoryActions.ts#updatePartCategoryFromForm": {"0":"FormData"},
-  "src/server/parts/createPart.ts form fields": {"catalogNumber":"field","defaultLocationId":"field","description":"field","divisible":"field","id":"field","isArchived":"field","lifecycleStatus?":"field","manufacturerName":"field","minimumStock?":"field","primaryCategoryId":"field","replacedById?":"field","secondaryCategoryId":"field","supplierMatchingPayload":"field","unitId":"field","workspaceSlug":"field"},
+  "src/server/parts/createPart.ts form fields": {"catalogNumber":"field","confirmUnitChange?":"field","defaultLocationId":"field","description":"field","divisible":"field","id":"field","isArchived":"field","lifecycleStatus?":"field","manufacturerName":"field","minimumStock?":"field","primaryCategoryId":"field","replacedById?":"field","secondaryCategoryId":"field","supplierMatchingPayload":"field","unitId":"field","workspaceSlug":"field"},
   "src/server/parts/createPart.ts#createPart": {"0":"FormData"},
   "src/server/parts/createPart.ts#deletePart": {"0":"FormData"},
   "src/server/parts/createPart.ts#setPartArchived": {"0":"FormData"},
