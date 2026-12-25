@@ -10,7 +10,7 @@ import {
 } from "@/server/integrations/credentialEncryption";
 
 /**
- * The one way to a workspace's supplier credentials (#715, ADR 0052): nothing else reads or writes the
+ * The one way to a workspace's supplier credentials (#715, ADR 0053): nothing else reads or writes the
  * two columns, so nothing can take an encrypted value for the credential itself.
  */
 

@@ -13,7 +13,7 @@ import {
 
 /**
  * The part of the migration step that brings the stored supplier credentials to what the settings ask
- * for (#715, ADR 0052): encrypted with the current secret, or as entered when there is none. So the
+ * for (#715, ADR 0053): encrypted with the current secret, or as entered when there is none. So the
  * same step turns encryption on, moves to another secret and turns encryption off.
  *
  * It connects as the migration role, like the rest of the step, because it goes through every

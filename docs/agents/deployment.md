@@ -90,7 +90,7 @@ commands; this file has the rules.
   get the role the same way, from their start command; without Docker, run `pnpm migrate` once
   before `pnpm dev`.
 
-- **Supplier credentials** (#715, ADR 0052): `OSO_SUPPLIER_CREDENTIALS_SECRET` encrypts them, without it they are
+- **Supplier credentials** (#715, ADR 0053): `OSO_SUPPLIER_CREDENTIALS_SECRET` encrypts them, without it they are
   stored as entered, and the migration step rewrites what is stored to what the settings ask for. The web
   process and the migration step need the setting; the worker never reads a credential. Two copies with
   different settings run side by side in every roll-out, so a new secret is given as

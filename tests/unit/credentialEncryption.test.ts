@@ -18,7 +18,7 @@ const keysOf = (secret?: string, other?: string) =>
 const entered = { clientId: "client-żółw", clientSecret: "secret:with/odd+chars=" };
 const place = { workspaceId: "workspace-a", provider: "DIGIKEY" as const };
 
-describe("the settings (ADR 0052)", () => {
+describe("the settings (ADR 0053)", () => {
   test("neither is needed; empty counts as not set", () => {
     assert.deepEqual(keysOf(), { current: null, readable: [] });
     assert.deepEqual(keysOf("", "  "), { current: null, readable: [] });
@@ -41,7 +41,7 @@ describe("the settings (ADR 0052)", () => {
   });
 });
 
-describe("a workspace's credentials as they are stored (ADR 0052)", () => {
+describe("a workspace's credentials as they are stored (ADR 0053)", () => {
   test("without a secret they stay as entered", () => {
     const stored = sealCredentials(entered, keysOf(), place);
 

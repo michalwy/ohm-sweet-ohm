@@ -25,7 +25,7 @@ import {
 } from "../../src/server/integrations/tme";
 
 /**
- * Supplier credentials at rest (#715, ADR 0052). In the serial suites because the rewrite goes through
+ * Supplier credentials at rest (#715, ADR 0053). In the serial suites because the rewrite goes through
  * every workspace of the database: next to it, another file's credentials would stop being readable.
  */
 
