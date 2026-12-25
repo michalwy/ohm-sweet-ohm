@@ -1,6 +1,7 @@
 "use server";
 
 import { toActionErrorCode } from "@/server/actionErrors";
+import { parseActionInput } from "@/server/api/actionInput";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import {
   addAdditionalCost,
@@ -34,6 +35,7 @@ import {
   updateOrderItem,
   updatePurchaseOrder
 } from "@/server/purchase-orders/purchaseOrderMutations";
+import { getExchangeRateOperation } from "@/server/purchase-orders/purchaseOrderOperations";
 import { returnItem, type ReturnItemInput } from "@/server/purchase-orders/purchaseOrderReturns";
 import {
   assertDay,
@@ -511,8 +513,9 @@ export async function getExchangeRateForWorkspace(input: {
   try {
     // It may fetch the provider's rate and cache it, so it needs write access (#411).
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
-    assertDay(input.date);
-    const resolved = await resolveExchangeRate(context.workspace.id, input.from, input.to, input.date);
+    const { from, to, date } = parseActionInput(getExchangeRateOperation, input);
+    assertDay(date);
+    const resolved = await resolveExchangeRate(context.workspace.id, from, to, date);
     return success(
       resolved ? { rate: resolved.rate.toString(), source: resolved.source, rateDate: resolved.date } : null
     );
