@@ -18,7 +18,9 @@ import {
   openDialog
 } from "@/app/dialog-shell";
 import type { PermissionKey } from "@/server/access-control/permissions";
-import { createApiTokenAction, revokeApiTokenAction } from "@/server/api-tokens/apiTokenActions";
+import { usePageRenewal } from "@/app/page-renewal-provider";
+import { PAGE_BUILD, PAGE_TOO_OLD } from "@/lib/pageBuild";
+import { issueApiTokenAction, revokeApiTokenAction } from "@/server/api-tokens/apiTokenActions";
 import type { ApiTokenAccess } from "@/server/api-tokens/apiTokenPermissions";
 import type { ApiTokenStatus, ApiTokenSummary } from "@/server/api-tokens/apiTokens";
 
@@ -266,10 +268,16 @@ function CreateApiTokenDialog({
   const [error, setError] = useState<string | null>(null);
   const [createdValue, setCreatedValue] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const renewal = usePageRenewal();
 
   const mutation = useMutation({
-    mutationFn: createApiTokenAction,
+    mutationFn: issueApiTokenAction,
     onSuccess: (result) => {
+      if (!result.ok && result.error === PAGE_TOO_OLD) {
+        renewal.saveRefusedAsTooOld();
+        return;
+      }
+
       if (!result.ok) {
         setError(errorMessage(copy, result.error));
         return;
@@ -315,7 +323,8 @@ function CreateApiTokenDialog({
       access,
       permissions: access === "custom" ? customPermissions : [],
       expiresAt:
-        expiry === null ? null : new Date(Date.now() + expiry * 24 * 60 * 60 * 1000).toISOString()
+        expiry === null ? null : new Date(Date.now() + expiry * 24 * 60 * 60 * 1000).toISOString(),
+      pageBuild: PAGE_BUILD
     });
   }
 
@@ -353,7 +362,7 @@ function CreateApiTokenDialog({
       >
         <DialogBody className="space-y-3">
           <p className="text-sm leading-6 text-[var(--color-text-secondary)]">{copy.createdBody}</p>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2" data-shown-once>
             <input
               readOnly
               value={createdValue}

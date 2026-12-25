@@ -4,6 +4,7 @@ import "server-only";
 
 import { revalidatePath } from "next/cache";
 
+import { isPageOfThisBuild, PAGE_TOO_OLD } from "@/lib/pageBuild";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { FEEDBACK_STATUSES, type FeedbackStatus } from "@/server/feedback/feedbackPolicy";
 
@@ -171,12 +172,18 @@ export async function detachUserAction(input: {
   );
 }
 
-export async function createInvitationAction(
-  note: string
-): Promise<AdminActionResult<{ invitation: SignUpInvitationSummary; url: string }>> {
-  return revalidateOnSuccess(
-    await createInvitationAs(await sessionUserId(), typeof note === "string" && note.trim() ? note : null)
-  );
+/** The link is shown only once, so a page of another build is refused first (#688). */
+export async function createSignUpInvitationAction(input: {
+  note: string;
+  pageBuild: string;
+}): Promise<AdminActionResult<{ invitation: SignUpInvitationSummary; url: string }>> {
+  if (!isPageOfThisBuild(input?.pageBuild)) {
+    return { ok: false, error: PAGE_TOO_OLD };
+  }
+
+  const note = typeof input.note === "string" && input.note.trim() ? input.note : null;
+
+  return revalidateOnSuccess(await createInvitationAs(await sessionUserId(), note));
 }
 
 export async function revokeInvitationAction(invitationId: string): Promise<AdminActionResult<{ id: string }>> {

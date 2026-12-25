@@ -134,6 +134,10 @@ action is called by pages of the release before**:
   then refused before anything runs. `tests/unit/serverActionInputs.test.ts` fails on such a change and
   says how to write its record again after one that is fine. It cannot see a changed meaning: that is yours.
 - A field an open page reads from an answer stays for one release after the new code stopped using it.
+- **An action whose answer is shown only once (a token, a link) takes the page's build and refuses another one before
+  it makes anything** (`isPageOfThisBuild`, `src/lib/pageBuild.ts`; #688): after a save that marks pages as changed or
+  renews the session's cookie, a page of another build loads again in full, and the answer is gone. What shows it is
+  under `data-shown-once`, so the page does not renew itself meanwhile. `tests/integration/shown-once.test.ts` has them all.
 - No inline server actions: the key behind the ids is public (`next.config.mjs`).
 
 In the browser, `useQuery` and `useMutation` bring the rest: repeated reads, a notice for a failed save that

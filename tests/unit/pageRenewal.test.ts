@@ -160,3 +160,12 @@ describe("a call that fails (#676)", () => {
     assert.equal(await openPage({ build: "old" }).renewal.broke(), false);
   });
 });
+
+describe("a save that shows something only once (#688)", () => {
+  test("refused as too old, it says so and never reloads", () => {
+    const { page, renewal } = openPage({ build: "new" });
+    renewal.saveRefusedAsTooOld();
+    assert.deepEqual(page.notices, ["page-too-old"]);
+    assert.equal(page.reloads, 0);
+  });
+});

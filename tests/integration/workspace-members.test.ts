@@ -21,12 +21,13 @@ import {
   cancelWorkspaceInvitationAction,
   declineWorkspaceInvitation,
   getWorkspaceMembersForSettings,
-  inviteWorkspaceMemberAction,
+  inviteMemberAction,
   removeWorkspaceMemberAction,
   setWorkspaceMemberRolesAction
 } from "../../src/server/members/memberActions";
 import { findInvitationByToken, listInvitationsForUser } from "../../src/server/members/workspaceInvitations";
 import { listWorkspaceMembers } from "../../src/server/members/workspaceMembers";
+import { PAGE_BUILD } from "../../src/lib/pageBuild";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 import { runInRequest } from "./isolation/requestScope";
 import { prisma } from "./ownerPrisma";
@@ -437,13 +438,13 @@ describe("workspace members on the screen (#58)", () => {
 
     const denied = { ok: false, error: "workspace-permission-denied" };
     assert.deepEqual(
-      await asReader(() => inviteWorkspaceMemberAction({ workspaceSlug, email: "screen@example.test", roles: ["reader"] })),
+      await asReader(() => inviteMemberAction({ workspaceSlug, email: "screen@example.test", roles: ["reader"], pageBuild: PAGE_BUILD })),
       denied
     );
     assert.deepEqual(await asReader(() => setWorkspaceMemberRolesAction({ workspaceSlug, userId: reader.user.id, roles: ["owner"] })), denied);
     assert.deepEqual(await asReader(() => removeWorkspaceMemberAction({ workspaceSlug, userId: owner.user.id })), denied);
 
-    const invited = await asOwner(() => inviteWorkspaceMemberAction({ workspaceSlug, email: "screen@example.test", roles: ["reader"] }));
+    const invited = await asOwner(() => inviteMemberAction({ workspaceSlug, email: "screen@example.test", roles: ["reader"], pageBuild: PAGE_BUILD }));
     assert.ok(invited.ok);
     tokenFromUrl(invited.data.url);
     const invitation = await prisma.workspaceInvitation.findFirstOrThrow({ where: { workspaceId: workspace.id } });

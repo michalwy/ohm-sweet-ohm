@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { adminCopy as copy } from "@/app/admin/admin-copy";
 import { adminTableClass, adminTdClass, adminThClass } from "@/app/admin/admin-table-classes";
 import { usePageRenewal } from "@/app/page-renewal-provider";
-import { createInvitationAction, revokeInvitationAction } from "@/server/admin/adminActions";
+import { PAGE_BUILD, PAGE_TOO_OLD } from "@/lib/pageBuild";
+import { createSignUpInvitationAction, revokeInvitationAction } from "@/server/admin/adminActions";
 
 const buttonClass =
   "inline-flex min-h-9 w-fit items-center justify-center rounded-md border border-[var(--color-action-primary)] bg-[var(--color-action-primary)] px-3 py-1.5 text-sm font-semibold text-white transition hover:border-[var(--color-action-primary-hover)] hover:bg-[var(--color-action-primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-action-focus)] focus:ring-offset-2 disabled:opacity-60";
@@ -40,7 +41,12 @@ export function InvitationsPanel({ invitations }: { invitations: InvitationRow[]
     setCopied(false);
     startTransition(async () => {
       try {
-        const result = await createInvitationAction(note);
+        const result = await createSignUpInvitationAction({ note, pageBuild: PAGE_BUILD });
+
+        if (!result.ok && result.error === PAGE_TOO_OLD) {
+          renewal.saveRefusedAsTooOld();
+          return;
+        }
 
         if (!result.ok) {
           setError(copy.errors[result.error] ?? copy.errors.unavailable);
@@ -111,7 +117,7 @@ export function InvitationsPanel({ invitations }: { invitations: InvitationRow[]
       </form>
 
       {link ? (
-        <div className="grid gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3">
+        <div className="grid gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3" data-shown-once>
           <p className="text-sm font-medium">{copy.invitationLinkOnce}</p>
           <div className="flex items-center gap-2">
             <input className={`${inputClass} font-mono text-xs`} readOnly type="text" value={link} />

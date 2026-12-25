@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 
+import { isPageOfThisBuild, PAGE_TOO_OLD } from "@/lib/pageBuild";
 import { toActionErrorCode } from "@/server/actionErrors";
 import { parseActionInput } from "@/server/api/actionInput";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
@@ -54,11 +55,17 @@ export async function getWorkspaceMembersForSettings(input: {
   });
 }
 
-export async function inviteWorkspaceMemberAction(input: {
+/** The link is shown only once, so a page of another build is refused first (#688). */
+export async function inviteMemberAction(input: {
   workspaceSlug: string;
   email: string;
   roles: string[];
+  pageBuild: string;
 }): Promise<MemberActionResult<{ email: string; url: string | null }>> {
+  if (!isPageOfThisBuild(input.pageBuild)) {
+    return { ok: false, error: PAGE_TOO_OLD };
+  }
+
   return run(async () => {
     const parsed = parseActionInput(inviteWorkspaceMemberOperation, { email: input.email, roles: input.roles });
     const actor = await getAuthorizedSessionActor(input.workspaceSlug, inviteWorkspaceMemberOperation.permission);
