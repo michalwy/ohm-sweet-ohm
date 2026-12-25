@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { DesignsClient } from "@/app/designs-client";
+import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
@@ -11,6 +12,7 @@ import { getDesignsForWorkspace } from "@/server/designs/designs";
 export const dynamic = "force-dynamic";
 
 const copy = {
+  ...partLifecycleCopy,
   configureList: "Configure list",
   visibleColumns: "Visible columns",
   newDesign: "New design",

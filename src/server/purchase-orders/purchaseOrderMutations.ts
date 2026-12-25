@@ -23,6 +23,7 @@ import {
   getListPageSize,
   type ListPage
 } from "@/server/pagination";
+import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 import { computeAllocatedUnitCosts } from "@/lib/purchaseOrderCostAllocation";
 import {
   amountFigures,
@@ -55,6 +56,8 @@ export type PurchaseOrderItem = {
   partCatalogNumber: string | null;
   partDescription: string | null;
   manufacturerName: string | null;
+  /** The part's status now, not when it was added (#634); null for a free-text item too. */
+  partLifecycleStatus: PartLifecycleStatus | null;
   description: string | null;
   sourceShoppingListItemId: string | null;
   quantity: string;
@@ -589,6 +592,7 @@ export async function getPurchaseOrderDetail(
               catalogNumber: true,
               description: true,
               defaultLocationId: true,
+              lifecycleStatus: true,
               manufacturer: { select: { name: true } }
             }
           }
@@ -656,6 +660,7 @@ export async function getPurchaseOrderDetail(
       partCatalogNumber: item.part?.catalogNumber ?? null,
       partDescription: item.part?.description ?? null,
       manufacturerName: item.part?.manufacturer.name ?? null,
+      partLifecycleStatus: item.part?.lifecycleStatus ?? null,
       description: item.description,
       sourceShoppingListItemId: item.sourceShoppingListItemId,
       // Plain notation (never 1e-8), so a form that sends it back sends a plain decimal (#456).

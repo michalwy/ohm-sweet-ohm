@@ -35,15 +35,15 @@ export const attributeSchema = z.object({
     .describe("The options of a CHOICE attribute, sorted; empty for other types.")
 });
 
-const attributeIdInput = z.string().min(1).describe("The attribute's id, as list_attributes returns it.");
+const attributeIdInput = z.string().min(1).describe("The attribute's id, from list_attributes.");
 const categoryIdInput = z
   .string()
   .min(1)
-  .describe("The category's id, as get_part_category_tree returns it.");
+  .describe("The category's id, from get_part_category_tree.");
 const optionIdInput = z
   .string()
   .min(1)
-  .describe("The choice option's id, as list_attributes returns it in choiceOptions.");
+  .describe("The choice option's id, from list_attributes in choiceOptions.");
 
 const defaultValueInput = z
   .string()

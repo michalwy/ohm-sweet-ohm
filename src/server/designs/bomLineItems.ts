@@ -4,6 +4,7 @@ import { authorizeWorkspacePermission } from "@/server/access-control/authorize"
 import { Prisma } from "@/generated/prisma/client";
 import { workspaceDb } from "@/server/db/prisma";
 import { parseDesignatorRange } from "@/lib/designators";
+import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 import { readPlainDecimal } from "@/lib/plainDecimal";
 import { STORED_DECIMAL_PLACES } from "@/server/numbers";
 import {
@@ -62,7 +63,12 @@ export type BomLineItemSummary = {
   notes: string | null;
   category: { id: string; name: string } | null;
   /** `isArchived`: the pinned part is archived, so the line matches nothing (#431). */
-  pinnedPart: { id: string; catalogNumber: string; isArchived: boolean } | null;
+  pinnedPart: {
+    id: string;
+    catalogNumber: string;
+    isArchived: boolean;
+    lifecycleStatus: PartLifecycleStatus | null;
+  } | null;
   matchers: BomMatcherSummary[];
   matchCount: number;
 };
@@ -311,7 +317,9 @@ export async function getBomLineItems({
       notes: true,
       pinnedPartId: true,
       category: { select: { id: true, name: true } },
-      pinnedPart: { select: { id: true, catalogNumber: true, isArchived: true } },
+      pinnedPart: {
+        select: { id: true, catalogNumber: true, isArchived: true, lifecycleStatus: true }
+      },
       matchers: {
         select: {
           id: true,

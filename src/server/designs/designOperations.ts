@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { defineOperation } from "@/server/api/operations";
+import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
 import { shoppingListSchema } from "@/server/shopping-lists/shoppingListOperations";
 
 /**
@@ -26,7 +27,7 @@ const attributeTypeSchema = z
 const notesSchema = z
   .string()
   .nullable()
-  .describe("Free-text notes; surrounding spaces are trimmed, and empty or null clears them.");
+  .describe("Free-text notes, trimmed; empty or null clears them.");
 
 const targetQuantitySchema = z.number().int().min(1).describe("How many units of the design to build.");
 
@@ -121,7 +122,8 @@ export const bomLineItemSchema = z.object({
       catalogNumber: z.string().describe("Its catalog number."),
       isArchived: z
         .boolean()
-        .describe("True when the pinned part is archived: archived parts never match, so the line matches nothing.")
+        .describe("True when the pinned part is archived: archived parts never match, so the line matches nothing."),
+      lifecycleStatus: partLifecycleStatusSchema
     })
     .nullable()
     .describe("The part the line is pinned to; null when it matches by category and attributes."),

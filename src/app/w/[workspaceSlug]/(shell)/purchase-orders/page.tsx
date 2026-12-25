@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { PurchaseOrdersClient } from "@/app/purchase-orders-client";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
@@ -12,6 +13,7 @@ import { getStorageLocations } from "@/server/inventory/locationMutations";
 export const dynamic = "force-dynamic";
 
 const copy = {
+  ...partLifecycleCopy,
   newOrder: "New order",
   newOrderTitle: "New purchase order",
   editOrderTitle: "Edit purchase order",

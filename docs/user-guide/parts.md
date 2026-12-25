@@ -81,8 +81,10 @@ You set it yourself: nothing fills it in or changes it for you.
 
 A part that is not recommended for new designs (**NRND** for short), in its last time buy or obsolete
 carries a mark beside its catalog number in the parts list and on the part details panel, which also
-shows the status in full. The mark is information only: such a part can still be used in BOMs, builds,
-shopping lists and purchase orders.
+shows the status in full. The same mark stands beside the part on a
+[BOM line pinned to it](designs.md#parts-going-out-of-production) and on the items of shopping lists and
+purchase orders; it always shows the status the part has now. The mark is information only: such a part
+can still be used in BOMs, builds, shopping lists and purchase orders.
 
 The parts list's **Lifecycle** filter (one of the optional filters) shows the parts with one status, or
 those whose status is **Unknown**. Through the API and MCP it is the part's `lifecycleStatus`:

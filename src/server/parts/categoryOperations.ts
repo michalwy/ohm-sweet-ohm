@@ -24,7 +24,7 @@ export const partCategorySchema = z.object({
     .describe("The category's full path from the top, joined with \" » \", e.g. \"Passives » Resistors\".")
 });
 
-const categoryIdInput = z.string().min(1).describe("The category's id, as get_part_category_tree returns it.");
+const categoryIdInput = z.string().min(1).describe("The category's id, from get_part_category_tree.");
 
 const parentIdInput = z
   .string()

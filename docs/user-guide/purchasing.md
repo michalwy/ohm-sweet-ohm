@@ -23,6 +23,11 @@ Shopping list items can also be added directly from a Design's **Shortage analys
 2. Click **Add item**, search for a part by catalog number or description, set a quantity, and save.
 3. Items show an **On order** badge when they have been included in a purchase order. The badge shows the order number (e.g. **On order: #PO-2026-001**) when available, or the supplier name as a fallback.
 
+An item whose part is not recommended for new designs, in its last time buy or obsolete shows the part's
+[lifecycle status](parts.md#lifecycle-status) beside it, as it is now. The mark blocks nothing: the part
+can still be listed, and converted to an order. Through the API and MCP each item carries it as
+`partLifecycleStatus`.
+
 ### Adding Multiple Items At Once
 
 Click **Add multiple items** (next to **Add item** in the detail panel) to open the part picker wizard. This is a two-step flow:
@@ -167,6 +172,11 @@ the search box finds it too. The platform can be changed at any time, also after
 
 1. Click an order row to open the detail panel on the right.
 2. Click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. Editing an item in the dialog keeps the supplier SKU it has.
+
+An item whose part is not recommended for new designs, in its last time buy or obsolete shows the part's
+[lifecycle status](parts.md#lifecycle-status) beside it, as it is now. The mark blocks nothing: the part
+can still be ordered. Through the API and MCP each item carries it as
+`partLifecycleStatus`.
 
 ### Adding Multiple Items At Once
 
