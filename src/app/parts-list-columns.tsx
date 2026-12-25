@@ -16,6 +16,8 @@ import {
 } from "@/app/parts-list-sort-utils";
 import { EmptyCell } from "@/app/list-table-cell";
 import { BooleanIndicator } from "@/app/boolean-indicator";
+import { PartLifecycleBadge, type PartLifecycleBadgeLabels } from "@/app/part-lifecycle-badge";
+import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 
 // A stock/quantity column shows nothing for an absent value *or* a numeric zero, so an empty
 // shelf reads as blank rather than a noisy "0".
@@ -58,6 +60,9 @@ export type PartsListColumnsCopy = PartsListCategoriesCopy & {
   unarchivePart?: string;
   /** Shown beside an archived part's catalog number (#410). */
   archivedBadge?: string;
+  /** Names of the lifecycle statuses, for the mark beside the catalog number (#628). */
+  lifecycleStatusLabels?: Record<PartLifecycleStatus, string>;
+  lifecycleBadgeLabels?: PartLifecycleBadgeLabels;
   addToPurchaseOrder?: string;
   addToShoppingList?: string;
 };
@@ -414,6 +419,13 @@ export function buildPartsListColumns(
             <span className="rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)]">
               {copy.archivedBadge}
             </span>
+          ) : null}
+          {copy.lifecycleStatusLabels && copy.lifecycleBadgeLabels ? (
+            <PartLifecycleBadge
+              badgeLabels={copy.lifecycleBadgeLabels}
+              labels={copy.lifecycleStatusLabels}
+              status={row.original.lifecycleStatus}
+            />
           ) : null}
         </span>
       )

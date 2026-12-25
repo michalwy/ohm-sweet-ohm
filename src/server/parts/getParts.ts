@@ -15,6 +15,11 @@ import {
 } from "@/server/pagination";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import type { PartArchivedFilter } from "@/server/parts/partArchivedFilters";
+import {
+  PART_LIFECYCLE_UNKNOWN,
+  toPartLifecycleFilter,
+  type PartLifecycleStatus
+} from "@/lib/partLifecycle";
 import { parseNumberValue, parseQuantityValue } from "@/lib/quantityParsing";
 
 export type PartsListItem = {
@@ -30,6 +35,8 @@ export type PartsListItem = {
   divisible: boolean;
   /** The minimum stock (#415); null when the part has none. */
   minimumStock: string | null;
+  /** Whether the manufacturer still makes it (#628); null when unknown. */
+  lifecycleStatus: PartLifecycleStatus | null;
   valueDisplayValue: string | null;
   primaryCategoryId: string | null;
   primaryCategoryPath: string | null;
@@ -78,6 +85,8 @@ export type PartsListFilters = {
    * parts that are not (no minimum, or at or above it); anything else: no filter.
    */
   lowStockFilter?: string | null;
+  /** One lifecycle status, or `PART_LIFECYCLE_UNKNOWN` for parts without one (#628); else no filter. */
+  lifecycleFilter?: string | null;
   /** Per-attribute filter values keyed by attributeId.
    *  Value format: text string for TEXT, serialized NumericFilter for NUMBER/QUANTITY,
    *  "true"/"false" for BOOLEAN, choiceOptionId or FILTER_NONE_SENTINEL for CHOICE. */
@@ -451,6 +460,7 @@ const partListSelect = {
   isArchived: true,
   divisible: true,
   minimumStock: true,
+  lifecycleStatus: true,
   manufacturer: {
     select: {
       name: true,
@@ -976,6 +986,7 @@ function mapPartListItem({
     isArchived: part.isArchived,
     divisible: part.divisible,
     minimumStock: part.minimumStock?.toString() ?? null,
+    lifecycleStatus: part.lifecycleStatus,
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId
@@ -1268,6 +1279,13 @@ function getPartsListWhere({
     conditions.push({ lowStockGapQty: { gt: 0 } });
   } else if (filters.lowStockFilter === "false") {
     conditions.push({ OR: [{ lowStockGapQty: null }, { lowStockGapQty: { lte: 0 } }] });
+  }
+
+  const lifecycleFilter = toPartLifecycleFilter(filters.lifecycleFilter);
+  if (lifecycleFilter) {
+    conditions.push({
+      lifecycleStatus: lifecycleFilter === PART_LIFECYCLE_UNKNOWN ? null : lifecycleFilter
+    });
   }
 
   return {

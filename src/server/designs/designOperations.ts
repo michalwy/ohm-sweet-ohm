@@ -68,7 +68,7 @@ const matcherInputSchema = z.object({
   rawValue: z
     .string()
     .describe(
-      'The value as typed in the UI: text, a number, a quantity with its unit (e.g. "10k" or "10kΩ"), "true"/"false" for BOOLEAN, or a choice option\'s label for CHOICE.'
+      'The value as typed in the UI: text, a number, a quantity ("10k", "10kΩ"), "true"/"false", or a choice option\'s label.'
     )
 });
 

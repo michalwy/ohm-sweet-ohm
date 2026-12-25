@@ -181,6 +181,10 @@ function getPartFormFields(formData: FormData): PartFields | null {
     // Left out of the form, the minimum stays as it is; sent empty, it is cleared (#415).
     minimumStock: formData.has("minimumStock")
       ? getOptionalFormValue(formData, "minimumStock")
+      : undefined,
+    // The same for the lifecycle status: sent empty, it is unknown again (#628).
+    lifecycleStatus: formData.has("lifecycleStatus")
+      ? getOptionalFormValue(formData, "lifecycleStatus")
       : undefined
   };
 }
@@ -358,6 +362,7 @@ async function getPartListItem({
         isArchived: true,
         divisible: true,
         minimumStock: true,
+        lifecycleStatus: true,
         primaryCategoryId: true,
         secondaryCategoryId: true,
         defaultLocation: {
@@ -411,6 +416,7 @@ async function getPartListItem({
     isArchived: part.isArchived,
     divisible: part.divisible,
     minimumStock: part.minimumStock?.toString() ?? null,
+    lifecycleStatus: part.lifecycleStatus,
     valueDisplayValue: valueAttributeId
       ? attributeValues.find(
           (attributeValue) => attributeValue.attributeId === valueAttributeId

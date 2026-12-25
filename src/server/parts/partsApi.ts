@@ -46,6 +46,7 @@ export const listPartsImplementation = implementOperation(
       locationFilterId: input.locationId,
       stockQuantityFilter: input.stockFilter,
       archivedFilter: input.archived,
+      lifecycleFilter: input.lifecycleStatus,
       attributeFilters: toAttributeFilterRecord(input.attributeFilters)
     });
 
@@ -70,6 +71,7 @@ export const createPartImplementation = implementOperation(
       defaultLocationId: emptyToNull(input.defaultLocationId),
       divisible: input.divisible,
       minimumStock: input.minimumStock,
+      lifecycleStatus: input.lifecycleStatus,
       attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
       supplierMatching: input.supplierMatching
         ? await toSupplierMatchingPayload(actor, input.supplierMatching)
@@ -145,6 +147,7 @@ export const updatePartImplementation = implementOperation(
       defaultLocationId: optionalEmptyToNull(input.defaultLocationId),
       divisible: input.divisible,
       minimumStock: input.minimumStock,
+      lifecycleStatus: input.lifecycleStatus,
       attributeValues: { values: toAttributeValueMap(input.attributeValues), mode: "patch" },
       isArchived: input.isArchived
     });

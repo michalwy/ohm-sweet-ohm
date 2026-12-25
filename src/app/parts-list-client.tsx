@@ -22,6 +22,13 @@ import { createPortal } from "react-dom";
 import { createPart, deletePart, setPartArchived, updatePart } from "@/server/parts/createPart";
 import { toPartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
+  PART_LIFECYCLE_STATUSES,
+  PART_LIFECYCLE_UNKNOWN,
+  toPartLifecycleFilter,
+  type PartLifecycleStatus
+} from "@/lib/partLifecycle";
+import { PartLifecycleBadge, type PartLifecycleBadgeLabels } from "@/app/part-lifecycle-badge";
+import {
   getSupplierPartAttributesForWorkspace,
   searchSupplierPartsForWorkspace
 } from "@/server/integrations/supplierActions";
@@ -283,6 +290,13 @@ type Copy = {
   minimumStockPlaceholder: string;
   minimumStockHint: string;
   invalidMinimumStock: string;
+  lifecycle: string;
+  lifecycleHint: string;
+  lifecycleUnknown: string;
+  lifecycleAny: string;
+  invalidLifecycleStatus: string;
+  lifecycleStatusLabels: Record<PartLifecycleStatus, string>;
+  lifecycleBadgeLabels: PartLifecycleBadgeLabels;
   filterBelowMinimum: string;
   partHasFractionalStock: string;
   partPinnedByFractionalBomLine: string;
@@ -384,7 +398,7 @@ type ListPage<TItem> = {
 };
 
 type PartDialogTab = "details" | "attributes";
-type PartFormField = "catalogNumber" | "manufacturerName" | "unitId" | "divisible" | "minimumStock" | "primaryCategoryId" | "secondaryCategoryId" | "submit" | "delete";
+type PartFormField = "catalogNumber" | "manufacturerName" | "unitId" | "divisible" | "minimumStock" | "lifecycleStatus" | "primaryCategoryId" | "secondaryCategoryId" | "submit" | "delete";
 type PartFormErrors = Partial<Record<PartFormField, string>>;
 type MatchingDialogState = {
   provider: SupplierProviderKey;
@@ -491,6 +505,7 @@ export function PartsListClient({
   const [dialogDivisible, setDialogDivisible] = useState(false);
   const [dialogDivisibleTouched, setDialogDivisibleTouched] = useState(false);
   const [dialogMinimumStock, setDialogMinimumStock] = useState("");
+  const [dialogLifecycleStatus, setDialogLifecycleStatus] = useState("");
   const [dialogPrimaryCategoryId, setDialogPrimaryCategoryId] = useState("");
   const [dialogSecondaryCategoryId, setDialogSecondaryCategoryId] = useState("");
   const [dialogDefaultLocationId, setDialogDefaultLocationId] = useState("");
@@ -686,6 +701,33 @@ export function PartsListClient({
         defaultVisible: false
       },
       {
+        // Whether the manufacturer still makes the part, or that it is not known (#628).
+        id: "lifecycle",
+        label: copy.lifecycle,
+        type: "select",
+        urlParam: "lifecycle",
+        defaultVisible: false,
+        renderControl: ({ value, onChange, disabled: controlDisabled }) => (
+          <label className="grid gap-1.5 text-sm font-medium text-[var(--color-text-secondary)]">
+            {copy.lifecycle}
+            <select
+              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+              disabled={controlDisabled ?? false}
+              value={toPartLifecycleFilter(value) ?? ""}
+              onChange={(event) => onChange(event.currentTarget.value)}
+            >
+              <option value="">{copy.lifecycleAny}</option>
+              {PART_LIFECYCLE_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {copy.lifecycleStatusLabels[status]}
+                </option>
+              ))}
+              <option value={PART_LIFECYCLE_UNKNOWN}>{copy.lifecycleUnknown}</option>
+            </select>
+          </label>
+        )
+      },
+      {
         // Archived parts are hidden unless this filter asks for them (#410).
         id: "archived",
         label: copy.filterByArchived,
@@ -733,7 +775,7 @@ export function PartsListClient({
     // workspaceAttributes are the actual data deps; including all filter def inline functions would
     // cause re-renders on every render — useMemo stabilizes the array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, copy.filterBelowMinimum, copy.filterByArchived, copy.archivedFilterActive, copy.archivedFilterArchived, copy.archivedFilterAll, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
+    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, copy.filterBelowMinimum, copy.lifecycle, copy.lifecycleAny, copy.lifecycleUnknown, copy.lifecycleStatusLabels, copy.filterByArchived, copy.archivedFilterActive, copy.archivedFilterArchived, copy.archivedFilterAll, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
   );
 
   const {
@@ -901,6 +943,7 @@ export function PartsListClient({
       setEditingPart(result.part);
       setDialogDescription(result.part.description ?? "");
       setDialogMinimumStock(result.part.minimumStock ?? "");
+      setDialogLifecycleStatus(result.part.lifecycleStatus ?? "");
       setDialogManufacturerName(result.part.manufacturerName);
       setDialogActiveTab("details");
       setDialogAttributeValues(getPartAttributeValueState(result.part));
@@ -1011,6 +1054,7 @@ export function PartsListClient({
       setDialogDivisible(part.divisible);
       setDialogDivisibleTouched(true);
       setDialogMinimumStock(part.minimumStock ?? "");
+      setDialogLifecycleStatus(part.lifecycleStatus ?? "");
       setDialogPrimaryCategoryId(part.primaryCategoryId ?? "");
       setDialogSecondaryCategoryId(part.secondaryCategoryId ?? "");
       setDialogDefaultLocationId(part.defaultLocationId ?? "");
@@ -1032,6 +1076,7 @@ export function PartsListClient({
       setDialogDivisible(false);
       setDialogDivisibleTouched(false);
       setDialogMinimumStock("");
+      setDialogLifecycleStatus("");
       setDialogPrimaryCategoryId(defaultPrimaryCategoryId);
       setDialogSecondaryCategoryId("");
       setDialogDefaultLocationId("");
@@ -1070,6 +1115,8 @@ export function PartsListClient({
       archivePart: copy.archivePart,
       unarchivePart: copy.unarchivePart,
       archivedBadge: copy.archivedBadge,
+      lifecycleStatusLabels: copy.lifecycleStatusLabels,
+      lifecycleBadgeLabels: copy.lifecycleBadgeLabels,
       addToPurchaseOrder: copy.addToPurchaseOrder,
       addToShoppingList: copy.addToShoppingList
     },
@@ -1193,6 +1240,7 @@ export function PartsListClient({
       setDialogDivisible(part.divisible);
       setDialogDivisibleTouched(true);
       setDialogMinimumStock(part.minimumStock ?? "");
+      setDialogLifecycleStatus(part.lifecycleStatus ?? "");
       setDialogPrimaryCategoryId(part.primaryCategoryId ?? "");
       setDialogSecondaryCategoryId(part.secondaryCategoryId ?? "");
       setDialogDefaultLocationId(part.defaultLocationId ?? "");
@@ -1526,6 +1574,7 @@ export function PartsListClient({
     formData.set("unitId", dialogUnitId);
     formData.set("divisible", dialogDivisible ? "true" : "false");
     formData.set("minimumStock", dialogMinimumStock.trim());
+    formData.set("lifecycleStatus", dialogLifecycleStatus);
     formData.set("description", dialogDescription);
     formData.set("primaryCategoryId", dialogPrimaryCategoryId);
     formData.set("secondaryCategoryId", dialogSecondaryCategoryId);
@@ -1906,7 +1955,14 @@ export function PartsListClient({
               </>
             }
             title={
-              <span className="font-mono">{selectedPart.catalogNumber}</span>
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <span className="font-mono">{selectedPart.catalogNumber}</span>
+                <PartLifecycleBadge
+                  badgeLabels={copy.lifecycleBadgeLabels}
+                  labels={copy.lifecycleStatusLabels}
+                  status={selectedPart.lifecycleStatus}
+                />
+              </span>
             }
             width={detailsPanelWidth}
             onClose={closePartDetails}
@@ -1971,6 +2027,14 @@ export function PartsListClient({
                     {copy.minimumStock}:
                   </span>{" "}
                   {selectedPart.minimumStock}
+                </p>
+              ) : null}
+              {selectedPart.lifecycleStatus !== null ? (
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  <span className="font-semibold text-[var(--color-text-primary)]">
+                    {copy.lifecycle}:
+                  </span>{" "}
+                  {copy.lifecycleStatusLabels[selectedPart.lifecycleStatus]}
                 </p>
               ) : null}
               <section className="grid gap-2">
@@ -2371,6 +2435,11 @@ export function PartsListClient({
                     onMinimumStockChange={(value) => {
                       setDialogMinimumStock(value);
                       clearPartFieldError(setDialogFieldErrors, "minimumStock");
+                    }}
+                    lifecycleStatus={dialogLifecycleStatus}
+                    onLifecycleStatusChange={(value) => {
+                      setDialogLifecycleStatus(value);
+                      clearPartFieldError(setDialogFieldErrors, "lifecycleStatus");
                     }}
                     manufacturerSuggestions={currentManufacturerSuggestions}
                     partCategories={partCategories}
@@ -3111,6 +3180,10 @@ function getPartFormErrors(copy: Copy, error: string): PartFormErrors {
     return { minimumStock: copy.invalidMinimumStock };
   }
 
+  if (error === "invalid-lifecycle-status") {
+    return { lifecycleStatus: copy.invalidLifecycleStatus };
+  }
+
   if (error === "secondary-without-primary") {
     return { secondaryCategoryId: copy.secondaryWithoutPrimary };
   }
@@ -3151,6 +3224,7 @@ function getFirstTabWithErrors(errors: PartFormErrors): PartDialogTab | null {
     errors.manufacturerName ||
     errors.unitId ||
     errors.minimumStock ||
+    errors.lifecycleStatus ||
     errors.primaryCategoryId ||
     errors.secondaryCategoryId
   ) {
@@ -3267,6 +3341,8 @@ function PartDetailsFields({
   onDivisibleChange,
   minimumStock,
   onMinimumStockChange,
+  lifecycleStatus,
+  onLifecycleStatusChange,
   manufacturerSuggestions,
   partCategories,
   primaryCategoryId,
@@ -3302,6 +3378,8 @@ function PartDetailsFields({
   onDivisibleChange: (divisible: boolean) => void;
   minimumStock: string;
   onMinimumStockChange: (minimumStock: string) => void;
+  lifecycleStatus: string;
+  onLifecycleStatusChange: (lifecycleStatus: string) => void;
   manufacturerSuggestions: ManufacturerSuggestion[];
   partCategories: PartCategoryListItem[];
   primaryCategoryId: string;
@@ -3761,6 +3839,31 @@ function PartDetailsFields({
         </label>
         <p className={`text-xs ${errors.minimumStock ? "text-[var(--color-error)]" : "text-[var(--color-text-muted)]"}`}>
           {errors.minimumStock ?? copy.minimumStockHint}
+        </p>
+      </div>
+      <div className="grid gap-1">
+        <label
+          className="grid gap-1.5 text-sm font-medium text-[var(--color-text-secondary)]"
+          htmlFor="part-dialog-lifecycle-status"
+        >
+          {copy.lifecycle}
+          <select
+            className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] w-72"
+            disabled={disabled}
+            id="part-dialog-lifecycle-status"
+            value={lifecycleStatus}
+            onChange={(event) => onLifecycleStatusChange(event.currentTarget.value)}
+          >
+            <option value="">{copy.lifecycleUnknown}</option>
+            {PART_LIFECYCLE_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {copy.lifecycleStatusLabels[status]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className={`text-xs ${errors.lifecycleStatus ? "text-[var(--color-error)]" : "text-[var(--color-text-muted)]"}`}>
+          {errors.lifecycleStatus ?? copy.lifecycleHint}
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3">

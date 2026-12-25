@@ -49,7 +49,7 @@ const defaultValueInput = z
   .string()
   .nullable()
   .describe(
-    "The default value parts get, written as in the app (e.g. \"4.7k\" or \"4.7 kΩ\" for a QUANTITY, \"yes\" for a BOOLEAN, an option's label for a CHOICE); null for no default."
+    "The default value parts get, as typed in the app (e.g. \"4.7k\" or \"4.7 kΩ\", \"yes\", a choice option's label); null for none."
   );
 
 const attributeConfigurationEntryInput = z.object({

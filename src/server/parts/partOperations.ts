@@ -5,6 +5,7 @@ import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
 import { supplierMatchingInputSchema } from "@/server/integrations/supplierOperations";
 import { partArchivedFilters } from "@/server/parts/partArchivedFilters";
+import { PART_LIFECYCLE_STATUSES, partLifecycleFilters } from "@/lib/partLifecycle";
 
 /**
  * Parts in the API and MCP (#277): `list_parts`, `get_part`, `create_part`, `update_part` and
@@ -18,7 +19,7 @@ const decimalString = (what: string) =>
   z
     .string()
     .nullable()
-    .describe(`${what}, as a decimal string in the part's unit (e.g. "12" or "0.5").`);
+    .describe(`${what}, a decimal string.`);
 
 export const partAttributeValueSchema = z.object({
   attributeId: z.string().describe("The attribute's id."),
@@ -45,10 +46,14 @@ export const partSchema = linkedRecord("part", z.object({
       "Takes fractional quantities."
     ),
   minimumStock: decimalString("Minimum stock; null for none"),
+  lifecycleStatus: z
+    .enum(PART_LIFECYCLE_STATUSES)
+    .nullable()
+    .describe("Whether it is still made (NRND: not recommended for new designs); null when unknown."),
   isArchived: z
     .boolean()
     .describe(
-      "Whether the part is archived: hidden from the parts list, search and pickers, with its stock and history kept."
+      "Archived: hidden from the parts list, search and pickers, stock and history kept."
     ),
   primaryCategoryId: z.string().nullable().describe("The primary category's id; null when unset."),
   primaryCategoryPath: z
@@ -159,8 +164,12 @@ export const listPartsOperation = defineOperation({
       .enum(partArchivedFilters)
       .optional()
       .describe(
-        "Which parts by archived state: \"active\" (the default) leaves archived parts out, \"archived\" lists only archived parts, \"all\" lists both."
+        "\"active\" (the default) leaves archived parts out, \"archived\" lists only them, \"all\" both."
       ),
+    lifecycleStatus: z
+      .enum(partLifecycleFilters)
+      .optional()
+      .describe(`Only parts with this lifecycle status; "${NONE}" for unknown.`),
     stockFilter: z
       .string()
       .regex(numericFilterPattern)
@@ -172,7 +181,7 @@ export const listPartsOperation = defineOperation({
       .array(z.string().regex(/^[^=]+=.+$/))
       .optional()
       .describe(
-        `Attribute filters, each "<attributeId>=<filter>"; all must match. The filter is text to look for (text attributes), "<op>:<value>" as in stockFilter with values in the attribute's unit such as "gte:10k" (number and quantity attributes), "true" or "false" (yes/no attributes), or a choice option's id or "${NONE}" (choice attributes).`
+        `Attribute filters, each "<attributeId>=<filter>"; all must match. The filter is text to look for, "<op>:<value>" as in stockFilter with values such as "gte:10k" (number and quantity attributes), "true" or "false" (yes/no), or a choice option's id or "${NONE}".`
       )
   }),
   output: listPageOutputSchema(partSchema)
@@ -190,7 +199,7 @@ export const getPartOperation = defineOperation({
 });
 
 const attributeValuesInputDescription =
-  "Attribute values by attribute id, each as you would type it in the part dialog (e.g. \"10k\", \"10 kΩ\", \"true\", or a choice option's label); null or an empty string clears the value. Only attributes of the part's categories (primary plus secondary) are accepted.";
+  "Values by attribute id, as typed in the part dialog (\"10k\", \"10 kΩ\", \"true\", a choice option's label); null or an empty string clears one. Only attributes of the part's categories.";
 
 const partWriteFields = {
   catalogNumber: z.string().trim().min(1).describe("The manufacturer's catalog number."),
@@ -226,6 +235,7 @@ const partWriteFields = {
     .string()
     .nullable()
     .describe("Minimum stock, a decimal string ≥ 0, whole unless divisible; null for none."),
+  lifecycleStatus: z.enum(PART_LIFECYCLE_STATUSES).nullable().describe("null for unknown."),
   attributeValues: z
     .record(z.string(), z.string().nullable())
     .describe(attributeValuesInputDescription)
@@ -246,6 +256,7 @@ export const createPartOperation = defineOperation({
     defaultLocationId: partWriteFields.defaultLocationId.optional(),
     divisible: partWriteFields.divisible.optional(),
     minimumStock: partWriteFields.minimumStock.optional(),
+    lifecycleStatus: partWriteFields.lifecycleStatus.optional(),
     attributeValues: partWriteFields.attributeValues.optional(),
     supplierMatching: supplierMatchingInputSchema.optional()
   }),
@@ -371,7 +382,7 @@ export const createPartsOperation = defineOperation({
 export const updatePartOperation = defineOperation({
   name: "update_part",
   description:
-    "Change a part. Only the fields you send change; attributeValues changes only the attributes it lists. Attribute values survive category changes: a value of an attribute the new categories do not have is kept, hidden, and comes back if the attribute does. isArchived archives or unarchives the part. Returns the changed part.",
+    "Change a part. Only the fields you send change; attributeValues changes only the attributes it lists. A value of an attribute the new categories do not have is kept, hidden, and comes back if the attribute does. Returns the changed part.",
   permission: "parts:write",
   input: z.object({
     id: partIdInput,
@@ -384,12 +395,13 @@ export const updatePartOperation = defineOperation({
     defaultLocationId: partWriteFields.defaultLocationId.optional(),
     divisible: partWriteFields.divisible.optional(),
     minimumStock: partWriteFields.minimumStock.optional(),
+    lifecycleStatus: partWriteFields.lifecycleStatus.optional(),
     attributeValues: partWriteFields.attributeValues.optional(),
     isArchived: z
       .boolean()
       .optional()
       .describe(
-        "true archives the part: it is hidden from the parts list, search and pickers, and keeps its stock and history (a part with stock may be archived). false unarchives it."
+        "true hides the part from the parts list, search and pickers, keeping its stock and history (it may have stock); false unarchives it."
       )
   }),
   output: partSchema
@@ -398,7 +410,7 @@ export const updatePartOperation = defineOperation({
 export const deletePartOperation = defineOperation({
   name: "delete_part",
   description:
-    "Delete a part and its attribute values. Only a part without stock or stock movement history can be deleted; one with stock or history, or one that purchase orders, shopping lists, designs or builds refer to, is refused with part-in-use, whose details give the reason (stock-or-history or referenced): archive it instead with update_part and isArchived true.",
+    "Delete a part and its attribute values. A part with stock or stock movement history, or one that purchase orders, shopping lists, designs or builds refer to, is refused with part-in-use (details.reason: stock-or-history or referenced): archive it instead with update_part and isArchived true.",
   permission: "parts:write",
   input: z.object({ id: partIdInput }),
   output: z.object({ id: z.string().describe("The deleted part's id.") })

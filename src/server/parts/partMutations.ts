@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { requireActorPermission, type WorkspaceActor } from "@/server/access-control/actor";
+import { isPartLifecycleStatus, type PartLifecycleStatus } from "@/lib/partLifecycle";
 import { workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
 import { learnSupplierMatching } from "@/server/integrations/matchingLearning";
@@ -30,6 +31,7 @@ import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
  * `part-has-fractional-stock` (a part holding a fractional quantity cannot stop being divisible),
  * `part-pinned-by-fractional-bom-line` (nor a part a BOM line pins with a fractional amount, #504),
  * `invalid-minimum-stock` (not a number, negative, or a fraction for a part that is not divisible),
+ * `invalid-lifecycle-status`,
  * `invalid-attribute-value`, `invalid-attribute`; anything else is unexpected and rethrown as it is.
  *
  * Part attribute values survive category changes (`docs/agents/inventory.md`): only attributes
@@ -55,6 +57,11 @@ export type PartFields = {
    * (`undefined`), a new part has none and a changed part keeps its own.
    */
   minimumStock?: string | null;
+  /**
+   * The lifecycle status (#628), one of `PART_LIFECYCLE_STATUSES`; `null` means unknown. Left out
+   * (`undefined`), a new part's is unknown and a changed part keeps its own.
+   */
+  lifecycleStatus?: string | null;
 };
 
 /**
@@ -103,6 +110,7 @@ export async function createPartForActor(
   const unit = await validatePartUnit({ workspaceId, unitId: input.unitId });
   const divisible = input.divisible ?? unit.allowsFraction;
   const minimumStock = parseMinimumStock(input.minimumStock, divisible);
+  const lifecycleStatus = parseLifecycleStatus(input.lifecycleStatus);
 
   const attributeValueWrites = await getAttributeValueWrites({
     workspaceId,
@@ -133,7 +141,8 @@ export async function createPartForActor(
           secondaryCategoryId: input.secondaryCategoryId,
           defaultLocationId: input.defaultLocationId,
           divisible,
-          minimumStock
+          minimumStock,
+          lifecycleStatus
         },
         select: { id: true }
       });
@@ -208,6 +217,8 @@ export async function updatePartForActor(
       ? parseMinimumStock(input.minimumStock, divisible)
       : parseMinimumStock(current.minimumStock?.toString() ?? null, divisible);
 
+  const lifecycleStatus = parseLifecycleStatus(input.lifecycleStatus);
+
   if (input.divisible === false && current.divisible) {
     await assertNoFractionalStock({ workspaceId, partId: input.id });
     await assertNoFractionalPinnedBomLine({ workspaceId, partId: input.id });
@@ -265,6 +276,7 @@ export async function updatePartForActor(
               : current.defaultLocationId,
           ...(typeof input.divisible === "boolean" ? { divisible: input.divisible } : {}),
           ...(input.minimumStock !== undefined ? { minimumStock } : {}),
+          ...(input.lifecycleStatus !== undefined ? { lifecycleStatus } : {}),
           ...(input.isArchived !== undefined ? { isArchived: input.isArchived } : {})
         }
       });
@@ -306,6 +318,19 @@ function parseMinimumStock(raw: string | null | undefined, divisible: boolean) {
   }
 
   return value;
+}
+
+/** A lifecycle status as stored (#628): `null` for unknown; anything not in the list is refused. */
+function parseLifecycleStatus(raw: string | null | undefined): PartLifecycleStatus | null {
+  if (!raw) {
+    return null;
+  }
+
+  if (!isPartLifecycleStatus(raw)) {
+    throw new Error("invalid-lifecycle-status");
+  }
+
+  return raw;
 }
 
 /**
