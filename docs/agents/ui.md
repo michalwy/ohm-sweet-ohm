@@ -20,7 +20,7 @@
   belongs to the layout `src/app/w/[workspaceSlug]/(shell)/layout.tsx`, so it stays while the person
   moves between pages, and what follows the address in it (the current link, the heading, the loading
   state) comes from the registry `src/app/workspace-pages.ts`, never from the page. A **new workspace
-  page** goes under `(shell)/`, is registered there with its label, title, intro and loading shape
+  page** goes under `(shell)/`, is registered there with its label, icon, title, intro and loading shape
   (`list` or `content`), and returns only its content; it needs no `loading.tsx` of its own: the one
   beside the layout serves every page, and because it sits in the layout all pages share, the browser
   already has it and links prefetch nothing for it. `tests/unit/workspacePages.test.ts` fails for a
@@ -30,6 +30,16 @@
   no pulse under *reduce motion*), and say "Loading…" to a screen reader. A page's own `notFound()` or
   `redirect()` comes after the loading state, when the status 200 has been sent, so **who may be here
   is checked in the layout above it**, which answers 404 or 307 as before.
+- **The sidebar** (#75, #76): `workspaceNavGroups` in the registry holds its groups (Inventory,
+  Production, Purchases, Dictionaries; the owner's, 2026-12-25), and a new page joins one of them. A
+  **setting** goes under `(shell)/settings/` and into `workspaceSettingsGroups` (Workspace or Personal)
+  instead: the sidebar has one Settings link, and the list beside a settings page is drawn by the frame
+  (`WorkspacePageBody`), never by a layout under `settings/`, so the shared loading state answers
+  clicks on it too. Every item is a `SidebarItem` holding a `NavIcon` (`src/app/nav-icons.tsx`) and its
+  text in `sidebarLabelClass`: collapsed, the text is for screen readers and the tooltip. Collapsed is a
+  class on `<html>` set before the first paint (`src/app/sidebar-collapse.ts`); style it with the
+  `sidebar-collapsed:` variant, not with React state. Single groups do not collapse and items cannot be
+  pinned (the owner, 2026-12-25).
 - Hierarchical management lists (part categories, storage locations) are built on
   `src/app/tree-list.tsx`: `TreeList` owns the nested list, the expand/collapse toggle and indentation,
   `TreeListRow` the row chrome, `getTreeListRowToneClassName` the assignable/organizational colouring,

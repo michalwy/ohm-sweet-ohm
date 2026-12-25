@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/*
+ * The collapsed workspace sidebar (#76): `sidebar-collapsed:` styles apply while the class is on
+ * <html>, where a script puts it before the first paint (src/app/sidebar-collapse.ts).
+ */
+@custom-variant sidebar-collapsed (&:where(.sidebar-collapsed, .sidebar-collapsed *));
+
 :root {
   color-scheme: light;
   /* Semantic color tokens */

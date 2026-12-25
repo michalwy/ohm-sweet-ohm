@@ -430,7 +430,9 @@ describe("the workspace pages of a production build (#578)", () => {
 
       assert.equal(response.status, 200, path);
       assert.equal(html.match(/<h1[^>]*>([^<]*)<\/h1>/)?.[1], page.title, path);
-      assert.equal(html.match(/<a[^>]*aria-current="page"[^>]*>([^<]*)<\/a>/)?.[1], page.label, path);
+      // The text of the one current link, without the markup of its icon.
+      const currentLinks = [...html.matchAll(/<a[^>]*aria-current="page"[^>]*>(.*?)<\/a>/gs)];
+      assert.deepEqual(currentLinks.map((link) => link[1].replace(/<[^>]*>/g, "")), [page.label], path);
       assert.equal(html.match(/<aside/g)?.length, 1, `${path} has one sidebar`);
     }
   });

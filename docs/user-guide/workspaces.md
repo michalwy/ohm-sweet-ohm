@@ -158,4 +158,4 @@ Once deletion is confirmed, the workspace enters a **"Deletion in progress"** st
 
 ### Switching Between Light And Dark Theme
 
-OSO supports both a **Light** and a **Dark** color theme. The toggle is located at the bottom of the sidebar inside any workspace. Your preference is saved in the browser and restored automatically on your next visit.
+OSO supports both a **Light** and a **Dark** color theme. The toggle is located at the bottom of the sidebar inside any workspace. Your preference is saved in the browser and restored automatically on your next visit. In a [collapsed sidebar](index.md#moving-between-pages) the toggle is a single icon: each click goes to the next of Auto, Light and Dark.

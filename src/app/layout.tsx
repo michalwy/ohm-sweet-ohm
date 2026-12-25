@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { QueryProvider } from "@/app/query-provider";
+import { SIDEBAR_COLLAPSE_SCRIPT } from "@/app/sidebar-collapse";
 import { ThemeProvider } from "@/app/theme-provider";
 import "./globals.css";
 
@@ -22,6 +23,8 @@ export default function RootLayout({
             __html: `(function(){var t=localStorage.getItem('oso:theme')||'auto';if(t==='auto'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.classList.add('theme-'+t);})();`
           }}
         />
+        {/* The same for a sidebar the person collapsed */}
+        <script dangerouslySetInnerHTML={{ __html: SIDEBAR_COLLAPSE_SCRIPT }} />
       </head>
       <body>
         <QueryProvider>

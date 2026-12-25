@@ -82,4 +82,30 @@ describe("computeFloatingPosition", () => {
     });
     assert.equal(nearRight.left, 1000 - 8 - 200);
   });
+
+  test("stands beside the anchor on the right, centred on it", () => {
+    const position = computeFloatingPosition({
+      anchor: { top: 400, left: 8, width: 40, height: 40 },
+      size: { width: 100, height: 24 },
+      viewport,
+      preferredSide: "right",
+      gap: 6,
+      margin: 8
+    });
+    assert.deepEqual(position, { top: 420 - 12, left: 8 + 40 + 6, side: "right" });
+  });
+
+  test("beside an anchor at the top or bottom edge it stays in the viewport", () => {
+    const place = (top: number) =>
+      computeFloatingPosition({
+        anchor: { top, left: 8, width: 40, height: 10 },
+        size: { width: 100, height: 40 },
+        viewport,
+        preferredSide: "right",
+        gap: 6,
+        margin: 8
+      }).top;
+    assert.equal(place(0), 8);
+    assert.equal(place(790), 800 - 8 - 40);
+  });
 });
