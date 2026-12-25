@@ -24,7 +24,7 @@ The rest of this page describes an installation where it is on.
 
 ## Where to find it
 
-- In a workspace: **Send feedback** in the sidebar, under your email and the theme switch; on a
+- In a workspace: **Send feedback**, the speech bubble at the bottom of the sidebar; on a
   build's printed lists, at the top of the page (it is not printed).
 - On the **Workspaces** screen: the small **Send feedback** link at the bottom right.
 - On **My feedback** and on each report's page, and at the top of every page of **Instance
@@ -88,11 +88,11 @@ instance takes at most 20 reports an hour from people who are not signed in.
 
 ## Following your feedback
 
-What you send **signed in** is listed under **My feedback** — in the workspace sidebar under
-**Send feedback**, and on the **Workspaces** screen. A report sent without signing in cannot be followed.
+What you send **signed in** is listed under **My feedback** — the tray icon beside
+**Send feedback** at the bottom of the workspace sidebar, and on the **Workspaces** screen. A report sent without signing in cannot be followed.
 
 When a report is **Waiting on you**, **My feedback** in both places shows in amber how many of your
-reports wait for your answer, whichever workspace you sent them from. With the sidebar collapsed, the
+reports wait for your answer, whichever workspace you sent them from. In the sidebar the
 number is on the icon. It goes when you have answered; a new question shows with the next page you load.
 
 The list has the report (the start of your message, and when you sent it), its kind, its status and

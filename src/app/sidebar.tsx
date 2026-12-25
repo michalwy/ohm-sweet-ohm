@@ -1,16 +1,15 @@
 "use client";
 
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactNode } from "react";
 
 import { Tooltip } from "@/app/floating";
-import { NavIcon, type NavIconName } from "@/app/nav-icons";
-import { sidebarButtonClass, sidebarLabelClass } from "@/app/sidebar-classes";
+import { NavIcon } from "@/app/nav-icons";
+import { sidebarButtonClass, sidebarIconButtonClass, sidebarLabelClass } from "@/app/sidebar-classes";
 import {
   SIDEBAR_COLLAPSED_CLASS,
   SIDEBAR_COLLAPSED_VALUE,
   SIDEBAR_STORAGE_KEY
 } from "@/app/sidebar-collapse";
-import { useTheme, type Theme } from "@/app/theme-provider";
 
 /**
  * The interactive parts of the workspace sidebar (#76). Whether it is collapsed is a class on <html>
@@ -20,8 +19,7 @@ import { useTheme, type Theme } from "@/app/theme-provider";
 const copy = {
   collapse: "Collapse sidebar",
   expand: "Expand sidebar",
-  theme: "Theme",
-  themes: { auto: "Auto", light: "Light", dark: "Dark" } satisfies Record<Theme, string>
+  accountMenu: "Your account"
 };
 
 const listeners = new Set<() => void>();
@@ -68,43 +66,77 @@ export function SidebarItem({ label, children }: { label: string; children: Reac
   );
 }
 
+/** An item that is its icon alone in the expanded sidebar too (#679), so its tooltip always works. */
+export function SidebarIconItem({ label, children }: { label: string; children: ReactNode }) {
+  const collapsed = useSidebarCollapsed();
+
+  return (
+    <Tooltip label={label} side={collapsed ? "right" : "top"}>
+      {children}
+    </Tooltip>
+  );
+}
+
+/** At the top of the sidebar, beside the app's name; under its logo while collapsed. */
 export function SidebarCollapseButton() {
   const collapsed = useSidebarCollapsed();
   const label = collapsed ? copy.expand : copy.collapse;
 
   return (
-    <SidebarItem label={label}>
-      <button className={sidebarButtonClass} type="button" onClick={() => setCollapsed(!collapsed)}>
+    <Tooltip className="ml-auto inline-flex sidebar-collapsed:ml-0" label={label} side="right">
+      <button className={sidebarIconButtonClass} type="button" onClick={() => setCollapsed(!collapsed)}>
         <NavIcon className="sidebar-collapsed:rotate-180" name="chevron-double-left" />
-        <span className={sidebarLabelClass}>{label}</span>
+        <span className="sr-only">{label}</span>
       </button>
-    </SidebarItem>
+    </Tooltip>
   );
 }
 
-const themeIcons: Record<Theme, NavIconName> = { auto: "computer", light: "sun", dark: "moon" };
+/**
+ * What belongs to the person (#679), behind the row with their email: `children` are the menu's items.
+ * The browser's own popover opens it, closes it on Escape or a click elsewhere, and gives the focus
+ * back. It is a list of ordinary controls reached with Tab, not an ARIA `menu`. The row is the last
+ * thing in a frame as high as the window, so the menu's place needs no measuring.
+ */
+export function SidebarAccountMenu({ userEmail, children }: { userEmail: string; children: ReactNode }) {
+  const menuId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
 
-const subscribeToNothing = () => () => undefined;
+  /** Tab out of the menu closes it, so it does not stay over the links the focus went to. */
+  function handleBlur(event: FocusEvent<HTMLDivElement>) {
+    const next = event.relatedTarget;
 
-/** The theme switch of the collapsed sidebar: one icon that goes to the next theme with each click. */
-export function SidebarThemeButton() {
-  const { theme, setTheme, themes } = useTheme();
-  // The server does not know the saved theme, so the first render shows what it sent.
-  const shown = useSyncExternalStore<Theme>(subscribeToNothing, () => theme, () => "auto");
-  const label = `${copy.theme}: ${copy.themes[shown]}`;
+    if (next && next !== buttonRef.current && !event.currentTarget.contains(next)) {
+      event.currentTarget.hidePopover();
+    }
+  }
 
   return (
-    <div className="hidden sidebar-collapsed:block">
-      <SidebarItem label={label}>
-        <button
-          className={sidebarButtonClass}
-          type="button"
-          onClick={() => setTheme(themes[(themes.indexOf(theme) + 1) % themes.length])}
-        >
-          <NavIcon name={themeIcons[shown]} />
-          <span className={sidebarLabelClass}>{label}</span>
+    <>
+      {/* The email is cut when it is long, so the tooltip has it in the expanded sidebar too. */}
+      <Tooltip className="block" disabled={open} label={userEmail} side="right">
+        <button ref={buttonRef} className={sidebarButtonClass} popoverTarget={menuId} type="button">
+          <NavIcon name="user-circle" />
+          <span className="sr-only">{copy.accountMenu}: </span>
+          <span className={sidebarLabelClass}>{userEmail}</span>
+          <NavIcon className="ml-auto sidebar-collapsed:hidden" name="chevron-up-down" />
         </button>
-      </SidebarItem>
-    </div>
+      </Tooltip>
+      <div
+        aria-label={copy.accountMenu}
+        className="fixed inset-auto bottom-12 left-3 m-0 w-60 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-1 text-[var(--color-text-primary)] shadow-lg sidebar-collapsed:bottom-3 sidebar-collapsed:left-16"
+        id={menuId}
+        popover="auto"
+        role="group"
+        onBlur={handleBlur}
+        onToggle={(event) => setOpen(event.newState === "open")}
+      >
+        <p className="hidden truncate px-3 pt-2 text-xs leading-5 text-[var(--color-text-muted)] sidebar-collapsed:block">
+          {userEmail}
+        </p>
+        {children}
+      </div>
+    </>
   );
 }

@@ -18,8 +18,8 @@ import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
 import { linkButtonClass, solidButtonClass } from "@/app/feedback/feedback-entry-classes";
 import { pastedFiles } from "@/app/feedback/pasted-files";
 import { NavIcon } from "@/app/nav-icons";
-import { SidebarItem } from "@/app/sidebar";
-import { sidebarButtonClass, sidebarLabelClass } from "@/app/sidebar-classes";
+import { SidebarIconItem } from "@/app/sidebar";
+import { sidebarIconButtonClass } from "@/app/sidebar-classes";
 import { submitFeedbackAction, type SubmitFeedbackResult } from "@/server/feedback/feedbackActions";
 import {
   attachmentLimitError,
@@ -210,12 +210,12 @@ export function FeedbackButton({
   return (
     <>
       {variant === "sidebar" ? (
-        <SidebarItem label={label}>
-          <button className={sidebarButtonClass} type="button" onClick={open}>
+        <SidebarIconItem label={label}>
+          <button className={sidebarIconButtonClass} type="button" onClick={open}>
             <NavIcon name="chat" />
-            <span className={sidebarLabelClass}>{label}</span>
+            <span className="sr-only">{label}</span>
           </button>
-        </SidebarItem>
+        </SidebarIconItem>
       ) : (
         <button className={variant === "link" ? linkButtonClass : solidButtonClass} type="button" onClick={open}>
           {label}

@@ -39,7 +39,10 @@
   clicks on it too. Every item is a `SidebarItem` holding a `NavIcon` (`src/app/nav-icons.tsx`) and its
   text in `sidebarLabelClass`: collapsed, the text is for screen readers and the tooltip. Collapsed is a
   class on `<html>` set before the first paint (`src/app/sidebar-collapse.ts`); style it with the
-  `sidebar-collapsed:` variant, not with React state. Single groups do not collapse and items cannot be
+  `sidebar-collapsed:` variant, not with React state. The collapse control is at the top, beside the
+  app's name. The foot stays short (#679): an entry about the app is an icon alone (`SidebarIconItem`,
+  its text `sr-only`), one about the person goes into the menu under their email
+  (`SidebarAccountMenu`), never into a new full row. Single groups do not collapse and items cannot be
   pinned (the owner, 2026-12-25).
 - Hierarchical management lists (part categories, storage locations) are built on
   `src/app/tree-list.tsx`: `TreeList` owns the nested list, the expand/collapse toggle and indentation,

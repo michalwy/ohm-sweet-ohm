@@ -23,7 +23,7 @@ After sign-in, you land on **Workspaces**. This is your entry point to everythin
 - sign out from the header
 
 If your installation signs you in through its own identity provider and that provider keeps a list of
-all your workspaces, you land on that list instead, and **Switch workspace** opens it too: it also
+all your workspaces, you land on that list instead, and **Switch workspace** (in the menu under your email) opens it too: it also
 shows workspaces kept in other installations. OSO's own **Workspaces** page then lists only the ones
 kept here, with a link to **All your workspaces**.
 
@@ -165,4 +165,4 @@ Once deletion is confirmed, the workspace enters a **"Deletion in progress"** st
 
 ### Switching Between Light And Dark Theme
 
-OSO supports both a **Light** and a **Dark** color theme. The toggle is located at the bottom of the sidebar inside any workspace. Your preference is saved in the browser and restored automatically on your next visit. In a [collapsed sidebar](index.md#moving-between-pages) the toggle is a single icon: each click goes to the next of Auto, Light and Dark.
+OSO supports both a **Light** and a **Dark** color theme. Inside any workspace, click your email at the bottom of the sidebar and choose **Auto** (as your system is set), **Light** or **Dark**. Your preference is saved in the browser and restored automatically on your next visit.
