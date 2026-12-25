@@ -76,10 +76,12 @@ import {
 import { getMcpSkills, type McpSkills } from "@/server/mcp/skills";
 import {
   CONFIRMED_TOOLS,
+  DELETE_PARTS_TOOL,
   RECEIVE_TOOL,
   ask,
   confirmKey,
   confirmOperation,
+  confirmPartDeletion,
   createElicitationStateCodec,
   declinedError,
   fillReceivingLocations,
@@ -438,7 +440,11 @@ export function createMcpServer(
       const elicitation = wouldRun(tool, actor, input) ? readElicitation(ctx, request.params.name) : null;
 
       if (elicitation && CONFIRMED_TOOLS.has(request.params.name)) {
-        const confirmation = confirmOperation(elicitation, tool.title, input);
+        const confirmation =
+          request.params.name === DELETE_PARTS_TOOL && isWorkspaceActor(actor)
+            ? // `wouldRun` has checked the input.
+              await confirmPartDeletion(elicitation, actor, input.ids as string[])
+            : confirmOperation(elicitation, tool.title, input);
 
         if (confirmation.kind === "declined") {
           return toolError(declinedError);

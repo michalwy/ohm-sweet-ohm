@@ -18,7 +18,7 @@ const lineItemIdSchema = z.string().min(1).describe("The BOM line item's id.");
 
 const operatorSchema = z
   .enum(["EQ", "NEQ", "LT", "LTE", "GT", "GTE"])
-  .describe("The comparison: part value <operator> matcher value. TEXT, CHOICE and BOOLEAN attributes take only EQ and NEQ.");
+  .describe("Part value <operator> matcher value; TEXT, CHOICE and BOOLEAN attributes take only EQ and NEQ.");
 
 const attributeTypeSchema = z
   .enum(["TEXT", "NUMBER", "QUANTITY", "BOOLEAN", "CHOICE"])

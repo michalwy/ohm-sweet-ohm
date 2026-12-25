@@ -18,6 +18,7 @@ import { deriveKey } from "@/server/auth/authSecret";
 import { parsePositiveRate, type SuppliedExchangeRate } from "@/server/currency/exchangeRates";
 import { workspaceDb } from "@/server/db/prisma";
 import { listLocationsImplementation } from "@/server/inventory/locationApi";
+import { previewPartDeletions, type PartDeletionPreview } from "@/server/parts/partMutations";
 import { getPurchaseOrderImplementation } from "@/server/purchase-orders/purchaseOrderApi";
 
 /**
@@ -30,7 +31,8 @@ import { getPurchaseOrderImplementation } from "@/server/purchase-orders/purchas
  * 2. `receive_purchase_order_items` with a part line that has no location asks where to put it,
  *    before anything runs;
  * 3. a tool in `CONFIRMED_TOOLS` asks the user to confirm before it runs, and does nothing when the
- *    user declines or cancels.
+ *    user declines or cancels. `delete_parts` lists every part of the call in that question, and the
+ *    answer holds for those parts only (#687).
  *
  * **Only a client that can be asked is asked**: one of protocol revision 2026-07-28 that declares
  * the `elicitation` capability (form mode) in the request's envelope. The server answers such a
@@ -64,6 +66,7 @@ export const CONFIRMED_TOOLS: ReadonlySet<string> = new Set([
   "delete_attribute_choice_option",
   "delete_unit",
   "delete_part",
+  "delete_parts",
   "delete_supplier_matchings",
   "delete_shopping_list",
   "remove_shopping_list_item",
@@ -90,6 +93,9 @@ export const CONFIRMED_TOOLS: ReadonlySet<string> = new Set([
   "cancel_purchase_order"
 ]);
 
+/** Its question lists the parts, and its confirmation holds for those only (`confirmPartDeletion`). */
+export const DELETE_PARTS_TOOL = "delete_parts";
+
 export const RECEIVE_TOOL = "receive_purchase_order_items";
 
 /** The keys of the questions in `inputRequests`; a rate's names its pair and day. */
@@ -103,10 +109,14 @@ function rateKey(from: string, to: string, date: string) {
 /** What the user answered in earlier rounds of one call, carried in `requestState`. */
 export type ElicitationAnswers = {
   confirmed?: true;
+  /** The parts the user was asked about, by what the question said would happen to them. */
+  partsShown?: PartsShown;
   /** A location per order item the user chose one for. */
   locations?: Record<string, string>;
   rates?: SuppliedExchangeRate[];
 };
+
+type PartsShown = { workspaceId: string; deletable: string[]; refused: string[] };
 
 type ElicitationState = { tool: string; answers: ElicitationAnswers };
 
@@ -203,32 +213,42 @@ export function confirmOperation(
     return { kind: "go" };
   }
 
-  const response = inputResponse(elicitation.responses, CONFIRM_KEY);
+  const answer = readConfirmation(elicitation);
 
-  if (response.kind === "elicit") {
-    if (response.action === "accept" && response.content?.confirm === true) {
-      elicitation.answers.confirmed = true;
-      return { kind: "go" };
-    }
-
-    return { kind: "declined" };
+  if (answer === "yes") {
+    elicitation.answers.confirmed = true;
+    return { kind: "go" };
   }
 
-  return {
-    kind: "ask",
-    question: formQuestion(confirmationMessage(title, args), {
-      type: "object",
-      properties: {
-        confirm: {
-          type: "boolean",
-          title: "Yes, go ahead",
-          description: "This cannot be undone.",
-          default: false
-        }
-      },
-      required: ["confirm"]
-    })
-  };
+  return answer === "no"
+    ? { kind: "declined" }
+    : { kind: "ask", question: confirmationQuestion(confirmationMessage(title, args)) };
+}
+
+/** This round's answer to a confirmation: null when the user was not asked in the round before. */
+function readConfirmation(elicitation: Elicitation): "yes" | "no" | null {
+  const response = inputResponse(elicitation.responses, CONFIRM_KEY);
+
+  if (response.kind !== "elicit") {
+    return null;
+  }
+
+  return response.action === "accept" && response.content?.confirm === true ? "yes" : "no";
+}
+
+function confirmationQuestion(message: string) {
+  return formQuestion(message, {
+    type: "object",
+    properties: {
+      confirm: {
+        type: "boolean",
+        title: "Yes, go ahead",
+        description: "This cannot be undone.",
+        default: false
+      }
+    },
+    required: ["confirm"]
+  });
 }
 
 export const confirmKey = CONFIRM_KEY;
@@ -240,6 +260,91 @@ function confirmationMessage(title: string, args: Record<string, unknown>) {
     .join(", ");
 
   return `OhmSweetOhm: ${title}${shown ? ` (${shown})` : ""}. This cannot be undone. Go ahead?`;
+}
+
+/**
+ * The confirmation of `delete_parts` (#687): one question that lists every part of the call, those
+ * that will be deleted apart from those already known to be refused. Nothing is asked when no part
+ * can be deleted: the call goes on and answers why.
+ *
+ * **The answer holds only for what the question showed.** `requestState` carries the workspace and the
+ * parts as they were shown, and a round whose call names other parts or another workspace, or in
+ * which a part shown as refused could now be deleted, asks again. A part that can no longer be
+ * deleted needs no new question: its deletion is refused.
+ */
+export async function confirmPartDeletion(
+  elicitation: Elicitation,
+  actor: WorkspaceActor,
+  ids: readonly string[]
+): Promise<ConfirmationOutcome> {
+  const previews = await previewPartDeletions(actor, ids);
+  const deletable = previews.filter((preview) => preview.refusal === null);
+  const refused = previews.filter((preview) => preview.refusal !== null);
+  const shown = elicitation.answers.partsShown;
+  const answer = readConfirmation(elicitation);
+
+  if (answer && shown && coversDeletion(shown, actor.workspace.id, previews)) {
+    return answer === "yes" ? { kind: "go" } : { kind: "declined" };
+  }
+
+  if (deletable.length === 0) {
+    return { kind: "go" };
+  }
+
+  elicitation.answers.partsShown = {
+    workspaceId: actor.workspace.id,
+    deletable: deletable.map((preview) => preview.id),
+    refused: refused.map((preview) => preview.id)
+  };
+
+  return { kind: "ask", question: confirmationQuestion(partDeletionMessage(deletable, refused)) };
+}
+
+function coversDeletion(shown: PartsShown, workspaceId: string, previews: readonly PartDeletionPreview[]) {
+  const deletable = new Set(shown.deletable);
+  const all = new Set([...shown.deletable, ...shown.refused]);
+
+  return (
+    shown.workspaceId === workspaceId &&
+    all.size === previews.length &&
+    previews.every(({ id, refusal }) => all.has(id) && (refusal !== null || deletable.has(id)))
+  );
+}
+
+const REFUSAL_TEXTS: Record<NonNullable<PartDeletionPreview["refusal"]>, string> = {
+  "not-found": "not found",
+  "stock-or-history": "has stock or stock movement history",
+  referenced: "used by a purchase order, shopping list, design or build"
+};
+
+/** Every part on a line of its own, never cut short: the user confirms what they can read. */
+function partDeletionMessage(deletable: readonly PartDeletionPreview[], refused: readonly PartDeletionPreview[]) {
+  const count = deletable.length === 1 ? "1 part" : `${deletable.length} parts`;
+  const lines = [
+    `OhmSweetOhm: Delete ${count}. This cannot be undone. Go ahead?`,
+    "",
+    "Will be deleted:",
+    ...deletable.map((preview) => `- ${describePart(preview)}`)
+  ];
+
+  if (refused.length > 0) {
+    lines.push("", "Will not be deleted:");
+
+    for (const preview of refused) {
+      lines.push(`- ${describePart(preview)}: ${REFUSAL_TEXTS[preview.refusal ?? "not-found"]}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+/** One line, whatever a name holds: a line break in it could pass for another part of the list. */
+function describePart({ id, part }: PartDeletionPreview) {
+  const text = part
+    ? `${part.manufacturerName} ${part.catalogNumber}, stock ${part.stock} ${part.unitSymbol}`
+    : id;
+
+  return text.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim();
 }
 
 // ── 2. Receiving locations ───────────────────────────────────────────────────────────────────────

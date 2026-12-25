@@ -38,14 +38,14 @@ const currencySchema = z
   .enum(ORGANIZATION_CURRENCIES)
   .nullable()
   .describe(
-    "ISO 4217 code of the currency the organization sells in, used as the default for its purchase orders; null for none."
+    "ISO 4217 code of the currency it sells in, the default for its purchase orders; null for none."
   );
 
 const priceEntryModeSchema = z
   .enum(["net", "gross"])
   .nullable()
   .describe(
-    "Whether prices on the organization's purchase orders are entered \"net\" or \"gross\" by default; null to use the workspace's default."
+    "Whether prices on its purchase orders are entered \"net\" or \"gross\" by default; null for the workspace's default."
   );
 
 const taxRateSchema = z
@@ -53,7 +53,7 @@ const taxRateSchema = z
   .regex(TAX_RATE_PATTERN)
   .nullable()
   .describe(
-    "Default tax rate in percent for the organization's purchase orders, a decimal string from 0 to below 100 (e.g. \"23\" or \"8.5\"); null to use the workspace's default."
+    "Default tax rate in percent for its purchase orders, a decimal string from 0 to below 100 (e.g. \"23\" or \"8.5\"); null for the workspace's default."
   );
 
 const organizationIdSchema = z.string().min(1).describe("The organization's id.");

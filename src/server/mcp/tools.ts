@@ -45,6 +45,7 @@ import {
   createPartFromSupplierImplementation,
   createPartImplementation,
   deletePartImplementation,
+  deletePartsImplementation,
   getPartImplementation,
   listLowStockPartsImplementation,
   listPartsImplementation,
@@ -202,6 +203,8 @@ export const mcpTools: McpTool[] = [
     idempotent: true
   }),
   defineMcpTool("Delete a part", deletePartImplementation, { readOnly: false, destructive: true }),
+  // Up to 50, after one question that lists them all (#687)
+  defineMcpTool("Delete parts", deletePartsImplementation, { readOnly: false, destructive: true }),
   defineMcpTool("Parts below minimum stock", listLowStockPartsImplementation, { readOnly: true }),
   // Supplier price list (#421): refreshing asks DigiKey
   defineMcpTool("A part's supplier prices", supplierPricesApi.getPartPricesImplementation, { readOnly: true }),

@@ -490,6 +490,18 @@ export class PartInUseError extends Error {
   }
 }
 
+const stockOrHistorySelect = {
+  currentStock: true,
+  _count: { select: { inventoryEntries: true, locationStock: true } }
+} satisfies Prisma.PartSelect;
+
+/** Whether a part has stock or stock movement history, which its deletion would lose (#410). */
+function hasStockOrHistory(part: Prisma.PartGetPayload<{ select: typeof stockOrHistorySelect }>) {
+  return (
+    !part.currentStock.isZero() || part._count.inventoryEntries > 0 || part._count.locationStock > 0
+  );
+}
+
 /**
  * Deletes a part with its attribute values (#410). A part with stock or any stock movement history
  * is refused with `part-in-use` (reason `stock-or-history`): it can only be archived. So is a part
@@ -503,21 +515,14 @@ export async function deletePartForActor(actor: WorkspaceActor, id: string): Pro
   const workspaceId = actor.workspace.id;
   const part = await workspaceDb(workspaceId).part.findFirst({
     where: { id, workspaceId },
-    select: {
-      currentStock: true,
-      _count: { select: { inventoryEntries: true, locationStock: true } }
-    }
+    select: stockOrHistorySelect
   });
 
   if (!part) {
     throw new Error("part-not-found");
   }
 
-  if (
-    !part.currentStock.isZero() ||
-    part._count.inventoryEntries > 0 ||
-    part._count.locationStock > 0
-  ) {
+  if (hasStockOrHistory(part)) {
     throw new PartInUseError("stock-or-history");
   }
 
@@ -532,6 +537,78 @@ export async function deletePartForActor(actor: WorkspaceActor, id: string): Pro
   }
 
   return { id };
+}
+
+/** What deleting one part would come to, as far as can be told before it is tried (#687). */
+export type PartDeletionPreview = {
+  id: string;
+  /** Null for an id that is no part of the workspace. */
+  part: { manufacturerName: string; catalogNumber: string; stock: string; unitSymbol: string } | null;
+  /** Why `deletePartForActor` would refuse it; null when nothing known stands in its way. */
+  refusal: "not-found" | PartInUseError["reason"] | null;
+};
+
+/**
+ * The parts a call wants deleted, in the order given, each with what the user needs to recognise it
+ * and whether it can be deleted (#687). It only informs the question put to the user: the deletion
+ * itself checks every part again, and the database has the last word on what refers to a part.
+ */
+export async function previewPartDeletions(
+  actor: WorkspaceActor,
+  ids: readonly string[]
+): Promise<PartDeletionPreview[]> {
+  requireActorPermission(actor, "parts:write");
+
+  const workspaceId = actor.workspace.id;
+  const uniqueIds = [...new Set(ids)];
+  const parts = await workspaceDb(workspaceId).part.findMany({
+    where: { id: { in: uniqueIds }, workspaceId },
+    select: {
+      id: true,
+      catalogNumber: true,
+      manufacturer: { select: { name: true } },
+      unit: { select: { symbol: true } },
+      currentStock: true,
+      // The records whose foreign key to the part is RESTRICT.
+      _count: {
+        select: {
+          ...stockOrHistorySelect._count.select,
+          shoppingListItems: true,
+          purchaseOrderItems: true,
+          buildLineAllocations: true,
+          buildDesignatorAssignments: true
+        }
+      },
+      assembledByDesign: { select: { id: true } }
+    }
+  });
+  const partsById = new Map(parts.map((part) => [part.id, part]));
+
+  return uniqueIds.map((id) => {
+    const part = partsById.get(id);
+
+    if (!part) {
+      return { id, part: null, refusal: "not-found" };
+    }
+
+    const referenced =
+      part._count.shoppingListItems > 0 ||
+      part._count.purchaseOrderItems > 0 ||
+      part._count.buildLineAllocations > 0 ||
+      part._count.buildDesignatorAssignments > 0 ||
+      part.assembledByDesign !== null;
+
+    return {
+      id,
+      part: {
+        manufacturerName: part.manufacturer.name,
+        catalogNumber: part.catalogNumber,
+        stock: part.currentStock.toString(),
+        unitSymbol: part.unit.symbol
+      },
+      refusal: hasStockOrHistory(part) ? "stock-or-history" : referenced ? "referenced" : null
+    };
+  });
 }
 
 function toPartWriteError(error: unknown) {
