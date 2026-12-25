@@ -353,7 +353,7 @@ Supported attribute types are:
 - boolean
 - choice
 
-For quantity attributes, you can define a base unit symbol.  
+For quantity attributes, you define a base unit symbol, and optionally a [display unit](#display-unit).  
 For choice attributes, you can manage option lists and option order.
 
 ### How Quantity Values Are Written
@@ -363,10 +363,29 @@ The same forms are accepted everywhere a quantity is entered: a part's values, s
 - **A number alone**, or a number followed by the attribute's base unit, counts base units: `50`, `50ppm/°C` and `50 ppm/°C` are the same value for an attribute in `ppm/°C`, and so are `500` and `500 nm` for one in `nm`. The space is optional.
 - **An SI prefix** scales it, with or without the unit: `10k`, `10kΩ`, `5 mm`. The prefixes are `p` (pico), `n` (nano), `µ`/`u` (micro; the Greek letter `μ` works too), `m` (milli), `k`/`K` (kilo), `M` (mega) and `G` (giga).
 - **The unit itself comes before a prefix that looks like it.** For an attribute in metres, `5m` is 5 metres; write `5mm` for millimetres. For one in kelvins, `300K` is 300 kelvins and `300k` is 300 000.
-- **For a unit per second**, such as `V/s`, a value per `ms`, `µs` or `ns` is converted: `13 V/µs` is 13 000 000 V/s, shown as `13 MV/s`.
+- **For a unit per second**, such as `V/s`, a value per `ms`, `µs` or `ns` is converted: `13 V/µs` is 13 000 000 V/s, shown as `13 MV/s` unless the attribute has a display unit.
 - A decimal comma works like a decimal point (`4,7k`).
 
 A different unit is refused: `5 µm` cannot be entered for an attribute in `nm`.
+
+### Display Unit
+
+OSO shows a quantity with the prefix that fits its size: `10 kΩ`, `47 nF`. For some attributes that is not how datasheets write it: a slew rate of 13 V/µs becomes `13 MV/s`, and 1500 ppm/°C becomes `1.5 kppm/°C`.
+
+Set **Display unit** in the attribute's dialog, and its values are always shown in that unit, whatever their size:
+
+| Base unit | Display unit | Without it | With it |
+|---|---|---|---|
+| `V/s` | `V/µs` | `13 MV/s` | `13 V/µs` |
+| `ppm/°C` | `ppm/°C` | `1.5 kppm/°C` | `1500 ppm/°C` |
+| `m` | `mm` | `1.2 m` | `1200 mm` |
+
+- It can be any unit the attribute's values can be entered in; another one is refused.
+- Leave it empty to keep the automatic prefix.
+- You can set, change or clear it at any time, also when parts already have values. Values, attribute defaults and BOM requirements saved before are then shown in the new unit. Only the text changes: the values themselves, sorting and filters stay the same.
+- It does not change how you enter values: every form above still works, and a number alone still counts **base** units.
+
+The starter dictionaries use `V/µs` for Slew Rate and `ppm/°C` for Temperature Coefficient. Loading them into a workspace that already has these attributes does not set a display unit there.
 
 After attributes exist, categories can attach and configure them for actual part entry workflows.
 

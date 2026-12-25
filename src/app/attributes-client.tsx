@@ -66,6 +66,9 @@ type Copy = {
   description: string;
   type: string;
   baseUnit: string;
+  displayUnit: string;
+  displayUnitHint: string;
+  invalidDisplayUnit: string;
   options: string;
   noOptions: string;
   noAttributes: string;
@@ -113,7 +116,7 @@ type ChoiceOptionDraft = {
 };
 
 type AttributeDialogMode = "create" | "edit";
-type AttributeFormField = "name" | "baseUnitSymbol" | "submit" | "delete";
+type AttributeFormField = "name" | "baseUnitSymbol" | "displayUnitSymbol" | "submit" | "delete";
 type AttributeFormErrors = Partial<Record<AttributeFormField, string>>;
 
 export function AttributesClient({
@@ -310,6 +313,7 @@ export function AttributesClient({
       description: getFormString(formData, "description"),
       type: getFormString(formData, "type") as AttributeValueType,
       baseUnitSymbol: getFormString(formData, "baseUnitSymbol"),
+      displayUnitSymbol: getFormString(formData, "displayUnitSymbol"),
       choiceOptions: getChoiceOptionsFromFormData(formData)
     });
   }
@@ -334,6 +338,7 @@ export function AttributesClient({
       description: getFormString(formData, "description"),
       type: getFormString(formData, "type") as AttributeValueType,
       baseUnitSymbol: getFormString(formData, "baseUnitSymbol"),
+      displayUnitSymbol: getFormString(formData, "displayUnitSymbol"),
       choiceOptions: getChoiceOptionUpdatesFromFormData(formData)
     });
   }
@@ -778,6 +783,28 @@ function AttributeDialogContent({
             />
           </label>
             </div>
+            {type === "QUANTITY" ? (
+              <label className={labelClassName}>
+                <LabelWithError error={errors.displayUnitSymbol}>{copy.displayUnit}</LabelWithError>
+                <input
+                  aria-describedby="attribute-display-unit-hint"
+                  aria-invalid={errors.displayUnitSymbol ? true : undefined}
+                  className={getFieldInputClassName(
+                    inputClassName,
+                    Boolean(errors.displayUnitSymbol)
+                  )}
+                  defaultValue={attribute?.displayUnitSymbol ?? ""}
+                  disabled={!isDatabaseAvailable}
+                  name="displayUnitSymbol"
+                />
+                <span
+                  className="text-xs font-normal text-[var(--color-text-muted)]"
+                  id="attribute-display-unit-hint"
+                >
+                  {copy.displayUnitHint}
+                </span>
+              </label>
+            ) : null}
             {shouldShowOptions ? (
               <ChoiceOptionsEditor
                 copy={copy}
@@ -1013,6 +1040,10 @@ function getAttributeFormErrors(copy: Copy, error: string): AttributeFormErrors 
 
   if (error === "quantity-unit-required") {
     return { baseUnitSymbol: copy.invalidInput };
+  }
+
+  if (error === "invalid-display-unit") {
+    return { displayUnitSymbol: copy.invalidDisplayUnit };
   }
 
   return { submit: getErrorMessage(copy, error) };

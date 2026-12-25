@@ -21,6 +21,7 @@ export type CategoryAttributeInheritanceInput = {
       description: string | null;
       type: AttributeValueType;
       baseUnitSymbol: string | null;
+      displayUnitSymbol: string | null;
       choiceOptions: Array<{
         id: string;
         label: string;

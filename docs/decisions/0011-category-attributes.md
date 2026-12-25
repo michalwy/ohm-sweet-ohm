@@ -22,6 +22,7 @@ Attributes have:
 - `description`
 - `type`: `TEXT`, `NUMBER`, `QUANTITY`, `BOOLEAN`, or `CHOICE`
 - `baseUnitSymbol`, only for `QUANTITY`
+- `displayUnitSymbol`, optional, only for `QUANTITY`
 - choice options, only for `CHOICE`
 
 Choice options have stable ids and editable labels. Option labels are unique per attribute after trimming, collapsing whitespace, and comparing case-insensitively. Part values store the option id, not the option label.
@@ -80,11 +81,13 @@ Examples for `Resistance` with base unit `Ω`:
 
 Reading a unit (#623): a displayed value always reads back as the same value, because the part form submits stored values as they are displayed. So a suffix that is exactly the base unit means the base unit, before any prefix it looks like (`5m` is 5 metres for the base unit `m`). U+00B5, U+03BC and `u` all mean micro. For a base unit per second, a value per `ms`, `µs` or `ns` is converted.
 
+Display unit (#625, the owner, 2026-12-25): an attribute may name the unit its values are always shown in, such as `V/µs` for the base unit `V/s`; without one the prefix is chosen for each value, as before. A fixed rule for units per second and ppm, without a setting, was not chosen. The display unit must be one the attribute's values can be typed in, so a displayed value still reads back as the same value. A number typed alone still means the base unit. Display text is stored beside the normalized value, so changing the display unit writes that text again for the attribute's part values, defaults and BOM requirements, in the same transaction; the normalized values, which sorting, filters and matching use, are not touched.
+
 Tolerances and ranges are not part of `QUANTITY`; they should be modeled as separate attributes when needed.
 
 ## Mutation Rules
 
-If any part value exists for an attribute, block changes to the attribute's `type` and `baseUnitSymbol`.
+If any part value exists for an attribute, block changes to the attribute's `type` and `baseUnitSymbol`. The `displayUnitSymbol` may change at any time.
 
 For `CHOICE` attributes:
 
@@ -108,7 +111,7 @@ Attribute dictionary screen:
 - Use a dense table layout with columns for name, type, base unit, option summary, and description.
 - Use modal dialogs for add/edit workflows.
 - Enforce English user-facing copy.
-- For `QUANTITY`, show base unit as a required field.
+- For `QUANTITY`, show base unit as a required field and display unit as an optional one.
 - For `CHOICE`, manage options with stable rows, sort order, and case-insensitive duplicate-label validation.
 - Disable or explain blocked edits when a type, base unit, option, or attribute is already used.
 

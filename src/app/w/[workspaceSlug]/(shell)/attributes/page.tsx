@@ -37,6 +37,10 @@ const copy = {
   description: "Description",
   type: "Type",
   baseUnit: "Base unit",
+  displayUnit: "Display unit (optional)",
+  displayUnitHint:
+    "Values are always shown in this unit, e.g. V/µs for the base unit V/s. Empty: the prefix is chosen for each value (10 kΩ, 47 nF).",
+  invalidDisplayUnit: "Values of this base unit cannot be written in this unit.",
   options: "Options",
   noOptions: "No options",
   noAttributes: "No attributes yet",

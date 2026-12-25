@@ -1,7 +1,8 @@
 import "server-only";
 
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import { workspaceDb } from "@/server/db/prisma";
+import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
+import { formatQuantityValue, normalizeDisplayUnitSymbol } from "@/lib/quantityParsing";
 import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
 import {
   decodeListCursor,
@@ -35,6 +36,7 @@ export type AttributeListItem = {
   description: string | null;
   type: AttributeValueType;
   baseUnitSymbol: string | null;
+  displayUnitSymbol: string | null;
   choiceOptions: Array<{
     id: string;
     label: string;
@@ -142,6 +144,7 @@ export async function createAttribute({
   description,
   type,
   baseUnitSymbol,
+  displayUnitSymbol,
   choiceOptions = []
 }: {
   workspaceId: string;
@@ -149,10 +152,15 @@ export async function createAttribute({
   description?: string | null;
   type: AttributeValueType;
   baseUnitSymbol?: string | null;
+  displayUnitSymbol?: string | null;
   choiceOptions?: AttributeChoiceOptionInput[];
 }) {
   const normalizedName = normalizeAttributeNameInput(name);
   const normalizedBaseUnitSymbol = normalizeBaseUnitSymbol({ type, baseUnitSymbol });
+  const normalizedDisplayUnitSymbol = normalizeAttributeDisplayUnit({
+    baseUnitSymbol: normalizedBaseUnitSymbol,
+    displayUnitSymbol
+  });
   const normalizedChoiceOptions =
     type === "CHOICE" ? normalizeChoiceOptionInputs(choiceOptions) : [];
 
@@ -164,7 +172,8 @@ export async function createAttribute({
         normalizedName,
         description: normalizeOptionalText(description ?? null),
         type,
-        baseUnitSymbol: normalizedBaseUnitSymbol
+        baseUnitSymbol: normalizedBaseUnitSymbol,
+        displayUnitSymbol: normalizedDisplayUnitSymbol
       },
       select: {
         id: true
@@ -198,6 +207,7 @@ export async function updateAttribute({
   description,
   type,
   baseUnitSymbol,
+  displayUnitSymbol,
   choiceOptions
 }: {
   workspaceId: string;
@@ -206,6 +216,8 @@ export async function updateAttribute({
   description?: string | null;
   type: AttributeValueType;
   baseUnitSymbol?: string | null;
+  /** Left out, it stays as it is; null or empty clears it. */
+  displayUnitSymbol?: string | null;
   choiceOptions?: AttributeChoiceOptionUpdateInput[];
 }) {
   const existingAttribute = await workspaceDb(workspaceId).attribute.findFirst({
@@ -216,7 +228,8 @@ export async function updateAttribute({
     select: {
       id: true,
       type: true,
-      baseUnitSymbol: true
+      baseUnitSymbol: true,
+      displayUnitSymbol: true
     }
   });
 
@@ -225,6 +238,11 @@ export async function updateAttribute({
   }
 
   const normalizedBaseUnitSymbol = normalizeBaseUnitSymbol({ type, baseUnitSymbol });
+  const normalizedDisplayUnitSymbol = normalizeAttributeDisplayUnit({
+    baseUnitSymbol: normalizedBaseUnitSymbol,
+    displayUnitSymbol:
+      displayUnitSymbol === undefined ? existingAttribute.displayUnitSymbol : displayUnitSymbol
+  });
 
   if (
     existingAttribute.type !== type ||
@@ -243,9 +261,23 @@ export async function updateAttribute({
         normalizedName: normalizeAttributeNameInput(name),
         description: normalizeOptionalText(description ?? null),
         type,
-        baseUnitSymbol: normalizedBaseUnitSymbol
+        baseUnitSymbol: normalizedBaseUnitSymbol,
+        displayUnitSymbol: normalizedDisplayUnitSymbol
       }
     });
+
+    if (
+      normalizedBaseUnitSymbol &&
+      existingAttribute.displayUnitSymbol !== normalizedDisplayUnitSymbol
+    ) {
+      await rewriteQuantityDisplayValues({
+        tx,
+        workspaceId,
+        attributeId,
+        baseUnitSymbol: normalizedBaseUnitSymbol,
+        displayUnitSymbol: normalizedDisplayUnitSymbol
+      });
+    }
 
     if (type === "CHOICE" && choiceOptions) {
       await syncChoiceOptions({
@@ -262,7 +294,7 @@ export async function updateAttribute({
       },
       select: attributeListSelect
     });
-  });
+  }, LARGE_TRANSACTION_OPTIONS);
 }
 
 export async function deleteAttribute({
@@ -664,6 +696,7 @@ function getCategoryAttributeDefaultData({
     type: attribute.type,
     rawValue: defaultValue.rawValue,
     baseUnitSymbol: attribute.baseUnitSymbol,
+    displayUnitSymbol: attribute.displayUnitSymbol,
     choiceOptions: attribute.choiceOptions
   });
 
@@ -717,6 +750,7 @@ async function getAttributeForDefaultParsing({
       id: true,
       type: true,
       baseUnitSymbol: true,
+      displayUnitSymbol: true,
       choiceOptions: {
         select: {
           id: true,
@@ -950,6 +984,77 @@ function normalizeBaseUnitSymbol({
   return normalizedBaseUnitSymbol === "ohm" ? "Ω" : normalizedBaseUnitSymbol;
 }
 
+/** Only a quantity has a base unit, and so a display unit (#625). Empty means none. */
+function normalizeAttributeDisplayUnit({
+  baseUnitSymbol,
+  displayUnitSymbol
+}: {
+  baseUnitSymbol: string | null;
+  displayUnitSymbol?: string | null;
+}) {
+  if (!baseUnitSymbol || !displayUnitSymbol?.trim()) {
+    return null;
+  }
+
+  return normalizeDisplayUnitSymbol({ displayUnitSymbol, baseUnitSymbol });
+}
+
+/**
+ * Writes the display text of an attribute's stored quantities again after its display unit changed
+ * (#625). The base values, which sorting, filters and matching use, are not touched. The text is
+ * made here, not in SQL, so that there is one formatter; a statement carries many values at once.
+ */
+async function rewriteQuantityDisplayValues({
+  tx,
+  workspaceId,
+  attributeId,
+  baseUnitSymbol,
+  displayUnitSymbol
+}: {
+  tx: PrismaTransaction;
+  workspaceId: string;
+  attributeId: string;
+  baseUnitSymbol: string;
+  displayUnitSymbol: string | null;
+}) {
+  for (const [tableName, valueName, displayName] of quantityDisplayColumns) {
+    const table = Prisma.raw(`"${tableName}"`);
+    const value = Prisma.raw(`"${valueName}"`);
+    const display = Prisma.raw(`"${displayName}"`);
+    const rows = await tx.$queryRaw<Array<{ baseValue: string }>>`
+      SELECT DISTINCT ${value}::text AS "baseValue"
+      FROM ${table}
+      WHERE "workspaceId" = ${workspaceId} AND "attributeId" = ${attributeId} AND ${value} IS NOT NULL
+    `;
+
+    for (let start = 0; start < rows.length; start += displayValueBatchSize) {
+      const baseValues = rows.slice(start, start + displayValueBatchSize).map((row) => row.baseValue);
+      const displayValues = baseValues.map((baseValue) =>
+        formatQuantityValue({ baseValue, baseUnitSymbol, displayUnitSymbol })
+      );
+
+      await tx.$executeRaw`
+        UPDATE ${table} t
+        SET ${display} = shown."displayValue"
+        FROM unnest(${baseValues}::text[], ${displayValues}::text[]) AS shown("baseValue", "displayValue")
+        WHERE t."workspaceId" = ${workspaceId}
+          AND t."attributeId" = ${attributeId}
+          AND t.${value} = shown."baseValue"::numeric
+      `;
+    }
+  }
+}
+
+/** Every table that keeps a quantity's display text beside its base value. */
+const quantityDisplayColumns = [
+  ["PartAttributeValue", "quantityBaseValue", "displayValue"],
+  ["BomMatcher", "quantityBaseValue", "displayValue"],
+  ["CategoryAttribute", "defaultQuantityBaseValue", "defaultDisplayValue"],
+  ["WorkspaceAttribute", "defaultQuantityBaseValue", "defaultDisplayValue"]
+] as const;
+
+const displayValueBatchSize = 5000;
+
 const choiceOptionSelect = {
   id: true,
   label: true,
@@ -962,6 +1067,7 @@ const attributeListSelect = {
   description: true,
   type: true,
   baseUnitSymbol: true,
+  displayUnitSymbol: true,
   choiceOptions: {
     orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }],
     select: choiceOptionSelect

@@ -16,6 +16,7 @@ export type EffectiveCategoryAttribute = {
     description: string | null;
     type: AttributeValueType;
     baseUnitSymbol: string | null;
+    displayUnitSymbol: string | null;
     choiceOptions: Array<{
       id: string;
       label: string;
@@ -62,6 +63,7 @@ const attributeSelect = {
   description: true,
   type: true,
   baseUnitSymbol: true,
+  displayUnitSymbol: true,
   choiceOptions: {
     orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }],
     select: {

@@ -852,6 +852,7 @@ function getPartAttributeValueData({
     type: effectiveAttribute.attribute.type,
     rawValue,
     baseUnitSymbol: effectiveAttribute.attribute.baseUnitSymbol,
+    displayUnitSymbol: effectiveAttribute.attribute.displayUnitSymbol,
     choiceOptions: effectiveAttribute.attribute.choiceOptions
   });
 

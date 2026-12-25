@@ -78,6 +78,49 @@ describe("starter dictionaries seeding", () => {
     assert.equal(inventoryCount, 0, "Expected no inventory entries to be created");
   });
 
+  test("sets the display units of new attributes, and leaves an attribute that exists as it is (#625)", async () => {
+    const { workspace } = await createTestWorkspace(uniqueSuffix());
+    const wid = workspace.id;
+    const displayUnits = async () =>
+      Object.fromEntries(
+        (
+          await prisma.attribute.findMany({
+            where: { workspaceId: wid, name: { in: ["Slew Rate", "Temperature Coefficient", "Resistance"] } },
+            select: { name: true, displayUnitSymbol: true }
+          })
+        ).map(({ name, displayUnitSymbol }) => [name, displayUnitSymbol])
+      );
+
+    await prisma.attribute.create({
+      data: {
+        workspaceId: wid,
+        name: "Slew Rate",
+        normalizedName: "slew rate",
+        type: "QUANTITY",
+        baseUnitSymbol: "V/s"
+      }
+    });
+    await applyStarterDictionaries(prisma, wid);
+
+    assert.deepEqual(await displayUnits(), {
+      "Slew Rate": null,
+      "Temperature Coefficient": "ppm/°C",
+      Resistance: null
+    });
+
+    const fresh = await createTestWorkspace(uniqueSuffix());
+
+    await applyStarterDictionaries(prisma, fresh.workspace.id);
+    assert.equal(
+      (
+        await prisma.attribute.findFirstOrThrow({
+          where: { workspaceId: fresh.workspace.id, name: "Slew Rate" }
+        })
+      ).displayUnitSymbol,
+      "V/µs"
+    );
+  });
+
   test("idempotency: applying twice yields the same counts", async () => {
     const suffix = uniqueSuffix();
     const { workspace } = await createTestWorkspace(suffix);

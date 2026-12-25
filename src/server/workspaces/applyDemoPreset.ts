@@ -64,13 +64,15 @@ export async function applyDictionaryFixture(
     const normalizedName = normalize(attr.name);
     const record = await prisma.attribute.upsert({
       where: { workspaceId_normalizedName: { workspaceId, normalizedName } },
+      // The display unit is not here: a workspace that has the attribute keeps its own (#625).
       update: { name: attr.name, type: attr.type, baseUnitSymbol: attr.baseUnitSymbol ?? null },
       create: {
         workspaceId,
         name: attr.name,
         normalizedName,
         type: attr.type,
-        baseUnitSymbol: attr.baseUnitSymbol ?? null
+        baseUnitSymbol: attr.baseUnitSymbol ?? null,
+        displayUnitSymbol: attr.displayUnitSymbol ?? null
       },
       select: { id: true }
     });
@@ -727,6 +729,7 @@ export async function applyDemoPreset(
                 type: attributeFixture.type,
                 rawValue: matcher.value,
                 baseUnitSymbol: attributeFixture.baseUnitSymbol,
+                displayUnitSymbol: attributeFixture.displayUnitSymbol,
                 choiceOptions
               });
               return {
