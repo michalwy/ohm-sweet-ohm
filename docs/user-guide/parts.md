@@ -301,6 +301,10 @@ Each part keeps a price list: for each supplier, the unit price from a quantity 
 such as 0.50 from 1 piece, 0.35 from 100), in one currency, with the date it was recorded. The
 shopping list uses it to estimate what a list will cost ([Estimated Cost](purchasing.md#estimated-cost)).
 
+The list shows each break on its own row, the quantity on the left and the price on the right. The
+currency is named in the column heading, or above each supplier's breaks when suppliers use
+different currencies.
+
 Prices come in two ways:
 
 - **From DigiKey.** When DigiKey is set up in [Integrations](integrations.md), every DigiKey search
