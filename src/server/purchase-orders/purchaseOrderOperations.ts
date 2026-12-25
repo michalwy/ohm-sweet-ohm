@@ -183,7 +183,19 @@ export const additionalCostSchema = z.object({
   taxRate: z.string().nullable().describe("Its own tax rate; null means the order's."),
   grossAmount: z.string().nullable(),
   amountPrimary: z.string().nullable().describe("Net amount in the workspace's primary currency."),
-  grossAmountPrimary: z.string().nullable().describe("Gross amount in the workspace's primary currency.")
+  grossAmountPrimary: z.string().nullable().describe("Gross amount in the workspace's primary currency."),
+  entered: z
+    .object({ currency: z.string(), amount: z.string(), grossAmount: z.string() })
+    .nullable()
+    .describe("As entered, when not in the order's currency."),
+  exchangeRate: z
+    .object({ rate: z.string(), source: z.enum(["PROVIDER", "MANUAL"]), date: z.string() })
+    .nullable()
+    .describe("Its own rate to the primary currency; null for the order's, or none."),
+  afterReceipt: z
+    .object({ inStock: z.string(), awaitingReceipt: z.string(), onOrderOnly: z.string() })
+    .nullable()
+    .describe("For one added after a receipt: how much of amountPrimary went onto stock, waits for pieces to come, and stays on the order only.")
 });
 
 export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
@@ -211,7 +223,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   additionalCosts: z.array(additionalCostSchema).describe("Shipping, customs and other costs, oldest first."),
   additionalCostsLocked: z
     .boolean()
-    .describe("True once anything was received: additional costs can no longer change."),
+    .describe("True once anything was received: the costs there can no longer change, new ones can still be added."),
   estimatedExchangeRate: z
     .object({
       rate: z.string().describe("1 of the order's currency in the primary currency."),
@@ -430,16 +442,21 @@ export const removePurchaseOrderItemOperation = defineOperation({
 
 const additionalCostFields = {
   label: z.string().describe("What it is, e.g. Shipping; must not be empty."),
-  amount: priceSchema.describe("Net amount in the order's currency, more than 0."),
-  taxRate: taxRateSchema.nullable().optional().describe("Its own tax rate; null means the order's.")
+  amount: priceSchema.describe("Net amount, more than 0."),
+  taxRate: taxRateSchema.nullable().optional().describe("Its own tax rate; null means the order's."),
+  currency: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("Code of the amount's currency, e.g. USD, if not the order's (null); converted at the rate of the day it is entered.")
 };
 
 export const addAdditionalCostOperation = defineOperation({
   name: "add_purchase_order_cost",
   description:
-    "Add an additional cost (shipping, customs…) to a purchase order. Receiving spreads additional costs over the items' unit costs, so they cannot change once anything is received.",
+    "Add an additional cost (shipping, customs…) to a purchase order. Receiving spreads it over the items' unit costs. Once something was received, also on a received or closed order, it raises the average cost of the order's pieces still in stock instead; the share of used ones stays on the order. May fail with exchange-rate-unavailable, as mark_purchase_order_ordered does.",
   permission: "purchase-orders:write",
-  input: z.object({ orderId: orderIdSchema, ...additionalCostFields }),
+  input: z.object({ orderId: orderIdSchema, ...additionalCostFields, timeZone: timeZoneSchema }),
   output: z.object({
     costId: z.string().describe("The new additional cost's id."),
     purchaseOrder: purchaseOrderSchema
@@ -456,14 +473,16 @@ export const updateAdditionalCostOperation = defineOperation({
     costId: costIdSchema,
     label: additionalCostFields.label.optional(),
     amount: additionalCostFields.amount.optional(),
-    taxRate: additionalCostFields.taxRate
+    taxRate: additionalCostFields.taxRate,
+    currency: additionalCostFields.currency
   }),
   output: purchaseOrderSchema
 });
 
 export const deleteAdditionalCostOperation = defineOperation({
   name: "delete_purchase_order_cost",
-  description: "Delete an additional cost of a purchase order, until anything is received.",
+  description:
+    "Delete an additional cost of a purchase order, until anything is received. One added after a receipt can go, and the averages go back, unless pieces it raised left stock (cost-pieces-used) or more was received since (cost-followed-by-receipt).",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, costId: costIdSchema }),
   output: purchaseOrderSchema
@@ -549,7 +568,7 @@ export const returnPurchaseOrderItemOperation = defineOperation({
 export const undoPurchaseOrderReceiptOperation = defineOperation({
   name: "undo_purchase_order_receipt",
   description:
-    "Undo a delivery received by mistake (receiptId from the order's receipts), whole: its pieces leave stock, the parts' average costs become what they would be without it, and the order waits for it again (ORDERED). Refused once pieces of a part were taken out of stock since (receipt-pieces-used), are not where it put them (receipt-pieces-moved) or its item was received again (receipt-followed-by-receipt).",
+    "Undo a delivery received by mistake (receiptId from the order's receipts), whole: its pieces leave stock, the parts' average costs become what they would be without it, and the order waits for it again (ORDERED). Refused once pieces of a part were taken out of stock since (receipt-pieces-used), are not where it put them (receipt-pieces-moved) its item was received again (receipt-followed-by-receipt) or a cost was added (receipt-followed-by-cost).",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, receiptId: z.string().min(1) }),
   output: purchaseOrderSchema

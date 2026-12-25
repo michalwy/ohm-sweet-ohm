@@ -125,8 +125,22 @@ const NUMBER_COLUMNS: ReadonlyArray<{
     workspace: 't."workspaceId"'
   },
   {
+    table: "PurchaseOrderCostShare",
+    columns: ["quantity", "unitCost", "unitCostPrimary", "unitGrossCostPrimary"],
+    workspace: 't."workspaceId"'
+  },
+  {
     table: "PurchaseOrderAdditionalCost",
-    columns: ["amount", "grossAmount", "amountPrimary", "grossAmountPrimary", "taxRate"],
+    columns: [
+      "amount",
+      "grossAmount",
+      "amountPrimary",
+      "grossAmountPrimary",
+      "taxRate",
+      "enteredAmount",
+      "enteredGrossAmount",
+      "exchangeRate"
+    ],
     workspace: 'o."workspaceId"',
     join: 'JOIN "PurchaseOrder" o ON o."id" = t."purchaseOrderId"'
   },

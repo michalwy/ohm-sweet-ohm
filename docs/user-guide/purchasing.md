@@ -165,8 +165,24 @@ A purchase order can carry one or more named additional costs — shipping, cust
 - **A line without a price takes no share** of the additional costs; its receipt takes the part's current average cost, as any receipt without a cost does. When an order has additional costs and no priced line at all, the receive dialog says before you post that those costs will not reach the cost of the received stock.
 - The allocation is computed from the order's current items and costs, not from what has been received so far, so the per-unit figure stays the same across multiple partial receive sessions.
 - A unit cost is kept to four decimals, so a received order can book a few cents more or less than its total when its costs do not divide evenly over its pieces.
-- Once any item on the order has been received, additional costs are locked and can no longer be added, edited, or removed (`additional-costs-locked-after-receive`), and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). A cost change made at the same moment as a receive runs before or after it, never alongside. Nothing the costs are spread over can change any more, so every receipt of the order carries the same share: an order received in full books the costs it shows (lines without a price aside, and to within the rounding of unit costs, below).
+- **In another currency.** Choose the currency next to the amount when an invoice is not in the order's. OSO converts it at the rate of the day you enter it and keeps that rate; the list shows the amount as you entered it, the rate and its day, and the totals count it in the order's currency. When no rate is known, OSO asks you for one.
+- Once any item on the order has been received, the costs entered until then are locked and can no longer be edited or removed (`additional-costs-locked-after-receive`), and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). Nothing they are spread over can change any more, so every receipt of the order carries the same share: an order received in full books the costs it shows (lines without a price aside, and to within the rounding of unit costs, above). A cost change made at the same moment as a receive runs before or after it, never alongside. A cost that comes later is [added separately](#a-cost-that-comes-after-the-delivery).
 - **An order closed short books its additional costs only for what was received.** Each unit received carries its line's share worked out over the *ordered* quantity, so the share of units never delivered is not booked into any part's cost. Example: 10 × 1.00 plus 20.00 shipping; 4 are received, at 3.00 each (1.00 + 2.00 of shipping), and the order is closed: 12.00 is booked into stock, 24.00 was paid. Stock is not re-valued when the order is closed, because some of it may already have been used.
+
+#### A Cost That Comes After The Delivery
+
+A customs or courier invoice often comes when the parts are already on the shelf. Add it with **Add cost**, as any other, also on an order that is received in full or closed, and in the invoice's currency.
+
+- It is spread over the lines in the same way, by their value and over the ordered quantity.
+- **The share of the pieces still in stock raises their average cost.** The share of the pieces already used, returned or never delivered stays only on the order: what they were used in is not re-valued.
+- Pieces of the order that you receive later carry their share with the receipt.
+- Under the cost you see where it went: how much is **on stock**, how much comes **with what is still to come**, and how much is **only on the order**.
+
+Example: 10 pieces came at 4.00 and 6 were used. A customs invoice of 5.00 is 0.50 for each piece: the 4 left go up to 4.50, which puts 2.00 on stock, and 3.00 stays on the order.
+
+OSO does not tell pieces of a part apart. As long as the part has as many pieces as the order brought, all of them count as still in stock, also when some that were used came from the same shelf. The cost goes to pieces in the [condition](inventory.md#condition-of-stock) they were received in, or were changed to since.
+
+Such a cost is not edited; remove it and add it again. It can be removed, and the average cost goes back, as long as nothing of a part it raised has left stock since and nothing more of the order was received.
 
 ### Creating An Order
 
@@ -227,10 +243,10 @@ Until anything on it is received, you can still add, edit, or remove items on an
 As soon as the first item of an order is received (in full or in part), the order is fixed, so that **On order**, **Planned** and the costs booked into stock always agree with it:
 
 - item quantities and prices can no longer change, and items can no longer be added or removed;
-- the additional costs, the supplier, the order number, the tax rate and the order date can no longer change;
+- the additional costs entered so far, the supplier, the order number, the tax rate and the order date can no longer change;
 - the order can no longer be reverted to draft, cancelled or deleted; it can still be [closed](#closing-an-order-short).
 
-Only the order's **notes**, the **supplier order number** and the **platform** can still be edited. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`.
+Only the order's **notes**, the **supplier order number** and the **platform** can still be edited, and [a cost that comes later](#a-cost-that-comes-after-the-delivery) can still be added. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`.
 
 ### Reverting An Order To Draft
 
@@ -292,6 +308,7 @@ Sometimes a receipt can no longer be undone. OSO then changes nothing and says w
 - **The pieces are not where the receipt put them**, or are in another [condition](inventory.md#condition-of-stock). Move them back and try again.
 - **A started build has reserved them.**
 - **The same item was received again later.** Undo the later receipt first.
+- **An additional cost was added after it.** [Remove that cost](#a-cost-that-comes-after-the-delivery) first.
 
 Receipts saved before this function came to OSO are not listed and cannot be undone.
 

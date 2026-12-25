@@ -24,7 +24,7 @@ export type PurchaseOrderReceiptsCopy = {
   confirmBody: string;
   confirm: string;
   /**
-   * Why a delivery stays, by error code. `{item}`, `{location}`, `{condition}`, `{needed}`, `{held}`
+   * Why a delivery stays, by error code. `{item}`, `{cost}`, `{location}`, `{condition}`, `{needed}`, `{held}`
    * and `{builds}` are filled in where the code has them.
    */
   refusals: Record<string, string>;
@@ -197,7 +197,7 @@ function UndoReceiptDialog({
           <p>{copy.confirmBody}</p>
           {refusal ? (
             <p role="alert" className="text-[var(--color-error)]">
-              {describeRefusal(copy, refusal) ?? getErrorMessage(refusal.error)}
+              {describeRefusal(copy.refusals, refusal) ?? getErrorMessage(refusal.error)}
             </p>
           ) : null}
         </DialogBody>
@@ -212,12 +212,14 @@ function UndoReceiptDialog({
   );
 }
 
-function describeRefusal(copy: PurchaseOrderReceiptsCopy, { error, details }: Refusal): string | null {
-  const text = copy.refusals[error];
+/** The message for a refusal, filled in; null for an error that is not one of `refusals`. */
+export function describeRefusal(refusals: Record<string, string>, { error, details }: Refusal): string | null {
+  const text = refusals[error];
   if (!text) return null;
   const { condition } = details;
   const values: Record<string, string | undefined> = {
     item: details.item ?? details.catalogNumber,
+    cost: details.cost,
     location: details.locationName,
     condition: condition && isStockCondition(condition) ? STOCK_CONDITION_LABELS[condition] : undefined,
     needed: details.neededQuantity,

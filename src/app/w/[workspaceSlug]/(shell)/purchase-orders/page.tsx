@@ -150,7 +150,7 @@ const copy = {
   orderTotals: "Order totals",
   additionalCosts: "Additional costs",
   additionalCostsEmpty: "No additional costs",
-  additionalCostsLockedNotice: "Additional costs are locked once any item on this order has been received.",
+  additionalCostsLockedNotice: "Costs entered before the first receipt can no longer change. A cost that came later can still be added.",
   additionalCostsUnallocatedNotice:
     "No item on this order has a price, so its additional costs will not be added to the cost of the received stock.",
   orderLockedNotice:
@@ -166,6 +166,22 @@ const copy = {
   costAmountGross: "Gross amount",
   removeCost: "Remove",
   removeAdditionalCostConfirmBody: "This cost will be removed from the order.",
+  removeLateCostConfirmBody:
+    "This cost will be removed from the order, and the average cost of the parts it raised goes back.",
+  lateCostRefusals: {
+    "cost-followed-by-receipt":
+      "More of this order was received after \"{cost}\" was added, and carries its share. Undo that receipt first.",
+    "cost-pieces-used":
+      "Some of {item} left stock after \"{cost}\" was added, at the cost it raised, so it can no longer be removed.",
+    "cost-cannot-be-removed":
+      "The stock of {item} no longer matches its movements, so \"{cost}\" cannot be removed."
+  },
+  lateCostHelp:
+    "Part of this order has been received. The cost raises the average cost of its pieces that are still in stock; the share of the ones already used stays only on the order.",
+  costRate: "{rate} ({date})",
+  lateCostInStock: "{amount} on stock",
+  lateCostAwaiting: "{amount} with what is still to come",
+  lateCostOnOrderOnly: "{amount} only on the order",
   additionalCostAddedToast: "Cost added",
   additionalCostUpdatedToast: "Cost updated",
   additionalCostRemovedToast: "Cost removed",
@@ -242,6 +258,7 @@ const copy = {
       "receipt-already-undone": "This receipt has already been undone.",
       "purchase-order-receipt-not-found": "This receipt is no longer on the order. Open the order again.",
       "receipt-followed-by-receipt": "{item} was received again after this. Undo the later receipt first.",
+      "receipt-followed-by-cost": "\"{cost}\" was added to this order after this receipt. Remove that cost first.",
       "receipt-pieces-used":
         "Some of {item} left stock after this receipt (issued, used in a build, returned or adjusted down), so it can no longer be undone. Correct the quantity with an adjustment instead.",
       "receipt-pieces-moved":

@@ -360,7 +360,12 @@ describe("additional costs and a receive of the same order run one after the oth
       where: { purchaseOrderItem: { purchaseOrderId: orderId } },
       select: { quantity: true, unitCostPrimary: true }
     });
-    return receipts
+    // A cost added after the receipt puts its share on the pieces itself (#714).
+    const added = await prisma.purchaseOrderCostShare.findMany({
+      where: { purchaseOrderItem: { purchaseOrderId: orderId } },
+      select: { quantity: true, unitCostPrimary: true }
+    });
+    return [...receipts, ...added]
       .reduce((sum, entry) => sum.plus(entry.quantity.mul(entry.unitCostPrimary ?? 0)), new Prisma.Decimal(0))
       .toDecimalPlaces(2)
       .toFixed(2);
@@ -368,7 +373,8 @@ describe("additional costs and a receive of the same order run one after the oth
 
   async function assertCostAndReceiveAgree(
     change: (f: Fixture, order: { orderId: string; costId: string | null }) => Promise<unknown>,
-    withCost: boolean
+    withCost: boolean,
+    refusal = "additional-costs-locked-after-receive"
   ) {
     for (let round = 0; round < 6; round++) {
       const f = await createFixture();
@@ -389,7 +395,7 @@ describe("additional costs and a receive of the same order run one after the oth
       ]);
       assert.equal(received.status, "fulfilled", String((received as PromiseRejectedResult).reason));
       if (changed.status === "rejected") {
-        assert.equal((changed.reason as Error).message, "additional-costs-locked-after-receive");
+        assert.equal((changed.reason as Error).message, refusal);
       }
 
       const detail = await getPurchaseOrderDetail(f.workspaceId, order.orderId);
@@ -401,7 +407,9 @@ describe("additional costs and a receive of the same order run one after the oth
   test("adding a cost", async () => {
     await assertCostAndReceiveAgree(
       (f, order) => addAdditionalCost({ workspaceId: f.workspaceId, orderId: order.orderId, label: "Fee", amount: "50" }),
-      false
+      false,
+      // Priced as a cost the receipt spreads, which it no longer is; sent again it is a later one (#714).
+      "concurrent-change-try-again"
     );
   });
 

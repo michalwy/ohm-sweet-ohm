@@ -62,6 +62,8 @@ model Part {
   replaces                   Part[]                      @relation("PartReplacement")
   attributeValues            PartAttributeValue[]
   purchaseOrderReceiptParts  PurchaseOrderReceiptPart[]
+  purchaseOrderCostShares    PurchaseOrderCostShare[]
+  purchaseOrderCostParts     PurchaseOrderCostPart[]
   inventoryEntries           InventoryEntry[]
   locationStock              PartLocationStock[]
   conditionCosts             PartConditionCost[]
@@ -962,6 +964,8 @@ model Workspace {
   purchaseOrderReceipts            PurchaseOrderReceipt[]
   purchaseOrderReceiptLines        PurchaseOrderReceiptLine[]
   purchaseOrderReceiptParts        PurchaseOrderReceiptPart[]
+  purchaseOrderCostShares          PurchaseOrderCostShare[]
+  purchaseOrderCostParts           PurchaseOrderCostPart[]
   exchangeRates                    WorkspaceExchangeRate[]
   partSupplierPrices               PartSupplierPrice[]
   partSupplierPriceChecks          PartSupplierPriceCheck[]
@@ -1368,20 +1372,80 @@ model PurchaseOrder {
 }
 
 model PurchaseOrderAdditionalCost {
-  id                 String   @id @default(cuid())
-  purchaseOrderId    String
-  label              String
-  amount             Decimal  @db.Decimal(65, 2)
-  taxRate            Decimal?
-  grossAmount        Decimal? @db.Decimal(65, 2)
-  amountPrimary      Decimal? @db.Decimal(65, 2)
-  grossAmountPrimary Decimal? @db.Decimal(65, 2)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  id                  String              @id @default(cuid())
+  purchaseOrderId     String
+  label               String
+  /// `amount` and `grossAmount` are in the order's currency, also for a cost entered in another one.
+  amount              Decimal             @db.Decimal(65, 2)
+  taxRate             Decimal?
+  grossAmount         Decimal?            @db.Decimal(65, 2)
+  amountPrimary       Decimal?            @db.Decimal(65, 2)
+  grossAmountPrimary  Decimal?            @db.Decimal(65, 2)
+  /// The currency it was entered in and the amounts as entered (#714); null when that is the order's.
+  enteredCurrency     String?
+  enteredAmount       Decimal?            @db.Decimal(65, 2)
+  enteredGrossAmount  Decimal?            @db.Decimal(65, 2)
+  /// The rate of its own that `amountPrimary` was converted at, for a cost in another currency than
+  /// the order's or added after a receipt (#714). Null: the order's rate, or none was needed.
+  exchangeRate        Decimal?
+  exchangeRateSource  ExchangeRateSource?
+  exchangeRateDate    DateTime?           @db.Date
+  /// When it was added, if something on the order had been received by then (#714): it raised the
+  /// average cost of what was still in stock. Null for a cost that only receipts carry into stock.
+  addedAfterReceiptAt DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 
-  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  shares        PurchaseOrderCostShare[]
+  parts         PurchaseOrderCostPart[]
 
   @@index([purchaseOrderId])
+}
+
+/// What an additional cost added after a receipt put on pieces in stock (#714, ADR 0015): for one
+/// order item and one condition, how many pieces and how much on each. What no row names stayed on
+/// the order.
+model PurchaseOrderCostShare {
+  id                   String         @id @default(cuid())
+  workspaceId          String
+  additionalCostId     String
+  purchaseOrderItemId  String
+  partId               String
+  condition            StockCondition
+  quantity             Decimal
+  /// Per piece: net in the order's currency, net and gross in the primary one.
+  unitCost             Decimal
+  unitCostPrimary      Decimal
+  unitGrossCostPrimary Decimal
+
+  workspace         Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  additionalCost    PurchaseOrderAdditionalCost @relation(fields: [additionalCostId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem           @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
+  part              Part                        @relation(fields: [partId], references: [id], onDelete: Cascade)
+
+  @@unique([additionalCostId, purchaseOrderItemId, condition])
+  @@index([workspaceId])
+  @@index([purchaseOrderItemId])
+  @@index([partId])
+}
+
+/// What a part held and cost just before such a cost raised its averages (#714): the start of the way
+/// back, as `PurchaseOrderReceiptPart` is for a receipt (ADR 0052).
+model PurchaseOrderCostPart {
+  workspaceId      String
+  additionalCostId String
+  partId           String
+  stockBefore      Json
+  createdAt        DateTime @default(now())
+
+  workspace      Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  additionalCost PurchaseOrderAdditionalCost @relation(fields: [additionalCostId], references: [id], onDelete: Cascade)
+  part           Part                        @relation(fields: [partId], references: [id], onDelete: Cascade)
+
+  @@id([additionalCostId, partId])
+  @@index([workspaceId])
+  @@index([partId])
 }
 
 model PurchaseOrderItem {
@@ -1422,6 +1486,7 @@ model PurchaseOrderItem {
   inventoryEntries InventoryEntry[]
   returns          PurchaseOrderReturn[]
   receiptLines     PurchaseOrderReceiptLine[]
+  costShares       PurchaseOrderCostShare[]
 
   @@index([purchaseOrderId])
   @@index([partId])

@@ -52,6 +52,11 @@ export async function getReceivedCost(
     where: { workspaceId: input.workspaceId, purchaseOrderReturn: { purchaseOrderItemId: input.itemId } },
     select: movementCostSelect
   });
+  // What additional costs added after the receipt put on these pieces came in with them (#714).
+  const addedSince = await tx.purchaseOrderCostShare.findMany({
+    where: { workspaceId: input.workspaceId, purchaseOrderItemId: input.itemId },
+    select: { quantity: true, unitCost: true, unitCostPrimary: true, unitGrossCostPrimary: true }
+  });
 
   const cost: ReturnedCost = {
     unitCost: null,
@@ -63,6 +68,7 @@ export async function getReceivedCost(
     const came = sumCosts(received, field);
     const left = sumCosts(returned, field);
     if (came.quantity.isZero()) continue;
+    came.value = addedSince.reduce((sum, share) => sum.plus(share[field].mul(share.quantity)), came.value);
     const kept = came.quantity.minus(left.quantity);
     const average = kept.greaterThan(0)
       ? came.value.minus(left.value).div(kept)
