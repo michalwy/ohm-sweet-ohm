@@ -40,7 +40,8 @@ async function asReporter(
 
   try {
     await run(session.user.id, String(feedbackId));
-    revalidatePath("/feedback", "layout");
+    // Every page: the menu counts the reports that wait for an answer (#654).
+    revalidatePath("/", "layout");
 
     return { ok: true };
   } catch (error) {

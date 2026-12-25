@@ -92,6 +92,9 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   browser cleans the context with `cleanFeedbackContext`, the server's own rule, which changes nothing the
   second time (`feedbackPolicy.test.ts`); keep it so. Saving answers a signed-in reporter with the
   report's id, an anonymous one with nothing.
+- **The number in the menu** (#654): `MyFeedbackLink` counts the person's `waiting` reports with one query
+  (`countFeedbackWaitingOnReporter`), inside `Suspense`, so no page waits for it; the look is
+  `my-feedback-link-view.tsx`. A reporter's action revalidates every page, because the number is on all.
 - **The reporter's pages** (`src/app/feedback/`, #651, #652): the words of the seven statuses and their
   sentences are the owner's (2026-12-25), kept in `feedback-copy.ts`; `ReportStatus` gives amber to
   *Waiting on you* and to nothing else. Instants go through `LocalTime` (`src/app/local-time.tsx`), which

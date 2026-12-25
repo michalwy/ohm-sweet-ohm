@@ -520,7 +520,7 @@ describe("the reporter's feedback pages of a production build (#651, #652)", () 
 
   test("a report shows its status, its files and who writes; a stranger's is not found", async () => {
     const web = await startWeb("web for feedback", databaseUrl);
-    const { owner } = await createApiTestWorkspace("feedback-pages");
+    const { owner, workspace } = await createApiTestWorkspace("feedback-pages");
     const stranger = await createApiTestWorkspace("feedback-pages-stranger");
     const [cookie, strangerCookie] = await Promise.all([sessionCookie(owner.id), sessionCookie(stranger.owner.id)]);
     const open = (path: string, as: string) => fetch(`${web.url}${path}`, { redirect: "manual", headers: { cookie: as } });
@@ -568,6 +568,14 @@ describe("the reporter's feedback pages of a production build (#651, #652)", () 
     assert.equal(list.match(/Sent through an assistant/g)?.length, 1, "only the report that came through MCP");
     assert.match(list, />Reply</);
     assert.doesNotMatch(list, /New reply/);
+
+    // The menu counts it (#654): beside the link, or on the icon of the collapsed sidebar.
+    for (const path of ["/workspaces", `/w/${workspace.slug}/units`]) {
+      const menu = visible(await (await open(path, cookie)).text());
+      assert.match(menu, /, 1 report waits for your answer</, path);
+      const strangers = path === "/workspaces" ? path : `/w/${stranger.workspace.slug}/units`;
+      assert.doesNotMatch(visible(await (await open(strangers, strangerCookie)).text()), /for your answer/);
+    }
 
     const page = visible(await (await open(`/feedback/${waiting.id}`, cookie)).text());
     assert.match(page, /Waiting on you<\/span> There is a question for you below\./);

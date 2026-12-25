@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { feedbackCopy } from "../../src/app/feedback/feedback-copy";
+import { MyFeedbackLinkView } from "../../src/app/feedback/my-feedback-link-view";
 import { myFeedbackNotes } from "../../src/app/feedback/my-feedback-notes";
 import { ReportStatus, reportStatusSentence } from "../../src/app/feedback/report-status";
 import { formatLocalTime } from "../../src/lib/localTime";
@@ -64,5 +65,28 @@ describe("My feedback's list (#652)", () => {
 
     assert.equal(formatLocalTime(instant, "UTC"), "2026-12-24 23:05");
     assert.equal(formatLocalTime(instant, "Europe/Warsaw"), "2026-12-25 00:05");
+  });
+});
+
+describe("My feedback in a menu (#654)", () => {
+  const render = (variant: "sidebar" | "link", waiting: number) =>
+    renderToStaticMarkup(createElement(MyFeedbackLinkView, { variant, waiting }));
+
+  test("with nothing waiting there is no number", () => {
+    for (const variant of ["sidebar", "link"] as const) {
+      assert.doesNotMatch(render(variant, 0), /--color-warning|for your answer/);
+    }
+  });
+
+  test("a number is amber, has a text for a screen reader, and stays in the collapsed sidebar", () => {
+    for (const variant of ["sidebar", "link"] as const) {
+      assert.match(render(variant, 1), /--color-warning[^>]*>1<\/span><span class="sr-only">, 1 report waits for your answer</);
+      assert.match(render(variant, 3), />3<\/span><span class="sr-only">, 3 reports wait for your answer</);
+      assert.match(render(variant, 120), />99\+<\/span><span class="sr-only">, 120 reports/);
+    }
+
+    const number = render("sidebar", 2).match(/<span aria-hidden="true" class="([^"]*)">2</)?.[1] ?? "";
+    assert.match(number, /sidebar-collapsed:absolute/);
+    assert.doesNotMatch(number, /sidebar-collapsed:(?:hidden|sr-only)/);
   });
 });

@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { signOut } from "@/server/auth/actions";
-import { feedbackCopy } from "@/app/feedback/feedback-copy";
+import { MyFeedbackLink } from "@/app/feedback/my-feedback-link";
 import { SendFeedback } from "@/app/feedback/send-feedback";
 import { NavIcon } from "@/app/nav-icons";
 import { SidebarCollapseButton, SidebarItem, SidebarThemeButton } from "@/app/sidebar";
@@ -12,7 +12,6 @@ import { WorkspaceProvider } from "@/app/workspace-context";
 import { WorkspaceNav, WorkspacePageBody, WorkspacePageHeader } from "@/app/workspace-page-frame";
 import { getAppVersionLabel } from "@/lib/version";
 import { getExternalIdentityConfig } from "@/server/auth/identitySource";
-import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 import { workspaceListAddress } from "@/server/workspaces/workspaceListAddress";
 
 type WorkspaceShellProps = {
@@ -72,14 +71,7 @@ export function WorkspaceShell({
             </div>
             <SidebarThemeButton />
             <SendFeedback variant="sidebar" workspace={{ slug: workspaceSlug, name: workspaceName }} />
-            {isFeedbackEnabled() ? (
-              <SidebarItem label={feedbackCopy.myFeedback}>
-                <Link className={sidebarButtonClass} href="/feedback">
-                  <NavIcon name="inbox" />
-                  <span className={sidebarLabelClass}>{feedbackCopy.myFeedback}</span>
-                </Link>
-              </SidebarItem>
-            ) : null}
+            <MyFeedbackLink variant="sidebar" />
             <SidebarItem label={copy.userGuide}>
               <Link
                 className={sidebarButtonClass}

@@ -21,7 +21,7 @@ import {
   type FeedbackCommentView,
   type FeedbackReportDetail
 } from "./feedbackReports";
-import { requireFeedbackEnabled } from "./feedbackSetting";
+import { isFeedbackEnabled, requireFeedbackEnabled } from "./feedbackSetting";
 
 /**
  * The conversation on a feedback report (#514, ADR 0041): an administrator's comments, and what a
@@ -162,6 +162,15 @@ export async function listMyFeedback(
     })),
     total
   };
+}
+
+/**
+ * How many of a person's reports wait for their answer (#654), for the menu, whichever workspace
+ * they were sent from. Every page view asks, so it is one count over the index on the reporter, and
+ * nothing at all while in-app feedback is off.
+ */
+export async function countFeedbackWaitingOnReporter(userId: string): Promise<number> {
+  return isFeedbackEnabled() ? prisma.feedbackReport.count({ where: { userId, status: "waiting" } }) : 0;
 }
 
 /** One of the reporter's own reports with its conversation (#514); throws `feedback-not-found`. */
