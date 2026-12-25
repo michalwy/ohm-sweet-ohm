@@ -341,9 +341,9 @@ export async function listFeedbackReports({
   return { reports: rows.map(toSummary), total };
 }
 
-/** How many reports need attention: new, or the reporter wrote last (#514). */
-export function countNewFeedbackReports(): Promise<number> {
-  return prisma.feedbackReport.count({ where: { OR: [{ status: "new" }, { lastCommentBy: "reporter" }] } });
+/** How many reports need attention: new, or the reporter wrote last (#514); of one reporter, if named. */
+export function countNewFeedbackReports({ userId }: { userId?: string } = {}): Promise<number> {
+  return prisma.feedbackReport.count({ where: { userId, OR: [{ status: "new" }, { lastCommentBy: "reporter" }] } });
 }
 
 /** One report with its context and conversation; throws `feedback-not-found`. */
