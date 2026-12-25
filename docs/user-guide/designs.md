@@ -92,7 +92,8 @@ matcher compares one workspace attribute against a value using an operator:
 
 Quantity values are entered with units and SI prefixes (for example `1k`, `0.25 W`) and
 are normalized just like part attribute values, so a matcher and a part value are compared
-on the same basis. Optionally choose a **category** to narrow matching to parts in that
+on the same basis; [How quantity values are written](parts.md#how-quantity-values-are-written) lists
+the accepted forms. Optionally choose a **category** to narrow matching to parts in that
 category (and its subcategories).
 
 A part matches a line item when it satisfies **all** of the line item's matchers.

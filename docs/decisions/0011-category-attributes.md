@@ -78,6 +78,8 @@ Examples for `Resistance` with base unit `Ω`:
 - `4,7 kΩ` displays as `4.7 kΩ`.
 - Unknown units are rejected.
 
+Reading a unit (#623): a displayed value always reads back as the same value, because the part form submits stored values as they are displayed. So a suffix that is exactly the base unit means the base unit, before any prefix it looks like (`5m` is 5 metres for the base unit `m`). U+00B5, U+03BC and `u` all mean micro. For a base unit per second, a value per `ms`, `µs` or `ns` is converted.
+
 Tolerances and ranges are not part of `QUANTITY`; they should be modeled as separate attributes when needed.
 
 ## Mutation Rules
