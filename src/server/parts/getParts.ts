@@ -719,7 +719,7 @@ function getStringFieldCursorWhere({
     // Already in the null-sortPath tail; page by id only.
     return {
       OR: [
-        { primaryCategoryId: null },
+        { primaryCategoryId: null, id: { gt: cursor.id } },
         { primaryCategory: { sortPath: null }, id: { gt: cursor.id } }
       ]
     };
