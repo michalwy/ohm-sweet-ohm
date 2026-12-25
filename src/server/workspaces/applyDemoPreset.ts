@@ -13,9 +13,11 @@ import { parseDesignatorRange } from "@/lib/designators";
 import { parseAttributeValue, type ParsedAttributeValue } from "@/server/parts/attributeValues";
 
 import type {
+  AttributeFixture,
   CategoryFixture,
   DemoPresetFixture,
-  LocationFixture
+  LocationFixture,
+  PartFixture
 } from "./demoPresetFixture";
 
 export type DemoPreset = "empty" | "parts-only" | "parts-and-orders";
@@ -372,31 +374,28 @@ export async function applyDemoPreset(
     // ── Step 6: Part attribute values ────────────────────────────────────────
     if (part.attributes) {
       for (const pav of part.attributes) {
+        const attributeFixture = attributeFixtureByKey.get(pav.attributeKey);
         const attrId = attributeIdByKey.get(pav.attributeKey);
-        if (!attrId) continue;
-        const choiceOptionId = pav.choiceOptionKey
-          ? (choiceOptionIdByKey.get(pav.choiceOptionKey) ?? null)
-          : null;
+        if (!attributeFixture || !attrId) continue;
+        // Read as if typed in the part dialog, so that what is shown can be saved again (#641).
+        const valueFields = {
+          textValue: null,
+          numberValue: null,
+          quantityBaseValue: null,
+          booleanValue: null,
+          choiceOptionId: null,
+          ...attributeValueFields(
+            parseFixtureValue(attributeFixture, getTypedValue(attributeFixture, pav), choiceOptionIdByKey)
+          )
+        };
         await prisma.partAttributeValue.upsert({
           where: { partId_attributeId: { partId: record.id, attributeId: attrId } },
-          update: {
-            quantityBaseValue: pav.quantityBaseValue ?? null,
-            textValue: pav.textValue ?? null,
-            numberValue: pav.numberValue ?? null,
-            booleanValue: pav.booleanValue ?? null,
-            choiceOptionId,
-            displayValue: pav.displayValue ?? null
-          },
+          update: valueFields,
           create: {
             workspaceId,
             partId: record.id,
             attributeId: attrId,
-            quantityBaseValue: pav.quantityBaseValue ?? null,
-            textValue: pav.textValue ?? null,
-            numberValue: pav.numberValue ?? null,
-            booleanValue: pav.booleanValue ?? null,
-            choiceOptionId,
-            displayValue: pav.displayValue ?? null
+            ...valueFields
           }
         });
       }
@@ -707,22 +706,13 @@ export async function applyDemoPreset(
               const attributeFixture = attributeFixtureByKey.get(matcher.attributeKey);
               const attributeId = attributeIdByKey.get(matcher.attributeKey);
               if (!attributeFixture || !attributeId) return null;
-              const choiceOptions = (attributeFixture.choices ?? []).map((choice) => ({
-                id: choiceOptionIdByKey.get(choice.key) ?? choice.key,
-                label: choice.label
-              }));
-              const parsed = parseAttributeValue({
-                type: attributeFixture.type,
-                rawValue: matcher.value,
-                baseUnitSymbol: attributeFixture.baseUnitSymbol,
-                displayUnitSymbol: attributeFixture.displayUnitSymbol,
-                choiceOptions
-              });
               return {
                 workspaceId,
                 attributeId,
                 operator: matcher.operator,
-                ...bomMatcherValueFields(parsed)
+                ...attributeValueFields(
+                  parseFixtureValue(attributeFixture, matcher.value, choiceOptionIdByKey)
+                )
               };
             })
             .filter((value): value is NonNullable<typeof value> => value !== null);
@@ -748,7 +738,47 @@ export async function applyDemoPreset(
   return result;
 }
 
-function bomMatcherValueFields(parsed: ParsedAttributeValue) {
+type PartAttributeFixture = NonNullable<PartFixture["attributes"]>[number];
+
+/** A fixture's value as a person would type it in the part dialog; a quantity in its base unit. */
+function getTypedValue(attribute: AttributeFixture, value: PartAttributeFixture): string {
+  switch (attribute.type) {
+    case "TEXT":
+      return value.textValue ?? "";
+    case "NUMBER":
+      return toPlainDecimal(value.numberValue);
+    case "QUANTITY":
+      return toPlainDecimal(value.quantityBaseValue);
+    case "BOOLEAN":
+      return String(value.booleanValue ?? "");
+    case "CHOICE":
+      return attribute.choices?.find((choice) => choice.key === value.choiceOptionKey)?.label ?? "";
+  }
+}
+
+/** Without an exponent: 4.7e-8 is "0.000000047". */
+function toPlainDecimal(value: number | undefined) {
+  return value === undefined ? "" : new Prisma.Decimal(value).toFixed();
+}
+
+function parseFixtureValue(
+  attribute: AttributeFixture,
+  rawValue: string,
+  choiceOptionIdByKey: Map<string, string>
+): ParsedAttributeValue {
+  return parseAttributeValue({
+    type: attribute.type,
+    rawValue,
+    baseUnitSymbol: attribute.baseUnitSymbol,
+    displayUnitSymbol: attribute.displayUnitSymbol,
+    choiceOptions: (attribute.choices ?? []).map((choice) => ({
+      id: choiceOptionIdByKey.get(choice.key) ?? choice.key,
+      label: choice.label
+    }))
+  });
+}
+
+function attributeValueFields(parsed: ParsedAttributeValue) {
   switch (parsed.type) {
     case "TEXT":
       return { textValue: parsed.textValue, displayValue: parsed.displayValue };
