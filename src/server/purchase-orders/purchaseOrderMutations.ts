@@ -1350,7 +1350,7 @@ export async function updateOrderItem(input: {
       data: {
         quantity: newQuantity,
         description: input.description !== undefined ? normalizeOptionalText(input.description) : undefined,
-        // Left out, it stays: the order item dialog does not show the SKU (#594). Null clears it.
+        // Left out, it stays (#594); null clears it.
         supplierSku: input.supplierSku !== undefined ? normalizeOptionalText(input.supplierSku) : undefined,
         ...figures,
         currency: normalizeOptionalText(input.currency),

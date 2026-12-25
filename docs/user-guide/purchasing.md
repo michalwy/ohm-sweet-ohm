@@ -171,7 +171,8 @@ the search box finds it too. The platform can be changed at any time, also after
 ### Adding Items
 
 1. Click an order row to open the detail panel on the right.
-2. Click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. Editing an item in the dialog keeps the supplier SKU it has.
+2. Click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. The **Supplier SKU** is the supplier's own number for the item; you can correct or clear it later by editing the item.
+3. The other price fields show the complementary price (gross in net mode, net in gross mode).
 
 An item whose part is not recommended for new designs, in its last time buy or obsolete shows the part's
 [lifecycle status](parts.md#lifecycle-status) beside it, as it is now. The mark blocks nothing: the part
@@ -190,8 +191,6 @@ Click **Add multiple items** (next to **Add item** in the detail panel, visible 
 - If a selected part is already on the order, its existing quantity is incremented rather than creating a duplicate line; the line keeps its unit price, supplier SKU, tax rate and notes.
 - The add is all or nothing, as on a shopping list: a part named twice ends as one line holding the sum, and two adds sent at the same moment each add their quantity.
 - Price fields are not set at this stage; edit individual items afterwards to add prices.
-3. A computed panel shows the complementary price (gross if net mode, net if gross mode). If the order is marked as ordered and the currencies differ, primary-currency equivalents are also shown.
-4. Click **Look up** next to the supplier SKU field to auto-fill the SKU from the active DigiKey or TME integration. This needs the **purchase-orders:write** permission.
 
 ### Marking An Order As Ordered
 

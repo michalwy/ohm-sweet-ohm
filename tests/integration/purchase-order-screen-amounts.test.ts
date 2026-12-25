@@ -195,7 +195,25 @@ describe("the receive dialog's outstanding quantity completes the order (#593)",
   }
 });
 
-describe("editing an item keeps what the dialog does not show (#594)", () => {
+describe("the supplier SKU in the item dialog (#711)", () => {
+  test("is saved with a new line, changed, cleared and kept, for a part and a free-text item", async () => {
+    const s = await setup();
+    const orderId = await s.order("0");
+    for (const target of [{ partId: s.partId }, { description: "Cable reel" }]) {
+      const item = await addOrderItem({ workspaceId: s.workspaceId, orderId, ...target, quantity: "2", supplierSku: " ABC-1 " });
+      const save = async (input: { supplierSku?: string | null; notes?: string }) => {
+        await updateOrderItem({ workspaceId: s.workspaceId, orderId, itemId: item.id, quantity: "2", ...input });
+        return (await s.detail(orderId)).items.find((row) => row.id === item.id)!.supplierSku;
+      };
+      assert.equal(await save({ supplierSku: "ABC-1", notes: "only the note changed" }), "ABC-1");
+      assert.equal(await save({ supplierSku: "ABC-2" }), "ABC-2");
+      // The dialog sends an emptied field as null.
+      assert.equal(await save({ supplierSku: null }), null);
+    }
+  });
+});
+
+describe("editing an item keeps what its caller does not send (#594)", () => {
   test("the supplier SKU stays after an edit of quantity, price and note; null clears it", async () => {
     const s = await setup();
     const orderId = await s.order("0");
@@ -203,7 +221,7 @@ describe("editing an item keeps what the dialog does not show (#594)", () => {
       workspaceId: s.workspaceId, orderId, partId: s.partId, quantity: "1", unitPrice: "2", supplierSku: "ABC-123"
     });
     const sku = async () => (await s.detail(orderId)).items[0]!.supplierSku;
-    // As the dialog sends it: no supplierSku at all.
+    // As an API call may send it: no supplierSku at all.
     await updateOrderItem({ workspaceId: s.workspaceId, orderId, itemId: item.id, quantity: "3", unitPrice: "2.5", lineNetTotal: "7.50", notes: "n" });
     assert.equal(await sku(), "ABC-123");
 
