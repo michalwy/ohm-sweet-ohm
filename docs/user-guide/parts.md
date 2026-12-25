@@ -243,7 +243,7 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
      no longer lists.
 4. Check the rest of the form (unit, categories, attribute values, default location) and save.
 
-Searching needs the **parts:write** permission. If the supplier cannot be reached, the dialog says
+Searching needs the **parts:write** permission; without it no suggestions are offered. If the supplier cannot be reached, the dialog says
 that supplier search is unavailable, and the part can still be added by hand. Supplier search is
 offered only when adding a part, not when editing one.
 

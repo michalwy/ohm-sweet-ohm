@@ -16,7 +16,8 @@ You can also choose which provider is active for the workspace.
 Assistants and scripts can search the active provider too, through the
 [API and MCP server](api-and-mcp.md#what-is-available): they use the workspace's credentials and
 send the supplier exactly what the add-part dialog sends, but can never read or change the
-credentials. A search needs the **parts:write** permission, as adding a part does. They can also
+credentials. A search needs the **parts:write** permission, as adding a part does, and looking up a
+part's supplier number for a purchase order needs **purchase-orders:write**. They can also
 ask whether each provider is set up and which one is active (`get_supplier_integrations`): the
 answer is a yes or no per provider, never any part of a credential.
 

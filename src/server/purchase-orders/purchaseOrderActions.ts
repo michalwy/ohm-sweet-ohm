@@ -149,7 +149,8 @@ export async function lookupSupplierItemForWorkspace(input: {
   partId: string;
 }): Promise<PurchaseOrderActionResult<SupplierLookupResult>> {
   try {
-    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:read");
+    // It asks the supplier and may save its prices to the part, so it needs write access (#707).
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
     return success(await lookupSupplierItem({ actor: context, partId: input.partId }));
   } catch (error) {
     return failure(error);

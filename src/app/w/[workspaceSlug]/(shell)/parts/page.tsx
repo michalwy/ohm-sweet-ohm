@@ -419,7 +419,11 @@ export default async function PartsPage({
         globalWorkspaceAttributesForMatching={formData?.globalWorkspaceAttributesForMatching ?? []}
         initialPage={page}
         workspaceSlug={workspaceSlug}
-        activeSupplierProvider={activeSupplierProvider && supplierProviderToKey[activeSupplierProvider]}
+        activeSupplierProvider={
+          activeSupplierProvider && actorHasPermission(context, "parts:write")
+            ? supplierProviderToKey[activeSupplierProvider]
+            : null
+        }
         canReadInventory={canReadInventory}
         canWriteInventory={canWriteInventory}
         canReadShoppingLists={canReadShoppingLists}

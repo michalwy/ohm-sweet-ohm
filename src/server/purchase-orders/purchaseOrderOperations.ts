@@ -625,7 +625,7 @@ export const lookupSupplierItemOperation = defineOperation({
   name: "lookup_supplier_item",
   description:
     "Get the supplier's catalog number (SKU) of a part by its catalog number, from the workspace's active supplier (DigiKey or TME). Answers ok false with a reason when none is active, nothing is found, or the lookup fails.",
-  permission: "purchase-orders:read",
+  permission: "purchase-orders:write",
   input: z.object({ id: partIdSchema }),
   output: z.object({
     ok: z.boolean().describe("Whether a supplier item was found."),

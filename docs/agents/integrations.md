@@ -29,6 +29,9 @@
   only with exactly the payloads the UI sends (#285). The API asks for at most the dialog's page
   size (10). `tests/integration/api-supplier-lookup.test.ts` records the outgoing requests and
   compares them with the dialog's path; changing what is sent stays a guardrail.
+- **A lookup needs the right to edit** (the owner, 2026-12-25, #707), in the server actions as in the
+  API and MCP: `parts:write` for the search and the attributes, `purchase-orders:write` for
+  `lookup_supplier_item`.
 - Credentials are never in an operation's input or output.
 - Accepted matches are recorded by `create_part`'s `supplierMatching`; its category and attribute ids
   are checked to be the workspace's own before `learnSupplierMatching` stores them.
