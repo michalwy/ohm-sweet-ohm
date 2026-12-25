@@ -1,7 +1,7 @@
 import { DatabaseConfigurationError } from "@/server/db/databaseRoles";
 import { DatabaseRoleError, provisionDatabaseRoles } from "@/server/db/provisionDatabaseRoles";
 
-// The last part of the migration step (`pnpm migrate`, #554): after the migrations and the job
+// The third part of the migration step (`pnpm migrate`, #554): after the migrations and the job
 // queue's tables, the app's restricted database role and its rights.
 provisionDatabaseRoles()
   .then((result) => {

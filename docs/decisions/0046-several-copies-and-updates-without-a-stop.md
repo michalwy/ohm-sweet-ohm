@@ -35,6 +35,8 @@ process:
    part creates and checks the app's restricted database role; a process no longer installs the
    queue's tables (its role may not), it only checks them, and `pnpm prisma:migrate:deploy` runs
    the whole step for the start commands that predate it.
+   *Amended by [ADR 0052](0052-supplier-credentials-at-rest.md) (#715):* the step's fourth part brings
+   the stored supplier credentials to the form the settings ask for.
 2. **The web process never migrates.** The image's default command is
    `node node_modules/next/dist/bin/next start`: node runs Next.js directly, with no shell or `pnpm`
    in between, so it receives `SIGTERM`.

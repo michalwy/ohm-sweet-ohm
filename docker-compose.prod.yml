@@ -17,7 +17,8 @@
 
 services:
   # The migration step: applies the database migrations of this image, makes
-  # sure the app's own database role exists with its rights, and exits.
+  # sure the app's own database role exists with its rights, brings the stored
+  # supplier credentials to the form the settings ask for, and exits.
   # The app does not migrate when it starts, and reports ready
   # (/api/health/ready) only against a schema that has them.
   #

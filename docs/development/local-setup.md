@@ -75,7 +75,8 @@ pnpm db:seed:dev
 
 `pnpm migrate` is the migration step an installation runs: it applies committed migrations (none
 left after the line above), installs the job queue's tables and creates the restricted database
-role the app connects with (`ohm_sweet_ohm_app` for the default database; ADR 0047). Run it again
+role the app connects with (`ohm_sweet_ohm_app` for the default database; ADR 0047). It also encrypts
+stored supplier credentials if `OSO_SUPPLIER_CREDENTIALS_SECRET` is set (ADR 0052). Run it again
 after adding a migration; `pnpm dev` cannot connect until it has run once.
 
 Start the app:

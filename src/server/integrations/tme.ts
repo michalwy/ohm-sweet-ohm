@@ -3,6 +3,8 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { workspaceDb } from "@/server/db/prisma";
 import { splitAcDcRating } from "@/server/integrations/acDcRatings";
+import type { SupplierCredentials } from "@/server/integrations/credentialEncryption";
+import { readSupplierCredentials, saveSupplierCredentials } from "@/server/integrations/supplierCredentials";
 import type {
   SupplierItemPrices,
   SupplierPartSearchInput,
@@ -48,43 +50,17 @@ type TmeSearchResponse = {
   count?: number;
 };
 
-export async function getWorkspaceTmeIntegration(workspaceId: string) {
-  return workspaceDb(workspaceId).workspaceTmeIntegration.findUnique({
-    where: {
-      workspaceId
-    },
-    select: {
-      workspaceId: true,
-      clientId: true,
-      clientSecret: true,
-      updatedAt: true
-    }
-  });
+/** The workspace's TME credentials as entered; null when none are stored or they cannot be read. */
+export async function getWorkspaceTmeIntegration(workspaceId: string): Promise<SupplierCredentials | null> {
+  return (await readSupplierCredentials(workspaceId, "TME")).credentials;
 }
 
 export async function upsertWorkspaceTmeIntegration(input: {
   workspaceId: string;
   clientId: string;
   clientSecret: string;
-}) {
-  const now = new Date();
-
-  return workspaceDb(input.workspaceId).workspaceTmeIntegration.upsert({
-    where: {
-      workspaceId: input.workspaceId
-    },
-    create: {
-      workspaceId: input.workspaceId,
-      clientId: input.clientId,
-      clientSecret: input.clientSecret,
-      updatedAt: now
-    },
-    update: {
-      clientId: input.clientId,
-      clientSecret: input.clientSecret,
-      updatedAt: now
-    }
-  });
+}): Promise<void> {
+  await saveSupplierCredentials({ ...input, provider: "TME" });
 }
 
 export async function searchTmeParts(

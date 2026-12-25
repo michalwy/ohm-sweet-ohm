@@ -165,7 +165,7 @@ No migration creates or names a role: roles belong to the server, their names to
 - With `OSO_APP_DATABASE_URL` set, that connection string is used as it is: the operator names the
   role and its password.
 
-The last part of the migration step (`scripts/database-roles.ts`,
+A part of the migration step of its own (`scripts/database-roles.ts`,
 `src/server/db/provisionDatabaseRoles.ts`) creates the role when it does not exist (with a
 SCRAM-SHA-256 verifier computed by the step, so no statement carries a password), grants exactly
 the rights above, sets default privileges so that tables of later migrations come with them, keeps

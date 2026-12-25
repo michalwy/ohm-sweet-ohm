@@ -5,9 +5,8 @@ import {
   getCurrentWorkspaceContextBySlug
 } from "@/server/auth/currentContext";
 import { actorHasPermission } from "@/server/access-control/actor";
-import { getWorkspaceDigiKeyIntegration } from "@/server/integrations/digikey";
 import { getWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
-import { getWorkspaceTmeIntegration } from "@/server/integrations/tme";
+import { readSupplierCredentials } from "@/server/integrations/supplierCredentials";
 import { DigiKeyIntegrationSettingsClient } from "@/app/digikey-integration-settings-client";
 import { requestFailedText } from "@/app/request-failed-copy";
 
@@ -42,6 +41,9 @@ const copy = {
   requestFailed: requestFailedText
 };
 
+const unreadableCopy = (suppliers: string[]) =>
+  `The saved ${suppliers.join(" and ")} credentials can no longer be read. Enter them again.`;
+
 type IntegrationsPageProps = {
   params: Promise<{
     workspaceSlug: string;
@@ -69,20 +71,22 @@ export default async function IntegrationsPage({ params }: IntegrationsPageProps
   let initialTmeClientId = "";
   let hasSavedTmeClientSecret = false;
   let initialActiveProvider = null;
+  let unreadableSuppliers: string[] = [];
 
   try {
     canManageIntegrations = actorHasPermission(context, "admin");
 
-    const [digiKeyIntegration, tmeIntegration, activeProvider] = await Promise.all([
-      getWorkspaceDigiKeyIntegration(context.workspace.id),
-      getWorkspaceTmeIntegration(context.workspace.id),
+    const [digiKey, tme, activeProvider] = await Promise.all([
+      readSupplierCredentials(context.workspace.id, "DIGIKEY"),
+      readSupplierCredentials(context.workspace.id, "TME"),
       getWorkspaceActiveSupplierProvider(context.workspace.id)
     ]);
 
-    initialDigiKeyClientId = digiKeyIntegration?.clientId ?? "";
-    hasSavedDigiKeyClientSecret = Boolean(digiKeyIntegration?.clientSecret);
-    initialTmeClientId = tmeIntegration?.clientId ?? "";
-    hasSavedTmeClientSecret = Boolean(tmeIntegration?.clientSecret);
+    initialDigiKeyClientId = digiKey.credentials?.clientId ?? "";
+    hasSavedDigiKeyClientSecret = Boolean(digiKey.credentials?.clientSecret);
+    initialTmeClientId = tme.credentials?.clientId ?? "";
+    hasSavedTmeClientSecret = Boolean(tme.credentials?.clientSecret);
+    unreadableSuppliers = [digiKey.unreadable ? copy.digikey : "", tme.unreadable ? copy.tme : ""].filter(Boolean);
     initialActiveProvider = activeProvider;
   } catch {
     isDatabaseAvailable = false;
@@ -93,6 +97,12 @@ export default async function IntegrationsPage({ params }: IntegrationsPageProps
       {!isDatabaseAvailable ? (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           {copy.requestFailed}
+        </p>
+      ) : null}
+
+      {unreadableSuppliers.length > 0 ? (
+        <p className="mb-4 max-w-3xl rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {unreadableCopy(unreadableSuppliers)}
         </p>
       ) : null}
 

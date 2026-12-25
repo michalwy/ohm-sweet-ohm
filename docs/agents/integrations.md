@@ -30,6 +30,9 @@
   size (10). `tests/integration/api-supplier-lookup.test.ts` records the outgoing requests and
   compares them with the dialog's path; changing what is sent stays a guardrail.
 - Credentials are never in an operation's input or output.
+- **`supplierCredentials.ts` is the only way to stored credentials** (#715, ADR 0052). The two columns hold
+  either what was entered or `enc:v1:…`; a query that reads them past it would send the encrypted text
+  to the supplier. Credentials that cannot be opened count as missing.
 - Accepted matches are recorded by `create_part`'s `supplierMatching`; its category and attribute ids
   are checked to be the workspace's own before `learnSupplierMatching` stores them.
 - **Stored matchings are managed on their own** (#509, `matchingManagement.ts`):

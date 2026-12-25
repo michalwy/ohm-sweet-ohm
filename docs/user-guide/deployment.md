@@ -46,6 +46,9 @@ The script will:
    - **Public app URL** (`BETTER_AUTH_URL`).
    - **Host port** to expose (default `3000`).
    - **Auth secret** — it can generate a strong `BETTER_AUTH_SECRET` for you.
+
+   On a new installation it also makes the secret that
+   [encrypts supplier credentials](#encrypting-supplier-credentials), without asking.
 5. Pull the image, migrate the database, and start the app and background worker.
 
 When it finishes, open the app at the URL you configured and create your account on the
@@ -353,6 +356,52 @@ migration step — in your own compose file or orchestrator; the app and the wor
 The app reports itself **not ready** (`GET /api/health/ready`) while it is connected with a role
 that the restrictions do not bind, for example when `OSO_APP_DATABASE_URL` points at the owner.
 
+## Encrypting Supplier Credentials
+
+The DigiKey and TME credentials that a workspace saves in **Settings > Integrations** can be stored
+encrypted, with a secret from `.env`. A copy or a backup of the database alone then does not give them
+away. An installation made with the current installer has this from the start; an older one keeps
+storing them as entered until you turn it on.
+
+The setting is `OSO_SUPPLIER_CREDENTIALS_SECRET`, at least 32 random characters
+(`openssl rand -base64 48` makes one). Each installation has its own. The migration step
+(`docker compose run --rm migrate`) rewrites what is already stored, each time to what the settings ask
+for, and says so in its log line `supplier-credentials-ready`: how many it has rewritten, and how many it
+could not read.
+
+**To turn it on:**
+
+1. Update first, and let the new version start. A version from before this setting would send the
+   encrypted text to the supplier.
+2. Put the secret in `.env` and run the update command once more:
+
+   ```bash
+   docker compose pull && docker compose run --rm migrate && docker compose up -d --remove-orphans
+   ```
+
+   Until the app has restarted, a few seconds, a supplier search can say that credentials are missing.
+
+**Keep the secret** where you keep your other passwords, not only next to the database's backups. If it is
+lost, or a backup is restored without it, only these credentials are affected: a supplier search says that
+they are missing, and Settings > Integrations asks for them again.
+
+**To replace the secret:** put the new one in `OSO_SUPPLIER_CREDENTIALS_SECRET` and the old one in
+`OSO_SUPPLIER_CREDENTIALS_OTHER_SECRET`, which is only read with. Run the update command, and then
+`docker compose run --rm migrate` once more, for credentials that somebody saved while the app was being
+replaced. Then take the old one out.
+
+**To turn it off**, which you also have to do **before you go back to a version from before this
+setting:** move the secret to `OSO_SUPPLIER_CREDENTIALS_OTHER_SECRET`, leave
+`OSO_SUPPLIER_CREDENTIALS_SECRET` empty, run the update command and then `docker compose run --rm migrate`
+once more. The credentials are stored as entered again, and you can take the secret out.
+
+**With several copies of the app** no copy has to miss a credential at any moment: before you turn it on
+or replace the secret, give every copy the new secret as `OSO_SUPPLIER_CREDENTIALS_OTHER_SECRET` first, and
+go on once they all run with it.
+
+Copies of the database that you made before keep the credentials as they were entered. To be sure, make new
+ones at the supplier once encryption is on.
+
 ## Updates
 
 New images are published only when a new **release** is tagged, so `latest` always points at
@@ -370,7 +419,8 @@ An update applies any new database changes on its own, in three steps:
 
 1. **`pull`** downloads the new image; nothing running changes yet.
 2. **`run --rm migrate`** applies the new version's database migrations, makes sure the app's
-   database role is in place ([Database roles](#database-roles)) and exits, while the running app
+   database role is in place ([Database roles](#database-roles)), brings the stored supplier
+   credentials to [what the settings ask for](#encrypting-supplier-credentials) and exits, while the running app
    keeps serving: a migration only adds to the schema, so the version before it works against the
    new one. If it fails, the `&&` stops there and the running version stays as it was.
 3. **`up -d`** replaces the app and the worker. Each old container is stopped cleanly: the app
@@ -437,7 +487,8 @@ Pin a specific image instead of `latest` by setting `OSO_IMAGE_TAG` in `.env` to
 build — either a version tag (e.g. `1.4.0`) or a commit tag (e.g. `sha-a1b2c3d`) — then run
 `up -d`. The pin holds until you change it. The previous release works against the schema the
 newer one left, because a release's migrations only add to it; its migration step finds nothing
-to do.
+to do. One thing comes first if you encrypt supplier credentials and go back to a version from before that
+setting: [turn it off](#encrypting-supplier-credentials).
 
 ## HTTPS with a Reverse Proxy
 
@@ -578,7 +629,9 @@ Two things are worth knowing:
 ## Backups
 
 **Database backups** are your responsibility, since you own the database. Back it up with
-your usual PostgreSQL tooling.
+your usual PostgreSQL tooling. Keep a copy of `.env` as well, in another place: without
+`OSO_SUPPLIER_CREDENTIALS_SECRET` a restored database asks for the
+[supplier credentials](#encrypting-supplier-credentials) again.
 
 **After an update of PostgreSQL itself** (a newer image or package), its log may warn that the
 collation `und-x-icu` "has version mismatch". The library that says how names are sorted has changed,

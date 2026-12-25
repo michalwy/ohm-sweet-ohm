@@ -46,7 +46,7 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   development database.
 - `pnpm test:integration` (`scripts/test-integration.sh`) starts this worktree's own container, runs
   the migration step (`pnpm migrate`: pending migrations, the job queue's tables, the app's
-  restricted database role), and runs the tests. It does **not** reset or re-seed the database; the
+  restricted database role, the stored supplier credentials), and runs the tests. It does **not** reset or re-seed the database; the
   next run from the same worktree reuses the container (data on tmpfs).
 - **Two database clients** (#554, ADR 0047). The code under test connects as an installation's app
   does: with the restricted role, through the scoped handles of `src/server/db/prisma.ts`, so the

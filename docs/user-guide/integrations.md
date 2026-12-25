@@ -13,6 +13,12 @@ Current providers:
 
 You can also choose which provider is active for the workspace.
 
+The credentials are never shown again in full: the page shows the first of the two and says whether the
+secret is saved. Whether they are stored encrypted is up to whoever runs the installation
+([Encrypting supplier credentials](deployment.md#encrypting-supplier-credentials)). If the page says that
+the saved credentials can no longer be read, the installation has lost or replaced its secret: enter them
+again.
+
 Assistants and scripts can search the active provider too, through the
 [API and MCP server](api-and-mcp.md#what-is-available): they use the workspace's credentials and
 send the supplier exactly what the add-part dialog sends, but can never read or change the
