@@ -3,6 +3,12 @@ import type { PgBoss } from "pg-boss";
 import { ACCOUNT_PURGE_CRON, ACCOUNT_PURGE_JOB, purgeDeletedAccounts } from "@/server/admin/accountPurge";
 import { getPgBoss } from "@/server/db/pgBoss";
 import { deliverFeedbackFixes } from "@/server/feedback/feedbackReports";
+import {
+  FEEDBACK_RETENTION_CRON,
+  FEEDBACK_RETENTION_JOB,
+  deleteOldClosedFeedback
+} from "@/server/feedback/feedbackRetention";
+import { FEEDBACK_RETENTION_SETTING, readFeedbackRetention } from "@/server/feedback/feedbackSetting";
 import { JOB_KINDS, type JobKind } from "@/server/jobs/jobClasses";
 import { raiseOverdueJobs, scheduleJob, sendJob } from "@/server/jobs/jobQueue";
 import {
@@ -25,7 +31,7 @@ import { enqueueExpiredArchivedWorkspaces } from "@/server/workspaces/retentionS
  * **Several copies may run against one database.** pg-boss hands each job to one copy, and its
  * schedules send each run once whatever the number of copies. Every job here may run again safely:
  * a deletion that finds its workspace gone skips it, and the sweeps (retention, account purge,
- * feedback delivery, ended records) act only on what is still due.
+ * feedback delivery, ended records, old feedback) act only on what is still due.
  *
  * **A clean stop** (`stopWorker`): the worker takes no new jobs, lets the jobs in hand finish for up
  * to `WORKER_STOP_TIMEOUT_MS`, and gives back to the queue (fails, to be retried) any still running
@@ -62,7 +68,7 @@ export async function startWorker(queues: WorkerQueues = registerAppQueues): Pro
 
 /**
  * The app's queues: workspace deletion, the retention sweep, the account purge, feedback delivery,
- * the removal of ended records.
+ * the removal of ended records and of old closed feedback.
  */
 export async function registerAppQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(WORKSPACE_DELETION_JOB);
@@ -101,6 +107,23 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
     const sessionCount = await removeEndedSessions();
     const invitationCount = await removeOldInvitations();
     console.log(JSON.stringify({ event: "ended-records-removed", sessionCount, invitationCount }));
+  });
+
+  // Feedback reports closed longer ago than the installation keeps them (#668); off by default.
+  if (readFeedbackRetention().ignored) {
+    console.warn(
+      JSON.stringify({
+        event: "setting-ignored",
+        setting: FEEDBACK_RETENTION_SETTING,
+        reason: "Not a whole number above zero; closed feedback reports are kept."
+      })
+    );
+  }
+  await boss.createQueue(FEEDBACK_RETENTION_JOB);
+  await scheduleJob(boss, FEEDBACK_RETENTION_JOB, FEEDBACK_RETENTION_CRON);
+  await boss.work(FEEDBACK_RETENTION_JOB, async () => {
+    const deleted = await deleteOldClosedFeedback();
+    console.log(JSON.stringify({ event: "feedback-retention-complete", deletedCount: deleted }));
   });
 
   const allJobs = await boss.findJobs<WorkspaceDeletionJobData>(WORKSPACE_DELETION_JOB);

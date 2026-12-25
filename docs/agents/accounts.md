@@ -107,5 +107,6 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   feedback pages are not found, the MCP server offers no feedback tool (`isFeedbackTool` in
   `tools.ts`; a triage token gets none), a triage token cannot be created, and the screens show
   `ReportIssueLink` (the project's GitHub new-issue page, nothing pre-filled) instead of the dialog
-  and *My feedback*. Stored reports are never touched. Tests that need it on set it at the top of
-  their file; `feedback-setting.test.ts` covers the off state against the recorded tool lists.
+  and *My feedback*. Turning it off touches no stored report. Closed ones are deleted only by
+  `OSO_FEEDBACK_RETENTION_DAYS` (#668, `feedbackRetention.ts`, also while feedback is off). Tests
+  that need it on set it at the top of their file; `feedback-setting.test.ts` covers the off state against the recorded tool lists.

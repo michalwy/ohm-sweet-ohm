@@ -12,6 +12,7 @@ services:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-ohm-sweet-ohm-local-development-auth-secret}
       OSO_AUTH_ALLOW_SIGN_UP: ${OSO_AUTH_ALLOW_SIGN_UP:-}
       OSO_FEEDBACK_ENABLED: ${OSO_FEEDBACK_ENABLED:-}
+      OSO_FEEDBACK_RETENTION_DAYS: ${OSO_FEEDBACK_RETENTION_DAYS:-}
       NEXT_TELEMETRY_DISABLED: "1"
     depends_on:
       db:
@@ -40,6 +41,7 @@ services:
     command: pnpm worker
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-oso}:${POSTGRES_PASSWORD:-oso_dev_password}@db:5432/${POSTGRES_DB:-ohm_sweet_ohm}?schema=public
+      OSO_FEEDBACK_RETENTION_DAYS: ${OSO_FEEDBACK_RETENTION_DAYS:-}
     depends_on:
       db:
         condition: service_healthy

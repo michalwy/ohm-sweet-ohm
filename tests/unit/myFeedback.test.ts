@@ -49,8 +49,8 @@ describe("a report's status on its page (#651)", () => {
 
 describe("My feedback's list (#652)", () => {
   const ACCOUNT = "https://id.example.test/account";
-  const notes = (external: { accountUrl: string; feedbackMail: boolean } | null) =>
-    renderToStaticMarkup(createElement(MyFeedbackNotes, { external }));
+  const notes = (external: { accountUrl: string; feedbackMail: boolean } | null, retentionDays: number | null = null) =>
+    renderToStaticMarkup(createElement(MyFeedbackNotes, { external, retentionDays }));
 
   test("it says that it lists the reports sent from here only where accounts are kept outside", () => {
     assert.equal(notes(null), "");
@@ -71,6 +71,16 @@ describe("My feedback's list (#652)", () => {
     // The setting without external identity is not read, so the page gets no configuration at all.
     const local = readIdentityConfig({ OSO_OIDC_FEEDBACK_MAIL: "1", OSO_OIDC_ACCOUNT_URL: ACCOUNT });
     assert.equal(notes(local.source === "external" ? local : null), "");
+  });
+
+  test("it says after how many days a closed report is deleted only where that is set (#668)", () => {
+    assert.match(notes(null, 365), /A report is deleted, with its files and conversation, 365 days after it was closed\./);
+    assert.match(notes(null, 1), / 1 day after it was closed\./);
+    assert.doesNotMatch(notes(null, 365), /sent from here/);
+
+    const external = { accountUrl: ACCOUNT, feedbackMail: true };
+    assert.doesNotMatch(notes(external), /deleted/);
+    assert.match(notes(external, 30), /sent from here.*your account.*30 days after it was closed/);
   });
 
   test("the start of a message is one line, cut without splitting a character", () => {

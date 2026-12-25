@@ -200,7 +200,26 @@ Turn it on only if you read and answer the reports people send: add `OSO_FEEDBAC
 
 An installation that had feedback before this setting existed shows the GitHub link after it updates,
 until the setting is added. Its stored reports are kept, and are there again once it is on. Turning
-it off later keeps them the same way.
+it off later keeps them the same way (unless you set how long closed ones are kept, below).
+
+**How long closed reports are kept.** By default, for good. To have them deleted, add
+`OSO_FEEDBACK_RETENTION_DAYS` to `.env`, a whole number of days above zero:
+
+```bash
+OSO_FEEDBACK_RETENTION_DAYS=365
+```
+
+- A report is then deleted **permanently**, with its files and its conversation, that many days after
+  it was closed (*Resolved* or *Closed without change*). The worker does it once a day, and the first
+  run also deletes the reports that are already old enough, so take a
+  [backup](#backups) first if you may want them.
+- An open report is never deleted. One that is opened again counts from its next closing.
+- Any other value (`0`, `1.5`, `30d`) counts as not set: nothing is deleted, and the worker says so in
+  its log when it starts (`setting-ignored`).
+- It applies to stored reports also while in-app feedback is off.
+- **My feedback** tells people the number of days, so give the app and the worker the same value. The
+  compose file above does. With fewer than 30 days, a report is gone before the 30 days in which it can
+  be reopened are over.
 
 OSO sends no mail about reports: people see on **My feedback**, and by the number in the menu, that
 something waits for them. Where an [external sign-in provider](#signing-in-through-your-own-identity-provider) sends such

@@ -17,7 +17,8 @@ export const JOB_KINDS = [
   "retention-check",
   "account-purge",
   "feedback-fix-delivery",
-  "ended-records-removal"
+  "ended-records-removal",
+  "feedback-retention"
 ] as const;
 
 export type JobKind = (typeof JOB_KINDS)[number];
@@ -29,7 +30,8 @@ export const DEFAULT_JOB_CLASS: Record<JobKind, JobClass> = {
   "retention-check": "housekeeping",
   "account-purge": "housekeeping",
   "feedback-fix-delivery": "housekeeping",
-  "ended-records-removal": "housekeeping"
+  "ended-records-removal": "housekeeping",
+  "feedback-retention": "housekeeping"
 };
 
 const MINUTE_MS = 60_000;

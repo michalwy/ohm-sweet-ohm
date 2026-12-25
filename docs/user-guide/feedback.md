@@ -130,3 +130,8 @@ report.
 
 An assistant can do the same through MCP: `list_my_feedback`, `get_my_feedback`,
 `comment_on_my_feedback` and `reopen_my_feedback`, on a read-only connection too.
+
+**How long a report is kept.** An open report stays until it is closed. Closed reports are kept too,
+unless the people who run your installation have set a time after which they are deleted, with their
+files and conversation; **My feedback** then says how many days after the closing. A report you reopen
+starts that time again when it is next closed.

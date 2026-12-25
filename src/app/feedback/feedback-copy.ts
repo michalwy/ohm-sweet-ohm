@@ -56,6 +56,9 @@ export const feedbackCopy = {
   /** Only where the sign-in service sends that mail (#655). */
   mail: "You get an email when somebody writes to you about a report and when a report is done. This covers your reports from everywhere, not only those listed here. You can turn it off in",
   mailAccount: "your account",
+  /** Only where the installation deletes closed reports after a time (#668). */
+  retention: (days: number) =>
+    `A report is deleted, with its files and conversation, ${days === 1 ? "1 day" : `${days} days`} after it was closed.`,
   columnReport: "Report",
   columnKind: "Kind",
   columnStatus: "Status",
