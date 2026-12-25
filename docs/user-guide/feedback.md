@@ -56,8 +56,10 @@ version. The page's address is cleaned in your browser, before anything is sent.
 An assistant connected to OSO through MCP — such as Claude — can send feedback for you with the
 `send_feedback` tool: the kind and your message, as your account, from the workspace it works in.
 It has no page or browser, so none of the diagnostic context above is attached; the report is
-marked as sent through MCP instead. The same limit of 5 reports in 10 minutes applies to your
-account. See [API and MCP](api-and-mcp.md#what-is-available).
+marked as sent through MCP instead. The assistant is told that a report is about the app, not about
+your data, to leave out other people's names and addresses unless you want them in, and to tell you
+what it sent. The answer it gets names the report, so it can open it again for you. The same limit of
+5 reports in 10 minutes applies to your account. See [API and MCP](api-and-mcp.md#what-is-available).
 
 ## Attaching files
 

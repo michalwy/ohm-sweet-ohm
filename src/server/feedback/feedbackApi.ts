@@ -27,7 +27,7 @@ import {
   sendFeedbackOperation
 } from "./feedbackOperations";
 import { mcpAttachmentLimitError } from "./feedbackAttachmentPolicy";
-import { stripInvisibleDeep } from "./feedbackPolicy";
+import { feedbackExcerpt, stripInvisibleDeep } from "./feedbackPolicy";
 import {
   getFeedbackAttachment,
   getFeedbackReport,
@@ -197,7 +197,14 @@ export const adminCommentFeedbackImplementation = implementUserOperation(
 export const listMyFeedbackImplementation = implementUserOperation(listMyFeedbackOperation, async (actor, input) => {
   const { reports, total } = await listMyFeedback(actor.user.id, { limit: input.limit });
 
-  return { reports: reports.map(toMyFeedbackSummaryOutput), total };
+  // The list carries the start of each message, as the page does; `get_my_feedback` has it whole (#650).
+  return {
+    reports: reports.map((report) => ({
+      ...toMyFeedbackSummaryOutput(report),
+      message: feedbackExcerpt(report.message)
+    })),
+    total
+  };
 });
 
 export const getMyFeedbackImplementation = implementUserOperation(getMyFeedbackOperation, async (actor, input) =>
@@ -241,7 +248,7 @@ export const sendFeedbackImplementation = implementUserOperation(sendFeedbackOpe
     throw new Error(limitError);
   }
 
-  await submitFeedback({
+  const { id } = await submitFeedback({
     userId: actor.user.id,
     clientKey: `user:${actor.user.id}`,
     submission: { kind: input.kind, message: input.message, workspaceSlug: actor.defaultWorkspace?.slug },
@@ -249,5 +256,6 @@ export const sendFeedbackImplementation = implementUserOperation(sendFeedbackOpe
     attachments
   });
 
-  return { saved: true as const };
+  // A report nobody has looked at yet is `new` to its reporter too.
+  return { saved: true as const, id, status: "new" as const };
 });

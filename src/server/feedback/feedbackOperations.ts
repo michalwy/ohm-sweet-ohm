@@ -185,12 +185,12 @@ export const adminCommentFeedbackOperation = defineOperation({
   output: feedbackDetailSchema
 });
 
-const myFeedbackIdInput = z.string().min(1).max(64).describe("The report's id, from list_my_feedback.");
+const myFeedbackIdInput = z.string().min(1).max(64).describe("The report's id, from send_feedback or list_my_feedback.");
 
 const myFeedbackSummarySchema = z.object({
   id: z.string().describe("The report's id."),
   kind: z.enum(FEEDBACK_KINDS).describe("problem, idea or question."),
-  message: z.string().describe("What you sent."),
+  message: z.string().describe("The start of what you sent; get_my_feedback has it whole."),
   status: z
     .enum(REPORTER_STATUSES)
     .describe(
@@ -202,6 +202,7 @@ const myFeedbackSummarySchema = z.object({
 });
 
 export const myFeedbackSchema = myFeedbackSummarySchema.extend({
+  message: z.string().describe("What you sent, whole."),
   comments: z.array(feedbackCommentSchema).describe("The conversation, oldest first."),
   canComment: z.boolean(),
   canReopen: z.boolean(),
@@ -211,7 +212,7 @@ export const myFeedbackSchema = myFeedbackSummarySchema.extend({
 export const listMyFeedbackOperation = defineOperation({
   name: "list_my_feedback",
   description:
-    "Your feedback reports sent signed in, latest activity first, with their status.",
+    "Your feedback reports sent signed in, latest activity first: the start of each message and its status.",
   permission: null,
   input: z.object({
     limit: z.number().int().min(1).max(200).default(50).describe("At most this many. Default 50.")
@@ -224,7 +225,7 @@ export const listMyFeedbackOperation = defineOperation({
 
 export const getMyFeedbackOperation = defineOperation({
   name: "get_my_feedback",
-  description: "One of your feedback reports with its conversation and what you can do now.",
+  description: "One of your feedback reports: the whole message, its conversation and what you can do now.",
   permission: null,
   input: z.object({ feedbackId: myFeedbackIdInput }),
   output: myFeedbackSchema
@@ -258,12 +259,14 @@ export const reopenMyFeedbackOperation = defineOperation({
  * Sending feedback over MCP (#352): what the app's "Send feedback" dialog does, for the connection's
  * user, in the connection's workspace. Any connection may send, a read-only one too, as anyone may
  * in the app; `permission` is `null` and the implementation needs nothing but the actor. The answer
- * says only that the report was saved; a signed-in sender follows it with `list_my_feedback` (#514).
+ * names the report, so the assistant can open the one it has just sent with `get_my_feedback` (#650).
+ * The description tells the assistant what belongs in a report and to say what it sent: the user
+ * sees no form here, and the report leaves under their name.
  */
 export const sendFeedbackOperation = defineOperation({
   name: "send_feedback",
   description:
-    "Send feedback to the people who run this OSO instance: a problem, an idea or a question, in the user's words. The report names the user and the workspace, and is marked as sent through MCP. Follow it with list_my_feedback. Errors: invalid-feedback (an empty or over-long message), feedback-rate-limited (too many reports in a short time; try again later).",
+    "Send feedback to the people who run this OSO instance: a problem, an idea or a question about the app, not about the user's data in it. It goes out in the user's name, with the workspace, marked as sent through MCP. Leave out names, addresses and the like of other people unless the user wants them in. Tell the user what you sent. Follow it with get_my_feedback. Errors: invalid-feedback (an empty or over-long message), feedback-rate-limited (too many reports in a short time; try again later).",
   permission: null,
   input: z.object({
     kind: z.enum(FEEDBACK_KINDS).describe("What it is: problem, idea or question."),
@@ -280,6 +283,8 @@ export const sendFeedbackOperation = defineOperation({
       .describe("Files, e.g. a screenshot: at most 5, 6,000,000 bytes together before base64.")
   }),
   output: z.object({
-    saved: z.literal(true).describe("The report was saved.")
+    saved: z.literal(true).describe("The report was saved."),
+    id: z.string().describe("The report's id."),
+    status: z.enum(REPORTER_STATUSES).describe("As get_my_feedback gives it.")
   })
 });

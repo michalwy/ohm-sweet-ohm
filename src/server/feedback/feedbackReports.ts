@@ -72,6 +72,15 @@ async function attachmentsFitQuota(userId: string, bytes: number): Promise<boole
 /** What a signed-in reporter learns about the report they have just sent (#653). */
 export type SentFeedback = { id: string };
 
+type SubmitFeedbackInput = {
+  userId: string | null;
+  clientKey: string;
+  submission: unknown;
+  source?: FeedbackSource;
+  /** Files sent with the report (#515): at most 5, 10 MB each, 20 MB together. */
+  attachments?: readonly FeedbackAttachmentUpload[];
+};
+
 export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited" | FeedbackAttachmentError;
 
 /**
@@ -88,14 +97,9 @@ export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited" |
  * Answers with the report's id for a signed-in reporter, who can open it; with nothing for an
  * anonymous one, who cannot.
  */
-export async function submitFeedback(input: {
-  userId: string | null;
-  clientKey: string;
-  submission: unknown;
-  source?: FeedbackSource;
-  /** Files sent with the report (#515): at most 5, 10 MB each, 20 MB together. */
-  attachments?: readonly FeedbackAttachmentUpload[];
-}): Promise<SentFeedback | undefined> {
+export async function submitFeedback(input: SubmitFeedbackInput & { userId: string }): Promise<SentFeedback>;
+export async function submitFeedback(input: SubmitFeedbackInput): Promise<SentFeedback | undefined>;
+export async function submitFeedback(input: SubmitFeedbackInput): Promise<SentFeedback | undefined> {
   requireFeedbackEnabled();
 
   const parsed = feedbackSubmissionSchema.safeParse(input.submission);
