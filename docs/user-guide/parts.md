@@ -65,6 +65,29 @@ shown but not subtracted from the gap: check it before adding so a part is not b
 The parts list's **Below minimum stock** filter (one of the optional filters) shows only the low
 parts, or with **No** only the parts that are not.
 
+### Lifecycle status
+
+A part can carry a **lifecycle** status, which says whether its manufacturer still makes it:
+
+| Status | Meaning |
+|---|---|
+| **Active** | in regular production |
+| **Not recommended for new designs** | still made, but the manufacturer advises against designing it in |
+| **Last time buy** | the manufacturer takes the last orders for it |
+| **Obsolete** | no longer made |
+
+Set it in the part dialog's **Lifecycle** field; **Unknown**, the default, means that nobody has said.
+You set it yourself: nothing fills it in or changes it for you.
+
+A part that is not recommended for new designs (**NRND** for short), in its last time buy or obsolete
+carries a mark beside its catalog number in the parts list and on the part details panel, which also
+shows the status in full. The mark is information only: such a part can still be used in BOMs, builds,
+shopping lists and purchase orders.
+
+The parts list's **Lifecycle** filter (one of the optional filters) shows the parts with one status, or
+those whose status is **Unknown**. Through the API and MCP it is the part's `lifecycleStatus`:
+`ACTIVE`, `NRND`, `LAST_TIME_BUY`, `OBSOLETE`, or `null` for unknown.
+
 Yes/no (boolean) attribute values are shown as icons rather than text: a green check mark for yes and a grey cross for no, in the parts list, the part picker and the part details panel. Hover an icon to see its value as text.
 
 ### Filtering The Parts List
@@ -73,7 +96,7 @@ The filter bar above the parts list lets you narrow down which parts are shown.
 
 - The **search** input is always visible and matches across catalog number, manufacturer name, category, and value. Upper and lower case do not matter, in any language: `łódź` finds `Łódź`.
 - **Category**, **Manufacturer** and **Archived parts** are toggleable filters shown by default.
-- **Default location** and **Current stock** are optional filters — enable them via the **Configure filters** button.
+- **Default location**, **Current stock**, **Below minimum stock** and **Lifecycle** are optional filters — enable them via the **Configure filters** button.
 - The order of visible filters can be changed by dragging items in the **Configure filters** panel.
 - Filter configuration (which filters are shown and in what order) is saved per browser, so it persists across page reloads.
 - Active filter values are reflected in the URL, making filtered views deep-linkable and navigable with the browser back/forward buttons.

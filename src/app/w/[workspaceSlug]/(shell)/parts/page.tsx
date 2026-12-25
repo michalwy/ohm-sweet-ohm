@@ -47,6 +47,22 @@ const copy = {
   invalidMinimumStock:
     "Enter a minimum of 0 or more (a whole number unless the part is divisible), or leave it empty.",
   filterBelowMinimum: "Below minimum stock",
+  lifecycle: "Lifecycle",
+  lifecycleHint: "Whether the manufacturer still makes the part. It marks the part and blocks nothing.",
+  lifecycleUnknown: "Unknown",
+  lifecycleAny: "Any",
+  invalidLifecycleStatus: "Choose a lifecycle status from the list.",
+  lifecycleStatusLabels: {
+    ACTIVE: "Active",
+    NRND: "Not recommended for new designs",
+    LAST_TIME_BUY: "Last time buy",
+    OBSOLETE: "Obsolete"
+  },
+  lifecycleBadgeLabels: {
+    NRND: "NRND",
+    LAST_TIME_BUY: "Last time buy",
+    OBSOLETE: "Obsolete"
+  },
   divisibleHint:
     "Takes fractional quantities in stock, BOMs and builds (e.g. 0.5 m of wire). New parts follow the unit's default.",
   partHasFractionalStock:

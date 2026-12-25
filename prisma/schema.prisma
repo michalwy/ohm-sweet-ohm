@@ -42,6 +42,9 @@ model Part {
   /// null without a minimum. A STORED generated column (the migration spells it out), so the parts
   /// list can filter on it and the low-stock list can read it without arithmetic in queries.
   lowStockGapQty      Decimal? @default(dbgenerated()) @db.Decimal
+  /// Whether the manufacturer still makes the part (#628), set by hand; null means unknown. It only
+  /// marks the part: nothing is blocked by it.
+  lifecycleStatus     PartLifecycleStatus?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -83,6 +86,16 @@ model Part {
   @@index([workspaceId, secondaryCategoryId])
   @@index([workspaceId, isArchived])
   @@index([workspaceId, lowStockGapQty, id])
+  @@index([workspaceId, lifecycleStatus])
+}
+
+/// A part's lifecycle status (#628); the list the code uses is `src/lib/partLifecycle.ts`.
+enum PartLifecycleStatus {
+  ACTIVE
+  /// Not recommended for new designs.
+  NRND
+  LAST_TIME_BUY
+  OBSOLETE
 }
 
 model Design {

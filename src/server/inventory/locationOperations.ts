@@ -31,7 +31,7 @@ const nameSchema = z
 const isAssignableSchema = z
   .boolean()
   .describe(
-    "true for a location that holds stock (a drawer, a bin); false for an organizational one (a room, a cabinet) that only groups other locations and cannot be used in stock movements."
+    "true for a location that holds stock (a drawer, a bin); false for one that only groups others and takes no stock (a room, a cabinet)."
   );
 
 export const locationSchema = linkedRecord("location", z.object({

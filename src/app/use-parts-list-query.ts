@@ -10,6 +10,7 @@ import type { ListPage } from "@/server/pagination";
 import type { FilterValues } from "@/app/use-filter-url-state";
 import { useDebouncedValue } from "@/app/use-debounced-value";
 import { toPartArchivedFilter } from "@/server/parts/partArchivedFilters";
+import { toPartLifecycleFilter } from "@/lib/partLifecycle";
 
 export type PartsListQueryOpts = {
   workspaceSlug: string;
@@ -39,6 +40,7 @@ export function usePartsListQuery({
   const locationFilterId = filterValues["location"] ?? "";
   const stockQuantityFilter = filterValues["stockQty"] ?? "";
   const lowStockFilter = filterValues["lowStock"] ?? "";
+  const lifecycleFilter = toPartLifecycleFilter(filterValues["lifecycle"]);
   // Archived parts are hidden unless the filter asks for them (#410).
   const archivedFilter = toPartArchivedFilter(filterValues["archived"]);
 
@@ -67,6 +69,7 @@ export function usePartsListQuery({
       locationFilterId,
       stockQuantityFilter,
       lowStockFilter,
+      lifecycleFilter,
       archivedFilter,
       attributeFilters,
       sorting,
@@ -88,6 +91,7 @@ export function usePartsListQuery({
         locationFilterId: locationFilterId || null,
         stockQuantityFilter: stockQuantityFilter || null,
         lowStockFilter: lowStockFilter || null,
+        lifecycleFilter,
         archivedFilter,
         attributeFilters: Object.keys(attributeFilters).length > 0 ? attributeFilters : null,
         sortBy: activeSorting?.id ?? null,
@@ -111,6 +115,7 @@ export function usePartsListQuery({
       !locationFilterId &&
       !stockQuantityFilter &&
       !lowStockFilter &&
+      !lifecycleFilter &&
       archivedFilter === "active" &&
       Object.keys(attributeFilters).length === 0 &&
       !pinnedId &&
@@ -134,6 +139,7 @@ export function usePartsListQuery({
     Boolean(locationFilterId) ||
     Boolean(stockQuantityFilter) ||
     Boolean(lowStockFilter) ||
+    lifecycleFilter !== null ||
     archivedFilter !== "active" ||
     Object.keys(attributeFilters).length > 0;
 
