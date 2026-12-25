@@ -49,7 +49,9 @@ the reporter can see.
    their fields explicitly and never include it.
 9. **MCP**: the reporter's tools (`list_my_feedback`, `get_my_feedback`, `comment_on_my_feedback`,
    `reopen_my_feedback`) are offered to every user and allowed on read-only connections, like
-   `send_feedback`: they touch only the caller's own reports.
+   `send_feedback`: they touch only the caller's own reports. `send_feedback` answers with the
+   report's `id` and `status`; the list has the start of each message and `get_my_feedback` the whole
+   (#650).
 
 ## Consequences
 

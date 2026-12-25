@@ -151,9 +151,9 @@ describe("MCP coverage gaps (#352)", () => {
     const message = `MCP feedback ${uniqueSuffix()}`;
 
     // A read-only connection may send feedback, as anyone may in the app.
-    const sent = await call<{ saved: boolean }>(client, "send_feedback", { kind: "idea", message });
+    const sent = await call<{ saved: boolean; id: string; status: string }>(client, "send_feedback", { kind: "idea", message });
 
-    assert.deepEqual(sent.data, { saved: true });
+    assert.deepEqual(sent.data, { saved: true, id: sent.data.id, status: "new" });
     assert.equal(await callError(client, "send_feedback", { kind: "idea", message: "  " }), "invalid-input");
     await client.close();
 
@@ -171,6 +171,7 @@ describe("MCP coverage gaps (#352)", () => {
     const report = listed.data.reports.find((entry) => entry.message === message);
 
     assert.ok(report, "the report is in the administrator's list");
+    assert.equal(report.id, sent.data.id, "the answer names the report (#650)");
     assert.equal(report.kind, "idea");
     assert.equal(report.reporter?.userId, owner.id);
     assert.equal(report.workspace?.id, workspace.id);

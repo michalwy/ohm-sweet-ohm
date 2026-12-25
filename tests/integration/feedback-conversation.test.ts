@@ -36,12 +36,15 @@ setRateLimitNamespace(`feedback-conversation-${uniqueSuffix()}:`);
 const endpoint = new URL("http://localhost/api/mcp");
 const day = 24 * 60 * 60 * 1000;
 
-async function connect(token: string) {
+async function connect(token: string, revision?: string) {
   const transport = new StreamableHTTPClientTransport(endpoint, {
     requestInit: { headers: bearer(token) },
     fetch: async (input, init) => mcpPost(new Request(input, init))
   });
-  const client = new Client({ name: "oso-feedback-conversation-test", version: "1.0.0" });
+  const client = new Client(
+    { name: "oso-feedback-conversation-test", version: "1.0.0" },
+    revision ? { versionNegotiation: { mode: { pin: revision } } } : undefined
+  );
 
   await client.connect(transport);
 
@@ -285,4 +288,32 @@ describe("following a feedback report (#514)", () => {
     assert.equal(other.isError, true);
     await client.close();
   });
+
+  for (const [negotiated, pin] of [["2025-11-25", undefined], ["2026-07-28", "2026-07-28"]] as const) {
+    test(`a report sent over MCP is opened by the id in the answer, long message and all (${negotiated}, #650)`, async () => {
+      const { owner, workspace } = await createApiTestWorkspace("conversation-mcp-sent");
+      const token = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+      const client = await connect(token.value, pin);
+      assert.equal(client.getNegotiatedProtocolVersion(), negotiated);
+
+      const message = `The list of parts\nis slow. ${"It takes a while to open. ".repeat(40)}The end.`;
+      const sent = await client.callTool({ name: "send_feedback", arguments: { kind: "problem", message } });
+      assert.ok(!sent.isError, JSON.stringify(sent));
+      const answer = sent.structuredContent as { saved: boolean; id: string; status: string };
+      assert.deepEqual(answer, { saved: true, id: answer.id, status: "new" });
+
+      const got = await client.callTool({ name: "get_my_feedback", arguments: { feedbackId: answer.id } });
+      assert.ok(!got.isError, JSON.stringify(got));
+      const detail = got.structuredContent as { id: string; message: string; status: string };
+      assert.deepEqual([detail.id, detail.message, detail.status], [answer.id, message, answer.status]);
+
+      const listed = await client.callTool({ name: "list_my_feedback", arguments: {} });
+      assert.ok(!listed.isError, JSON.stringify(listed));
+      const { reports } = listed.structuredContent as { reports: Array<{ id: string; message: string }> };
+      assert.deepEqual(reports.map((report) => report.id), [answer.id]);
+      assert.equal(reports[0].message.length, 120);
+      assert.match(reports[0].message, /^The list of parts is slow\. It takes .*…$/);
+      await client.close();
+    });
+  }
 });
