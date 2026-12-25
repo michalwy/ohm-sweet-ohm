@@ -22,6 +22,11 @@ export type ExternalIdentityConfig = {
   newWorkspaceUrl: string | null;
   /** The person's full list of workspaces at the provider (`OSO_OIDC_WORKSPACES_URL`, § 6), if any. */
   workspacesUrl: string | null;
+  /**
+   * The provider sends mail about a person's feedback reports (`OSO_OIDC_FEEDBACK_MAIL`, #655). The app
+   * sends none itself; it only says so on My feedback, with the way to turn it off.
+   */
+  feedbackMail: boolean;
   /** One more audience accepted on access tokens (`OSO_OIDC_API_AUDIENCE`, § 7). */
   apiAudience: string | null;
   /** The app's public address (`BETTER_AUTH_URL`), without a trailing slash. */
@@ -89,6 +94,7 @@ export function readIdentityConfig(env: Env): IdentityConfig {
     accountUrl,
     newWorkspaceUrl,
     workspacesUrl,
+    feedbackMail: flag(env, "OSO_OIDC_FEEDBACK_MAIL"),
     apiAudience: optional(env, "OSO_OIDC_API_AUDIENCE"),
     publicUrl
   };
@@ -143,6 +149,17 @@ function required(env: Env, name: string): string {
 function optional(env: Env, name: string): string | null {
   const value = env[name]?.trim();
   return value ? value : null;
+}
+
+/** A setting that is on with `1` and off with `0` or nothing; any other value is a mistake. */
+function flag(env: Env, name: string): boolean {
+  const value = optional(env, name) ?? "0";
+
+  if (value !== "0" && value !== "1") {
+    throw new IdentityConfigError(`${name} must be "1" (or left out), not "${value}".`);
+  }
+
+  return value === "1";
 }
 
 /** An absolute `http` or `https` address. */

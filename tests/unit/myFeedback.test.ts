@@ -6,8 +6,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { feedbackCopy } from "../../src/app/feedback/feedback-copy";
 import { MyFeedbackLinkView } from "../../src/app/feedback/my-feedback-link-view";
-import { myFeedbackNotes } from "../../src/app/feedback/my-feedback-notes";
+import { MyFeedbackNotes } from "../../src/app/feedback/my-feedback-notes";
 import { ReportStatus, reportStatusSentence } from "../../src/app/feedback/report-status";
+import { readIdentityConfig } from "../../src/server/auth/identitySource";
 import { formatLocalTime } from "../../src/lib/localTime";
 import { feedbackExcerpt, REPORTER_STATUSES } from "../../src/server/feedback/feedbackPolicy";
 
@@ -47,10 +48,29 @@ describe("a report's status on its page (#651)", () => {
 });
 
 describe("My feedback's list (#652)", () => {
+  const ACCOUNT = "https://id.example.test/account";
+  const notes = (external: { accountUrl: string; feedbackMail: boolean } | null) =>
+    renderToStaticMarkup(createElement(MyFeedbackNotes, { external }));
+
   test("it says that it lists the reports sent from here only where accounts are kept outside", () => {
-    assert.deepEqual(myFeedbackNotes(null), []);
-    assert.deepEqual(myFeedbackNotes({}), [feedbackCopy.sentFromHere]);
-    assert.match(feedbackCopy.sentFromHere, /sent from here/);
+    assert.equal(notes(null), "");
+    assert.match(notes({ accountUrl: ACCOUNT, feedbackMail: false }), /lists the reports you sent from here/);
+  });
+
+  test("it speaks of mail, and links to the account, only where the sign-in service sends it (#655)", () => {
+    const withMail = notes({ accountUrl: ACCOUNT, feedbackMail: true });
+
+    assert.match(withMail, /when somebody writes to you about a report and when a report is done/);
+    assert.match(withMail, /your reports from everywhere/);
+    assert.match(withMail, /<a [^>]*href="https:\/\/id\.example\.test\/account"[^>]*>your account<\/a>/);
+
+    for (const without of [notes({ accountUrl: ACCOUNT, feedbackMail: false }), notes(null)]) {
+      assert.doesNotMatch(without, /mail|your account/i);
+    }
+
+    // The setting without external identity is not read, so the page gets no configuration at all.
+    const local = readIdentityConfig({ OSO_OIDC_FEEDBACK_MAIL: "1", OSO_OIDC_ACCOUNT_URL: ACCOUNT });
+    assert.equal(notes(local.source === "external" ? local : null), "");
   });
 
   test("the start of a message is one line, cut without splitting a character", () => {

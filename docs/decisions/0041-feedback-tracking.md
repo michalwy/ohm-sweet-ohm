@@ -57,3 +57,13 @@ the reporter can see.
   missing date errs on the side of *Done*.
 - No email is sent: the reporter learns of news on **My feedback** (OSO sends no email at all).
 - The triage persona (`docs/agents/feedback-triage.md`) now asks questions and records fixes.
+
+## Amendment (2026-12-25, #655)
+
+The owner decided on 2026-12-25 that a person gets a mail when they are written to and when their
+report is done, with one switch that turns both off, on at the start, and that an installation that
+sends no mail has no switch. OSO still sends none. Where the accounts are kept by an external provider
+(ADR 0045), the provider may send it; the operator says so with `OSO_OIDC_FEEDBACK_MAIL=1`, and *My
+feedback* then says when mail comes and links to the account page, where the switch is. The setting
+belongs to external mode, because only a provider has the switch: with the installation's own accounts
+it is not read, like the other `OSO_OIDC_…` settings, and the page says nothing about mail.

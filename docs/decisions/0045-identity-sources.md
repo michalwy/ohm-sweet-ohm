@@ -54,6 +54,7 @@ What is *not* in question: memberships, roles and permissions decide access to a
   | `OSO_OIDC_ACCOUNT_URL` | The address of a person's account at the provider (§ 8). |
   | `OSO_OIDC_NEW_WORKSPACE_URL` | Optional. Where *New workspace* leads (§ 6). |
   | `OSO_OIDC_WORKSPACES_URL` | Optional. The person's full list of workspaces at the provider (*As built by #603*). |
+  | `OSO_OIDC_FEEDBACK_MAIL` | Optional. `1`: the provider sends mail about a person's feedback reports, and *My feedback* says so with a link to the account (#655, ADR 0041). |
   | `OSO_OIDC_API_AUDIENCE` | Optional. One more audience accepted on access tokens (§ 7). |
 
   The `OSO_OIDC_…` settings are read only in external mode. `BETTER_AUTH_URL` stays the one public

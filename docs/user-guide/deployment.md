@@ -104,6 +104,7 @@ A plain provider therefore signs in people who are already members, and nothing 
 | `OSO_OIDC_ACCOUNT_URL` | Where a person manages their account at the provider (the *Account* link). |
 | `OSO_OIDC_NEW_WORKSPACE_URL` | Optional: where *New workspace* leads. Without it the control is not shown. |
 | `OSO_OIDC_WORKSPACES_URL` | Optional: the person's full list of workspaces at the provider (below). Without it OSO shows its own list. |
+| `OSO_OIDC_FEEDBACK_MAIL` | Optional: `1` when the provider sends mail about a person's feedback reports (when somebody writes to them, and when a report is done), with the switch for it on the page at `OSO_OIDC_ACCOUNT_URL`. OSO sends no such mail itself: it only says on **My feedback** that mail comes and where to turn it off. |
 | `OSO_OIDC_API_AUDIENCE` | Optional: one more audience accepted on access tokens, on both the REST API and MCP (below). |
 
 At the provider, register OSO as a confidential client using the authorization code flow, with the
@@ -200,6 +201,11 @@ Turn it on only if you read and answer the reports people send: add `OSO_FEEDBAC
 An installation that had feedback before this setting existed shows the GitHub link after it updates,
 until the setting is added. Its stored reports are kept, and are there again once it is on. Turning
 it off later keeps them the same way.
+
+OSO sends no mail about reports: people see on **My feedback**, and by the number in the menu, that
+something waits for them. Where an [external sign-in provider](#signing-in-through-your-own-identity-provider) sends such
+mail, `OSO_OIDC_FEEDBACK_MAIL=1` makes **My feedback** say so; with the installation's own accounts the
+setting is ignored.
 
 ## Everyday Management
 
