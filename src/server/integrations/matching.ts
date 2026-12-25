@@ -41,7 +41,9 @@ export async function getSupplierMatchingSuggestionsForWorkspace(input: {
 /**
  * The matching dialog's "Forget" (#509): deletes the stored workspace category of a supplier
  * category (`sourceAttributeKey` omitted), or a supplier attribute's stored mappings and "ignore"
- * in the scope of the dialog's workspace category. The same as `delete_supplier_matchings`.
+ * in the scope of the dialog's workspace category; with `sourceValue`, only the option remembered for
+ * that value in the workspace attribute `targetAttributeId` (#695). The same as
+ * `delete_supplier_matchings`.
  */
 export async function forgetSupplierMatchingForWorkspace(input: {
   workspaceSlug: string;
@@ -49,6 +51,8 @@ export async function forgetSupplierMatchingForWorkspace(input: {
   sourceCategoryKey: string;
   sourceAttributeKey?: string | null;
   scopeCategoryId?: string | null;
+  sourceValue?: string;
+  targetAttributeId?: string;
 }) {
   const context = await resolveWorkspaceActor({ kind: "session", workspaceSlug: input.workspaceSlug });
 
@@ -57,6 +61,18 @@ export async function forgetSupplierMatchingForWorkspace(input: {
   }
 
   requireActorPermission(context, "parts:write");
+
+  if (input.sourceAttributeKey && input.sourceValue) {
+    const { deleted } = await deleteSupplierMatchings(context.workspace.id, {
+      kind: "value",
+      provider: input.provider,
+      sourceKey: input.sourceAttributeKey,
+      sourceValue: input.sourceValue,
+      targetAttributeId: input.targetAttributeId
+    });
+
+    return { ok: true as const, deleted };
+  }
 
   const { deleted } = await deleteSupplierMatchings(
     context.workspace.id,

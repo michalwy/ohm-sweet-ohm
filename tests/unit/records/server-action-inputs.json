@@ -61,7 +61,7 @@
   "src/server/feedback/myFeedbackActions.ts#reopenMyFeedbackAction": {"0":"string","1":"string"},
   "src/server/integrations/digikeyActions.ts form fields": {"clientId":"field","clientSecret":"field","workspaceSlug":"field"},
   "src/server/integrations/digikeyActions.ts#updateDigiKeyIntegrationSettings": {"0":"FormData"},
-  "src/server/integrations/matching.ts#forgetSupplierMatchingForWorkspace": {"0":{"provider":["|","\"digikey\"","\"mouser\"","\"tme\""],"scopeCategoryId?":["|","null","string"],"sourceAttributeKey?":["|","null","string"],"sourceCategoryKey":"string","workspaceSlug":"string"}},
+  "src/server/integrations/matching.ts#forgetSupplierMatchingForWorkspace": {"0":{"provider":["|","\"digikey\"","\"mouser\"","\"tme\""],"scopeCategoryId?":["|","null","string"],"sourceAttributeKey?":["|","null","string"],"sourceCategoryKey":"string","sourceValue?":"string","targetAttributeId?":"string","workspaceSlug":"string"}},
   "src/server/integrations/matching.ts#getSupplierMatchingSuggestionsForWorkspace": {"0":{"provider":["|","\"digikey\"","\"mouser\"","\"tme\""],"sourceAttributes":["[]",{"sourceAttribute":"string","sourceUnit?":["|","null","string"],"sourceValue":"string"}],"sourceCategory":["|","null","string"],"sourceManufacturerName?":["|","null","string"],"targetCategoryId":["|","null","string"],"workspaceSlug":"string"}},
   "src/server/integrations/settingsActions.ts form fields": {"clientId":"field","clientSecret":"field","provider":"field","workspaceSlug":"field"},
   "src/server/integrations/settingsActions.ts#updateActiveSupplierProviderSettings": {"0":"FormData"},

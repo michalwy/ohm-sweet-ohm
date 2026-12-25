@@ -564,11 +564,12 @@ model AttributeChoiceOption {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  attribute                       Attribute            @relation(fields: [attributeId], references: [id], onDelete: Cascade)
-  categoryAttributeDefaultValues  CategoryAttribute[]  @relation("CategoryAttributeDefaultChoiceOption")
-  workspaceAttributeDefaultValues WorkspaceAttribute[] @relation("WorkspaceAttributeDefaultChoiceOption")
-  partAttributeValues             PartAttributeValue[] @relation("PartAttributeValueChoiceOption")
-  bomMatchers                     BomMatcher[]         @relation("BomMatcherChoiceOption")
+  attribute                       Attribute                  @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+  categoryAttributeDefaultValues  CategoryAttribute[]        @relation("CategoryAttributeDefaultChoiceOption")
+  workspaceAttributeDefaultValues WorkspaceAttribute[]       @relation("WorkspaceAttributeDefaultChoiceOption")
+  partAttributeValues             PartAttributeValue[]       @relation("PartAttributeValueChoiceOption")
+  bomMatchers                     BomMatcher[]               @relation("BomMatcherChoiceOption")
+  supplierValueMappingStats       SupplierValueMappingStat[]
 
   @@unique([attributeId, normalizedLabel])
   @@index([attributeId, sortOrder])
@@ -943,6 +944,7 @@ model Workspace {
   supplierCategoryMappingStats     SupplierCategoryMappingStat[]
   supplierAttributeMappingStats    SupplierAttributeMappingStat[]
   supplierAttributeIgnoreStats     SupplierAttributeIgnoreStat[]
+  supplierValueMappingStats        SupplierValueMappingStat[]
   supplierManufacturerMappingStats SupplierManufacturerMappingStat[]
   shoppingLists                    ShoppingList[]
   purchaseOrders                   PurchaseOrder[]
@@ -1071,6 +1073,26 @@ model SupplierAttributeIgnoreStat {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, provider, sourceCategoryKey, targetCategoryScopeKey, sourceAttributeKey])
+}
+
+/// Which option of a choice attribute a supplier attribute's value means, in every category (#695).
+model SupplierValueMappingStat {
+  id                 String   @id @default(cuid())
+  workspaceId        String
+  provider           String
+  sourceAttributeKey String
+  sourceValueKey     String
+  targetOptionId     String
+  score              Int      @default(0)
+  lastUsedAt         DateTime @default(now())
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  workspace    Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  targetOption AttributeChoiceOption @relation(fields: [targetOptionId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, provider, sourceAttributeKey, sourceValueKey, targetOptionId])
+  @@index([targetOptionId])
 }
 
 model SupplierManufacturerMappingStat {

@@ -94,6 +94,7 @@ import {
   getFloatingPanelStyle,
   type CategoryTreeItem
 } from "@/app/parts-category-tree-select";
+import { normalizeSourceValueKey } from "@/server/integrations/matchingKeys";
 import { getPartBalancesForWorkspace } from "@/server/inventory/entryActions";
 import { formatConditionSplit, STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import { StockConditionSelect } from "@/app/stock-condition-select";
@@ -443,7 +444,7 @@ type MatchingDialogState = {
 /**
  * One supplier attribute in the matching dialog. `targetAttributeId` is a workspace attribute's
  * id, `MATCHING_IGNORE` or "" for none; `savedTarget` is what the stored matching suggested (#509),
- * which "Forget" deletes.
+ * which "Forget" deletes. `rememberedOptions` are the choice options remembered for the value (#695).
  */
 type MatchingRow = {
   sourceAttribute: string;
@@ -454,6 +455,7 @@ type MatchingRow = {
   targetAttributeId: string;
   targetValue: string;
   savedTarget: string;
+  rememberedOptions: Array<{ attributeId: string; optionId: string; label: string }>;
 };
 
 /** The target of a supplier attribute marked "ignore" (#509), as the server reads it. */
@@ -1510,7 +1512,8 @@ export function PartsListClient({
         sourceValue: row.sourceValue,
         targetAttributeId: getSuggestedTarget(row),
         targetValue: row.sourceValue,
-        savedTarget: getSuggestedTarget(row)
+        savedTarget: getSuggestedTarget(row),
+        rememberedOptions: row.rememberedOptions
       }));
 
       const filteredRows = markSavedTargets(
@@ -1728,10 +1731,10 @@ export function PartsListClient({
       nextRows[rowIndex] = {
         ...nextRows[rowIndex],
         targetAttributeId: nextTargetAttributeId,
-        targetValue:
-          nextTargetAttributeId && nextTargetAttributeId !== MATCHING_IGNORE
-            ? nextRows[rowIndex].sourceValue
-            : ""
+        targetValue: getMatchingTargetValue(
+          nextRows[rowIndex],
+          getMatchingAttributes(current).find((attribute) => attribute.id === nextTargetAttributeId)
+        )
       };
 
       return { ...current, rows: nextRows };
@@ -1775,7 +1778,10 @@ export function PartsListClient({
       nextRows[nextRowIndex] = {
         ...nextRows[nextRowIndex],
         targetAttributeId: nextTargetAttributeId,
-        targetValue: nextRows[nextRowIndex].sourceValue
+        targetValue: getMatchingTargetValue(
+          nextRows[nextRowIndex],
+          getMatchingAttributes(current).find((attribute) => attribute.id === nextTargetAttributeId)
+        )
       };
 
       return { ...current, rows: nextRows };
@@ -1829,6 +1835,57 @@ export function PartsListClient({
     });
   }
 
+  /** "Forget" beside a value (#695): deletes the option remembered for it in this attribute. */
+  async function forgetMatchingValue(rowIndex: number) {
+    if (!matchingState) {
+      return;
+    }
+
+    const row = matchingState.rows[rowIndex];
+    const { targetAttributeId } = row;
+    const remembered = getRememberedOption(row);
+
+    try {
+      const result = await forgetSupplierMatchingForWorkspace({
+        workspaceSlug,
+        provider: matchingState.provider,
+        sourceCategoryKey: matchingState.sourceCategoryKey,
+        sourceAttributeKey: row.sourceAttributeKey,
+        sourceValue: row.sourceValue,
+        targetAttributeId
+      });
+
+      if (!result.ok) {
+        return;
+      }
+    } catch {
+      return;
+    }
+
+    setMatchingState((current) => {
+      if (!current) {
+        return current;
+      }
+
+      const nextRows = current.rows.map((currentRow, index) =>
+        index === rowIndex
+          ? {
+              ...currentRow,
+              rememberedOptions: currentRow.rememberedOptions.filter(
+                (option) => option.attributeId !== targetAttributeId
+              ),
+              ...(currentRow.targetAttributeId === targetAttributeId &&
+              currentRow.targetValue === remembered?.label
+                ? { targetValue: "" }
+                : {})
+            }
+          : currentRow
+      );
+
+      return { ...current, rows: nextRows };
+    });
+  }
+
   /** "Forget" on the category (#509): deletes the stored workspace category and clears it. */
   async function forgetMatchingCategory() {
     if (!matchingState) {
@@ -1858,6 +1915,15 @@ export function PartsListClient({
     }
   }
 
+  /** The attributes the matching dialog offers as targets in its chosen category. */
+  function getMatchingAttributes(state: MatchingDialogState) {
+    return getMatchingTargetAttributes({
+      categoryAttributesByCategoryId,
+      globalWorkspaceAttributesForMatching,
+      targetCategoryId: state.targetCategoryId
+    });
+  }
+
   function applyMatchingToPartForm() {
     if (!matchingState) {
       closeDialog(matchingDialogRef.current);
@@ -1875,20 +1941,7 @@ export function PartsListClient({
     }
 
     setCreateSupplierMatchingPayload(
-      JSON.stringify({
-        mode: "create-from-suggestion",
-        provider: matchingState.provider,
-        sourceCategoryKey: matchingState.sourceCategoryKey,
-        sourceManufacturerKey:
-          normalizeSupplierMatchingKey(matchingState.sourceManufacturerName),
-        targetCategoryId: matchingState.targetCategoryId || null,
-        attributeMappings: matchingState.rows
-          .filter((row) => row.targetAttributeId)
-          .map((row) => ({
-            sourceAttributeKey: row.sourceAttributeKey,
-            targetAttributeId: row.targetAttributeId
-          }))
-      })
+      getSupplierMatchingPayloadValue(matchingState, getMatchingAttributes(matchingState))
     );
 
     setDialogAttributeValues((current) => ({
@@ -2494,7 +2547,10 @@ export function PartsListClient({
                 type="hidden"
                 value={
                   createSupplierMatchingPayload ||
-                  getSupplierMatchingPayloadValue(matchingState)
+                  getSupplierMatchingPayloadValue(
+                    matchingState,
+                    matchingState ? getMatchingAttributes(matchingState) : []
+                  )
                 }
               />
             )}
@@ -2770,11 +2826,7 @@ export function PartsListClient({
                     </thead>
                     <tbody>
                       {matchingState.rows.map((row, rowIndex) => {
-                        const availableAttributes = getMatchingTargetAttributes({
-                          categoryAttributesByCategoryId,
-                          globalWorkspaceAttributesForMatching,
-                          targetCategoryId: matchingState.targetCategoryId
-                        });
+                        const availableAttributes = getMatchingAttributes(matchingState);
                         const selectedAttribute = availableAttributes.find(
                           (attribute) => attribute.id === row.targetAttributeId
                         );
@@ -2862,6 +2914,14 @@ export function PartsListClient({
                                     }
                                   />
                                 )
+                              ) : null}
+                              {selectedAttribute && getRememberedOption(row) ? (
+                                <div className="mt-1 flex justify-end">
+                                  <ForgetMatchingButton
+                                    copy={copy}
+                                    onClick={() => void forgetMatchingValue(rowIndex)}
+                                  />
+                                </div>
                               ) : null}
                             </td>
                           </tr>
@@ -3143,12 +3203,12 @@ function applySuggestedTargetAttributes({
   targetCategoryId: string;
   rows: MatchingRow[];
 }) {
-  const availableAttributeIds = new Set(
+  const availableAttributes = new Map(
     getMatchingTargetAttributes({
       categoryAttributesByCategoryId,
       globalWorkspaceAttributesForMatching,
       targetCategoryId
-    }).map((attribute) => attribute.id)
+    }).map((attribute) => [attribute.id, attribute])
   );
   const used = new Set<string>();
 
@@ -3158,7 +3218,7 @@ function applySuggestedTargetAttributes({
     }
 
     const targetAttributeId =
-      row.targetAttributeId && availableAttributeIds.has(row.targetAttributeId)
+      row.targetAttributeId && availableAttributes.has(row.targetAttributeId)
         ? row.targetAttributeId
         : "";
 
@@ -3175,9 +3235,43 @@ function applySuggestedTargetAttributes({
     return {
       ...row,
       targetAttributeId,
-      targetValue: row.sourceValue
+      targetValue: getMatchingTargetValue(row, availableAttributes.get(targetAttributeId))
     };
   });
+}
+
+/**
+ * The value a row proposes for its attribute: the supplier's, except for a choice attribute (#695),
+ * which takes one of its options: the one with the same text, else the one remembered for the
+ * value, else none, for the user to pick.
+ */
+function getMatchingTargetValue(row: MatchingRow, attribute: MatchingAttribute | undefined) {
+  if (!attribute) {
+    return "";
+  }
+
+  if (attribute.type !== "CHOICE") {
+    return row.sourceValue;
+  }
+
+  return (
+    findOptionByText(attribute, row.sourceValue)?.label ??
+    row.rememberedOptions.find((option) => option.attributeId === attribute.id)?.label ??
+    ""
+  );
+}
+
+type MatchingAttribute = ReturnType<typeof getMatchingTargetAttributes>[number];
+
+function findOptionByText(attribute: MatchingAttribute, text: string) {
+  return attribute.choiceOptions.find(
+    (option) => normalizeSourceValueKey(option.label) === normalizeSourceValueKey(text)
+  );
+}
+
+/** The option remembered for a row's value in the attribute it is matched to, if any (#695). */
+function getRememberedOption(row: MatchingRow) {
+  return row.rememberedOptions.find((option) => option.attributeId === row.targetAttributeId);
 }
 
 /**
@@ -3216,7 +3310,10 @@ function ForgetMatchingButton({ copy, onClick }: { copy: Copy; onClick: () => vo
   );
 }
 
-function getSupplierMatchingPayloadValue(state: MatchingDialogState | null) {
+function getSupplierMatchingPayloadValue(
+  state: MatchingDialogState | null,
+  attributes: MatchingAttribute[]
+) {
   if (!state) {
     return "";
   }
@@ -3234,7 +3331,21 @@ function getSupplierMatchingPayloadValue(state: MatchingDialogState | null) {
       .map((row) => ({
         sourceAttributeKey: row.sourceAttributeKey,
         targetAttributeId: row.targetAttributeId
-      }))
+      })),
+    // The options picked for values that match none (#695).
+    valueMappings: state.rows.flatMap((row) => {
+      const attribute = attributes.find((candidate) => candidate.id === row.targetAttributeId);
+
+      if (attribute?.type !== "CHOICE" || findOptionByText(attribute, row.sourceValue)) {
+        return [];
+      }
+
+      const picked = attribute.choiceOptions.find((option) => option.label === row.targetValue);
+
+      return picked
+        ? [{ sourceAttributeKey: row.sourceAttributeKey, sourceValue: row.sourceValue, targetOptionId: picked.id }]
+        : [];
+    })
   });
 }
 

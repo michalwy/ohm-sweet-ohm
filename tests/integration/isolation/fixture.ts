@@ -186,7 +186,7 @@ async function connectApp(userId: string, workspaceId: string) {
  * Only the second workspace gets them: the first one's supplier tools then stop at its own missing
  * credentials and never reach out to a supplier.
  */
-async function addSupplierRecords(workspaceId: string, partId: string, marker: string) {
+async function addSupplierRecords(workspaceId: string, partId: string, optionId: string, marker: string) {
   await prisma.workspaceDigiKeyIntegration.create({
     data: { workspaceId, clientId: `isolation-${marker}`, clientSecret: `isolation-secret-${marker}` }
   });
@@ -198,6 +198,15 @@ async function addSupplierRecords(workspaceId: string, partId: string, marker: s
   });
   await prisma.partSupplierPriceCheck.create({
     data: { workspaceId, partId, provider: "DIGIKEY", checkedAt: new Date() }
+  });
+  await prisma.supplierValueMappingStat.create({
+    data: {
+      workspaceId,
+      provider: "digikey",
+      sourceAttributeKey: `isolation-${marker}`,
+      sourceValueKey: `isolation-${marker}`,
+      targetOptionId: optionId
+    }
   });
   await prisma.supplierAttributeIgnoreStat.create({
     data: {
@@ -425,7 +434,7 @@ export async function createIsolationSide(
   const app = await connectApp(user.id, workspaceId);
 
   if (options.supplierRecords) {
-    await addSupplierRecords(workspaceId, stocked.partId, marker);
+    await addSupplierRecords(workspaceId, stocked.partId, attribute.choiceOptions[0].id, marker);
   }
 
   return {

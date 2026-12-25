@@ -40,6 +40,14 @@
   the other mappings of what it names and starts a new mapping at 0 acceptances. None of it sends
   anything to DigiKey or TME. Deleting needs `parts:write`, like every matching tool (the owner,
   2026-12-17, #509).
+- **A supplier's value can mean a choice option** (#695, `SupplierValueMappingStat`): per supplier,
+  supplier attribute and value, and in every category, the option it was matched to, scored like the
+  other mappings, so one per workspace attribute is suggested (`rememberedOptions`). It is learned from
+  the option picked in the matching dialog for a value that matches none (the owner, 2026-12-25, #695),
+  only when the part is saved with that option, and from `create_part`'s and
+  `save_supplier_matching`'s `valueMappings`. An option with the value's own text wins over it; an
+  unknown value stays empty. It goes with its option. Managed as kind `value`; `all` leaves it, because
+  it belongs to no supplier category.
 - The search and attribute tools carry the MCP `openWorldHint` (`openWorld: true` in `tools.ts`).
 - **`create_part_from_supplier`** (#510, `createPartFromSupplier.ts`) is the dialog's path in one
   call and sends exactly the dialog's requests: one search with the number as typed and the

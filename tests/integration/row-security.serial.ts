@@ -67,6 +67,7 @@ const WORKSPACE_TABLES = [
   "SupplierAttributeMappingStat",
   "SupplierCategoryMappingStat",
   "SupplierManufacturerMappingStat",
+  "SupplierValueMappingStat",
   "Unit",
   "WorkspaceAttribute",
   "WorkspaceDigiKeyIntegration",

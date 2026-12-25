@@ -228,6 +228,10 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
      two supplier attributes, **Operating voltage (AC)** and **Operating voltage (DC)**. Map each to its
      own attribute, or ignore the one you do not need; each is remembered separately, and separately from
      a field with a single rating (`50V DC`), which stays **Operating voltage**.
+   - For a choice attribute, the option with the supplier's own text is chosen for you. When there is
+     none (TME's `C0G (NP0)`, your `C0G`), pick the option: OSO remembers what the supplier's value means
+     when the part is saved with it, and proposes that option next time, in every category. The choice
+     has its own **Forget** button beside it. A value OSO does not know is left empty.
    - A target category or attribute that comes from a remembered mapping has a **Forget** button
      beside it. It deletes that remembered mapping (for an attribute, in the chosen target category),
      so it is no longer proposed, and clears the choice. Anyone who may edit parts can do this.

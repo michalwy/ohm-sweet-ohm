@@ -6,8 +6,10 @@ import {
   IGNORE_SUPPLIER_ATTRIBUTE,
   normalizeSourceAttributeKey,
   normalizeSourceCategoryKey,
-  normalizeSourceManufacturerKey
+  normalizeSourceManufacturerKey,
+  normalizeSourceValueKey
 } from "@/server/integrations/matchingKeys";
+import type { SupplierValueMapping } from "@/server/integrations/matchingLearning";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 import {
   ensureOrganizationWithRole,
@@ -26,23 +28,26 @@ import {
  * without creating a part, and deleting them. A matching is what part creation learns
  * (`matchingLearning.ts`) and the suggestions read (`supplierLookup.ts`): per supplier category,
  * the workspace category it was matched to; per supplier attribute, in the scope of the workspace
- * category, the workspace attribute it was matched to or "ignore"; per supplier manufacturer, the
- * workspace manufacturer. The caller has already authorized the actor; every read and write is
+ * category, the workspace attribute it was matched to or "ignore"; per value of a supplier attribute,
+ * in every category, the choice option it means (#695); per supplier manufacturer, the workspace
+ * manufacturer. The caller has already authorized the actor; every read and write is
  * scoped to the workspace id it passes. Nothing here talks to DigiKey or TME.
  */
 
-export type SupplierMatchingKind = "category" | "attribute" | "manufacturer";
+export type SupplierMatchingKind = "category" | "attribute" | "value" | "manufacturer";
 
 /** One stored matching, as the API lists it. */
 export type SupplierMatchingRow = {
   kind: SupplierMatchingKind;
   provider: SupplierProviderKey;
-  /** The supplier category's key, or the supplier manufacturer's key. */
+  /** The supplier category's key; the supplier attribute's for a value, or the manufacturer's. */
   sourceKey: string;
   sourceAttributeKey: string | null;
+  /** Value rows: the supplier's value, in lower case. */
+  sourceValue: string | null;
   /** Attribute rows: the workspace category the mapping is learned for; null for none. */
   scopeCategoryId: string | null;
-  /** The workspace category, attribute or manufacturer; null for an ignored attribute. */
+  /** The workspace category, attribute, choice option or manufacturer; null for an ignored attribute. */
   targetId: string | null;
   targetName: string | null;
   ignored: boolean;
@@ -50,7 +55,7 @@ export type SupplierMatchingRow = {
 };
 
 const NO_SCOPE_KEY = getTargetCategoryScopeKey(null);
-const KIND_ORDER: Record<SupplierMatchingKind, number> = { category: 0, attribute: 1, manufacturer: 2 };
+const KIND_ORDER: Record<SupplierMatchingKind, number> = { category: 0, attribute: 1, value: 2, manufacturer: 3 };
 
 export async function listSupplierMatchings(
   workspaceId: string,
@@ -85,7 +90,7 @@ export async function listSupplierMatchings(
 
 /** Every matching of the workspace, by supplier, then source, then kind, then target. */
 async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRow[]> {
-  const [categories, attributes, ignores, manufacturers, partCategories] = await Promise.all([
+  const [categories, attributes, ignores, values, manufacturers, partCategories] = await Promise.all([
     workspaceDb(workspaceId).supplierCategoryMappingStat.findMany({
       where: { workspaceId },
       select: { provider: true, sourceCategoryKey: true, targetCategoryId: true, score: true }
@@ -111,6 +116,16 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
         score: true
       }
     }),
+    workspaceDb(workspaceId).supplierValueMappingStat.findMany({
+      where: { workspaceId },
+      select: {
+        provider: true,
+        sourceAttributeKey: true,
+        sourceValueKey: true,
+        score: true,
+        targetOption: { select: { id: true, label: true, attribute: { select: { name: true } } } }
+      }
+    }),
     workspaceDb(workspaceId).supplierManufacturerMappingStat.findMany({
       where: { workspaceId },
       select: {
@@ -130,6 +145,7 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
       provider: row.provider as SupplierProviderKey,
       sourceKey: row.sourceCategoryKey,
       sourceAttributeKey: null,
+      sourceValue: null,
       scopeCategoryId: null,
       targetId: row.targetCategoryId,
       targetName: categoryPaths.get(row.targetCategoryId) ?? null,
@@ -141,6 +157,7 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
       provider: row.provider as SupplierProviderKey,
       sourceKey: row.sourceCategoryKey,
       sourceAttributeKey: row.sourceAttributeKey,
+      sourceValue: null,
       scopeCategoryId: scope(row.targetCategoryScopeKey),
       targetId: row.attribute.id,
       targetName: row.attribute.name,
@@ -152,10 +169,23 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
       provider: row.provider as SupplierProviderKey,
       sourceKey: row.sourceCategoryKey,
       sourceAttributeKey: row.sourceAttributeKey,
+      sourceValue: null,
       scopeCategoryId: scope(row.targetCategoryScopeKey),
       targetId: null,
       targetName: null,
       ignored: true,
+      timesAccepted: row.score
+    })),
+    ...values.map((row) => ({
+      kind: "value" as const,
+      provider: row.provider as SupplierProviderKey,
+      sourceKey: row.sourceAttributeKey,
+      sourceAttributeKey: row.sourceAttributeKey,
+      sourceValue: row.sourceValueKey,
+      scopeCategoryId: null,
+      targetId: row.targetOption.id,
+      targetName: `${row.targetOption.attribute.name}: ${row.targetOption.label}`,
+      ignored: false,
       timesAccepted: row.score
     })),
     ...manufacturers.map((row) => ({
@@ -163,6 +193,7 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
       provider: row.provider as SupplierProviderKey,
       sourceKey: row.sourceManufacturerKey,
       sourceAttributeKey: null,
+      sourceValue: null,
       scopeCategoryId: null,
       targetId: row.targetManufacturer.id,
       targetName: row.targetManufacturer.name,
@@ -178,6 +209,7 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
       KIND_ORDER[left.kind] - KIND_ORDER[right.kind] ||
       (left.scopeCategoryId ?? "").localeCompare(right.scopeCategoryId ?? "", "en") ||
       (left.sourceAttributeKey ?? "").localeCompare(right.sourceAttributeKey ?? "", "en") ||
+      (left.sourceValue ?? "").localeCompare(right.sourceValue ?? "", "en") ||
       right.timesAccepted - left.timesAccepted ||
       (left.targetId ?? "").localeCompare(right.targetId ?? "", "en")
   );
@@ -189,7 +221,9 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
  * and for each supplier attribute it names, the other workspace attributes (or "ignore") in the
  * same scope. A mapping already stored keeps its count of acceptances; a new one starts at 0.
  * In `replace` mode, the scope's mappings of supplier attributes it does not name are removed too.
- * Throws `category-not-found` or `attribute-not-found` for an id outside the workspace.
+ * A value mapping (#695) replaces the other options of the same attribute for that value; it belongs to
+ * no category, so `replace` leaves the values it does not name. Throws `category-not-found`,
+ * `attribute-not-found` or `choice-option-not-found` for an id outside the workspace.
  */
 export async function saveSupplierMatching(
   workspaceId: string,
@@ -198,6 +232,7 @@ export async function saveSupplierMatching(
     sourceCategoryKey: string;
     targetCategoryId: string | null;
     attributeMappings: Array<{ sourceAttributeKey: string; targetAttributeId: string }>;
+    valueMappings?: SupplierValueMapping[];
     sourceManufacturerKey?: string | null;
     targetManufacturerName?: string | null;
     mode: "merge" | "replace";
@@ -213,10 +248,16 @@ export async function saveSupplierMatching(
     mappings.set(normalizeSourceAttributeKey(mapping.sourceAttributeKey), mapping.targetAttributeId);
   }
 
-  await assertTargetsInWorkspace(workspaceId, {
+  const attributeIdByOptionId = await assertTargetsInWorkspace(workspaceId, {
     categoryId: targetCategoryId,
-    attributeIds: [...mappings.values()].filter((id) => id !== IGNORE_SUPPLIER_ATTRIBUTE)
+    attributeIds: [...mappings.values()].filter((id) => id !== IGNORE_SUPPLIER_ATTRIBUTE),
+    optionIds: (input.valueMappings ?? []).map((mapping) => mapping.targetOptionId)
   });
+  const valueMappings = (input.valueMappings ?? []).map((mapping) => ({
+    sourceAttributeKey: normalizeSourceAttributeKey(mapping.sourceAttributeKey),
+    sourceValueKey: normalizeSourceValueKey(mapping.sourceValue),
+    targetOptionId: mapping.targetOptionId
+  }));
 
   const manufacturer =
     input.sourceManufacturerKey && input.targetManufacturerName?.trim()
@@ -309,6 +350,28 @@ export async function saveSupplierMatching(
       saved += 1;
     }
 
+    for (const { sourceAttributeKey, sourceValueKey, targetOptionId } of valueMappings) {
+      const value = { workspaceId, provider, sourceAttributeKey, sourceValueKey };
+
+      removed += (
+        await tx.supplierValueMappingStat.deleteMany({
+          where: {
+            ...value,
+            targetOptionId: { not: targetOptionId },
+            targetOption: { attributeId: attributeIdByOptionId.get(targetOptionId) }
+          }
+        })
+      ).count;
+      await tx.supplierValueMappingStat.upsert({
+        where: {
+          workspaceId_provider_sourceAttributeKey_sourceValueKey_targetOptionId: { ...value, targetOptionId }
+        },
+        create: { ...value, targetOptionId, score: 0 },
+        update: {}
+      });
+      saved += 1;
+    }
+
     if (manufacturer && input.sourceManufacturerKey) {
       const sourceManufacturerKey = normalizeSourceManufacturerKey(input.sourceManufacturerKey);
 
@@ -351,7 +414,9 @@ export async function saveSupplierMatching(
  * Deletes stored matchings (#509), as the matching dialog's "Forget" and `delete_supplier_matchings`
  * do: `category` the supplier category's workspace categories; `attribute` its attribute mappings
  * and "ignore"s — only `sourceAttributeKey`'s when given, only in `scopeCategoryId`'s scope when
- * given (`null` for the scope without a category); `all` both; `manufacturer` the supplier
+ * given (`null` for the scope without a category); `all` both; `value` the options remembered for a
+ * supplier attribute's values (`sourceKey` is then the attribute's key), only `sourceValue`'s when
+ * given and only the options of `targetAttributeId` when given; `manufacturer` the supplier
  * manufacturer's (`sourceKey` is then the manufacturer's key). Returns how many were deleted.
  */
 export async function deleteSupplierMatchings(
@@ -362,6 +427,8 @@ export async function deleteSupplierMatchings(
     sourceKey: string;
     sourceAttributeKey?: string | null;
     scopeCategoryId?: string | null;
+    sourceValue?: string;
+    targetAttributeId?: string;
   }
 ): Promise<{ deleted: number }> {
   const { provider } = input;
@@ -370,6 +437,20 @@ export async function deleteSupplierMatchings(
     const sourceManufacturerKey = normalizeSourceManufacturerKey(input.sourceKey);
     const result = await workspaceDb(workspaceId).supplierManufacturerMappingStat.deleteMany({
       where: { workspaceId, provider, sourceManufacturerKey }
+    });
+
+    return { deleted: result.count };
+  }
+
+  if (input.kind === "value") {
+    const result = await workspaceDb(workspaceId).supplierValueMappingStat.deleteMany({
+      where: {
+        workspaceId,
+        provider,
+        sourceAttributeKey: normalizeSourceAttributeKey(input.sourceKey),
+        ...(input.sourceValue === undefined ? {} : { sourceValueKey: normalizeSourceValueKey(input.sourceValue) }),
+        ...(input.targetAttributeId ? { targetOption: { attributeId: input.targetAttributeId } } : {})
+      }
     });
 
     return { deleted: result.count };
@@ -409,13 +490,14 @@ export async function deleteSupplierMatchings(
 }
 
 /**
- * The category and attributes a matching names must be the workspace's own: an id of another
- * workspace is not found, so the API cannot plant another workspace's ids in this one's matchings.
+ * The category, attributes and choice options a matching names must be the workspace's own: an id of
+ * another workspace is not found, so the API cannot plant another workspace's ids in this one's
+ * matchings. Returns the attribute of each option.
  */
 export async function assertTargetsInWorkspace(
   workspaceId: string,
-  targets: { categoryId: string | null; attributeIds: string[] }
-) {
+  targets: { categoryId: string | null; attributeIds: string[]; optionIds?: string[] }
+): Promise<Map<string, string>> {
   if (targets.categoryId) {
     const category = await workspaceDb(workspaceId).partCategory.findFirst({
       where: { id: targets.categoryId, workspaceId },
@@ -435,4 +517,18 @@ export async function assertTargetsInWorkspace(
   if (attributeCount !== attributeIds.length) {
     throw new Error("attribute-not-found");
   }
+
+  const optionIds = [...new Set(targets.optionIds ?? [])];
+  const options = optionIds.length
+    ? await workspaceDb(workspaceId).attributeChoiceOption.findMany({
+        where: { id: { in: optionIds }, attribute: { workspaceId } },
+        select: { id: true, attributeId: true }
+      })
+    : [];
+
+  if (options.length !== optionIds.length) {
+    throw new Error("choice-option-not-found");
+  }
+
+  return new Map(options.map((option) => [option.id, option.attributeId]));
 }

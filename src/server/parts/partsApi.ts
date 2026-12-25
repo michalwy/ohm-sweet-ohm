@@ -270,8 +270,8 @@ function optionalEmptyToNull(value: string | null | undefined) {
 
 /**
  * `create_part`'s accepted supplier matches (#285), as the add-part dialog submits them; a
- * `targetAttributeId` of "ignore" marks the supplier attribute ignored (#509). The category and
- * attributes they name must be the workspace's own (`assertTargetsInWorkspace`).
+ * `targetAttributeId` of "ignore" marks the supplier attribute ignored (#509). The category,
+ * attributes and options they name must be the workspace's own (`assertTargetsInWorkspace`).
  */
 async function toSupplierMatchingPayload(
   actor: WorkspaceActor,
@@ -285,7 +285,8 @@ async function toSupplierMatchingPayload(
     categoryId: targetCategoryId,
     attributeIds: matching.attributeMappings
       .filter((item) => !ignored(item))
-      .map((item) => item.targetAttributeId)
+      .map((item) => item.targetAttributeId),
+    optionIds: (matching.valueMappings ?? []).map((item) => item.targetOptionId)
   });
 
   return {
@@ -302,6 +303,7 @@ async function toSupplierMatchingPayload(
       })),
     ignoredSourceAttributeKeys: matching.attributeMappings
       .filter(ignored)
-      .map((item) => item.sourceAttributeKey)
+      .map((item) => item.sourceAttributeKey),
+    valueMappings: matching.valueMappings
   };
 }
