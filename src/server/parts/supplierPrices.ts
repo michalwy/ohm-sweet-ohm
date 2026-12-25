@@ -16,6 +16,7 @@ import {
   searchTmeParts
 } from "@/server/integrations/tme";
 import { fillLifecycleStatusFromDigiKey } from "@/server/parts/digikeyLifecycleFill";
+import { getSupplierProductFinder } from "@/server/parts/supplierProductMatch";
 import type { SupplierItemPrices, SupplierPartSearchItem } from "@/server/integrations/types";
 import {
   ensureOrganizationWithRole,
@@ -183,10 +184,11 @@ export async function setPartSupplierPrice(
 
 /**
  * Saves the prices a DigiKey or TME lookup answered (#421) for the workspace's parts among the
- * answer's products: a product is a part when its catalog number matches (ignoring case) and, if
- * more than one part has that number, its manufacturer's name too. `onlyPartId` limits it to one
- * part. Each saved part counts as asked for the next 24 hours. Never throws: a lookup's answer
- * stands whether or not its prices could be saved.
+ * answer's products: a product is a part when it has the part's catalog number and its manufacturer
+ * (`getSupplierProductFinder`); a number that only other manufacturers' products have saves nothing
+ * (the owner, 2026-12-25, #708). `onlyPartId` limits it to one part. Each saved part counts as asked
+ * for the next 24 hours. Never throws: a lookup's answer stands whether or not its prices could be
+ * saved.
  */
 export async function savePricesFromLookup(input: {
   workspaceId: string;
@@ -210,10 +212,24 @@ export async function savePricesFromLookup(input: {
           catalogNumber: { equals: item.catalogNumber, mode: "insensitive" as const }
         }))
       },
-      select: { id: true, catalogNumber: true, manufacturer: { select: { name: true } } }
+      select: { id: true, catalogNumber: true, manufacturerId: true, manufacturer: { select: { name: true } } }
     });
 
     if (parts.length === 0) {
+      return [];
+    }
+
+    const findProduct = await getSupplierProductFinder(
+      input.workspaceId,
+      input.provider === "DIGIKEY" ? "digikey" : "tme",
+      parts
+    );
+    const matches = parts.flatMap((part) => {
+      const prices = findProduct(part, priced)?.prices;
+      return prices ? [{ partId: part.id, prices }] : [];
+    });
+
+    if (matches.length === 0) {
       return [];
     }
 
@@ -225,26 +241,9 @@ export async function savePricesFromLookup(input: {
     const now = input.now ?? new Date();
     const saved: string[] = [];
 
-    for (const part of parts) {
-      const sameNumber = priced.filter(
-        (item) => item.catalogNumber.toLowerCase() === part.catalogNumber.toLowerCase()
-      );
-      const byManufacturer = sameNumber.find(
-        (item) =>
-          normalizeOrganizationName(item.manufacturerName) ===
-          normalizeOrganizationName(part.manufacturer.name)
-      );
-      const partsWithNumber = parts.filter(
-        (other) => other.catalogNumber.toLowerCase() === part.catalogNumber.toLowerCase()
-      ).length;
-      const match = byManufacturer ?? (partsWithNumber === 1 ? sameNumber[0] : undefined);
-
-      if (!match?.prices) {
-        continue;
-      }
-
-      await savePartPrices(input.workspaceId, part.id, input.provider, match.prices, now, supplier.id);
-      saved.push(part.id);
+    for (const { partId, prices } of matches) {
+      await savePartPrices(input.workspaceId, partId, input.provider, prices, now, supplier.id);
+      saved.push(partId);
     }
 
     return saved;
