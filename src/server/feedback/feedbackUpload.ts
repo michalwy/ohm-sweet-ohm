@@ -33,7 +33,7 @@ const reading = createConcurrencyGate(FEEDBACK_UPLOAD_CONCURRENCY);
 
 export type FeedbackUploadResult = {
   status: number;
-  body: { ok: true } | { ok: false; error: SubmitFeedbackError | typeof FEEDBACK_DISABLED | "forbidden" | "unavailable" };
+  body: { ok: true; reportId?: string } | { ok: false; error: SubmitFeedbackError | typeof FEEDBACK_DISABLED | "forbidden" | "unavailable" };
 };
 
 /**
@@ -147,14 +147,14 @@ async function readAndSubmit(request: Request, userId: string): Promise<Feedback
   );
 
   try {
-    await submitFeedback({
+    const sent = await submitFeedback({
       userId,
       clientKey: feedbackClientKey(request.headers),
       submission,
       attachments
     });
 
-    return { status: 200, body: { ok: true } };
+    return { status: 200, body: { ok: true, reportId: sent?.id } };
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
 

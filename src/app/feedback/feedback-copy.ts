@@ -9,23 +9,24 @@ export const feedbackCopy = {
   description: "Tell the people who build OhmSweetOhm about a problem, an idea or a question.",
   kindLabel: "What is it?",
   kinds: {
-    problem: "A problem",
-    idea: "An idea",
-    question: "A question"
+    problem: "Problem",
+    idea: "Idea",
+    question: "Question"
   },
   messageLabel: "Your message",
-  messagePlaceholder: "What did you do, what did you expect, and what happened?",
+  messagePlaceholder: "What you did, what you expected, and what happened",
   contextNote:
     "Diagnostic context is attached automatically: the page, the app version, your browser and window size, language, time zone, theme, recent page errors, and your account and workspace when you are signed in.",
   contextDetails: "Show what is attached",
   filesLabel: "Files (optional)",
-  filesHelp: "A screenshot or a file that shows the problem: at most 5 files, 10 MB each, 20 MB together.",
+  filesHelp: "A screenshot or a file that shows the problem: at most 5 files, 10 MB each, 20 MB together. You can also paste one anywhere in this form.",
   fileRemove: "Remove",
   send: "Send",
   cancel: "Cancel",
   close: "Close",
   sent: "Thank you. Your feedback was sent.",
   sentFollow: "Thank you. Your feedback was sent. You can follow it in",
+  sentFollowLink: "your report",
   errors: {
     "invalid-feedback": "Write a message of at most 4000 characters.",
     "feedback-rate-limited": "Too much feedback was sent from here just now. Try again in a few minutes.",

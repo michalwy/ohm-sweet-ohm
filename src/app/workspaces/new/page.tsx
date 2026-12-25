@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { SendFeedback } from "@/app/feedback/send-feedback";
 import {
   ExternalAuthCard,
   externalAuthLinkClass,
@@ -86,6 +87,9 @@ export default async function NewWorkspacePage({ searchParams }: NewWorkspacePag
             {copy.backToWorkspaces}
           </Link>
         </div>
+        <div className="mt-5 flex justify-end">
+          <SendFeedback variant="link" />
+        </div>
       </ExternalAuthCard>
     );
   }
@@ -149,6 +153,9 @@ export default async function NewWorkspacePage({ searchParams }: NewWorkspacePag
         <Link className={externalAuthLinkClass} href={workspaceListAddress(config)}>
           {copy.backToWorkspaces}
         </Link>
+      </div>
+      <div className="mt-5 flex justify-end">
+        <SendFeedback variant="link" />
       </div>
     </ExternalAuthCard>
   );

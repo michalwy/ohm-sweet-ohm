@@ -86,6 +86,12 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   page or browser context; `submitFeedback` stores `context.source = "mcp"` for it, set by the
   server only (a `source` the browser sends is dropped). The triage
   persona is [`feedback-triage.md`](feedback-triage.md).
+- **The form** (#653): a page puts `SendFeedback` (`src/app/feedback/send-feedback.tsx`) in, never
+  `FeedbackButton`: it reads the session, the setting and what the server adds, so the form can show all
+  that is sent. **Every signed-in screen has it**, a new page outside the workspace frame included. The
+  browser cleans the context with `cleanFeedbackContext`, the server's own rule, which changes nothing the
+  second time (`feedbackPolicy.test.ts`); keep it so. Saving answers a signed-in reporter with the
+  report's id, an anonymous one with nothing.
 - **The reporter's pages** (`src/app/feedback/`, #651, #652): the words of the seven statuses and their
   sentences are the owner's (2026-12-25), kept in `feedback-copy.ts`; `ReportStatus` gives amber to
   *Waiting on you* and to nothing else. Instants go through `LocalTime` (`src/app/local-time.tsx`), which

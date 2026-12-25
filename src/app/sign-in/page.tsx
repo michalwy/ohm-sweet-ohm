@@ -1,9 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 
-import { FeedbackButton } from "@/app/feedback/feedback-dialog";
-import { ReportIssueLink } from "@/app/feedback/report-issue-link";
-import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
+import { SendFeedback } from "@/app/feedback/send-feedback";
 import { signInWithPassword } from "@/server/auth/actions";
 import { canCreateAccount } from "@/server/auth/registration";
 import { getCurrentSession } from "@/server/auth/currentContext";
@@ -141,7 +139,7 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
           </p>
         ) : null}
         <div className="mt-5 flex justify-end">
-          {isFeedbackEnabled() ? <FeedbackButton variant="link" /> : <ReportIssueLink variant="link" />}
+          <SendFeedback variant="link" />
         </div>
       </section>
     </main>

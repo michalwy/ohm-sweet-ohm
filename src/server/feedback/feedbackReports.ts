@@ -38,8 +38,8 @@ import { requireFeedbackEnabled } from "./feedbackSetting";
 /**
  * In-app feedback (#325): saving a report from anyone, signed in or not, and reading and triaging
  * reports for instance administrators. Callers check the administrator (`adminActionCore.ts`,
- * `feedbackApi.ts`). Saving answers only whether the report was saved; what a signed-in reporter
- * reads back is in `feedbackConversation.ts` (#514).
+ * `feedbackApi.ts`). Saving answers a signed-in reporter with the report's id, and anyone else with
+ * nothing; what a signed-in reporter reads back is in `feedbackConversation.ts` (#514).
  */
 
 /**
@@ -69,6 +69,9 @@ async function attachmentsFitQuota(userId: string, bytes: number): Promise<boole
   );
 }
 
+/** What a signed-in reporter learns about the report they have just sent (#653). */
+export type SentFeedback = { id: string };
+
 export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited" | FeedbackAttachmentError;
 
 /**
@@ -81,6 +84,9 @@ export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited" |
  * Limits (#536): files only from a signed-in reporter, within the reporter's daily quota and the
  * instance's quota of untriaged files; anonymous reports also count against an instance-wide limit,
  * asked before the per-address one.
+ *
+ * Answers with the report's id for a signed-in reporter, who can open it; with nothing for an
+ * anonymous one, who cannot.
  */
 export async function submitFeedback(input: {
   userId: string | null;
@@ -89,7 +95,7 @@ export async function submitFeedback(input: {
   source?: FeedbackSource;
   /** Files sent with the report (#515): at most 5, 10 MB each, 20 MB together. */
   attachments?: readonly FeedbackAttachmentUpload[];
-}): Promise<void> {
+}): Promise<SentFeedback | undefined> {
   requireFeedbackEnabled();
 
   const parsed = feedbackSubmissionSchema.safeParse(input.submission);
@@ -134,7 +140,8 @@ export async function submitFeedback(input: {
   delete rest.source;
   const stored = input.source === "mcp" ? { ...rest, source: "mcp" as const } : rest;
 
-  await prisma.feedbackReport.create({
+  const { id } = await prisma.feedbackReport.create({
+    select: { id: true },
     data: {
       kind,
       message,
@@ -161,6 +168,8 @@ export async function submitFeedback(input: {
 
   // Fire and forget (#326): not awaited, never throws, so it cannot fail or slow the report.
   void notifyNewFeedback();
+
+  return input.userId ? { id } : undefined;
 }
 
 export type FeedbackReportSummary = {

@@ -4,6 +4,7 @@ import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
 import { MyFeedbackActions } from "@/app/feedback/my-feedback-actions";
 import { MyFeedbackLayout, myFeedbackCardClass } from "@/app/feedback/my-feedback-layout";
 import { ReportStatus, reportStatusSentence } from "@/app/feedback/report-status";
+import { SendFeedback } from "@/app/feedback/send-feedback";
 import { LocalTime } from "@/app/local-time";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getMyFeedback } from "@/server/feedback/feedbackConversation";
@@ -94,7 +95,13 @@ export default async function MyFeedbackReportPage({ params }: { params: Promise
             canComment={report.canComment}
             canReopen={report.canReopen}
             feedbackId={report.id}
-            followUpMessage={copy.followUpMessage(feedbackExcerpt(report.message, 80), report.id)}
+            followUp={
+              <SendFeedback
+                initialMessage={copy.followUpMessage(feedbackExcerpt(report.message, 80), report.id)}
+                label={copy.followUpOpen}
+                variant="button"
+              />
+            }
             reopenUntil={report.reopenUntil?.toISOString() ?? null}
           />
         </section>

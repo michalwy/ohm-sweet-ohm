@@ -13,24 +13,25 @@ import { FEEDBACK_DISABLED } from "./feedbackSetting";
 /**
  * "Send feedback" (#325), for anyone: signed in, or anonymous on the sign-in and sign-up pages. The
  * reporter is the session's user when there is one; the browser cannot name another. The answer
- * says only whether the report was saved — nothing about any report can be read back here.
+ * says whether the report was saved and, to a signed-in reporter, its id (#653); nothing else about any
+ * report can be read back here.
  */
 
 export type SubmitFeedbackResult =
-  | { ok: true }
+  | { ok: true; reportId?: string }
   | { ok: false; error: SubmitFeedbackError | typeof FEEDBACK_DISABLED | "unavailable" };
 
 export async function submitFeedbackAction(submission: unknown): Promise<SubmitFeedbackResult> {
   try {
     const [session, requestHeaders] = await Promise.all([getCurrentSession(), headers()]);
 
-    await submitFeedback({
+    const sent = await submitFeedback({
       userId: session?.user.id ?? null,
       clientKey: feedbackClientKey(requestHeaders),
       submission
     });
 
-    return { ok: true };
+    return sent ? { ok: true, reportId: sent.id } : { ok: true };
   } catch (error) {
     if (error instanceof Error && error.message === FEEDBACK_DISABLED) {
       return { ok: false, error: FEEDBACK_DISABLED };

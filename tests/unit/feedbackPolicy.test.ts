@@ -18,6 +18,7 @@ import {
   feedbackSubmissionSchema,
   isGitHubIssueUrl,
   normalizeFeedbackUpdate,
+  cleanFeedbackContext,
   redactFeedbackPath
 } from "../../src/server/feedback/feedbackPolicy";
 
@@ -61,6 +62,28 @@ describe("feedback rules (#325)", () => {
 
     assert.equal(redactFeedbackPath("/sign-up?join=abc"), "/sign-up?join=[redacted]");
     assert.equal(redactFeedbackPath("/join/abc"), "/join/[redacted]");
+  });
+
+  test("an address the browser has cleaned is stored as it is (#653)", () => {
+    const long = "ł".repeat(400);
+
+    for (const raw of [
+      "/w/lab/parts?q=resistor&page=2#top",
+      "/sign-up?join=s3cr3t&next=%2Fw%2Flab",
+      "/join/s3cr3t",
+      "/w/lab/parts?q=10+k%CE%A9&flag&empty=",
+      `/w/lab/parts?status=a&q=${long}&page=2`,
+      `/w/${long}/parts?q=x`,
+      `/w/lab/parts?${"token=s3cr3t&".repeat(300)}`
+    ]) {
+      const shown = redactFeedbackPath(raw);
+
+      assert.ok(shown && shown.length <= 2000, raw.slice(0, 40));
+      assert.equal(redactFeedbackPath(shown), shown);
+      assert.deepEqual(cleanFeedbackContext(cleanFeedbackContext({ path: raw })), cleanFeedbackContext({ path: raw }));
+    }
+
+    assert.equal(redactFeedbackPath(`/w/lab/parts?status=a&q=${long}`), "/w/lab/parts?status=a", "a value goes whole");
   });
 
   test("only GitHub issue URLs are accepted, and an empty one clears", () => {
