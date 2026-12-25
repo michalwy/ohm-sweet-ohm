@@ -15,7 +15,8 @@ import {
   ENDED_RECORDS_CRON,
   ENDED_RECORDS_JOB,
   removeEndedSessions,
-  removeOldInvitations
+  removeOldInvitations,
+  removeOldSignUpInvitations
 } from "@/server/retention/endedRecords";
 import { executeWorkspaceDeletion } from "@/server/workspaces/deletionMutations";
 import {
@@ -100,13 +101,16 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   });
   await sendJob(boss, FEEDBACK_DELIVERY_JOB, {});
 
-  // Sessions that have ended, and workspace invitations 90 days after they did (#667).
+  // Sessions that have ended, and workspace and sign-up invitations 90 days after they did (#667, #671).
   await boss.createQueue(ENDED_RECORDS_JOB);
   await scheduleJob(boss, ENDED_RECORDS_JOB, ENDED_RECORDS_CRON);
   await boss.work(ENDED_RECORDS_JOB, async () => {
     const sessionCount = await removeEndedSessions();
     const invitationCount = await removeOldInvitations();
-    console.log(JSON.stringify({ event: "ended-records-removed", sessionCount, invitationCount }));
+    const signUpInvitationCount = await removeOldSignUpInvitations();
+    console.log(
+      JSON.stringify({ event: "ended-records-removed", sessionCount, invitationCount, signUpInvitationCount })
+    );
   });
 
   // Feedback reports closed longer ago than the installation keeps them (#668); off by default.

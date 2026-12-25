@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 
-import { removeEndedSessions, removeOldInvitations } from "../../src/server/retention/endedRecords";
+import {
+  removeEndedSessions,
+  removeOldInvitations,
+  removeOldSignUpInvitations
+} from "../../src/server/retention/endedRecords";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
 
 /**
- * The removal of ended sessions and old workspace invitations (#667). It works on the whole
+ * The removal of ended sessions, old workspace invitations (#667) and old sign-up invitations (#671). It works on the whole
  * database, which other suites use at the same time, so the counts are only lower bounds here and
  * every assertion is about this suite's own rows.
  */
@@ -165,5 +169,44 @@ describe("old workspace invitations", () => {
     await createInvitation(sides[0].workspace.id, { expiresAt: daysAgo(91) });
     await removeOldInvitations(now);
     assert.deepEqual(await invitationsLeft(sides[0].workspace.id), [kept[0]]);
+  });
+});
+
+describe("old sign-up invitations (#671)", () => {
+  const createSignUpInvitation = (times: { expiresAt: Date; usedAt?: Date; usedByUserId?: string; revokedAt?: Date }) =>
+    prisma.signUpInvitation.create({
+      data: { tokenHash: `ended-records-${uniqueSuffix()}`, note: "For a test", createdAt: daysAgo(200), ...times },
+      select: { id: true }
+    });
+  const left = async (rows: { id: string }[]) =>
+    ids(await prisma.signUpInvitation.findMany({ where: { id: { in: ids(rows) } }, select: { id: true } }));
+
+  test("each kind goes 90 days after it ended; younger and usable ones stay, and so does the account", async () => {
+    const account = await prisma.user.create({
+      data: { email: `ended-records-account-${uniqueSuffix()}@example.test`, name: "Invited account" }
+    });
+    const old = daysAgo(90);
+    const young = daysAgo(90, -MINUTE_MS);
+    const longExpired = daysAgo(190);
+    const due = [
+      await createSignUpInvitation({ expiresAt: longExpired, usedAt: old, usedByUserId: account.id }),
+      await createSignUpInvitation({ expiresAt: longExpired, revokedAt: old }),
+      await createSignUpInvitation({ expiresAt: old })
+    ];
+    const kept = [
+      // Its time counts from the use, not from the end its link had.
+      await createSignUpInvitation({ expiresAt: longExpired, usedAt: young, usedByUserId: account.id }),
+      await createSignUpInvitation({ expiresAt: longExpired, revokedAt: young }),
+      await createSignUpInvitation({ expiresAt: young }),
+      // Usable, however long ago it was made.
+      await createSignUpInvitation({ expiresAt: new Date(now.getTime() + MINUTE_MS) })
+    ];
+
+    // Two at once, as with two workers, and once more, as after an interrupted run.
+    await Promise.all([removeOldSignUpInvitations(now), removeOldSignUpInvitations(now)]);
+    await removeOldSignUpInvitations(now);
+
+    assert.deepEqual(await left([...due, ...kept]), ids(kept));
+    assert.deepEqual(await prisma.user.findUnique({ where: { id: account.id } }), account);
   });
 });

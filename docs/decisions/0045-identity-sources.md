@@ -380,7 +380,7 @@ these tokens; the screens use the session.
 - **The registration switch means nothing in external mode**: `OSO_AUTH_ALLOW_SIGN_UP` and the
   stored setting are not read. Whether a row may be created is the admission rule alone (§ 4).
 - **Sign-up invitations (#439) do not exist in external mode**: none can be made, and an
-  invitation link is *not found*. Existing rows are left alone. Workspace invitations (#58) are
+  invitation link is *not found*. Existing rows are left alone until 90 days after they ended (#671). Workspace invitations (#58) are
   another thing: they are a ground for admission.
 - **The worker runs the same jobs in both modes**, the purge of deleted accounts and the deletion
   of workspaces among them.
