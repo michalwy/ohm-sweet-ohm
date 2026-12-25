@@ -8,6 +8,7 @@ import {
   ensureDefaultUnitsForWorkspace,
   getDefaultPartUnitId
 } from "../../src/server/units/defaultUnits";
+import { createPartCategory } from "../../src/server/parts/categories";
 import { getPartsListPage } from "../../src/server/parts/getParts";
 
 function uniqueSuffix() {
@@ -138,6 +139,39 @@ async function collectAllPages(
 }
 
 describe("parts list DB-level string sorting", () => {
+  test("sorts by category path page by page; parts without a category come last", async () => {
+    const suffix = uniqueSuffix();
+    const { workspaceId, userId, unitId, manufacturerId } = await createTestWorkspace(suffix);
+    const context = { user: { id: userId }, workspace: { id: workspaceId, primaryCurrency: "USD" } };
+    const category = (name: string) =>
+      createPartCategory({ workspaceId, parentId: null, name, isAssignable: true });
+    const resistors = await category("Resistors");
+    const capacitors = await category("Capacitors");
+    const parts = [
+      ["R-1", resistors.id],
+      ["NONE-1", null],
+      ["C-1", capacitors.id],
+      ["R-2", resistors.id],
+      ["NONE-2", null],
+      ["C-2", capacitors.id]
+    ] as const;
+
+    for (const [catalogNumber, primaryCategoryId] of parts) {
+      const id = `${catalogNumber}-${suffix}`;
+      await createPart({ id, workspaceId, unitId, manufacturerId, catalogNumber, description: null });
+      await prisma.part.update({ where: { id }, data: { primaryCategoryId } });
+    }
+
+    for (const pageSize of [1, 2, 4]) {
+      assert.deepEqual(await collectAllPages(context, "categories", "asc", pageSize), [
+        "C-1", "C-2", "R-1", "R-2", "NONE-1", "NONE-2"
+      ]);
+      assert.deepEqual(await collectAllPages(context, "categories", "desc", pageSize), [
+        "R-1", "R-2", "C-1", "C-2", "NONE-1", "NONE-2"
+      ]);
+    }
+  });
+
   test("sorts by description with nullable keyset pagination (asc and desc)", async () => {
     const suffix = uniqueSuffix();
     const { workspaceId, userId, unitId, manufacturerId } =
