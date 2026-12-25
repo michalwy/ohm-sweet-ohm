@@ -13,7 +13,8 @@ export type ParseNumberResult =
 const SI_PREFIX_EXPONENTS = new Map([
   ["p", -12],
   ["n", -9],
-  ["µ", -6],
+  ["µ", -6], // U+00B5, the micro sign, which the app writes
+  ["μ", -6], // U+03BC, the Greek letter
   ["u", -6],
   ["m", -3],
   ["", 0],
@@ -24,8 +25,17 @@ const SI_PREFIX_EXPONENTS = new Map([
 ]);
 
 const CANONICAL_PREFIXES = new Map([
+  ["μ", "µ"],
   ["u", "µ"],
   ["K", "k"]
+]);
+
+/** What a value per ms, µs or ns is multiplied by when the attribute's unit is per second. */
+const PER_SECOND_EXPONENTS = new Map([
+  ["ms", 3],
+  ["µs", 6],
+  ["us", 6],
+  ["ns", 9]
 ]);
 
 const NORMALIZABLE_PREFIX_EXPONENTS = [-12, -9, -6, -3, 0, 3, 6, 9];
@@ -69,6 +79,10 @@ export function normalizeDecimalString(value: string) {
 /**
  * Parse a quantity string (e.g. "1mV", "100 µF", "10kΩ") into a base-unit
  * decimal string and a normalized display string.
+ *
+ * The display string always parses back to the same base value: the part dialog sends stored
+ * values back as they are displayed (#623). So the unit itself wins over a prefix it looks like:
+ * with the base unit "m", "5m" is five metres.
  *
  * `baseUnitSymbol` must be provided (e.g. "V", "Ω", "F").
  */
@@ -119,76 +133,84 @@ function parseQuantityValueInternal({
 
   const isPercentUnit = unitSymbol === "%";
   const compactValue = normalizePercentSignInput({
-    value: normalizeWhitespace(rawValue).replace(",", "."),
+    value: normalizeWhitespace(rawValue),
     isPercentUnit
   });
-  const match = compactValue.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(.*)$/);
+  const match = compactValue.match(/^([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*(.*)$/);
 
   if (!match) {
     throw new Error("invalid-quantity-value");
   }
 
-  const numericDisplay = normalizeDecimalString(
-    normalizeWhitespace(match[1] ?? "").replace(",", ".")
-  );
-  const suffix = normalizeWhitespace(match[2] ?? "").replace(/\s/g, "");
-  const { prefix, displayUnit } = parseQuantitySuffix({ suffix, baseUnitSymbol: unitSymbol });
-  const exponent = SI_PREFIX_EXPONENTS.get(prefix);
-
-  if (exponent === undefined) {
-    throw new Error("invalid-quantity-prefix");
-  }
-
   const quantityBaseValue = multiplyDecimalByPowerOfTen(
-    normalizeDecimalString(numericDisplay),
-    exponent
+    normalizeDecimalString((match[1] ?? "").replace(",", ".")),
+    parseQuantitySuffixExponent({
+      suffix: normalizeUnitSpelling(match[2] ?? ""),
+      unit: normalizeUnitSpelling(unitSymbol)
+    })
   );
-  const normalizedDisplay = getNormalizedQuantityDisplay({
-    baseValue: quantityBaseValue,
-    baseUnitSymbol: unitSymbol,
-    preserveBaseUnit: isPercentUnit
-  });
 
   return {
     quantityBaseValue,
-    displayValue: normalizedDisplay ?? `${numericDisplay} ${displayUnit}`
+    displayValue: getNormalizedQuantityDisplay({
+      baseValue: quantityBaseValue,
+      baseUnitSymbol: unitSymbol,
+      preserveBaseUnit: isPercentUnit
+    })
   };
 }
 
-function parseQuantitySuffix({
-  suffix,
-  baseUnitSymbol
-}: {
-  suffix: string;
-  baseUnitSymbol: string;
-}) {
-  if (!suffix) {
-    return { prefix: "", displayUnit: baseUnitSymbol };
+/** The power of ten between a number with this suffix and the base unit. */
+function parseQuantitySuffixExponent({ suffix, unit }: { suffix: string; unit: string }): number {
+  // The unit exactly as the attribute has it comes first, whatever letter it starts with.
+  if (!suffix || suffix === unit) return 0;
+
+  const barePrefixExponent = SI_PREFIX_EXPONENTS.get(suffix);
+  if (barePrefixExponent !== undefined) return barePrefixExponent;
+
+  const perTime = suffix.match(/^(.*\/)(ms|µs|us|ns)$/);
+  if (perTime && unit.endsWith("/s")) {
+    return (
+      PER_SECOND_EXPONENTS.get(perTime[2])! +
+      parseQuantitySuffixExponent({ suffix: `${perTime[1]}s`, unit })
+    );
   }
 
-  if (SI_PREFIX_EXPONENTS.has(suffix)) {
-    const prefix = canonicalPrefix(suffix);
-    return { prefix, displayUnit: `${prefix}${baseUnitSymbol}` };
+  const first = suffix.slice(0, 1);
+  const prefixExponent = SI_PREFIX_EXPONENTS.get(first);
+
+  if (prefixExponent !== undefined && isUnitAlias(suffix.slice(1), unit)) {
+    return prefixExponent;
   }
 
-  const prefixCandidate = suffix.slice(0, 1);
-  const hasPrefix = SI_PREFIX_EXPONENTS.has(prefixCandidate);
-  const rawPrefix = hasPrefix ? prefixCandidate : "";
-  const rawUnit = hasPrefix ? suffix.slice(1) : suffix;
-
-  if (!isUnitAlias(rawUnit, baseUnitSymbol)) {
-    throw new Error("invalid-quantity-unit");
+  // Another spelling of the whole unit. A first letter that is also a prefix keeps its case, or
+  // "5 mHz" would be read as 5 MHz.
+  if (
+    isUnitAlias(suffix, unit) &&
+    (prefixExponent === undefined || canonicalPrefix(first) === canonicalPrefix(unit.slice(0, 1)))
+  ) {
+    return 0;
   }
 
-  const prefix = canonicalPrefix(rawPrefix);
-  return { prefix, displayUnit: `${prefix}${baseUnitSymbol}` };
+  throw new Error("invalid-quantity-unit");
 }
 
-function isUnitAlias(value: string, baseUnitSymbol: string) {
-  if (baseUnitSymbol === "Ω") {
-    return ["ω", "ohm", "ohms"].includes(value.toLocaleLowerCase("en"));
+/** A unit without spaces and with one micro sign, for comparing. */
+function normalizeUnitSpelling(value: string) {
+  return value.replace(/\s/g, "").replaceAll("μ", "µ");
+}
+
+function isUnitAlias(value: string, unit: string) {
+  const spelled = foldUnit(value);
+
+  if (unit === "Ω") {
+    return ["ω", "ohm", "ohms"].includes(spelled);
   }
-  return value.toLocaleLowerCase("en") === baseUnitSymbol.toLocaleLowerCase("en");
+  return spelled === foldUnit(unit);
+}
+
+function foldUnit(value: string) {
+  return value.toLocaleLowerCase("en").replace(/[µμ]/g, "u");
 }
 
 function normalizePercentSignInput({
@@ -220,9 +242,7 @@ function getNormalizedQuantityDisplay({
   }
 
   const chosenExponent = chooseBestQuantityExponent(baseValue);
-  const chosenPrefix = EXPONENT_PREFIXES.get(chosenExponent);
-
-  if (chosenPrefix === undefined) return null;
+  const chosenPrefix = EXPONENT_PREFIXES.get(chosenExponent) ?? "";
 
   const scaledValue = multiplyDecimalByPowerOfTen(baseValue, -chosenExponent);
   return `${scaledValue} ${chosenPrefix}${baseUnitSymbol}`;

@@ -121,7 +121,7 @@ When a numeric filter applies to a quantity attribute (one that carries a physic
 | `1mV`, `1 mV` | 0.001 V |
 | `1kohm`, `1kohms` | 1 000 Ω (unit aliases) |
 
-Supported SI prefixes: `p` (pico), `n` (nano), `µ`/`u` (micro), `m` (milli), `k`/`K` (kilo), `M` (mega), `G` (giga).
+The other accepted forms are the same as when you enter a part's value: see [How quantity values are written](#how-quantity-values-are-written).
 
 If the input cannot be parsed, an error message appears below the input and the filter is not applied until the value is corrected.
 
@@ -311,6 +311,18 @@ Supported attribute types are:
 
 For quantity attributes, you can define a base unit symbol.  
 For choice attributes, you can manage option lists and option order.
+
+### How Quantity Values Are Written
+
+The same forms are accepted everywhere a quantity is entered: a part's values, supplier import, attribute defaults, BOM requirements, numeric filters, the API and Claude.
+
+- **A number alone**, or a number followed by the attribute's base unit, counts base units: `50`, `50ppm/°C` and `50 ppm/°C` are the same value for an attribute in `ppm/°C`, and so are `500` and `500 nm` for one in `nm`. The space is optional.
+- **An SI prefix** scales it, with or without the unit: `10k`, `10kΩ`, `5 mm`. The prefixes are `p` (pico), `n` (nano), `µ`/`u` (micro; the Greek letter `μ` works too), `m` (milli), `k`/`K` (kilo), `M` (mega) and `G` (giga).
+- **The unit itself comes before a prefix that looks like it.** For an attribute in metres, `5m` is 5 metres; write `5mm` for millimetres. For one in kelvins, `300K` is 300 kelvins and `300k` is 300 000.
+- **For a unit per second**, such as `V/s`, a value per `ms`, `µs` or `ns` is converted: `13 V/µs` is 13 000 000 V/s, shown as `13 MV/s`.
+- A decimal comma works like a decimal point (`4,7k`).
+
+A different unit is refused: `5 µm` cannot be entered for an attribute in `nm`.
 
 After attributes exist, categories can attach and configure them for actual part entry workflows.
 
