@@ -329,6 +329,48 @@ describe("the display unit (#625)", () => {
   });
 });
 
+describe("parseQuantityValue with DC or AC (#692)", () => {
+  const accepted: Array<[string, string, string, string]> = [
+    ["50V DC", "V", "50", "50 V"],
+    ["50 VDC", "V", "50", "50 V"],
+    ["50vdc", "V", "50", "50 V"],
+    ["50 V Dc", "V", "50", "50 V"],
+    ["1kV DC", "V", "1000", "1 kV"],
+    ["250V AC", "V", "250", "250 V"],
+    ["6,3V DC", "V", "6.3", "6.3 V"],
+    ["20mA DC", "A", "0.02", "20 mA"],
+    ["2 Aac", "A", "2", "2 A"]
+  ];
+
+  for (const [rawValue, baseUnitSymbol, baseValue, displayValue] of accepted) {
+    it(`reads "${rawValue}" and reads its shown value back`, () => {
+      const result = parseQuantityValue({ rawValue, baseUnitSymbol });
+      assert.deepEqual(result, { ok: true, baseValue, displayValue });
+      assert.deepEqual(parseQuantityValue({ rawValue: displayValue, baseUnitSymbol }), result);
+    });
+  }
+
+  const refused: Array<[string, string]> = [
+    ["63V AC, 100V DC", "V"],
+    ["4.5...16V DC", "V"],
+    ["50 DC", "V"],
+    ["1k DC", "V"],
+    ["1m AC", "A"],
+    ["50V D C", "V"],
+    ["50V DC AC", "V"],
+    ["50A DC", "V"],
+    ["50Hz AC", "Hz"],
+    ["10Ω DC", "Ω"],
+    ["5 DC", "%"]
+  ];
+
+  for (const [rawValue, baseUnitSymbol] of refused) {
+    it(`refuses "${rawValue}" for ${baseUnitSymbol}`, () => {
+      assert.equal(parseQuantityValue({ rawValue, baseUnitSymbol }).ok, false);
+    });
+  }
+});
+
 describe("parseNumberValue", () => {
   it("parses integer", () => {
     const result = parseNumberValue({ rawValue: "100" });

@@ -38,6 +38,13 @@ const PER_SECOND_EXPONENTS = new Map([
   ["ns", 9]
 ]);
 
+/**
+ * How suppliers mark a direct or alternating voltage or current ("50V DC"). It is read past for
+ * these two units and not stored (#692).
+ */
+const DC_AC_UNITS = new Set(["V", "A"]);
+const DC_AC_SUFFIX = /\s*(?:dc|ac)$/i;
+
 const NORMALIZABLE_PREFIX_EXPONENTS = [-12, -9, -6, -3, 0, 3, 6, 9];
 
 const EXPONENT_PREFIXES = new Map(
@@ -195,10 +202,7 @@ function parseQuantityValueInternal({
 
   const quantityBaseValue = multiplyDecimalByPowerOfTen(
     normalizeDecimalString((match[1] ?? "").replace(",", ".")),
-    parseQuantitySuffixExponent({
-      suffix: normalizeUnitSpelling(match[2] ?? ""),
-      unit: normalizeUnitSpelling(unitSymbol)
-    })
+    parseTypedSuffixExponent({ typed: match[2] ?? "", unit: normalizeUnitSpelling(unitSymbol) })
   );
 
   return {
@@ -209,6 +213,24 @@ function parseQuantityValueInternal({
       displayUnitSymbol
     })
   };
+}
+
+/** The same for what was typed after the number, which may also end in DC or AC. */
+function parseTypedSuffixExponent({ typed, unit }: { typed: string; unit: string }): number {
+  const suffix = normalizeUnitSpelling(typed);
+
+  if (!DC_AC_UNITS.has(unit) || !DC_AC_SUFFIX.test(typed)) {
+    return parseQuantitySuffixExponent({ suffix, unit });
+  }
+
+  const beforeMark = normalizeUnitSpelling(typed.replace(DC_AC_SUFFIX, ""));
+
+  // Only after the unit: "50 DC" and "1k DC" are refused.
+  if (!beforeMark || SI_PREFIX_EXPONENTS.has(beforeMark)) {
+    throw new Error("invalid-quantity-unit");
+  }
+
+  return parseQuantitySuffixExponent({ suffix: beforeMark, unit });
 }
 
 /** The power of ten between the display unit and the base unit. */
