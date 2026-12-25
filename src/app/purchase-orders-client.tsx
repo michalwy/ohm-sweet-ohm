@@ -368,6 +368,7 @@ type Copy = PartLifecycleCopy & {
   orderNumberPlaceholder: string;
   notes: string;
   notesPlaceholder: string;
+  supplierSku: string;
   createOrder: string;
   saveChanges: string;
   edit: string;
@@ -1435,6 +1436,7 @@ export function PurchaseOrdersClient({
           ...prices,
           currency: getString(formData, "currency") || null,
           taxRate: getString(formData, "taxRate") || null,
+          supplierSku: getString(formData, "supplierSku") || null,
           notes: getString(formData, "notes") || null
         });
       } else if (itemType === "other") {
@@ -1446,6 +1448,7 @@ export function PurchaseOrdersClient({
           ...prices,
           currency: getString(formData, "currency") || null,
           taxRate: getString(formData, "taxRate") || null,
+          supplierSku: getString(formData, "supplierSku") || null,
           notes: getString(formData, "notes") || null
         });
       }
@@ -1459,6 +1462,7 @@ export function PurchaseOrdersClient({
         ...prices,
         currency: getString(formData, "currency") || null,
         taxRate: getString(formData, "taxRate") || null,
+        supplierSku: getString(formData, "supplierSku") || null,
         notes: getString(formData, "notes") || null
       });
     }
@@ -2703,6 +2707,16 @@ export function PurchaseOrdersClient({
                 </div>
               </div>
 
+              <div className="grid gap-2">
+                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-item-supplier-sku">{copy.supplierSku}</label>
+                <input
+                  id="po-item-supplier-sku"
+                  name="supplierSku"
+                  type="text"
+                  defaultValue={editingItem?.supplierSku ?? ""}
+                  className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                />
+              </div>
 
               <div className="grid gap-2">
                 <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-item-notes">{copy.notes}</label>
