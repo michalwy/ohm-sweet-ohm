@@ -7,6 +7,7 @@ import { CURRENCIES } from "@/app/currencies";
 import { DateTimeDisplay } from "@/app/date-display";
 import { DialogActions, DialogBody, DialogShell, closeDialog, openDialog } from "@/app/dialog-shell";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
+import { SupplierPriceTable } from "@/app/supplier-price-table";
 import {
   getPartPricesOnOpenForWorkspace,
   setPartPriceForWorkspace
@@ -28,16 +29,11 @@ const copy = {
   loading: "Loading prices…",
   error: "Prices cannot be shown right now.",
   none: "No prices recorded yet.",
-  supplier: "Supplier",
-  breaks: "Price breaks",
-  recorded: "Recorded",
   refresh: "Refresh prices",
   refreshHint: "DigiKey and TME are each asked at most once a day per part.",
   checked: "DigiKey checked",
   tmeChecked: "TME checked",
   add: "Add price",
-  edit: "Edit",
-  manual: "typed in",
   dialogTitle: "Supplier price",
   currency: "Currency",
   supplierSku: "Supplier's catalog number",
@@ -55,10 +51,6 @@ const copy = {
   noSuppliers: "No suppliers",
   loadingSuppliers: "Loading…"
 };
-
-function breakLabel(entry: PartSupplierPriceEntry) {
-  return entry.breaks.map((row) => `${row.minQuantity}+ ${row.unitPrice}`).join(" · ");
-}
 
 export function PartSupplierPrices({
   workspaceSlug,
@@ -123,47 +115,7 @@ export function PartSupplierPrices({
           {copy.none}
         </p>
       ) : (
-        <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-          <table className="w-full table-fixed text-left text-sm">
-            <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-              <tr>
-                <th className="px-3 py-2 font-semibold">{copy.supplier}</th>
-                <th className="px-3 py-2 font-semibold">{copy.breaks}</th>
-                <th className="px-3 py-2 font-semibold">{copy.recorded}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {query.data.prices.map((entry) => (
-                <tr className="border-t border-[var(--color-border)] align-top" key={entry.id}>
-                  <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                    {entry.supplierName}
-                    {entry.supplierSku ? (
-                      <span className="block text-xs text-[var(--color-text-muted)]">{entry.supplierSku}</span>
-                    ) : null}
-                    {canWrite ? (
-                      <button
-                        className="block text-xs text-[var(--color-action-primary)] hover:underline"
-                        type="button"
-                        onClick={() => setEditing(entry)}
-                      >
-                        {copy.edit}
-                      </button>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2 text-[var(--color-text-primary)]">
-                    {breakLabel(entry)} {entry.currency}
-                  </td>
-                  <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                    <DateTimeDisplay relative value={entry.recordedAt} />
-                    {entry.source === "MANUAL" ? (
-                      <span className="block text-xs text-[var(--color-text-muted)]">{copy.manual}</span>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <SupplierPriceTable canWrite={canWrite} prices={query.data.prices} onEdit={setEditing} />
       )}
       {query.data?.digikeyCheckedAt ? (
         <p className="text-xs text-[var(--color-text-muted)]">

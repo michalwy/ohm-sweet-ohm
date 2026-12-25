@@ -1,0 +1,111 @@
+import { DateTimeDisplay } from "@/app/date-display";
+import type { PartSupplierPriceEntry } from "@/server/parts/supplierPrices";
+
+/**
+ * The table of a part's supplier prices (#675): each price break on its own row, the quantity on the
+ * left and the price on the right. The currency is named once: in the column heading when every
+ * supplier uses the same one, otherwise above each supplier's breaks.
+ */
+
+const copy = {
+  supplier: "Supplier",
+  breaks: "Price breaks",
+  recorded: "Recorded",
+  edit: "Edit",
+  manual: "typed in",
+  fromQuantity: "From quantity",
+  unitPrice: "Unit price"
+};
+
+export function SupplierPriceTable({
+  prices,
+  canWrite,
+  onEdit
+}: {
+  prices: PartSupplierPriceEntry[];
+  canWrite: boolean;
+  onEdit: (entry: PartSupplierPriceEntry) => void;
+}) {
+  const sharedCurrency = prices.every((entry) => entry.currency === prices[0]?.currency)
+    ? prices[0]?.currency
+    : undefined;
+
+  return (
+    <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
+      <table className="w-full table-fixed text-left text-sm">
+        <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
+          <tr>
+            <th className="px-3 py-2 font-semibold">{copy.supplier}</th>
+            <th className="px-3 py-2 font-semibold">
+              {sharedCurrency ? `${copy.breaks} (${sharedCurrency})` : copy.breaks}
+            </th>
+            <th className="px-3 py-2 font-semibold">{copy.recorded}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {prices.map((entry) => (
+            <tr className="border-t border-[var(--color-border)] align-top" key={entry.id}>
+              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
+                {entry.supplierName}
+                {entry.supplierSku ? (
+                  <span className="block text-xs text-[var(--color-text-muted)]">{entry.supplierSku}</span>
+                ) : null}
+                {canWrite ? (
+                  <button
+                    className="block text-xs text-[var(--color-action-primary)] hover:underline"
+                    type="button"
+                    onClick={() => onEdit(entry)}
+                  >
+                    {copy.edit}
+                  </button>
+                ) : null}
+              </td>
+              <td className="px-3 py-2 text-[var(--color-text-primary)]">
+                <PriceBreaks currency={sharedCurrency ? null : entry.currency} breaks={entry.breaks} />
+              </td>
+              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
+                <DateTimeDisplay relative value={entry.recordedAt} />
+                {entry.source === "MANUAL" ? (
+                  <span className="block text-xs text-[var(--color-text-muted)]">{copy.manual}</span>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** One supplier's breaks; `currency` is given when the column heading does not name it. */
+function PriceBreaks({
+  breaks,
+  currency
+}: {
+  breaks: PartSupplierPriceEntry["breaks"];
+  currency: string | null;
+}) {
+  return (
+    <table className="w-full max-w-36 whitespace-nowrap tabular-nums">
+      <thead className={currency ? "text-xs text-[var(--color-text-muted)]" : "sr-only"}>
+        <tr>
+          <th className="font-normal">
+            <span className="sr-only">{copy.fromQuantity}</span>
+          </th>
+          <th className="text-right font-normal">
+            <span className="sr-only">{copy.unitPrice} </span>
+            {currency}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {breaks.map((row) => (
+          <tr key={row.minQuantity}>
+            <td className="pr-3">{row.minQuantity}+</td>
+            <td className="text-right">{row.unitPrice}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
