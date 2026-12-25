@@ -41,10 +41,10 @@ function createClientWithRenewal(notify: (notice: PageNotice) => void) {
       return response.ok ? ((await response.json()) as { build: string }).build : "";
     },
     now: () => Date.now(),
-    hasWork: () => {
+    hasWork: (except) => {
       forgetRemovedFields();
       return (
-        editedFields.size > 0 ||
+        [...editedFields].some((field) => !except?.contains(field)) ||
         document.querySelector("dialog[open], [data-shown-once]") !== null ||
         queryClient.isMutating() > 0
       );

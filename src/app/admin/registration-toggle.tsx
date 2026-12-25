@@ -17,6 +17,8 @@ export function RegistrationToggle({ open }: { open: boolean }) {
     setError(null);
     startTransition(async () => {
       try {
+        if (await renewal.holdsBackSave()) return;
+
         const result = await setRegistrationOpenAction(!open);
 
         if (!result.ok) {

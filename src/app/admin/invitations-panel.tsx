@@ -67,6 +67,8 @@ export function InvitationsPanel({ invitations }: { invitations: InvitationRow[]
     setError(null);
     startTransition(async () => {
       try {
+        if (await renewal.holdsBackSave()) return;
+
         const result = await revokeInvitationAction(id);
 
         if (!result.ok) {
