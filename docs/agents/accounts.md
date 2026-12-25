@@ -78,8 +78,8 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   in `adminActionCore.ts`, the `admin_…_feedback` tools). The reporter is the session's user — the
   browser cannot name another — and the workspace is kept only when that user is a member of it.
   The browser's context is validated and bounded in `feedbackPolicy.ts` (a bad field is dropped, not
-  refused), the page's query values that may carry credentials are redacted before storing, and the
-  app version is the server's own. The limits on reports and files (`FEEDBACK_RATE_LIMIT` and its neighbours in
+  refused), the page's query values are redacted before storing unless `KEPT_PARAMS` names them (a
+  new list filter is added there), and the app version is the server's own. The limits on reports and files (`FEEDBACK_RATE_LIMIT` and its neighbours in
   `feedbackPolicy.ts`; per account or client address, and for all anonymous reports together, #536)
   are counted in the database, so every copy shares them (#550). The
   `send_feedback` MCP tool (#352) sends one as the actor's user from the actor's workspace, with no

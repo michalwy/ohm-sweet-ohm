@@ -38,9 +38,9 @@ happened instead.
 ## What is attached
 
 So a report can be acted on without asking you again, OSO attaches **diagnostic context**
-automatically: the page you were on (anything in its address that may be a password, token or code
-is replaced by `[redacted]`), the app version, your browser, the window size, your browser's language
-and time zone, the theme, your computer's clock, the page's last few script errors, and — when you
+automatically: the page you were on (of the values in its address only filters and the selected
+record are kept, any other is replaced by `[redacted]`), the app version, your browser, the window
+size, your browser's language and time zone, the theme, your computer's clock, the page's last few script errors, and — when you
 are signed in — your account and the workspace you are in. **Show what is attached** in the dialog
 shows the context exactly as it will be sent, apart from your account and the app version, which
 the server adds.

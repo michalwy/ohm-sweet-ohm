@@ -204,13 +204,53 @@ export const feedbackSubmissionSchema = z.object({
 
 export type FeedbackSubmission = z.input<typeof feedbackSubmissionSchema>;
 
-/** Query parameters whose value is replaced by `[redacted]` before a page is stored. */
-const SENSITIVE_PARAM = /token|code|secret|password|passwd|state|key|session|auth|signature|verifier|credential/i;
+/**
+ * The query parameters whose value a stored page keeps: the lists' filters, the selected record, and
+ * the notices the app itself puts there. Every other value is replaced by `[redacted]`, so a
+ * parameter added later is not stored until it is named here. `state` is left out on purpose: it is
+ * a list filter, but also a value of a sign-in in progress.
+ */
+const KEPT_PARAMS = new Set([
+  "archived",
+  "attention",
+  "categoryId",
+  "createdAt",
+  "design",
+  "error",
+  "lifecycle",
+  "locationId",
+  "lowStock",
+  "manufacturer",
+  "notice",
+  "orderedAt",
+  "page",
+  "parent",
+  "pinnedId",
+  "platform",
+  "q",
+  "receivedAt",
+  "role",
+  "selectedBuildId",
+  "selectedDesignId",
+  "selectedListId",
+  "selectedLocationId",
+  "selectedOrderId",
+  "selectedPartId",
+  "status",
+  "stock",
+  "supplier",
+  "totalValue"
+]);
+
+/** A part attribute's filter in the parts list, named after the attribute's id. */
+const ATTRIBUTE_PARAM = /^attr_[a-z0-9]+$/i;
+
+const REDACTED = "[redacted]";
 
 /**
- * The page a report was sent from, as stored: path and query string, with the value of every
- * parameter that may carry a credential replaced by `[redacted]`, and no fragment. Null when there
- * is no usable path.
+ * The page a report was sent from, as stored: the path, with what follows `/join/` replaced by
+ * `[redacted]`, and the query string with only the values of `KEPT_PARAMS` left; no fragment. Null
+ * when there is no usable path.
  */
 export function redactFeedbackPath(raw: string | undefined): string | null {
   if (!raw) {
@@ -228,12 +268,13 @@ export function redactFeedbackPath(raw: string | undefined): string | null {
   const params = new URLSearchParams();
 
   for (const [key, value] of url.searchParams) {
-    params.append(key, SENSITIVE_PARAM.test(key) ? "[redacted]" : value);
+    params.append(key, KEPT_PARAMS.has(key) || ATTRIBUTE_PARAM.test(key) ? value : REDACTED);
   }
 
-  const query = params.toString().replaceAll("%5Bredacted%5D", "[redacted]");
+  const path = url.pathname.replace(/^(\/+join\/+).+$/i, `$1${REDACTED}`);
+  const query = params.toString().replaceAll("%5Bredacted%5D", REDACTED);
 
-  return `${url.pathname}${query ? `?${query}` : ""}`.slice(0, 2000);
+  return `${path}${query ? `?${query}` : ""}`.slice(0, 2000);
 }
 
 const GITHUB_ISSUE_URL = /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}\/issues\/[1-9]\d{0,9}$/;

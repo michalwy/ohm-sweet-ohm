@@ -22,16 +22,45 @@ import {
 } from "../../src/server/feedback/feedbackPolicy";
 
 describe("feedback rules (#325)", () => {
-  test("a page keeps its path and query, with credentials redacted and no fragment", () => {
+  test("a page keeps its path and the values known to be harmless, and no fragment", () => {
     assert.equal(redactFeedbackPath("/w/lab/parts?q=resistor&page=2#top"), "/w/lab/parts?q=resistor&page=2");
     assert.equal(
       redactFeedbackPath("/oauth/authorize?client_id=abc&state=xyz&code_challenge=s3cr3t&redirect_uri=x"),
-      "/oauth/authorize?client_id=abc&state=[redacted]&code_challenge=[redacted]&redirect_uri=x"
+      "/oauth/authorize?client_id=[redacted]&state=[redacted]&code_challenge=[redacted]&redirect_uri=[redacted]"
     );
     assert.equal(redactFeedbackPath("/reset?token=abc&apiKey=1"), "/reset?token=[redacted]&apiKey=[redacted]");
     assert.equal(redactFeedbackPath("https://elsewhere.example/sign-in"), "/sign-in");
     assert.equal(redactFeedbackPath(""), null);
     assert.equal(redactFeedbackPath(undefined), null);
+  });
+
+  test("a page keeps what the lists put in its address", () => {
+    const page =
+      "/w/lab/parts?q=resistor&categoryId=c1&manufacturer=m1&lifecycle=ACTIVE&attr_cm4abc=gte%3A10&selectedPartId=p1&pinnedId=p1";
+    assert.equal(redactFeedbackPath(page), page);
+    assert.equal(redactFeedbackPath("/sign-in?error=rate-limited"), "/sign-in?error=rate-limited");
+  });
+
+  test("any other value goes, an address inside the address too, and so does what follows /join/", () => {
+    for (const raw of [
+      "/sign-up?join=s3cr3t",
+      "/sign-up?invitation=s3cr3t",
+      "/sign-in?next=/join/s3cr3t",
+      "/sign-in?next=%2Fjoin%2Fs3cr3t%3Fq%3Ds3cr3t",
+      "/sign-in?next=https%3A%2F%2Foso.example%2Fsign-up%3Fjoin%3Ds3cr3t",
+      "/sign-in?q=x&brand-new=s3cr3t",
+      "/sign-in?JOIN=s3cr3t&Q=s3cr3t",
+      "/join/s3cr3t",
+      "/join/s3cr3t/more?q=x",
+      "//oso.example/join/s3cr3t",
+      "/sign-in#s3cr3t"
+    ]) {
+      const stored = redactFeedbackPath(raw);
+      assert.ok(stored && !stored.includes("s3cr3t"), `${raw} is stored as ${stored}`);
+    }
+
+    assert.equal(redactFeedbackPath("/sign-up?join=abc"), "/sign-up?join=[redacted]");
+    assert.equal(redactFeedbackPath("/join/abc"), "/join/[redacted]");
   });
 
   test("only GitHub issue URLs are accepted, and an empty one clears", () => {
