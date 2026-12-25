@@ -28,6 +28,11 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   build). Read a cost with `getConditionCost`, never from `Part.avgNetCostPrimary` alone, which is an
   average over the conditions. "Not stated" is derived, never stored, and a part nobody gave a
   condition to keeps the single average it always had.
+- Returns to a supplier (ADR 0050, #423): the only `ISSUE` that moves the average cost, because it
+  leaves at what the pieces came in at (`purchaseOrderReturnId`, `getReceivedCost`). What an order
+  item still waits for is `getItemOutstanding` (`orderProgress.ts`), or `outstandingQuantity` on the
+  order detail, never ordered minus received: a replacement is on order again after its item was
+  received in full.
 - Archived parts (#410): a part with stock or any `InventoryEntry` is never deleted, only archived
   (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). A new part list,
   search or picker reads through `getPartsListPage`, whose archived filter hides archived parts by

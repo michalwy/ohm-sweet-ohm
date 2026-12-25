@@ -450,6 +450,7 @@ type ReceiveOrderItem = {
   description: string | null;
   quantity: string;
   receivedQuantity: string;
+  outstandingQuantity: string;
   partDefaultLocationId: string | null;
 };
 type ReceiveLocation = { id: string; path: string; isAssignable: boolean; isArchived: boolean };
@@ -493,6 +494,7 @@ describe("MCP App purchase order receiving view (#356)", () => {
     description: null,
     quantity: "10",
     receivedQuantity: "0",
+    outstandingQuantity: "10",
     partDefaultLocationId: null,
     ...data
   });
@@ -501,9 +503,21 @@ describe("MCP App purchase order receiving view (#356)", () => {
     status: "ORDERED",
     items: [
       item("a", { partDefaultLocationId: "drawer" }),
-      item("b", { quantity: "4", receivedQuantity: "4" }),
-      item("c", { quantity: "2.5", receivedQuantity: "0.75", partDefaultLocationId: "old" }),
-      item("d", { partId: null, partCatalogNumber: null, manufacturerName: null, description: "Shipping box", quantity: "1" })
+      item("b", { quantity: "4", receivedQuantity: "4", outstandingQuantity: "0" }),
+      item("c", {
+        quantity: "2.5",
+        receivedQuantity: "0.75",
+        outstandingQuantity: "1.75",
+        partDefaultLocationId: "old"
+      }),
+      item("d", {
+        partId: null,
+        partCatalogNumber: null,
+        manufacturerName: null,
+        description: "Shipping box",
+        quantity: "1",
+        outstandingQuantity: "1"
+      })
     ]
   };
 
@@ -537,6 +551,14 @@ describe("MCP App purchase order receiving view (#356)", () => {
       ["drawer", null, null],
       "no preselection that cannot take stock"
     );
+  });
+
+  test("an item received in full is open again for the replacements it waits for (#423)", () => {
+    const [row] = view.openRows({ items: [item("e", { receivedQuantity: "10", outstandingQuantity: "2" })] });
+
+    assert.deepEqual(plain([row.received, row.open, row.quantity]), ["10", "2", "2"]);
+    assert.equal(view.isOverDelivery({ ...row, quantity: "2" }), false);
+    assert.equal(view.isOverDelivery({ ...row, quantity: "3" }), true);
   });
 
   test("a receipt sends exactly the line, quantity and location shown", () => {

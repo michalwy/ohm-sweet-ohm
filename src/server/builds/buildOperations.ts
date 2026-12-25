@@ -24,8 +24,8 @@ const unitStatusSchema = z
   .describe("How far one physical unit is assembled.");
 
 export const locationRefSchema = z.object({
-  id: z.string().describe("The storage location's id."),
-  name: z.string().describe("The location's name."),
+  id: z.string(),
+  name: z.string(),
   path: z.string().describe('The location\'s full path, e.g. "Warehouse / Shelf A / Drawer 5".')
 });
 
@@ -35,9 +35,9 @@ const partRefSchema = z.object({
 });
 
 const storageLocationSchema = z.object({
-  id: z.string().describe("The storage location's id."),
+  id: z.string(),
   parentId: z.string().nullable().describe("The parent location's id; null at the top level."),
-  name: z.string().describe("The location's name."),
+  name: z.string(),
   isAssignable: z.boolean().describe("Whether stock can be stored at this location."),
   isArchived: z.boolean().describe("Whether the location is archived.")
 });
@@ -66,10 +66,10 @@ const allocationEntriesSchema = z
 
 export const buildSummarySchema = linkedRecord("build", z.object({
   id: z.string().describe("Build id."),
-  designName: z.string().describe("The built design's name."),
+  designName: z.string(),
   revisionNumber: z.number().int().describe("The built design revision's number."),
   outputPartCatalogNumber: z.string().describe("The catalog number of the part the build produces."),
-  targetQuantity: z.number().int().describe("How many units the build produces."),
+  targetQuantity: z.number().int(),
   state: buildStateSchema,
   unitsTotal: z
     .number()
@@ -77,14 +77,14 @@ export const buildSummarySchema = linkedRecord("build", z.object({
     .describe("Designator-units the build needs: designators of every line × target quantity."),
   unitsAllocated: z.number().int().describe("Designator-units covered by allocation entries."),
   unitsAssembled: z.number().int().describe("Designator-units already assembled."),
-  createdAt: z.iso.datetime().describe("When the build was created (ISO 8601, UTC)."),
+  createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime().describe("When the build last changed (ISO 8601, UTC).")
 }));
 
 const matchCandidateSchema = z.object({
-  id: z.string().describe("The candidate part's id."),
+  id: z.string(),
   catalogNumber: z.string(),
-  description: z.string().nullable().describe("The part's description."),
+  description: z.string().nullable(),
   manufacturerName: z.string(),
   onHandAvailableQuantity: z
     .string()
@@ -101,7 +101,7 @@ const buildLineSchema = z.object({
     .nullable()
     .describe("The BOM line it was frozen from; null when that line was deleted since."),
   designators: z.string().describe('The line\'s designators, e.g. "R1, R2, R3".'),
-  designatorCount: z.number().int().describe("How many designators the line has."),
+  designatorCount: z.number().int(),
   categoryName: z.string().nullable().describe("The line's frozen category path; null when none."),
   quantityPerDesignator: z
     .string()
@@ -112,7 +112,7 @@ const buildLineSchema = z.object({
   allocations: z
     .array(
       z.object({
-        id: z.string().describe("The allocation entry's id."),
+        id: z.string(),
         part: partRefSchema.extend({
           onHandAvailableQuantity: z.string().describe("The part's on-hand available quantity."),
           incomingAvailableQuantity: z.string().describe("The part's incoming quantity.")
@@ -133,9 +133,9 @@ const buildLineSchema = z.object({
         designator: z.string().describe("The designator, e.g. R1."),
         unitIndex: z.number().int().describe("The physical unit, from 1."),
         part: partRefSchema.nullable().describe("The part placed at this designator."),
-        sourceLocation: locationRefSchema.nullable().describe("Where it is taken from."),
+        sourceLocation: locationRefSchema.nullable(),
         quantity: z.number().describe("Amount reserved and consumed."),
-        assembled: z.boolean().describe("Whether it is assembled.")
+        assembled: z.boolean()
       })
     )
     .optional()
@@ -151,7 +151,7 @@ const buildLineSchema = z.object({
         balances: z
           .array(
             z.object({
-              locationId: z.string().describe("The storage location's id."),
+              locationId: z.string(),
               balance: z.string().describe("The part's stock there, as a decimal string.")
             })
           )
@@ -173,9 +173,9 @@ const buildLineSchema = z.object({
       matchers: z
         .array(
           z.object({
-            attributeId: z.string().describe("The attribute's id."),
-            attributeName: z.string().describe("The attribute's name."),
-            operator: z.enum(["EQ", "NEQ", "LT", "LTE", "GT", "GTE"]).describe("The comparison."),
+            attributeId: z.string(),
+            attributeName: z.string(),
+            operator: z.enum(["EQ", "NEQ", "LT", "LTE", "GT", "GTE"]),
             displayValue: z.string().nullable().describe("The compared value, as displayed.")
           })
         )
@@ -194,10 +194,10 @@ const buildViewSchema = z
 
 export const buildSchema = linkedRecord("build", z.object({
   id: z.string().describe("Build id."),
-  designName: z.string().describe("The built design's name."),
-  revisionId: z.string().describe("The built design revision's id."),
+  designName: z.string(),
+  revisionId: z.string(),
   revisionNumber: z.number().int().describe("The built design revision's number."),
-  targetQuantity: z.number().int().describe("How many units the build produces."),
+  targetQuantity: z.number().int(),
   state: buildStateSchema,
   outputPart: partRefSchema.describe("The part the build produces."),
   outputLocation: z
@@ -207,12 +207,12 @@ export const buildSchema = linkedRecord("build", z.object({
   startedAt: z.iso.datetime().nullable().describe("When the build was started; null before."),
   completedAt: z.iso.datetime().nullable().describe("When the build completed; null before."),
   cancelledAt: z.iso.datetime().nullable().describe("When the build was cancelled; null unless cancelled."),
-  createdAt: z.iso.datetime().describe("When the build was created (ISO 8601, UTC)."),
+  createdAt: z.iso.datetime(),
   view: buildViewSchema,
   lines: z
     .array(buildLineSchema)
     .describe("One page of the build's lines, frozen from the revision's BOM."),
-  lineCount: z.number().int().describe("How many lines the build has."),
+  lineCount: z.number().int(),
   nextCursor: z
     .string()
     .nullable()
@@ -232,10 +232,10 @@ export const buildSchema = linkedRecord("build", z.object({
   allocationWarnings: z
     .array(
       z.object({
-        lineItemId: z.string().describe("The build line's id."),
+        lineItemId: z.string(),
         partId: z.string(),
         partCatalogNumber: z.string(),
-        sourceLocation: locationRefSchema.nullable().describe("The entry's source location."),
+        sourceLocation: locationRefSchema.nullable(),
         requiredQuantity: z.number().describe("How much the entry needs."),
         reason: z
           .enum(["insufficient-available-stock", "insufficient-location-stock"])

@@ -86,6 +86,12 @@ export type CreateInventoryEntryInput = {
    */
   purchaseOrderItemId?: string | null;
   buildId?: string | null;
+  /**
+   * The return to a supplier an `ISSUE` belongs to (#423), set by the code that books the return. The
+   * pieces then leave at the cost given with the movement (what they came in at) instead of at the
+   * average of their condition, and the average of the pieces left changes to match.
+   */
+  purchaseOrderReturnId?: string | null;
 };
 
 export async function createInventoryEntry(input: CreateInventoryEntryInput) {
@@ -215,6 +221,7 @@ export async function createInventoryEntryWithinTx(
         exchangeRateSource: input.exchangeRate?.source ?? null,
         exchangeRateDate: input.exchangeRate?.date ?? null,
         purchaseOrderItemId: input.purchaseOrderItemId ?? null,
+        purchaseOrderReturnId: input.purchaseOrderReturnId ?? null,
         buildId: input.buildId ?? null
       }
     });
@@ -240,6 +247,7 @@ export async function createInventoryEntryWithinTx(
       condition,
       toCondition,
       cost: { net: cost.unitCostPrimary, gross: cost.unitGrossCostPrimary },
+      isReturn: Boolean(input.purchaseOrderReturnId),
       onHand,
       averageOf: costOf
     });
@@ -281,8 +289,9 @@ export async function createInventoryEntryWithinTx(
 /**
  * The averages a movement changes, per condition (#627): a receipt averages its cost into its own
  * condition's; a change of condition averages what the pieces cost into the condition they join and
- * leaves the one they left as it was, so the value of stock stays the same. Nothing else changes an
- * average, except the first pieces of a condition that come in by an adjustment with a cost.
+ * leaves the one they left as it was, so the value of stock stays the same. Pieces returned to their
+ * supplier take what they came in at out of their condition's average (#423). Nothing else changes
+ * an average, except the first pieces of a condition that come in by an adjustment with a cost.
  */
 function getChangedConditionCosts(input: {
   entryType: InventoryEntryType;
@@ -290,10 +299,22 @@ function getChangedConditionCosts(input: {
   condition: StockCondition;
   toCondition: StockCondition | null;
   cost: UnitCosts;
+  isReturn: boolean;
   onHand: ConditionQuantities;
   averageOf: (condition: StockCondition) => UnitCosts;
 }): ConditionCosts {
   const changed: ConditionCosts = new Map();
+  if (input.isReturn) {
+    const average = input.averageOf(input.condition);
+    if (average.net === null && average.gross === null) return changed;
+    const averageWithout = (old: Prisma.Decimal | null, cost: Prisma.Decimal | null) =>
+      computeAverageWithout(old, input.onHand[input.condition], cost, input.quantity);
+    changed.set(input.condition, {
+      net: averageWithout(average.net, input.cost.net),
+      gross: averageWithout(average.gross, input.cost.gross)
+    });
+    return changed;
+  }
   const joined = input.toCondition ?? input.condition;
   const bringsPieces =
     input.toCondition !== null ||
@@ -841,6 +862,25 @@ function computeMovingAverage(
   if (newStock.isZero()) return oldAvg;
   const oldTotal = oldAvg.mul(stockBeforeNonNeg);
   return oldTotal.plus(unitCost.mul(qty)).div(newStock).toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
+}
+
+/**
+ * A condition's average cost after pieces that came in at `unitCost` were returned (#423, ADR 0050):
+ * the value of what is left, as if they had never been there. Unknown costs change nothing, and with
+ * nothing left the condition keeps its last average, as it does after any issue. Pieces used in the
+ * meantime left at the average of their day, so what is left can be worth less than what is taken
+ * out; the average then stops at zero.
+ */
+function computeAverageWithout(
+  oldAvg: Prisma.Decimal | null,
+  stockBefore: Prisma.Decimal,
+  unitCost: Prisma.Decimal | null,
+  qty: Prisma.Decimal
+): Prisma.Decimal | null {
+  const left = stockBefore.minus(qty);
+  if (oldAvg === null || unitCost === null || left.lessThanOrEqualTo(0)) return oldAvg;
+  const value = oldAvg.mul(stockBefore).minus(unitCost.mul(qty));
+  return Prisma.Decimal.max(value.div(left), 0).toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
 }
 
 function getPartStockDelta(input: {
@@ -1538,17 +1578,22 @@ export type InventoryHistoryItem = {
 } & MovementSource;
 
 /**
- * Where a movement came from (#468): the purchase order (and its item) a receipt received, or the
- * build whose assembly issued it or whose output it is. Both null for a movement recorded by hand,
- * by a stock-take, or booked before #468.
+ * Where a movement came from (#468): the purchase order (and its item) a receipt received or an
+ * issue returned to the supplier (#423), or the build whose assembly issued it or whose output it is.
+ * Both null for a movement recorded by hand, by a stock-take, or booked before #468.
  */
 export type MovementSource = {
   purchaseOrder: { id: string; orderNumber: string | null; itemId: string } | null;
   build: { id: string; designName: string; revisionNumber: number } | null;
 };
 
+const orderItemSourceSelect = {
+  select: { id: true, purchaseOrder: { select: { id: true, orderNumber: true } } }
+} satisfies Prisma.PurchaseOrderItemDefaultArgs;
+
 const movementSourceSelect = {
-  purchaseOrderItem: { select: { id: true, purchaseOrder: { select: { id: true, orderNumber: true } } } },
+  purchaseOrderItem: orderItemSourceSelect,
+  purchaseOrderReturn: { select: { purchaseOrderItem: orderItemSourceSelect } },
   build: {
     select: { id: true, designRevision: { select: { revisionNumber: true, design: { select: { name: true } } } } }
   }
@@ -1557,12 +1602,13 @@ const movementSourceSelect = {
 function toMovementSource(
   entry: Prisma.InventoryEntryGetPayload<{ select: typeof movementSourceSelect }>
 ): MovementSource {
+  const orderItem = entry.purchaseOrderItem ?? entry.purchaseOrderReturn?.purchaseOrderItem;
   return {
-    purchaseOrder: entry.purchaseOrderItem
+    purchaseOrder: orderItem
       ? {
-          id: entry.purchaseOrderItem.purchaseOrder.id,
-          orderNumber: entry.purchaseOrderItem.purchaseOrder.orderNumber,
-          itemId: entry.purchaseOrderItem.id
+          id: orderItem.purchaseOrder.id,
+          orderNumber: orderItem.purchaseOrder.orderNumber,
+          itemId: orderItem.id
         }
       : null,
     build: entry.build

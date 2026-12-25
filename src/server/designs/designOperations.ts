@@ -166,8 +166,8 @@ export const shortageAnalysisSchema = z.object({
   lines: z
     .array(
       z.object({
-        lineItemId: z.string().describe("The BOM line item's id."),
-        designators: z.string().describe("The line's designators."),
+        lineItemId: z.string(),
+        designators: z.string(),
         categoryName: z.string().nullable().describe("The line's category; null when none."),
         categoryId: z.string().nullable().describe("The line's category id; null when none."),
         pinnedPartId: z.string().nullable().describe("The part the line is pinned to; null when none."),
@@ -175,14 +175,14 @@ export const shortageAnalysisSchema = z.object({
           .boolean()
           .describe("True when the line is pinned to an archived part: archived parts never match, so nothing covers it."),
         requiredQty: z.number().describe("Parts the line needs for the target quantity."),
-        availableQty: z.number().describe("How many of them available stock covers: only what is physically on hand."),
+        availableQty: z.number().describe("How many of them stock on hand covers."),
         incomingQty: z
           .number()
-          .describe("How many more incoming stock (on order or in production) covers once it arrives; not available yet."),
-        gapQty: z.number().describe("Shortage now: how many are missing from on-hand stock (required − available); 0 when covered."),
+          .describe("How many more incoming stock covers once it arrives."),
+        gapQty: z.number().describe("Shortage now: required − available."),
         gapAfterIncomingQty: z
           .number()
-          .describe("Shortage after delivery: how many are still missing once incoming stock arrives (required − available − incoming)."),
+          .describe("Shortage after delivery: required − available − incoming."),
         matchCount: z.number().int().describe("How many parts satisfy the line."),
         sourcingDesignId: z
           .string()
@@ -196,7 +196,7 @@ export const shortageAnalysisSchema = z.object({
         matchers: z
           .array(
             z.object({
-              attributeId: z.string().describe("The attribute's id."),
+              attributeId: z.string(),
               type: attributeTypeSchema,
               operator: operatorSchema,
               displayValue: z.string().nullable().describe("The compared value, as displayed."),
@@ -210,7 +210,7 @@ export const shortageAnalysisSchema = z.object({
           .array(
             z.object({
               buildId: z.string().describe("Build id."),
-              designName: z.string().describe("The build's design."),
+              designName: z.string(),
               revisionNumber: z.number().int().describe("The build's design revision number."),
               state: z
                 .enum(["ALLOCATING", "STARTED", "IN_PROGRESS", "COMPLETED", "CANCELLED"])
@@ -230,8 +230,8 @@ export const shortageAnalysisSchema = z.object({
     .array(
       z.object({
         partId: z.string().describe("The part to buy (the first matching part, by catalog number)."),
-        catalogNumber: z.string().describe("Its catalog number."),
-        manufacturerName: z.string().describe("Its manufacturer."),
+        catalogNumber: z.string(),
+        manufacturerName: z.string(),
         shortageQty: z
           .number()
           .describe("How many to buy, summed over every line and sub-assembly needing it: the shortage after delivery, so stock already on order is not bought again."),

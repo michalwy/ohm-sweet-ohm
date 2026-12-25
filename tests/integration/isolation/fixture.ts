@@ -19,7 +19,7 @@ import { createWorkspaceWithPreset } from "../../../src/server/workspaces/worksp
  * The isolation suite's world (#551): two people, each the owner of one workspace and a member of
  * nothing else, and two workspaces filled the same way — the demo preset "parts and orders" plus one
  * record of every kind the preset leaves out (a design of its own with a BOM line, a build being
- * allocated and a started one, a supplier price, a manual exchange rate, a supplier matching, the
+ * allocated and a started one, a received order with a return to its supplier, a supplier price, a manual exchange rate, a supplier matching, the
  * workspace's attribute set, an idempotent request, an API token, a connected app, a feedback report
  * with a file). Every identifier the probes name is collected in `WorkspaceIds`.
  */
@@ -51,6 +51,10 @@ export type WorkspaceIds = {
   draftCostId: string;
   orderedOrderId: string;
   orderedItemId: string;
+  /** A received order with one piece already returned to the supplier (#423). */
+  receivedOrderId: string;
+  receivedItemId: string;
+  receivedLocationId: string;
   listId: string;
   listItemId: string;
   designId: string;
@@ -294,6 +298,27 @@ export async function createIsolationSide(
       items: { where: { partId: { not: null } }, select: { id: true }, take: 1, orderBy: { id: "asc" } }
     }
   });
+  const receivedOrder = await runAs<{ id: string }>(actor, "create_purchase_order", { supplierId: supplier.id });
+  const { itemId: receivedItemId } = await runAs<{ itemId: string }>(actor, "add_purchase_order_item", {
+    orderId: receivedOrder.id,
+    partId: part2.id,
+    quantity: "5",
+    unitPrice: "2"
+  });
+
+  await runAs(actor, "mark_purchase_order_ordered", { orderId: receivedOrder.id });
+  await runAs(actor, "receive_purchase_order_items", {
+    orderId: receivedOrder.id,
+    items: [{ itemId: receivedItemId, quantity: "5", locationId: location2.id }]
+  });
+  await runAs(actor, "return_purchase_order_item", {
+    orderId: receivedOrder.id,
+    itemId: receivedItemId,
+    quantity: "1",
+    locationId: location2.id,
+    condition: "NEW",
+    reason: `Isolation return ${marker}`
+  });
   const list = await prisma.shoppingList.findFirstOrThrow({
     where: { workspaceId, items: { some: {} } },
     select: { id: true, items: { select: { id: true }, take: 1, orderBy: { id: "asc" } } }
@@ -434,6 +459,9 @@ export async function createIsolationSide(
       draftCostId: cost.costId,
       orderedOrderId: orderedOrder.id,
       orderedItemId: orderedOrder.items[0].id,
+      receivedOrderId: receivedOrder.id,
+      receivedItemId,
+      receivedLocationId: location2.id,
       listId: list.id,
       listItemId: list.items[0].id,
       designId: design.id,

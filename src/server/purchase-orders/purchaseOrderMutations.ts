@@ -43,12 +43,15 @@ import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
+import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
+import { getReturnedCosts, type ReturnedCost } from "@/server/purchase-orders/returnedCosts";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
 
 /**
  * An order's status (#408): DRAFT → ORDERED → RECEIVED (every item in full), or CLOSED (ended after a
  * partial delivery) or CANCELLED (ended with nothing received). RECEIVED, CLOSED and CANCELLED are
- * final: nothing more is received, edited or reverted.
+ * final: nothing more is received, edited or reverted. Only a return for a replacement opens a
+ * RECEIVED or CLOSED order again, until the replacement is received (#423).
  */
 export type PurchaseOrderStatusValue = "DRAFT" | "ORDERED" | "RECEIVED" | "CLOSED" | "CANCELLED";
 
@@ -63,7 +66,11 @@ export type PurchaseOrderItem = {
   description: string | null;
   sourceShoppingListItemId: string | null;
   quantity: string;
+  /** Everything that arrived, replacements included; a return does not lower it (#423). */
   receivedQuantity: string;
+  returnedQuantity: string;
+  /** Still to come, replacements included; `"0"` unless the order is `ORDERED` (#423). */
+  outstandingQuantity: string;
   supplierSku: string | null;
   unitPrice: string | null;
   /** The gross unit price: as typed on a gross order, else worked out from the net one (#607). */
@@ -76,6 +83,24 @@ export type PurchaseOrderItem = {
   taxRate: string | null;
   notes: string | null;
   partDefaultLocationId: string | null;
+};
+
+/** Received pieces of an item sent back to the supplier (#423). */
+export type PurchaseOrderReturnRecord = {
+  id: string;
+  itemId: string;
+  quantity: string;
+  /** True when a replacement was agreed, false when the money comes back. */
+  replacement: boolean;
+  /** Replacements still to come; `"0"` once they came or the order was closed without them. */
+  awaitedQuantity: string;
+  replacedQuantity: string;
+  reason: string | null;
+  /** Where the pieces were taken from, and their condition; null for a free-text item. */
+  locationName: string | null;
+  condition: StockCondition | null;
+  createdAt: string;
+  authorName: string | null;
 };
 
 export type PurchaseOrderAdditionalCost = {
@@ -125,6 +150,8 @@ export type PurchaseOrderDetail = {
    */
   lockedAfterReceipt: boolean;
   items: PurchaseOrderItem[];
+  /** Oldest first (#423). */
+  returns: PurchaseOrderReturnRecord[];
 };
 
 export type PurchaseOrderSummary = {
@@ -579,6 +606,7 @@ export async function getPurchaseOrderDetail(
           sourceShoppingListItemId: true,
           quantity: true,
           receivedQuantity: true,
+          undeliveredQuantity: true,
           supplierSku: true,
           unitPrice: true,
           unitGrossPrice: true,
@@ -597,6 +625,20 @@ export async function getPurchaseOrderDetail(
               lifecycleStatus: true,
               manufacturer: { select: { name: true } }
             }
+          },
+          returns: {
+            select: {
+              id: true,
+              purchaseOrderItemId: true,
+              quantity: true,
+              replacement: true,
+              awaitedQuantity: true,
+              replacedQuantity: true,
+              reason: true,
+              createdAt: true,
+              createdByUser: { select: { name: true } },
+              inventoryEntries: { select: { condition: true, fromLocation: { select: { name: true } } } }
+            }
           }
         }
       }
@@ -604,6 +646,11 @@ export async function getPurchaseOrderDetail(
   });
 
   if (!order) return null;
+
+  const returns = order.items
+    .flatMap((item) => item.returns)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
+  const replacementsByItem = sumReplacements(returns);
 
   const primaryCurrency = await getWorkspacePrimaryCurrency(workspaceId);
   const estimate =
@@ -668,6 +715,13 @@ export async function getPurchaseOrderDetail(
       // Plain notation (never 1e-8), so a form that sends it back sends a plain decimal (#456).
       quantity: item.quantity.toFixed(),
       receivedQuantity: item.receivedQuantity.toFixed(),
+      returnedQuantity: item.returns
+        .reduce((sum, row) => sum.plus(row.quantity), new Prisma.Decimal(0))
+        .toFixed(),
+      outstandingQuantity:
+        order.status === "ORDERED"
+          ? getItemOutstanding(item, replacementsByItem.get(item.id)).total.toFixed()
+          : "0",
       supplierSku: item.supplierSku,
       unitPrice: item.unitPrice?.toString() ?? null,
       unitGrossPrice: formatOptionalUnit(grossUnitPrice(item, item.taxRate ?? order.taxRate ?? NO_TAX)),
@@ -679,6 +733,19 @@ export async function getPurchaseOrderDetail(
       taxRate: item.taxRate?.toString() ?? null,
       notes: item.notes,
       partDefaultLocationId: item.part?.defaultLocationId ?? null
+    })),
+    returns: returns.map((row) => ({
+      id: row.id,
+      itemId: row.purchaseOrderItemId,
+      quantity: row.quantity.toFixed(),
+      replacement: row.replacement,
+      awaitedQuantity: row.awaitedQuantity.toFixed(),
+      replacedQuantity: row.replacedQuantity.toFixed(),
+      reason: row.reason,
+      locationName: row.inventoryEntries[0]?.fromLocation?.name ?? null,
+      condition: row.inventoryEntries[0]?.condition ?? null,
+      createdAt: row.createdAt.toISOString(),
+      authorName: row.createdByUser?.name ?? null
     }))
   };
 }
@@ -1748,6 +1815,7 @@ export async function receiveItems(input: {
         partId: true,
         quantity: true,
         receivedQuantity: true,
+        undeliveredQuantity: true,
         unitPrice: true,
         unitGrossPrice: true,
         currency: true,
@@ -1758,6 +1826,8 @@ export async function receiveItems(input: {
       }
     });
     const orderItemsById = new Map(allOrderItems.map((item) => [item.id, item]));
+    const returns = await getOrderReturns(tx, input);
+    const replacementsByItem = sumReplacements(returns);
 
     // Every requested item must be one of this order's, each named once.
     const requestedIds = new Set<string>();
@@ -1782,12 +1852,8 @@ export async function receiveItems(input: {
 
       // More than is still outstanding may arrive (the owner, 2026-12-16, #408): the whole
       // quantity goes into stock, only the outstanding part leaves On order, and the caller is warned.
-      const outstanding = Prisma.Decimal.max(
-        new Prisma.Decimal(orderItem.quantity).minus(orderItem.receivedQuantity),
-        0
-      );
-      const covered = Prisma.Decimal.min(qty, outstanding);
-      if (qty.greaterThan(outstanding)) {
+      const outstanding = getItemOutstanding(orderItem, replacementsByItem.get(orderItem.id));
+      if (qty.greaterThan(outstanding.total)) {
         overDeliveries.push({
           itemId: orderItem.id,
           orderedQuantity: new Prisma.Decimal(orderItem.quantity).toString(),
@@ -1805,11 +1871,18 @@ export async function receiveItems(input: {
       receipts.push({
         orderItem,
         qty,
-        covered,
+        covered: Prisma.Decimal.min(qty, outstanding.total),
+        lots: splitReceipt(
+          qty,
+          outstanding.ordered,
+          returns.filter((row) => row.purchaseOrderItemId === orderItem.id)
+        ),
         locationId: receiveInput.locationId,
         condition: receiveInput.condition ?? RECEIVED_CONDITION
       });
     }
+    const replacedReturnIds = receipts.flatMap(({ lots }) => lots.flatMap((lot) => lot.returnId ?? []));
+    const returnedCosts = await getReturnedCosts(tx, { workspaceId: input.workspaceId, returnIds: replacedReturnIds });
 
     // Additional costs (shipping, customs, etc.) are spread across the order's line
     // items proportional to lineNetValue, computed from the full ordered quantity so
@@ -1840,9 +1913,9 @@ export async function receiveItems(input: {
       ? new Map<string, number>()
       : computeAllocatedUnitCosts(allocationBase, totalAdditionalCostsGross.toNumber());
 
-    for (const { orderItem, qty, covered, locationId, condition } of receipts) {
-      // Compute unit cost for inventory tracking, including this item's allocated
-      // share of the order's additional costs.
+    // What one ordered piece costs, for inventory tracking, including the item's allocated share of
+    // the order's additional costs.
+    const getOrderedCost = (orderItem: (typeof allOrderItems)[number]) => {
       // toFixed(10) strips floating-point noise (e.g. 8.4/7 -> 1.2000000000000002)
       // introduced by the plain-number ratio math in computeAllocatedUnitCosts.
       const allocatedPerUnitNetRaw = allocatedNetUnitCostByItemId.get(orderItem.id) ?? 0;
@@ -1879,46 +1952,62 @@ export async function receiveItems(input: {
         unitGrossCostPrimary = toPrimary(baseGrossPerUnit.plus(allocatedPerUnitGross ?? new Prisma.Decimal(0)));
       }
 
-      // An over-delivery spreads the line's cost over every unit received (the owner, 2026-12-16,
-      // #408): the units of this receipt that were still outstanding carry their cost, and it is
-      // shared by all the units of this receipt. Units beyond the ordered quantity in a later
-      // receipt therefore come at no cost, and the line's whole cost is booked exactly once.
-      if (!covered.equals(qty)) {
-        const share = covered.div(qty);
-        unitCost = unitCost?.mul(share) ?? null;
-        unitCostPrimary = unitCostPrimary?.mul(share) ?? null;
-        unitGrossCostPrimary = unitGrossCostPrimary?.mul(share) ?? null;
-      }
+      return { unitCost, costCurrency, unitCostPrimary, unitGrossCostPrimary, rate: usedRate };
+    };
 
-      if (orderItem.partId !== null) {
-        // In this transaction, so the receipt, the new average cost and the stock change
-        // commit together with the order's own counters, or not at all (#370).
-        await createInventoryEntryWithinTx(tx, {
-          workspaceId: input.workspaceId,
-          partId: orderItem.partId,
-          entryType: "RECEIPT",
-          // Plain notation: the movement reads its quantity as a plain decimal (#456).
-          quantity: qty.toFixed(),
-          toLocationId: locationId,
-          condition,
-          createdByUserId: input.createdByUserId,
-          unitCost,
-          costCurrency,
-          unitCostPrimary,
-          unitGrossCostPrimary,
-          exchangeRate: usedRate
-            ? { rate: usedRate.rate, source: usedRate.source, date: dayToDate(usedRate.date) }
-            : null,
-          // The receipt names the item it received (#468).
-          purchaseOrderItemId: orderItem.id
-        });
+    for (const { orderItem, qty, covered, lots, locationId, condition } of receipts) {
+      // One movement for the ordered pieces and one for the replacements of each return, because each
+      // has a cost of its own: a replacement comes in at what the piece it replaces left at (#423).
+      for (const lot of lots) {
+        const cost: ReturnedCost & { rate: ResolvedExchangeRate | null } =
+          lot.returnId === null
+            ? getOrderedCost(orderItem)
+            : { ...(returnedCosts.get(lot.returnId) ?? NO_COST), rate: null };
 
-        if (!covered.isZero()) {
-          await tx.part.update({
-            where: { id: orderItem.partId },
-            data: { onOrderQty: { decrement: covered } }
+        // An over-delivery spreads the line's cost over every unit received (the owner, 2026-12-16,
+        // #408): the units of this receipt that were still outstanding carry their cost, and it is
+        // shared by all the units of this receipt. Units beyond the ordered quantity in a later
+        // receipt therefore come at no cost, and the line's whole cost is booked exactly once.
+        const spread = (amount: Prisma.Decimal | null) =>
+          amount === null || lot.covered.equals(lot.qty) ? amount : amount.mul(lot.covered.div(lot.qty));
+
+        if (orderItem.partId !== null) {
+          // In this transaction, so the receipt, the new average cost and the stock change
+          // commit together with the order's own counters, or not at all (#370).
+          await createInventoryEntryWithinTx(tx, {
+            workspaceId: input.workspaceId,
+            partId: orderItem.partId,
+            entryType: "RECEIPT",
+            // Plain notation: the movement reads its quantity as a plain decimal (#456).
+            quantity: lot.qty.toFixed(),
+            toLocationId: locationId,
+            condition,
+            createdByUserId: input.createdByUserId,
+            unitCost: spread(cost.unitCost),
+            costCurrency: cost.costCurrency,
+            unitCostPrimary: spread(cost.unitCostPrimary),
+            unitGrossCostPrimary: spread(cost.unitGrossCostPrimary),
+            exchangeRate: cost.rate
+              ? { rate: cost.rate.rate, source: cost.rate.source, date: dayToDate(cost.rate.date) }
+              : null,
+            // The receipt names the item it received (#468).
+            purchaseOrderItemId: orderItem.id
           });
         }
+
+        if (lot.returnId !== null) {
+          await tx.purchaseOrderReturn.update({
+            where: { id: lot.returnId },
+            data: { awaitedQuantity: { decrement: lot.covered }, replacedQuantity: { increment: lot.covered } }
+          });
+        }
+      }
+
+      if (orderItem.partId !== null && !covered.isZero()) {
+        await tx.part.update({
+          where: { id: orderItem.partId },
+          data: { onOrderQty: { decrement: covered } }
+        });
       }
 
       await tx.purchaseOrderItem.update({
@@ -1927,21 +2016,18 @@ export async function receiveItems(input: {
       });
     }
 
-    const allItems = await tx.purchaseOrderItem.findMany({
-      where: { purchaseOrderId: input.orderId },
-      select: { quantity: true, receivedQuantity: true }
-    });
-
-    const allReceived = allItems.every((item) =>
-      new Prisma.Decimal(item.receivedQuantity).greaterThanOrEqualTo(
-        new Prisma.Decimal(item.quantity)
-      )
+    // Everything the order waited for has come. An order closed short and opened again for a
+    // replacement goes back to CLOSED: what it dropped then was never delivered (#423).
+    const receivedNow = new Map(receipts.map(({ orderItem, covered }) => [orderItem.id, covered]));
+    const allReceived = allOrderItems.every((item) =>
+      getItemOutstanding(item, replacementsByItem.get(item.id)).total.lessThanOrEqualTo(receivedNow.get(item.id) ?? 0)
     );
 
     if (allReceived) {
+      const closedShort = allOrderItems.some((item) => !item.undeliveredQuantity.isZero());
       await tx.purchaseOrder.update({
         where: { id: input.orderId },
-        data: { status: "RECEIVED", receivedAt: new Date() }
+        data: { status: closedShort ? "CLOSED" : "RECEIVED", receivedAt: new Date() }
       });
     }
 
@@ -1949,10 +2035,54 @@ export async function receiveItems(input: {
   }, LARGE_TRANSACTION_OPTIONS);
 }
 
+const NO_COST: ReturnedCost = {
+  unitCost: null,
+  costCurrency: null,
+  unitCostPrimary: null,
+  unitGrossCostPrimary: null
+};
+
+type ReceiptLot = {
+  /** The return whose replacements these are; null for ordered pieces. */
+  returnId: string | null;
+  qty: Prisma.Decimal;
+  /** How many of them were expected; the rest is an over-delivery. */
+  covered: Prisma.Decimal;
+};
+
+/**
+ * What a received quantity is made of (#423): first the ordered pieces still to come, then the
+ * replacements of each return, oldest first. Pieces beyond all of that join the last of them, whose
+ * cost they share (#408).
+ */
+function splitReceipt(
+  quantity: Prisma.Decimal,
+  orderedOutstanding: Prisma.Decimal,
+  returns: Array<{ id: string; awaitedQuantity: Prisma.Decimal }>
+): ReceiptLot[] {
+  const lots: ReceiptLot[] = [];
+  let left = quantity;
+  const expected = [
+    { returnId: null, quantity: orderedOutstanding },
+    ...returns.map((row) => ({ returnId: row.id, quantity: row.awaitedQuantity }))
+  ];
+  for (const { returnId, quantity: due } of expected) {
+    const covered = Prisma.Decimal.min(left, due);
+    if (covered.lessThanOrEqualTo(0)) continue;
+    lots.push({ returnId, qty: covered, covered });
+    left = left.minus(covered);
+  }
+  const last = lots.at(-1);
+  if (!last) return [{ returnId: null, qty: quantity, covered: new Prisma.Decimal(0) }];
+  last.qty = last.qty.plus(left);
+  return lots;
+}
+
 /**
  * Ends an ordered order after a partial delivery (the owner, 2026-12-16, #408): what was not
  * delivered leaves On order, nothing more can be received, and the order is CLOSED with what it
- * delivered. An order with nothing received is cancelled instead (`cancelOrder`).
+ * delivered. That includes replacements that never came: their returns stop waiting for them (#423).
+ * An order with nothing received is cancelled instead (`cancelOrder`).
  */
 export async function closeOrder(input: { workspaceId: string; orderId: string }) {
   await workspaceDb(input.workspaceId).$transaction(async (tx) => {
@@ -1965,17 +2095,27 @@ export async function closeOrder(input: { workspaceId: string; orderId: string }
 
     const items = await tx.purchaseOrderItem.findMany({
       where: { purchaseOrderId: input.orderId, partId: { not: null } },
-      select: { partId: true, quantity: true, receivedQuantity: true }
+      select: { id: true, partId: true, quantity: true, receivedQuantity: true, undeliveredQuantity: true }
     });
+    const replacementsByItem = sumReplacements(await getOrderReturns(tx, input));
     const undelivered = items
       .map((item) => ({
         partId: item.partId,
-        quantity: Prisma.Decimal.max(new Prisma.Decimal(item.quantity).minus(item.receivedQuantity), 0)
+        quantity: getItemOutstanding(item, replacementsByItem.get(item.id)).total
       }))
       .filter((item) => !item.quantity.isZero());
     for (const [partId, delta] of sumQtyByPartId(undelivered)) {
       await tx.part.update({ where: { id: partId }, data: { onOrderQty: { decrement: delta } } });
     }
+
+    await tx.purchaseOrderReturn.updateMany({
+      where: {
+        workspaceId: input.workspaceId,
+        purchaseOrderItem: { purchaseOrderId: input.orderId },
+        awaitedQuantity: { gt: 0 }
+      },
+      data: { awaitedQuantity: 0 }
+    });
 
     await tx.purchaseOrder.update({
       where: { id: input.orderId },
@@ -2440,7 +2580,7 @@ export async function lockPurchaseOrder(tx: Prisma.TransactionClient, workspaceI
  * requests on two orders that hold the same parts in a different item order then wait for each
  * other instead of deadlocking.
  */
-async function lockOrderParts(tx: Prisma.TransactionClient, workspaceId: string, orderId: string) {
+export async function lockOrderParts(tx: Prisma.TransactionClient, workspaceId: string, orderId: string) {
   const rows = await tx.$queryRaw<Array<{ partId: string }>>`
     SELECT i."partId" AS "partId"
     FROM "PurchaseOrderItem" i
@@ -2517,7 +2657,7 @@ async function assertItemBelongsToOrder(workspaceId: string, orderId: string, it
  * Only a divisible part is ordered in fractions (#461, the owner's Q12): a fraction of a part that is
  * not is `fractional-quantity-not-allowed`. A free-text item (no part) takes any quantity.
  */
-function assertQuantityFitsPart(quantity: Prisma.Decimal, part: { divisible: boolean } | null) {
+export function assertQuantityFitsPart(quantity: Prisma.Decimal, part: { divisible: boolean } | null) {
   if (part && !part.divisible && !quantity.isInteger()) {
     throw new Error("fractional-quantity-not-allowed");
   }
@@ -2594,7 +2734,7 @@ async function assertAdditionalCostsEditable(workspaceId: string, orderId: strin
   assertOrderOpen(status);
 }
 
-function parseQuantity(rawValue: string) {
+export function parseQuantity(rawValue: string) {
   const normalized = rawValue.trim();
   if (!normalized) throw new Error("missing-required-fields");
 
@@ -2712,7 +2852,7 @@ function parseTaxRate(rawValue: string) {
   return rate;
 }
 
-function normalizeOptionalText(value?: string | null) {
+export function normalizeOptionalText(value?: string | null) {
   const normalized = value?.trim();
   return normalized ? normalized : null;
 }

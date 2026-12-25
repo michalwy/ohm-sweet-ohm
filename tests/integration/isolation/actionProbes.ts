@@ -988,6 +988,15 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
         }
       ]
     ),
+    returnItemForWorkspace: probe(purchaseOrderActions.returnItemForWorkspace, ({ id }, workspaceSlug) => [
+      {
+        workspaceSlug,
+        orderId: id("receivedOrderId"),
+        itemId: id("receivedItemId"),
+        quantity: "1",
+        locationId: id("receivedLocationId")
+      }
+    ]),
     closeOrderForWorkspace: probe(purchaseOrderActions.closeOrderForWorkspace, ({ id }, workspaceSlug) => [
       { workspaceSlug, orderId: id("orderedOrderId") }
     ]),

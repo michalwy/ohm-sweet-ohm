@@ -73,7 +73,7 @@ const openRows = (order, { choices = [], defaultLocationId = null } = {}) => {
   const allowed = new Set(choices.map((location) => location.id));
 
   return (order?.items ?? [])
-    .map((item) => ({ item, open: subtract(item.quantity, item.receivedQuantity) }))
+    .map((item) => ({ item, open: item.outstandingQuantity }))
     .filter(({ open }) => open !== "0")
     .map(({ item, open }) => {
       const preferred =

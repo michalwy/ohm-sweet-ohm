@@ -29,6 +29,7 @@ import {
   updateOrderItem,
   updatePurchaseOrder
 } from "@/server/purchase-orders/purchaseOrderMutations";
+import { returnItem } from "@/server/purchase-orders/purchaseOrderReturns";
 import {
   addAdditionalCostOperation,
   addPurchaseOrderItemOperation,
@@ -44,6 +45,7 @@ import {
   lookupSupplierItemOperation,
   markPurchaseOrderOrderedOperation,
   receivePurchaseOrderItemsOperation,
+  returnPurchaseOrderItemOperation,
   removePurchaseOrderItemOperation,
   revertPurchaseOrderToDraftOperation,
   closePurchaseOrderOperation,
@@ -355,6 +357,22 @@ export const receivePurchaseOrderItemsImplementation = implementOperation(
     });
 
     return { overDeliveries, purchaseOrder: await readPurchaseOrder(actor, input.orderId) };
+  }
+);
+
+export const returnPurchaseOrderItemImplementation = implementOperation(
+  returnPurchaseOrderItemOperation,
+  async (actor, input) => {
+    const { requestId, ...request } = input;
+    await returnItem({
+      ...request,
+      workspaceId: actor.workspace.id,
+      createdByUserId: actor.user.id,
+      // Returned once per request id (#469).
+      once: { requestId, operation: returnPurchaseOrderItemOperation.name, request }
+    });
+
+    return readPurchaseOrder(actor, input.orderId);
   }
 );
 

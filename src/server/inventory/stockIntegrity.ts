@@ -23,7 +23,10 @@ import { workspaceDb } from "@/server/db/prisma";
  *   one and adds to the other. What is left of `quantity` is not stated and is never stored, so it
  *   is listed only when it is below zero.
  * - `Part.onOrderQty` — what is still to come on ordered purchase orders: per item of an `ORDERED`
- *   order, its quantity minus what was received, never below zero.
+ *   order, its quantity minus what was received, never below zero, plus the replacements it waits for
+ *   (#423). Received replacements do not count as received of the ordered quantity, and what an order
+ *   closed short had left undelivered before a return opened it again is not expected any more
+ *   (`src/server/purchase-orders/orderProgress.ts`).
  * - `Part.plannedQty` — what is planned but not ordered: shopping list items not yet put on an
  *   order, items of `DRAFT` purchase orders, and the target quantity of `ALLOCATING` builds of a
  *   design that has the part as its output.
@@ -99,6 +102,7 @@ const NUMBER_COLUMNS: ReadonlyArray<{
     columns: [
       "quantity",
       "receivedQuantity",
+      "undeliveredQuantity",
       "unitPrice",
       "unitGrossPrice",
       "lineNetValue",
@@ -109,6 +113,11 @@ const NUMBER_COLUMNS: ReadonlyArray<{
     ],
     workspace: 'o."workspaceId"',
     join: 'JOIN "PurchaseOrder" o ON o."id" = t."purchaseOrderId"'
+  },
+  {
+    table: "PurchaseOrderReturn",
+    columns: ["quantity", "awaitedQuantity", "replacedQuantity"],
+    workspace: 't."workspaceId"'
   },
   {
     table: "PurchaseOrderAdditionalCost",
@@ -280,10 +289,21 @@ export async function getStockIntegrityReport(
         WHERE TRUE ${inWorkspace(Prisma.sql`e."workspaceId"`)}
         GROUP BY e."partId"
       ),
+      returned AS (
+        SELECT r."purchaseOrderItemId" AS "itemId", SUM(r."awaitedQuantity") AS awaited,
+               SUM(r."replacedQuantity") AS replaced
+        FROM "PurchaseOrderReturn" r
+        WHERE TRUE ${inWorkspace(Prisma.sql`r."workspaceId"`)}
+        GROUP BY r."purchaseOrderItemId"
+      ),
       on_order AS (
-        SELECT i."partId", SUM(GREATEST(i."quantity" - i."receivedQuantity", 0)) AS q
+        SELECT i."partId", SUM(
+                 GREATEST(i."quantity" - i."undeliveredQuantity" - i."receivedQuantity" + COALESCE(r.replaced, 0), 0)
+                 + COALESCE(r.awaited, 0)
+               ) AS q
         FROM "PurchaseOrderItem" i
         JOIN "PurchaseOrder" o ON o."id" = i."purchaseOrderId"
+        LEFT JOIN returned r ON r."itemId" = i."id"
         WHERE o."status" = 'ORDERED' AND i."partId" IS NOT NULL ${inWorkspace(Prisma.sql`o."workspaceId"`)}
         GROUP BY i."partId"
       ),
@@ -460,7 +480,11 @@ export async function getStockIntegrityReport(
         AND EXISTS (SELECT 1 FROM "PurchaseOrderItem" i WHERE i."purchaseOrderId" = o."id")
         AND NOT EXISTS (
           SELECT 1 FROM "PurchaseOrderItem" i
-          WHERE i."purchaseOrderId" = o."id" AND i."receivedQuantity" < i."quantity"
+          LEFT JOIN "PurchaseOrderReturn" r ON r."purchaseOrderItemId" = i."id"
+          WHERE i."purchaseOrderId" = o."id"
+          GROUP BY i."id"
+          HAVING i."receivedQuantity" - COALESCE(SUM(r."replacedQuantity"), 0) < i."quantity" - i."undeliveredQuantity"
+            OR COALESCE(SUM(r."awaitedQuantity"), 0) > 0
         )
         ${inWorkspace(Prisma.sql`o."workspaceId"`)}
       ORDER BY o."createdAt", o."id"

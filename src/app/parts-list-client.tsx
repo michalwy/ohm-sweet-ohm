@@ -362,6 +362,7 @@ type Copy = {
   historyColExchangeRate: string;
   historyRateManual: string;
   historyColSource: string;
+  historyReturnedTo: string;
   poHistory: string;
   noPurchaseOrders: string;
   poHistoryColOrder: string;
