@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { ShoppingListsClient } from "@/app/shopping-lists-client";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
@@ -11,6 +12,7 @@ import { getShoppingLists } from "@/server/shopping-lists/shoppingListMutations"
 export const dynamic = "force-dynamic";
 
 const copy = {
+  ...partLifecycleCopy,
   newList: "New list",
   newListTitle: "New shopping list",
   editListTitle: "Edit shopping list",

@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { PartsListClient } from "@/app/parts-list-client";
 import { workspacePages } from "@/app/workspace-pages";
 import { actorHasPermission } from "@/server/access-control/actor";
@@ -52,12 +53,7 @@ const copy = {
   lifecycleUnknown: "Unknown",
   lifecycleAny: "Any",
   invalidLifecycleStatus: "Choose a lifecycle status from the list.",
-  lifecycleStatusLabels: {
-    ACTIVE: "Active",
-    NRND: "Not recommended for new designs",
-    LAST_TIME_BUY: "Last time buy",
-    OBSOLETE: "Obsolete"
-  },
+  ...partLifecycleCopy,
   replacedBy: "Replaced by",
   replaces: "Replaces",
   replacedByPlaceholder: "Search a part that replaces this one",
@@ -68,11 +64,6 @@ const copy = {
   replacementNotChosen: "Choose a part from the list, or leave the field empty.",
   invalidReplacementPart: "Choose a part of this workspace as the replacement.",
   partReplacementLoop: "A part cannot replace itself, directly or through other parts.",
-  lifecycleBadgeLabels: {
-    NRND: "NRND",
-    LAST_TIME_BUY: "Last time buy",
-    OBSOLETE: "Obsolete"
-  },
   divisibleHint:
     "Takes fractional quantities in stock, BOMs and builds (e.g. 0.5 m of wire). New parts follow the unit's default.",
   partHasFractionalStock:

@@ -112,6 +112,13 @@ warning in the BOM table, in the shortage analysis and on the build's allocation
 pin a current part instead (or unarchive the part). Through the API and MCP the pinned part
 carries `isArchived`, and a shortage line carries `pinnedPartArchived`.
 
+### Parts Going Out Of Production
+
+A line pinned to a part that is not recommended for new designs, in its last time buy or obsolete
+shows the part's [lifecycle status](parts.md#lifecycle-status) beside it in the BOM table. It is the
+status the part has now, and information only: the line still matches the part, and shortage analysis
+and builds work as before. Through the API and MCP the pinned part carries `lifecycleStatus`.
+
 ### Live Match Preview
 
 While editing a line item, a preview lists the inventory parts that satisfy the current

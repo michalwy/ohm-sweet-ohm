@@ -49,6 +49,7 @@ import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { PurchaseOrderPlatformInput, usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
 import { PartPickerCombobox, type PartPickerOption } from "@/app/part-picker-combobox";
+import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import type {
   PurchaseOrderAdditionalCost,
   PurchaseOrderDetail,
@@ -350,7 +351,7 @@ function InlineLineTotalCell({
 }
 
 
-type Copy = {
+type Copy = PartLifecycleCopy & {
   newOrder: string;
   newOrderTitle: string;
   editOrderTitle: string;
@@ -1998,8 +1999,13 @@ export function PurchaseOrdersClient({
                             <td className="px-3 py-2">
                               {item.partId ? (
                                 <>
-                                  <div className="font-medium text-[var(--color-text-primary)]">
+                                  <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
                                     <PartLink partId={item.partId} name={item.partCatalogNumber ?? item.partId} />
+                                    <PartLifecycleBadge
+                                      badgeLabels={copy.lifecycleBadgeLabels}
+                                      labels={copy.lifecycleStatusLabels}
+                                      status={item.partLifecycleStatus}
+                                    />
                                   </div>
                                   <div className="text-xs text-[var(--color-text-muted)]">{item.manufacturerName}</div>
                                 </>

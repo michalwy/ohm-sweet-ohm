@@ -4,6 +4,7 @@ import { z } from "zod";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
+import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
 
 /**
  * Purchase orders in the API and MCP (#282). Pure, so unit tests and the OpenAPI document can load
@@ -61,7 +62,7 @@ const priceSchema = z
 const taxRateSchema = z
   .string()
   .regex(DECIMAL_PATTERN)
-  .describe("A tax rate in percent, 0 or more and below 100, as a decimal string, e.g. \"23\".");
+  .describe("Tax rate in percent, from 0 to below 100, as a decimal string, e.g. \"23\".");
 
 const currencySchema = z
   .string()
@@ -72,7 +73,7 @@ const optionalText = (description: string) =>
   z
     .string()
     .nullable()
-    .describe(`${description} Surrounding spaces are trimmed; empty or null clears it.`);
+    .describe(`${description} Trimmed; empty or null clears it.`);
 
 const totalsShape = {
   totalNetValue: z.string().nullable().describe("Net total of the priced items and additional costs, in the order's currency."),
@@ -115,6 +116,7 @@ export const purchaseOrderItemSchema = z.object({
   partCatalogNumber: z.string().nullable().describe("Catalog number."),
   partDescription: z.string().nullable().describe("The part's description."),
   manufacturerName: z.string().nullable().describe("The part's manufacturer."),
+  partLifecycleStatus: partLifecycleStatusSchema,
   description: z.string().nullable().describe("A free-text item's description."),
   sourceShoppingListItemId: z
     .string()

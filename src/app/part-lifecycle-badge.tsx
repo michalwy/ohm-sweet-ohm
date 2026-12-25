@@ -2,6 +2,26 @@ import { isPartLifecycleWarning, type PartLifecycleStatus } from "@/lib/partLife
 
 export type PartLifecycleBadgeLabels = Record<Exclude<PartLifecycleStatus, "ACTIVE">, string>;
 
+export type PartLifecycleCopy = {
+  lifecycleStatusLabels: Record<PartLifecycleStatus, string>;
+  lifecycleBadgeLabels: PartLifecycleBadgeLabels;
+};
+
+/** The statuses' names, the same on every page that marks a part (#634). */
+export const partLifecycleCopy: PartLifecycleCopy = {
+  lifecycleStatusLabels: {
+    ACTIVE: "Active",
+    NRND: "Not recommended for new designs",
+    LAST_TIME_BUY: "Last time buy",
+    OBSOLETE: "Obsolete"
+  },
+  lifecycleBadgeLabels: {
+    NRND: "NRND",
+    LAST_TIME_BUY: "Last time buy",
+    OBSOLETE: "Obsolete"
+  }
+};
+
 /**
  * The mark of a part that is not recommended for new designs, in its last time buy or obsolete
  * (#628). An active part and one whose status is unknown carry none, so the mark stands out.

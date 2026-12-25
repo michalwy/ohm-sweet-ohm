@@ -3,6 +3,7 @@ import { z } from "zod";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
+import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
 
 /**
  * Shopping lists in the API and MCP (#281). Pure, so unit tests and the OpenAPI document can load
@@ -28,7 +29,7 @@ const quantitySchema = z
 const descriptionSchema = z
   .string()
   .nullable()
-  .describe("Free-text note; surrounding spaces are trimmed, and empty or null clears it.");
+  .describe("Free-text note, trimmed; empty or null clears it.");
 
 export const shoppingListSummarySchema = linkedRecord("shopping-list", z.object({
   id: z.string().describe("The shopping list's id."),
@@ -49,6 +50,7 @@ export const shoppingListItemSchema = z.object({
   partCatalogNumber: z.string().describe("Catalog number."),
   partDescription: z.string().nullable().describe("The part's description."),
   manufacturerName: z.string().describe("The part's manufacturer."),
+  partLifecycleStatus: partLifecycleStatusSchema,
   quantity: z.string().describe("How many to buy, as a decimal string."),
   description: z.string().nullable().describe("The item's note; null when unset."),
   orderedInPurchaseOrderId: z

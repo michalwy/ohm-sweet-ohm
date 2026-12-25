@@ -42,6 +42,7 @@ import type {
 import type { ShoppingListSortBy } from "@/server/shopping-lists/shoppingListMutations";
 import type { ListPage } from "@/server/pagination";
 import { PartPickerCombobox } from "@/app/part-picker-combobox";
+import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import {
   closeDialog,
   DeleteConfirmationDialog,
@@ -72,7 +73,7 @@ import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { DateDisplay } from "@/app/date-display";
 
 
-type Copy = {
+type Copy = PartLifecycleCopy & {
   newList: string;
   newListTitle: string;
   editListTitle: string;
@@ -974,6 +975,11 @@ export function ShoppingListsClient({
                                 <PartLink partId={item.partId} name={item.partCatalogNumber} />
                               </span>
                               <span className="text-[var(--color-text-muted)]">{item.manufacturerName}</span>
+                              <PartLifecycleBadge
+                                badgeLabels={copy.lifecycleBadgeLabels}
+                                labels={copy.lifecycleStatusLabels}
+                                status={item.partLifecycleStatus}
+                              />
                               {item.orderedInPurchaseOrderId ? (
                                 <span className="rounded-full bg-[var(--color-success-soft)] px-2 py-0.5 text-xs font-medium text-[var(--color-success)]">
                                   {item.orderedInPurchaseOrderNumber

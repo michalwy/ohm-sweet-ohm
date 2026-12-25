@@ -58,10 +58,11 @@ import { ListTable } from "@/app/list-table";
 import { useDesignsQuery } from "@/app/use-designs-query";
 import { DetailPanel, useDetailsPanelWidth } from "@/app/detail-panel";
 import { BomLineItemDialog } from "@/app/bom-line-item-dialog";
+import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { DateDisplay } from "@/app/date-display";
 import { ShortagePanel } from "@/app/shortage-panel";
 
-type Copy = {
+type Copy = PartLifecycleCopy & {
   configureList: string;
   visibleColumns: string;
   newDesign: string;
@@ -946,6 +947,11 @@ export function DesignsClient({
                             <span className="font-mono">
                               {copy.pinnedLabel}: {item.pinnedPart.catalogNumber}
                             </span>
+                            <PartLifecycleBadge
+                              badgeLabels={copy.lifecycleBadgeLabels}
+                              labels={copy.lifecycleStatusLabels}
+                              status={item.pinnedPart.lifecycleStatus}
+                            />
                             {item.pinnedPart.isArchived ? (
                               <span className="rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
                                 {copy.pinnedPartArchived}

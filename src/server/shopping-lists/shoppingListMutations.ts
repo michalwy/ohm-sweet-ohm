@@ -14,6 +14,7 @@ import {
   lockShoppingList,
   lockShoppingListItems
 } from "@/server/shopping-lists/shoppingListLocks";
+import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import {
   estimateShoppingListLines,
@@ -34,6 +35,8 @@ export type ShoppingListItem = {
   partCatalogNumber: string;
   partDescription: string | null;
   manufacturerName: string;
+  /** The part's status now, not when it was added (#634). */
+  partLifecycleStatus: PartLifecycleStatus | null;
   quantity: string;
   description: string | null;
   orderedInPurchaseOrderId: string | null;
@@ -282,6 +285,7 @@ export async function getShoppingListDetail(
             select: {
               catalogNumber: true,
               description: true,
+              lifecycleStatus: true,
               manufacturer: { select: { name: true } }
             }
           },
@@ -329,6 +333,7 @@ export async function getShoppingListDetail(
       partCatalogNumber: item.part.catalogNumber,
       partDescription: item.part.description,
       manufacturerName: item.part.manufacturer.name,
+      partLifecycleStatus: item.part.lifecycleStatus,
       // Plain notation (never 1e-8), so a form that sends it back sends a plain decimal (#456).
       quantity: item.quantity.toFixed(),
       description: item.description,

@@ -5,6 +5,7 @@ import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
 import { supplierMatchingInputSchema } from "@/server/integrations/supplierOperations";
 import { partArchivedFilters } from "@/server/parts/partArchivedFilters";
+import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
 import { PART_LIFECYCLE_STATUSES, partLifecycleFilters } from "@/lib/partLifecycle";
 
 /**
@@ -245,7 +246,7 @@ const partWriteFields = {
     .string()
     .nullable()
     .describe("Minimum stock, a decimal string ≥ 0, whole unless divisible; null for none."),
-  lifecycleStatus: z.enum(PART_LIFECYCLE_STATUSES).nullable().describe("null for unknown."),
+  lifecycleStatus: partLifecycleStatusSchema,
   replacedById: z
     .string()
     .nullable()
