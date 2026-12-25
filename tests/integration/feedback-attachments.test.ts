@@ -119,10 +119,10 @@ describe("feedback attachments (#515)", () => {
     );
 
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true });
 
     const row = await findReport(message);
     assert.ok(row);
+    assert.deepEqual(await response.json(), { ok: true, reportId: row.id }, "the way to the report (#653)");
     assert.equal(row.userId, reporter.userId, "the session's user is the reporter");
 
     const report = await getFeedbackReport(row.id);

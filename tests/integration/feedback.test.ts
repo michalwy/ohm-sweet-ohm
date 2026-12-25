@@ -11,6 +11,7 @@ import { prisma } from "./ownerPrisma";
 import { adminListFeedbackImplementation } from "../../src/server/feedback/feedbackApi";
 import { notifyNewFeedback } from "../../src/server/feedback/feedbackNotify";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
+import { cleanFeedbackContext } from "../../src/server/feedback/feedbackPolicy";
 import { getFeedbackReport, listFeedbackReports, submitFeedback } from "../../src/server/feedback/feedbackReports";
 import { setRateLimitNamespace } from "../../src/server/db/rateLimits";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
@@ -102,6 +103,30 @@ describe("in-app feedback (#325)", () => {
     const row = await findReport(message);
     assert.equal(row.workspaceId, null);
     assert.equal(row.userId, owner.id);
+  });
+
+  test("a page's address is stored as the form showed it, and its sender gets the way to the report", async () => {
+    const { owner } = await createApiTestWorkspace("feedback-shown");
+
+    for (const path of [
+      "/w/lab/parts?q=resistor&selectedPartId=p1&brand-new=s3cr3t#top",
+      `/w/lab/parts?q=${encodeURIComponent("ł".repeat(400))}&token=s3cr3t`
+    ]) {
+      const message = `Shown ${uniqueSuffix()}`;
+      const shown = cleanFeedbackContext({ path, language: "pl", viewport: { width: 1280, height: 800 } });
+      const sent = await submitFeedback({
+        userId: owner.id,
+        clientKey: "x",
+        submission: { kind: "problem", message, context: shown }
+      });
+
+      const row = await findReport(message);
+      const { path: shownPath, ...shownRest } = shown;
+      assert.deepEqual(sent, { id: row.id });
+      assert.ok(shownPath && !shownPath.includes("s3cr3t"));
+      assert.equal(row.path, shownPath);
+      assert.deepEqual(row.context, JSON.parse(JSON.stringify(shownRest)));
+    }
   });
 
   test("an anonymous report is saved without a reporter or workspace, and returns nothing", async () => {

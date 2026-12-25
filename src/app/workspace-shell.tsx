@@ -3,8 +3,7 @@ import type { ReactNode } from "react";
 
 import { signOut } from "@/server/auth/actions";
 import { feedbackCopy } from "@/app/feedback/feedback-copy";
-import { FeedbackButton } from "@/app/feedback/feedback-dialog";
-import { ReportIssueLink } from "@/app/feedback/report-issue-link";
+import { SendFeedback } from "@/app/feedback/send-feedback";
 import { NavIcon } from "@/app/nav-icons";
 import { SidebarCollapseButton, SidebarItem, SidebarThemeButton } from "@/app/sidebar";
 import { sidebarButtonClass, sidebarLabelClass } from "@/app/sidebar-classes";
@@ -72,19 +71,15 @@ export function WorkspaceShell({
               <ThemeToggle />
             </div>
             <SidebarThemeButton />
+            <SendFeedback variant="sidebar" workspace={{ slug: workspaceSlug, name: workspaceName }} />
             {isFeedbackEnabled() ? (
-              <>
-                <FeedbackButton signedIn variant="sidebar" workspaceSlug={workspaceSlug} />
-                <SidebarItem label={feedbackCopy.myFeedback}>
-                  <Link className={sidebarButtonClass} href="/feedback">
-                    <NavIcon name="inbox" />
-                    <span className={sidebarLabelClass}>{feedbackCopy.myFeedback}</span>
-                  </Link>
-                </SidebarItem>
-              </>
-            ) : (
-              <ReportIssueLink variant="sidebar" />
-            )}
+              <SidebarItem label={feedbackCopy.myFeedback}>
+                <Link className={sidebarButtonClass} href="/feedback">
+                  <NavIcon name="inbox" />
+                  <span className={sidebarLabelClass}>{feedbackCopy.myFeedback}</span>
+                </Link>
+              </SidebarItem>
+            ) : null}
             <SidebarItem label={copy.userGuide}>
               <Link
                 className={sidebarButtonClass}

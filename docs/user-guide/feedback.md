@@ -24,16 +24,22 @@ The rest of this page describes an installation where it is on.
 
 ## Where to find it
 
-- In a workspace: **Send feedback** in the sidebar, under your email and the theme switch.
+- In a workspace: **Send feedback** in the sidebar, under your email and the theme switch; on a
+  build's printed lists, at the top of the page (it is not printed).
 - On the **Workspaces** screen: the small **Send feedback** link at the bottom right.
+- On **My feedback**, and at the top of every page of **Instance administration**.
+- On the pages where you join or create a workspace or connect an app: the small link under the text.
 - Not signed in: the small **Send feedback** link at the bottom of the **Sign in** and **Create
   account** pages, so you can report a problem with signing in too.
 
 ## Sending a report
 
-Choose what it is — **A problem**, **An idea** or **A question** — write your message (up to 4000
-characters) and press **Send**. For a problem, say what you did, what you expected and what
-happened instead.
+Choose what it is — **Problem**, **Idea** or **Question** — write your message (up to 4000
+characters) and press **Send**. For a problem, say what you did, what you expected, and what
+happened. When you are signed in, the confirmation has a link to your report.
+
+When a report is refused — a file is too large, there are too many, or you have sent too much
+in a short time — the form says why, and your text and files stay in it.
 
 ## What is attached
 
@@ -42,8 +48,8 @@ automatically: the page you were on (of the values in its address only filters a
 record are kept, any other is replaced by `[redacted]`), the app version, your browser, the window
 size, your browser's language and time zone, the theme, your computer's clock, the page's last few script errors, and — when you
 are signed in — your account and the workspace you are in. **Show what is attached** in the dialog
-shows the context exactly as it will be sent, apart from your account and the app version, which
-the server adds.
+shows all of it as it is kept, with what the server adds: your account, the workspace and the app
+version. The page's address is cleaned in your browser, before anything is sent.
 
 ## From an assistant (MCP)
 
@@ -56,7 +62,7 @@ account. See [API and MCP](api-and-mcp.md#what-is-available).
 ## Attaching files
 
 A screenshot often says more than a description: add up to **5 files** under **Files** in the
-dialog, at most **10 MB each** and **20 MB together**. Files can be attached only when you are
+dialog, or **paste** a screenshot or a file anywhere in the form; at most **10 MB each** and **20 MB together**. Files can be attached only when you are
 **signed in**; a report sent from the sign-in or sign-up page is text only. Only the instance's
 administrator can open them. A picture (PNG, JPEG, WebP or GIF) is shown to them as a picture; any
 other file is only downloaded.
@@ -80,8 +86,7 @@ instance takes at most 20 reports an hour from people who are not signed in.
 ## Following your feedback
 
 What you send **signed in** is listed under **My feedback** — in the workspace sidebar under
-**Send feedback**, on the **Workspaces** screen, and in the confirmation after sending. A report sent
-without signing in cannot be followed.
+**Send feedback**, and on the **Workspaces** screen. A report sent without signing in cannot be followed.
 
 The list has the report (the start of your message, and when you sent it), its kind, its status and
 its last change, with the newest activity first; a click anywhere in a row opens the report. A report

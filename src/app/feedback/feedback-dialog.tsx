@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 
 import {
@@ -15,6 +16,7 @@ import {
 } from "@/app/dialog-shell";
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
 import { linkButtonClass, solidButtonClass } from "@/app/feedback/feedback-entry-classes";
+import { pastedFiles } from "@/app/feedback/pasted-files";
 import { NavIcon } from "@/app/nav-icons";
 import { SidebarItem } from "@/app/sidebar";
 import { sidebarButtonClass, sidebarLabelClass } from "@/app/sidebar-classes";
@@ -26,6 +28,7 @@ import {
   formatFileSize
 } from "@/server/feedback/feedbackAttachmentPolicy";
 import {
+  cleanFeedbackContext,
   FEEDBACK_KINDS,
   FEEDBACK_MESSAGE_MAX,
   FEEDBACK_RECENT_ERRORS_MAX,
@@ -34,7 +37,7 @@ import {
 
 /**
  * "Send feedback" (#325): a button that opens a dialog for a remark, with diagnostic context
- * attached automatically. `variant` picks the entry point's look: `sidebar` in the workspace
+ * attached automatically. Pages render it through `SendFeedback` (`send-feedback.tsx`). `variant` picks the entry point's look: `sidebar` in the workspace
  * sidebar, `link` as a discreet text link on pages anonymous visitors see (sign-in, sign-up),
  * `button` on the reporter's own feedback pages.
  */
@@ -67,10 +70,11 @@ function listenForErrors() {
   });
 }
 
+/** The context as it is stored (#653), so that what the form shows is what is kept and sent. */
 function collectContext() {
   const root = document.documentElement;
 
-  return {
+  return cleanFeedbackContext({
     path: `${window.location.pathname}${window.location.search}`,
     userAgent: navigator.userAgent,
     language: navigator.language,
@@ -79,7 +83,7 @@ function collectContext() {
     clientTime: new Date().toISOString(),
     viewport: { width: window.innerWidth, height: window.innerHeight },
     recentErrors: [...recentErrors]
-  };
+  });
 }
 
 /** A report with files goes to the upload route (#515): server actions take at most 1 MB. */
@@ -102,21 +106,28 @@ async function sendWithFiles(submission: object, files: File[]): Promise<SubmitF
 const fieldClass =
   "min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]";
 
+export type FeedbackEntryProps = {
+  variant: "sidebar" | "link" | "button";
+  label?: string;
+  /** What an empty form starts with. */
+  initialMessage?: string;
+};
+
 export function FeedbackButton({
   variant,
   label = copy.open,
   initialMessage = "",
   workspaceSlug,
-  signedIn = false
-}: {
-  variant: "sidebar" | "link" | "button";
-  label?: string;
-  /** What an empty form starts with. */
-  initialMessage?: string;
+  signedIn = false,
+  addedByServer
+}: FeedbackEntryProps & {
   workspaceSlug?: string;
   /** A signed-in reporter can follow the report in My feedback (#514) and attach files (#536). */
   signedIn?: boolean;
+  /** What the server adds to the report by itself, shown with the rest (#653). */
+  addedByServer: { account?: string; workspace?: string; appVersion: string };
 }) {
+  const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const kindId = useId();
@@ -127,7 +138,9 @@ export function FeedbackButton({
   const [message, setMessage] = useState("");
   const [context, setContext] = useState<ReturnType<typeof collectContext> | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  /** Set once the report is saved; `reportId` for a signed-in reporter, who can open it. */
+  const [sent, setSent] = useState<{ reportId?: string } | null>(null);
+  const [isOpen, setIsOpen] = useState(false);
 
   useEffect(listenForErrors, []);
 
@@ -143,7 +156,8 @@ export function FeedbackButton({
         return;
       }
 
-      setSent(true);
+      setSent({ reportId: result.reportId });
+      setKind("problem");
       setMessage("");
       setFiles([]);
     },
@@ -151,12 +165,12 @@ export function FeedbackButton({
   });
 
   function open() {
-    setKind("problem");
     setErrorMsg(null);
-    setSent(false);
+    setSent(null);
     setMessage((current) => (current.trim() === "" ? initialMessage : current));
     setContext(collectContext());
     openDialog(dialogRef.current);
+    setIsOpen(true);
   }
 
   function close() {
@@ -164,6 +178,30 @@ export function FeedbackButton({
       closeDialog(dialogRef.current);
     }
   }
+
+  const takesPaste = isOpen && !sent && !mutation.isPending;
+
+  // On the document, not on the form (#653): with no field in focus a paste goes to the page's body.
+  useEffect(() => {
+    if (!takesPaste) return;
+
+    function handlePaste(event: ClipboardEvent) {
+      const pasted = pastedFiles(event.clipboardData);
+
+      if (pasted.length === 0) return;
+
+      event.preventDefault();
+
+      if (signedIn) {
+        setFiles((current) => [...current, ...pasted]);
+      } else {
+        setErrorMsg(copy.errors["feedback-attachments-sign-in"]);
+      }
+    }
+
+    document.addEventListener("paste", handlePaste);
+    return () => document.removeEventListener("paste", handlePaste);
+  }, [takesPaste, signedIn]);
 
   const filesError = attachmentLimitError(files.map((file) => file.size));
   const canSend =
@@ -191,18 +229,28 @@ export function FeedbackButton({
         title={copy.title}
         titleId={titleId}
         widthClassName="w-[min(36rem,calc(100vw-3rem))]"
+        onClose={() => {
+          setIsOpen(false);
+          // The reporter's own list shows the new report; elsewhere there is nothing to renew.
+          if (sent && variant === "button") router.refresh();
+        }}
         onCloseClick={close}
       >
         {sent ? (
           <>
             <DialogBody>
               <p className="text-sm leading-6 text-[var(--color-text-secondary)]">
-                {signedIn ? (
+                {sent.reportId ? (
                   <>
                     {copy.sentFollow}{" "}
-                    <Link className="font-medium underline underline-offset-2" href="/feedback">
-                      {copy.myFeedback}
+                    <Link
+                      className="font-medium underline underline-offset-2"
+                      href={`/feedback/${sent.reportId}`}
+                      onClick={() => closeDialog(dialogRef.current)}
+                    >
+                      {copy.sentFollowLink}
                     </Link>
+                    .
                   </>
                 ) : (
                   copy.sent
@@ -305,7 +353,7 @@ export function FeedbackButton({
                     <details className="mt-1">
                       <summary className="cursor-pointer select-none">{copy.contextDetails}</summary>
                       <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-[var(--color-bg-subtle)] p-2 font-mono text-[11px] whitespace-pre-wrap break-all">
-                        {JSON.stringify(context, null, 2)}
+                        {JSON.stringify({ ...context, ...addedByServer }, null, 2)}
                       </pre>
                     </details>
                   ) : null}

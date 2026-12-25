@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { FeedbackButton } from "@/app/feedback/feedback-dialog";
-import { ReportIssueLink } from "@/app/feedback/report-issue-link";
-import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
+import { SendFeedback } from "@/app/feedback/send-feedback";
 import { signUpWithPassword } from "@/server/auth/actions";
 import { canCreateAccount } from "@/server/auth/registration";
 import { isSignUpInvitationUsable } from "@/server/auth/signUpInvitations";
@@ -184,7 +182,7 @@ export default async function SignUpPage({ searchParams }: SignUpPageProps) {
           </Link>
         </p>
         <div className="mt-5 flex justify-end">
-          {isFeedbackEnabled() ? <FeedbackButton variant="link" /> : <ReportIssueLink variant="link" />}
+          <SendFeedback variant="link" />
         </div>
       </section>
     </main>

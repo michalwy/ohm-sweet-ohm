@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import { SendFeedback } from "@/app/feedback/send-feedback";
 import { getCurrentSession, getCurrentWorkspaceContextBySlug } from "@/server/auth/currentContext";
 import { getBuildPickList, type BuildState } from "@/server/builds/builds";
 
@@ -48,6 +49,9 @@ export default async function BuildPickListPage({ params }: PickListPageProps) {
       <PrintBar
         buildId={buildId}
         copy={{ backToBuild: "Back to build", print: "Print" }}
+        feedback={
+          <SendFeedback variant="link" workspace={{ slug: context.workspace.slug, name: context.workspace.name }} />
+        }
         workspaceSlug={workspaceSlug}
       />
 

@@ -1,10 +1,9 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useId, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
-import { FeedbackButton } from "@/app/feedback/feedback-dialog";
 import { solidButtonClass } from "@/app/feedback/feedback-entry-classes";
 import { LocalTime } from "@/app/local-time";
 import { commentOnMyFeedbackAction, reopenMyFeedbackAction } from "@/server/feedback/myFeedbackActions";
@@ -21,14 +20,14 @@ export function MyFeedbackActions({
   canComment,
   canReopen,
   reopenUntil,
-  followUpMessage
+  followUp
 }: {
   feedbackId: string;
   canComment: boolean;
   canReopen: boolean;
   reopenUntil: string | null;
-  /** What a new report about this one starts with. */
-  followUpMessage: string;
+  /** The way to a new report about this one. */
+  followUp: ReactNode;
 }) {
   const router = useRouter();
   const bodyId = useId();
@@ -40,7 +39,7 @@ export function MyFeedbackActions({
     return (
       <div className="grid justify-items-start gap-3">
         <p className="text-sm text-[var(--color-text-muted)]">{copy.reopenExpired}</p>
-        <FeedbackButton signedIn initialMessage={followUpMessage} label={copy.followUpOpen} variant="button" />
+        {followUp}
       </div>
     );
   }

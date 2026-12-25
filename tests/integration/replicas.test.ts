@@ -446,6 +446,7 @@ describe("the workspace pages of a production build (#578)", () => {
 
       assert.ok(loading > 0, `${path} sends a loading state`);
       assert.ok(html.indexOf(content) > loading, `${path} sends its data after the loading state`);
+      assert.match(html, /Send feedback/, `${path} has the feedback form (#653)`);
     }
   });
 
@@ -578,6 +579,12 @@ describe("the reporter's feedback pages of a production build (#651, #652)", () 
     assert.match(old, /Closed without change/);
     assert.doesNotMatch(old, /The conversation says why/, "nobody wrote, so nothing is said about it");
     assert.match(old, />Send new feedback about it<\/button>/);
+
+    await prisma.user.update({ where: { id: owner.id }, data: { isInstanceAdmin: true } });
+    for (const path of ["/workspaces", "/admin", "/admin/feedback", "/admin/workspaces", "/oauth/authorize"]) {
+      const html = visible(await (await open(path, cookie)).text());
+      assert.match(html, />Send feedback<\/button>/, `${path} has the form (#653)`);
+    }
 
     const foreign = await open(`/feedback/${waiting.id}`, strangerCookie);
     assert.equal(foreign.status, 404);

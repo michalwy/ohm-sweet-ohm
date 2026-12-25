@@ -2,10 +2,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { feedbackCopy as copy } from "@/app/feedback/feedback-copy";
-import { FeedbackButton } from "@/app/feedback/feedback-dialog";
 import { MyFeedbackLayout, myFeedbackCardClass } from "@/app/feedback/my-feedback-layout";
 import { myFeedbackNotes } from "@/app/feedback/my-feedback-notes";
 import { ReportStatus } from "@/app/feedback/report-status";
+import { SendFeedback } from "@/app/feedback/send-feedback";
 import { LocalTime } from "@/app/local-time";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getExternalIdentityConfig } from "@/server/auth/identitySource";
@@ -54,13 +54,13 @@ export default async function MyFeedbackPage() {
             </p>
           ))}
         </div>
-        {reports.length > 0 ? <FeedbackButton signedIn variant="button" /> : null}
+        {reports.length > 0 ? <SendFeedback variant="button" /> : null}
       </div>
       <section className={myFeedbackCardClass}>
         {reports.length === 0 ? (
           <div className="grid justify-items-start gap-4">
             <p className="text-sm leading-6 text-[var(--color-text-secondary)]">{copy.noReports}</p>
-            <FeedbackButton signedIn variant="button" />
+            <SendFeedback variant="button" />
           </div>
         ) : (
           <table className="w-full text-left text-sm max-sm:block">

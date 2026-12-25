@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { SendFeedback } from "@/app/feedback/send-feedback";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { isExternalIdentity } from "@/server/auth/identitySource";
 import { acceptInvitationLink } from "@/server/members/memberActions";
@@ -126,6 +127,9 @@ export default async function JoinPage({ params, searchParams }: JoinPageProps) 
             )}
           </>
         )}
+        <div className="mt-5 flex justify-end">
+          <SendFeedback variant="link" />
+        </div>
       </section>
     </main>
   );

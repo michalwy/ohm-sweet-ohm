@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { SendFeedback } from "@/app/feedback/send-feedback";
 import { oauthConsentCopy as copy } from "@/app/oauth-consent-copy";
 import { getCurrentSession, getCurrentUserWorkspaces } from "@/server/auth/currentContext";
 import { isExternalIdentity } from "@/server/auth/identitySource";
@@ -230,6 +231,9 @@ function ConsentCard({ children }: { children: ReactNode }) {
           <p className="text-sm font-semibold">{copy.appName}</p>
         </div>
         {children}
+        <div className="mt-5 flex justify-end">
+          <SendFeedback variant="link" />
+        </div>
       </section>
     </main>
   );

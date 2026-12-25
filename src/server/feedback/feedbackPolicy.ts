@@ -254,10 +254,13 @@ const ATTRIBUTE_PARAM = /^attr_[a-z0-9]+$/i;
 
 const REDACTED = "[redacted]";
 
+const FEEDBACK_PATH_MAX = 2000;
+
 /**
  * The page a report was sent from, as stored: the path, with what follows `/join/` replaced by
- * `[redacted]`, and the query string with only the values of `KEPT_PARAMS` left; no fragment. Null
- * when there is no usable path.
+ * `[redacted]`, and the query string with only the values of `KEPT_PARAMS` left; no fragment; at most
+ * `FEEDBACK_PATH_MAX` characters. Null when there is no usable path. Applied to its own answer it
+ * changes nothing, because the browser applies it before the server does (#653).
  */
 export function redactFeedbackPath(raw: string | undefined): string | null {
   if (!raw) {
@@ -279,9 +282,39 @@ export function redactFeedbackPath(raw: string | undefined): string | null {
   }
 
   const path = url.pathname.replace(/^(\/+join\/+).+$/i, `$1${REDACTED}`);
-  const query = params.toString().replaceAll("%5Bredacted%5D", REDACTED);
 
-  return `${path}${query ? `?${query}` : ""}`.slice(0, 2000);
+  if (path.length > FEEDBACK_PATH_MAX) {
+    // Not in the middle of an escaped character.
+    return path.slice(0, FEEDBACK_PATH_MAX).replace(/(?:%[0-9a-f]{0,2})+$/i, "");
+  }
+
+  const query = params.toString().replaceAll("%5Bredacted%5D", REDACTED);
+  let page = path;
+
+  // An address that is too long loses whole values from its end.
+  for (const [index, pair] of query.split("&").filter(Boolean).entries()) {
+    const longer = `${page}${index === 0 ? "?" : "&"}${pair}`;
+
+    if (longer.length > FEEDBACK_PATH_MAX) {
+      break;
+    }
+
+    page = longer;
+  }
+
+  return page;
+}
+
+/**
+ * The context as a report keeps it (#653): every field within its bounds and the page's address
+ * redacted. The browser applies it before it shows and sends the context, the server before it
+ * stores it; a second pass changes nothing.
+ */
+export function cleanFeedbackContext(raw: unknown): FeedbackContext {
+  const context = feedbackContextSchema.parse(raw);
+  const path = redactFeedbackPath(context.path);
+
+  return { ...context, path: path ?? undefined };
 }
 
 const GITHUB_ISSUE_URL = /^https:\/\/github\.com\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}\/issues\/[1-9]\d{0,9}$/;
