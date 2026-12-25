@@ -6,6 +6,9 @@
 /** How long a workspace invitation can be accepted after it is made: as a sign-up invitation (#439). */
 export const WORKSPACE_INVITATION_LIFETIME_DAYS = 7;
 
+/** How long an invitation is kept after it was accepted, declined or cancelled, or ran out (#667). */
+export const INVITATION_KEPT_DAYS = 90;
+
 /** The longest address accepted (RFC 5321's limit on a path). */
 export const INVITATION_EMAIL_MAX_LENGTH = 254;
 
@@ -38,6 +41,26 @@ export function invitationState(invitation: InvitationStateInput, now: Date): In
 /** The `where` of a pending invitation at `now`, for the queries that find or claim one. */
 export function pendingInvitationWhere(now: Date) {
   return { acceptedAt: null, declinedAt: null, cancelledAt: null, expiresAt: { gt: now } };
+}
+
+/** An invitation that ended at this moment or before is removed at `now` (#667). */
+export function invitationRemovalCutoff(now: Date): Date {
+  return new Date(now.getTime() - INVITATION_KEPT_DAYS * 24 * 60 * 60 * 1000);
+}
+
+/**
+ * The `where` of an invitation that ended at `cutoff` or before: when it was accepted, declined or
+ * cancelled, else when it ran out. Never a pending one, for a `cutoff` that is not in the future.
+ */
+export function endedInvitationWhere(cutoff: Date) {
+  return {
+    OR: [
+      { acceptedAt: { lte: cutoff } },
+      { declinedAt: { lte: cutoff } },
+      { cancelledAt: { lte: cutoff } },
+      { acceptedAt: null, declinedAt: null, cancelledAt: null, expiresAt: { lte: cutoff } }
+    ]
+  };
 }
 
 /**

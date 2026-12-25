@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  invitationRemovalCutoff,
   invitationState,
   isInvitationToken,
   joinPath,
@@ -33,6 +34,10 @@ describe("invitation state", () => {
 
   test("lives 7 days, as a sign-up invitation", () => {
     assert.equal(WORKSPACE_INVITATION_LIFETIME_DAYS, 7);
+  });
+
+  test("goes 90 days after it ended (#667)", () => {
+    assert.equal(invitationRemovalCutoff(new Date("2027-03-25T12:00:00Z")).toISOString(), later.toISOString());
   });
 });
 

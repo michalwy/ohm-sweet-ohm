@@ -12,7 +12,13 @@ export const JOB_CLASSES = ["interactive", "soon", "background", "housekeeping"]
 export type JobClass = (typeof JOB_CLASSES)[number];
 
 /** Every kind of job; each is a queue of its own. */
-export const JOB_KINDS = ["workspace-deletion", "retention-check", "account-purge", "feedback-fix-delivery"] as const;
+export const JOB_KINDS = [
+  "workspace-deletion",
+  "retention-check",
+  "account-purge",
+  "feedback-fix-delivery",
+  "ended-records-removal"
+] as const;
 
 export type JobKind = (typeof JOB_KINDS)[number];
 
@@ -22,7 +28,8 @@ export const DEFAULT_JOB_CLASS: Record<JobKind, JobClass> = {
   "workspace-deletion": "background",
   "retention-check": "housekeeping",
   "account-purge": "housekeeping",
-  "feedback-fix-delivery": "housekeeping"
+  "feedback-fix-delivery": "housekeeping",
+  "ended-records-removal": "housekeeping"
 };
 
 const MINUTE_MS = 60_000;

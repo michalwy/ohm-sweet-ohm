@@ -85,10 +85,12 @@ async function runWorker(env: Record<string, string>): Promise<string> {
     await waitFor('"worker-started"');
     await sendJob(boss, "retention-check", {});
     await sendJob(boss, "account-purge", {});
+    await sendJob(boss, "ended-records-removal", {});
     await sendJob(boss, "workspace-deletion", { workspaceId: randomUUID(), triggeredBy: "manual" });
 
     await waitFor('"retention-sweep-complete"');
     await waitFor(`"account-purged","userId":"${account.id}"`);
+    await waitFor('"ended-records-removed"');
     // Queued by the worker itself as it starts.
     await waitFor('"feedback-fix-delivery-complete"');
     await waitFor('"workspace-deletion-started"');

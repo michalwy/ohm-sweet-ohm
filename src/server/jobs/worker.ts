@@ -5,6 +5,12 @@ import { getPgBoss } from "@/server/db/pgBoss";
 import { deliverFeedbackFixes } from "@/server/feedback/feedbackReports";
 import { JOB_KINDS, type JobKind } from "@/server/jobs/jobClasses";
 import { raiseOverdueJobs, scheduleJob, sendJob } from "@/server/jobs/jobQueue";
+import {
+  ENDED_RECORDS_CRON,
+  ENDED_RECORDS_JOB,
+  removeEndedSessions,
+  removeOldInvitations
+} from "@/server/retention/endedRecords";
 import { executeWorkspaceDeletion } from "@/server/workspaces/deletionMutations";
 import {
   WORKSPACE_DELETION_JOB,
@@ -19,7 +25,7 @@ import { enqueueExpiredArchivedWorkspaces } from "@/server/workspaces/retentionS
  * **Several copies may run against one database.** pg-boss hands each job to one copy, and its
  * schedules send each run once whatever the number of copies. Every job here may run again safely:
  * a deletion that finds its workspace gone skips it, and the sweeps (retention, account purge,
- * feedback delivery) act only on what is still due.
+ * feedback delivery, ended records) act only on what is still due.
  *
  * **A clean stop** (`stopWorker`): the worker takes no new jobs, lets the jobs in hand finish for up
  * to `WORKER_STOP_TIMEOUT_MS`, and gives back to the queue (fails, to be retried) any still running
@@ -54,7 +60,10 @@ export async function startWorker(queues: WorkerQueues = registerAppQueues): Pro
   return boss;
 }
 
-/** The app's queues: workspace deletion, the retention sweep, the account purge, feedback delivery. */
+/**
+ * The app's queues: workspace deletion, the retention sweep, the account purge, feedback delivery,
+ * the removal of ended records.
+ */
 export async function registerAppQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(WORKSPACE_DELETION_JOB);
 
@@ -84,6 +93,15 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
     console.log(JSON.stringify({ event: "feedback-fix-delivery-complete", deliveredCount: delivered }));
   });
   await sendJob(boss, FEEDBACK_DELIVERY_JOB, {});
+
+  // Sessions that have ended, and workspace invitations 90 days after they did (#667).
+  await boss.createQueue(ENDED_RECORDS_JOB);
+  await scheduleJob(boss, ENDED_RECORDS_JOB, ENDED_RECORDS_CRON);
+  await boss.work(ENDED_RECORDS_JOB, async () => {
+    const sessionCount = await removeEndedSessions();
+    const invitationCount = await removeOldInvitations();
+    console.log(JSON.stringify({ event: "ended-records-removed", sessionCount, invitationCount }));
+  });
 
   const allJobs = await boss.findJobs<WorkspaceDeletionJobData>(WORKSPACE_DELETION_JOB);
   const failedIds = allJobs.filter((j) => j.state === "failed").map((j) => j.id);
