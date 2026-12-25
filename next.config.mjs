@@ -23,7 +23,7 @@ process.env.OSO_BUILD_ID ??= randomUUID();
 const nextConfig = {
   reactStrictMode: true,
   distDir: process.env.NEXT_DIST_DIR ?? '.next',
-  // Written into the code of the page and of the server as the build makes them: `/api/build` answers
+  // Written into the code of the page and of the server as the build makes them: `/api/version` answers
   // the server's, and a page that finds another one than its own is from before an update.
   env: { OSO_BUILD_ID: process.env.OSO_BUILD_ID },
 };

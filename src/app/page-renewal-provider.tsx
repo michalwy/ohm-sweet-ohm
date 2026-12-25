@@ -36,7 +36,7 @@ function createClientWithRenewal(notify: (notice: PageNotice) => void) {
     // In development the build changes with every restart of the server.
     pageBuild: process.env.NODE_ENV === "production" ? (process.env.OSO_BUILD_ID ?? "") : "",
     serverBuild: async () => {
-      const response = await fetch("/api/build", { cache: "no-store" });
+      const response = await fetch("/api/version", { cache: "no-store" });
       return response.ok ? ((await response.json()) as { build: string }).build : "";
     },
     now: () => Date.now(),

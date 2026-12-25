@@ -30,7 +30,7 @@ Releases are frequent, so this met everybody who keeps a tab open.
    change gives the action a new name; the old call is then unknown, and is refused before anything runs.
    `tests/unit/serverActionInputs.test.ts` compares every action's input, read from its types, with a
    record in the repository and fails on a change of the other kind.
-3. **A page renews itself when that costs nothing.** `GET /api/build` says which build answers. A person who
+3. **A page renews itself when that costs nothing.** `GET /api/version` says which build answers. A person who
    was away for five minutes or more and comes back to a page of another build gets a fresh one, unless
    they typed something, have a dialog open, have a save on its way, or have started to work. It happens on
    return and not in the background, where it would make a workspace nobody looks at the last one visited.
