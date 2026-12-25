@@ -95,6 +95,9 @@ import {
   type CategoryTreeItem
 } from "@/app/parts-category-tree-select";
 import { getPartBalancesForWorkspace } from "@/server/inventory/entryActions";
+import { formatConditionSplit, STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
+import { StockConditionSelect } from "@/app/stock-condition-select";
+import type { StockCondition } from "@/lib/stockConditions";
 import { getLocationsForWorkspace } from "@/server/inventory/locationActions";
 import type { StorageLocationListItem } from "@/server/inventory/locationMutations";
 import { buildTree } from "@/app/tree-picker-utils";
@@ -258,6 +261,18 @@ type Copy = {
   adjustment: string;
   adjustmentReason: string;
   chooseAdjustmentReason: string;
+  changeCondition: string;
+  stockCondition: string;
+  stockNewCondition: string;
+  chooseStockCondition: string;
+  allStockConditions: string;
+  stockByCondition: string;
+  salvagedUnitCost: string;
+  salvagedUnitCostHint: string;
+  stockConditionRequired: string;
+  stockNewConditionRequired: string;
+  stockInvalidUnitCost: string;
+  historyColCondition: string;
   adjustmentReasonLabels: Record<InventoryAdjustmentReason, string>;
   stockAdjustmentReasonRequired: string;
   stockAdjustmentReasonSign: string;
@@ -1294,6 +1309,7 @@ export function PartsListClient({
     syncSelectedPartInUrl(null);
   }
 
+  const [chosenStockCondition, setChosenStockCondition] = useState<StockCondition | "">("");
   const selectedPartBalancesQuery = useQuery({
     queryKey: ["part-balances", workspaceSlug, selectedPartId, "details-panel"],
     enabled: Boolean(selectedPartId) && canReadInventory,
@@ -1391,6 +1407,13 @@ export function PartsListClient({
     }
   });
 
+  // The part's stock by condition (#627), and the one its locations are narrowed to; a choice made
+  // for another part that this one does not hold is no choice.
+  const selectedPartConditions = selectedPartBalancesQuery.data?.conditions ?? [];
+  const stockConditionFilter = selectedPartConditions.some((held) => held.condition === chosenStockCondition)
+    ? chosenStockCondition
+    : "";
+
   const selectedPartLocationRows = useMemo(() => {
     const locationNameById = new Map(
       (detailsPanelLocationsQuery.data ?? []).map((location) => [
@@ -1399,18 +1422,21 @@ export function PartsListClient({
       ])
     );
 
-    return (selectedPartBalancesQuery.data ?? [])
-      .filter((row) => Number(row.quantity) !== 0)
+    return (selectedPartBalancesQuery.data?.balances ?? [])
       .map((row) => ({
         locationId: row.locationId,
         locationName: locationNameById.get(row.locationId) ?? row.locationId,
-        quantity: row.quantity,
+        quantity: stockConditionFilter
+          ? (row.conditions.find((held) => held.condition === stockConditionFilter)?.quantity ?? "0")
+          : row.quantity,
+        split: stockConditionFilter ? null : formatConditionSplit(row.conditions),
         availableQuantity: row.availableQuantity
       }))
+      .filter((row) => Number(row.quantity) !== 0)
       .sort((left, right) =>
         left.locationName.localeCompare(right.locationName, "en")
       );
-  }, [detailsPanelLocationsQuery.data, selectedPartBalancesQuery.data]);
+  }, [detailsPanelLocationsQuery.data, selectedPartBalancesQuery.data, stockConditionFilter]);
 
   async function openMatchingDialogFromSupplierResult(input: {
     provider: SupplierProviderKey;
@@ -2122,6 +2148,16 @@ export function PartsListClient({
                   <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
                     {copy.locationsAndStock}
                   </h3>
+                  {selectedPartConditions.length > 1 ? (
+                    <StockConditionSelect
+                      ariaLabel={copy.stockCondition}
+                      className="w-fit rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                      conditions={selectedPartConditions.map((held) => held.condition)}
+                      onChange={setChosenStockCondition}
+                      placeholder={copy.allStockConditions}
+                      value={stockConditionFilter}
+                    />
+                  ) : null}
                   {selectedPartBalancesQuery.isLoading ||
                   detailsPanelLocationsQuery.isLoading ? (
                     <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
@@ -2143,7 +2179,9 @@ export function PartsListClient({
                           <tr>
                             <th className="px-3 py-2 font-semibold">Location</th>
                             <th className="px-3 py-2 font-semibold">Stock</th>
-                            <th className="px-3 py-2 font-semibold">{copy.available}</th>
+                            {stockConditionFilter ? null : (
+                              <th className="px-3 py-2 font-semibold">{copy.available}</th>
+                            )}
                           </tr>
                         </thead>
                         <tbody>
@@ -2157,16 +2195,52 @@ export function PartsListClient({
                               </td>
                               <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
                                 {row.quantity}
+                                {row.split ? (
+                                  <div className="text-xs font-normal text-[var(--color-text-secondary)]">
+                                    {row.split}
+                                  </div>
+                                ) : null}
                               </td>
-                              <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
-                                {row.availableQuantity}
-                              </td>
+                              {stockConditionFilter ? null : (
+                                <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
+                                  {row.availableQuantity}
+                                </td>
+                              )}
                             </tr>
                           ))}
                         </tbody>
                       </table>
                     </div>
                   )}
+                  {selectedPartConditions.some((held) => held.condition !== "NOT_STATED") ? (
+                    <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
+                      <table className="w-full table-fixed text-left text-sm">
+                        <caption className="sr-only">{copy.stockByCondition}</caption>
+                        <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
+                          <tr>
+                            <th className="px-3 py-2 font-semibold">{copy.stockCondition}</th>
+                            <th className="px-3 py-2 font-semibold">{copy.stock}</th>
+                            <th className="px-3 py-2 font-semibold">{copy.avgNetCost}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedPartConditions.map((held) => (
+                            <tr key={held.condition} className="border-t border-[var(--color-border)]">
+                              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
+                                {STOCK_CONDITION_LABELS[held.condition]}
+                              </td>
+                              <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
+                                {held.quantity}
+                              </td>
+                              <td className="px-3 py-2 tabular-nums text-[var(--color-text-secondary)]">
+                                {held.avgNetCost === null ? "—" : `${held.avgNetCost} ${primaryCurrency}`}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
               <PartSupplierPrices
@@ -2857,6 +2931,7 @@ export function PartsListClient({
         copy={copy}
         open={Boolean(partForStockDialog)}
         part={partForStockDialog}
+        primaryCurrency={primaryCurrency}
         workspaceSlug={workspaceSlug}
         onClose={() => setPartForStockDialog(null)}
         onSuccess={(msg) => {

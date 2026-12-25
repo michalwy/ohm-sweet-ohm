@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { readPlainDecimal } from "@/lib/plainDecimal";
+import { compareStockConditions, type StockCondition } from "@/lib/stockConditions";
 import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
 import { STORED_DECIMAL_PLACES } from "@/server/numbers";
 import {
@@ -10,20 +11,37 @@ import {
   getPartLocationKey,
   getReservedQuantitiesAtLocations
 } from "@/server/inventory/entryMutations";
+import {
+  conditionQuantitySelect,
+  emptyConditionQuantities,
+  getHeldConditions,
+  getTotalQuantity,
+  resolveHeldCondition,
+  toConditionQuantities
+} from "@/server/inventory/stockConditions";
 
 /**
  * Stock-take of one storage location (#417, the owner's decision Q9): the user counts the parts held
  * there, sees the difference per part, and posts every difference as a `STOCK_TAKE` adjustment in
  * one step, all of them or none. A part not counted is left as recorded.
+ *
+ * Each condition of a part is counted on its own (#627, the owner, 2026-12-25), and one not counted
+ * is left as recorded too.
  */
 
 /**
- * One counted part. `recordedQuantity` is the quantity recorded at the location when the count was
+ * One counted part, or its pieces in one condition. `condition` may be left out where the location
+ * holds the part in at most one. `recordedQuantity` is the quantity recorded at the location when the count was
  * made (#488): when it is given and the recorded quantity has changed since, the count was made
  * against stock that has moved, and the whole stock-take is refused (`stock-changed-during-count`)
  * rather than reversing the movement booked in between. Without it the count is taken as made now.
  */
-export type StockTakeCount = { partId: string; countedQuantity: string; recordedQuantity?: string | null };
+export type StockTakeCount = {
+  partId: string;
+  condition?: StockCondition | null;
+  countedQuantity: string;
+  recordedQuantity?: string | null;
+};
 
 export const STOCK_CHANGED_DURING_COUNT = "stock-changed-during-count";
 
@@ -60,25 +78,32 @@ export class StockChangedDuringCountError extends Error {
 
 /**
  * Why a counted part cannot be posted: the count is not a number of zero or more; it is a fraction
- * of a part that is not divisible (#418); or it is below what started builds have reserved at the
- * location, which a stock-take may not take (#409, Q4).
+ * of a part that is not divisible (#418); it leaves less of the part, over all conditions, than
+ * started builds have reserved at the location, which a stock-take may not take (#409, Q4); or the
+ * location holds the part in several conditions and the count does not say which one (#627).
  */
 export type StockTakeProblem =
   | "invalid-quantity"
   | "fractional-quantity-not-allowed"
-  | "stock-reserved-by-build";
+  | "stock-reserved-by-build"
+  | "stock-condition-required";
 
 export type StockTakeLine = {
   partId: string;
   catalogNumber: string;
   manufacturerName: string;
   description: string | null;
-  /** The stock recorded at the location before the count. */
+  /** The condition counted (#627). */
+  condition: StockCondition;
+  /** The stock recorded at the location in that condition before the count. */
   recordedQuantity: string;
   countedQuantity: string;
   /** counted − recorded: the adjustment posting records; "0" when there is none. */
   difference: string;
-  /** What started builds have reserved at the location; a count may not go below it. */
+  /**
+   * What started builds have reserved at the location, whatever the condition; what is left of the
+   * part there may not go below it.
+   */
   reservedQuantity: string;
   problem: StockTakeProblem | null;
 };
@@ -86,7 +111,7 @@ export type StockTakeLine = {
 export type StockTakeResult = {
   /** Whether the adjustments were recorded; false for a preview. */
   posted: boolean;
-  /** How many adjustments posting records (or recorded): the counted parts with a difference. */
+  /** How many adjustments posting records (or recorded): the counts with a difference. */
   adjustmentCount: number;
   lines: StockTakeLine[];
 };
@@ -105,8 +130,7 @@ export async function previewStockTake(input: StockTakeInput): Promise<StockTake
 }
 
 /**
- * Posts a count: one `STOCK_TAKE` adjustment per counted part whose count differs from its recorded
- * stock, in one transaction. The parts are locked first and the differences computed under the
+ * Posts a count: one `STOCK_TAKE` adjustment per count that differs from the recorded stock, in one transaction. The parts are locked first and the differences computed under the
  * lock. A count that says what it was made against is checked against it there (#488), so a
  * movement booked during the count is never reversed. Any line with a problem refuses the whole
  * count (`stock-take-blocked`) and nothing is recorded.
@@ -133,9 +157,11 @@ export async function postStockTake(
       throw new Error("stock-take-blocked");
     }
 
-    for (const line of lines) {
-      if (new Prisma.Decimal(line.difference).isZero()) continue;
-
+    // What was found goes in before what is missing comes out: a part counted as used instead of new
+    // never stands below what builds have reserved in between.
+    const found = lines.filter((line) => new Prisma.Decimal(line.difference).greaterThan(0));
+    const missing = lines.filter((line) => new Prisma.Decimal(line.difference).lessThan(0));
+    for (const line of [...found, ...missing]) {
       await createInventoryEntryWithinTx(tx, {
         workspaceId: input.workspaceId,
         partId: line.partId,
@@ -143,6 +169,7 @@ export async function postStockTake(
         // Plain notation: the movement reads its quantity as a plain decimal (#456).
         quantity: new Prisma.Decimal(line.difference).toFixed(),
         toLocationId: input.locationId,
+        condition: line.condition,
         adjustmentReason: "STOCK_TAKE",
         note: input.note ?? null,
         createdByUserId: input.createdByUserId
@@ -161,7 +188,7 @@ function countAdjustments(lines: StockTakeLine[]) {
  * One line per counted part, in the order of the parts' manufacturer and catalog number. The
  * location must be one a movement can book into (`location-not-found`, `location-archived`,
  * `location-not-assignable`); every part must be the workspace's (`part-not-found`) and counted
- * once (`duplicate-stock-take-part`); a count made against a recorded quantity that has changed
+ * once in each condition (`duplicate-stock-take-part`); a count made against a recorded quantity that has changed
  * since refuses the whole stock-take (`StockChangedDuringCountError`, #488).
  */
 async function getStockTakeLines(
@@ -172,10 +199,7 @@ async function getStockTakeLines(
     throw new Error("missing-required-fields");
   }
 
-  const partIds = input.counts.map((count) => count.partId);
-  if (new Set(partIds).size !== partIds.length) {
-    throw new Error("duplicate-stock-take-part");
-  }
+  const partIds = [...new Set(input.counts.map((count) => count.partId))];
 
   // Held until a posting commits, so the location cannot be archived meanwhile (#499).
   await assertMovementLocations(db, { workspaceId: input.workspaceId, locationIds: [input.locationId] });
@@ -193,7 +217,7 @@ async function getStockTakeLines(
     }),
     db.partLocationStock.findMany({
       where: { workspaceId: input.workspaceId, locationId: input.locationId, partId: { in: partIds } },
-      select: { partId: true, quantity: true }
+      select: { partId: true, ...conditionQuantitySelect }
     }),
     getReservedQuantitiesAtLocations(
       { workspaceId: input.workspaceId, locationIds: [input.locationId] },
@@ -206,15 +230,40 @@ async function getStockTakeLines(
   }
 
   const partsById = new Map(parts.map((part) => [part.id, part]));
-  const recordedByPart = new Map(balances.map((row) => [row.partId, new Prisma.Decimal(row.quantity)]));
+  const recordedByPart = new Map(balances.map((row) => [row.partId, toConditionQuantities(row)]));
   const zero = new Prisma.Decimal(0);
 
+  // Which pieces each count is about: the condition it names, else the only one held there. Where
+  // there are several and it names none, it is compared with all of them and blocked below.
+  const counted = input.counts.map((count) => {
+    const quantities = recordedByPart.get(count.partId) ?? emptyConditionQuantities();
+    const isAmbiguous = !count.condition && getHeldConditions(quantities).length > 1;
+    const condition = isAmbiguous ? "NOT_STATED" : resolveHeldCondition(count.condition, quantities);
+    return {
+      count,
+      condition,
+      isAmbiguous,
+      recorded: isAmbiguous ? getTotalQuantity(quantities) : quantities[condition],
+      quantity: parseCount(count.countedQuantity)
+    };
+  });
+
+  const countKeys = counted.map(({ count, condition }) => `${count.partId}:${condition}`);
+  const hasDuplicate =
+    new Set(countKeys).size !== countKeys.length ||
+    counted.some(
+      ({ count, isAmbiguous }) =>
+        isAmbiguous && input.counts.filter((other) => other.partId === count.partId).length > 1
+    );
+  if (hasDuplicate) {
+    throw new Error("duplicate-stock-take-part");
+  }
+
   const changed: ChangedStockTakePart[] = [];
-  for (const count of input.counts) {
+  for (const { count, recorded } of counted) {
     if (count.recordedQuantity === undefined || count.recordedQuantity === null) continue;
     const countedAgainst = parseCount(count.recordedQuantity);
     if (!countedAgainst) throw new Error("invalid-quantity");
-    const recorded = recordedByPart.get(count.partId) ?? zero;
     if (!recorded.equals(countedAgainst)) {
       changed.push({
         partId: count.partId,
@@ -228,19 +277,28 @@ async function getStockTakeLines(
     throw new StockChangedDuringCountError(changed);
   }
 
-  const lines = input.counts.map((count): StockTakeLine => {
+  // What is left of each part at the location once every count of it is posted.
+  const leftByPart = new Map<string, Prisma.Decimal>();
+  for (const { count, recorded, quantity } of counted) {
+    const left =
+      leftByPart.get(count.partId) ??
+      getTotalQuantity(recordedByPart.get(count.partId) ?? emptyConditionQuantities());
+    leftByPart.set(count.partId, quantity ? left.plus(quantity).minus(recorded) : left);
+  }
+
+  const lines = counted.map(({ count, condition, isAmbiguous, recorded, quantity }): StockTakeLine => {
     const part = partsById.get(count.partId)!;
-    const recorded = recordedByPart.get(count.partId) ?? zero;
     const reservedHere = reserved.get(getPartLocationKey(count.partId, input.locationId)) ?? zero;
-    const counted = parseCount(count.countedQuantity);
-    const difference = counted ? counted.minus(recorded) : zero;
+    const difference = quantity ? quantity.minus(recorded) : zero;
 
     let problem: StockTakeProblem | null = null;
-    if (!counted) {
+    if (!quantity) {
       problem = "invalid-quantity";
-    } else if (!part.divisible && !counted.isInteger()) {
+    } else if (isAmbiguous) {
+      problem = "stock-condition-required";
+    } else if (!part.divisible && !quantity.isInteger()) {
       problem = "fractional-quantity-not-allowed";
-    } else if (difference.lessThan(0) && counted.lessThan(reservedHere)) {
+    } else if (difference.lessThan(0) && leftByPart.get(count.partId)!.lessThan(reservedHere)) {
       problem = "stock-reserved-by-build";
     }
 
@@ -249,8 +307,9 @@ async function getStockTakeLines(
       catalogNumber: part.catalogNumber,
       manufacturerName: part.manufacturer.name,
       description: part.description,
+      condition,
       recordedQuantity: recorded.toString(),
-      countedQuantity: counted ? counted.toString() : count.countedQuantity,
+      countedQuantity: quantity ? quantity.toString() : count.countedQuantity,
       difference: difference.toString(),
       reservedQuantity: reservedHere.toString(),
       problem
@@ -260,7 +319,9 @@ async function getStockTakeLines(
   return lines.sort(
     (left, right) =>
       compareText(left.manufacturerName, right.manufacturerName) ||
-      compareText(left.catalogNumber, right.catalogNumber)
+      compareText(left.catalogNumber, right.catalogNumber) ||
+      left.partId.localeCompare(right.partId) ||
+      compareStockConditions(left.condition, right.condition)
   );
 }
 

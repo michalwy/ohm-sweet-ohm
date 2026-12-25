@@ -144,22 +144,22 @@ export const bomLineItemSchema = z.object({
 
 const matchingPartSchema = z.object({
   id: z.string().describe("Part id."),
-  catalogNumber: z.string().describe("Catalog number."),
+  catalogNumber: z.string(),
   description: z.string().nullable().describe("The part's description."),
-  manufacturerName: z.string().describe("The part's manufacturer.")
+  manufacturerName: z.string()
 });
 
 const shortageBuildIdSchema = z
   .string()
   .min(1)
   .describe(
-    "The existing build this analysis is for: its own allocations and reservations stay available to it. Leave out for a build not created yet. Needs builds:read."
+    "The existing build this analysis is for: what it holds itself stays available to it. Needs builds:read."
   );
 
 const procurementCandidateSchema = z.object({
-  partId: z.string().describe("Part id."),
-  catalogNumber: z.string().describe("Catalog number."),
-  manufacturerName: z.string().describe("The part's manufacturer.")
+  partId: z.string(),
+  catalogNumber: z.string(),
+  manufacturerName: z.string()
 });
 
 export const shortageAnalysisSchema = z.object({
@@ -283,7 +283,7 @@ export const getDesignOperation = defineOperation({
 export const createDesignOperation = defineOperation({
   name: "create_design",
   description:
-    "Create a design, as the UI does: its output part is created with the catalog number, made by the workspace's internal organization, in the default unit; the design gets revision 1 with an empty BOM. Answers the design.",
+    "Create a design: its output part is created with the catalog number, made by the workspace's internal organization, in the default unit; the design gets revision 1 with an empty BOM. Answers the design.",
   permission: "designs:write",
   input: z.object({
     name: z.string().min(1).describe("The design's name."),
@@ -388,7 +388,7 @@ export const previewBomLineItemMatchesOperation = defineOperation({
 export const analyzeShortageOperation = defineOperation({
   name: "analyze_shortage",
   description:
-    "What is missing to build a design revision a number of times, as the UI's shortage panel shows it: per BOM line, required, available, incoming (on order or in production) and missing, now and after delivery, with the other builds holding the line's parts; and what to buy after delivery. Available is on hand minus other builds' reservations and allocations; with buildId, that build's own holdings stay available to it. Stock is pooled over the parts matching a line and shared between lines; a matching part that is another design's output is netted from stock and the rest exploded into that design's newest revision.",
+    "What is missing to build a design revision a number of times: per BOM line, required, available, incoming (on order or in production) and missing, now and after delivery, with the other builds holding the line's parts; and what to buy after delivery. Available is on hand minus what other builds hold. Stock is pooled over the parts matching a line and shared between lines; a matching part that is another design's output is netted from stock and the rest exploded into that design's newest revision.",
   permission: "designs:read",
   input: z.object({
     revisionId: revisionIdSchema,
@@ -401,7 +401,7 @@ export const analyzeShortageOperation = defineOperation({
 export const addShortageToShoppingListOperation = defineOperation({
   name: "add_shortage_to_shopping_list",
   description:
-    "Add analyze_shortage's procurement items to a shopping list (create_shopping_list first if needed), as the UI's \"Create shopping list\" dialog does: each at its shortage quantity unless overridden, merged by part; a part already on the list gets the quantity added. Also needs designs:read (and builds:read with buildId). Answers what was added and the whole list.",
+    "Add analyze_shortage's procurement items to a shopping list (create_shopping_list first if needed): each at its shortage quantity unless overridden, merged by part; a part already on the list gets the quantity added. Also needs designs:read (and builds:read with buildId). Answers what was added and the whole list.",
   permission: "shopping-lists:write",
   input: z.object({
     revisionId: revisionIdSchema,

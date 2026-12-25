@@ -16,6 +16,10 @@ import {
   closeDialog,
   openDialog
 } from "@/app/dialog-shell";
+import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
+import { StockConditionSelect } from "@/app/stock-condition-select";
+import { STOCK_CONDITIONS, type StockCondition } from "@/lib/stockConditions";
+import type { LocationStockItem } from "@/server/inventory/locationStock";
 import { PartPickerCombobox, type PartPickerOption } from "@/app/part-picker-combobox";
 
 export type StockTakeCopy = {
@@ -23,6 +27,7 @@ export type StockTakeCopy = {
   stockTakeTitle: string;
   stockTakeIntro: string;
   stockTakePart: string;
+  stockTakeCondition: string;
   stockTakeRecorded: string;
   stockTakeCounted: string;
   stockTakeDifference: string;
@@ -54,6 +59,8 @@ export type StockTakeCopy = {
 
 type Row = {
   partId: string;
+  /** A part held in several conditions has a row, and a count, for each (#627). */
+  condition: StockCondition;
   catalogNumber: string;
   manufacturerName: string;
   /** The quantity recorded there when the sheet was loaded: what the count is made against. */
@@ -62,6 +69,23 @@ type Row = {
   /** Added by the user: not recorded there when the sheet was loaded. */
   added: boolean;
 };
+
+const rowKey = (row: Pick<Row, "partId" | "condition">) => `${row.partId}:${row.condition}`;
+
+/** The rows of what is recorded: one for each condition of each part. */
+function toRows(stock: LocationStockItem[]): Row[] {
+  return stock.flatMap((item) =>
+    item.conditions.map(({ condition, quantity }) => ({
+      partId: item.partId,
+      condition,
+      catalogNumber: item.catalogNumber,
+      manufacturerName: item.manufacturerName,
+      recordedQuantity: quantity,
+      countedQuantity: quantity,
+      added: false
+    }))
+  );
+}
 
 /**
  * Whether a row goes into the posting (#488): a part the user added, or a count that differs from
@@ -73,6 +97,14 @@ function isCounted(row: Row) {
   if (row.added) return true;
   if (counted === row.recordedQuantity) return false;
   return !(counted !== "" && Number(counted) === Number(row.recordedQuantity));
+}
+
+/** The conditions the sheet has no row for yet, "not stated" first: what an added row may be about. */
+function freeConditions(rows: Row[], partId: string): StockCondition[] {
+  const taken = new Set(rows.filter((row) => row.partId === partId).map((row) => row.condition));
+  return ["NOT_STATED" as const, ...STOCK_CONDITIONS.filter((condition) => condition !== "NOT_STATED")].filter(
+    (condition) => !taken.has(condition)
+  );
 }
 
 /**
@@ -137,16 +169,7 @@ export function LocationStockTakeDialog({
   const rows = useMemo<Row[] | null>(
     () =>
       editedRows ??
-      (stockQuery.data
-        ? stockQuery.data.map((item) => ({
-            partId: item.partId,
-            catalogNumber: item.catalogNumber,
-            manufacturerName: item.manufacturerName,
-            recordedQuantity: item.quantity,
-            countedQuantity: item.quantity,
-            added: false
-          }))
-        : null),
+      (stockQuery.data ? toRows(stockQuery.data) : null),
     [editedRows, stockQuery.data]
   );
 
@@ -154,6 +177,7 @@ export function LocationStockTakeDialog({
     () =>
       (rows ?? []).filter(isCounted).map((row) => ({
         partId: row.partId,
+        condition: row.condition,
         countedQuantity: row.countedQuantity,
         recordedQuantity: row.recordedQuantity
       })),
@@ -168,11 +192,15 @@ export function LocationStockTakeDialog({
 
   function addPart(part: PartPickerOption) {
     setPartSearch("");
-    if (!rows || rows.some((row) => row.partId === part.id)) return;
+    if (!rows) return;
+    // A part already on the sheet can be added again for a condition it has no row for yet (#627).
+    const condition = freeConditions(rows, part.id)[0];
+    if (!condition) return;
     updateRows([
       ...rows,
       {
         partId: part.id,
+        condition,
         catalogNumber: part.catalogNumber,
         manufacturerName: part.manufacturerName,
         recordedQuantity: "0",
@@ -193,24 +221,15 @@ export function LocationStockTakeDialog({
       setError(copy.stockTakeFailed);
       return;
     }
-    const recordedNow = new Map(fresh.data.map((item) => [item.partId, item.quantity]));
+    const recordedNow = new Map(toRows(fresh.data).map((row) => [rowKey(row), row.recordedQuantity]));
     const kept = current.map((row) => {
-      const recorded = recordedNow.get(row.partId) ?? "0";
+      const recorded = recordedNow.get(rowKey(row)) ?? "0";
       return isCounted(row)
         ? { ...row, recordedQuantity: recorded }
         : { ...row, recordedQuantity: recorded, countedQuantity: recorded };
     });
-    const known = new Set(kept.map((row) => row.partId));
-    const appeared = fresh.data
-      .filter((item) => !known.has(item.partId))
-      .map((item) => ({
-        partId: item.partId,
-        catalogNumber: item.catalogNumber,
-        manufacturerName: item.manufacturerName,
-        recordedQuantity: item.quantity,
-        countedQuantity: item.quantity,
-        added: false
-      }));
+    const known = new Set(kept.map(rowKey));
+    const appeared = toRows(fresh.data).filter((row) => !known.has(rowKey(row)));
     updateRows([...kept, ...appeared]);
     setError(copy.stockTakeStockChanged.replace("{parts}", catalogNumbers ?? ""));
   }
@@ -288,6 +307,7 @@ export function LocationStockTakeDialog({
               <thead className="text-[var(--color-text-secondary)]">
                 <tr>
                   <th className="py-1 pr-2 font-semibold">{copy.stockTakePart}</th>
+                  <th className="py-1 pr-2 font-semibold">{copy.stockTakeCondition}</th>
                   <th className="py-1 pr-2 text-right font-semibold">{copy.stockTakeRecorded}</th>
                   <th className="py-1 pr-2 text-right font-semibold">{copy.stockTakeCounted}</th>
                   <th className="py-1 text-right font-semibold">{copy.stockTakeDifference}</th>
@@ -298,15 +318,37 @@ export function LocationStockTakeDialog({
                   const difference = Number(row.countedQuantity) - Number(row.recordedQuantity);
                   const showDifference = row.countedQuantity.trim() !== "" && Number.isFinite(difference);
                   return (
-                    <tr key={row.partId} className="border-t border-[var(--color-border)]">
+                    <tr key={row.added ? `added:${index}` : rowKey(row)} className="border-t border-[var(--color-border)]">
                       <td className="py-1.5 pr-2">
                         <span className="font-medium text-[var(--color-text-primary)]">{row.catalogNumber}</span>{" "}
                         <span className="text-xs text-[var(--color-text-muted)]">{row.manufacturerName}</span>
                       </td>
+                      <td className="py-1.5 pr-2 text-[var(--color-text-secondary)]">
+                        {row.added ? (
+                          <StockConditionSelect
+                            ariaLabel={`${copy.stockTakeCondition}: ${row.catalogNumber}`}
+                            className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                            conditions={STOCK_CONDITIONS.filter(
+                              (condition) =>
+                                condition === row.condition || freeConditions(rows, row.partId).includes(condition)
+                            )}
+                            onChange={(condition) =>
+                              updateRows(
+                                rows.map((other, otherIndex) =>
+                                  otherIndex === index && condition ? { ...other, condition } : other
+                                )
+                              )
+                            }
+                            value={row.condition}
+                          />
+                        ) : (
+                          STOCK_CONDITION_LABELS[row.condition]
+                        )}
+                      </td>
                       <td className="py-1.5 pr-2 text-right tabular-nums">{row.recordedQuantity}</td>
                       <td className="py-1.5 pr-2 text-right">
                         <input
-                          aria-label={`${copy.stockTakeCounted}: ${row.catalogNumber}`}
+                          aria-label={`${copy.stockTakeCounted}: ${row.catalogNumber}, ${STOCK_CONDITION_LABELS[row.condition]}`}
                           className={inputClassName}
                           inputMode="decimal"
                           type="text"
@@ -367,10 +409,11 @@ export function LocationStockTakeDialog({
                 ) : (
                   <ul className="grid gap-1 text-sm">
                     {differing.map((line) => (
-                      <li key={line.partId} className="flex justify-between gap-3">
+                      <li key={`${line.partId}:${line.condition}`} className="flex justify-between gap-3">
                         <span>
                           <span className="font-medium">{line.catalogNumber}</span>{" "}
                           <span className="text-[var(--color-text-muted)]">
+                            {line.condition === "NOT_STATED" ? "" : `${STOCK_CONDITION_LABELS[line.condition]}: `}
                             {line.recordedQuantity} → {line.countedQuantity}
                           </span>
                           {line.problem ? (

@@ -7,7 +7,7 @@ import {
   createInventoryEntryWithinTx,
   getInventoryEntryDetail,
   getPartInventoryHistoryPage,
-  getPartStockBalances
+  getPartStockBreakdown
 } from "@/server/inventory/entryMutations";
 import {
   createInventoryEntryOperation,
@@ -38,13 +38,15 @@ export const createInventoryEntryImplementation = implementOperation(
   createInventoryEntryOperation,
   async (actor, input) => {
     const { requestId, ...request } = input;
+    const { unitCost, ...movement } = request;
     // Booked once per request id (#469): a repeat answers with the movement the first call booked.
     const { entryId } = await bookOnce(
       { workspaceId: actor.workspace.id, requestId, operation: createInventoryEntryOperation.name, request },
       async (tx) => {
         const entry = await createInventoryEntryWithinTx(tx, {
           workspaceId: actor.workspace.id,
-          ...request,
+          ...movement,
+          salvagedUnitCost: unitCost,
           createdByUserId: actor.user.id
         });
         return { entryId: entry.id };
@@ -67,8 +69,8 @@ export const getPartStockBalancesImplementation = implementOperation(
 
     await assertPartInWorkspace(scope);
 
-    const [balances, locations] = await Promise.all([
-      getPartStockBalances(scope),
+    const [{ balances, conditions }, locations] = await Promise.all([
+      getPartStockBreakdown(scope),
       getStorageLocations(actor.workspace.id)
     ]);
     const paths = buildStorageLocationPaths(locations);
@@ -81,7 +83,7 @@ export const getPartStockBalancesImplementation = implementOperation(
       left.locationPath.localeCompare(right.locationPath, "en", { numeric: true })
     );
 
-    return { items };
+    return { items, conditions };
   }
 );
 
@@ -132,6 +134,7 @@ export const postStockTakeImplementation = implementOperation(
       ...result,
       lines: result.lines.map((line) => ({
         partId: line.partId,
+        condition: line.condition,
         catalogNumber: line.catalogNumber,
         recordedQuantity: line.recordedQuantity,
         countedQuantity: line.countedQuantity,

@@ -11,6 +11,7 @@ import {
   type StockValuePart,
   type StockValueReport
 } from "@/server/inventory/stockValue";
+import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 
 export const dynamic = "force-dynamic";
 
@@ -29,12 +30,13 @@ const copy = {
   value: "Value",
   part: "Part",
   manufacturer: "Manufacturer",
+  condition: "Condition",
   quantity: "Quantity",
   unitCost: "Avg. net cost",
   noStock: "No stock has an average cost yet.",
   partsWithoutCost: "Parts with stock but no cost",
   partsWithoutCostIntro:
-    "These parts have stock but no average cost, for example because they were received without a price. They are not counted in any value above.",
+    "These pieces are in stock but have no average cost, for example because they were received without a price. Each condition of a part has its own cost. They are not counted in any value above.",
   noPermission: "You do not have permission to read inventory in this workspace.",
   databaseUnavailable: "Database is not available, so the report cannot be shown right now."
 };
@@ -98,7 +100,7 @@ function StockValueView({
       <dl className="grid grid-cols-3 gap-4">
         <Summary label={copy.total} value={money(report.totalValue)} />
         <Summary label={copy.costedParts} value={String(report.partCount)} />
-        <Summary label={copy.partsWithoutCostCount} value={String(report.partsWithoutCost.length)} />
+        <Summary label={copy.partsWithoutCostCount} value={String(new Set(report.partsWithoutCost.map((part) => part.partId)).size)} />
       </dl>
 
       {report.partCount === 0 ? (
@@ -145,16 +147,18 @@ function StockValueView({
               <tr className="border-b border-[var(--color-border-strong)] text-left text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
                 <th className="py-1 pr-2">{copy.part}</th>
                 <th className="py-1 pr-2">{copy.manufacturer}</th>
+                <th className="py-1 pr-2">{copy.condition}</th>
                 <th className="py-1 pr-2 text-right">{copy.quantity}</th>
               </tr>
             </thead>
             <tbody>
               {report.partsWithoutCost.map((part) => (
-                <tr className="border-b border-[var(--color-border)]" key={part.partId}>
+                <tr className="border-b border-[var(--color-border)]" key={`${part.partId}:${part.condition}`}>
                   <td className="py-2 pr-2">
                     <PartLink part={part} workspaceSlug={workspaceSlug} />
                   </td>
                   <td className="py-2 pr-2">{part.manufacturerName}</td>
+                  <td className="py-2 pr-2">{STOCK_CONDITION_LABELS[part.condition]}</td>
                   <td className="py-2 pr-2 text-right">{part.quantity}</td>
                 </tr>
               ))}
@@ -216,6 +220,7 @@ function GroupSection({
               <tr className="border-b border-[var(--color-border)] text-left text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
                 <th className="py-1 pr-2">{copy.part}</th>
                 <th className="py-1 pr-2">{copy.manufacturer}</th>
+                <th className="py-1 pr-2">{copy.condition}</th>
                 <th className="py-1 pr-2 text-right">{copy.quantity}</th>
                 <th className="py-1 pr-2 text-right">{copy.unitCost}</th>
                 <th className="py-1 text-right">{copy.value}</th>
@@ -223,11 +228,12 @@ function GroupSection({
             </thead>
             <tbody>
               {group.parts.map((part) => (
-                <tr key={part.partId}>
+                <tr key={`${part.partId}:${part.condition}`}>
                   <td className="py-1 pr-2">
                     <PartLink part={part} workspaceSlug={workspaceSlug} />
                   </td>
                   <td className="py-1 pr-2">{part.manufacturerName}</td>
+                  <td className="py-1 pr-2">{STOCK_CONDITION_LABELS[part.condition]}</td>
                   <td className="py-1 pr-2 text-right">{part.quantity}</td>
                   <td className="py-1 pr-2 text-right">{money(part.unitCost)}</td>
                   <td className="py-1 text-right">{money(part.value)}</td>

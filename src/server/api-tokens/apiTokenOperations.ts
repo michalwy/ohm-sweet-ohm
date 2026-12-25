@@ -50,7 +50,7 @@ export const apiTokenSummarySchema = z.object({
 export const listApiTokensOperation = defineOperation({
   name: "list_api_tokens",
   description:
-    "The user's personal API tokens, in every workspace, newest first — what Settings → API tokens lists: name, workspaces, access, expiry, last use and status. Never a token's value. Tokens are created only by the user in the app.",
+    "The user's personal API tokens, in every workspace, newest first: name, workspaces, access, expiry, last use and status. Never a token's value. Tokens are created only by the user in the app.",
   permission: "workspace:read",
   input: z.object({}),
   output: z.object({ tokens: z.array(apiTokenSummarySchema).describe("The tokens, newest first.") })
@@ -59,7 +59,7 @@ export const listApiTokensOperation = defineOperation({
 export const revokeApiTokenOperation = defineOperation({
   name: "revoke_api_token",
   description:
-    "Revoke one of the user's API tokens, by its id from list_api_tokens: it stops working at once. This cannot be undone. Revoking the token this connection uses ends this connection. Needs a connection that may write. Errors: api-token-not-found.",
+    "Revoke one of the user's API tokens, by its id from list_api_tokens: it stops working at once, also when this connection uses it. This cannot be undone. Needs a connection that may write. Errors: api-token-not-found.",
   permission: "workspace:write",
   input: z.object({
     tokenId: z.string().min(1).max(64).describe("The token's id, from list_api_tokens.")

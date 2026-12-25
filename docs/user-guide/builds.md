@@ -195,8 +195,11 @@ Every movement a build books names the build: the issues of its assembled design
 receipts of its finished units. The part's movement history shows it in the **Source** column as a
 link to the build.
 
+Assembling takes a part's **New** pieces at the source location first, then NOS, not stated, used and
+salvaged ones ([condition of stock](inventory.md#condition-of-stock)).
+
 Each unit is received at the **cost of what it consumed**: every assembled designator's part of
-that unit at the average cost the part had **when the designator was assembled**, which is what it
+that unit at the average cost of the pieces taken **when the designator was assembled**, which is what it
 left stock at, added up. A purchase received between assembling a unit and receiving it does not
 change what the unit costs, so the value of your stock is the same before and after a build, apart
 from what new receipts bring. (Designators assembled before this rule, on 2026-12-17, are valued at

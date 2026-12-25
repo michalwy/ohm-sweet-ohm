@@ -31,7 +31,7 @@ export const locationRefSchema = z.object({
 
 const partRefSchema = z.object({
   id: z.string().describe("Part id."),
-  catalogNumber: z.string().describe("Catalog number.")
+  catalogNumber: z.string()
 });
 
 const storageLocationSchema = z.object({
@@ -83,9 +83,9 @@ export const buildSummarySchema = linkedRecord("build", z.object({
 
 const matchCandidateSchema = z.object({
   id: z.string().describe("The candidate part's id."),
-  catalogNumber: z.string().describe("Catalog number."),
+  catalogNumber: z.string(),
   description: z.string().nullable().describe("The part's description."),
-  manufacturerName: z.string().describe("The part's manufacturer."),
+  manufacturerName: z.string(),
   onHandAvailableQuantity: z
     .string()
     .describe("Physically on hand and not reserved (current stock − reserved), as a decimal string."),
@@ -147,7 +147,7 @@ const buildLineSchema = z.object({
   partBalances: z
     .array(
       z.object({
-        partId: z.string().describe("Part id."),
+        partId: z.string(),
         balances: z
           .array(
             z.object({
@@ -233,8 +233,8 @@ export const buildSchema = linkedRecord("build", z.object({
     .array(
       z.object({
         lineItemId: z.string().describe("The build line's id."),
-        partId: z.string().describe("Part id."),
-        partCatalogNumber: z.string().describe("Catalog number."),
+        partId: z.string(),
+        partCatalogNumber: z.string(),
         sourceLocation: locationRefSchema.nullable().describe("The entry's source location."),
         requiredQuantity: z.number().describe("How much the entry needs."),
         reason: z
@@ -333,7 +333,7 @@ export const getBuildCreateOptionsOperation = defineOperation({
 export const createBuildOperation = defineOperation({
   name: "create_build",
   description:
-    "Create a build of a design revision: its BOM is frozen into build lines, and the build starts in ALLOCATING with each line pre-filled, as in the UI, with a suggested allocation from available stock (change it with set_build_allocations). Answers the new build.",
+    "Create a build of a design revision: its BOM is frozen into build lines, and the build starts in ALLOCATING with each line pre-filled with a suggested allocation from available stock (change it with set_build_allocations). Answers the new build.",
   permission: "builds:write",
   input: z.object({
     designRevisionId: z.string().min(1).describe("The design revision to build."),
@@ -497,9 +497,9 @@ export const getBuildPickListOperation = defineOperation({
           entries: z
             .array(
               z.object({
-                partId: z.string().describe("Part id."),
-                catalogNumber: z.string().describe("Catalog number."),
-                manufacturerName: z.string().describe("The part's manufacturer."),
+                partId: z.string(),
+                catalogNumber: z.string(),
+                manufacturerName: z.string(),
                 categoryName: z.string().nullable().describe("The line's category path."),
                 totalQuantity: z.number().describe("How much to pick from this location."),
                 assembledQuantity: z.number().describe("How much of it is already assembled.")
@@ -536,7 +536,7 @@ export const getBuildAssemblyListOperation = defineOperation({
                 designator: z.string().describe("The designator."),
                 categoryName: z.string().nullable().describe("The line's category path."),
                 part: partRefSchema
-                  .extend({ manufacturerName: z.string().describe("The part's manufacturer.") })
+                  .extend({ manufacturerName: z.string() })
                   .nullable()
                   .describe("The part placed there."),
                 sourceLocation: locationRefSchema.nullable().describe("Where it is taken from."),

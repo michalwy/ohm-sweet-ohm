@@ -31,7 +31,7 @@ export const partSupplierPriceEntriesSchema = z
   .describe("One entry per supplier, by name.");
 
 export const partSupplierPricesSchema = z.object({
-  partId: z.string().describe("Part id."),
+  partId: z.string(),
   prices: partSupplierPriceEntriesSchema,
   digikeyCheckedAt: z.string().nullable().describe("When DigiKey last priced this part; null if never."),
   tmeCheckedAt: z.string().nullable().describe("The same for TME.")

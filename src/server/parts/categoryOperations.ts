@@ -60,7 +60,7 @@ export const createPartCategoryOperation = defineOperation({
 export const createPartCategoryPathOperation = defineOperation({
   name: "create_part_category_path",
   description:
-    "Create a whole path of categories at once, e.g. \"Passives/Resistors/SMD\", as the app's \"create path\" does: a segment that already exists at its place (same name, ignoring case) is reused, a missing one is created. Every segment but the last is made organizational — an existing one too; the last is assignable unless finalIsAssignable is false. Returns the last category of the path.",
+    "Create a whole path of categories at once, e.g. \"Passives/Resistors/SMD\": a segment that already exists at its place (same name, ignoring case) is reused, a missing one is created. Every segment but the last is made organizational — an existing one too; the last is assignable unless finalIsAssignable is false. Returns the last category of the path.",
   permission: "part-categories:write",
   input: z.object({
     path: z.string().min(1).describe("Category names separated by \"/\", e.g. \"Passives/Resistors/SMD\"."),

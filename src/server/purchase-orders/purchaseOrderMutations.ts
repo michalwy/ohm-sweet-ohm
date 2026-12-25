@@ -5,6 +5,7 @@ import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/in
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
+import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { parseDecimalInput } from "@/server/numbers";
 import {
@@ -1658,6 +1659,8 @@ export type ReceiveItemInput = {
   itemId: string;
   quantity: string;
   locationId: string | null;
+  /** The condition of the received pieces (#627); new when left out. */
+  condition?: StockCondition | null;
 };
 
 export async function receiveItems(input: {
@@ -1798,7 +1801,13 @@ export async function receiveItems(input: {
         });
       }
 
-      receipts.push({ orderItem, qty, covered, locationId: receiveInput.locationId });
+      receipts.push({
+        orderItem,
+        qty,
+        covered,
+        locationId: receiveInput.locationId,
+        condition: receiveInput.condition ?? RECEIVED_CONDITION
+      });
     }
 
     // Additional costs (shipping, customs, etc.) are spread across the order's line
@@ -1830,7 +1839,7 @@ export async function receiveItems(input: {
       ? new Map<string, number>()
       : computeAllocatedUnitCosts(allocationBase, totalAdditionalCostsGross.toNumber());
 
-    for (const { orderItem, qty, covered, locationId } of receipts) {
+    for (const { orderItem, qty, covered, locationId, condition } of receipts) {
       // Compute unit cost for inventory tracking, including this item's allocated
       // share of the order's additional costs.
       // toFixed(10) strips floating-point noise (e.g. 8.4/7 -> 1.2000000000000002)
@@ -1890,6 +1899,7 @@ export async function receiveItems(input: {
           // Plain notation: the movement reads its quantity as a plain decimal (#456).
           quantity: qty.toFixed(),
           toLocationId: locationId,
+          condition,
           createdByUserId: input.createdByUserId,
           unitCost,
           costCurrency,

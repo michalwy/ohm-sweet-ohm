@@ -3,7 +3,11 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 
 import type { WorkspaceDb } from "@/server/db/prisma";
-import { applyMovementToLocationStock } from "@/server/inventory/entryMutations";
+import { RECEIVED_CONDITION } from "@/lib/stockConditions";
+import {
+  applyMovementToLocationStock,
+  createInventoryEntryWithinTx
+} from "@/server/inventory/entryMutations";
 import { ensureInternalOrganizationForWorkspace } from "@/server/organizations/organizations";
 import { parseDesignatorRange } from "@/lib/designators";
 import { parseAttributeValue, type ParsedAttributeValue } from "@/server/parts/attributeValues";
@@ -570,38 +574,20 @@ export async function applyDemoPreset(
             });
             if (entryCount === 0) {
               await prisma.$transaction(async (tx) => {
-                await tx.inventoryEntry.create({
-                  data: {
-                    workspaceId,
-                    partId,
-                    entryType: "RECEIPT",
-                    quantity: item.quantity,
-                    toLocationId: locationId,
-                    unitCost: unitCostPrimary,
-                    costCurrency: primaryCurrency ?? null,
-                    unitCostPrimary,
-                    unitGrossCostPrimary: unitCostPrimary,
-                    // The receipt names its order item, as receiving one does (#468).
-                    purchaseOrderItemId: createdItem.id
-                  }
-                });
-                await applyMovementToLocationStock(tx, {
+                // As receiving the order would book it: new pieces (#627), naming the order item
+                // (#468), whose cost becomes the average.
+                await createInventoryEntryWithinTx(tx, {
                   workspaceId,
                   partId,
                   entryType: "RECEIPT",
-                  quantity: new Prisma.Decimal(item.quantity),
-                  fromLocationId: null,
-                  toLocationId: locationId
-                });
-                await tx.part.update({
-                  where: { id: partId },
-                  data: {
-                    currentStock: { increment: item.quantity },
-                    ...(unitCostPrimary != null && {
-                      avgNetCostPrimary: unitCostPrimary,
-                      avgGrossCostPrimary: unitCostPrimary
-                    })
-                  }
+                  quantity: String(item.quantity),
+                  toLocationId: locationId,
+                  condition: RECEIVED_CONDITION,
+                  unitCost: unitCostPrimary,
+                  costCurrency: primaryCurrency ?? null,
+                  unitCostPrimary,
+                  unitGrossCostPrimary: unitCostPrimary,
+                  purchaseOrderItemId: createdItem.id
                 });
               });
               result.inventoryEntriesCreated++;

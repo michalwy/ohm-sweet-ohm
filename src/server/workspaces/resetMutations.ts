@@ -14,6 +14,7 @@ export async function wipeDomainData(workspaceId: string): Promise<void> {
     // InventoryEntry and PartLocationStock RESTRICT-reference StorageLocation
     await tx.inventoryEntry.deleteMany({ where: { workspaceId } });
     await tx.partLocationStock.deleteMany({ where: { workspaceId } });
+    await tx.partConditionCost.deleteMany({ where: { workspaceId } });
 
     // Build.designRevision RESTRICT-references DesignRevision, and BuildLineAllocation/
     // BuildDesignatorAssignment RESTRICT-reference Part and StorageLocation, so builds must

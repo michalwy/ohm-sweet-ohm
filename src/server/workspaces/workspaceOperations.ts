@@ -174,7 +174,7 @@ export const createWorkspaceOperation = defineOperation({
 export const archiveWorkspaceOperation = defineOperation({
   name: "archive_workspace",
   description:
-    "Archive a workspace the user administers, among those list_workspaces returns: it leaves the active list and nobody can work in it until it is restored; all its data is kept. Connections stop acting in it. Needs the user's administrative role there (workspace-requires-admin).",
+    "Archive a workspace list_workspaces returns: nobody can work in it until it is restored; all its data is kept. Connections stop acting in it. Its administrators only (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({ id: workspaceIdInput }),
   output: userWorkspaceSchema
@@ -183,7 +183,7 @@ export const archiveWorkspaceOperation = defineOperation({
 export const restoreWorkspaceOperation = defineOperation({
   name: "restore_workspace",
   description:
-    "Restore an archived workspace the user administers, among those list_workspaces returns, so it is active again. A workspace whose deletion is scheduled cannot be restored (workspace-deletion-scheduled). Needs the user's administrative role there (workspace-requires-admin).",
+    "Restore an archived workspace list_workspaces returns. A workspace whose deletion is scheduled cannot be restored (workspace-deletion-scheduled). Its administrators only (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({ id: workspaceIdInput }),
   output: userWorkspaceSchema
@@ -192,7 +192,7 @@ export const restoreWorkspaceOperation = defineOperation({
 export const updateWorkspaceSettingsOperation = defineOperation({
   name: "update_workspace_settings",
   description:
-    "Change the settings of the workspace of the call: the ordering defaults, the default storage location and the supplier catalogue used for part lookups. Fields left out keep their value. Needs the user's administrative role in the workspace (workspace-requires-admin).",
+    "Change the settings of the workspace of the call: the ordering defaults, the default storage location and the supplier catalogue used for part lookups. Fields left out keep their value. Workspace administrators only (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({
     defaultPriceEntryMode: z
@@ -224,7 +224,7 @@ export const updateWorkspaceSettingsOperation = defineOperation({
 export const loadStarterDictionariesOperation = defineOperation({
   name: "load_starter_dictionaries",
   description:
-    "Add the starter dictionaries to the workspace of the call: categories, attributes, common manufacturers and suppliers, and extra units. Safe to repeat: nothing existing is duplicated or overwritten, and no parts or stock are added. Needs the user's administrative role in the workspace (workspace-requires-admin).",
+    "Add the starter dictionaries to the workspace of the call: categories, attributes, common manufacturers and suppliers, and extra units. Safe to repeat: nothing existing is duplicated or overwritten, and no parts or stock are added. Workspace administrators only (workspace-requires-admin).",
   permission: "workspace:write",
   input: z.object({}),
   output: z.object({

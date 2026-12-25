@@ -49,7 +49,7 @@ export const supplierPartSchema = z.object({
 export const searchSupplierPartsOperation = defineOperation({
   name: "search_supplier_parts",
   description:
-    "Search the workspace's active supplier (DigiKey or TME) for parts, with the workspace's configured credentials — the search the add-part dialog makes. Errors: missing-credentials when no supplier is active or its credentials are not set; token-request-failed or search-request-failed when the supplier does not answer. Page with offset/nextOffset.",
+    "Search the workspace's active supplier (DigiKey or TME) for parts. Errors: missing-credentials when no supplier is active or its credentials are not set; token-request-failed or search-request-failed when the supplier does not answer. Page with offset/nextOffset.",
   permission: "parts:write",
   input: z.object({
     query: z
@@ -85,7 +85,7 @@ export const searchSupplierPartsOperation = defineOperation({
 export const getSupplierPartAttributesOperation = defineOperation({
   name: "get_supplier_part_attributes",
   description:
-    "Read a supplier part's attributes from the workspace's active supplier by its catalog number, as the add-part dialog does after a part is picked. Only TME has this lookup: for DigiKey, or when TME returns nothing, sourceAttributes is null — use the sourceAttributes of the search result instead.",
+    "Read a supplier part's attributes from the workspace's active supplier by its catalog number. Only TME has this lookup: for DigiKey, or when TME returns nothing, sourceAttributes is null — use the sourceAttributes of the search result instead.",
   permission: "parts:write",
   input: z.object({
     catalogNumber: z
@@ -108,7 +108,7 @@ export const getSupplierPartAttributesOperation = defineOperation({
 export const getSupplierMatchingSuggestionsOperation = defineOperation({
   name: "get_supplier_matching_suggestions",
   description:
-    "Suggest how to map a supplier part onto the workspace — its category, its manufacturer and, per supplier attribute, a workspace attribute — from the matches accepted when earlier parts were created from supplier results (the add-part dialog's suggestions). Reads only the workspace's own data; makes no request to the supplier. To record accepted matches, pass them to create_part as supplierMatching, with the keys this returns.",
+    "Suggest how to map a supplier part onto the workspace — its category, its manufacturer and, per supplier attribute, a workspace attribute — from the matches accepted for earlier parts. Makes no request to the supplier. To record accepted matches, pass them to create_part as supplierMatching, with the keys this returns.",
   permission: "parts:write",
   input: z.object({
     provider: supplierProviderSchema.describe("The supplier the part came from (search_supplier_parts' provider)."),
@@ -190,7 +190,7 @@ export const supplierMatchingInputSchema = z
       .describe("The supplier attributes matched to workspace attributes.")
   })
   .describe(
-    "Record the supplier matches accepted for this part — its category, manufacturer and attributes — so get_supplier_matching_suggestions suggests them next time, as the add-part dialog does for a part created from a supplier result."
+    "Record the supplier matches accepted for this part — its category, manufacturer and attributes — so get_supplier_matching_suggestions suggests them next time."
   );
 
 /**
@@ -201,7 +201,7 @@ export const supplierMatchingInputSchema = z
 export const getSupplierIntegrationsOperation = defineOperation({
   name: "get_supplier_integrations",
   description:
-    "Whether the workspace's supplier integrations (DigiKey, TME) are set up, and which one is active for part lookups — what Settings → Integrations shows. Only a yes or no per supplier: credentials are never returned, and are set by a workspace owner in the app. search_supplier_parts needs the active supplier to be set up.",
+    "Whether the workspace's supplier integrations (DigiKey, TME) are set up, and which one is active for part lookups. Credentials are never returned; a workspace owner sets them in the app. search_supplier_parts needs the active supplier to be set up.",
   permission: "workspace:read",
   input: z.object({}),
   output: z.object({
@@ -310,7 +310,7 @@ export const saveSupplierMatchingOperation = defineOperation({
 export const deleteSupplierMatchingsOperation = defineOperation({
   name: "delete_supplier_matchings",
   description:
-    "Delete stored supplier matchings (the add-part dialog's Forget): a supplier category's whole matching (all), its category, its attribute mappings (narrowed by sourceAttributeKey and scopeCategoryId), or a supplier manufacturer's.",
+    "Delete stored supplier matchings: a supplier category's whole matching (all), its category, its attribute mappings (narrowed by sourceAttributeKey and scopeCategoryId), or a supplier manufacturer's.",
   permission: "parts:write",
   input: z.object({
     kind: z.enum(["all", "category", "attribute", "manufacturer"]).describe("What to delete."),

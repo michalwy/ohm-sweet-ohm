@@ -36,9 +36,12 @@ export const STOCK_RULE_CONSTRAINTS: Readonly<Record<string, string>> = {
   Part_allocatedQty_not_negative: STOCK_QUANTITY_BELOW_ZERO,
   Part_inProductionQty_not_negative: STOCK_QUANTITY_BELOW_ZERO,
   PartLocationStock_quantity_not_negative: STOCK_QUANTITY_BELOW_ZERO,
+  PartLocationStock_conditions_not_negative: STOCK_QUANTITY_BELOW_ZERO,
   Part_reservedQty_within_stock: STOCK_RESERVED_ABOVE_STOCK,
   Part_numbers_not_nan: VALUE_NOT_A_NUMBER,
   PartLocationStock_numbers_not_nan: VALUE_NOT_A_NUMBER,
+  PartLocationStock_conditions_not_nan: VALUE_NOT_A_NUMBER,
+  PartConditionCost_numbers_not_nan: VALUE_NOT_A_NUMBER,
   InventoryEntry_numbers_not_nan: VALUE_NOT_A_NUMBER,
   PurchaseOrder_numbers_not_nan: VALUE_NOT_A_NUMBER,
   PurchaseOrderItem_numbers_not_nan: VALUE_NOT_A_NUMBER,
@@ -58,7 +61,8 @@ export const STOCK_RULE_CONSTRAINTS: Readonly<Record<string, string>> = {
   PurchaseOrderItem_unitGrossPrice_not_nan: VALUE_NOT_A_NUMBER,
   PurchaseOrderItem_unitGrossPrice_not_negative: AMOUNT_BELOW_ZERO,
   PurchaseOrderAdditionalCost_amounts_not_negative: AMOUNT_BELOW_ZERO,
-  Part_average_costs_not_negative: AMOUNT_BELOW_ZERO
+  Part_average_costs_not_negative: AMOUNT_BELOW_ZERO,
+  PartConditionCost_average_costs_not_negative: AMOUNT_BELOW_ZERO
 };
 
 const constraintName = /violates check constraint "([^"]+)"/;

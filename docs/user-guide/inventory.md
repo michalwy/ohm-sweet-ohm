@@ -107,6 +107,10 @@ The dialog lists every part recorded directly in the location with its **Recorde
 **Counted** field pre-filled with it. Change the counts that differ; a part you leave unchanged keeps
 its recorded stock. Use **Add a part found here** for a part that is there but not on record.
 
+A part held in several [conditions](#condition-of-stock) has a row, and a count, for each. An added
+part starts as **Not stated**; choose another condition in its row. Add the part again to count a
+second condition.
+
 **Review differences** shows, per part, the recorded and counted quantity and the difference, and
 anything that blocks posting:
 
@@ -126,8 +130,8 @@ and keeps your counts, so you can check them and review again. A part you did no
 adjusted, whatever was booked for it during the count.
 
 Through the API and MCP, `POST /locations/{id}/stock-take` and the `post_stock_take` tool take the
-counted parts (`counts`, each a `partId` and `countedQuantity`, and optionally the
-`recordedQuantity` it was counted against); `previewOnly` returns the differences without recording
+counted parts (`counts`, each a `partId` and `countedQuantity`, the `condition` where the location
+holds the part in several, and optionally the `recordedQuantity` it was counted against); `previewOnly` returns the differences without recording
 anything. `get_location_stock` gives what is recorded. A count with a blocking line is refused with
 `stock-take-blocked`, a part counted twice with `duplicate-stock-take-part`, and a count whose
 `recordedQuantity` no longer matches what is recorded with `stock-changed-during-count` (409; its
@@ -165,6 +169,32 @@ A receipt, an issue and a transfer always move a quantity greater than zero. Onl
 negative: a positive adjustment raises the stock at its location, a negative one lowers it, and it can
 never take that location below zero. A zero quantity is never a movement.
 
+### Condition of stock
+
+Pieces in stock have a **condition**: **New**, **NOS** (new old stock), **Used**, **Salvaged** or **Not
+stated**. It belongs to the pieces, not to the part, so one drawer can hold the same part in several
+conditions. Stock recorded before conditions existed is *Not stated*.
+
+- **Receiving a purchase order** books **New** pieces; choose another condition per line in the
+  receive dialog. What a **build** produces is New.
+- **A receipt by hand** is *Not stated* unless you choose a condition. For salvaged pieces you can
+  enter what one piece cost; left empty, they cost nothing.
+- **An issue, a transfer or an adjustment** asks for the condition only where the location holds the
+  part in several. Transferred pieces keep their condition.
+- **Change condition** in the stock dialog turns pieces into another condition where they lie, for
+  example to say that older stock is New. It is kept in the movement history.
+- **Builds, shortages and low stock count every piece.** Assembling takes New pieces first, then NOS,
+  Not stated, Used and Salvaged.
+
+The part's **Locations and stock** shows how each location's stock divides, can be narrowed to one
+condition, and lists the quantity and average cost of each condition below.
+
+Through the API and MCP a movement takes `condition` (`NEW`, `NOS`, `NOT_STATED`, `USED` or
+`SALVAGED`). Left out, a receipt is `NOT_STATED` and any other movement is about the only condition
+held at its location; where there are several it is refused with `stock-condition-required`, whose
+`details` name them. A `TRANSFER` with `fromLocationId` and `toCondition` changes the condition.
+`unitCost` is taken on a receipt of `SALVAGED` pieces only (`unit-cost-not-allowed` otherwise).
+
 ### Adjustment reasons
 
 Every adjustment records **why** the stock changed. In the stock dialog, choosing **Adjustment** shows
@@ -190,11 +220,18 @@ A movement that brings stock in records its cost per unit, net, in the workspace
 - A purchase order receipt records the price it was bought at (see [Purchasing](purchasing.md)).
 - A build's output records the cost of the parts the build consumed (see [Builds](builds.md#assembling-and-completing)).
 - A receipt or a positive adjustment that brings no cost of its own — one recorded by hand, or an
-  order item without a price — is valued at the part's current **average cost**. It records that
-  cost, and the movement history shows it marked **(average)**. The average itself does not move.
-  A part with no average cost yet records no cost.
+  order item without a price — is valued at the current **average cost** of its condition. It records
+  that cost, and the movement history shows it marked **(average)**. The average itself does not move.
+  Where there is no average cost yet, it records no cost.
+- Salvaged pieces received by hand cost what you enter, or nothing.
 
-**The first known cost prices the whole stock.** Stock entered by hand has no cost, so a part you
+**Each [condition](#condition-of-stock) has its own average cost**, so salvaged pieces at no cost do
+not lower the price of new ones. A build costs the pieces it really took. When you change the
+condition of pieces, their cost goes with them and the value of your stock stays the same. The
+**Avg. cost** of the parts list is the average over all pieces whose cost is known.
+
+**The first known cost prices the whole stock**, new and not stated. (NOS, used and salvaged pieces
+keep to their own cost.) Stock entered by hand has no cost, so a part you
 counted in before buying it has no average yet. The first movement that brings a cost — a purchase
 order receipt or a build's output — sets the average to that cost for all the stock on hand, not
 just the units it brings: 100 on hand without a cost, then 10 bought at 5.00, gives an average of
@@ -230,14 +267,16 @@ A reservation moves a whole designator at a time, oldest first: a designator tha
 
 **Stock Value** (under **Inventory** in the navigation) shows what the stock on hand is worth:
 
-- **Total value** — every part's on-hand quantity × its average net cost, added up.
+- **Total value** — every part's on-hand quantity × its average net cost, added up over its
+  [conditions](#condition-of-stock).
 - **By category** — the value per part category. A part counts in its primary category only, and
   each category shows the stock filed directly in it (a parent category does not include its
   subcategories). Parts without a primary category are grouped under **No category**.
 - **By location** — the value per storage location, from the stock held directly in that location.
 
-Open a category or location to see the parts that make up its value, each with its quantity there,
-its average net cost and its value. Groups are sorted by value, highest first.
+Open a category or location to see the parts that make up its value, each with its condition, its
+quantity there, its average net cost and its value; a part held in several conditions has a line for
+each. Groups are sorted by value, highest first.
 
 Values are **net** (without tax), in the workspace's **primary currency**, and use the part's
 moving average cost as purchases and builds keep it. Unit costs are shown with 2 to 4 decimal places, as
@@ -268,6 +307,8 @@ shows at most its first 500 rows and says how many there are.
   - **In production**: the target quantity of started builds that produce the part.
 - **Stock per location** — the stored balance at each location against the movements into and out
   of it.
+- **Stock per condition** — the stored quantity of each condition at a location against the movements
+  in it, and a location where *Not stated* is below zero. Put it right with **Change condition**.
 - **Negative balances** — stored balances below zero at a location.
 - **Orders received but not closed** — purchase orders whose items are all received while the order
   is not marked received.

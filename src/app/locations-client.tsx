@@ -15,6 +15,7 @@ import {
   updateLocationForWorkspace
 } from "@/server/inventory/locationActions";
 import type { StorageLocationListItem } from "@/server/inventory/locationMutations";
+import { formatConditionSplit } from "@/app/stock-condition-copy";
 import { getLocationStockForWorkspace } from "@/server/inventory/entryActions";
 import { DetailPanel, useDetailsPanelWidth } from "@/app/detail-panel";
 import { PartLink } from "@/app/entity-links";
@@ -963,6 +964,11 @@ function LocationStockSection({
                   ) : null}
                   <td className="px-3 py-2 text-right font-semibold text-[var(--color-text-primary)]">
                     {row.quantity}
+                    {formatConditionSplit(row.conditions) ? (
+                      <div className="text-xs font-normal text-[var(--color-text-secondary)]">
+                        {formatConditionSplit(row.conditions)}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="px-3 py-2 text-right font-semibold text-[var(--color-text-primary)]">
                     {row.availableQuantity}

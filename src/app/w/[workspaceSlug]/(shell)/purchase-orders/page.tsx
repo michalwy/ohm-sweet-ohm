@@ -84,6 +84,7 @@ const copy = {
   part: "Part",
   quantity: "Qty ordered",
   receivedQty: "Qty to receive",
+  condition: "Condition",
   location: "Location",
   chooseLocation: "Choose a location",
   noLocations: "No assignable locations available.",

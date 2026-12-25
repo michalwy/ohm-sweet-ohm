@@ -41,7 +41,7 @@ export const connectedAppSchema = z.object({
 export const listConnectedAppsOperation = defineOperation({
   name: "list_connected_apps",
   description:
-    "The apps the user has connected to OSO (such as a claude.ai connector), newest first — what Settings → Connected apps lists: name, the workspaces it reaches, access, when connected and last used.",
+    "The apps the user has connected to OSO (such as a claude.ai connector), newest first: name, the workspaces it reaches, access, when connected and last used.",
   permission: "workspace:read",
   input: z.object({}),
   output: z.object({ apps: z.array(connectedAppSchema).describe("The connected apps, newest first.") })
@@ -50,7 +50,7 @@ export const listConnectedAppsOperation = defineOperation({
 export const disconnectConnectedAppOperation = defineOperation({
   name: "disconnect_connected_app",
   description:
-    "Disconnect one of the user's connected apps, by its id from list_connected_apps: its access ends at once and it must be approved again to reconnect. Disconnecting the app this connection belongs to ends this connection. Needs a connection that may write. Errors: connected-app-not-found.",
+    "Disconnect one of the user's connected apps, by its id from list_connected_apps: its access ends at once, also when it is this connection's own app. Needs a connection that may write. Errors: connected-app-not-found.",
   permission: "workspace:write",
   input: z.object({
     connectedAppId: z.string().min(1).max(64).describe("The connection's id, from list_connected_apps.")

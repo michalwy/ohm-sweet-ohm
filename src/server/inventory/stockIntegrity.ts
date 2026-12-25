@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
+import type { StockCondition } from "@/lib/stockConditions";
 import { workspaceDb } from "@/server/db/prisma";
 
 /**
@@ -17,6 +18,10 @@ import { workspaceDb } from "@/server/db/prisma";
  *   (signed) quantity, issues subtract it, transfers do not change it.
  * - `PartLocationStock.quantity` — the same movements per location: receipts and adjustments at
  *   their destination, issues at their source, transfers out of the source and into the destination.
+ * - `PartLocationStock.newQuantity`, `nosQuantity`, `usedQuantity`, `salvagedQuantity` (#627, ADR
+ *   0049) — the movements of that condition per location, as above; a change of condition takes from
+ *   one and adds to the other. What is left of `quantity` is not stated and is never stored, so it
+ *   is listed only when it is below zero.
  * - `Part.onOrderQty` — what is still to come on ordered purchase orders: per item of an `ORDERED`
  *   order, its quantity minus what was received, never below zero.
  * - `Part.plannedQty` — what is planned but not ordered: shopping list items not yet put on an
@@ -46,7 +51,10 @@ const NUMBER_COLUMNS: ReadonlyArray<{
   columns: string[];
   workspace: string;
   join?: string;
-  /** The row's id; a stock row has none of its own and is named `<partId>:<locationId>`. */
+  /**
+   * The row's id; a stock row has none of its own and is named `<partId>:<locationId>`, a
+   * condition's cost `<partId>:<condition>`.
+   */
   id?: string;
 }> = [
   {
@@ -66,9 +74,15 @@ const NUMBER_COLUMNS: ReadonlyArray<{
   },
   {
     table: "PartLocationStock",
-    columns: ["quantity"],
+    columns: ["quantity", "newQuantity", "nosQuantity", "usedQuantity", "salvagedQuantity"],
     workspace: 't."workspaceId"',
     id: `t."partId" || ':' || t."locationId"`
+  },
+  {
+    table: "PartConditionCost",
+    columns: ["avgNetCostPrimary", "avgGrossCostPrimary"],
+    workspace: 't."workspaceId"',
+    id: `t."partId" || ':' || t."condition"`
   },
   {
     table: "InventoryEntry",
@@ -164,6 +178,7 @@ export type LocationStockDrift = PartRef & {
   stored: string;
   expected: string;
 };
+export type ConditionStockDrift = LocationStockDrift & { condition: StockCondition };
 export type NegativeLocationBalance = PartRef & { locationId: string; locationName: string; quantity: string };
 export type UnclosedReceivedOrder = {
   orderId: string;
@@ -194,6 +209,7 @@ type Section<T> = { rows: T[]; total: number };
 export type StockIntegrityReport = {
   partQuantities: Section<PartQuantityDrift>;
   locationStock: Section<LocationStockDrift>;
+  conditionStock: Section<ConditionStockDrift>;
   negativeLocationBalances: Section<NegativeLocationBalance>;
   unclosedReceivedOrders: Section<UnclosedReceivedOrder>;
   notANumber: Section<NotANumberValue>;
@@ -238,7 +254,8 @@ export async function getStockIntegrityReport(
     nanRows,
     overReservedRows,
     unlocatedRows,
-    orderItemRows
+    orderItemRows,
+    conditionRows
   ] = await Promise.all([
     workspaceDb(options.workspaceId).$queryRaw<
       Array<{
@@ -559,6 +576,75 @@ export async function getStockIntegrityReport(
       JOIN "Organization" m ON m."id" = p."manufacturerId"
       WHERE i."receivedQuantity" <> booked.q
       ORDER BY o."createdAt", o."id", i."id"
+      LIMIT ${limit}`,
+
+    // The pieces per condition at each location (#627): a stated condition against its movements;
+    // what is left of the balance, the not stated pieces, only when it is below zero (a balance
+    // that differs from its movements is the section above).
+    workspaceDb(options.workspaceId).$queryRaw<
+      Array<{
+        partId: string;
+        catalogNumber: string;
+        manufacturerName: string;
+        locationId: string;
+        locationName: string;
+        condition: StockCondition;
+        stored: string;
+        expected: string;
+        total: bigint;
+      }>
+    >`
+      WITH expected AS (
+        SELECT x."partId", x."locationId", x."condition", SUM(x.delta) AS q
+        FROM (
+          SELECT e."partId", e."toLocationId" AS "locationId",
+                 COALESCE(e."toCondition", e."condition") AS "condition", e."quantity" AS delta
+          FROM "InventoryEntry" e
+          WHERE e."entryType" IN ('RECEIPT', 'ADJUSTMENT', 'TRANSFER') AND e."toLocationId" IS NOT NULL
+            ${inWorkspace(Prisma.sql`e."workspaceId"`)}
+          UNION ALL
+          SELECT e."partId", e."fromLocationId", e."condition", -e."quantity"
+          FROM "InventoryEntry" e
+          WHERE e."entryType" IN ('ISSUE', 'TRANSFER') AND e."fromLocationId" IS NOT NULL
+            ${inWorkspace(Prisma.sql`e."workspaceId"`)}
+        ) x
+        GROUP BY x."partId", x."locationId", x."condition"
+      ),
+      stored AS (
+        SELECT s."partId", s."locationId", c."condition", c.q
+        FROM "PartLocationStock" s
+        CROSS JOIN LATERAL (VALUES
+          ('NEW'::"StockCondition", s."newQuantity"),
+          ('NOS'::"StockCondition", s."nosQuantity"),
+          ('USED'::"StockCondition", s."usedQuantity"),
+          ('SALVAGED'::"StockCondition", s."salvagedQuantity"),
+          ('NOT_STATED'::"StockCondition",
+           s."quantity" - s."newQuantity" - s."nosQuantity" - s."usedQuantity" - s."salvagedQuantity")
+        ) AS c("condition", q)
+        WHERE TRUE ${inWorkspace(Prisma.sql`s."workspaceId"`)}
+      ),
+      drift AS (
+        SELECT COALESCE(stored."partId", expected."partId") AS "partId",
+               COALESCE(stored."locationId", expected."locationId") AS "locationId",
+               COALESCE(stored."condition", expected."condition") AS "condition",
+               COALESCE(stored.q, 0) AS stored, COALESCE(expected.q, 0) AS expected
+        FROM stored
+        FULL OUTER JOIN expected
+          ON expected."partId" = stored."partId" AND expected."locationId" = stored."locationId"
+          AND expected."condition" = stored."condition"
+      )
+      SELECT p."id" AS "partId", p."catalogNumber", m."name" AS "manufacturerName",
+             loc."id" AS "locationId", loc."name" AS "locationName",
+             drift."condition"::text AS "condition",
+             drift.stored::text AS stored, drift.expected::text AS expected,
+             COUNT(*) OVER () AS total
+      FROM drift
+      JOIN "Part" p ON p."id" = drift."partId"
+      JOIN "Organization" m ON m."id" = p."manufacturerId"
+      JOIN "StorageLocation" loc ON loc."id" = drift."locationId"
+      WHERE CASE WHEN drift."condition" = 'NOT_STATED' THEN drift.stored < 0
+                 ELSE drift.stored <> drift.expected END
+      ORDER BY p."catalogNumber", p."id", loc."name", loc."id", drift."condition"
       LIMIT ${limit}`
   ]);
 
@@ -568,6 +654,11 @@ export async function getStockIntegrityReport(
     expected: decimalText(expected)
   }));
   const locationStock = section(locationRows, ({ stored, expected, ...row }) => ({
+    ...row,
+    stored: decimalText(stored),
+    expected: decimalText(expected)
+  }));
+  const conditionStock = section(conditionRows, ({ stored, expected, ...row }) => ({
     ...row,
     stored: decimalText(stored),
     expected: decimalText(expected)
@@ -601,6 +692,7 @@ export async function getStockIntegrityReport(
   return {
     partQuantities,
     locationStock,
+    conditionStock,
     negativeLocationBalances,
     unclosedReceivedOrders,
     notANumber,
@@ -611,6 +703,7 @@ export async function getStockIntegrityReport(
       [
         partQuantities,
         locationStock,
+        conditionStock,
         negativeLocationBalances,
         unclosedReceivedOrders,
         notANumber,

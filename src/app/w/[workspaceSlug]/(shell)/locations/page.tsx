@@ -128,6 +128,7 @@ const copy = {
   stockTakeIntro:
     "Enter what you counted. Parts you leave unchanged keep their recorded stock. Review the differences, then post them as stock-take adjustments, all at once.",
   stockTakePart: "Part",
+  stockTakeCondition: "Condition",
   stockTakeRecorded: "Recorded",
   stockTakeCounted: "Counted",
   stockTakeDifference: "Difference",

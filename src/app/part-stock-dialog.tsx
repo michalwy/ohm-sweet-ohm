@@ -9,6 +9,7 @@ import {
 } from "@/server/inventory/entryActions";
 import { getLocationsForWorkspace } from "@/server/inventory/locationActions";
 import type { PartsListItem } from "@/server/parts/getParts";
+import { compareStockConditions, STOCK_CONDITIONS, type StockCondition } from "@/lib/stockConditions";
 import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 import {
   INVENTORY_ADJUSTMENT_REASONS,
@@ -21,6 +22,7 @@ import {
   closeDialog,
   openDialog
 } from "@/app/dialog-shell";
+import { StockConditionSelect } from "@/app/stock-condition-select";
 import { buildTree } from "@/app/tree-picker-utils";
 import {
   LocationTreeSelect,
@@ -44,6 +46,16 @@ type Copy = {
   issue: string;
   transfer: string;
   adjustment: string;
+  changeCondition: string;
+  stockCondition: string;
+  stockNewCondition: string;
+  chooseStockCondition: string;
+  /** `{currency}` is filled in. */
+  salvagedUnitCost: string;
+  salvagedUnitCostHint: string;
+  stockConditionRequired: string;
+  stockNewConditionRequired: string;
+  stockInvalidUnitCost: string;
   adjustmentReason: string;
   chooseAdjustmentReason: string;
   adjustmentReasonLabels: Record<InventoryAdjustmentReason, string>;
@@ -124,6 +136,15 @@ function getStockActionErrorMessage(
   if (error === "location-not-assignable") {
     return copy.stockLocationNotAssignable;
   }
+  if (error === "stock-condition-required") {
+    return copy.stockConditionRequired;
+  }
+  if (error === "invalid-condition-change") {
+    return copy.stockNewConditionRequired;
+  }
+  if (error === "invalid-unit-cost") {
+    return copy.stockInvalidUnitCost;
+  }
   if (error === "invalid-adjustment-reason") {
     return copy.stockAdjustmentReasonRequired;
   }
@@ -133,7 +154,11 @@ function getStockActionErrorMessage(
   return copy.stockActionInvalid;
 }
 
-type EntryType = "RECEIPT" | "ISSUE" | "TRANSFER" | "ADJUSTMENT";
+/** `CONDITION` turns pieces into another condition where they lie: a transfer that moves nothing (#627). */
+type EntryType = "RECEIPT" | "ISSUE" | "TRANSFER" | "ADJUSTMENT" | "CONDITION";
+
+const fieldClassName =
+  "min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none";
 
 export function PartStockDialog({
   canReadInventory,
@@ -143,6 +168,7 @@ export function PartStockDialog({
   onClose,
   onSuccess,
   part,
+  primaryCurrency,
   workspaceSlug
 }: {
   canReadInventory: boolean;
@@ -152,6 +178,7 @@ export function PartStockDialog({
   onClose: () => void;
   onSuccess: (msg: string) => void;
   part: PartsListItem | null;
+  primaryCurrency: string;
   workspaceSlug: string;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -162,6 +189,10 @@ export function PartStockDialog({
   const [toLocationId, setToLocationId] = useState("");
   const [note, setNote] = useState("");
   const [adjustmentReason, setAdjustmentReason] = useState<InventoryAdjustmentReason | "">("");
+  // "" until one is chosen: then the only condition held at the location counts, if there is one.
+  const [condition, setCondition] = useState<StockCondition | "">("");
+  const [toCondition, setToCondition] = useState<StockCondition | "">("");
+  const [salvagedUnitCost, setSalvagedUnitCost] = useState("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitErrorDetails, setSubmitErrorDetails] = useState<Record<string, string> | undefined>();
 
@@ -176,6 +207,9 @@ export function PartStockDialog({
     setToLocationId("");
     setNote("");
     setAdjustmentReason("");
+    setCondition("");
+    setToCondition("");
+    setSalvagedUnitCost("");
     setSubmitError(null);
   }, [open, part?.id]);
 
@@ -204,13 +238,15 @@ export function PartStockDialog({
       return result.data;
     }
   });
+  // A change of condition moves nothing, so pieces a build has reserved can be changed too.
+  const showsAllStock = entryType === "CONDITION";
   const availableQuantityByLocationId = useMemo(() => {
     const map = new Map<string, string>();
-    for (const balance of balancesQuery.data ?? []) {
-      map.set(balance.locationId, balance.availableQuantity);
+    for (const balance of balancesQuery.data?.balances ?? []) {
+      map.set(balance.locationId, showsAllStock ? balance.quantity : balance.availableQuantity);
     }
     return map;
-  }, [balancesQuery.data]);
+  }, [balancesQuery.data, showsAllStock]);
 
   const fromLocations = useMemo(() => {
     const keep = new Set<string>();
@@ -230,7 +266,44 @@ export function PartStockDialog({
     if (quantity === undefined || Number(quantity) <= 0) {
       return undefined;
     }
-    return `${copy.available}: ${quantity}`;
+    return `${showsAllStock ? copy.stock : copy.available}: ${quantity}`;
+  }
+
+  // The conditions held where the movement takes its pieces from (#627); an adjustment names one
+  // location, which is also where it changes the stock.
+  const sourceLocationId = entryType === "ADJUSTMENT" ? toLocationId : fromLocationId;
+  const heldConditions = useMemo(
+    () =>
+      new Map(
+        (balancesQuery.data?.balances.find((balance) => balance.locationId === sourceLocationId)?.conditions ?? [])
+          .filter((held) => Number(held.quantity) > 0)
+          .map((held) => [held.condition, held.quantity])
+      ),
+    [balancesQuery.data, sourceLocationId]
+  );
+  const onlyHeldCondition = heldConditions.size === 1 ? [...heldConditions.keys()][0]! : "";
+  const effectiveCondition: StockCondition | "" =
+    condition ||
+    (entryType === "RECEIPT" || (entryType === "ADJUSTMENT" && heldConditions.size === 0)
+      ? "NOT_STATED"
+      : onlyHeldCondition);
+  const showCondition =
+    entryType === "RECEIPT" ||
+    (entryType === "ADJUSTMENT" && Boolean(toLocationId)) ||
+    (entryType === "CONDITION" && heldConditions.size > 0) ||
+    heldConditions.size > 1;
+  // Pieces found or miscounted may be in any condition; the other movements take what is there.
+  const conditionChoices =
+    entryType === "RECEIPT" || entryType === "ADJUSTMENT"
+      ? STOCK_CONDITIONS
+      : [...heldConditions.keys()].sort(compareStockConditions);
+  const showSalvagedUnitCost = entryType === "RECEIPT" && effectiveCondition === "SALVAGED";
+
+  function changeEntryType(next: EntryType) {
+    setEntryType(next);
+    setCondition("");
+    setToCondition("");
+    setSubmitError(null);
   }
 
   const movementMutation = useMutation({
@@ -246,6 +319,9 @@ export function PartStockDialog({
       setToLocationId("");
       setNote("");
       setAdjustmentReason("");
+      setCondition("");
+      setToCondition("");
+      setSalvagedUnitCost("");
       setSubmitError(null);
       await Promise.all([
         queryClient.invalidateQueries({
@@ -282,19 +358,34 @@ export function PartStockDialog({
       return;
     }
 
+    // Several conditions at the location: the user says which pieces, the app never guesses (#627).
+    if (showCondition && !effectiveCondition) {
+      setSubmitError("stock-condition-required");
+      setSubmitErrorDetails(undefined);
+      return;
+    }
+    if (entryType === "CONDITION" && (!toCondition || toCondition === effectiveCondition)) {
+      setSubmitError("invalid-condition-change");
+      setSubmitErrorDetails(undefined);
+      return;
+    }
+
     movementMutation.mutate({
       workspaceSlug,
       partId: part.id,
-      entryType,
+      entryType: entryType === "CONDITION" ? "TRANSFER" : entryType,
       quantity,
-      fromLocationId: fromLocationId || null,
-      toLocationId: toLocationId || null,
+      fromLocationId: showFromLocation ? fromLocationId || null : null,
+      toLocationId: entryType === "CONDITION" ? fromLocationId || null : showToLocation ? toLocationId || null : null,
+      condition: showCondition && effectiveCondition ? effectiveCondition : null,
+      toCondition: entryType === "CONDITION" && toCondition ? toCondition : null,
+      unitCost: showSalvagedUnitCost ? salvagedUnitCost.trim() || null : null,
       adjustmentReason: entryType === "ADJUSTMENT" && adjustmentReason ? adjustmentReason : null,
       note: note || null
     });
   }
 
-  const showFromLocation = entryType === "ISSUE" || entryType === "TRANSFER";
+  const showFromLocation = entryType === "ISSUE" || entryType === "TRANSFER" || entryType === "CONDITION";
   const showToLocation =
     entryType === "RECEIPT" || entryType === "TRANSFER" || entryType === "ADJUSTMENT";
 
@@ -326,13 +417,14 @@ export function PartStockDialog({
               <select
                 className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none"
                 disabled={!canWriteInventory}
-                onChange={(event) => setEntryType(event.currentTarget.value as EntryType)}
+                onChange={(event) => changeEntryType(event.currentTarget.value as EntryType)}
                 value={entryType}
               >
                 <option value="RECEIPT">{copy.receipt}</option>
                 <option value="ISSUE">{copy.issue}</option>
                 <option value="TRANSFER">{copy.transfer}</option>
                 <option value="ADJUSTMENT">{copy.adjustment}</option>
+                <option value="CONDITION">{copy.changeCondition}</option>
               </select>
             </label>
 
@@ -348,16 +440,24 @@ export function PartStockDialog({
 
             {showFromLocation ? (
               <div className="grid gap-1 text-sm">
-                <span className="font-medium text-[var(--color-text-secondary)]">{copy.fromLocation}</span>
+                <span className="font-medium text-[var(--color-text-secondary)]">
+                  {entryType === "CONDITION" ? copy.location : copy.fromLocation}
+                </span>
                 <LocationTreeSelect
                   locations={fromLocations}
                   locationTree={fromLocationTree}
                   copy={locationTreeSelectCopy(copy)}
                   name="from-location-picker"
                   selectedId={fromLocationId}
-                  onSelectedIdChange={setFromLocationId}
+                  onSelectedIdChange={(id) => {
+                    setFromLocationId(id);
+                    setCondition("");
+                  }}
                   clearable={true}
-                  onClear={() => setFromLocationId("")}
+                  onClear={() => {
+                    setFromLocationId("");
+                    setCondition("");
+                  }}
                   emptyLabel={copy.location}
                   disabled={!canWriteInventory}
                   describeLocation={describeFromLocation}
@@ -376,15 +476,66 @@ export function PartStockDialog({
                   copy={locationTreeSelectCopy(copy)}
                   name="to-location-picker"
                   selectedId={toLocationId}
-                  onSelectedIdChange={setToLocationId}
+                  onSelectedIdChange={(id) => {
+                    setToLocationId(id);
+                    if (entryType === "ADJUSTMENT") setCondition("");
+                  }}
                   clearable={true}
-                  onClear={() => setToLocationId("")}
+                  onClear={() => {
+                    setToLocationId("");
+                    if (entryType === "ADJUSTMENT") setCondition("");
+                  }}
                   emptyLabel={copy.location}
                   disabled={!canWriteInventory}
                   buttonClassName={formLocationSelectButtonClassName}
                   className="w-full"
                 />
               </div>
+            ) : null}
+
+            {showCondition ? (
+              <label className="grid gap-1 text-sm">
+                <span className="font-medium text-[var(--color-text-secondary)]">{copy.stockCondition}</span>
+                <StockConditionSelect
+                  className={fieldClassName}
+                  conditions={conditionChoices}
+                  disabled={!canWriteInventory}
+                  onChange={setCondition}
+                  placeholder={effectiveCondition ? undefined : copy.chooseStockCondition}
+                  quantities={entryType === "RECEIPT" ? undefined : heldConditions}
+                  value={effectiveCondition}
+                />
+              </label>
+            ) : null}
+
+            {entryType === "CONDITION" ? (
+              <label className="grid gap-1 text-sm">
+                <span className="font-medium text-[var(--color-text-secondary)]">{copy.stockNewCondition}</span>
+                <StockConditionSelect
+                  className={fieldClassName}
+                  conditions={STOCK_CONDITIONS.filter((choice) => choice !== effectiveCondition)}
+                  disabled={!canWriteInventory}
+                  onChange={setToCondition}
+                  placeholder={copy.chooseStockCondition}
+                  value={toCondition === effectiveCondition ? "" : toCondition}
+                />
+              </label>
+            ) : null}
+
+            {showSalvagedUnitCost ? (
+              <label className="grid gap-1 text-sm">
+                <span className="font-medium text-[var(--color-text-secondary)]">
+                  {copy.salvagedUnitCost.replace("{currency}", primaryCurrency)}
+                </span>
+                <input
+                  className={fieldClassName}
+                  disabled={!canWriteInventory}
+                  inputMode="decimal"
+                  onChange={(event) => setSalvagedUnitCost(event.currentTarget.value)}
+                  value={salvagedUnitCost}
+                />
+                <span className="text-xs text-[var(--color-text-muted)]">{copy.salvagedUnitCostHint}</span>
+              </label>
             ) : null}
 
             {entryType === "ADJUSTMENT" ? (

@@ -586,7 +586,7 @@ describe("stock integrity report: NaN values and build reservations (#462)", () 
     });
     const many = await counted();
 
-    assert.equal(few.statements, 8);
+    assert.equal(few.statements, 9);
     assert.equal(many.statements, few.statements);
     for (const { report } of [few, many]) {
       assert.deepEqual(report.notANumber.rows, []);
@@ -711,6 +711,10 @@ describe("#468: a movement records the order item or build it came from", () => 
     const { workspaceId, userId, part, outputPartId, started } = await createBusyWorkspace();
     // The consumed part gets an average cost, so the output has one.
     await prisma.part.update({ where: { id: part.id }, data: { avgNetCostPrimary: "0.5", avgGrossCostPrimary: "0.6" } });
+    await prisma.partConditionCost.updateMany({
+      where: { partId: part.id },
+      data: { avgNetCostPrimary: "0.5", avgGrossCostPrimary: "0.6" }
+    });
     // Assembling the last unit receives both units and completes the build.
     const finished = await assembleBuildUnit({ userId, workspaceId, buildId: started, unitIndex: 2 });
     assert.ok(finished.ok, JSON.stringify(finished));

@@ -2368,8 +2368,9 @@ async function assembleAssignmentsWithinTx(
   });
   if (marked.count !== assignments.length) throw new BuildActionError("designator-already-assembled");
 
-  // The issue releases the reservation it consumes in the same statement (#381).
-  await issueQuantitiesWithinTx(tx, {
+  // The issue releases the reservation it consumes in the same statement (#381), and says what the
+  // pieces it took for each row cost.
+  const costs = await issueQuantitiesWithinTx(tx, {
     workspaceId,
     createdByUserId: userId,
     releaseReserved: true,
@@ -2382,17 +2383,21 @@ async function assembleAssignmentsWithinTx(
     }))
   });
 
-  // What each row's part left stock at (#525): its averages now, under the part's lock that the
-  // issue took (issuing never changes an average). The unit's output is valued at these whenever
-  // it is received. One statement, whatever the number of rows.
+  // What each row's pieces left stock at (#525): the averages of the conditions they were in (#627),
+  // read under the part's lock that the issue took. The unit's output is valued at these whenever it
+  // is received. One statement, whatever the number of rows.
   await tx.$executeRaw`
     UPDATE "BuildDesignatorAssignment" a
-    SET "assembledUnitCostPrimary" = p."avgNetCostPrimary",
-        "assembledUnitGrossCostPrimary" = p."avgGrossCostPrimary",
+    SET "assembledUnitCostPrimary" = cost.net,
+        "assembledUnitGrossCostPrimary" = cost.gross,
         "assembledCostRecorded" = true
-    FROM "Part" p
-    WHERE p.id = a."partId"
-      AND a.id IN (${Prisma.join(assignments.map((assignment) => assignment.id))})
+    FROM UNNEST(
+      ${assignments.map((assignment) => assignment.id)}::text[],
+      ${costs.map((cost) => cost.net?.toFixed() ?? null)}::numeric[],
+      ${costs.map((cost) => cost.gross?.toFixed() ?? null)}::numeric[]
+    ) AS cost(id, net, gross)
+    WHERE a.id = cost.id
+      AND a."workspaceId" = ${workspaceId}
   `;
 }
 
@@ -2502,6 +2507,8 @@ async function receiveBuildUnitsWithinTx(
       entryType: "RECEIPT",
       quantity: String(group.units.length),
       toLocationId: build.outputLocationId as string,
+      // What a build produces is new (the owner, 2026-12-25, #627).
+      condition: "NEW",
       note: `Build ${build.id} — output`,
       createdByUserId: userId,
       buildId: build.id,

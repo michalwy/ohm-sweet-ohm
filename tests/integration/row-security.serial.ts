@@ -54,6 +54,7 @@ const WORKSPACE_TABLES = [
   "PartAttributeValue",
   "PartCategory",
   "PartCategoryClosure",
+  "PartConditionCost",
   "PartLocationStock",
   "PartSupplierPrice",
   "PartSupplierPriceCheck",

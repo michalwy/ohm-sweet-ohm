@@ -263,7 +263,7 @@ export const reopenMyFeedbackOperation = defineOperation({
 export const sendFeedbackOperation = defineOperation({
   name: "send_feedback",
   description:
-    "Send feedback to the people who run this OSO instance, as the app's \"Send feedback\" dialog does: a problem, an idea or a question, in the user's words. The report names the user and the workspace, and is marked as sent through MCP. Follow it with list_my_feedback. Errors: invalid-feedback (an empty or over-long message), feedback-rate-limited (too many reports in a short time; try again later).",
+    "Send feedback to the people who run this OSO instance: a problem, an idea or a question, in the user's words. The report names the user and the workspace, and is marked as sent through MCP. Follow it with list_my_feedback. Errors: invalid-feedback (an empty or over-long message), feedback-rate-limited (too many reports in a short time; try again later).",
   permission: null,
   input: z.object({
     kind: z.enum(FEEDBACK_KINDS).describe("What it is: problem, idea or question."),
