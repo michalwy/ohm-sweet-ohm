@@ -9,7 +9,8 @@ import {
   getTargetCategoryScopeKey,
   normalizeSourceCategoryKey,
   normalizeSourceManufacturerKey,
-  normalizeSourceValue
+  normalizeSourceValue,
+  normalizeSourceValueKey
 } from "@/server/integrations/matchingKeys";
 import { getWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
 import { getSupplierPartSearchProvider } from "@/server/integrations/providers";
@@ -137,7 +138,14 @@ export type SupplierAttributeDraft = {
   suggestedTargetAttributeId: string | null;
   /** The attribute was marked "ignore" more often than it was mapped (#509): nothing to ask. */
   ignored: boolean;
+  /**
+   * Choice options this value was matched to (#695), at most one per attribute, in any category.
+   * None for an attribute with an option of the same text: that option wins.
+   */
+  rememberedOptions: RememberedOption[];
 };
+
+export type RememberedOption = { attributeId: string; optionId: string; label: string };
 
 export type SupplierMatchingSuggestions = {
   sourceCategoryKey: string;
@@ -236,6 +244,14 @@ export async function getSupplierMatchingSuggestions(input: {
           )
         )
       : input.sourceAttributes;
+  const rememberedOptions = await getRememberedOptions({
+    workspaceId: input.workspaceId,
+    provider: input.provider,
+    values: sourceAttributes.map((item) => ({
+      sourceAttributeKey: buildSourceAttributeKey({ name: item.sourceAttribute, unit: item.sourceUnit ?? null }),
+      sourceValueKey: normalizeSourceValueKey(item.sourceValue)
+    }))
+  });
   const rows: SupplierAttributeDraft[] = sourceAttributes
     .map((item) => {
       const sourceValue = normalizeSourceValue(item.sourceValue);
@@ -259,7 +275,10 @@ export async function getSupplierMatchingSuggestions(input: {
         sourceAttributeKey,
         sourceValue,
         suggestedTargetAttributeId: best?.targetAttributeId ?? null,
-        ignored: best !== undefined && best.targetAttributeId === null
+        ignored: best !== undefined && best.targetAttributeId === null,
+        rememberedOptions:
+          rememberedOptions.get(valueId({ sourceAttributeKey, sourceValueKey: normalizeSourceValueKey(sourceValue) })) ??
+          []
       };
     })
     .filter((item): item is SupplierAttributeDraft => item !== null);
@@ -271,6 +290,65 @@ export async function getSupplierMatchingSuggestions(input: {
     suggestedTargetManufacturerName: manufacturerCandidates[0]?.targetManufacturer.name ?? null,
     attributeRows: rows
   };
+}
+
+type SupplierValueKey = { sourceAttributeKey: string; sourceValueKey: string };
+
+function valueId({ sourceAttributeKey, sourceValueKey }: SupplierValueKey) {
+  return JSON.stringify([sourceAttributeKey, sourceValueKey]);
+}
+
+/** Per supplier attribute and value, the option remembered for each choice attribute (#695). */
+async function getRememberedOptions(input: {
+  workspaceId: string;
+  provider: SupplierProviderKey;
+  values: SupplierValueKey[];
+}): Promise<Map<string, RememberedOption[]>> {
+  const remembered = new Map<string, RememberedOption[]>();
+
+  if (input.values.length === 0) {
+    return remembered;
+  }
+
+  const candidates = await workspaceDb(input.workspaceId).supplierValueMappingStat.findMany({
+    where: {
+      workspaceId: input.workspaceId,
+      provider: input.provider,
+      sourceAttributeKey: { in: input.values.map((value) => value.sourceAttributeKey) },
+      sourceValueKey: { in: input.values.map((value) => value.sourceValueKey) }
+    },
+    select: {
+      sourceAttributeKey: true,
+      sourceValueKey: true,
+      score: true,
+      lastUsedAt: true,
+      createdAt: true,
+      targetOption: {
+        select: {
+          id: true,
+          label: true,
+          attributeId: true,
+          attribute: { select: { choiceOptions: { select: { normalizedLabel: true } } } }
+        }
+      }
+    }
+  });
+
+  for (const candidate of candidates.sort(compareCandidates)) {
+    const { id, label, attributeId, attribute } = candidate.targetOption;
+    const options = remembered.get(valueId(candidate)) ?? [];
+
+    if (
+      options.some((option) => option.attributeId === attributeId) ||
+      attribute.choiceOptions.some((option) => option.normalizedLabel === candidate.sourceValueKey)
+    ) {
+      continue;
+    }
+
+    remembered.set(valueId(candidate), [...options, { attributeId, optionId: id, label }]);
+  }
+
+  return remembered;
 }
 
 type AttributeCandidate = {

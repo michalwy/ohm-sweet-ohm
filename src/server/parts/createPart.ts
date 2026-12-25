@@ -306,7 +306,14 @@ function getSupplierMatchingPayload(
       sourceManufacturerKey: parsed.sourceManufacturerKey,
       targetCategoryId,
       attributeMappings,
-      ignoredSourceAttributeKeys
+      ignoredSourceAttributeKeys,
+      // Absent from a page opened before #695.
+      valueMappings: (Array.isArray(parsed.valueMappings) ? parsed.valueMappings : []).filter(
+        (item) =>
+          typeof item?.sourceAttributeKey === "string" &&
+          typeof item?.sourceValue === "string" &&
+          typeof item?.targetOptionId === "string"
+      )
     };
   } catch {
     return null;

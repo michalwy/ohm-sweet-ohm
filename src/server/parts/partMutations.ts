@@ -6,7 +6,7 @@ import { isPartLifecycleStatus, type PartLifecycleStatus } from "@/lib/partLifec
 import type { InputIssue } from "@/server/api/operations";
 import { workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
-import { learnSupplierMatching } from "@/server/integrations/matchingLearning";
+import { learnSupplierMatching, type SupplierValueMapping } from "@/server/integrations/matchingLearning";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 import {
   ensureOrganizationWithRole,
@@ -99,6 +99,8 @@ export type SupplierMatchingPayload = {
   }>;
   /** Supplier attributes marked "ignore" (#509), so they are not asked about again. */
   ignoredSourceAttributeKeys?: string[];
+  /** Options chosen for supplier values that matched none (#695), remembered if the part is saved with them. */
+  valueMappings?: SupplierValueMapping[];
 };
 
 export async function createPartForActor(
@@ -164,6 +166,8 @@ export async function createPartForActor(
           targetCategoryId: supplierMatching.targetCategoryId,
           attributeMappings: supplierMatching.attributeMappings,
           ignoredSourceAttributeKeys: supplierMatching.ignoredSourceAttributeKeys,
+          valueMappings: supplierMatching.valueMappings,
+          savedOptionIds: attributeValueWrites.flatMap(({ data }) => data?.choiceOptionId ?? []),
           sourceManufacturerKey: supplierMatching.sourceManufacturerKey,
           targetManufacturerId: manufacturer.id
         });

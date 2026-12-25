@@ -116,6 +116,7 @@ export const saveSupplierMatchingImplementation = implementOperation(
       sourceCategoryKey: input.sourceCategoryKey,
       targetCategoryId: input.targetCategoryId,
       attributeMappings: input.attributeMappings,
+      valueMappings: input.valueMappings,
       sourceManufacturerKey: input.sourceManufacturerKey,
       targetManufacturerName: input.targetManufacturerName,
       mode: input.mode ?? "merge"

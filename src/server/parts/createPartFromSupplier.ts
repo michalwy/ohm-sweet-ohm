@@ -4,6 +4,7 @@ import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 import { requireActorPermission, type WorkspaceActor } from "@/server/access-control/actor";
 import { workspaceDb } from "@/server/db/prisma";
 import { normalizeSourceManufacturerKey } from "@/server/integrations/matchingKeys";
+import type { SupplierValueMapping } from "@/server/integrations/matchingLearning";
 import {
   getSupplierMatchingSuggestions,
   getSupplierPartAttributes,
@@ -33,6 +34,7 @@ import {
  * written as the dialog writes them — the supplier's value as typed into the attribute — and a
  * value the attribute cannot take is left out and reported, as is a supplier attribute with no
  * stored mapping (the owner, 2026-12-17, #510: a missing mapping does not block creation). The
+ * An option remembered for a value of a choice attribute is used where none has its text (#695). The
  * accepted matching is recorded as the dialog records it, unless the caller turns that off (on by
  * default, the owner, 2026-12-17, #510). A dry run refuses whatever the creation would (#624).
  *
@@ -230,6 +232,7 @@ export async function createPartFromSupplierForActor(
   ]);
   const accepted = acceptSuggestions(rows, offered);
   const values = new Map<string, string>();
+  const valueMappings: SupplierValueMapping[] = [];
 
   for (const { row, target } of accepted) {
     if (target === null) {
@@ -256,14 +259,27 @@ export async function createPartFromSupplierForActor(
       continue;
     }
 
+    // An option remembered for the value (#695); there is none when an option has the value's text.
+    const remembered = row.rememberedOptions.find((option) => option.attributeId === target);
+
+    if (remembered) {
+      valueMappings.push({
+        sourceAttributeKey: row.sourceAttributeKey,
+        sourceValue: row.sourceValue,
+        targetOptionId: remembered.optionId
+      });
+    }
+
+    const value = remembered?.label ?? row.sourceValue;
+
     try {
       parseAttributeValue({
         type: effective.attribute.type,
-        rawValue: row.sourceValue,
+        rawValue: value,
         baseUnitSymbol: effective.attribute.baseUnitSymbol,
         choiceOptions: effective.attribute.choiceOptions
       });
-      values.set(target, row.sourceValue);
+      values.set(target, value);
     } catch {
       warnings.push({
         reason: "invalid-value",
@@ -332,7 +348,8 @@ export async function createPartFromSupplierForActor(
           ),
           ignoredSourceAttributeKeys: accepted
             .filter(({ row }) => row.ignored)
-            .map(({ row }) => row.sourceAttributeKey)
+            .map(({ row }) => row.sourceAttributeKey),
+          valueMappings
         }
       : null;
 

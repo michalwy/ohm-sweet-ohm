@@ -54,6 +54,17 @@ export function normalizeSourceAttributeKey(keyOrName: string) {
 /** The target value an API caller sends to mark a supplier attribute "ignore" (#509). */
 export const IGNORE_SUPPLIER_ATTRIBUTE = "ignore";
 
+/** A longer supplier value is not remembered as meaning a choice option (#695). */
+export const MAX_REMEMBERED_SOURCE_VALUE_LENGTH = 500;
+
+/**
+ * A supplier's value as a remembered value is stored (#695), and as a choice option's label is
+ * compared: without surrounding or repeated spaces, in lower case.
+ */
+export function normalizeSourceValueKey(value: string) {
+  return normalizeKey(value);
+}
+
 export function normalizeSourceValue(value: string) {
   return value.trim();
 }

@@ -62,6 +62,8 @@ export async function createPartScreenFixture(label: string) {
 
       return runInRequest(cookie, () => deletePart(data));
     },
+    /** Runs another server action as the person on the screen. */
+    asScreenUser: <T>(action: () => Promise<T>) => runInRequest(cookie, action),
     /** The parts list's page, as the screen reads it. */
     async screenList(input: PartsListPageInput = {}) {
       const result = await runInRequest(cookie, () =>

@@ -242,7 +242,17 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     unitId: id("unitId"),
     primaryCategoryId: id("categoryId"),
     defaultLocationId: id("locationId"),
-    replacedById: id("part2Id")
+    replacedById: id("part2Id"),
+    supplierMatching: {
+      provider: "digikey",
+      sourceCategoryKey: fresh("source category"),
+      sourceManufacturerKey: fresh("source maker"),
+      targetCategoryId: id("categoryId"),
+      attributeMappings: [],
+      valueMappings: [
+        { sourceAttributeKey: fresh("source attribute"), sourceValue: fresh("Value"), targetOptionId: id("optionId") }
+      ]
+    }
   })),
   create_part_from_supplier: probe(
     ({ id, fresh }) => ({
@@ -302,6 +312,9 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     targetCategoryId: id("categoryId"),
     attributeMappings: [
       { sourceAttributeKey: fresh("Source attribute"), targetAttributeId: id("attributeId") }
+    ],
+    valueMappings: [
+      { sourceAttributeKey: fresh("Source attribute"), sourceValue: fresh("Value"), targetOptionId: id("optionId") }
     ]
   })),
   delete_supplier_matchings: probe(({ id, fresh }) => ({
