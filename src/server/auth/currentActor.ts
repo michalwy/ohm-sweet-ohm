@@ -10,7 +10,7 @@ import {
 } from "@/server/access-control/actor";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { resolveTokenActor } from "@/server/api-tokens/apiTokenAccess";
-import { auth } from "@/server/auth/auth";
+import { readSession } from "@/server/auth/auth";
 import { isExternalIdentity } from "@/server/auth/identitySource";
 
 export type ActorRequest =
@@ -38,7 +38,7 @@ export async function resolveWorkspaceActor(
     return isExternalIdentity() ? null : resolveTokenActor(request.token, options);
   }
 
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await readSession(await headers());
 
   if (!session) {
     return null;

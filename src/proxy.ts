@@ -47,7 +47,9 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next();
   const workspaceSlug = getWorkspaceSlugFromPath(pathname);
 
-  if (workspaceSlug) {
+  // Never on a server action (a POST): Next.js takes a cookie in its answer, also one set here, for a change of the
+  // page and draws it anew after every read, and a page from before an update then loads again in full (#702).
+  if (workspaceSlug && request.method === "GET") {
     response.cookies.set(
       LAST_WORKSPACE_COOKIE_NAME,
       workspaceSlug,

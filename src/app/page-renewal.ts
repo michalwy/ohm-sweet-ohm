@@ -9,6 +9,8 @@ import { unstable_isUnrecognizedActionError } from "next/navigation";
 export const AWAY_BEFORE_RENEWAL_MS = 5 * 60_000;
 /** While two versions answer in turn, a page must not reload over and over. */
 export const PAUSE_BETWEEN_RELOADS_MS = 60_000;
+/** How often a browser asks for its session to be renewed. The sign-in library does it once a day. */
+export const PAUSE_BETWEEN_SESSION_RENEWALS_MS = 60 * 60_000;
 
 /**
  * - `page-too-old`: the server does not know the action the page asked for, and ran nothing.
@@ -47,7 +49,7 @@ export function repeatDelay(failures: number) {
   return Math.min(1000 * 2 ** failures, 8000);
 }
 
-export type PageNotice = "page-too-old" | "no-answer" | "save-refused";
+export type PageNotice = "page-too-old" | "saved-on-old-page" | "no-answer" | "save-refused";
 
 export type PageRenewalEnvironment = {
   /** The build this page was made by; empty when it is not known (development). */
@@ -62,7 +64,12 @@ export type PageRenewalEnvironment = {
   hasWork: (except?: Element | null) => boolean;
   lastReload: () => number | null;
   reload: () => void;
+  /** Draws the page anew with what the server has now. A page of another build is loaded in full by it. */
+  refresh: () => void;
   notify: (notice: PageNotice) => void;
+  /** When any tab of this browser last asked for the session to be renewed. */
+  lastSessionRenewal: () => number | null;
+  renewSession: () => void;
 };
 
 export function createPageRenewal(environment: PageRenewalEnvironment) {
@@ -93,7 +100,23 @@ export function createPageRenewal(environment: PageRenewalEnvironment) {
     return true;
   }
 
+  function renewSession() {
+    const last = environment.lastSessionRenewal();
+
+    if (last === null || environment.now() - last >= PAUSE_BETWEEN_SESSION_RENEWALS_MS) {
+      environment.renewSession();
+    }
+  }
+
   return {
+    /**
+     * The page was opened. Only the page has the session renewed: a read or a save that did it would load a
+     * page of another build again in full (#702).
+     */
+    opened() {
+      renewSession();
+    },
+
     /** The person left the page: another tab, another window. */
     left() {
       awaySince ??= environment.now();
@@ -101,6 +124,8 @@ export function createPageRenewal(environment: PageRenewalEnvironment) {
 
     /** The person is back. Renews the page if they were away for a while and touch nothing meanwhile. */
     async returned() {
+      renewSession();
+
       const since = awaySince;
       awaySince = null;
 
@@ -139,6 +164,19 @@ export function createPageRenewal(environment: PageRenewalEnvironment) {
       } else if (!isShown) {
         environment.notify(failure === "refused" ? "save-refused" : "no-answer");
       }
+    },
+
+    /**
+     * A save has been answered: the page is brought up to date, what the server drew into it included. From another
+     * build that would be a full load, so then only when nothing is lost by it (#702).
+     */
+    async saved() {
+      if (environment.hasWork() && (await isUpdated())) {
+        environment.notify("saved-on-old-page");
+        return;
+      }
+
+      environment.refresh();
     },
 
     /** A save was refused, before it did anything, because the page is of another build. */
