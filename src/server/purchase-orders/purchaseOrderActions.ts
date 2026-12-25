@@ -36,6 +36,8 @@ import {
   updatePurchaseOrder
 } from "@/server/purchase-orders/purchaseOrderMutations";
 import { getExchangeRateOperation } from "@/server/purchase-orders/purchaseOrderOperations";
+import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
+import { undoReceipt, UndoRefusedError } from "@/server/purchase-orders/purchaseOrderReceipts";
 import { returnItem, type ReturnItemInput } from "@/server/purchase-orders/purchaseOrderReturns";
 import {
   assertDay,
@@ -466,6 +468,33 @@ export async function returnItemForWorkspace(
     return success(null);
   } catch (error) {
     return failure(error);
+  }
+}
+
+/** Why a delivery stays: the part it is about, and what the refusal says of it (#713). */
+export type UndoReceiptResult =
+  | { ok: true; submittedAt: number }
+  | { ok: false; error: string; details: Record<string, string>; submittedAt: number };
+
+/** Undoes a delivery received by mistake, while its pieces are in stock (#713). */
+export async function undoReceiptForWorkspace(input: {
+  workspaceSlug: string;
+  orderId: string;
+  receiptId: string;
+}): Promise<UndoReceiptResult> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    await undoReceipt({
+      workspaceId: context.workspace.id,
+      orderId: input.orderId,
+      receiptId: input.receiptId,
+      undoneByUserId: context.user.id
+    });
+    return { ok: true, submittedAt: Date.now() };
+  } catch (error) {
+    const details =
+      error instanceof UndoRefusedError || error instanceof StockReservedByBuildError ? { ...error.details } : {};
+    return { ok: false, error: toActionErrorCode(error, "internal-error"), details, submittedAt: Date.now() };
   }
 }
 

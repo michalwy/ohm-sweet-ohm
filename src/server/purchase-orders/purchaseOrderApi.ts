@@ -29,6 +29,7 @@ import {
   updateOrderItem,
   updatePurchaseOrder
 } from "@/server/purchase-orders/purchaseOrderMutations";
+import { undoReceipt } from "@/server/purchase-orders/purchaseOrderReceipts";
 import { returnItem } from "@/server/purchase-orders/purchaseOrderReturns";
 import {
   addAdditionalCostOperation,
@@ -53,6 +54,7 @@ import {
   saveExchangeRateOperation,
   searchSuppliersOperation,
   updateAdditionalCostOperation,
+  undoPurchaseOrderReceiptOperation,
   updatePurchaseOrderItemOperation,
   updatePurchaseOrderOperation
 } from "@/server/purchase-orders/purchaseOrderOperations";
@@ -372,6 +374,15 @@ export const returnPurchaseOrderItemImplementation = implementOperation(
       // Returned once per request id (#469).
       once: { requestId, operation: returnPurchaseOrderItemOperation.name, request }
     });
+
+    return readPurchaseOrder(actor, input.orderId);
+  }
+);
+
+export const undoPurchaseOrderReceiptImplementation = implementOperation(
+  undoPurchaseOrderReceiptOperation,
+  async (actor, input) => {
+    await undoReceipt({ ...input, workspaceId: actor.workspace.id, undoneByUserId: actor.user.id });
 
     return readPurchaseOrder(actor, input.orderId);
   }

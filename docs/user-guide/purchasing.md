@@ -275,6 +275,26 @@ Partial receives are supported — you can receive in multiple sessions until th
 
 A receive is all or nothing: if any item is refused (for example an archived location, or a fraction of a part counted in whole units), nothing from that save is booked, so you can correct it and save again. If the same receive is sent twice — from two tabs, or by an assistant or API client that retries — the second one sees the first: once the order is received in full it is refused with "already received", but a repeated partial receive is booked again, as more of the item, and is flagged as an over-delivery once it goes past the ordered quantity. An assistant or API client avoids that by sending a `requestId` of its own with the receive: a repeat with the same id receives nothing and answers what the first one did ([request ids](api-and-mcp.md)). The same holds for **Mark as ordered**, **Revert to draft** and deleting an order: a repeated request is refused and changes no quantity.
 
+### Undoing A Receipt
+
+A delivery saved by mistake, on the wrong order or in the wrong quantity, can be taken back while its pieces are in stock. The order lists under **Received** what was received and when, one entry for each **Receive items** you saved. Click **Undo** at the entry and confirm.
+
+- The pieces leave stock, from where the receipt put them.
+- The [average cost](inventory.md) becomes what it would be without the receipt, also when other deliveries came since.
+- The order waits for the pieces again. One that was already received in full or closed is **Ordered** again, and waits for everything it has not received.
+- Nothing is erased: the entry stays, marked **Undone**, and the part's movement history shows the receipt and an **ISSUE** whose **Source** says *Receipt undone*.
+
+A whole receipt is undone, not a part of it. To correct a quantity, undo it and receive again.
+
+Sometimes a receipt can no longer be undone. OSO then changes nothing and says why:
+
+- **Some of the part left stock since**: it was issued, used in a build, returned to the supplier or adjusted down. OSO does not tell pieces of a part apart, so this counts also when the pieces came from another location. Correct the quantity with an [adjustment](inventory.md#adjustment-reasons) instead.
+- **The pieces are not where the receipt put them**, or are in another [condition](inventory.md#condition-of-stock). Move them back and try again.
+- **A started build has reserved them.**
+- **The same item was received again later.** Undo the later receipt first.
+
+Receipts saved before this function came to OSO are not listed and cannot be undone.
+
 ### Returning Items To The Supplier
 
 A damaged or wrong part that was already received can go back to its supplier:
@@ -290,4 +310,4 @@ The **Received** quantity does not change; what was returned, and what is still 
 
 **Cost.** The pieces leave stock at the price they came in at, with their share of the order's [additional costs](#additional-costs-shipping-customs-handling), not at the average. Example: 10 pieces at 4.00 and 10 at 8.00 have an average cost of 6.00; when the ten at 8.00 go back, the average is 4.00 again. If the item came in several receipts at different costs, their average is used. The average never goes below zero.
 
-The order's totals stay what was ordered. OSO does not track the parcel or the refund. If the replacement never comes, [close the order](#closing-an-order-short). A return cannot be undone: if you recorded one by mistake, put the pieces back with an [adjustment](inventory.md#adjustment-reasons).
+The order's totals stay what was ordered. OSO does not track the parcel or the refund. If the replacement never comes, [close the order](#closing-an-order-short). A return cannot be undone, and neither can the receipt its pieces came with: if you recorded one by mistake, put the pieces back with an [adjustment](inventory.md#adjustment-reasons).

@@ -120,6 +120,11 @@ const NUMBER_COLUMNS: ReadonlyArray<{
     workspace: 't."workspaceId"'
   },
   {
+    table: "PurchaseOrderReceiptLine",
+    columns: ["quantity", "coveredQuantity"],
+    workspace: 't."workspaceId"'
+  },
+  {
     table: "PurchaseOrderAdditionalCost",
     columns: ["amount", "grossAmount", "amountPrimary", "grossAmountPrimary", "taxRate"],
     workspace: 'o."workspaceId"',
@@ -583,7 +588,9 @@ export async function getStockIntegrityReport(
       }>
     >`
       WITH booked AS (
-        SELECT e."purchaseOrderItemId" AS "itemId", SUM(e."quantity") AS q
+        -- The issue that undoes a receipt names the item too (#713), and takes its pieces off again.
+        SELECT e."purchaseOrderItemId" AS "itemId",
+               SUM(CASE WHEN e."undoesEntryId" IS NULL THEN e."quantity" ELSE -e."quantity" END) AS q
         FROM "InventoryEntry" e
         WHERE e."purchaseOrderItemId" IS NOT NULL
           ${inWorkspace(Prisma.sql`e."workspaceId"`)}

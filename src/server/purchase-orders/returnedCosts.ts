@@ -39,7 +39,13 @@ export async function getReceivedCost(
   input: { workspaceId: string; itemId: string }
 ): Promise<ReturnedCost> {
   const received = await tx.inventoryEntry.findMany({
-    where: { workspaceId: input.workspaceId, purchaseOrderItemId: input.itemId, entryType: "RECEIPT" },
+    // A receipt that was undone brought nothing (#713).
+    where: {
+      workspaceId: input.workspaceId,
+      purchaseOrderItemId: input.itemId,
+      entryType: "RECEIPT",
+      undoneByEntry: { is: null }
+    },
     select: movementCostSelect
   });
   const returned = await tx.inventoryEntry.findMany({

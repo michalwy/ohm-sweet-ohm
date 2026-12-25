@@ -7,6 +7,8 @@
   stock has its own average cost
 - Amended by: [ADR 0050](0050-returns-to-suppliers.md) (2026-12-25, #423): pieces returned to the
   supplier leave at what they came in at, which moves the average
+- Amended by: [ADR 0052](0052-undoing-a-receipt.md) (2026-12-25, #713): undoing a receipt puts the
+  average back to what it would be without it
 
 ## Context
 

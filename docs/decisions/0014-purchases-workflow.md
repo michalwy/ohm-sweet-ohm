@@ -4,6 +4,8 @@
 - Date: 2026-06-06
 - Amended by: [ADR 0050](0050-returns-to-suppliers.md) (2026-12-25, #423): received items can be
   returned to the supplier, and a replacement opens the order again
+- Amended by: [ADR 0052](0052-undoing-a-receipt.md) (2026-12-25, #713): a receipt can be undone, which
+  opens the order again
 
 ## Context
 

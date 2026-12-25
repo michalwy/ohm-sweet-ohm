@@ -44,6 +44,7 @@ import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
+import { readStockStates, storeStockState } from "@/server/inventory/stockState";
 import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import { getReturnedCosts, type ReturnedCost } from "@/server/purchase-orders/returnedCosts";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
@@ -106,6 +107,25 @@ export type PurchaseOrderReturnRecord = {
   authorName: string | null;
 };
 
+/** One delivery received on an order (#713). One received before deliveries were kept is not listed. */
+export type PurchaseOrderReceiptRecord = {
+  id: string;
+  createdAt: string;
+  authorName: string | null;
+  /** When it was undone; null while it stands. */
+  undoneAt: string | null;
+  undoneByName: string | null;
+  lines: Array<{
+    itemId: string;
+    quantity: string;
+    /** They came for returned pieces (#423), not for ordered ones. */
+    replacement: boolean;
+    /** Where they were put, and their condition; null for a free-text item. */
+    locationName: string | null;
+    condition: StockCondition | null;
+  }>;
+};
+
 export type PurchaseOrderAdditionalCost = {
   id: string;
   label: string;
@@ -153,6 +173,8 @@ export type PurchaseOrderDetail = {
    */
   lockedAfterReceipt: boolean;
   items: PurchaseOrderItem[];
+  /** Oldest first, undone ones included (#713). */
+  receipts: PurchaseOrderReceiptRecord[];
   /** Oldest first (#423). */
   returns: PurchaseOrderReturnRecord[];
 };
@@ -600,6 +622,25 @@ export async function getPurchaseOrderDetail(
           defaultPriceEntryMode: true
         }
       },
+      receipts: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          createdAt: true,
+          undoneAt: true,
+          createdByUser: { select: { name: true } },
+          undoneByUser: { select: { name: true } },
+          lines: {
+            orderBy: { id: "asc" },
+            select: {
+              purchaseOrderItemId: true,
+              purchaseOrderReturnId: true,
+              quantity: true,
+              inventoryEntry: { select: { condition: true, toLocation: { select: { name: true } } } }
+            }
+          }
+        }
+      },
       items: {
         orderBy: { createdAt: "asc" },
         select: {
@@ -738,6 +779,20 @@ export async function getPurchaseOrderDetail(
       taxRate: item.taxRate?.toString() ?? null,
       notes: item.notes,
       partDefaultLocationId: item.part?.defaultLocationId ?? null
+    })),
+    receipts: order.receipts.map((receipt) => ({
+      id: receipt.id,
+      createdAt: receipt.createdAt.toISOString(),
+      authorName: receipt.createdByUser?.name ?? null,
+      undoneAt: receipt.undoneAt?.toISOString() ?? null,
+      undoneByName: receipt.undoneByUser?.name ?? null,
+      lines: receipt.lines.map((line) => ({
+        itemId: line.purchaseOrderItemId,
+        quantity: line.quantity.toFixed(),
+        replacement: line.purchaseOrderReturnId !== null,
+        locationName: line.inventoryEntry?.toLocation?.name ?? null,
+        condition: line.inventoryEntry?.condition ?? null
+      }))
     })),
     returns: returns.map((row) => ({
       id: row.id,
@@ -1900,6 +1955,12 @@ export async function receiveItems(input: {
     const replacedReturnIds = receipts.flatMap(({ lots }) => lots.flatMap((lot) => lot.returnId ?? []));
     const returnedCosts = await getReturnedCosts(tx, { workspaceId: input.workspaceId, returnIds: replacedReturnIds });
 
+    // The delivery itself, with what its parts hold and cost before it, so it can be undone (#713).
+    const receiptId = await recordReceipt(tx, {
+      ...input,
+      partIds: receipts.flatMap(({ orderItem }) => orderItem.partId ?? [])
+    });
+
     // Additional costs (shipping, customs, etc.) are spread across the order's line
     // items proportional to lineNetValue, computed from the full ordered quantity so
     // the per-unit figure stays stable across partial receive sessions. Net and gross
@@ -1987,10 +2048,11 @@ export async function receiveItems(input: {
         const spread = (amount: Prisma.Decimal | null) =>
           amount === null || lot.covered.equals(lot.qty) ? amount : amount.mul(lot.covered.div(lot.qty));
 
+        let inventoryEntryId: string | null = null;
         if (orderItem.partId !== null) {
           // In this transaction, so the receipt, the new average cost and the stock change
           // commit together with the order's own counters, or not at all (#370).
-          await createInventoryEntryWithinTx(tx, {
+          const entry = await createInventoryEntryWithinTx(tx, {
             workspaceId: input.workspaceId,
             partId: orderItem.partId,
             entryType: "RECEIPT",
@@ -2009,7 +2071,20 @@ export async function receiveItems(input: {
             // The receipt names the item it received (#468).
             purchaseOrderItemId: orderItem.id
           });
+          inventoryEntryId = entry.id;
         }
+
+        await tx.purchaseOrderReceiptLine.create({
+          data: {
+            workspaceId: input.workspaceId,
+            receiptId,
+            purchaseOrderItemId: orderItem.id,
+            purchaseOrderReturnId: lot.returnId,
+            quantity: lot.qty,
+            coveredQuantity: lot.covered,
+            inventoryEntryId
+          }
+        });
 
         if (lot.returnId !== null) {
           await tx.purchaseOrderReturn.update({
@@ -2049,6 +2124,31 @@ export async function receiveItems(input: {
 
     return { overDeliveries };
   }, LARGE_TRANSACTION_OPTIONS);
+}
+
+/** Writes a delivery down before it is booked (ADR 0052), and answers its id. */
+async function recordReceipt(
+  tx: Prisma.TransactionClient,
+  input: { workspaceId: string; orderId: string; createdByUserId: string; partIds: string[] }
+): Promise<string> {
+  const states = await readStockStates(tx, input);
+  const receipt = await tx.purchaseOrderReceipt.create({
+    data: {
+      workspaceId: input.workspaceId,
+      purchaseOrderId: input.orderId,
+      createdByUserId: input.createdByUserId
+    },
+    select: { id: true }
+  });
+  await tx.purchaseOrderReceiptPart.createMany({
+    data: [...states].map(([partId, state]) => ({
+      workspaceId: input.workspaceId,
+      receiptId: receipt.id,
+      partId,
+      stockBefore: storeStockState(state)
+    }))
+  });
+  return receipt.id;
 }
 
 const NO_COST: ReturnedCost = {

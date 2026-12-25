@@ -55,6 +55,9 @@ export type WorkspaceIds = {
   receivedOrderId: string;
   receivedItemId: string;
   receivedLocationId: string;
+  /** A received order whose only delivery can still be undone (#713). */
+  undoableOrderId: string;
+  undoableReceiptId: string;
   listId: string;
   listItemId: string;
   designId: string;
@@ -328,6 +331,22 @@ export async function createIsolationSide(
     condition: "NEW",
     reason: `Isolation return ${marker}`
   });
+  const undoableOrder = await runAs<{ id: string }>(actor, "create_purchase_order", { supplierId: supplier.id });
+  const { itemId: undoableItemId } = await runAs<{ itemId: string }>(actor, "add_purchase_order_item", {
+    orderId: undoableOrder.id,
+    description: `Isolation solder ${marker}`,
+    quantity: "1",
+    unitPrice: "3"
+  });
+
+  await runAs(actor, "mark_purchase_order_ordered", { orderId: undoableOrder.id });
+  await runAs(actor, "receive_purchase_order_items", {
+    orderId: undoableOrder.id,
+    items: [{ itemId: undoableItemId, quantity: "1", locationId: location2.id }]
+  });
+  const { receipts: undoableReceipts } = await runAs<{ receipts: { id: string }[] }>(actor, "get_purchase_order", {
+    orderId: undoableOrder.id
+  });
   const list = await prisma.shoppingList.findFirstOrThrow({
     where: { workspaceId, items: { some: {} } },
     select: { id: true, items: { select: { id: true }, take: 1, orderBy: { id: "asc" } } }
@@ -471,6 +490,8 @@ export async function createIsolationSide(
       receivedOrderId: receivedOrder.id,
       receivedItemId,
       receivedLocationId: location2.id,
+      undoableOrderId: undoableOrder.id,
+      undoableReceiptId: undoableReceipts[0].id,
       listId: list.id,
       listItemId: list.items[0].id,
       designId: design.id,

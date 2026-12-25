@@ -65,6 +65,9 @@ export const STOCK_RULE_CONSTRAINTS: Readonly<Record<string, string>> = {
   PurchaseOrderReturn_numbers_not_nan: VALUE_NOT_A_NUMBER,
   PurchaseOrderReturn_quantity_positive: QUANTITY_NOT_POSITIVE,
   PurchaseOrderReturn_replacements_within_quantity: AMOUNT_BELOW_ZERO,
+  PurchaseOrderReceiptLine_numbers_not_nan: VALUE_NOT_A_NUMBER,
+  PurchaseOrderReceiptLine_quantity_positive: QUANTITY_NOT_POSITIVE,
+  PurchaseOrderReceiptLine_covered_within_quantity: AMOUNT_BELOW_ZERO,
   PurchaseOrderAdditionalCost_amounts_not_negative: AMOUNT_BELOW_ZERO,
   Part_average_costs_not_negative: AMOUNT_BELOW_ZERO,
   PartConditionCost_average_costs_not_negative: AMOUNT_BELOW_ZERO

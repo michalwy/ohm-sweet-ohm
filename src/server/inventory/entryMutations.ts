@@ -92,6 +92,11 @@ export type CreateInventoryEntryInput = {
    * average of their condition, and the average of the pieces left changes to match.
    */
   purchaseOrderReturnId?: string | null;
+  /**
+   * The receipt movement an `ISSUE` undoes (#713), set by the code that undoes a delivery, which also
+   * puts the averages back (`restoreAverages`).
+   */
+  undoesEntryId?: string | null;
 };
 
 export async function createInventoryEntry(input: CreateInventoryEntryInput) {
@@ -222,6 +227,7 @@ export async function createInventoryEntryWithinTx(
         exchangeRateDate: input.exchangeRate?.date ?? null,
         purchaseOrderItemId: input.purchaseOrderItemId ?? null,
         purchaseOrderReturnId: input.purchaseOrderReturnId ?? null,
+        undoesEntryId: input.undoesEntryId ?? null,
         buildId: input.buildId ?? null
       }
     });
@@ -293,7 +299,7 @@ export async function createInventoryEntryWithinTx(
  * supplier take what they came in at out of their condition's average (#423). Nothing else changes
  * an average, except the first pieces of a condition that come in by an adjustment with a cost.
  */
-function getChangedConditionCosts(input: {
+export function getChangedConditionCosts(input: {
   entryType: InventoryEntryType;
   quantity: Prisma.Decimal;
   condition: StockCondition;
@@ -1585,6 +1591,8 @@ export type InventoryHistoryItem = {
 export type MovementSource = {
   purchaseOrder: { id: string; orderNumber: string | null; itemId: string } | null;
   build: { id: string; designName: string; revisionNumber: number } | null;
+  /** The receipt this movement took back, for a delivery undone on its order (#713). */
+  undoesEntryId: string | null;
 };
 
 const orderItemSourceSelect = {
@@ -1592,6 +1600,7 @@ const orderItemSourceSelect = {
 } satisfies Prisma.PurchaseOrderItemDefaultArgs;
 
 const movementSourceSelect = {
+  undoesEntryId: true,
   purchaseOrderItem: orderItemSourceSelect,
   purchaseOrderReturn: { select: { purchaseOrderItem: orderItemSourceSelect } },
   build: {
@@ -1617,7 +1626,8 @@ function toMovementSource(
           designName: entry.build.designRevision.design.name,
           revisionNumber: entry.build.designRevision.revisionNumber
         }
-      : null
+      : null,
+    undoesEntryId: entry.undoesEntryId
   };
 }
 

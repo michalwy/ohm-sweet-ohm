@@ -33,6 +33,11 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   item still waits for is `getItemOutstanding` (`orderProgress.ts`), or `outstandingQuantity` on the
   order detail, never ordered minus received: a replacement is on order again after its item was
   received in full.
+- Undoing a receipt (ADR 0052, #713) works the averages out again from the state before the delivery,
+  through the movements since (`stockState.ts`, `applyMovement`). A change to how a movement moves an
+  average goes into `getChangedConditionCosts`, which both use; a new way to change an average
+  without a movement has to be known to `putAveragesBack`. A query that sums an order item's receipts
+  leaves out the undone ones (`undoneByEntry: { is: null }`).
 - Archived parts (#410): a part with stock or any `InventoryEntry` is never deleted, only archived
   (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). The
   same goes for a part that an order, shopping list, design or build refers to; a pinned BOM line (#696)
