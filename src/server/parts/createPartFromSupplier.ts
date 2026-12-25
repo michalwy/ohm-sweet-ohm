@@ -11,6 +11,7 @@ import {
   type SupplierAttributeDraft
 } from "@/server/integrations/supplierLookup";
 import { SUPPLIER_SEARCH_PAGE_SIZE } from "@/server/integrations/supplierOperations";
+import { TME_MIN_SEARCH_LENGTH } from "@/server/integrations/tme";
 import type { SupplierPartSearchItem, SupplierProviderKey } from "@/server/integrations/types";
 import { getEffectiveWorkspaceAttributes } from "@/server/parts/attributes";
 import { parseAttributeValue } from "@/server/parts/attributeValues";
@@ -43,11 +44,22 @@ import {
  * when exactly one result's symbol extends it (TME adds suffixes to old symbols), with a
  * `close-match` warning; several are listed in the error (the owner, 2026-12-17, #534). None of it changes what is sent: the search is still the one the
  * dialog makes, and the parameter lookup still names TME's own symbol.
+ *
+ * TME still knows the parameters of numbers its search no longer lists (#693). When the search did
+ * not find the part, TME is asked once for the parameters of exactly the number given (the owner
+ * allowed that one request, 2026-12-25, #693); if there are any, the part is created from them, with
+ * a `not-listed` warning. They bring no supplier category and no description, so the category and
+ * description are the caller's, the attribute mappings are those learned for that category under any
+ * supplier category, and nothing is recorded.
  */
+
+/** The parameter in which TME names a product's manufacturer, in lower case. */
+const TME_MANUFACTURER_PARAMETER = "manufacturer";
 
 export type SupplierPartWarning = {
   reason:
     | "close-match"
+    | "not-listed"
     | "unmapped-category"
     | "category-unavailable"
     | "unmapped-attribute"
@@ -108,6 +120,17 @@ export class SupplierPartNotFoundError extends Error {
   }
 }
 
+/** TME gave parameters for a number its search does not list, but no manufacturer (#693). */
+export class ManufacturerNameRequiredError extends Error {
+  readonly details = {
+    suggestion: "The supplier gives no manufacturer for this number: name it in manufacturerName."
+  };
+
+  constructor() {
+    super("manufacturer-name-required");
+  }
+}
+
 /** More than one supplier result has the catalog number: `supplierManufacturer` picks one. */
 export class AmbiguousSupplierPartError extends Error {
   readonly details: Record<string, string>;
@@ -128,16 +151,28 @@ export async function createPartFromSupplierForActor(
   requireActorPermission(actor, "parts:write");
 
   const workspaceId = actor.workspace.id;
-  const { provider, item, closeMatch } = await findSupplierPart(actor, input);
-  const lookedUp = await getSupplierPartAttributes({ workspaceId, catalogNumber: item.catalogNumber });
-  const sourceAttributes = (lookedUp.sourceAttributes ?? item.sourceAttributes).map((attribute) => ({
+  const { provider, item, foundAs } = await findSupplierPart(actor, input);
+  const notListed = foundAs === "not-listed";
+  // A part found by its parameters already carries them: TME is not asked twice.
+  const lookedUp = notListed
+    ? null
+    : await getSupplierPartAttributes({ workspaceId, catalogNumber: item.catalogNumber });
+  const sourceAttributes = (lookedUp?.sourceAttributes ?? item.sourceAttributes).map((attribute) => ({
     sourceAttribute: attribute.name,
     sourceValue: attribute.value,
     sourceUnit: attribute.unit
   }));
-  const warnings: SupplierPartWarning[] = closeMatch
-    ? [{ reason: "close-match", source: input.catalogNumber.trim(), value: item.catalogNumber, attributeId: null }]
-    : [];
+  const warnings: SupplierPartWarning[] =
+    foundAs === "exact"
+      ? []
+      : [
+          {
+            reason: foundAs,
+            source: input.catalogNumber.trim(),
+            value: notListed ? null : item.catalogNumber,
+            attributeId: null
+          }
+        ];
   const sourceCategoryLabel = item.sourceCategory?.trim() || "(no supplier category)";
 
   // The dialog's first step: the category and manufacturer suggestions.
@@ -147,7 +182,8 @@ export async function createPartFromSupplierForActor(
     sourceManufacturerName: item.manufacturerName,
     sourceCategory: item.sourceCategory,
     sourceAttributes,
-    targetCategoryId: null
+    targetCategoryId: null,
+    anySourceCategory: notListed
   });
   let primaryCategoryId: string | null;
 
@@ -176,7 +212,8 @@ export async function createPartFromSupplierForActor(
           sourceManufacturerName: item.manufacturerName,
           sourceCategory: item.sourceCategory,
           sourceAttributes,
-          targetCategoryId: primaryCategoryId
+          targetCategoryId: primaryCategoryId,
+          anySourceCategory: notListed
         })
       ).attributeRows
     : unscoped.attributeRows;
@@ -283,7 +320,7 @@ export async function createPartFromSupplierForActor(
   // to map: a supplier category or an attribute with a value.
   const hasDataToMap = Boolean(item.sourceCategory?.trim()) || rows.length > 0;
   const supplierMatching: SupplierMatchingPayload | null =
-    input.recordMatching !== false && hasDataToMap
+    input.recordMatching !== false && hasDataToMap && !notListed
       ? {
           mode: "create-from-suggestion",
           provider,
@@ -307,12 +344,17 @@ export async function createPartFromSupplierForActor(
 /**
  * The supplier result with exactly the number asked for (and manufacturer, when given): by the
  * supplier's number first, else by the manufacturer's part number. With neither, a TME symbol
- * that exactly one result's symbol extends is a close match (#534).
+ * that exactly one result's symbol extends is a close match (#534), and one that TME only has
+ * parameters for is `not-listed` (#693).
  */
 async function findSupplierPart(
   actor: WorkspaceActor,
-  input: Pick<CreatePartFromSupplierInput, "catalogNumber" | "supplierManufacturer">
-): Promise<{ provider: SupplierProviderKey; item: SupplierPartSearchItem; closeMatch: boolean }> {
+  input: Pick<CreatePartFromSupplierInput, "catalogNumber" | "supplierManufacturer" | "manufacturerName">
+): Promise<{
+  provider: SupplierProviderKey;
+  item: SupplierPartSearchItem;
+  foundAs: "exact" | "close-match" | "not-listed";
+}> {
   const outcome = await searchSupplierParts({
     actor,
     query: input.catalogNumber.trim(),
@@ -346,7 +388,15 @@ async function findSupplierPart(
         : [];
 
     if (closeMatches.length === 1) {
-      return { provider: outcome.provider, item: closeMatches[0], closeMatch: true };
+      return { provider: outcome.provider, item: closeMatches[0], foundAs: "close-match" };
+    }
+
+    // A symbol the search does list, only by another manufacturer than the one asked for, was found.
+    const listed = outcome.page.page.items.some((item) => sameText(item.catalogNumber) === wanted);
+    const unlisted = outcome.provider === "tme" && !listed ? await findUnlistedTmePart(actor, input) : null;
+
+    if (unlisted) {
+      return { provider: outcome.provider, item: unlisted, foundAs: "not-listed" };
     }
 
     throw new SupplierPartNotFoundError(closeMatches.map((item) => item.catalogNumber));
@@ -358,7 +408,53 @@ async function findSupplierPart(
     throw new AmbiguousSupplierPartError(manufacturers);
   }
 
-  return { provider: outcome.provider, item: matches[0], closeMatch: false };
+  return { provider: outcome.provider, item: matches[0], foundAs: "exact" };
+}
+
+/**
+ * A TME part its search does not list, from the parameters of exactly the number given (#693): one
+ * request, sent only after a search that did not find the part. Null when TME has none, or when it
+ * names another manufacturer than `supplierManufacturer`.
+ */
+async function findUnlistedTmePart(
+  actor: WorkspaceActor,
+  input: Pick<CreatePartFromSupplierInput, "catalogNumber" | "supplierManufacturer" | "manufacturerName">
+): Promise<SupplierPartSearchItem | null> {
+  const catalogNumber = input.catalogNumber.trim();
+
+  if (catalogNumber.length < TME_MIN_SEARCH_LENGTH) {
+    return null;
+  }
+
+  const { sourceAttributes } = await getSupplierPartAttributes({
+    workspaceId: actor.workspace.id,
+    catalogNumber
+  });
+
+  if (!sourceAttributes) {
+    return null;
+  }
+
+  const manufacturer = sourceAttributes
+    .find((attribute) => sameText(attribute.name) === TME_MANUFACTURER_PARAMETER)
+    ?.value.trim();
+
+  if (manufacturer && input.supplierManufacturer && sameText(input.supplierManufacturer) !== sameText(manufacturer)) {
+    return null;
+  }
+
+  if (!manufacturer && !input.manufacturerName?.trim()) {
+    throw new ManufacturerNameRequiredError();
+  }
+
+  return {
+    manufacturerName: manufacturer ?? "",
+    catalogNumber,
+    manufacturerPartNumber: null,
+    description: "",
+    sourceCategory: null,
+    sourceAttributes
+  };
 }
 
 /**

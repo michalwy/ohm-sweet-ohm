@@ -150,6 +150,10 @@ export type SupplierMatchingSuggestions = {
  * What the workspace has learned from earlier parts created from supplier results: the category,
  * the manufacturer and, per supplier attribute, the workspace attribute it was matched to most
  * often. Reads only this workspace's statistics; makes no request to the supplier.
+ *
+ * `anySourceCategory` is for a part whose supplier category is not known (#693): no category is
+ * suggested, and the attribute mappings are the ones learned for the workspace category under any
+ * supplier category, their scores added up.
  */
 export async function getSupplierMatchingSuggestions(input: {
   workspaceId: string;
@@ -162,10 +166,17 @@ export async function getSupplierMatchingSuggestions(input: {
     sourceUnit?: string | null;
   }>;
   targetCategoryId: string | null;
+  anySourceCategory?: boolean;
 }): Promise<SupplierMatchingSuggestions> {
   const sourceCategoryKey = normalizeSourceCategoryKey(input.sourceCategory);
   const targetCategoryScopeKey = getTargetCategoryScopeKey(input.targetCategoryId);
   const sourceManufacturerKey = normalizeSourceManufacturerKey(input.sourceManufacturerName);
+  const attributeScope = {
+    workspaceId: input.workspaceId,
+    provider: input.provider,
+    targetCategoryScopeKey,
+    ...(input.anySourceCategory ? {} : { sourceCategoryKey })
+  };
 
   const [categoryCandidates, attributeCandidates, ignoreCandidates, manufacturerCandidates] = await Promise.all([
     workspaceDb(input.workspaceId).supplierCategoryMappingStat.findMany({
@@ -174,12 +185,7 @@ export async function getSupplierMatchingSuggestions(input: {
       select: { targetCategoryId: true, score: true, lastUsedAt: true }
     }),
     workspaceDb(input.workspaceId).supplierAttributeMappingStat.findMany({
-      where: {
-        workspaceId: input.workspaceId,
-        provider: input.provider,
-        sourceCategoryKey,
-        targetCategoryScopeKey
-      },
+      where: attributeScope,
       orderBy: [{ score: "desc" }, { lastUsedAt: "desc" }, { createdAt: "desc" }],
       select: {
         sourceAttributeKey: true,
@@ -190,12 +196,7 @@ export async function getSupplierMatchingSuggestions(input: {
       }
     }),
     workspaceDb(input.workspaceId).supplierAttributeIgnoreStat.findMany({
-      where: {
-        workspaceId: input.workspaceId,
-        provider: input.provider,
-        sourceCategoryKey,
-        targetCategoryScopeKey
-      },
+      where: attributeScope,
       select: { sourceAttributeKey: true, score: true, lastUsedAt: true, createdAt: true }
     }),
     workspaceDb(input.workspaceId).supplierManufacturerMappingStat.findMany({
@@ -205,7 +206,7 @@ export async function getSupplierMatchingSuggestions(input: {
     })
   ]);
 
-  const bestTargetCategoryId = categoryCandidates[0]?.targetCategoryId ?? null;
+  const bestTargetCategoryId = input.anySourceCategory ? null : (categoryCandidates[0]?.targetCategoryId ?? null);
   // Per supplier attribute, the best of its mappings and its "ignore" (#509): the highest score,
   // then the most recently used, then the newest.
   const bestBySourceAttribute = new Map<
@@ -213,10 +214,10 @@ export async function getSupplierMatchingSuggestions(input: {
     { targetAttributeId: string | null; score: number; lastUsedAt: Date; createdAt: Date }
   >();
 
-  for (const candidate of [
+  for (const candidate of addUpScores([
     ...attributeCandidates,
     ...ignoreCandidates.map((candidate) => ({ ...candidate, targetAttributeId: null }))
-  ]) {
+  ])) {
     const best = bestBySourceAttribute.get(candidate.sourceAttributeKey);
 
     if (!best || compareCandidates(candidate, best) < 0) {
@@ -259,6 +260,45 @@ export async function getSupplierMatchingSuggestions(input: {
     suggestedTargetManufacturerName: manufacturerCandidates[0]?.targetManufacturer.name ?? null,
     attributeRows: rows
   };
+}
+
+type AttributeCandidate = {
+  sourceAttributeKey: string;
+  targetAttributeId: string | null;
+  score: number;
+  lastUsedAt: Date;
+  createdAt: Date;
+};
+
+/**
+ * One candidate per supplier attribute and target: the same mapping learned under several supplier
+ * categories (`anySourceCategory`) counts with all its acceptances and its latest dates.
+ */
+function addUpScores(candidates: AttributeCandidate[]): AttributeCandidate[] {
+  const totals = new Map<string, AttributeCandidate>();
+
+  for (const candidate of candidates) {
+    const key = JSON.stringify([candidate.sourceAttributeKey, candidate.targetAttributeId]);
+    const total = totals.get(key);
+
+    totals.set(
+      key,
+      total
+        ? {
+            ...total,
+            score: total.score + candidate.score,
+            lastUsedAt: latest(total.lastUsedAt, candidate.lastUsedAt),
+            createdAt: latest(total.createdAt, candidate.createdAt)
+          }
+        : candidate
+    );
+  }
+
+  return [...totals.values()];
+}
+
+function latest(left: Date, right: Date) {
+  return left > right ? left : right;
 }
 
 function compareCandidates(

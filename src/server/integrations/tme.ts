@@ -18,6 +18,8 @@ const TME_PRODUCT_DATA_ENDPOINT = "https://api.tme.eu/products/data";
 const TME_PRODUCT_DATA_MAX_SYMBOLS = 50;
 const TME_CATEGORY_CACHE_TTL_MS = 10 * 24 * 60 * 60 * 1000;
 const TME_DEFAULT_COUNTRY = "PL";
+/** A shorter phrase is not searched for: the answer is empty and nothing is sent. */
+export const TME_MIN_SEARCH_LENGTH = 2;
 
 type TmeTokenResponse = {
   access_token?: string;
@@ -92,7 +94,7 @@ export async function searchTmeParts(
   const offset = Math.max(0, input.offset ?? 0);
   const page = Math.floor(offset / pageSize) + 1;
 
-  if (normalizedQuery.length < 2) {
+  if (normalizedQuery.length < TME_MIN_SEARCH_LENGTH) {
     return {
       ok: true,
       page: {

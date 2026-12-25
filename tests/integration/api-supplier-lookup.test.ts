@@ -5,6 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { POST as createPartFromSupplier } from "../../src/app/api/v1/parts/from-supplier/route";
+import { POST as createPartsBatch } from "../../src/app/api/v1/parts/batch/route";
 import { POST as createPart } from "../../src/app/api/v1/parts/route";
 import { POST as matchingSuggestions } from "../../src/app/api/v1/supplier-matching-suggestions/route";
 import { GET as supplierAttributes } from "../../src/app/api/v1/supplier-parts/attributes/route";
@@ -89,7 +90,10 @@ async function supplierStub(input: RequestInfo | URL, init?: RequestInit): Promi
           {
             symbol: "NE555P",
             parameters: { elements: tmeParameters }
-          }
+          },
+          ...unlistedTmeProducts
+            .filter((product) => new URL(url).searchParams.getAll("symbols[]").includes(product.symbol))
+            .map(({ symbol, parameters }) => ({ symbol, parameters: { elements: parameters } }))
         ]
       }
     });
@@ -134,7 +138,11 @@ const tmeFilterPanel = [
 ];
 
 let tmeSearchAnswer: unknown = null;
-let tmeParameters = [{ name: "Frequency", values: [{ value: "100kHz" }] }];
+type TmeParameter = { name: string; values: Array<{ value: string }> };
+
+/** Products that TME's search does not list and its parameters still describe (#693). */
+let unlistedTmeProducts: Array<{ symbol: string; parameters: TmeParameter[] }> = [];
+let tmeParameters: TmeParameter[] = [{ name: "Frequency", values: [{ value: "100kHz" }] }];
 
 before(() => {
   globalThis.fetch = supplierStub as typeof fetch;
@@ -932,6 +940,400 @@ describe("the manufacturer's part number as the part number (#534)", () => {
     const prefix = await fromSupplier(ws.readWrite, { catalogNumber: "NE555", unitId: ws.unitId, dryRun: true });
 
     assert.equal(prefix.status, 404);
+  });
+});
+
+describe("a TME number that its search no longer lists (#693)", () => {
+  const parameter = (name: string, value: string): TmeParameter => ({ name, values: [{ value }] });
+  const noResults = {
+    status: "OK",
+    data: { products: { elements: [] }, parameters: { elements: [] }, counters: { total: 0 } }
+  };
+  const symbolOf = (request: RecordedRequest) => new URL(request.url).searchParams.getAll("symbols[]");
+  const sentTo = (requests: RecordedRequest[], path: string) =>
+    requests.filter((request) => request.url.startsWith(`https://api.tme.eu${path}`));
+
+  before(() => {
+    unlistedTmeProducts = [
+      {
+        symbol: "UEP1C470MED1TD",
+        parameters: [
+          parameter("Manufacturer", "NICHICON"),
+          parameter("Frequency", "100kHz"),
+          parameter("Mounting", "THT"),
+          parameter("Packaging", "bulk"),
+          parameter("Part status", "Obsolete")
+        ]
+      },
+      { symbol: "MC5-470N", parameters: [parameter("Frequency", "50kHz")] }
+    ];
+    tmeSearchAnswer = noResults;
+  });
+
+  after(() => {
+    unlistedTmeProducts = [];
+  });
+
+  type Answer = {
+    partId: string | null;
+    part: {
+      catalogNumber: string;
+      manufacturerName: string;
+      description: string | null;
+      primaryCategoryId: string | null;
+      attributeValues: Record<string, string>;
+      lifecycleStatus: string | null;
+    };
+    warnings: Array<{ reason: string; source: string; value: string | null; attributeId: string | null }>;
+    error?: { code: string; details?: Record<string, string> };
+  };
+
+  async function fromSupplier(token: string, body: Record<string, unknown>) {
+    const { result, requests } = await takeRecorded(() =>
+      createPartFromSupplier(post(`${base}/parts/from-supplier`, token, body))
+    );
+
+    return { status: result.status, body: (await result.json()) as Answer, requests };
+  }
+
+  async function saveTmeMatching(token: string, body: Record<string, unknown>) {
+    const response = await saveMatching(
+      new Request(`${base}/supplier-matchings`, {
+        method: "PUT",
+        headers: { ...bearer(token), "content-type": "application/json" },
+        body: JSON.stringify({ provider: "tme", ...body })
+      })
+    );
+
+    assert.equal(response.status, 200, await response.clone().text());
+  }
+
+  async function createTimerWorkspace(label: string) {
+    const ws = await createSupplierWorkspace(label, "tme");
+
+    await attachOrOverrideCategoryAttribute({
+      workspaceId: ws.workspace.id,
+      categoryId: ws.timersId,
+      attributeId: ws.frequencyId,
+      sortOrder: 0,
+      defaultValue: null,
+      isPrimary: false
+    });
+
+    return ws;
+  }
+
+  const matchingRows = (workspaceId: string) =>
+    Promise.all([
+      prisma.supplierCategoryMappingStat.findMany({ where: { workspaceId } }),
+      prisma.supplierAttributeMappingStat.findMany({ where: { workspaceId } }),
+      prisma.supplierAttributeIgnoreStat.findMany({ where: { workspaceId } }),
+      prisma.supplierManufacturerMappingStat.findMany({ where: { workspaceId } })
+    ]);
+
+  test("is created from its parameters, after one more request and with a warning", async () => {
+    const ws = await createTimerWorkspace("tme-not-listed");
+    const dry = await fromSupplier(ws.readWrite, {
+      catalogNumber: " UEP1C470MED1TD ",
+      unitId: ws.unitId,
+      dryRun: true
+    });
+
+    assert.equal(dry.status, 200, JSON.stringify(dry.body));
+    assert.equal(dry.body.partId, null);
+    assert.deepEqual(dry.body.part, {
+      catalogNumber: "UEP1C470MED1TD",
+      manufacturerName: "NICHICON",
+      description: null,
+      primaryCategoryId: null,
+      secondaryCategoryId: null,
+      attributeValues: {},
+      // TME's `Part status` is not used (the owner, 2026-12-25, #693).
+      lifecycleStatus: null
+    });
+    assert.deepEqual(dry.body.warnings.slice(0, 2), [
+      { reason: "not-listed", source: "UEP1C470MED1TD", value: null, attributeId: null },
+      { reason: "unmapped-category", source: "(no supplier category)", value: null, attributeId: null }
+    ]);
+    assert.equal(await prisma.part.count({ where: { workspaceId: ws.workspace.id } }), 0);
+    assert.equal(
+      await prisma.organization.count({ where: { workspaceId: ws.workspace.id, name: "NICHICON" } }),
+      0
+    );
+
+    // Exactly the dialog's search, then exactly the dialog's parameter lookup for the number given.
+    const dialogSearch = await takeRecorded(() =>
+      searchSupplierParts(get(`${base}/supplier-parts?query=UEP1C470MED1TD`, ws.readWrite))
+    );
+    const dialogLookup = await takeRecorded(() =>
+      fetchTmeProductParameters({ workspaceId: ws.workspace.id, symbol: "UEP1C470MED1TD" })
+    );
+    const withoutCategoryList = (requests: RecordedRequest[]) =>
+      requests.filter((request) => !request.url.includes("/products/categories/list"));
+
+    assert.deepEqual(withoutCategoryList(dry.requests), [
+      ...withoutCategoryList(dialogSearch.requests),
+      ...dialogLookup.requests
+    ]);
+    assert.equal(
+      sentTo(dry.requests, "/products/parameters")[0].url,
+      "https://api.tme.eu/products/parameters?country=PL&symbols%5B%5D=UEP1C470MED1TD"
+    );
+
+    const created = await fromSupplier(ws.readWrite, { catalogNumber: "UEP1C470MED1TD", unitId: ws.unitId });
+
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    assert.deepEqual(created.body.part, dry.body.part);
+    assert.deepEqual(created.requests, dry.requests.filter((request) => !request.url.includes("/categories/list")));
+
+    const part = await prisma.part.findUniqueOrThrow({
+      where: { id: created.body.partId ?? "" },
+      select: { catalogNumber: true, lifecycleStatus: true, manufacturer: { select: { name: true } } }
+    });
+
+    assert.deepEqual(part, {
+      catalogNumber: "UEP1C470MED1TD",
+      lifecycleStatus: null,
+      manufacturer: { name: "NICHICON" }
+    });
+    assert.deepEqual(await matchingRows(ws.workspace.id), [[], [], [], []], "no matching is recorded");
+  });
+
+  test("takes the caller's manufacturer, number and description, and asks for a manufacturer when there is none", async () => {
+    const ws = await createTimerWorkspace("tme-not-listed-manufacturer");
+    const named = await fromSupplier(ws.readWrite, {
+      catalogNumber: "UEP1C470MED1TD",
+      manufacturerName: "Nichicon Corp.",
+      partCatalogNumber: "UEP1C470MED",
+      description: "47 µF",
+      unitId: ws.unitId,
+      dryRun: true
+    });
+
+    assert.deepEqual(
+      [named.body.part.manufacturerName, named.body.part.catalogNumber, named.body.part.description],
+      ["Nichicon Corp.", "UEP1C470MED", "47 µF"]
+    );
+
+    // MC5-470N's parameters name no manufacturer.
+    for (const dryRun of [true, false]) {
+      const unnamed = await fromSupplier(ws.readWrite, { catalogNumber: "MC5-470N", unitId: ws.unitId, dryRun });
+
+      assert.equal(unnamed.status, 400);
+      assert.equal(unnamed.body.error?.code, "manufacturer-name-required");
+      assert.match(unnamed.body.error?.details?.suggestion ?? "", /manufacturerName/);
+    }
+
+    const given = await fromSupplier(ws.readWrite, {
+      catalogNumber: "MC5-470N",
+      manufacturerName: "MIFLEX",
+      unitId: ws.unitId
+    });
+
+    assert.equal(given.status, 200, JSON.stringify(given.body));
+    assert.equal(given.body.part.manufacturerName, "MIFLEX");
+
+    // Another manufacturer than the one asked for is not the part.
+    const other = await fromSupplier(ws.readWrite, {
+      catalogNumber: "UEP1C470MED1TD",
+      supplierManufacturer: "PANASONIC",
+      unitId: ws.unitId
+    });
+
+    assert.equal(other.body.error?.code, "supplier-part-not-found");
+  });
+
+  test("applies the mappings learned for the chosen category under any supplier category, and records none", async () => {
+    const ws = await createTimerWorkspace("tme-not-listed-matching");
+    const other = await createAttribute({
+      workspaceId: ws.workspace.id,
+      name: "Other frequency",
+      type: "QUANTITY",
+      baseUnitSymbol: "Hz"
+    });
+
+    await attachOrOverrideCategoryAttribute({
+      workspaceId: ws.workspace.id,
+      categoryId: ws.timersId,
+      attributeId: other.id,
+      sortOrder: 1,
+      defaultValue: null,
+      isPrimary: false
+    });
+    await saveTmeMatching(ws.readWrite, {
+      sourceCategoryKey: "Capacitors",
+      targetCategoryId: ws.timersId,
+      attributeMappings: [
+        { sourceAttributeKey: "Frequency", targetAttributeId: ws.frequencyId },
+        { sourceAttributeKey: "Packaging", targetAttributeId: "ignore" }
+      ],
+      sourceManufacturerKey: "NICHICON",
+      targetManufacturerName: "Nichicon"
+    });
+    await saveTmeMatching(ws.readWrite, {
+      sourceCategoryKey: "Capacitors > THT",
+      targetCategoryId: ws.timersId,
+      attributeMappings: [{ sourceAttributeKey: "Frequency", targetAttributeId: ws.frequencyId }]
+    });
+    await saveTmeMatching(ws.readWrite, {
+      sourceCategoryKey: "Diodes",
+      targetCategoryId: ws.timersId,
+      attributeMappings: [{ sourceAttributeKey: "Frequency", targetAttributeId: other.id }]
+    });
+    // A category learned for parts without a supplier category is not this part's.
+    await saveTmeMatching(ws.readWrite, {
+      sourceCategoryKey: "",
+      targetCategoryId: ws.timersId,
+      attributeMappings: []
+    });
+    // Two and two acceptances under two supplier categories outweigh three under one.
+    const scope = { workspaceId: ws.workspace.id, sourceAttributeKey: "frequency::" };
+    await prisma.supplierAttributeMappingStat.updateMany({
+      where: { ...scope, targetAttributeId: ws.frequencyId },
+      data: { score: 2 }
+    });
+    await prisma.supplierAttributeMappingStat.updateMany({
+      where: { ...scope, targetAttributeId: other.id },
+      data: { score: 3 }
+    });
+
+    const before = await matchingRows(ws.workspace.id);
+    const uncategorized = await fromSupplier(ws.readWrite, {
+      catalogNumber: "UEP1C470MED1TD",
+      unitId: ws.unitId,
+      dryRun: true
+    });
+
+    assert.equal(uncategorized.body.part.primaryCategoryId, null);
+    assert.ok(uncategorized.body.warnings.some((warning) => warning.reason === "unmapped-category"));
+    assert.deepEqual(uncategorized.body.part.attributeValues, {});
+
+    const created = await fromSupplier(ws.readWrite, {
+      catalogNumber: "UEP1C470MED1TD",
+      primaryCategoryId: ws.timersId,
+      unitId: ws.unitId
+    });
+
+    assert.equal(created.status, 200, JSON.stringify(created.body));
+    assert.equal(created.body.part.manufacturerName, "Nichicon");
+    assert.equal(created.body.part.primaryCategoryId, ws.timersId);
+    assert.deepEqual(created.body.part.attributeValues, { [ws.frequencyId]: "100kHz" });
+    assert.deepEqual(
+      created.body.warnings.map((warning) => [warning.reason, warning.source]),
+      [
+        ["not-listed", "UEP1C470MED1TD"],
+        ["unmapped-attribute", "Manufacturer"],
+        ["unmapped-attribute", "Mounting"],
+        ["unmapped-attribute", "Part status"]
+      ]
+    );
+    assert.deepEqual(await matchingRows(ws.workspace.id), before, "nothing was recorded");
+  });
+
+  test("without parameters the answer is supplier-part-not-found, with its close matches", async () => {
+    const ws = await createTimerWorkspace("tme-not-listed-none");
+    const none = await fromSupplier(ws.readWrite, { catalogNumber: "MKS2-1U/50", unitId: ws.unitId });
+
+    assert.equal(none.status, 404);
+    assert.equal(none.body.error?.code, "supplier-part-not-found");
+    assert.deepEqual(sentTo(none.requests, "/products/parameters").map(symbolOf), [["MKS2-1U/50"]]);
+
+    // Nothing was searched for a number this short, so nothing more is asked.
+    const short = await fromSupplier(ws.readWrite, { catalogNumber: "M", unitId: ws.unitId });
+
+    assert.equal(short.body.error?.code, "supplier-part-not-found");
+    assert.deepEqual(short.requests, []);
+
+    const products = (...symbols: string[]) => ({
+      status: "OK",
+      data: {
+        products: { elements: symbols.map((symbol) => ({ symbol, producer: "NICHICON", description: "Capacitor" })) },
+        parameters: { elements: [] },
+        counters: { total: symbols.length }
+      }
+    });
+
+    try {
+      tmeSearchAnswer = products("MKS2-1U/50A", "MKS2-1U/50B");
+
+      const several = await fromSupplier(ws.readWrite, { catalogNumber: "MKS2-1U/50", unitId: ws.unitId });
+
+      assert.equal(several.body.error?.details?.closeMatches, "MKS2-1U/50A, MKS2-1U/50B");
+      assert.deepEqual(sentTo(several.requests, "/products/parameters").map(symbolOf), [["MKS2-1U/50"]]);
+
+      // Several close matches, and TME knows the number itself: it is that number.
+      tmeSearchAnswer = products("UEP1C470MED1TD-A", "UEP1C470MED1TD-B");
+
+      const known = await fromSupplier(ws.readWrite, {
+        catalogNumber: "UEP1C470MED1TD",
+        unitId: ws.unitId,
+        dryRun: true
+      });
+
+      assert.equal(known.body.warnings[0].reason, "not-listed");
+
+      // One close match, or the number itself: as before, one lookup, for the symbol found.
+      for (const [listed, reason] of [
+        ["UEP1C470MED1TD-A", "close-match"],
+        ["UEP1C470MED1TD", "unmapped-category"]
+      ]) {
+        tmeSearchAnswer = products(listed);
+
+        const found = await fromSupplier(ws.readWrite, {
+          catalogNumber: "UEP1C470MED1TD",
+          unitId: ws.unitId,
+          dryRun: true
+        });
+
+        assert.equal(found.body.warnings[0].reason, reason);
+        assert.deepEqual(sentTo(found.requests, "/products/parameters").map(symbolOf), [[listed]]);
+      }
+
+      // The search lists the number, by another manufacturer: it was found, so nothing more is asked.
+      const otherManufacturer = await fromSupplier(ws.readWrite, {
+        catalogNumber: "UEP1C470MED1TD",
+        supplierManufacturer: "PANASONIC",
+        unitId: ws.unitId
+      });
+
+      assert.equal(otherManufacturer.body.error?.code, "supplier-part-not-found");
+      assert.deepEqual(sentTo(otherManufacturer.requests, "/products/parameters"), []);
+    } finally {
+      tmeSearchAnswer = noResults;
+    }
+  });
+
+  test("create_parts does the same for each item, and DigiKey is asked nothing more", async () => {
+    const ws = await createTimerWorkspace("tme-not-listed-batch");
+    const batch = await takeRecorded(() =>
+      createPartsBatch(
+        post(`${base}/parts/batch`, ws.readWrite, {
+          items: ["UEP1C470MED1TD", "MKS2-1U/50"].map((catalogNumber) => ({
+            fromSupplier: true,
+            catalogNumber,
+            unitId: ws.unitId
+          }))
+        })
+      )
+    );
+    const body = (await batch.result.json()) as {
+      created: number;
+      results: Array<{ ok: boolean; warnings?: Array<{ reason: string }>; error?: { code: string } }>;
+    };
+
+    assert.equal(body.created, 1);
+    assert.equal(body.results[0].warnings?.[0].reason, "not-listed");
+    assert.equal(body.results[1].error?.code, "supplier-part-not-found");
+    assert.deepEqual(sentTo(batch.requests, "/products/parameters").map(symbolOf), [
+      ["UEP1C470MED1TD"],
+      ["MKS2-1U/50"]
+    ]);
+
+    const digikey = await createSupplierWorkspace("digikey-not-listed", "digikey");
+    const missing = await fromSupplier(digikey.readWrite, { catalogNumber: "UEP1C470MED1TD", unitId: digikey.unitId });
+
+    assert.equal(missing.body.error?.code, "supplier-part-not-found");
+    assert.equal(missing.requests.filter((request) => !request.url.includes("token")).length, 1);
   });
 });
 
