@@ -580,6 +580,7 @@ describe("the reporter's feedback pages of a production build (#651, #652)", () 
     const page = visible(await (await open(`/feedback/${waiting.id}`, cookie)).text());
     assert.match(page, /Waiting on you<\/span> There is a question for you below\./);
     assert.match(page, /screen\.png · 2 KB/);
+    assert.match(page, />Send feedback<\/button>/, "an open report's page has the form too (#678)");
     assert.match(page, /Support · <time/);
     assert.equal(page.match(/Answers from Support may be written by an AI assistant\./g)?.length, 1);
 

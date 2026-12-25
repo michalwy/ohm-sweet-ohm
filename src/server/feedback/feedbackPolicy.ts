@@ -76,8 +76,8 @@ export function reporterStatus(report: ReporterView, buildCommittedAt: Date | nu
 
 /**
  * Until when the reporter may reopen a report (#514): 30 days after it became done here
- * (`deliveredAt`) or was closed without change (`closedAt`); null while it is open or its fix has
- * not reached this instance yet.
+ * (`deliveredAt`) or was closed without change (`closedAt`); null while it is open or that moment is
+ * not recorded yet. `reporterActions` answers for a report that is done before it is.
  */
 export function reopenUntil(report: ReporterView): Date | null {
   const from = report.status === "dismissed" ? report.closedAt : report.status === "resolved" ? report.deliveredAt : null;
@@ -85,10 +85,15 @@ export function reopenUntil(report: ReporterView): Date | null {
   return from ? new Date(from.getTime() + FEEDBACK_REOPEN_DAYS * DAY_MS) : null;
 }
 
-/** What a reporter may do with their own report now (#514). */
+/**
+ * What a reporter may do with their own report now (#514). A report is done as soon as this build has
+ * its fix, but the worker records that moment only later when triage named a fix that was already in
+ * the build. Until then it can be reopened, for 30 days from now: never a later date than the one
+ * that holds once the moment is recorded (#678).
+ */
 export function reporterActions(report: ReporterView, buildCommittedAt: Date | null, now: Date) {
   const status = reporterStatus(report, buildCommittedAt);
-  const until = reopenUntil(report);
+  const until = reopenUntil(status === "done" ? { ...report, deliveredAt: report.deliveredAt ?? now } : report);
   const finished = status === "done" || status === "closed";
 
   return {

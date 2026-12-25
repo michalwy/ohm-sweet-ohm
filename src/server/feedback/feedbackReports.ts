@@ -464,7 +464,7 @@ export async function updateFeedbackReport(id: string, input: FeedbackUpdate, no
 
 /**
  * Marks resolved reports whose fix this instance's build contains as delivered (#514, ADR 0041).
- * The worker runs it when it starts — a deploy starts it — and daily, so a report becomes "Done"
+ * The worker runs it when it starts — a deploy starts it — and hourly, so a report becomes "Done"
  * here once the release with its fix runs here. Returns how many reports it marked.
  */
 export async function deliverFeedbackFixes(

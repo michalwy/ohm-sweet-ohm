@@ -29,7 +29,9 @@ the reporter can see.
    the first needs a mapping from commits to tags, the second a network call and a token.
 3. **Delivery is recorded once.** `deliveredAt` is set when a report is resolved on a build that
    contains its fix, and otherwise by `deliverFeedbackFixes`, which the worker runs when it starts
-   (every deploy restarts it) and daily. Once delivered, a report stays done even on an older build.
+   (every deploy restarts it) and hourly. A report whose fix was already in the build when it was
+   recorded is done at once and can be reopened at once, for 30 days from then, without waiting for
+   the worker (#678). Once delivered, a report stays done even on an older build.
    `closedAt` is set when a report is resolved or dismissed. The reopen window counts from
    `deliveredAt` (done) or `closedAt` (closed without change).
 4. **A conversation is a table of comments** (`FeedbackComment`: report, author `reporter` /
