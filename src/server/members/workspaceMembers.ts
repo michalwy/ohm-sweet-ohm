@@ -50,6 +50,8 @@ export type WorkspaceInvitationView = {
   email: string;
   roles: string[];
   invitedBy: string | null;
+  /** The operator of the installation invited, not a member (#685). */
+  invitedByOperator: boolean;
   createdAt: Date;
   expiresAt: Date;
 };
@@ -111,6 +113,7 @@ export async function listWorkspaceMembers(workspaceId: string): Promise<Workspa
           email: true,
           createdAt: true,
           expiresAt: true,
+          createdByOperator: true,
           createdBy: { select: { name: true, email: true } },
           roles: { select: { role: { select: { name: true } } } }
         }
@@ -125,6 +128,7 @@ export async function listWorkspaceMembers(workspaceId: string): Promise<Workspa
         email: invitation.email,
         roles: invitation.roles.map(({ role }) => role.name).sort((a, b) => a.localeCompare(b)),
         invitedBy: invitation.createdBy ? invitation.createdBy.name || invitation.createdBy.email : null,
+        invitedByOperator: invitation.createdByOperator,
         createdAt: invitation.createdAt,
         expiresAt: invitation.expiresAt
       })),
@@ -381,6 +385,7 @@ export async function inviteWorkspaceMember(input: InviteInput): Promise<Created
         email: true,
         createdAt: true,
         expiresAt: true,
+        createdByOperator: true,
         createdBy: { select: { name: true, email: true } },
         roles: { select: { role: { select: { name: true } } } }
       }
@@ -399,6 +404,7 @@ export async function inviteWorkspaceMember(input: InviteInput): Promise<Created
       email: invitation.email,
       roles: invitation.roles.map(({ role }) => role.name).sort((a, b) => a.localeCompare(b)),
       invitedBy: invitation.createdBy ? invitation.createdBy.name || invitation.createdBy.email : null,
+      invitedByOperator: invitation.createdByOperator,
       createdAt: invitation.createdAt,
       expiresAt: invitation.expiresAt
     },

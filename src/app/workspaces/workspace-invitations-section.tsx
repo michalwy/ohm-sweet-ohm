@@ -11,6 +11,7 @@ export const invitationCopy = {
   title: "Invitations",
   intro: "You were invited to join these workspaces.",
   invitedBy: (name: string) => `Invited by ${name}`,
+  invitedByOperator: "Invited by the operator",
   expires: (date: string) => `Expires ${date}`,
   accept: "Join",
   decline: "Decline",
@@ -60,7 +61,11 @@ export function WorkspaceInvitationsSection({
                     </p>
                     <p className="mt-1 truncate text-xs text-[var(--color-text-muted)]">
                       {[
-                        invitation.invitedBy ? invitationCopy.invitedBy(invitation.invitedBy) : null,
+                        invitation.invitedByOperator
+                          ? invitationCopy.invitedByOperator
+                          : invitation.invitedBy
+                            ? invitationCopy.invitedBy(invitation.invitedBy)
+                            : null,
                         invitationCopy.expires(invitation.expiresAt.toISOString().slice(0, 10))
                       ]
                         .filter(Boolean)

@@ -31,7 +31,8 @@ export const invitationSchema = z.object({
   id: z.string(),
   email: z.string(),
   roles: z.array(z.string()),
-  invitedBy: z.string().nullable().describe("null when that account is gone."),
+  invitedBy: z.string().nullable().describe("null when that account is gone or the operator invited."),
+  invitedByOperator: z.boolean(),
   createdAt: z.iso.datetime(),
   expiresAt: z.iso.datetime()
 });

@@ -26,6 +26,7 @@ import {
   setWorkspaceMemberRolesAction
 } from "../../src/server/members/memberActions";
 import { findInvitationByToken, listInvitationsForUser } from "../../src/server/members/workspaceInvitations";
+import { listWorkspaceMembers } from "../../src/server/members/workspaceMembers";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 import { runInRequest } from "./isolation/requestScope";
 import { prisma } from "./ownerPrisma";
@@ -43,7 +44,7 @@ const password = "correct horse battery staple";
 
 type MembersList = {
   members: { userId: string; email: string; roles: string[]; administers: boolean; memberSince: string }[];
-  invitations: { id: string; email: string; roles: string[]; invitedBy: string | null; expiresAt: string }[];
+  invitations: { id: string; email: string; roles: string[]; invitedBy: string | null; invitedByOperator: boolean; expiresAt: string }[];
   roles: { name: string; administers: boolean }[];
 };
 
@@ -602,5 +603,50 @@ describe("invitation links in local identity mode (#58)", () => {
     );
     assert.equal(refused, "/workspaces?invitationError=invitation-not-found");
     assert.equal(await rolesOf(third.workspace.id, stranger.user.id), null);
+  });
+
+  test("an invitation the operator made is shown as theirs, and is accepted like any other (#685)", async () => {
+    const person = await signedUp("operator-invited");
+    const byMember = await invite(person.email, ["reader"]);
+    // As the operator leaves it in the database: no member, no link.
+    const { workspace: byOperator } = await createApiTestWorkspace("operator-invited");
+    const role = await prisma.role.findFirstOrThrow({ where: { workspaceId: byOperator.id, name: "editor" } });
+    const made = await prisma.workspaceInvitation.create({
+      data: {
+        workspaceId: byOperator.id,
+        email: person.email,
+        createdByOperator: true,
+        expiresAt: new Date(Date.now() + 60_000),
+        roles: { create: { roleId: role.id } }
+      }
+    });
+
+    const inviterOf = async (workspaceId: string) => {
+      const [invitation] = (await listWorkspaceMembers(workspaceId)).invitations;
+      return [invitation.invitedBy, invitation.invitedByOperator];
+    };
+    const offered = await listInvitationsForUser(person.user.id);
+    const offeredBy = (workspaceId: string) => {
+      const found = offered.find((invitation) => invitation.workspaceId === workspaceId);
+      return [found?.invitedBy, found?.invitedByOperator];
+    };
+
+    assert.deepEqual(await inviterOf(byOperator.id), [null, true]);
+    assert.deepEqual(offeredBy(byOperator.id), [null, true]);
+    assert.equal((await inviterOf(byMember.workspace.id))[1], false);
+    assert.equal(offeredBy(byMember.workspace.id)[1], false);
+
+    // An inviter whose account is gone is not the operator.
+    await prisma.workspaceInvitation.update({
+      where: { id: byMember.invited.invitation.id },
+      data: { createdByUserId: null }
+    });
+    assert.deepEqual(await inviterOf(byMember.workspace.id), [null, false]);
+
+    const accepted = await redirectOf(() =>
+      runInRequest(person.cookie, () => acceptWorkspaceInvitation(form({ invitationId: made.id })))
+    );
+    assert.equal(accepted, `/w/${byOperator.slug}/parts`);
+    assert.deepEqual(await rolesOf(byOperator.id, person.user.id), ["editor"]);
   });
 });

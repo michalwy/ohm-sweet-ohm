@@ -25,7 +25,10 @@ export type InvitationForInvitee = {
   workspaceId: string;
   workspaceName: string;
   email: string;
+  /** The member who invited; null when that account is gone or the operator invited. */
   invitedBy: string | null;
+  /** The operator of the installation invited, not a member (#685). */
+  invitedByOperator: boolean;
   expiresAt: Date;
 };
 
@@ -35,6 +38,7 @@ const inviteeSelect = {
   email: true,
   expiresAt: true,
   workspace: { select: { name: true, archivedAt: true } },
+  createdByOperator: true,
   createdBy: { select: { name: true, email: true } }
 } as const;
 
@@ -44,6 +48,7 @@ type InviteeRow = {
   email: string;
   expiresAt: Date;
   workspace: { name: string; archivedAt: Date | null };
+  createdByOperator: boolean;
   createdBy: { name: string | null; email: string } | null;
 };
 
@@ -54,6 +59,7 @@ function toInvitee(row: InviteeRow): InvitationForInvitee {
     workspaceName: row.workspace.name,
     email: row.email,
     invitedBy: row.createdBy ? row.createdBy.name || row.createdBy.email : null,
+    invitedByOperator: row.createdByOperator,
     expiresAt: row.expiresAt
   };
 }

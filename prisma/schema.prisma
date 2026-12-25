@@ -1195,19 +1195,22 @@ model WorkspaceMemberRole {
 /// address and with the roles the person will get. Single use; it expires after 7 days and can be
 /// cancelled. Pending while none of accepted, declined or cancelled is set and it has not expired.
 model WorkspaceInvitation {
-  id               String    @id @default(cuid())
-  workspaceId      String
+  id                String    @id @default(cuid())
+  workspaceId       String
   /// The invited address, lower-cased.
-  email            String
+  email             String
   /// The SHA-256 of the link's token in local identity mode; null in external mode, which has no link.
-  tokenHash        String?   @unique
-  createdByUserId  String?
-  expiresAt        DateTime
-  acceptedAt       DateTime?
-  acceptedByUserId String?
-  declinedAt       DateTime?
-  cancelledAt      DateTime?
-  createdAt        DateTime  @default(now())
+  tokenHash         String?   @unique
+  /// The member who invited; null once that account is purged, and for one the operator made.
+  createdByUserId   String?
+  /// Made by the operator of the installation, not by a member (#685). The app never sets it.
+  createdByOperator Boolean   @default(false)
+  expiresAt         DateTime
+  acceptedAt        DateTime?
+  acceptedByUserId  String?
+  declinedAt        DateTime?
+  cancelledAt       DateTime?
+  createdAt         DateTime  @default(now())
 
   workspace  Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   createdBy  User?                     @relation("WorkspaceInvitationCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
