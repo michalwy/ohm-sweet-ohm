@@ -11,10 +11,10 @@ import {
 } from "@/server/integrations/supplierLookup";
 import { SUPPLIER_SEARCH_PAGE_SIZE } from "@/server/integrations/supplierOperations";
 import type { SupplierPartSearchItem, SupplierProviderKey } from "@/server/integrations/types";
-import { normalizeOrganizationName } from "@/server/organizations/organizations";
 import { getEffectiveWorkspaceAttributes } from "@/server/parts/attributes";
 import { parseAttributeValue } from "@/server/parts/attributeValues";
 import {
+  assertPartCanBeCreated,
   createPartForActor,
   getEffectivePartAttributesForCategories,
   type SupplierMatchingPayload
@@ -32,7 +32,7 @@ import {
  * value the attribute cannot take is left out and reported, as is a supplier attribute with no
  * stored mapping (the owner, 2026-12-17, #510: a missing mapping does not block creation). The
  * accepted matching is recorded as the dialog records it, unless the caller turns that off (on by
- * default, the owner, 2026-12-17, #510).
+ * default, the owner, 2026-12-17, #510). A dry run refuses whatever the creation would (#624).
  *
  * The part's catalog number is the manufacturer's part number when the supplier gives it (of the
  * several TME may list, the one asked for, else the first, #626), else the supplier's number;
@@ -256,8 +256,21 @@ export async function createPartFromSupplierForActor(
     attributeValues: Object.fromEntries(values)
   };
 
+  const newPart = {
+    catalogNumber,
+    manufacturerName,
+    unitId: input.unitId,
+    description,
+    primaryCategoryId,
+    secondaryCategoryId,
+    defaultLocationId: input.defaultLocationId || null,
+    divisible: input.divisible,
+    minimumStock: input.minimumStock,
+    attributeValues: { values, mode: "patch" as const }
+  };
+
   if (input.dryRun) {
-    await assertNotDuplicate(workspaceId, catalogNumber, manufacturerName);
+    await assertPartCanBeCreated(actor, newPart);
     return { partId: null, provider, part, warnings };
   }
 
@@ -281,19 +294,7 @@ export async function createPartFromSupplierForActor(
         }
       : null;
 
-  const { id } = await createPartForActor(actor, {
-    catalogNumber,
-    manufacturerName,
-    unitId: input.unitId,
-    description,
-    primaryCategoryId,
-    secondaryCategoryId,
-    defaultLocationId: input.defaultLocationId || null,
-    divisible: input.divisible,
-    minimumStock: input.minimumStock,
-    attributeValues: { values, mode: "patch" },
-    supplierMatching
-  });
+  const { id } = await createPartForActor(actor, { ...newPart, supplierMatching });
 
   return { partId: id, provider, part, warnings };
 }
@@ -382,22 +383,6 @@ async function isAssignableCategory(workspaceId: string, categoryId: string) {
   });
 
   return category !== null;
-}
-
-/** A dry run answers `duplicate-part` where the creation would. */
-async function assertNotDuplicate(workspaceId: string, catalogNumber: string, manufacturerName: string) {
-  const existing = await workspaceDb(workspaceId).part.findFirst({
-    where: {
-      workspaceId,
-      catalogNumber,
-      manufacturer: { normalizedName: normalizeOrganizationName(manufacturerName.trim().replace(/\s+/g, " ")) }
-    },
-    select: { id: true }
-  });
-
-  if (existing) {
-    throw new Error("duplicate-part");
-  }
 }
 
 function sameText(value: string) {

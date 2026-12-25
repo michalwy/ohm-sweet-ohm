@@ -20,6 +20,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { createPart, deletePart, setPartArchived, updatePart } from "@/server/parts/createPart";
+import type { RefusedAttributeValue } from "@/server/parts/partMutations";
 import { toPartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
   PART_LIFECYCLE_STATUSES,
@@ -900,7 +901,7 @@ export function PartsListClient({
     },
     onSuccess: async (result) => {
       if (!result.ok) {
-        const nextErrors = getPartFormErrors(copy, result.error);
+        const nextErrors = getPartFormErrors(copy, result.error, result.refusedValues);
         setDialogFieldErrors(nextErrors);
         const firstErrorTab = getFirstTabWithErrors(nextErrors);
 
@@ -939,7 +940,7 @@ export function PartsListClient({
     },
     onSuccess: async (result) => {
       if (!result.ok) {
-        const nextErrors = getPartFormErrors(copy, result.error);
+        const nextErrors = getPartFormErrors(copy, result.error, result.refusedValues);
         setDialogFieldErrors(nextErrors);
         const firstErrorTab = getFirstTabWithErrors(nextErrors);
 
@@ -3177,7 +3178,11 @@ function validatePartForm(
   return errors;
 }
 
-function getPartFormErrors(copy: Copy, error: string): PartFormErrors {
+function getPartFormErrors(
+  copy: Copy,
+  error: string,
+  refusedValues: RefusedAttributeValue[] = []
+): PartFormErrors {
   if (error === "missing-required-fields") {
     return {
       catalogNumber: copy.missingRequiredFields,
@@ -3234,6 +3239,12 @@ function getPartFormErrors(copy: Copy, error: string): PartFormErrors {
       primaryCategoryId: copy.duplicateCategories,
       secondaryCategoryId: copy.duplicateCategories
     };
+  }
+
+  if (error === "invalid-attribute-value") {
+    const values = refusedValues.map(({ attributeName, value }) => `${attributeName} (“${value}”)`);
+
+    return { submit: copy.invalidAttributeValue.replace("{values}", () => values.join(", ")) };
   }
 
   return { submit: getPartFormErrorMessage(copy, error) };
@@ -3341,10 +3352,6 @@ function getPartFormErrorMessage(copy: Copy, error: string) {
 
   if (error === "duplicate-categories") {
     return copy.duplicateCategories;
-  }
-
-  if (error === "invalid-attribute-value") {
-    return copy.invalidAttributeValue;
   }
 
   if (error === "invalid-default-location") {

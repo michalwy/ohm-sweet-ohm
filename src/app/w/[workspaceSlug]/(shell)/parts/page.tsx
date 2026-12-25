@@ -238,7 +238,7 @@ const copy = {
   duplicateCategories: "Primary and secondary categories must be different.",
   duplicatePart:
     "A part with this manufacturer and catalog number already exists.",
-  invalidAttributeValue: "Enter valid attribute values for the selected category.",
+  invalidAttributeValue: "These attributes cannot take the value entered: {values}.",
   invalidDefaultLocation: "Choose a valid, non-archived location as the default.",
   emptyTitle: "No parts yet",
   emptyBody: "Parts will appear here once they exist.",

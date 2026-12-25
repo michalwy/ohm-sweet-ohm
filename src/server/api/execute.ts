@@ -12,6 +12,7 @@ import {
 import {
   parseOperationInput,
   type Operation,
+  type InputIssue,
   type OperationError
 } from "@/server/api/operations";
 import { errorStatusForCode } from "@/server/api/errorStatus";
@@ -163,12 +164,33 @@ export function toOperationFailure(error: unknown): OperationFailure {
     return internalErrorFailure();
   }
 
+  const issues = getDomainErrorIssues(error);
   const details = getDomainErrorDetails(error);
 
   return {
     status: errorStatusForCode(code),
-    error: { code, message: describeDomainError(code), ...(details ? { details } : {}) }
+    error: {
+      code,
+      message: describeDomainError(code),
+      ...(issues ? { issues } : {}),
+      ...(details ? { details } : {})
+    }
   };
+}
+
+/** A domain error's `issues`: the input fields it refuses, e.g. `InvalidAttributeValueError`'s (#624). */
+function getDomainErrorIssues(error: unknown): InputIssue[] | null {
+  if (!(error instanceof Error) || !("issues" in error) || !Array.isArray(error.issues)) {
+    return null;
+  }
+
+  const issues = (error.issues as Array<Partial<InputIssue> | null>).flatMap((issue) =>
+    typeof issue?.path === "string" && typeof issue.code === "string" && typeof issue.message === "string"
+      ? [{ path: issue.path, code: issue.code, message: issue.message }]
+      : []
+  );
+
+  return issues.length > 0 ? issues : null;
 }
 
 /** A domain error's `details` (string values only), e.g. `ExchangeRateUnavailableError`'s (#282). */

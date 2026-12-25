@@ -8,6 +8,8 @@ import { POST as createParts } from "../../src/app/api/v1/parts/batch/route";
 import { prisma } from "./ownerPrisma";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
+import { attachOrOverrideCategoryAttribute, createAttribute } from "../../src/server/parts/attributeMutations";
+import { createPartCategory } from "../../src/server/parts/categories";
 import {
   ensureDefaultUnitsForWorkspace,
   getDefaultPartUnitId
@@ -95,7 +97,7 @@ type BatchResult = {
     index: number;
     ok: boolean;
     partId: string | null;
-    error?: { code: string; message: string };
+    error?: { code: string; message: string; issues?: unknown; details?: Record<string, string> };
     warnings?: Array<{ reason: string }>;
   }>;
 };
@@ -105,6 +107,53 @@ function plain(unitId: string, catalogNumber: string) {
 }
 
 describe("create many parts in one call (#511)", () => {
+  test("a refused item says which value was refused, as the single call does (#624)", async () => {
+    const ws = await createWorkspace("parts-batch-details");
+    const category = await createPartCategory({
+      workspaceId: ws.workspace.id,
+      parentId: null,
+      name: "Timers",
+      isAssignable: true
+    });
+    const supply = await createAttribute({
+      workspaceId: ws.workspace.id,
+      name: "Supply voltage",
+      type: "QUANTITY",
+      baseUnitSymbol: "V"
+    });
+
+    await attachOrOverrideCategoryAttribute({
+      workspaceId: ws.workspace.id,
+      categoryId: category.id,
+      attributeId: supply.id,
+      sortOrder: 0,
+      defaultValue: null,
+      isPrimary: false
+    });
+
+    const refused = { primaryCategoryId: category.id, attributeValues: { [supply.id]: "five" } };
+    const response = await post(ws.token, {
+      items: [
+        { ...plain(ws.unitId, "T-1"), ...refused },
+        { fromSupplier: true, catalogNumber: "NE555P", unitId: ws.unitId, ...refused, dryRun: true },
+        plain(ws.unitId, "T-2")
+      ]
+    });
+    const body = (await response.json()) as BatchResult;
+
+    assert.deepEqual(body.results.map((result) => result.ok), [false, false, true]);
+    for (const { error } of body.results.slice(0, 2)) {
+      assert.equal(error?.code, "invalid-attribute-value");
+      assert.deepEqual(error?.issues, [
+        {
+          path: `attributeValues.${supply.id}`,
+          code: "invalid-attribute-value",
+          message: 'Supply voltage: "five" is not a quantity in V.'
+        }
+      ]);
+    }
+  });
+
   test("a duplicate in the middle fails on its own and the others are created", async () => {
     const ws = await createWorkspace("parts-batch-duplicate");
     const response = await post(ws.token, {
