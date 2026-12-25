@@ -1,8 +1,8 @@
 /**
  * A part's lifecycle status (#628, the owner's decision of 2026-12-25): whether its manufacturer
- * still makes it. One fixed list, one status per part, set by hand; a part without one is
- * "unknown". It marks the part and blocks nothing. Pure, so the server, the operations and the
- * client share it.
+ * still makes it. One fixed list, one status per part, set by hand or, while empty, filled in from
+ * DigiKey's answers (#630); a part without one is "unknown". It marks the part and blocks
+ * nothing. Pure, so the server, the operations and the client share it.
  */
 export const PART_LIFECYCLE_STATUSES = ["ACTIVE", "NRND", "LAST_TIME_BUY", "OBSOLETE"] as const;
 

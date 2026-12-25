@@ -93,3 +93,17 @@
   when none is the part's — the part's manufacturer's first; the first one priced is saved.
   `tests/integration/supplier-prices.test.ts` records these requests. Any other TME request stays a
   guardrail.
+
+## Lifecycle status (#630)
+
+- **Only from answers OSO already receives**: `readDigiKeyLifecycleStatus` reads `ProductStatus` of the
+  keyword search, and every place that calls `savePricesFromLookup` for DigiKey calls
+  `fillLifecycleStatusFromDigiKey` beside it. No request is made for the status; a new one is a guardrail.
+- **Only an empty status is written**, and one that is set stays when DigiKey changes it later (the
+  owner, 2026-12-25, #630). "Discontinued at Digi-Key" is about DigiKey's own offer, so it is unknown
+  (the same decision); so is any text not in the list. TME's status is not read, for the same reason.
+- An existing part is matched by its number **and** its manufacturer (name or stored matching), stricter
+  than prices: a wrong status would stay. It writes a part, so it needs `parts:write`, which a SKU lookup
+  does not.
+- No live answer with `ProductStatus` has been captured yet: the shape (`{ Id, Status }`) and the texts
+  come from other public clients of version 4.

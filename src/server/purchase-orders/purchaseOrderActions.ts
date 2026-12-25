@@ -147,7 +147,7 @@ export async function lookupSupplierItemForWorkspace(input: {
 }): Promise<PurchaseOrderActionResult<SupplierLookupResult>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:read");
-    return success(await lookupSupplierItem({ workspaceId: context.workspace.id, partId: input.partId }));
+    return success(await lookupSupplierItem({ actor: context, partId: input.partId }));
   } catch (error) {
     return failure(error);
   }

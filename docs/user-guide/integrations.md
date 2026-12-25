@@ -21,7 +21,8 @@ ask whether each provider is set up and which one is active (`get_supplier_integ
 answer is a yes or no per provider, never any part of a credential.
 
 DigiKey's search answers carry prices, and OSO saves them to the parts' supplier price lists
-([Supplier Prices](parts.md#supplier-prices)). Beyond the searches you make, OSO asks DigiKey for a
+([Supplier Prices](parts.md#supplier-prices)). They also say whether a part is still made, and OSO fills
+in the [lifecycle status](parts.md#lifecycle-status) of parts that have none. Beyond the searches you make, OSO asks DigiKey for a
 part's prices only when the part is opened or its prices are refreshed, never for many parts at
 once, and not again within 24 hours for the same part. TME's search answers carry no prices, so OSO
 asks TME for prices on the same occasions and under the same limits: when a part is opened or

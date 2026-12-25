@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { PartLifecycleStatus } from "@/lib/partLifecycle";
+
 export type SupplierProviderKey = "digikey" | "mouser" | "tme";
 
 /**
@@ -35,6 +37,11 @@ export type SupplierPartSearchItem = {
   }>;
   /** The product's prices when the answer carries them (DigiKey does; TME's search does not). */
   prices?: SupplierItemPrices | null;
+  /**
+   * The part's lifecycle status when the answer gives one (#630): DigiKey only. TME's status is not
+   * read, since it only says whether TME sells the part.
+   */
+  lifecycleStatus?: PartLifecycleStatus | null;
 };
 
 export type SupplierPartSearchPage = {

@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 import { requireActorPermission, type WorkspaceActor } from "@/server/access-control/actor";
 import { workspaceDb } from "@/server/db/prisma";
 import { normalizeSourceManufacturerKey } from "@/server/integrations/matchingKeys";
@@ -85,6 +86,8 @@ export type CreatePartFromSupplierResult = {
     primaryCategoryId: string | null;
     secondaryCategoryId: string | null;
     attributeValues: Record<string, string>;
+    /** From DigiKey's answer (#630), as the dialog fills it in; null when it gives none. */
+    lifecycleStatus: PartLifecycleStatus | null;
   };
   warnings: SupplierPartWarning[];
 };
@@ -125,7 +128,7 @@ export async function createPartFromSupplierForActor(
   requireActorPermission(actor, "parts:write");
 
   const workspaceId = actor.workspace.id;
-  const { provider, item, closeMatch } = await findSupplierPart(workspaceId, input);
+  const { provider, item, closeMatch } = await findSupplierPart(actor, input);
   const lookedUp = await getSupplierPartAttributes({ workspaceId, catalogNumber: item.catalogNumber });
   const sourceAttributes = (lookedUp.sourceAttributes ?? item.sourceAttributes).map((attribute) => ({
     sourceAttribute: attribute.name,
@@ -253,7 +256,8 @@ export async function createPartFromSupplierForActor(
     description,
     primaryCategoryId,
     secondaryCategoryId,
-    attributeValues: Object.fromEntries(values)
+    attributeValues: Object.fromEntries(values),
+    lifecycleStatus: item.lifecycleStatus ?? null
   };
 
   const newPart = {
@@ -266,6 +270,7 @@ export async function createPartFromSupplierForActor(
     defaultLocationId: input.defaultLocationId || null,
     divisible: input.divisible,
     minimumStock: input.minimumStock,
+    lifecycleStatus: part.lifecycleStatus,
     attributeValues: { values, mode: "patch" as const }
   };
 
@@ -305,11 +310,11 @@ export async function createPartFromSupplierForActor(
  * that exactly one result's symbol extends is a close match (#534).
  */
 async function findSupplierPart(
-  workspaceId: string,
+  actor: WorkspaceActor,
   input: Pick<CreatePartFromSupplierInput, "catalogNumber" | "supplierManufacturer">
 ): Promise<{ provider: SupplierProviderKey; item: SupplierPartSearchItem; closeMatch: boolean }> {
   const outcome = await searchSupplierParts({
-    workspaceId,
+    actor,
     query: input.catalogNumber.trim(),
     limit: SUPPLIER_SEARCH_PAGE_SIZE
   });

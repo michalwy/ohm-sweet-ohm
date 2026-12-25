@@ -218,7 +218,9 @@ describe("create a part from a supplier catalog number (#510)", () => {
       description: "IC OSC SINGLE TIMER 100KHZ 8-DIP",
       primaryCategoryId: ws.timersId,
       secondaryCategoryId: null,
-      attributeValues: { [ws.frequencyId]: "100kHz" }
+      attributeValues: { [ws.frequencyId]: "100kHz" },
+      // This answer names no product status (#630, digikey-lifecycle.test.ts).
+      lifecycleStatus: null
     });
     assert.deepEqual(
       body.warnings.map((warning) => [warning.reason, warning.source, warning.attributeId]),

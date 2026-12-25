@@ -34,7 +34,7 @@ export const searchSupplierPartsImplementation = implementOperation(
   searchSupplierPartsOperation,
   async (actor, input) => {
     const outcome = await searchSupplierParts({
-      workspaceId: actor.workspace.id,
+      actor,
       query: input.query,
       limit: input.limit ?? SUPPLIER_SEARCH_PAGE_SIZE,
       offset: input.offset
@@ -46,7 +46,7 @@ export const searchSupplierPartsImplementation = implementOperation(
 
     return {
       provider: outcome.provider,
-      // Prices are saved to the parts' price lists (#421), not part of this tool's answer.
+      // Prices and lifecycle statuses are saved to the parts (#421, #630), not part of this tool's answer.
       items: outcome.page.page.items.map((item) => ({
         manufacturerName: item.manufacturerName,
         catalogNumber: item.catalogNumber,

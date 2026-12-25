@@ -1,6 +1,7 @@
 import "server-only";
 
 import { workspaceDb } from "@/server/db/prisma";
+import { readDigiKeyLifecycleStatus } from "@/server/integrations/digikeyLifecycle";
 import { PART_CATEGORY_PATH_SEPARATOR } from "@/server/parts/categories";
 import type {
   SupplierPartSearchInput,
@@ -210,7 +211,8 @@ export async function searchDigiKeyParts(
         description: description ?? catalogNumber,
         sourceCategory: sourceCategory ?? null,
         sourceAttributes,
-        prices: extractDigiKeyPrices(product, searchCurrency)
+        prices: extractDigiKeyPrices(product, searchCurrency),
+        lifecycleStatus: readDigiKeyLifecycleStatus(product)
       };
     })
     .filter((item): item is DigiKeyPartSearchItem => item !== null);

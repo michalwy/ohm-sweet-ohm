@@ -78,6 +78,13 @@ export function PartSupplierPrices({
     queryFn: async () => {
       const result = await getPartPricesOnOpenForWorkspace({ workspaceSlug, partId });
       if (!result.ok) throw new Error(result.error);
+
+      if (result.data.lifecycleStatusFilled) {
+        // DigiKey's answer filled in the part's empty lifecycle status (#630): show it.
+        void queryClient.invalidateQueries({ queryKey: ["parts-list", workspaceSlug] });
+        void queryClient.invalidateQueries({ queryKey: ["part-detail", workspaceSlug, partId] });
+      }
+
       return result.data;
     }
   });
@@ -174,7 +181,7 @@ export function PartSupplierPrices({
         workspaceSlug={workspaceSlug}
         onClose={() => setEditing(null)}
         onSaved={(data) => {
-          queryClient.setQueryData(queryKey, { ...data, asked: false });
+          queryClient.setQueryData(queryKey, { ...data, asked: false, lifecycleStatusFilled: false });
           setEditing(null);
         }}
       />
