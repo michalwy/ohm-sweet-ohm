@@ -95,7 +95,10 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   workspace frame included; a report's own page had it only in some states until #678. The
   browser cleans the context with `cleanFeedbackContext`, the server's own rule, which changes nothing the
   second time (`feedbackPolicy.test.ts`); keep it so. Saving answers a signed-in reporter with the
-  report's id, an anonymous one with nothing.
+  report's id and number, an anonymous one with the number alone.
+- **A report's number** (#723, ADR 0041): `feedbackNumber(id)`, for people; stored nowhere, shared by two
+  reports now and then, and never the key of anything. How it is made is fixed for good. The reporter's MCP
+  answers declare it optional, because a copy of the release before may answer during an update.
 - **The number in the menu** (#654): `MyFeedbackLink` counts the person's `waiting` reports with one query
   (`countFeedbackWaitingOnReporter`), inside `Suspense`, so no page waits for it; the look is
   `my-feedback-link-view.tsx`. A reporter's action revalidates every page, because the number is on all.

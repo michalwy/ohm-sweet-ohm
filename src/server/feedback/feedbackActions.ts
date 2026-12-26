@@ -13,12 +13,12 @@ import { FEEDBACK_DISABLED } from "./feedbackSetting";
 /**
  * "Send feedback" (#325), for anyone: signed in, or anonymous on the sign-in and sign-up pages. The
  * reporter is the session's user when there is one; the browser cannot name another. The answer
- * says whether the report was saved and, to a signed-in reporter, its id (#653); nothing else about any
- * report can be read back here.
+ * says whether the report was saved, its number (#723) and, to a signed-in reporter, its id (#653);
+ * nothing else about any report can be read back here.
  */
 
 export type SubmitFeedbackResult =
-  | { ok: true; reportId?: string }
+  | { ok: true; number: string; reportId?: string }
   | { ok: false; error: SubmitFeedbackError | typeof FEEDBACK_DISABLED | "unavailable" };
 
 export async function submitFeedbackAction(submission: unknown): Promise<SubmitFeedbackResult> {
@@ -31,7 +31,7 @@ export async function submitFeedbackAction(submission: unknown): Promise<SubmitF
       submission
     });
 
-    return sent ? { ok: true, reportId: sent.id } : { ok: true };
+    return { ok: true, number: sent.number, ...(sent.id ? { reportId: sent.id } : {}) };
   } catch (error) {
     if (error instanceof Error && error.message === FEEDBACK_DISABLED) {
       return { ok: false, error: FEEDBACK_DISABLED };

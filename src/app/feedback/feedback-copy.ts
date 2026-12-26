@@ -27,6 +27,11 @@ export const feedbackCopy = {
   sent: "Thank you. Your feedback was sent.",
   sentFollow: "Thank you. Your feedback was sent. You can follow it in",
   sentFollowLink: "your report",
+  /** Before the number of the report just sent (#723). */
+  sentNumber: "Its number is",
+  /** For somebody not signed in, who has no page that shows it again. */
+  sentNumberOnce: "It is shown only here, so note it down if you may want to mention this report later.",
+  number: "Number",
   errors: {
     "invalid-feedback": "Write a message of at most 4000 characters.",
     "feedback-rate-limited": "Too much feedback was sent from here just now. Try again in a few minutes.",
@@ -103,7 +108,7 @@ export const feedbackCopy = {
   reopenExpired: "It can no longer be reopened. If something is still wrong, send new feedback that names this report.",
   followUpOpen: "Send new feedback about it",
   /** What the form starts with then: enough for the other side to find the old report. */
-  followUpMessage: (excerpt: string, id: string) => `About my earlier report "${excerpt}" (${id}):\n\n`,
+  followUpMessage: (excerpt: string, number: string) => `About my earlier report ${number} ("${excerpt}"):\n\n`,
   actionErrors: {
     "not-signed-in": "Sign in again.",
     "feedback-not-found": "This report no longer exists.",

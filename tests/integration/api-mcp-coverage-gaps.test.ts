@@ -15,6 +15,7 @@ import {
   adminGetFeedbackImplementation,
   adminListFeedbackImplementation
 } from "../../src/server/feedback/feedbackApi";
+import { feedbackNumber } from "../../src/server/feedback/feedbackNumber";
 import { submitFeedback } from "../../src/server/feedback/feedbackReports";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
@@ -151,9 +152,12 @@ describe("MCP coverage gaps (#352)", () => {
     const message = `MCP feedback ${uniqueSuffix()}`;
 
     // A read-only connection may send feedback, as anyone may in the app.
-    const sent = await call<{ saved: boolean; id: string; status: string }>(client, "send_feedback", { kind: "idea", message });
+    const sent = await call<{ saved: boolean; id: string; number: string; status: string }>(client, "send_feedback", {
+      kind: "idea",
+      message
+    });
 
-    assert.deepEqual(sent.data, { saved: true, id: sent.data.id, status: "new" });
+    assert.deepEqual(sent.data, { saved: true, id: sent.data.id, number: feedbackNumber(sent.data.id), status: "new" });
     assert.equal(await callError(client, "send_feedback", { kind: "idea", message: "  " }), "invalid-input");
     await client.close();
 

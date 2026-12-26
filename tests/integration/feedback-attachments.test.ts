@@ -9,6 +9,7 @@ import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { auth } from "../../src/server/auth/auth";
 import { prisma } from "./ownerPrisma";
 import { serveFeedbackAttachment } from "../../src/server/feedback/feedbackAttachmentServing";
+import { feedbackNumber } from "../../src/server/feedback/feedbackNumber";
 import {
   FEEDBACK_ATTACHMENT_PENDING_MAX_BYTES,
   FEEDBACK_ATTACHMENT_USER_DAILY_BYTES
@@ -122,7 +123,7 @@ describe("feedback attachments (#515)", () => {
 
     const row = await findReport(message);
     assert.ok(row);
-    assert.deepEqual(await response.json(), { ok: true, reportId: row.id }, "the way to the report (#653)");
+    assert.deepEqual(await response.json(), { ok: true, number: feedbackNumber(row.id), reportId: row.id }, "the way to the report (#653)");
     assert.equal(row.userId, reporter.userId, "the session's user is the reporter");
 
     const report = await getFeedbackReport(row.id);

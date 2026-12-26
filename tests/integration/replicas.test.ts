@@ -12,6 +12,7 @@ import { PgBoss } from "pg-boss";
 
 import { prisma } from "./ownerPrisma";
 import { workspacePages } from "../../src/app/workspace-pages";
+import { feedbackNumber } from "../../src/server/feedback/feedbackNumber";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
 import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
@@ -579,7 +580,12 @@ describe("the reporter's feedback pages of a production build (#651, #652)", () 
       assert.doesNotMatch(visible(await (await open(strangers, strangerCookie)).text()), /for your answer/);
     }
 
+    // Its number (#723), in the list and on its page.
+    const number = new RegExp(`Number <span[^>]*>${feedbackNumber(waiting.id)}</span> · Sent <time`);
+    assert.match(list, number);
+
     const page = visible(await (await open(`/feedback/${waiting.id}`, cookie)).text());
+    assert.match(page, number);
     assert.match(page, /Waiting on you<\/span> There is a question for you below\./);
     assert.match(page, /screen\.png · 2 KB/);
     assert.match(page, />Send feedback<\/button>/, "an open report's page has the form too (#678)");
@@ -596,6 +602,14 @@ describe("the reporter's feedback pages of a production build (#651, #652)", () 
       const html = visible(await (await open(path, cookie)).text());
       assert.match(html, />Send feedback<\/button>/, `${path} has the form (#653)`);
     }
+
+    const admin = async (path: string) => visible(await (await open(path, cookie)).text());
+    const oldNumber = feedbackNumber(expired.id);
+    const found = await admin(`/admin/feedback?number=${oldNumber.toLowerCase()}&status=new`);
+    assert.ok(found.includes(`href="/admin/feedback/${expired.id}"`), "found by its number, whatever the filter (#723)");
+    assert.ok(!found.includes(`href="/admin/feedback/${waiting.id}"`));
+    assert.match(await admin("/admin/feedback?number=%3Cb%3E"), /No report has the number &lt;B&gt;\./);
+    assert.match(await admin(`/admin/feedback/${waiting.id}`), new RegExp(`Number <span[^>]*>${feedbackNumber(waiting.id)}</span>`));
 
     const foreign = await open(`/feedback/${waiting.id}`, strangerCookie);
     assert.equal(foreign.status, 404);

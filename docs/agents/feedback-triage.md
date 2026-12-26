@@ -72,7 +72,8 @@ report for 30 days; it comes back as `new` with a comment marked `reopened`.
 ## The tools
 
 - `admin_list_feedback` — reports, newest first; `needsAttention: true` for the ones to look at
-  (`new`, or the reporter wrote last); `status` for one status; `limit` up to 200, and `total` tells
+  (`new`, or the reporter wrote last); `status` for one status; `number` for the reports with that number
+  (what a person calls a report by, such as `4W8PM`; two can share one); `limit` up to 200, and `total` tells
   you whether more remain.
 - `admin_get_feedback` — one report with everything sent with it: the message, the page (path and
   query, credentials already redacted), the app version, browser, window size, language, time zone,
@@ -143,7 +144,8 @@ with `followable: false` has no conversation: set its status and note, nothing m
 
 Ask only what you need to reproduce or understand the report, in one short comment, in the language
 the reporter wrote in. Never promise a fix, a date or a release, never discuss the owner's decisions,
-and never paste links to the repository's issues: a reporter sees statuses, not the backlog.
+and never paste links to the repository's issues: a reporter sees statuses, not the backlog. When you
+name a report to its reporter, use its `number`; they never see the `id`.
 
 ## Rules
 

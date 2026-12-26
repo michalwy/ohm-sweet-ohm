@@ -45,7 +45,8 @@ export default async function MyFeedbackReportPage({ params }: { params: Promise
         <div>
           <h1 className="text-2xl font-semibold tracking-normal">{copy.reportTitle(copy.kinds[report.kind])}</h1>
           <p className="mt-1 text-sm leading-6 text-[var(--color-text-muted)]">
-            {copy.sentAt} <LocalTime value={report.createdAt.toISOString()} />
+            {copy.number} <span className="font-mono">{report.number}</span> · {copy.sentAt}{" "}
+            <LocalTime value={report.createdAt.toISOString()} />
             {report.source === "mcp" ? ` · ${copy.viaAssistant}` : ""}
           </p>
           <p className="mt-2 text-sm leading-6 text-[var(--color-text-secondary)]">
@@ -101,7 +102,7 @@ export default async function MyFeedbackReportPage({ params }: { params: Promise
             feedbackId={report.id}
             followUp={
               <SendFeedback
-                initialMessage={copy.followUpMessage(feedbackExcerpt(report.message, 80), report.id)}
+                initialMessage={copy.followUpMessage(feedbackExcerpt(report.message, 80), report.number)}
                 label={copy.followUpOpen}
                 variant="button"
               />

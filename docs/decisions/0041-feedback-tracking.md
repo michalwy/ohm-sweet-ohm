@@ -52,7 +52,7 @@ the reporter can see.
 9. **MCP**: the reporter's tools (`list_my_feedback`, `get_my_feedback`, `comment_on_my_feedback`,
    `reopen_my_feedback`) are offered to every user and allowed on read-only connections, like
    `send_feedback`: they touch only the caller's own reports. `send_feedback` answers with the
-   report's `id` and `status`; the list has the start of each message and `get_my_feedback` the whole
+   report's `id`, `number` and `status`; the list has the start of each message and `get_my_feedback` the whole
    (#650).
 
 ## Consequences
@@ -80,3 +80,19 @@ with its files and comments, that many days after `closedAt`. Off by default, so
 anybody's reports; a value that is not a whole number above zero counts as not set. The time counts
 from `closedAt` also for a report whose fix has not reached the installation, and reopening clears it.
 A time shorter than the reopen window ends that window early; the Deployment guide says so.
+
+## Amendment (2026-12-26, #723)
+
+The owner decided on 2026-12-26 that every report has a number that people can use, five characters such
+as `4W8PM`, and that a mail about a report, where the provider sends one, names it.
+
+- **It is worked out from the report's `id` and not stored** (`feedbackNumber.ts`): SHA-256 of the id as
+  stored, the first 8 bytes as an unsigned big-endian number, the remainder by 28⁵, in base 28 with the
+  characters `23456789BCDFGHJKMNPQRSTVWXYZ`, filled with `2` on the left. So there is no migration, reports
+  from before have one, whoever knows the id arrives at the same number, and it does not tell how many
+  reports there are. The way it is made never changes: people have written numbers down, and
+  `feedbackNumber.test.ts` holds it to fixed values. Counting reports was rejected for all four reasons.
+- **Two reports can share one** (with 1,000 reports, about 3 % that any two do). Code, tools and links
+  therefore use the id, and a search by number shows every match. The search hashes every id, which is
+  milliseconds for tens of thousands.
+- **It opens nothing**, so an anonymous reporter gets it when sending, though never the id.

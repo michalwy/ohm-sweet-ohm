@@ -140,9 +140,13 @@ turned on.
 
 Reports people send with **Send feedback** (see [Sending feedback](feedback.md)) are listed under
 **Feedback** in the panel — the card shows how many **need attention**: new reports, and those whose
-reporter wrote last (marked **Reporter replied** in the list). The list shows each report's time,
+reporter wrote last (marked **Reporter replied** in the list). The list shows each report's number, time,
 kind (problem, idea, question), status, message, reporter (or *Anonymous*) and the GitHub issue it
-became; filter it by **Needs attention** or by status. Open a report to read the whole message and
+became; filter it by **Needs attention** or by status.
+
+The **number**, such as `4W8PM`, is what the reporter sees too and may tell you. **Find by number** looks
+through all reports, whatever filter is chosen, and takes small letters as well. Two reports can, rarely,
+have the same number; then you get both. Open a report to read the whole message and
 the diagnostic context sent with it (a report an assistant sent with the `send_feedback` MCP tool
 says **Sent through: MCP** and has no page or browser details).
 
@@ -179,7 +183,7 @@ administrator: `admin_list_users` (`state`: active, deleted or all), `admin_get_
 `admin_detach_user`, `admin_get_storage_usage`,
 `admin_get_registration`, `admin_set_registration_open`,
 `admin_list_invitations`, `admin_create_invitation` (returns the link once), `admin_revoke_invitation`, and for feedback `admin_list_feedback`
-(`status` for one status, `needsAttention` for those to look at), `admin_get_feedback`, `admin_update_feedback`
+(`status` for one status, `needsAttention` for those to look at, `number` for the reports with that number), `admin_get_feedback`, `admin_update_feedback`
 (status, issue URL, internal note, fix commit), `admin_comment_feedback` and `admin_get_feedback_attachment`
 (a picture as image content; any other file only by name, type and size — download it here in the panel). The tools that change something need a
 **read-write** token or connection; a read-only one can only look. There are no REST endpoints for

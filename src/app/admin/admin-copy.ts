@@ -115,6 +115,15 @@ export const adminCopy = {
   feedbackShown: (shown: number, total: number) =>
     shown === total ? `${total} report${total === 1 ? "" : "s"}.` : `The newest ${shown} of ${total} reports.`,
   noFeedback: "No reports.",
+  feedbackNumberLabel: "Find by number",
+  feedbackNumberFind: "Find",
+  feedbackNumberShown: (number: string) => `Reports with the number ${number}, whatever their status.`,
+  /** Nothing has that number; `days` only where closed reports are deleted after a time (#668). */
+  noFeedbackWithNumber: (number: string, days: number | null) =>
+    `No report has the number ${number}.${
+      days === null ? "" : ` Reports are deleted ${days === 1 ? "1 day" : `${days} days`} after they are closed.`
+    }`,
+  columnNumber: "Number",
   columnReceived: "Received",
   columnKind: "Kind",
   columnStatus: "Status",

@@ -33,13 +33,14 @@ import {
   safeAttachmentName
 } from "./feedbackAttachmentPolicy";
 import { notifyNewFeedback } from "./feedbackNotify";
+import { feedbackNumber, parseFeedbackNumber } from "./feedbackNumber";
 import { requireFeedbackEnabled } from "./feedbackSetting";
 
 /**
  * In-app feedback (#325): saving a report from anyone, signed in or not, and reading and triaging
  * reports for instance administrators. Callers check the administrator (`adminActionCore.ts`,
- * `feedbackApi.ts`). Saving answers a signed-in reporter with the report's id, and anyone else with
- * nothing; what a signed-in reporter reads back is in `feedbackConversation.ts` (#514).
+ * `feedbackApi.ts`). Saving answers a signed-in reporter with the report's id and number, and anyone
+ * else with the number alone; what a signed-in reporter reads back is in `feedbackConversation.ts` (#514).
  */
 
 /**
@@ -69,8 +70,10 @@ async function attachmentsFitQuota(userId: string, bytes: number): Promise<boole
   );
 }
 
-/** What a signed-in reporter learns about the report they have just sent (#653). */
-export type SentFeedback = { id: string };
+/** What a signed-in reporter learns about the report they have just sent (#653); `number` is for people (#723). */
+export type SentFeedback = { id: string; number: string };
+/** What an anonymous one learns: never the id. */
+export type SentAnonymousFeedback = { id?: undefined; number: string };
 
 type SubmitFeedbackInput = {
   userId: string | null;
@@ -94,12 +97,12 @@ export type SubmitFeedbackError = "invalid-feedback" | "feedback-rate-limited" |
  * instance's quota of untriaged files; anonymous reports also count against an instance-wide limit,
  * asked before the per-address one.
  *
- * Answers with the report's id for a signed-in reporter, who can open it; with nothing for an
- * anonymous one, who cannot.
+ * Answers with the report's number (#723), and its id for a signed-in reporter, who can open it; an
+ * anonymous one cannot, and gets the number alone.
  */
 export async function submitFeedback(input: SubmitFeedbackInput & { userId: string }): Promise<SentFeedback>;
-export async function submitFeedback(input: SubmitFeedbackInput): Promise<SentFeedback | undefined>;
-export async function submitFeedback(input: SubmitFeedbackInput): Promise<SentFeedback | undefined> {
+export async function submitFeedback(input: SubmitFeedbackInput): Promise<SentFeedback | SentAnonymousFeedback>;
+export async function submitFeedback(input: SubmitFeedbackInput): Promise<SentFeedback | SentAnonymousFeedback> {
   requireFeedbackEnabled();
 
   const parsed = feedbackSubmissionSchema.safeParse(input.submission);
@@ -173,11 +176,15 @@ export async function submitFeedback(input: SubmitFeedbackInput): Promise<SentFe
   // Fire and forget (#326): not awaited, never throws, so it cannot fail or slow the report.
   void notifyNewFeedback();
 
-  return input.userId ? { id } : undefined;
+  const number = feedbackNumber(id);
+
+  return input.userId ? { id, number } : { number };
 }
 
 export type FeedbackReportSummary = {
   id: string;
+  /** What people call it by (#723); two reports can share one. */
+  number: string;
   kind: FeedbackKind;
   status: FeedbackStatus;
   message: string;
@@ -250,6 +257,7 @@ type DetailRow = Prisma.FeedbackReportGetPayload<{ include: typeof detailInclude
 function toSummary(row: ReportRow): FeedbackReportSummary {
   return {
     id: row.id,
+    number: feedbackNumber(row.id),
     kind: row.kind,
     status: row.status,
     message: row.message,
@@ -313,22 +321,42 @@ export async function getFeedbackAttachment(reportId: string, attachmentId: stri
 }
 
 /**
- * Reports, newest first, optionally of one status, or only those that need attention (#514): new,
- * or whose reporter wrote last. `total` counts every match.
+ * The ids of every report with this number (#723), however it was typed; two reports can share one.
+ * The number is stored nowhere, so each report's is worked out: a hash each, over the ids alone.
+ */
+async function reportIdsWithNumber(typed: string): Promise<string[]> {
+  const number = parseFeedbackNumber(typed);
+
+  if (!number) {
+    return [];
+  }
+
+  const rows = await prisma.feedbackReport.findMany({ select: { id: true } });
+
+  return rows.map((row) => row.id).filter((id) => feedbackNumber(id) === number);
+}
+
+/**
+ * Reports, newest first, optionally of one status, with one number (#723), or only those that need
+ * attention (#514): new, or whose reporter wrote last. `total` counts every match.
  */
 export async function listFeedbackReports({
   status,
   needsAttention = false,
+  number,
   limit = 50
 }: {
   status?: FeedbackStatus;
   needsAttention?: boolean;
+  /** As somebody typed it; one that cannot be a number matches nothing. */
+  number?: string;
   limit?: number;
 } = {}): Promise<{ reports: FeedbackReportSummary[]; total: number }> {
   requireFeedbackEnabled();
 
   const where: Prisma.FeedbackReportWhereInput = {
     ...(status ? { status } : {}),
+    ...(number !== undefined ? { id: { in: await reportIdsWithNumber(number) } } : {}),
     ...(needsAttention ? { OR: [{ status: "new" }, { lastCommentBy: "reporter" }] } : {})
   };
   // An administrator's list names the workspace each report came from: the directory's way through.
