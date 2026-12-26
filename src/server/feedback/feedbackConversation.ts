@@ -4,6 +4,7 @@ import { getBuildCommitDate } from "@/lib/version";
 import { prisma, type InstanceTransaction } from "@/server/db/prisma";
 
 import { notifyNewFeedback } from "./feedbackNotify";
+import { feedbackNumber } from "./feedbackNumber";
 import {
   FEEDBACK_COMMENT_MAX,
   feedbackContextSchema,
@@ -90,6 +91,8 @@ export async function addAdminFeedbackComment(
 
 export type MyFeedbackSummary = {
   id: string;
+  /** What people call it by (#723). */
+  number: string;
   kind: FeedbackKind;
   message: string;
   status: ReporterStatus;
@@ -152,6 +155,7 @@ export async function listMyFeedback(
   return {
     reports: rows.map((row) => ({
       id: row.id,
+      number: feedbackNumber(row.id),
       kind: row.kind,
       message: row.message,
       status: reporterActions(row, build, now).status,
@@ -201,6 +205,7 @@ export async function getMyFeedback(userId: string, reportId: string, now: Date 
 
   return {
     id: row.id,
+    number: feedbackNumber(row.id),
     kind: row.kind,
     message: row.message,
     status: actions.status,

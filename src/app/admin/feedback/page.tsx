@@ -14,7 +14,7 @@ import { getSessionInstanceAdmin } from "@/server/admin/instanceAdminSession";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { FEEDBACK_STATUSES } from "@/server/feedback/feedbackPolicy";
 import { listFeedbackReports } from "@/server/feedback/feedbackReports";
-import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
+import { isFeedbackEnabled, readFeedbackRetention } from "@/server/feedback/feedbackSetting";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +34,13 @@ function excerpt(message: string) {
 
 /**
  * Feedback reports in the instance admin panel (#325), newest first, by status or needing attention
- * (new, or the reporter wrote last; #514). Administrators only.
+ * (new, or the reporter wrote last; #514), or found by number among all of them (#723).
+ * Administrators only.
  */
 export default async function AdminFeedbackPage({
   searchParams
 }: {
-  searchParams?: Promise<{ status?: string; attention?: string }>;
+  searchParams?: Promise<{ status?: string; attention?: string; number?: string | string[] }>;
 }) {
   // Off (#546), feedback pages do not exist; stored reports are kept for when it is turned on.
   if (!isFeedbackEnabled()) {
@@ -55,9 +56,12 @@ export default async function AdminFeedbackPage({
   }
 
   const params = await searchParams;
-  const status = FEEDBACK_STATUSES.find((value) => value === params?.status);
-  const needsAttention = !status && params?.attention === "1";
-  const { reports, total } = await listFeedbackReports({ status, needsAttention, limit: LIMIT });
+  // A number is looked for among all reports, so it leaves the filters aside.
+  const number = [params?.number ?? ""].flat()[0].trim().toUpperCase().slice(0, 20) || undefined;
+  const status = number ? undefined : FEEDBACK_STATUSES.find((value) => value === params?.status);
+  const needsAttention = !number && !status && params?.attention === "1";
+  const all = !number && !status && !needsAttention;
+  const { reports, total } = await listFeedbackReports({ status, needsAttention, number, limit: LIMIT });
 
   return (
     <main className="min-h-screen bg-[var(--color-bg-page)] text-[var(--color-text-primary)]">
@@ -75,8 +79,8 @@ export default async function AdminFeedbackPage({
           </h2>
           <nav aria-label={copy.columnStatus} className="mb-3 flex items-center gap-1">
             <Link
-              aria-current={!status && !needsAttention ? "page" : undefined}
-              className={filterClass(!status && !needsAttention)}
+              aria-current={all ? "page" : undefined}
+              className={filterClass(all)}
               href="/admin/feedback"
             >
               {copy.feedbackFilterAll}
@@ -103,12 +107,41 @@ export default async function AdminFeedbackPage({
             </span>
           </nav>
 
+          <form action="/admin/feedback" className="mb-3 flex items-center gap-2 text-sm">
+            <label className="text-[var(--color-text-secondary)]" htmlFor="feedback-number">
+              {copy.feedbackNumberLabel}
+            </label>
+            <input
+              autoComplete="off"
+              className="min-h-8 w-28 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 font-mono text-[var(--color-text-primary)] uppercase outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+              defaultValue={number}
+              id="feedback-number"
+              key={number}
+              maxLength={20}
+              name="number"
+              spellCheck={false}
+              type="search"
+            />
+            <button
+              className={`${filterClass(false)} border border-[var(--color-border-strong)]`}
+              type="submit"
+            >
+              {copy.feedbackNumberFind}
+            </button>
+            {number && reports.length > 0 ? (
+              <span className="text-[var(--color-text-muted)]">{copy.feedbackNumberShown(number)}</span>
+            ) : null}
+          </form>
+
           {reports.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-muted)]">{copy.noFeedback}</p>
+            <p className="text-sm text-[var(--color-text-muted)]">
+              {number ? copy.noFeedbackWithNumber(number, readFeedbackRetention().days) : copy.noFeedback}
+            </p>
           ) : (
             <table className={adminTableClass}>
               <thead>
                 <tr>
+                  <th className={adminThClass}>{copy.columnNumber}</th>
                   <th className={adminThClass}>{copy.columnReceived}</th>
                   <th className={adminThClass}>{copy.columnKind}</th>
                   <th className={adminThClass}>{copy.columnStatus}</th>
@@ -120,6 +153,7 @@ export default async function AdminFeedbackPage({
               <tbody>
                 {reports.map((report) => (
                   <tr key={report.id}>
+                    <td className={`${adminTdClass} font-mono`}>{report.number}</td>
                     <td className={`${adminTdClass} whitespace-nowrap tabular-nums`}>
                       {report.createdAt.toISOString().slice(0, 16).replace("T", " ")}
                     </td>

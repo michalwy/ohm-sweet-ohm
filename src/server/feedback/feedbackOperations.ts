@@ -48,6 +48,7 @@ const workspaceSchema = feedbackWorkspaceSchema
 
 export const feedbackSummarySchema = z.object({
   id: z.string().describe("The report's id."),
+  number: z.string().describe("What people call the report by, e.g. 4W8PM; two can share one, so tools take the id."),
   kind: z.enum(FEEDBACK_KINDS).describe("What the reporter said it is: problem, idea or question."),
   status: z
     .enum(FEEDBACK_STATUSES)
@@ -136,6 +137,11 @@ export const adminListFeedbackOperation = defineOperation({
   description: `${ADMIN_ONLY} Feedback reports sent with "Send feedback", newest first. \`status\` narrows them; \`needsAttention\` keeps those that are new or whose reporter wrote last. Open one with admin_get_feedback for its context and conversation.`,
   permission: null,
   input: z.object({
+    number: z
+      .string()
+      .max(20)
+      .optional()
+      .describe("Only reports with this number, as a person gives it (4W8PM), in any letter case."),
     status: z.enum(FEEDBACK_STATUSES).optional().describe("Only reports with this status."),
     needsAttention: z.boolean().default(false).describe("Only new reports and those whose reporter wrote last."),
     limit: z.number().int().min(1).max(200).default(50).describe("At most this many reports. Default 50.")
@@ -189,6 +195,8 @@ const myFeedbackIdInput = z.string().min(1).max(64).describe("From send_feedback
 
 const myFeedbackSummarySchema = z.object({
   id: z.string().describe("The report's id."),
+  // Optional, though every answer has it: during an update a copy of the release before may answer.
+  number: z.string().optional().describe("Its number, to name it to people, e.g. 4W8PM; tools take the id."),
   kind: z.enum(FEEDBACK_KINDS).describe("problem, idea or question."),
   message: z.string().describe("The start of what you sent; get_my_feedback has it whole."),
   status: z
@@ -285,6 +293,7 @@ export const sendFeedbackOperation = defineOperation({
   output: z.object({
     saved: z.literal(true).describe("The report was saved."),
     id: z.string().describe("The report's id."),
+    number: z.string().optional().describe("Its number, to name it to people; tools take the id."),
     status: z.enum(REPORTER_STATUSES).describe("As get_my_feedback gives it.")
   })
 });

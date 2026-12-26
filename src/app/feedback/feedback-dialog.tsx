@@ -139,7 +139,7 @@ export function FeedbackButton({
   const [context, setContext] = useState<ReturnType<typeof collectContext> | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   /** Set once the report is saved; `reportId` for a signed-in reporter, who can open it. */
-  const [sent, setSent] = useState<{ reportId?: string } | null>(null);
+  const [sent, setSent] = useState<{ number?: string; reportId?: string } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(listenForErrors, []);
@@ -156,7 +156,7 @@ export function FeedbackButton({
         return;
       }
 
-      setSent({ reportId: result.reportId });
+      setSent({ number: result.number, reportId: result.reportId });
       setKind("problem");
       setMessage("");
       setFiles([]);
@@ -256,6 +256,14 @@ export function FeedbackButton({
                   copy.sent
                 )}
               </p>
+              {/* None from a copy of the app that is one release older, during an update. */}
+              {sent.number ? (
+                <p className="mt-2 text-sm leading-6 text-[var(--color-text-secondary)]">
+                  {copy.sentNumber}{" "}
+                  <strong className="font-mono text-[var(--color-text-primary)]">{sent.number}</strong>.
+                  {sent.reportId ? null : ` ${copy.sentNumberOnce}`}
+                </p>
+              ) : null}
             </DialogBody>
             <DialogFooter>
               <DialogPrimaryButton type="button" onClick={() => closeDialog(dialogRef.current)}>

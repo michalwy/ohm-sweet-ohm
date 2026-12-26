@@ -37,7 +37,13 @@ The rest of this page describes an installation where it is on.
 
 Choose what it is — **Problem**, **Idea** or **Question** — write your message (up to 4000
 characters) and press **Send**. For a problem, say what you did, what you expected, and what
-happened. When you are signed in, the confirmation has a link to your report.
+happened. The confirmation says your report's **number**, and when you are signed in it has a link to the
+report.
+
+Every report has a number of five characters, such as `4W8PM`, also one sent before there were numbers.
+Use it to say which report you mean. Not signed in, you see it only in that confirmation, which stays until
+you close it. The number opens nothing: whoever knows it cannot read your report with it. Two reports can,
+rarely, have the same number.
 
 When a report is refused — a file is too large, there are too many, or you have sent too much
 in a short time — the form says why, and your text and files stay in it.
@@ -59,7 +65,7 @@ An assistant connected to OSO through MCP — such as Claude — can send feedba
 It has no page or browser, so none of the diagnostic context above is attached; the report is
 marked as sent through MCP instead. The assistant is told that a report is about the app, not about
 your data, to leave out other people's names and addresses unless you want them in, and to tell you
-what it sent. The answer it gets names the report, so it can open it again for you. The same limit of
+what it sent. The answer it gets names the report, with its number, so it can open it again for you. The same limit of
 5 reports in 10 minutes applies to your account. See [API and MCP](api-and-mcp.md#what-is-available).
 
 ## Attaching files
@@ -95,7 +101,7 @@ When a report is **Waiting on you**, **My feedback** in both places shows in amb
 reports wait for your answer, whichever workspace you sent them from. In the sidebar the
 number is on the icon. It goes when you have answered; a new question shows with the next page you load.
 
-The list has the report (the start of your message, and when you sent it), its kind, its status and
+The list has the report (the start of your message, its number, and when you sent it), its kind, its status and
 its last change, with the newest activity first; a click anywhere in a row opens the report. A report
 an assistant sent for you says so, and **Reply** marks one where the last word is not yours. **Send
 feedback** is on this page too. Times are in your own time zone. Where you sign in through an
@@ -119,7 +125,7 @@ Each report shows its status, and its page says what the status means:
 
 **Waiting on you** is the only one in amber: it is your move.
 
-A report's page shows what you sent, the names and sizes of your files (they cannot be downloaded
+A report's page shows its number, what you sent, the names and sizes of your files (they cannot be downloaded
 again), and the conversation between **You** and **Support**. Answers from Support may be written by
 an AI assistant. A comment you write is read by the administrator like a new report, and answering a
 question returns the report to where it was.
@@ -127,10 +133,11 @@ question returns the report to where it was.
 A report that is **Done** or **Closed without change** takes no more comments, but you can
 **Reopen** it within 30 days, saying what is still wrong: it starts again as **New**. The page says
 until when. After that, **Send new feedback about it** opens the form with a line that names the old
-report.
+report by its number.
 
 An assistant can do the same through MCP: `list_my_feedback`, `get_my_feedback`,
-`comment_on_my_feedback` and `reopen_my_feedback`, on a read-only connection too.
+`comment_on_my_feedback` and `reopen_my_feedback`, on a read-only connection too. Their answers have the
+report's `number`; the tools themselves take its `id`.
 
 **How long a report is kept.** An open report stays until it is closed. Closed reports are kept too,
 unless the people who run your installation have set a time after which they are deleted, with their

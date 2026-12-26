@@ -80,7 +80,7 @@ export default async function MyFeedbackPage() {
                       {feedbackExcerpt(report.message)}
                     </Link>
                     <p className={mutedClass}>
-                      {copy.sentAt} <LocalTime value={report.createdAt.toISOString()} />
+                      {copy.number} <span className="font-mono">{report.number}</span> · {copy.sentAt} <LocalTime value={report.createdAt.toISOString()} />
                       {report.source === "mcp" ? ` · ${copy.viaAssistant}` : ""}
                     </p>
                   </td>

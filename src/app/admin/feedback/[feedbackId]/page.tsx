@@ -57,6 +57,7 @@ export default async function AdminFeedbackReportPage({ params }: { params: Prom
             {copy.feedbackReportTitle(copy.feedbackKind[report.kind])}
           </h1>
           <p className="mt-1 text-sm leading-6 text-[var(--color-text-secondary)]">
+            {copy.columnNumber} <span className="font-mono">{report.number}</span> ·{" "}
             {report.createdAt.toISOString().slice(0, 16).replace("T", " ")} UTC ·{" "}
             {report.reporter?.email ?? copy.anonymous} · {copy.feedbackStatus[report.status]}
           </p>

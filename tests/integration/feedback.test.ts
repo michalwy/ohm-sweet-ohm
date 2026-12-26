@@ -10,6 +10,7 @@ import { executeOperation } from "../../src/server/api/execute";
 import { prisma } from "./ownerPrisma";
 import { adminListFeedbackImplementation } from "../../src/server/feedback/feedbackApi";
 import { notifyNewFeedback } from "../../src/server/feedback/feedbackNotify";
+import { feedbackNumber } from "../../src/server/feedback/feedbackNumber";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
 import { cleanFeedbackContext } from "../../src/server/feedback/feedbackPolicy";
 import { getFeedbackReport, listFeedbackReports, submitFeedback } from "../../src/server/feedback/feedbackReports";
@@ -122,14 +123,14 @@ describe("in-app feedback (#325)", () => {
 
       const row = await findReport(message);
       const { path: shownPath, ...shownRest } = shown;
-      assert.deepEqual(sent, { id: row.id });
+      assert.deepEqual(sent, { id: row.id, number: feedbackNumber(row.id) });
       assert.ok(shownPath && !shownPath.includes("s3cr3t"));
       assert.equal(row.path, shownPath);
       assert.deepEqual(row.context, JSON.parse(JSON.stringify(shownRest)));
     }
   });
 
-  test("an anonymous report is saved without a reporter or workspace, and returns nothing", async () => {
+  test("an anonymous report is saved without a reporter or workspace, and answers with its number alone", async () => {
     const { workspace } = await createApiTestWorkspace("feedback-anonymous");
     const message = `Cannot sign in ${uniqueSuffix()}`;
 
@@ -139,9 +140,8 @@ describe("in-app feedback (#325)", () => {
       submission: { kind: "question", message, workspaceSlug: workspace.slug, context: { path: "/sign-in" } }
     });
 
-    assert.equal(result, undefined);
-
     const row = await findReport(message);
+    assert.deepEqual(result, { number: feedbackNumber(row.id) }, "never the id (#723)");
     assert.equal(row.userId, null);
     assert.equal(row.workspaceId, null);
     assert.equal(row.path, "/sign-in");
@@ -238,6 +238,52 @@ describe("in-app feedback (#325)", () => {
     const result = await executeOperation(actor, adminListFeedbackImplementation, {});
     assert.equal(result.ok, false);
     assert.equal(!result.ok && result.error.code, "permission-denied");
+  });
+
+  test("a number finds every report that has it, whatever its status and however it is typed (#723)", async () => {
+    // Two ids that share a number: with 17 million numbers, some thousands of tries.
+    const prefix = `number-${uniqueSuffix()}-`;
+    const seen = new Map<string, string>();
+    let shared: { number: string; ids: string[] } | undefined;
+    for (let index = 0; !shared; index += 1) {
+      const id = `${prefix}${index}`;
+      const number = feedbackNumber(id);
+      const other = seen.get(number);
+      if (other) shared = { number, ids: [other, id] };
+      seen.set(number, id);
+    }
+
+    const { number, ids } = shared;
+    const [newer, older] = [ids[1], ids[0]];
+    const base = { kind: "idea" as const, appVersion: "dev", context: {} };
+    await prisma.feedbackReport.create({
+      data: { ...base, id: older, message: "Closed", status: "dismissed", createdAt: new Date("2026-01-01T00:00:00Z") }
+    });
+    await prisma.feedbackReport.create({ data: { ...base, id: newer, message: "New" } });
+
+    for (const typed of [number, ` ${number.toLowerCase()} `]) {
+      const found = await listFeedbackReports({ number: typed });
+      assert.deepEqual(found.reports.filter((report) => ids.includes(report.id)).map((report) => report.id), [newer, older]);
+      assert.ok(found.reports.every((report) => report.number === number));
+      assert.equal(found.total, found.reports.length);
+    }
+
+    for (const typed of ["", "4W8P", "4W8PMM", "4W8P0", "%", newer]) {
+      assert.deepEqual(await listFeedbackReports({ number: typed }), { reports: [], total: 0 }, `"${typed}" is no number`);
+    }
+
+    const { workspace, admin } = await createAdmin();
+    const token = await createTestToken(admin.id, workspace.id, { access: "read-only" });
+    const client = await connect(token.value);
+    const listed = await client.callTool({ name: "admin_list_feedback", arguments: { number: number.toLowerCase(), status: "dismissed" } });
+    assert.ok(!listed.isError, JSON.stringify(listed));
+    const { reports } = listed.structuredContent as { reports: Array<{ id: string; number: string }> };
+    assert.deepEqual(reports.filter((report) => ids.includes(report.id)).map((report) => [report.id, report.number]), [[older, number]]);
+    const got = await client.callTool({ name: "admin_get_feedback", arguments: { feedbackId: newer } });
+    assert.equal((got.structuredContent as { number: string }).number, number);
+    const byNumber = await client.callTool({ name: "admin_get_feedback", arguments: { feedbackId: number } });
+    assert.match(JSON.stringify(byNumber.content), /feedback-not-found/, "a tool takes the id, not the number");
+    await client.close();
   });
 
   test("an administrator lists by status, gets and triages a report over MCP; read-only cannot update", async () => {

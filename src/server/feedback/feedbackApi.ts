@@ -59,6 +59,7 @@ export const REPORTER_FILE_NOTICE =
 export function toFeedbackSummaryOutput(report: FeedbackReportSummary) {
   return {
     id: report.id,
+    number: report.number,
     kind: report.kind,
     status: report.status,
     message: report.message,
@@ -95,6 +96,7 @@ export function toFeedbackDetailOutput(report: FeedbackReportDetail) {
 function toMyFeedbackSummaryOutput(report: MyFeedbackSummary) {
   return {
     id: report.id,
+    number: report.number,
     kind: report.kind,
     message: report.message,
     status: report.status,
@@ -122,6 +124,7 @@ export const adminListFeedbackImplementation = implementUserOperation(
     const { reports, total } = await listFeedbackReports({
       status: input.status,
       needsAttention: input.needsAttention,
+      number: input.number,
       limit: input.limit
     });
 
@@ -248,7 +251,7 @@ export const sendFeedbackImplementation = implementUserOperation(sendFeedbackOpe
     throw new Error(limitError);
   }
 
-  const { id } = await submitFeedback({
+  const { id, number } = await submitFeedback({
     userId: actor.user.id,
     clientKey: `user:${actor.user.id}`,
     submission: { kind: input.kind, message: input.message, workspaceSlug: actor.defaultWorkspace?.slug },
@@ -257,5 +260,5 @@ export const sendFeedbackImplementation = implementUserOperation(sendFeedbackOpe
   });
 
   // A report nobody has looked at yet is `new` to its reporter too.
-  return { saved: true as const, id, status: "new" as const };
+  return { saved: true as const, id, number, status: "new" as const };
 });

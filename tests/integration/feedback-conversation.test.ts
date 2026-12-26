@@ -14,6 +14,7 @@ import {
   listMyFeedback,
   reopenMyFeedback
 } from "../../src/server/feedback/feedbackConversation";
+import { feedbackNumber } from "../../src/server/feedback/feedbackNumber";
 import {
   countNewFeedbackReports,
   deliverFeedbackFixes,
@@ -294,8 +295,11 @@ describe("following a feedback report (#514)", () => {
 
     const listed = await client.callTool({ name: "list_my_feedback", arguments: {} });
     assert.ok(!listed.isError, JSON.stringify(listed));
-    const page = listed.structuredContent as { reports: Array<{ id: string; status: string }>; total: number };
-    assert.deepEqual(page.reports.map((report) => [report.id, report.status]), [[reportId, "waiting"]]);
+    const page = listed.structuredContent as { reports: Array<{ id: string; number: string; status: string }>; total: number };
+    assert.deepEqual(
+      page.reports.map((report) => [report.id, report.number, report.status]),
+      [[reportId, feedbackNumber(reportId), "waiting"]]
+    );
     assert.equal(page.total, 1);
 
     const answered = await client.callTool({
@@ -305,7 +309,8 @@ describe("following a feedback report (#514)", () => {
     assert.ok(!answered.isError, JSON.stringify(answered));
 
     const got = await client.callTool({ name: "get_my_feedback", arguments: { feedbackId: reportId } });
-    const detail = got.structuredContent as { comments: Array<{ author: string }>; canReopen: boolean };
+    const detail = got.structuredContent as { number: string; comments: Array<{ author: string }>; canReopen: boolean };
+    assert.equal(detail.number, feedbackNumber(reportId));
     assert.deepEqual(detail.comments.map((comment) => comment.author), ["admin", "reporter"]);
     assert.equal(detail.canReopen, false);
 
@@ -327,8 +332,8 @@ describe("following a feedback report (#514)", () => {
       const message = `The list of parts\nis slow. ${"It takes a while to open. ".repeat(40)}The end.`;
       const sent = await client.callTool({ name: "send_feedback", arguments: { kind: "problem", message } });
       assert.ok(!sent.isError, JSON.stringify(sent));
-      const answer = sent.structuredContent as { saved: boolean; id: string; status: string };
-      assert.deepEqual(answer, { saved: true, id: answer.id, status: "new" });
+      const answer = sent.structuredContent as { saved: boolean; id: string; number: string; status: string };
+      assert.deepEqual(answer, { saved: true, id: answer.id, number: feedbackNumber(answer.id), status: "new" });
 
       const got = await client.callTool({ name: "get_my_feedback", arguments: { feedbackId: answer.id } });
       assert.ok(!got.isError, JSON.stringify(got));
