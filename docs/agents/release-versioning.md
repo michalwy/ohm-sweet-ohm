@@ -111,15 +111,26 @@ Until the last job there is no tag and no Release, so the version is still free.
 digest, and nothing follows it.
 
 - **The failure passed by itself** (a runner, a registry, a flaky check): re-run the failed jobs.
-  Every job can run twice, and what an earlier one built is kept, so the images that were checked are
-  the ones published. If the re-run is refused in a cloud thread, dispatch the release again with the
-  same version and commit.
+  It finishes the release, whichever step stopped it: every job can run twice, looks at what is there
+  already, and publishes the images that were checked. If the re-run is refused in a cloud thread,
+  dispatch the release again with the same version and commit.
   ```bash
   gh api -X POST "$R/actions/runs/<id>/rerun-failed-jobs"
   ```
 - **The commit needs a fix, or `main` has moved on**: dispatch the new commit. It may use the same
   version as long as neither its tag nor its image was published; otherwise take the next number,
   normally the next patch, and start the notes from the last *released* version.
+- **A higher version is published by now**: the old one is not released any more, and a re-run says so
+  before it writes anything (`release-tag.sh`, #725). It would move `latest`, `X.Y` and the "latest"
+  mark of the Release back. Its number stays a gap. This guards runs of commits that have #725; never
+  re-run an older one after a newer release, because a re-run uses the scripts of its own commit.
+
+GitHub allows a re-run for 30 days, and the digests of the built images are kept as long. After that,
+take the next number.
+
+`tests/unit/release-repeat.test.ts` runs the steps that publish something against a stand-in for GitHub
+and the registry, loses the machine before and after each write, and repeats the failed jobs. A new
+step that writes something goes in there.
 
 ## Version tags are permanent
 

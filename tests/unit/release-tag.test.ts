@@ -41,6 +41,9 @@ case "\${args[*]}" in
   "api R/releases/tags/v1.2.3")
     [ -e "$REPO/release" ] || missing
     echo '{"tag_name":"v1.2.3"}' | answer ;;
+  "api R/releases?per_page=100")
+    [ ! -e "$REPO/list-unreachable" ] || { echo "gh: Bad gateway (HTTP 502)" >&2; exit 1; }
+    { cat "$REPO/published" 2>/dev/null || true; } | jq -Rn '[inputs | split(" ") | {tag_name: .[0], draft: (.[1] == "draft")}]' | answer ;;
   "api -X POST R/git/tags -f tag=v1.2.3 -f message=v1.2.3 -f object="*" -f type=commit")
     echo '{"sha":"${TAG_OBJECT}"}' | answer ;;
   "api -X POST R/git/refs -f ref=refs/tags/v1.2.3 -f sha=${TAG_OBJECT}")
@@ -65,6 +68,9 @@ after(() => {
 type Repo = {
   tag?: string;
   release?: string;
+  /** The list of releases, a line for each: `v1.2.4`, or `v1.2.4 draft`. */
+  published?: string;
+  "list-unreachable"?: string;
   unreachable?: string;
 };
 
@@ -128,6 +134,38 @@ describe("release-tag.sh check", () => {
     assert.equal(run(repository(), "check", "v1.2.3").status, 1);
     assert.equal(run(repository(), "check", "1.2").status, 1);
     assert.equal(run(repository(), "check", "1.2.3", "abc1234").status, 1);
+  });
+});
+
+// A job of an old run can be repeated long after the first one compared the versions.
+describe("release-tag.sh, once a higher version is published", () => {
+  for (const command of ["check", "create"]) {
+    it(`${command} refuses, and makes nothing`, () => {
+      for (const files of [{}, { tag: COMMIT }]) {
+        const r = run(repository({ ...files, published: "v1.2.2\nv1.10.0\nv1.9.0\n" }), command);
+        assert.equal(r.status, 1);
+        assert.match(r.err, /v1\.10\.0 is published, and v1\.2\.3 is older/);
+        assert.doesNotMatch(r.calls, /POST/);
+      }
+    });
+
+    it(`${command} goes on when what is published is older, a draft or no version`, () => {
+      const r = run(repository({ published: "v1.2.2\nv1.2.4 draft\nnightly\n" }), command);
+      assert.equal(r.status, 0, r.err);
+    });
+
+    it(`${command} takes a list it cannot read for a failure`, () => {
+      const r = run(repository({ "list-unreachable": "" }), command);
+      assert.equal(r.status, 1);
+      assert.match(r.err, /could not read the releases/);
+      assert.doesNotMatch(r.calls, /POST/);
+    });
+  }
+
+  it("create takes a Release that is public already for done", () => {
+    const r = run(repository({ tag: COMMIT, release: "", published: "v1.2.3\nv1.2.4\n" }), "create");
+    assert.equal(r.status, 0, r.err);
+    assert.doesNotMatch(r.calls, /POST/);
   });
 });
 

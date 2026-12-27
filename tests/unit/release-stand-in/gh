@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# GitHub, as far as a release calls it. It applies the callers' real `--jq` filters. It knows no way to move
+# or delete a tag: a call it does not know fails the test.
+# shellcheck source=world.sh
+. "$(dirname "$0")/world.sh"
+
+filter=.
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --jq) filter=$2; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+call="${args[*]}"
+last=${call##*/}
+
+answer() { jq -r "$filter"; }
+
+fail() {
+  echo "gh: $1" >&2
+  exit 1
+}
+
+publish() {
+  store "releases/$1" "{\"tag_name\":\"$1\",\"html_url\":\"url/$1\",\"draft\":false}"
+  store latest "$1"
+}
+
+case "$call" in
+  "api R/git/ref/tags/"*)
+    [ -e "$WORLD/tags/$last" ] || fail "Not Found (HTTP 404)"
+    jq -n --arg sha "$(cat "$WORLD/tags/$last")" '{object: {type: "tag", sha: $sha}}' | answer
+    ;;
+  "api R/git/tags/"*)
+    jq -n --arg sha "$(cat "$WORLD/objects/$last")" '{object: {sha: $sha}}' | answer
+    ;;
+  "api R/releases/tags/"*)
+    [ -e "$WORLD/releases/$last" ] || fail "Not Found (HTTP 404)"
+    answer <"$WORLD/releases/$last"
+    ;;
+  "api R/releases?per_page=100")
+    find "$WORLD/releases" -type f -exec cat {} + | jq -s . | answer
+    ;;
+  "api -X POST R/git/tags -f tag="*" -f type=commit")
+    commit=${call##*-f object=}
+    object=object-$(find "$WORLD/objects" -type f | wc -l | tr -d ' ')
+    write store "objects/$object" "${commit%% *}"
+    jq -n --arg sha "$object" '{$sha}' | answer
+    ;;
+  "api -X POST R/git/refs -f ref=refs/tags/"*)
+    tag=${call#*refs/tags/}
+    tag=${tag%% *}
+    [ ! -e "$WORLD/tags/$tag" ] || fail "Reference already exists (HTTP 422)"
+    write store "tags/$tag" "${call##*-f sha=}"
+    jq -n --arg ref "refs/tags/$tag" '{$ref}' | answer
+    ;;
+  "api -X POST R/releases -f tag_name="*" -f make_latest=true")
+    tag=${call#*tag_name=}
+    tag=${tag%% *}
+    [ -e "$WORLD/tags/$tag" ] || fail "the tag would be made by the Release (stand-in)"
+    [ ! -e "$WORLD/releases/$tag" ] || fail "already_exists (HTTP 422)"
+    write publish "$tag"
+    answer <"$WORLD/releases/$tag"
+    ;;
+  *) unexpected "$call" ;;
+esac
