@@ -236,9 +236,9 @@ async function loadOwn(tx: InstanceTransaction, userId: string, reportId: string
 
 /**
  * The reporter's comment on their own open report (#514): an answer returns a report waiting on
- * them to the status it had. A done or closed report is reopened instead (`feedback-closed`).
- * Notifies the project, as a new report does. Throws `feedback-not-found`, `invalid-comment`,
- * `feedback-closed`.
+ * them to the status it had, and a closed one is closed again from then. A done or closed report is
+ * reopened instead (`feedback-closed`). Notifies the project, as a new report does. Throws
+ * `feedback-not-found`, `invalid-comment`, `feedback-closed`.
  */
 export async function commentOnMyFeedback(
   userId: string,
@@ -264,7 +264,10 @@ export async function commentOnMyFeedback(
       where: { id: reportId },
       data: {
         status,
-        ...(status !== row.status ? { resumeStatus: null } : {}),
+        // An answer that returns the report to a closed status closes it again, now (#729).
+        ...(status !== row.status
+          ? { resumeStatus: null, ...lifecycleAfter(row, { status, fixCommittedAt: row.fixCommittedAt }, now) }
+          : {}),
         lastCommentBy: "reporter",
         lastCommentAt: now
       }

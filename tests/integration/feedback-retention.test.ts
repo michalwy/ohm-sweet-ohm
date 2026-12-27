@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 
-import { reopenMyFeedback } from "../../src/server/feedback/feedbackConversation";
-import { updateFeedbackReport } from "../../src/server/feedback/feedbackReports";
+import { addAdminFeedbackComment, commentOnMyFeedback, getMyFeedback, reopenMyFeedback } from "../../src/server/feedback/feedbackConversation";
+import { getFeedbackReport, updateFeedbackReport } from "../../src/server/feedback/feedbackReports";
 import { deleteOldClosedFeedback } from "../../src/server/feedback/feedbackRetention";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
@@ -123,6 +123,48 @@ describe("deleting closed feedback reports (#668)", () => {
     await deleteOldClosedFeedback(new Date(now.getTime() + 10 * DAY_MS), set);
     assert.deepEqual(await left(id), GONE);
   });
+
+  for (const [label, closing] of [
+    ["resolved without a fix", { status: "resolved" }],
+    ["resolved with a fix this build lacks", { status: "resolved", fixCommitSha: "abcdef1", fixCommittedAt: "2099-01-01T00:00:00.000Z" }],
+    ["dismissed", { status: "dismissed" }]
+  ] as const) {
+    test(`a report ${label} is closed again by the answer to a question, and goes that long after it (#729)`, async (t) => {
+      process.env.OSO_COMMIT_DATE = "2026-01-01T00:00:00.000Z";
+      t.after(() => {
+        delete process.env.OSO_COMMIT_DATE;
+      });
+
+      const { owner } = await createApiTestWorkspace("feedback-retention-answer");
+      const id = await createReport("new", null, owner.id);
+      const answeredAt = new Date(old.getTime() + 10 * DAY_MS);
+
+      await updateFeedbackReport(id, closing, old);
+      await addAdminFeedbackComment(id, owner.id, { body: "Which part?" }, new Date(old.getTime() + DAY_MS));
+      assert.equal((await getFeedbackReport(id)).closedAt, null, "a question opens it");
+
+      await commentOnMyFeedback(owner.id, id, "The first one", answeredAt);
+      const report = await getFeedbackReport(id);
+      assert.equal(report.status, closing.status);
+      assert.deepEqual(report.closedAt, answeredAt);
+
+      const mine = await getMyFeedback(owner.id, id, answeredAt);
+      const fixWaits = "fixCommitSha" in closing;
+      // One whose fix waits can still be commented on; the others can be reopened, for 30 days from the answer.
+      assert.deepEqual([mine.canComment, mine.canReopen], [fixWaits, !fixWaits]);
+      assert.deepEqual(mine.reopenUntil, fixWaits ? null : new Date(answeredAt.getTime() + 30 * DAY_MS));
+
+      if (fixWaits) {
+        await commentOnMyFeedback(owner.id, id, "And the second", new Date(answeredAt.getTime() + DAY_MS));
+        assert.deepEqual((await getFeedbackReport(id)).closedAt, answeredAt, "a comment that answers nothing moves no date");
+      }
+
+      await deleteOldClosedFeedback(new Date(now.getTime() + 10 * DAY_MS - 1), set);
+      assert.equal((await left(id)).report, 1);
+      await deleteOldClosedFeedback(new Date(now.getTime() + 10 * DAY_MS), set);
+      assert.deepEqual(await left(id), GONE);
+    });
+  }
 
   test("nothing is deleted when the setting is missing or wrong", async () => {
     const id = await createReport("resolved", new Date(0));

@@ -13,7 +13,7 @@ export const FEEDBACK_RETENTION_CRON = "15 3 * * *";
 /**
  * Deletes the reports that were closed (resolved or dismissed) `OSO_FEEDBACK_RETENTION_DAYS` or more
  * before `now`; their files and comments go with them. Without the setting, or with a wrong value,
- * it deletes nothing. Reopening clears `closedAt`, so a report opened again is not due, and a
+ * it deletes nothing. Reopening and a question clear `closedAt`, so a report opened again is not due, and a
  * reopening at the same moment wins or loses as a whole: the database checks the row again once it
  * is free. It does not ask whether in-app feedback is on. Returns how many reports went.
  */
