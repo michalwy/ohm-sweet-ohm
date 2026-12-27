@@ -74,9 +74,9 @@ a user guide page) is read by section: `grep -n '^#' <file>`, then that range.
   A branch that is merely behind `main` merges as it is; one that conflicts is rebased (never merged),
   then re-verified. `--force-with-lease`, never bare `--force`.
 - **You merge your own pull request** — there are no reviewer threads, and the owner does not review.
-  Wait for CI with **one call**, `scripts/ci/wait-for-checks.sh <PR>`, then follow
-  [`merge-checklist.md`](docs/agents/merge-checklist.md): guardrail checklist recorded in the pull
-  request, merge, read `main`'s run, close the issue by hand. A red `main` goes to the project
+  Wait for CI **with as few returns as possible, never by checking turn after turn**: how is § 1 of
+  [`merge-checklist.md`](docs/agents/merge-checklist.md). Then follow the rest of it: guardrail
+  checklist recorded in the pull request, merge, read `main`'s run, close the issue by hand. A red `main` goes to the project
   conversation at once and is fixed forward in its own issue.
 - **Your final reply is at most 5 lines**: the result, the link, a question if there is one. Details go
   in the pull request.

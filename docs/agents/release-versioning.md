@@ -52,7 +52,7 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
    patch. Never major unless the owner asks for one. If a release does not seem warranted (nothing
    shippable, or only process work), **say so in the reply** and stop — do not skip silently and do
    not proceed silently.
-3. **Wait for `main`'s CI run on the exact commit** — one call, never a poll by hand:
+3. **Wait for `main`'s CI run on the exact commit** — one call, with Bash's `timeout: 600000`:
    ```bash
    git rev-parse origin/main                      # full 40-char SHA; the short one returns nothing
    scripts/ci/tested-tree.sh wait <full-sha>      # `git fetch` first: the script comes from the clone
@@ -60,7 +60,8 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
    It answers in one line. `tested` (exit 0): dispatch, nothing will be tested again. `not tested`
    (exit 0): dispatch too; the release runs the suites itself, which takes about as long as CI. An
    error (exit 1): `main` is red, and there is no release until the fix-forward is on it. `timeout`
-   (exit 2): look at the run.
+   (exit 2, after 9 minutes): schedule a wake for when the run should end, end the turn, and call it again
+   then ([`merge-checklist.md`](merge-checklist.md) § 1).
 4. **Write the notes and dispatch the release workflow** — one REST call. A cloud thread cannot
    write tags or Releases itself (in `michalwy/stamporama` its proxy answered HTTP 403 to both,
    measured 2026-11-23), so the workflow does it. The notes are published verbatim: group the
@@ -93,10 +94,16 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
 
    **The published Release is the step that deploys**: the owner's instance follows it. No job waits
    for another run, and the tag starts none.
-5. **Read the run, in the background, and report it**:
+5. **Wait for the run and report it.** It takes about 5 minutes, or about 15 when it runs the suites too; then
+   schedule a wake instead of the loop ([`merge-checklist.md`](merge-checklist.md) § 1):
    ```bash
    gh api "$R/actions/workflows/release.yml/runs?per_page=3" \
      --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion) \(.created_at)"'
+   for _ in $(seq 18); do
+     run=$(gh api "$R/actions/runs/<id>" --jq '"\(.status) \(.conclusion)"')
+     case "$run" in completed*) break ;; esac
+     sleep 30
+   done; echo "$run"      # one command, 9 minutes at most
    gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
    ```
    *When a release fails*, below, says what comes next. A rollback of the owner's instance is the

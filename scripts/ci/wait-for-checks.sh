@@ -5,8 +5,8 @@
 # Ported from michalwy/stamporama (#2700 there). A thread used to poll CI by hand, one
 # `gh api …/check-runs` every minute or so, and every poll was a model turn. This script does the
 # polling itself, prints nothing while it waits, and ends with a single result line, so the wait
-# costs one tool call. Run it in the background (Claude Code's Bash `run_in_background`) or with a
-# long timeout; CI takes several minutes.
+# costs one tool call. It stops by itself before the 10 minutes one command may take: give the call
+# that timeout. When to wait with it and when not: docs/agents/merge-checklist.md § 1.
 #
 #   scripts/ci/wait-for-checks.sh <PR>
 #
@@ -25,7 +25,7 @@
 # required check is never a green one.
 #
 # Environment: GH_REPO_PATH (default michalwy/ohm-sweet-ohm), WAIT_INTERVAL (seconds between polls,
-# default 30), WAIT_TIMEOUT (default 1800), RULESET (default .github/rulesets/main.json).
+# default 30), WAIT_TIMEOUT (default 540), RULESET (default .github/rulesets/main.json).
 
 set -uo pipefail
 
@@ -37,7 +37,7 @@ fi
 
 repo=${GH_REPO_PATH:-michalwy/ohm-sweet-ohm}
 interval=${WAIT_INTERVAL:-30}
-limit=${WAIT_TIMEOUT:-1800}
+limit=${WAIT_TIMEOUT:-540}
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 ruleset=${RULESET:-$root/.github/rulesets/main.json}
 

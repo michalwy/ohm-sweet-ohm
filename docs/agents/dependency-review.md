@@ -100,7 +100,8 @@ cloud thread*).
      date ([`merge-checklist.md`](merge-checklist.md) § 3), so a pull request that is merely behind
      merges on its own green CI. One that conflicts (`mergeable_state` `dirty`): ask Renovate to
      rebase it by ticking the *rebase* checkbox in its body (a manual request, honoured outside the
-     schedule), then wait for the new head's CI with one call:
+     schedule), then wait for the new head's CI
+     ([`merge-checklist.md`](merge-checklist.md) § 1; Renovate takes a while to push it):
 
      ```bash
      body=$(gh api $R/pulls/N --jq .body)

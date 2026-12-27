@@ -55,8 +55,9 @@ guardrails a reviewer would have enforced did not go away: the author runs them 
 records the result in the pull request, and does not merge when one is crossed without the owner's
 recorded decision ([`merge-checklist.md`](merge-checklist.md)).
 
-The same decision set the other usage rules: a thread waits for CI with one call
-(`scripts/ci/wait-for-checks.sh`) instead of a model turn per poll; a final reply is at most five
+The same decision set the other usage rules: a thread waits for CI without a model turn per poll
+(since 2026-12-27, #727, one command for a short wait, an event or a scheduled wake for a longer one:
+[`merge-checklist.md`](merge-checklist.md) § 1); a final reply is at most five
 lines; small related issues share a thread; threads are not capped (the owner lifted the limit of three on 2026-12-16).
 
 **The rules were written three times** (`AGENTS.md`, `collaboration.md`, the checklist) until

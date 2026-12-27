@@ -24,11 +24,12 @@
 #   0  tested      GITHUB_OUTPUT gets `tested=true`
 #   0  not tested  nobody knows, and the line says why: the suites have to run. `tested=false`
 #   1  refused     (`gate`, `wait`) the run on `main` is red or still going, or could not be read
-#   2  timeout     (`wait`) still going after WAIT_TIMEOUT seconds
+#   2  timeout     (`wait`) still going after WAIT_TIMEOUT seconds; what then:
+#                  docs/agents/merge-checklist.md § 1
 #
 # Environment: R (`repos/<owner>/<name>`, default this repository), GH_TOKEN (actions and contents,
 # read), RULESET (default .github/rulesets/main.json), WAIT_INTERVAL (default 30), WAIT_TIMEOUT
-# (default 2400).
+# (default 540: it ends before the 10 minutes one command of a session may take).
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -71,7 +72,7 @@ else
     line=$(main_run)
     read -r id status conclusion <<<"$line" || true
     [ "$command" = wait ] && [ -n "$id" ] && [ "$status" != completed ] || break
-    if [ $((SECONDS - started)) -ge "${WAIT_TIMEOUT:-2400}" ]; then
+    if [ $((SECONDS - started)) -ge "${WAIT_TIMEOUT:-540}" ]; then
       echo "timeout $object: main's run $id is still $status"
       exit 2
     fi

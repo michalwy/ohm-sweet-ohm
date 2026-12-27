@@ -30,7 +30,7 @@ gh api $R/issues/<n> --jq '"\(.state)  \(.title)\n\n\(.body)"'                  
 gh api --paginate $R/issues/<n>/comments --jq '.[] | "--- \(.user.login) \(.created_at)\n\(.body)"'
 gh api $R/pulls -f title='<title>' -f head='<branch>' -f base=main -f body="$(cat pr.md)"   # open a PR
 gh api -X PATCH $R/pulls/<n> -f body="$(cat pr.md)"                                  # edit its body
-scripts/ci/wait-for-checks.sh <n>                                                   # wait for CI, one line
+scripts/ci/wait-for-checks.sh <n>                                                   # CI's result in one line; how to wait: merge-checklist.md § 1
 ```
 
 `/issues` lists pull requests too: filter with `select(.pull_request | not)`.
