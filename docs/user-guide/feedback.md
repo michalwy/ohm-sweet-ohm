@@ -142,4 +142,4 @@ report's `number`; the tools themselves take its `id`.
 **How long a report is kept.** An open report stays until it is closed. Closed reports are kept too,
 unless the people who run your installation have set a time after which they are deleted, with their
 files and conversation; **My feedback** then says how many days after the closing. A report you reopen
-starts that time again when it is next closed.
+starts that time again when it is next closed, and so does a closed one when you answer a question about it.

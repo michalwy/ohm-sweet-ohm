@@ -40,7 +40,8 @@ the reporter can see.
    reporter wrote last) without reading comments.
 5. **A question remembers where it interrupted.** An administrator's comment sets `waiting` unless it
    names another status, and stores the status it had in `resumeStatus`; the reporter's answer
-   returns to it (or to `triaged`). Setting a status by hand clears it.
+   returns to it (or to `triaged`). Setting a status by hand clears it. A question on a closed report
+   opens it, which clears both dates; the answer closes it again, and they count from the answer (#729).
 6. **Only a signed-in report is followable.** An anonymous report, or one whose reporter's account is
    gone, has no conversation (`feedback-not-followable`). A reporter reads only their own reports;
    anybody else's answers as `feedback-not-found`, so its existence is not revealed.

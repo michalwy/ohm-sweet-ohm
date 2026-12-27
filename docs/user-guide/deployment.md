@@ -216,7 +216,8 @@ OSO_FEEDBACK_RETENTION_DAYS=365
   it was closed (*Resolved* or *Closed without change*). The worker does it once a day, and the first
   run also deletes the reports that are already old enough, so take a
   [backup](#backups) first if you may want them.
-- An open report is never deleted. One that is opened again counts from its next closing.
+- An open report is never deleted. One that is opened again counts from its next closing. A question
+  on a closed report opens it too, and the reporter's answer closes it again.
 - Any other value (`0`, `1.5`, `30d`) counts as not set: nothing is deleted, and the worker says so in
   its log when it starts (`setting-ignored`).
 - It applies to stored reports also while in-app feedback is off.

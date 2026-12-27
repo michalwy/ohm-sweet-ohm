@@ -160,7 +160,8 @@ the fix's commit, then **Done**.
   `main` and its committer time (ISO 8601), both or neither.
 - **Conversation** lists your comments and the reporter's. A comment is read by the reporter under
   **My feedback**; it makes the report **Waiting on reporter** unless you pick another status, and the
-  reporter's answer returns it to the status it had. A report sent anonymously, or whose reporter's
+  reporter's answer returns it to the status it had. A report that was already closed is closed again
+  from the day of the answer. A report sent anonymously, or whose reporter's
   account is gone, has no conversation.
 - **Attachments**: files sent with the report. Pictures (PNG, JPEG, WebP, GIF, recognised by their
   content, not their name) are shown; any other file, including SVG, HTML or PDF, is only offered as
