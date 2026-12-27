@@ -4,14 +4,33 @@ There are no reviewer threads (the owner, 2026-11-23, #247): the thread that ope
 merges it once CI is green and § 2 is clear and recorded, reads `main`'s run and closes the issue.
 Throughout, `R=repos/michalwy/ohm-sweet-ohm` and `N` is the pull request's number.
 
-## 1. Wait for CI — one call
+## 1. Wait for CI
+
+**Waiting costs nothing; each return to the model reads the whole conversation again.** So wait with as few
+returns as possible, never in a loop of turns, and choose the way by the expected time:
+
+| Expected | How to wait |
+| --- | --- |
+| Up to about 8 minutes (`main` after a merge, a release) | **One waiting command**, in the foreground |
+| Longer or unknown, on a pull request (this repository's CI: 6 to 11 minutes) | **Subscribe to the pull request's activity** (`subscribe_pr_activity`) **and end the turn**; the event wakes you, a green run's too |
+| Longer or unknown, without a pull request | **Schedule one wake** (`send_later`) for when the result is expected, and end the turn. Not there yet: space the next ones further apart, at most an hour, and after a few say what the work waits on and stop |
+
+- **One wait per run**: no waiting command beside a subscription or a second one for the same run, and no
+  check by hand after subscribing. An event that needs nothing ends the turn at once.
+- **Give the command its timeout**: Bash's `timeout: 600000`, the longest there is. The scripts stop by
+  themselves after 9 minutes and say `timeout`; then go on as in the second or third row, not with
+  another call.
+- **A command in the background** is for while the turn goes on with other work. Do not end the turn and
+  rely on it.
+- **An event is a reason to look, not proof of green.** Run the script once before the merge; it answers
+  at once when CI has ended:
 
 ```bash
-scripts/ci/wait-for-checks.sh N      # run in the background, or with a long timeout
+scripts/ci/wait-for-checks.sh N
 ```
 
 It prints **one line** — `green <sha>`, `red <sha>` with each failing check and its URL, or `timeout` —
-and exits 0, 1 or 2. Never poll by hand. A required check that is skipped, cancelled or missing is not
+and exits 0, 1 or 2. A required check that is skipped, cancelled or missing is not
 green. On red, fix, push and wait again.
 
 **No check builds the container image** (#606). If the pull request changes the `Dockerfile`,
@@ -92,15 +111,19 @@ It is the first check of what actually landed: read it every time. The merge ans
 rebased head now on `main`; use the full forty characters, an abbreviated one answers nothing:
 
 ```bash
-gh api "$R/actions/workflows/ci.yml/runs?branch=main&head_sha=<full-sha>" \
-  --jq '.workflow_runs[] | "\(.id) \(.status) \(.conclusion)"'
+for _ in $(seq 18); do
+  run=$(gh api "$R/actions/workflows/ci.yml/runs?branch=main&head_sha=<full-sha>" \
+    --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion)"')
+  case "$run" in *" completed "*) break ;; esac
+  sleep 30
+done; echo "${run:-no run}"      # one command, 9 minutes at most
 gh api --paginate "$R/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion)  \(.name)"'
 ```
 
 **A short run is normal**: when the pull request's run tested exactly the tree that landed, the three
-suites are `skipped` ([`testing.md`](testing.md) § *One test per tree*). Wait for it in the background,
-not by polling turn after turn. **A red `main` goes to the project conversation at once**; nobody
-reverts or patches `main` around the gate.
+suites are `skipped` ([`testing.md`](testing.md) § *One test per tree*). It then ends
+within a minute; a full one takes as long as CI (§ 1 when the loop runs out). **A red `main` goes to
+the project conversation at once**; nobody reverts or patches `main` around the gate.
 
 ## 6. Close the issue
 

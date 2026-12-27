@@ -63,7 +63,8 @@ role** (task or release), and these, in as few words:
 - ask the owner nothing: an undecided point gets the most reasonable reading, recorded under that
   heading; a domain rule the issue does not settle is reported, not invented;
 - `gh issue`, `gh pr`, `gh run`, `gh release` and auto-merge fail (GraphQL is blocked): `gh api` (REST)
-  or the built-in GitHub tools; wait for CI with one call, `scripts/ci/wait-for-checks.sh <PR>`;
+  or the built-in GitHub tools; wait for CI as `docs/agents/merge-checklist.md` § 1
+  says, never by checking turn after turn;
 - merge your own pull request per `docs/agents/merge-checklist.md` and close the issue; if a guardrail is
   crossed without a recorded decision, do not merge, report;
 - never deploy; no dev server and no browser: the pull request says what the owner should look at later;
