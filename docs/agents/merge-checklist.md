@@ -12,7 +12,7 @@ returns as possible, never in a loop of turns, and choose the way by the expecte
 | Expected | How to wait |
 | --- | --- |
 | Up to about 8 minutes (`main` after a merge, a release) | **One waiting command**, in the foreground |
-| Longer or unknown, on a pull request (this repository's CI: 6 to 11 minutes) | **Subscribe to the pull request's activity** (`subscribe_pr_activity`) **and end the turn**; the event wakes you, a green run's too |
+| Longer or unknown, on a pull request (this repository's CI: 6 to 11 minutes) | **Subscribe to the pull request's activity** (`subscribe_pr_activity`) **and end the turn**; the event wakes you, normally for a green run too |
 | Longer or unknown, without a pull request | **Schedule one wake** (`send_later`) for when the result is expected, and end the turn. Not there yet: space the next ones further apart, at most an hour, and after a few say what the work waits on and stop |
 
 - **One wait per run**: no waiting command beside a subscription or a second one for the same run, and no
@@ -22,6 +22,11 @@ returns as possible, never in a loop of turns, and choose the way by the expecte
   another call.
 - **A command in the background** is for while the turn goes on with other work. Do not end the turn and
   rely on it.
+- **One fallback wake, only where the event may not come** (a conflict, a cancelled run) or where nobody
+  would notice that the work stopped, such as work at night that other issues depend on. Delete it once it
+  is not needed. Not with every wait: scheduling and deleting it cost a call each.
+- **No progress messages between wakes**, no "still running": each is another call. A result, a blocker, a
+  question, a delay worth knowing about and an answer to the owner are still said at once.
 - **An event is a reason to look, not proof of green.** Run the script once before the merge; it answers
   at once when CI has ended:
 
