@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The registry. Joining the same images gives the same list, whose digest is made of theirs here.
+# shellcheck source=world.sh
+. "$(dirname "$0")/world.sh"
+
+digest_of() {
+  case "$1" in
+    *@sha256:*) echo "${1##*@}" ;;
+    *) cat "$WORLD/images/${1##*:}" ;;
+  esac
+}
+
+case "$*" in
+  "buildx imagetools inspect --raw "*)
+    digest=$(digest_of "$5")
+    cat "$WORLD/blobs/${digest#sha256:}"
+    ;;
+  "buildx imagetools inspect --format {{.Manifest.Digest}} "*) digest_of "$6" ;;
+  "buildx imagetools create --tag "*)
+    shift 3
+    tags=()
+    while [ "$1" = --tag ]; do
+      tags+=("${2##*:}")
+      shift 2
+    done
+    blobs=()
+    for source in "$@"; do blobs+=("$WORLD/blobs/${source##*:}"); done
+    list=$(jq -sc '{manifests: map(.manifests[])}' "${blobs[@]}")
+    name=$(jq -r '.manifests | map(.digest | ltrimstr("sha256:")) | join("-")' <<<"$list")
+    store "blobs/$name" "$list"
+    for tag in "${tags[@]}"; do write store "images/$tag" "sha256:$name"; done
+    ;;
+  *) unexpected "$*" ;;
+esac

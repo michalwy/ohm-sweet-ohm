@@ -13,6 +13,10 @@
 #     that is there;
 #   - another commit, a fix, takes the next version. That leaves a gap in the numbers, which is fine.
 #
+# **A version is not released once a higher one is published**: both commands refuse it, because a job of
+# an old run can be repeated for 30 days, and would move `latest` back. A Release that is public already
+# is done, whatever came after it.
+#
 # Environment: R (`repos/<owner>/<name>`), GH_TOKEN (contents, read; `create` writes).
 set -euo pipefail
 # Without it a failed read inside `$(…)` would pass for "there is no such tag".
@@ -61,14 +65,29 @@ tag_commit() {
   esac
 }
 
+# The highest published version, as its tag; nothing when there is none. From the list and not from the
+# "latest" mark, which says what was marked last. The newest hundred are enough: versions only go up.
+highest_release() {
+  local tags
+  tags=$(gh api "$R/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name') ||
+    fail "could not read the releases"
+  sed -nE '/^v[0-9]+\.[0-9]+\.[0-9]+$/p' <<<"$tags" | sort -V | tail -n1
+}
+
 case "$command" in
   check | create)
     present=$(tag_commit)
     if [ -n "$present" ] && [ "$present" != "$commit" ]; then
       fail "tag $tag is there already, on $present. A version tag never moves: release $commit as the next version"
     fi
+    released=$(read_or_404 "$R/releases/tags/$tag" .tag_name)
+    if [ -z "$released" ]; then
+      highest=$(highest_release)
+      if [ -n "$highest" ] && [ "$(printf '%s\n' "$tag" "$highest" | sort -V | tail -n1)" != "$tag" ]; then
+        fail "$highest is published, and $tag is older: it is not released any more. Its number stays a gap"
+      fi
+    fi
     if [ "$command" = check ]; then
-      released=$(read_or_404 "$R/releases/tags/$tag" .tag_name)
       if [ -n "$released" ]; then
         fail "$tag is released already"
       elif [ -z "$present" ]; then

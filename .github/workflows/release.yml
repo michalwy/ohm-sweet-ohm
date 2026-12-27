@@ -226,7 +226,8 @@ jobs:
           path: ${{ runner.temp }}/digests/*
           overwrite: true
           if-no-files-found: error
-          retention-days: 7
+          # As long as GitHub lets a job be repeated.
+          retention-days: 30
 
   # A job of its own that may only read: it runs what was built, and after a flaky failure it is
   # re-run alone, on the same images.
