@@ -22,7 +22,7 @@
     "worker": "tsx --tsconfig scripts/tsconfig.json scripts/workspace-deletion-worker.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/ext-apps": "2.1.0",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@modelcontextprotocol/server": "2.5.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
