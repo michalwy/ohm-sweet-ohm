@@ -315,7 +315,8 @@ export const listPurchaseOrdersOperation = defineOperation({
 
 export const getPurchaseOrderOperation = defineOperation({
   name: "get_purchase_order",
-  description: "One purchase order of the workspace, by id, with its items, additional costs and totals.",
+  description: 
+    "One purchase order of the workspace, by id, with its items, additional costs and totals. Tools that change an order answer only its summary.",
   permission: "purchase-orders:read",
   input: z.object({ orderId: orderIdSchema }),
   output: purchaseOrderSchema

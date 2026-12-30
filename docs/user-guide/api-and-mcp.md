@@ -129,6 +129,12 @@ client for your language. It always describes the version of OSO you are running
   unit's designators are in the assembly list (`get_build_assembly_list`) and storage locations in
   `list_locations`. The calls that change a build (create it, set allocations, reassign a
   designator) answer its compact view with the first 15 lines.
+- **Over MCP, changing a purchase order answers its summary.** The tools that change an order, its
+  items or its additional costs, order it, receive, return, undo, close or cancel answer what
+  `list_purchase_orders` gives for it (status, numbers, totals, how many items it has), with what is
+  new beside it, such as the id of an added item. So an invoice entered line by line does not repeat
+  the lines before each new one. `get_purchase_order` gives the whole order. The REST endpoints
+  answer the whole order each time.
 - **Numbers are plain decimal strings.** Quantities, prices, amounts, tax and exchange rates are sent
   as strings of digits with an optional decimal part (`"10"`, `"2.5"`); a minus only where a
   negative value is allowed (an adjustment's quantity). `NaN`, `Infinity`, exponent notation

@@ -921,7 +921,7 @@ describe("MCP elicitation (#357)", () => {
 
       assert.ok(!ordered.isError, JSON.stringify(ordered));
 
-      const itemId = (ordered.structuredContent as Order).items[0]!.id;
+      const { id: itemId } = await prisma.purchaseOrderItem.findFirstOrThrow({ where: { purchaseOrderId: orderId } });
       const received = await client.callTool({
         name: "receive_purchase_order_items",
         arguments: { orderId, items: [{ itemId, quantity: "2", locationId: null }], timeZone: "UTC" }

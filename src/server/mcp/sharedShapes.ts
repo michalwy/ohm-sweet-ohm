@@ -38,7 +38,7 @@ import {
   partSupplierPriceEntriesSchema,
   partSupplierPricesSchema
 } from "@/server/parts/supplierPriceOperations";
-import { purchaseOrderSchema } from "@/server/purchase-orders/purchaseOrderOperations";
+import { purchaseOrderSchema, purchaseOrderSummarySchema } from "@/server/purchase-orders/purchaseOrderOperations";
 import {
   shoppingListItemSchema,
   shoppingListSchema
@@ -54,8 +54,8 @@ import {
 /**
  * Shapes that several MCP tools return, described in full by one tool only (#347).
  *
- * Every tool that changes a purchase order returns the whole order, every tool that changes a build
- * the whole build, and so on. Written out in each tool's output schema, those shapes were most of
+ * Every tool that changes a shopping list returns the whole list, every tool that changes a build
+ * the build, and so on. Written out in each tool's output schema, those shapes were most of
  * the `tools/list` answer. A tool's schema must stand alone: MCP lets a schema `$ref` only its own
  * `$defs`, and forbids a client to fetch a `$ref` that points elsewhere (revision 2026-07-28,
  * "`$ref` Resolution"). So a shape listed here is written in full in the output schema of the
@@ -85,6 +85,13 @@ export type SharedShape = {
 
 export const sharedShapes: readonly SharedShape[] = [
   { noun: "A purchase order", describedBy: "get_purchase_order", schema: purchaseOrderSchema },
+  // #793: what the tools that change an order answer (`orderSummaryAnswers.ts`).
+  {
+    noun: "The order's summary",
+    describedBy: "list_purchase_orders",
+    at: "items[]",
+    schema: purchaseOrderSummarySchema
+  },
   { noun: "A build", describedBy: "get_build", schema: buildSchema },
   { noun: "A part", describedBy: "get_part", schema: partSchema },
   { noun: "A part's price list", describedBy: "get_part_prices", schema: partSupplierPricesSchema },
