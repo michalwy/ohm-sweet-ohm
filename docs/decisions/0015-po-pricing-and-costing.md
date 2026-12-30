@@ -523,3 +523,24 @@ The owner, 2026-12-30 (Q3): a movement recorded by hand can carry a past date, *
 follows from his answer in #788: costs go by the order of entry. The stock is checked and valued as it is
 now, so an issue dated before a purchase does not take its pieces out of that purchase's average. A
 stock-take is a count of now and takes no date.
+
+## 2026-12-30: an order saved as a whole (#804)
+
+The app's order dialog (#805) saves an order's own fields, its items and its additional costs in one
+operation, `savePurchaseOrder` (`src/server/purchase-orders/purchaseOrderSave.ts`), or saves nothing. It also
+creates an order with its items and costs. REST and MCP keep the single calls.
+
+- **It has no arithmetic and no rules of its own.** It gives what the single calls give one after the other:
+  the order's fields, then items removed, changed and added, then costs removed, changed and added. Both use
+  the same functions of `purchaseOrderMutations.ts`; a rule changed for one is changed for the other.
+- **It names every refused place**, not only the first: the order, or a list that was sent and the position in
+  it, with the fields. Exchange rates are looked up only when nothing else is refused, so a missing rate is named
+  on its own.
+- **It writes only what the person changed.** Each change carries what they saw (`seen`) beside what they typed
+  (`set`). Where the order holds something else by now in a field they touched, the save is refused as
+  `changed-meanwhile`; other fields, and items and costs the save does not name, stay as somebody else left
+  them. A price counts together with its quantity, and a cost's amount with its currency. What is removed must
+  be as it was seen in every field.
+- **It is worked out twice**: by a read without locks, which says which rates are needed (#411), and again under
+  the locks of the order, the shopping list items and the parts, in the order the single calls lock them.
+- **The number of statements does not grow with the items.** Each additional cost has a statement of its own.

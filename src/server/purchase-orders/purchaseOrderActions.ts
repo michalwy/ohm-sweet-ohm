@@ -38,6 +38,14 @@ import {
 import { getExchangeRateOperation } from "@/server/purchase-orders/purchaseOrderOperations";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
 import { undoReceipt } from "@/server/purchase-orders/purchaseOrderReceipts";
+import {
+  OrderSaveRefusedError,
+  savePurchaseOrder,
+  type OrderChanges,
+  type OrderSaveRefusal,
+  type SavePurchaseOrderInput,
+  type SeenOrder
+} from "@/server/purchase-orders/purchaseOrderSave";
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 import { undoReturn } from "@/server/purchase-orders/purchaseOrderReturnUndo";
 import { returnItem, type ReturnItemInput } from "@/server/purchase-orders/purchaseOrderReturns";
@@ -234,6 +242,46 @@ export async function updatePurchaseOrderForWorkspace(input: {
     return success(null);
   } catch (error) {
     return failure(error);
+  }
+}
+
+export type SaveOrderActionResult =
+  | { ok: true; data: { orderId: string }; submittedAt: number }
+  /** `refusals` names every place that was refused; none when it is about no place, as `concurrent-change-try-again`. */
+  | { ok: false; error: string; refusals: OrderSaveRefusal[]; submittedAt: number };
+
+/**
+ * Saves everything changed on an order at once, or nothing: its own fields, items and additional costs
+ * (#804). Creates it with them when it names no order.
+ */
+export async function savePurchaseOrderForWorkspace(input: {
+  workspaceSlug: string;
+  timeZone?: string | null;
+  order:
+    | {
+        id: string;
+        /** The order date is an ISO instant. */
+        change?: { seen: SeenOrder; set: Omit<OrderChanges, "orderedAt"> & { orderedAt?: string | null } };
+      }
+    | Extract<SavePurchaseOrderInput["order"], { create: unknown }>;
+  items?: SavePurchaseOrderInput["items"];
+  costs?: SavePurchaseOrderInput["costs"];
+}): Promise<SaveOrderActionResult> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    const { order } = input;
+    const data = await savePurchaseOrder({
+      workspaceId: context.workspace.id,
+      userId: context.user.id,
+      timeZone: input.timeZone,
+      order: "create" in order ? order : { id: order.id, change: order.change && readOrderChange(order.change) },
+      items: input.items,
+      costs: input.costs
+    });
+    return { ok: true, data, submittedAt: Date.now() };
+  } catch (error) {
+    const refusals = error instanceof OrderSaveRefusedError ? error.refusals : [];
+    return { ok: false, error: toActionErrorCode(error, "internal-error"), refusals, submittedAt: Date.now() };
   }
 }
 
@@ -640,6 +688,16 @@ async function getAuthorizedContext(
   return getAuthorizedSessionActor(workspaceSlug, permission);
 }
 
+
+function readOrderChange({
+  seen,
+  set: { orderedAt, ...set }
+}: {
+  seen: SeenOrder;
+  set: Omit<OrderChanges, "orderedAt"> & { orderedAt?: string | null };
+}): { seen: SeenOrder; set: OrderChanges } {
+  return { seen, set: orderedAt === undefined ? set : { ...set, orderedAt: orderedAt ? new Date(orderedAt) : null } };
+}
 
 function success<T>(data: T): PurchaseOrderActionResult<T> {
   return { ok: true, data, submittedAt: Date.now() };
