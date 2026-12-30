@@ -61,9 +61,13 @@ If you are setting up a new workspace, this sequence usually works best:
 
 ## Working With Lists
 
-- **Row buttons.** The small icon buttons at the end of a list row (edit, delete, add to purchase
-  order, add to shopping list, and so on) show their name in a tooltip when you rest the mouse on
+- **Row buttons.** The small icon buttons at the end of a list row (edit, add to purchase order,
+  add to shopping list, and so on) show their name in a tooltip when you rest the mouse on
   them for a moment, or when you reach them with the keyboard.
+- **The ⋯ menu.** Operations you need less often, such as **Archive** and **Delete**, are in the **⋯**
+  menu (**More actions**) at the end of the row. On the keyboard, **Enter** or the down arrow opens
+  it, the arrows move through it, **Enter** chooses and **Escape** closes it. The button is grey when
+  nothing in it can be done with that row.
 - **Links to related records.** Where a list shows a related part, purchase order or shopping list,
   hovering the row reveals a small link icon next to its name. Rest the mouse on the icon to see a
   short preview without leaving the page — manufacturer, catalog number and description for a part;

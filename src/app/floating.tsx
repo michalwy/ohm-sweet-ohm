@@ -82,17 +82,20 @@ function useHoverIntent({ openDelay, closeDelay }: { openDelay: number; closeDel
   return { open, scheduleOpen, scheduleClose, close };
 }
 
-function FloatingLayer({
+/** The layer itself, placed beside `anchorRef` while `open`; the row menu (`row-actions-menu.tsx`) uses it too. */
+export function FloatingLayer({
   anchorRef,
   children,
   className,
   open,
+  role = "tooltip",
   side
 }: {
   anchorRef: RefObject<HTMLElement | null>;
   children: ReactNode;
   className: string;
   open: boolean;
+  role?: "tooltip" | "presentation";
   side: FloatingSide;
 }) {
   const layerRef = useRef<HTMLDivElement>(null);
@@ -138,7 +141,7 @@ function FloatingLayer({
     <div
       ref={layerRef}
       popover="manual"
-      role="tooltip"
+      role={role}
       className={`fixed z-50 m-0 overflow-visible ${className}`}
       style={{ inset: "auto", top: 0, left: 0, visibility: "hidden" }}
       // React bubbles events through portals: keep clicks inside the layer from activating a row.
