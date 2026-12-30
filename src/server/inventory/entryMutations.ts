@@ -221,7 +221,11 @@ export async function createInventoryEntryWithinTx(
     const costOf = (held: StockCondition) => getConditionCost(part, storedCosts, held);
     const averageCost = getConditionCostOrStandIn(condition, costOf);
 
-    const cost = await getMovementCost(tx, { ...input, condition, averageCost }, quantity);
+    const cost = await getMovementCost(
+      { ...input, condition, averageCost },
+      quantity,
+      () => getPrimaryCurrency(tx, input.workspaceId)
+    );
 
     const entry = await tx.inventoryEntry.create({
       data: {
@@ -382,19 +386,20 @@ function validateConditionChangeShape(
 }
 
 /**
- * Checks, inside the caller's transaction, that `locationId` is a location a RECEIPT may book into,
- * with the same errors `createInventoryEntryWithinTx` raises. Receiving a purchase order calls it
- * for every item before it writes anything, so one bad item refuses the whole delivery (#370).
+ * Checks, inside the caller's transaction, that a RECEIPT may book into each of `locationIds`, with
+ * the same errors `createInventoryEntryWithinTx` raises. Receiving a purchase order calls it for all
+ * its items before it writes anything, so one bad item refuses the whole delivery (#370).
  */
-export async function assertReceiptLocation(
+export async function assertReceiptLocations(
   tx: Prisma.TransactionClient,
-  input: { workspaceId: string; locationId: string | null }
+  input: { workspaceId: string; locationIds: Array<string | null> }
 ) {
-  validateEntryShape("RECEIPT", { fromLocationId: null, toLocationId: input.locationId });
-  await getValidatedLocations(tx, {
+  for (const locationId of input.locationIds) {
+    validateEntryShape("RECEIPT", { fromLocationId: null, toLocationId: locationId });
+  }
+  await assertMovementLocations(tx, {
     workspaceId: input.workspaceId,
-    fromLocationId: null,
-    toLocationId: input.locationId
+    locationIds: input.locationIds.filter((id): id is string => id !== null)
   });
 }
 
@@ -789,10 +794,20 @@ type MovementCost = {
  * Salvaged pieces are the exception (the owner, 2026-12-25, #627): received without a cost they cost
  * what was entered, else nothing, and that is a cost of their own.
  */
-async function getMovementCost(
-  tx: Prisma.TransactionClient,
-  input: CreateInventoryEntryInput & { condition: StockCondition; averageCost: UnitCosts },
-  quantity: Prisma.Decimal
+export async function getMovementCost(
+  input: Pick<
+    CreateInventoryEntryInput,
+    | "entryType"
+    | "toCondition"
+    | "salvagedUnitCost"
+    | "unitCost"
+    | "costCurrency"
+    | "unitCostPrimary"
+    | "unitGrossCostPrimary"
+  > & { condition: StockCondition; averageCost: UnitCosts },
+  quantity: Prisma.Decimal,
+  /** Asked only for salvaged pieces that come without a cost. */
+  primaryCurrency: () => Promise<string>
 ): Promise<MovementCost> {
   // Unit costs keep 4 decimals, as does the average they feed (#414).
   const unitCost = toUnitAmount(input.unitCost);
@@ -819,19 +834,23 @@ async function getMovementCost(
   const averageKnown = averageCost.net !== null || averageCost.gross !== null;
   if (input.condition === "SALVAGED" && (isReceipt || !averageKnown)) {
     const own = entered ?? new Prisma.Decimal(0);
-    const workspace = await tx.workspace.findUniqueOrThrow({
-      where: { id: input.workspaceId },
-      select: { primaryCurrency: true }
-    });
     return {
       unitCost: own,
-      costCurrency: workspace.primaryCurrency,
+      costCurrency: await primaryCurrency(),
       unitCostPrimary: own,
       unitGrossCostPrimary: own
     };
   }
 
   return fromAverage;
+}
+
+export async function getPrimaryCurrency(tx: Prisma.TransactionClient, workspaceId: string): Promise<string> {
+  const workspace = await tx.workspace.findUniqueOrThrow({
+    where: { id: workspaceId },
+    select: { primaryCurrency: true }
+  });
+  return workspace.primaryCurrency;
 }
 
 /** The cost entered for salvaged pieces received by hand (#627), or null; zero or more. */

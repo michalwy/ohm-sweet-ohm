@@ -217,14 +217,36 @@ export async function saveConditionCosts(
   if (!input.stored && !next.has("NOT_STATED")) {
     next.set("NOT_STATED", getConditionCost(input.part, undefined, "NOT_STATED"));
   }
-  for (const [condition, cost] of next) {
-    const averages = { avgNetCostPrimary: cost.net, avgGrossCostPrimary: cost.gross };
-    await tx.partConditionCost.upsert({
-      where: { partId_condition: { partId: input.partId, condition } },
-      create: { workspaceId: input.workspaceId, partId: input.partId, condition, ...averages },
-      update: averages
-    });
-  }
+  await writeConditionCosts(tx, {
+    workspaceId: input.workspaceId,
+    rows: [...next].map(([condition, cost]) => ({ partId: input.partId, condition, cost }))
+  });
+}
+
+/** Writes averages per condition, of any number of parts, in one statement (#799). */
+export async function writeConditionCosts(
+  tx: Prisma.TransactionClient,
+  input: { workspaceId: string; rows: Array<{ partId: string; condition: StockCondition; cost: UnitCosts }> }
+) {
+  const { workspaceId, rows } = input;
+  if (rows.length === 0) return;
+
+  const now = new Date();
+  await tx.$executeRaw`
+    INSERT INTO "PartConditionCost"
+      ("workspaceId", "partId", "condition", "avgNetCostPrimary", "avgGrossCostPrimary", "createdAt", "updatedAt")
+    SELECT ${workspaceId}, "partId", condition::"StockCondition", net, gross, ${now}, ${now}
+    FROM UNNEST(
+      ${rows.map((row) => row.partId)}::text[],
+      ${rows.map((row) => row.condition)}::text[],
+      ${rows.map((row) => row.cost.net?.toFixed() ?? null)}::numeric[],
+      ${rows.map((row) => row.cost.gross?.toFixed() ?? null)}::numeric[]
+    ) AS cost("partId", condition, net, gross)
+    ON CONFLICT ("partId", "condition") DO UPDATE
+    SET "avgNetCostPrimary" = EXCLUDED."avgNetCostPrimary",
+        "avgGrossCostPrimary" = EXCLUDED."avgGrossCostPrimary",
+        "updatedAt" = EXCLUDED."updatedAt"
+  `;
 }
 
 /**
