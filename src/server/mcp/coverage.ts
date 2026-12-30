@@ -250,6 +250,8 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     lookupSupplierItemForWorkspace: { tool: "lookup_supplier_item" },
     createPurchaseOrderForWorkspace: { tool: "create_purchase_order" },
     updatePurchaseOrderForWorkspace: { tool: "update_purchase_order" },
+    // One save of what the tools of the order, its items and its costs change call by call (#804).
+    savePurchaseOrderForWorkspace: { tool: "update_purchase_order" },
     deletePurchaseOrderForWorkspace: { tool: "delete_purchase_order" },
     addOrderItemForWorkspace: { tool: "add_purchase_order_item" },
     updateOrderItemForWorkspace: { tool: "update_purchase_order_item" },

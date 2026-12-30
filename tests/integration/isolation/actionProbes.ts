@@ -100,6 +100,10 @@ const NO_ACTOR = { "database-unavailable": "the form actions' answer when the sl
 
 const ADMIN_REFUSAL = { "not-instance-admin": "the first person is no instance administrator" };
 
+/** A probe reads nothing first, so it cannot say what the person saw. */
+const NOTHING_SEEN = {} as never;
+const savePurchaseOrder = purchaseOrderActions.savePurchaseOrderForWorkspace;
+
 const SIGN_IN =
   "Signs a person in, up or out: acts on no workspace and names none (registration.test.ts and account-soft-delete.test.ts cover it).";
 
@@ -924,6 +928,36 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
         }
       ]
     ),
+    savePurchaseOrderForWorkspace: {
+      probes: (
+        [
+          // An empty `set` changes nothing that the person would have had to see first.
+          ({ id }) => ({
+            order: { id: id("draftOrderId") },
+            items: {
+              added: [{ partId: id("partId"), quantity: "1" }],
+              changed: [{ id: id("draftItemId"), seen: NOTHING_SEEN, set: {} }]
+            },
+            costs: { changed: [{ id: id("draftCostId"), seen: NOTHING_SEEN, set: {} }] }
+          }),
+          ({ id }) => ({
+            order: { id: id("draftOrderId") },
+            items: { removed: [{ id: id("draftItemId"), seen: NOTHING_SEEN }] }
+          }),
+          ({ id }) => ({
+            order: { id: id("draftOrderId") },
+            costs: { removed: [{ id: id("draftCostId"), seen: NOTHING_SEEN }] }
+          }),
+          ({ id }) => ({
+            order: { create: { supplierId: id("supplierId") } },
+            items: { added: [{ partId: id("partId"), quantity: "1" }] }
+          })
+        ] as Array<(context: ProbeContext) => Omit<Parameters<typeof savePurchaseOrder>[0], "workspaceSlug">>
+      ).map((input) => ({
+        action: savePurchaseOrder,
+        args: (context, workspaceSlug) => [{ workspaceSlug, ...input(context) }]
+      }))
+    },
     deletePurchaseOrderForWorkspace: probe(
       purchaseOrderActions.deletePurchaseOrderForWorkspace,
       ({ id }, workspaceSlug) => [{ workspaceSlug, orderId: id("draftOrderId") }]
