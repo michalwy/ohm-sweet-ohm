@@ -100,7 +100,7 @@ function PriceBreaks({
   return (
     <>
       <table className="w-full max-w-36 whitespace-nowrap tabular-nums">
-        <thead className={currency ? "text-xs text-[var(--color-text-muted)]" : "sr-only"}>
+        <thead data-plain-header className={currency ? "text-xs text-[var(--color-text-muted)]" : "sr-only"}>
           <tr>
             <th className="font-normal">
               <span className="sr-only">{copy.fromQuantity}</span>

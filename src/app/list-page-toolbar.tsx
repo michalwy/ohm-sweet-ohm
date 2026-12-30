@@ -321,7 +321,7 @@ export function ListTableHeaderCell({
             >
               <span>{flexRender(header.column.columnDef.header, header.getContext())}</span>
               {header.column.getIsSorted() ? (
-                <span className="text-xs text-[var(--color-text-placeholder)]">
+                <span className="text-xs text-[var(--color-text-muted)]">
                   {header.column.getIsSorted() === "asc" ? "▲" : "▼"}
                 </span>
               ) : null}

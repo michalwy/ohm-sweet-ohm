@@ -143,7 +143,7 @@ function StockValueView({
             {copy.partsWithoutCost}
           </h2>
           <p className="mb-3 text-sm text-[var(--color-text-muted)]">{copy.partsWithoutCostIntro}</p>
-          <table className="w-full border-collapse text-sm">
+          <table className="flush-table w-full border-collapse text-sm">
             <thead>
               <tr className="border-b border-[var(--color-border-strong)] text-left text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
                 <th className="py-1 pr-2">{copy.part}</th>
@@ -204,19 +204,19 @@ function GroupSection({
   return (
     <section>
       <h2 className="mb-2 text-base font-semibold text-[var(--color-text-primary)]">{heading}</h2>
-      <div className="flex border-b border-[var(--color-border-strong)] py-1 text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
+      <div className="table-header-row flex border-b border-[var(--color-border-strong)] py-1 pr-2 text-xs uppercase tracking-wide">
         <span className="flex-1 pl-5">{groupLabel}</span>
         <span className="w-24 text-right">{copy.parts}</span>
         <span className="w-40 text-right">{copy.value}</span>
       </div>
       {groups.map((group) => (
         <details className="border-b border-[var(--color-border)]" key={group.key}>
-          <summary className="flex cursor-pointer py-2 text-sm">
+          <summary className="flex cursor-pointer py-2 pr-2 text-sm">
             <span className="flex-1 text-[var(--color-text-primary)]">{group.label}</span>
             <span className="w-24 text-right">{group.partCount}</span>
             <span className="w-40 text-right font-medium">{money(group.value)}</span>
           </summary>
-          <table className="mb-3 ml-5 w-[calc(100%-1.25rem)] border-collapse text-sm">
+          <table className="flush-table mb-3 ml-5 w-[calc(100%-1.25rem)] border-collapse text-sm">
             <thead>
               <tr className="border-b border-[var(--color-border)] text-left text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
                 <th className="py-1 pr-2">{copy.part}</th>

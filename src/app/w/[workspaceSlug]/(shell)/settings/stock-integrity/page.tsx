@@ -168,7 +168,7 @@ function ReportSection({
       {total === 0 ? (
         <p className="text-sm text-[var(--color-text-muted)]">{copy.none}</p>
       ) : (
-        <table className="w-full border-collapse text-sm">{children}</table>
+        <table className="flush-table w-full border-collapse text-sm">{children}</table>
       )}
     </section>
   );

@@ -95,7 +95,7 @@ export function LowStockClient({
           </button>
         </div>
       ) : null}
-      <table className="w-full border-collapse text-sm">
+      <table className="flush-table w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-[var(--color-border-strong)] text-left text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
             {canWriteShoppingLists ? (
