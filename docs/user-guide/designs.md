@@ -36,7 +36,7 @@ On creation:
 
 ### Editing a Design
 
-Click **Edit** on a design to change its name and description. The output part catalog
+Click **Edit** on a design, in its row or in its details panel, to change its name and description. The output part catalog
 number is shown but cannot be changed after creation.
 
 ### Viewing Design Details
@@ -201,7 +201,7 @@ and target quantity, so you can spot missing parts before creating the build.
 
 ### Deleting a Design
 
-Choose **Delete** in the **⋯** menu of a design's row and confirm.
+Choose **Delete** in the **⋯** menu of a design's row or of its details panel, and confirm.
 
 Deletion is blocked if the output part has any recorded inventory (current stock above zero or any historical stock movements). Move stock to zero and ensure no inventory history exists before deleting.
 

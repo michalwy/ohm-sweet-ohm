@@ -1,5 +1,5 @@
-// The place, the height and the keys of the details panel under a list. Pure, so unit tests can
-// reach it without a DOM.
+// The place, the height, the tabs and the keys of the details panel under a list. Pure, so unit tests
+// can reach it without a DOM.
 
 /** Below this the panel's header leaves no room for its content. */
 export const DETAIL_PANEL_MIN_HEIGHT = 160;
@@ -29,6 +29,37 @@ export function getDetailPanelHeight(available: number, wanted: number | null): 
 export function parseStoredPanelHeight(stored: string | null): number | null {
   const height = stored === null ? NaN : Number.parseFloat(stored);
   return Number.isFinite(height) && height > 0 ? height : null;
+}
+
+/** Where this browser keeps what somebody set for the panel of one list in one workspace. */
+export function detailPanelStorageKey(listKey: string, what: "height" | "tab", workspaceSlug: string): string {
+  return `oso:${listKey}-details-panel-${what}:${workspaceSlug}`;
+}
+
+/**
+ * The tab to show: the one chosen last, or the first when that is not among them, as for a person
+ * without the permission for it.
+ */
+export function getActiveTab<Tab extends { id: string }>(tabs: Tab[], chosenId: string | null): Tab | undefined {
+  return tabs.find((tab) => tab.id === chosenId) ?? tabs[0];
+}
+
+/** The tab a key moves to from `current`, or `null` for a key that tabs leave alone. */
+export function nextTabIndex(key: string, current: number, count: number): number | null {
+  if (count === 0) return null;
+
+  switch (key) {
+    case "ArrowRight":
+      return (current + 1) % count;
+    case "ArrowLeft":
+      return (current - 1 + count) % count;
+    case "Home":
+      return 0;
+    case "End":
+      return count - 1;
+    default:
+      return null;
+  }
 }
 
 const NOT_TYPED_IN_INPUT_TYPES = new Set([

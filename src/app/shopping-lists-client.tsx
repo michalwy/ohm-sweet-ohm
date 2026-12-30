@@ -191,6 +191,9 @@ type ShoppingListsClientProps = {
 
 const columnHelper = createColumnHelper<ShoppingListSummary>();
 
+/** A list as the page has it, or as the panel does when it is not on the loaded part of the page. */
+type ShownList = ShoppingListSummary | ShoppingListDetail;
+
 export function ShoppingListsClient({
   canWrite,
   canConvert,
@@ -212,8 +215,8 @@ export function ShoppingListsClient({
     initialPinnedListId ?? null
   );
   const [listDialogMode, setListDialogMode] = useState<"create" | "edit" | null>(null);
-  const [editingList, setEditingList] = useState<ShoppingListSummary | null>(null);
-  const [listPendingDelete, setListPendingDelete] = useState<ShoppingListSummary | null>(null);
+  const [editingList, setEditingList] = useState<ShownList | null>(null);
+  const [listPendingDelete, setListPendingDelete] = useState<ShownList | null>(null);
   const [itemDialogMode, setItemDialogMode] = useState<"create" | "edit" | null>(null);
   const [editingItem, setEditingItem] = useState<ShoppingListItem | null>(null);
   const [itemPendingRemove, setItemPendingRemove] = useState<ShoppingListItem | null>(null);
@@ -372,6 +375,8 @@ export function ShoppingListsClient({
       closeListDialog();
       addToast(copy.updatedToast);
       reloadLists();
+      // The panel names the list from its details when it is not on the loaded part of the page.
+      void refetchDetail();
     }
   });
 
@@ -470,7 +475,7 @@ export function ShoppingListsClient({
     window.requestAnimationFrame(() => openDialog(listDialogRef.current));
   }
 
-  function openEditListDialog(list: ShoppingListSummary) {
+  function openEditListDialog(list: ShownList) {
     setEditingList(list);
     setListDialogMode("edit");
     setListFormErrors({});
@@ -875,9 +880,24 @@ export function ShoppingListsClient({
         {panelList ? (
           <DetailPanel
             closeLabel={copy.close}
+            listKey="shopping-lists"
+            mainAction={{
+              label: copy.edit,
+              disabled: !canWrite,
+              onSelect: () => openEditListDialog(panelList)
+            }}
+            menuActions={[
+              {
+                icon: "delete",
+                label: copy.delete,
+                destructive: true,
+                disabled: !canWrite || deleteListMutation.isPending,
+                onSelect: () => setListPendingDelete(panelList)
+              }
+            ]}
             subtitle={panelList.description ?? undefined}
             title={panelList.name}
-            storageKey={`oso:shopping-lists-details-panel-height:${workspaceSlug}`}
+            workspaceSlug={workspaceSlug}
             onClose={closeListDetails}
           >
             <section className="grid gap-2">
@@ -903,7 +923,7 @@ export function ShoppingListsClient({
                     {copy.multiAdd.pickerTitle}
                   </button>
                   <button
-                    className="inline-flex min-h-8 items-center rounded-md bg-[var(--color-accent)] px-3 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
                     disabled={!canWrite}
                     type="button"
                     onClick={openCreateItemDialog}

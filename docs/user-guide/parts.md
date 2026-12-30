@@ -337,16 +337,25 @@ To clear the default location, click the **×** button next to the location pick
 
 ### Part Detail Panel
 
-Click any row in the parts list to open the [details panel](index.md#the-details-panel) under the list. The panel shows:
+Click any row in the parts list to open the [details panel](index.md#the-details-panel) under the list. Its first line
+names the part, its manufacturer and description, says when it is archived or at the end of its
+[lifecycle](#lifecycle-status), and has the tabs and the buttons. A number beside a tab says how many entries it has.
 
-- **Attributes** — all attribute values recorded for the part. A value of an attribute that was created while the page was open is listed too, for a moment under the name **New attribute**.
-- **Locations and stock** — current stock quantity per storage location, plus a button to record a new movement. Only locations with a non-zero quantity are listed; if the part has no stock anywhere, an empty-state message is shown instead. Requires Inventory read access.
-- **Supplier prices** — the part's price list: per supplier, its quantity breaks, currency and the date they were recorded. See [Supplier Prices](#supplier-prices).
-- **Purchase Orders** — all purchase order lines that reference this part, ordered by date descending (most recent first), up to 50 rows. Shows order reference, supplier, status (Draft / Ordered / Received / Closed / Cancelled), order date, quantity, and unit price with currency. An **Add to PO** button below the table opens a quick-add dialog. Requires Purchase Orders read access; the button additionally requires Purchase Orders write access.
-- **Movement history** — the 50 most recent inventory entries (receipts, issues, transfers, adjustments). Each entry is shown across separate **Type**, **Qty**, **From**, **To**, **Condition**, **Reason**, **Unit cost**, **Note**, **Date**, **Author**, **Exchange rate** and **Source** columns, which you can sort, resize, reorder, and toggle via **Configure list**. **Date** is the day the movement happened and the list goes by it, newest first; one entered later, such as an [old delivery](purchasing.md#entering-past-purchases), also says when it was entered. **Condition** is that of the [pieces moved](inventory.md#condition-of-stock), and shows both where the movement changed it; **Reason** is set on adjustments only ([adjustment reasons](inventory.md#adjustment-reasons)); **Unit cost** is what a movement that brought stock in is valued at, marked **(average)** when it was taken from the average cost ([what a movement costs](inventory.md#what-a-movement-costs)); **Source** links to the purchase order whose receipt booked the movement, or to the build whose assembly or output it is, and is empty for movements recorded by hand or by a stock-take (and for those booked before movements recorded their source); the **Adjustment reason** filter above the list shows only the latest 50 adjustments made for one reason. Requires Inventory read access.
-- **Shopping Lists** — all shopping lists that currently contain this part, ordered alphabetically by list name. Shows list name (click to open that list), quantity requested, and notes. An **Add to shopping list** button below the table opens a quick-add dialog. Requires Shopping Lists read access; the button additionally requires Shopping Lists write access.
-- **Builds** — all builds that currently have this part allocated (build in Allocating state) or reserved (build in Started / In Progress state, from unassembled designator assignments), ordered by creation date descending. Shows build reference (design name, revision, target quantity; click to open that build), state, and quantity allocated and/or reserved. Requires Builds read access.
-- **In Production** — all Started or In Progress builds whose output is this part, ordered by creation date descending. Shows build reference (design name, revision, target quantity; click to open that build), state, and quantity being produced. Only shown when this part is a design output and at least one such build is active. Requires Builds read access.
+- **Details** — the description, the **Balance**, the minimum stock, the lifecycle status and the replacements where the part has them, and beside each other:
+  - **Attributes** — all attribute values recorded for the part. A value of an attribute that was created while the page was open is listed too, for a moment under the name **New attribute**.
+  - **Supplier prices** — the part's price list: per supplier, its quantity breaks, currency and the date they were recorded. See [Supplier Prices](#supplier-prices).
+- **Stock** — current stock quantity per storage location, and per [condition](inventory.md#condition-of-stock) when any is recorded. Only locations with a non-zero quantity are listed; if the part has no stock anywhere, an empty-state message is shown instead. Requires Inventory read access.
+- **Purchase Orders** — all purchase order lines that reference this part, ordered by date descending (most recent first), up to 50 rows. Shows order reference, supplier, status (Draft / Ordered / Received / Closed / Cancelled), order date, quantity, and unit price with currency. Requires Purchase Orders read access.
+- **Shopping Lists** — all shopping lists that currently contain this part, ordered alphabetically by list name. Shows list name (click to open that list), quantity requested, and notes. Requires Shopping Lists read access.
+- **Builds** — two tables, each shown when it has entries. Requires Builds read access.
+  - **Allocated or reserved** — all builds that currently have this part allocated (build in Allocating state) or reserved (build in Started / In Progress state, from unassembled designator assignments), ordered by creation date descending. Shows build reference (design name, revision, target quantity; click to open that build), state, and quantity allocated and/or reserved.
+  - **In Production** — all Started or In Progress builds whose output is this part, ordered by creation date descending. Shows build reference (design name, revision, target quantity; click to open that build), state, and quantity being produced. Only shown when this part is a design output and at least one such build is active.
+
+The buttons are **Add movement** (Inventory write access), **Add to PO** (Purchase Orders write access) and **Edit**. The **⋯** menu has the rest:
+
+- **Add to shopping list** — requires Shopping Lists write access.
+- **View movement history** — the 50 most recent inventory entries (receipts, issues, transfers, adjustments). Each entry is shown across separate **Type**, **Qty**, **From**, **To**, **Condition**, **Reason**, **Unit cost**, **Note**, **Date**, **Author**, **Exchange rate** and **Source** columns, which you can sort, resize, reorder, and toggle via **Configure list**. **Date** is the day the movement happened and the list goes by it, newest first; one entered later, such as an [old delivery](purchasing.md#entering-past-purchases), also says when it was entered. **Condition** is that of the [pieces moved](inventory.md#condition-of-stock), and shows both where the movement changed it; **Reason** is set on adjustments only ([adjustment reasons](inventory.md#adjustment-reasons)); **Unit cost** is what a movement that brought stock in is valued at, marked **(average)** when it was taken from the average cost ([what a movement costs](inventory.md#what-a-movement-costs)); **Source** links to the purchase order whose receipt booked the movement, or to the build whose assembly or output it is, and is empty for movements recorded by hand or by a stock-take (and for those booked before movements recorded their source); the **Adjustment reason** filter above the list shows only the latest 50 adjustments made for one reason. Requires Inventory read access.
+- **Archive** (or **Unarchive**) and **Delete**, the same as in the part's row.
 
 ### Supplier Prices
 
@@ -365,11 +374,11 @@ Prices come in two ways:
   the parts it names, under the supplier **DigiKey**. A product is your part when it has the part's
   catalog number and its manufacturer: the same name, or a DigiKey manufacturer you matched to it when
   adding parts. When only other manufacturers have a product with that number, no DigiKey price is
-  saved, so a part can stay without one. Opening a part also asks DigiKey for that
+  saved, so a part can stay without one. Opening a part on its **Details** tab also asks DigiKey for that
   part's prices, once it has been open for a moment, and so does **Refresh prices**, but at most once a day per part: within 24 hours
   of the last ask the stored prices are shown as they are. Only members who may add parts make
   DigiKey be asked. Prices are in the currency DigiKey answers in.
-- **From TME.** When TME is set up, opening a part (or **Refresh prices**) also asks TME, on the
+- **From TME.** When TME is set up, opening a part on that tab (or **Refresh prices**) also asks TME, on the
   same terms: at most once a day per part, and only by members who may add parts. A part already
   priced by TME is asked for by the TME symbol it was priced by. Otherwise OSO searches TME for the
   part's catalog number and takes the TME product that is the part: the one whose TME symbol is that
@@ -402,7 +411,7 @@ On success a toast confirms the action and the PO history section refreshes auto
 
 ### Quick-Add To Shopping List
 
-From either the row action button (visible in each part row when you have Shopping Lists write access) or the **Add to shopping list** button in the detail panel, you can add the part to a shopping list without leaving the parts list.
+From either the row action button (visible in each part row when you have Shopping Lists write access) or **Add to shopping list** in the detail panel's **⋯** menu, you can add the part to a shopping list without leaving the parts list.
 
 The dialog lets you:
 - Choose an existing shopping list from a list (displayed as name and item count). If the part is already on the selected list on a line not yet put on an order, the quantity is added to that line rather than creating a duplicate. A line already on a purchase order is left as it is: the part gets a new line, which counts as **Planned** and can be put on an order.
@@ -410,7 +419,7 @@ The dialog lets you:
 - Or switch to **Create new shopping list** mode: enter a list name. The list is created and the part is added in one step.
 - Enter the **Quantity** to add and optionally a **Notes** field (shown when adding to an existing list). The quantity is a number above zero with a decimal point (`1.5`, not `1,5`), whole unless the part is divisible.
 
-On success a toast confirms the action and the Shopping Lists section in the detail panel refreshes automatically.
+On success a toast confirms the action and the **Shopping Lists** tab in the detail panel refreshes automatically.
 
 ## Organize Your Category Structure
 

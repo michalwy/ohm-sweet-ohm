@@ -15,7 +15,7 @@ Shopping list items can also be added directly from a Design's **Shortage analys
 
 1. Open **Shopping Lists** from the sidebar.
 2. Click **New list**, enter a name and optional notes, and save.
-3. Click a list row to open the [details panel](index.md#the-details-panel) under the list. Use the **Edit** icon button in the row to rename a list or update its notes, and **Delete** in the row's **⋯** menu to remove it.
+3. Click a list row to open the [details panel](index.md#the-details-panel) under the list. Use **Edit**, in the row or in the panel, to rename a list or update its notes, and **Delete** in the **⋯** menu of either to remove it.
 
 ### Adding Items To A List
 
@@ -301,15 +301,15 @@ Only the order's **notes**, the **supplier order number** and the **platform** c
 
 ### Reverting An Order To Draft
 
-If you need to make changes after marking an order as ordered, click **Revert to draft** in the detail panel. This moves the order back to **Draft** status, clears the recorded order date, and returns the on-order quantities to planned. An order with anything received cannot be reverted, and the button is not shown.
+If you need to make changes after marking an order as ordered, click **Revert to draft** in the **⋯** menu of the detail panel. This moves the order back to **Draft** status, clears the recorded order date, and returns the on-order quantities to planned. An order with anything received cannot be reverted, and the button is not shown.
 
 ### Closing An Order Short
 
-When a supplier will not deliver the rest of an order (a line was cancelled, or out of stock for good), click **Close order** in the detail panel of an ordered order that has anything received. The order ends with what was delivered: whatever was not delivered leaves the **On order** column in the parts list, nothing more can be received, and the order shows as **Closed**, with its received quantities. A closed order is final, like a received one: it cannot be reverted or deleted, and only its [notes, supplier order number and platform](#once-anything-is-received) can still be edited; only a [return for a replacement](#returning-items-to-the-supplier) opens it again. Its additional costs stay booked only for what was received ([Additional costs](#additional-costs-shipping-customs-handling)).
+When a supplier will not deliver the rest of an order (a line was cancelled, or out of stock for good), click **Close order** in the **⋯** menu of the detail panel of an ordered order that has anything received. The order ends with what was delivered: whatever was not delivered leaves the **On order** column in the parts list, nothing more can be received, and the order shows as **Closed**, with its received quantities. A closed order is final, like a received one: it cannot be reverted or deleted, and only its [notes, supplier order number and platform](#once-anything-is-received) can still be edited; only a [return for a replacement](#returning-items-to-the-supplier) opens it again. Its additional costs stay booked only for what was received ([Additional costs](#additional-costs-shipping-customs-handling)).
 
 ### Cancelling An Order
 
-An ordered order with nothing received yet can be cancelled with **Cancel order** in the detail panel. Its whole quantity leaves **On order** and the order shows as **Cancelled**; it cannot be received or edited afterwards, but it can still be deleted. Once anything is received, the order can only be closed. To change an order rather than abandon it, [revert it to draft](#reverting-an-order-to-draft) instead.
+An ordered order with nothing received yet can be cancelled with **Cancel order** in the **⋯** menu of the detail panel. Its whole quantity leaves **On order** and the order shows as **Cancelled**; it cannot be received or edited afterwards, but it can still be deleted. Once anything is received, the order can only be closed. To change an order rather than abandon it, [revert it to draft](#reverting-an-order-to-draft) instead.
 
 **Shopping list items on cancel and on close.** Cancelling an order hands its shopping list items back, exactly as deleting it does: they count as **Planned** again with their own quantity, lose their **On order** badge, and can be converted to an order again. The cancelled order keeps its lines for the record. Closing an order short does not: its shopping list items stay on the closed order, and what was not delivered is not put back on any list. If you still need it, add it to a list again.
 
@@ -317,7 +317,7 @@ The order list can be filtered by every status: Draft, Ordered, Received, Closed
 
 ### Deleting An Order
 
-Draft orders, ordered orders with nothing received yet, and cancelled orders can be deleted with **Delete** in the row's **⋯** menu in the order list. An order with anything received cannot be deleted.
+Draft orders, ordered orders with nothing received yet, and cancelled orders can be deleted with **Delete** in the **⋯** menu of the order's row or of its detail panel. An order with anything received cannot be deleted.
 
 Deleting a draft order takes its items out of the **Planned** column in the parts list; deleting an ordered order takes them out of **On order** (a cancelled one has already left it). Shopping list items that the order's items came from count as **Planned** again, with the shopping list item's quantity, since those shopping list items still exist.
 

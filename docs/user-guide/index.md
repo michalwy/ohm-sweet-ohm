@@ -92,6 +92,12 @@ have room for their columns.
   keyboard.
 - **Go through the list with the arrow keys.** While the panel is open, **↑**, **↓**, **Home** and **End** in
   the list also show the record they move to. While it is closed they only move.
+- **Its first line** names the record and its state. On the right are the buttons used most, the one that
+  matters most now last and in colour; the rest is in the **⋯** menu, with **Archive** and **Delete**.
+- **Tabs** divide what is in a record with a lot to show, today a part; a number beside a name says how many
+  entries the tab has. Your browser remembers for each list the tab you chose last, so the next record opens
+  on the same one. With the keyboard, **←**, **→**, **Home** and **End** go from tab to tab. A tab you have no
+  permission for is not there.
 - **Change its height** by dragging its upper edge. The list always keeps a few rows and the panel its
   first lines. Your browser remembers the height for each list; in a lower window the panel is lower, and
   gets its height back with the window.

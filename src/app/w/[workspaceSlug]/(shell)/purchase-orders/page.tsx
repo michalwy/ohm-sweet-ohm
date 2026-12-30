@@ -17,6 +17,7 @@ const copy = {
   ...partLifecycleCopy,
   newOrder: "New order",
   newOrderTitle: "New purchase order",
+  editOrder: "Edit order",
   editOrderTitle: "Edit purchase order",
   supplier: "Supplier",
   chooseSupplier: "Choose a supplier",

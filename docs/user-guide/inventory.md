@@ -87,7 +87,7 @@ Click a location in the **Locations** tree to open its [details panel](index.md#
 under the list. **Stored parts** lists every
 part with non-zero stock held directly in that location, showing the part's catalog number (with a
 link to the part), manufacturer and description, and its **Stock** and **Available** quantities
-there — the same per-location figures as the part's **Locations and stock** table.
+there — the same per-location figures as the part's **Stock** tab.
 
 Turn on **Include sublocations** to also list stock held anywhere below the location. Each part then
 gets one row per location that holds it, with a **Location** column giving the path below the opened
@@ -95,13 +95,15 @@ location (for example `Drawer 1 / Bin 3`); stock held directly in the opened loc
 first. This is how you see the contents of an organizational location, which never holds stock
 itself.
 
+**Add child**, **Edit** and, in the **⋯** menu, **Delete** do the same as in the location's row.
+
 The panel needs permission to read inventory. The selected location is kept in the page URL, so the
 view can be bookmarked or shared.
 
 ## Stock-take of a Location
 
 To count a whole drawer or bin at once, open the location in the **Locations** tree and choose
-**Stock-take** above its stored parts. It is offered for a location that holds stock and is not
+**Stock-take** in the first line of its details panel. It is offered for a location that holds stock and is not
 archived, to members who may record stock movements.
 
 The dialog lists every part recorded directly in the location with its **Recorded** quantity and a
@@ -278,7 +280,7 @@ Stock is never negative, at any location or in total: no movement may take more 
 
 The parts list has optional **Reserved**, **Allocated**, and **Available** columns (enable them from *Configure list*); **Allocated** is a soft, informational reservation that does not reduce Available. All three columns support sorting with cursor-based pagination so they work efficiently across large datasets. When a build is **started**, its parts are reserved; assembling a designator consumes the reserved parts via an issue movement; cancelling a started build releases the remaining reservation. See [Builds](builds.md) for the full flow.
 
-The part detail panel's **Locations and stock** table shows both figures per location: **Stock** (raw on-hand quantity at that location) and **Available** (that location's stock minus any hard reservation a started build is currently holding against it there). Use **Available** when deciding where to draw stock from — a location can show non-zero **Stock** but zero **Available** if another build has already reserved it. The build allocation editor (see [Builds](builds.md)) narrows its source-location picker to this same per-location **Available** figure.
+The **Stock** tab of the part's details panel shows both figures per location: **Stock** (raw on-hand quantity at that location) and **Available** (that location's stock minus any hard reservation a started build is currently holding against it there). Use **Available** when deciding where to draw stock from — a location can show non-zero **Stock** but zero **Available** if another build has already reserved it. The build allocation editor (see [Builds](builds.md)) narrows its source-location picker to this same per-location **Available** figure.
 
 If a **transfer** moves stock that a started build has reserved at the source location, OSO moves just enough of that reservation to the destination location along with it, so the source location's **Available** never goes negative and the reservation still points at real stock.
 

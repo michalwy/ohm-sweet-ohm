@@ -8,7 +8,7 @@ import {
 } from "react";
 import { StockConditionSelect } from "@/app/stock-condition-select";
 import { Tooltip } from "@/app/floating";
-import { RowActionsMenu } from "@/app/row-actions-menu";
+import { RowActionsMenu, type RowAction } from "@/app/row-actions-menu";
 import { FilterBar } from "@/app/list-filter-bar";
 import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
@@ -87,7 +87,13 @@ import {
 } from "@/app/list-table-config";
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
-import { DetailColumns, DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
+import {
+  DetailColumns,
+  DetailPanel,
+  ListSection,
+  ListWithDetails,
+  type DetailPanelAction
+} from "@/app/detail-panel";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { EmptyCell } from "@/app/list-table-cell";
 import { DateDisplay } from "@/app/date-display";
@@ -374,6 +380,7 @@ function InlineLineTotalCell({
 type Copy = PartLifecycleCopy & {
   newOrder: string;
   newOrderTitle: string;
+  editOrder: string;
   editOrderTitle: string;
   supplier: string;
   chooseSupplier: string;
@@ -704,6 +711,9 @@ function SupplierFilterControl({
 
 const columnHelper = createColumnHelper<PurchaseOrderSummary>();
 
+/** An order as the list has it, or as the panel does when it is not on the loaded part of the list. */
+type ShownOrder = PurchaseOrderSummary | PurchaseOrderDetail;
+
 export function PurchaseOrdersClient({
   canWrite,
   copy,
@@ -728,8 +738,8 @@ export function PurchaseOrdersClient({
   );
   const [orderDialogMode, setOrderDialogMode] = useState<"edit" | null>(null);
   const [createOrderDialogOpen, setCreateOrderDialogOpen] = useState(false);
-  const [editingOrder, setEditingOrder] = useState<PurchaseOrderSummary | null>(null);
-  const [orderPendingDelete, setOrderPendingDelete] = useState<PurchaseOrderSummary | null>(null);
+  const [editingOrder, setEditingOrder] = useState<ShownOrder | null>(null);
+  const [orderPendingDelete, setOrderPendingDelete] = useState<ShownOrder | null>(null);
   // The "Mark as ordered" window while it is open: its order date, and the text it was filled in with.
   const [markOrderedForm, setMarkOrderedForm] = useState<{ prefilled: string; orderedAt: string; error: string } | null>(null);
   const [revertToDraftPending, setRevertToDraftPending] = useState(false);
@@ -1268,7 +1278,7 @@ export function PurchaseOrdersClient({
     setCreateOrderDialogOpen(false);
   }
 
-  function openEditOrderDialog(order: PurchaseOrderSummary) {
+  function openEditOrderDialog(order: ShownOrder) {
     setEditingOrder(order);
     setOrderDialogMode("edit");
     setOrderFormErrors({});
@@ -1688,10 +1698,87 @@ export function PurchaseOrdersClient({
     return copy.statusReceived;
   }
 
+  function isOrderDeleteDisabled(order: ShownOrder) {
+    return (
+      !canWrite ||
+      order.status === "RECEIVED" ||
+      order.status === "CLOSED" ||
+      order.lockedAfterReceipt ||
+      deleteOrderMutation.isPending
+    );
+  }
+
   function statusBadgeClass(status: PurchaseOrderStatusValue) {
     if (status === "DRAFT" || status === "CANCELLED") return "bg-[var(--color-bg-muted)] text-[var(--color-text-secondary)]";
     if (status === "ORDERED") return "bg-amber-100 text-amber-800";
     return "bg-[var(--color-success-soft)] text-[var(--color-success)]";
+  }
+
+  /** What the panel's header offers for an order in its state; the next step of the order is the main one. */
+  function getOrderActions(order: ShownOrder) {
+    const editOrder: DetailPanelAction = {
+      label: copy.editOrder,
+      disabled: !canWrite,
+      onSelect: () => openEditOrderDialog(order)
+    };
+    const deleteOrder: RowAction = {
+      icon: "delete",
+      label: copy.delete,
+      destructive: true,
+      disabled: isOrderDeleteDisabled(order),
+      onSelect: () => setOrderPendingDelete(order)
+    };
+
+    if (order.status === "CANCELLED") {
+      return { menuActions: [deleteOrder] };
+    }
+
+    // The steps need the order's items, which come after its header.
+    if (detail?.status === "DRAFT") {
+      const markOrdered: DetailPanelAction = {
+        label: copy.markOrdered,
+        disabled: !canWrite || detailItems.length === 0,
+        onSelect: () => {
+          const now = toOrderDateFieldValue(new Date());
+          setMarkOrderedForm({ prefilled: now, orderedAt: now, error: "" });
+          window.requestAnimationFrame(() => openDialog(markOrderedDialogRef.current));
+        }
+      };
+      return { actions: [markOrdered], mainAction: editOrder, menuActions: [deleteOrder] };
+    }
+
+    if (detail?.status === "ORDERED") {
+      const receiveItems: DetailPanelAction = {
+        label: copy.receiveItems,
+        disabled: !canWrite || assignableLocations.length === 0,
+        onSelect: openReceiveDialog
+      };
+      const endOrder: RowAction = {
+        label: detailLocked ? copy.closeOrder : copy.cancelOrder,
+        disabled: !canWrite,
+        onSelect: () => {
+          // Once anything is received the order can only be closed; before, only cancelled (#408).
+          setEndOrderMode(detailLocked ? "close" : "cancel");
+          window.requestAnimationFrame(() => openDialog(endOrderDialogRef.current));
+        }
+      };
+      const revertToDraft: RowAction = {
+        label: copy.revertToDraft,
+        disabled: !canWrite,
+        onSelect: () => {
+          setRevertToDraftPending(true);
+          window.requestAnimationFrame(() => openDialog(revertToDraftDialogRef.current));
+        }
+      };
+      const canReceive = unreceived.length > 0;
+      return {
+        actions: canReceive ? [editOrder] : [],
+        mainAction: canReceive ? receiveItems : editOrder,
+        menuActions: [endOrder, ...(detailLocked ? [] : [revertToDraft]), deleteOrder]
+      };
+    }
+
+    return { mainAction: editOrder, menuActions: [deleteOrder] };
   }
 
   // --- TanStack Table ---
@@ -1900,12 +1987,7 @@ export function PurchaseOrdersClient({
                   icon: "delete",
                   label: copy.delete,
                   destructive: true,
-                  disabled:
-                    !canWrite ||
-                    row.original.status === "RECEIVED" ||
-                    row.original.status === "CLOSED" ||
-                    row.original.lockedAfterReceipt ||
-                    deleteOrderMutation.isPending,
+                  disabled: isOrderDeleteDisabled(row.original),
                   onSelect: () => setOrderPendingDelete(row.original)
                 }
               ]}
@@ -2030,69 +2112,18 @@ export function PurchaseOrdersClient({
           return (
         <DetailPanel
             closeLabel={copy.close}
-            subtitle={panelOrder.orderNumber ?? undefined}
-            title={panelOrder.supplierName}
-            storageKey={`oso:purchase-orders-details-panel-height:${workspaceSlug}`}
-            onClose={closeOrderDetails}
-          >
-            {/* Status + actions */}
-            <div className="flex flex-wrap items-center gap-2">
+            {...getOrderActions(panelOrder)}
+            listKey="purchase-orders"
+            state={
               <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusBadgeClass(panelOrder.status)}`}>
                 {statusLabel(panelOrder.status)}
               </span>
-              {detail?.status === "DRAFT" ? (
-                <button
-                  className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                  type="button"
-                  disabled={!canWrite || detailItems.length === 0}
-                  onClick={() => {
-                    const now = toOrderDateFieldValue(new Date());
-                    setMarkOrderedForm({ prefilled: now, orderedAt: now, error: "" });
-                    window.requestAnimationFrame(() => openDialog(markOrderedDialogRef.current));
-                  }}
-                >
-                  {copy.markOrdered}
-                </button>
-              ) : null}
-              {detail?.status === "ORDERED" && unreceived.length > 0 ? (
-                <button
-                  className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                  type="button"
-                  disabled={!canWrite || assignableLocations.length === 0}
-                  onClick={openReceiveDialog}
-                >
-                  {copy.receiveItems}
-                </button>
-              ) : null}
-              {detail?.status === "ORDERED" ? (
-                <button
-                  className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                  type="button"
-                  disabled={!canWrite}
-                  onClick={() => {
-                    // Once anything is received the order can only be closed; before, only cancelled (#408).
-                    setEndOrderMode(detailLocked ? "close" : "cancel");
-                    window.requestAnimationFrame(() => openDialog(endOrderDialogRef.current));
-                  }}
-                >
-                  {detailLocked ? copy.closeOrder : copy.cancelOrder}
-                </button>
-              ) : null}
-              {detail?.status === "ORDERED" && !detailLocked ? (
-                <button
-                  className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                  type="button"
-                  disabled={!canWrite}
-                  onClick={() => {
-                    setRevertToDraftPending(true);
-                    window.requestAnimationFrame(() => openDialog(revertToDraftDialogRef.current));
-                  }}
-                >
-                  {copy.revertToDraft}
-                </button>
-              ) : null}
-            </div>
-
+            }
+            subtitle={panelOrder.orderNumber ?? undefined}
+            title={panelOrder.supplierName}
+            workspaceSlug={workspaceSlug}
+            onClose={closeOrderDetails}
+          >
             {/* Items section */}
             <section className="grid gap-2">
               <div className="flex items-center justify-between">
@@ -2108,7 +2139,7 @@ export function PurchaseOrdersClient({
                       {copy.multiAdd.pickerTitle}
                     </button>
                     <button
-                      className="inline-flex min-h-8 items-center rounded-md bg-[var(--color-accent)] px-3 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
                       type="button"
                       disabled={!canWrite}
                       onClick={openCreateItemDialog}

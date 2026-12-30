@@ -1,18 +1,27 @@
 "use client";
 
-import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode
+} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import {
+  detailPanelStorageKey,
+  getActiveTab,
   getDetailPanelHeight,
   isFieldBeingEdited,
   isPanelCloseKey,
+  nextTabIndex,
   parseStoredPanelHeight
 } from "@/app/detail-panel-layout";
 import { Tooltip } from "@/app/floating";
+import { RowActionsMenu, type RowAction } from "@/app/row-actions-menu";
 
-// The details panel of a list lies under it, full width (#800). Everything about its place is here:
-// the height and its limits, the full size and the keys. A page gives the record and what is in it.
+// The details panel of a list lies under it, full width (#800), with one header for all of them (#801).
+// Everything about its place is here: the height and its limits, the full size, the tabs and the keys.
+// A page gives the record, what can be done with it and what is in it.
 
 const copy = {
   resize: "Resize details panel",
@@ -20,8 +29,12 @@ const copy = {
   restoreSize: "Show the list again"
 };
 
-const headerButtonClassName =
-  "inline-flex min-h-8 min-w-8 items-center justify-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2";
+const buttonClassName =
+  "inline-flex min-h-8 min-w-8 items-center justify-center whitespace-nowrap rounded-md border py-1 text-sm transition focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed";
+const plainButtonClassName = `${buttonClassName} border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] font-medium text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]`;
+const mainButtonClassName = `${buttonClassName} border-transparent bg-[var(--color-accent)] font-semibold text-white hover:brightness-95 disabled:opacity-60`;
+
+const contentClassName = "grid grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4";
 
 /**
  * The page area that a list and its details panel share. Its children are one `ListSection`, the
@@ -60,30 +73,140 @@ export function DetailColumns({ children }: { children: ReactNode }) {
   );
 }
 
-type DetailPanelProps = {
-  /** Where this browser keeps the height somebody dragged, one key for each list. */
-  storageKey: string;
-  title: ReactNode;
-  subtitle?: ReactNode;
-  closeLabel: string;
-  onClose: () => void;
-  children: ReactNode;
+/** What a section or a tab says in place of its rows: that they load, that there are none, that it failed. */
+export function DetailMessage({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
+      {children}
+    </p>
+  );
+}
+
+export type DetailPanelTab = {
+  id: string;
+  label: string;
+  /** Number of entries in it; left out where there is none, or while it loads. */
+  count?: number;
+  /** The content is one table that reaches the panel's edges. */
+  flush?: boolean;
+  content: ReactNode;
 };
 
+export type DetailPanelAction = {
+  label: string;
+  disabled?: boolean;
+  onSelect: () => void;
+};
+
+export type DetailPanelProps = {
+  /** Names the list in what this browser remembers for its panel: the height and the tab. */
+  listKey: string;
+  workspaceSlug: string;
+  title: ReactNode;
+  /** Cut to one line; put a text that matters into the content too. */
+  subtitle?: string;
+  /** The record's state, as a badge beside its name. */
+  state?: ReactNode;
+  /** The actions used most, as buttons in this order. */
+  actions?: DetailPanelAction[];
+  /** The one action that matters most now, always the last button, in the accent colour. */
+  mainAction?: DetailPanelAction;
+  /** The rest, in the "⋯" menu; archive and delete always go there. */
+  menuActions?: RowAction[];
+  closeLabel: string;
+  onClose: () => void;
+} & (
+  | {
+      /** Only those the person may see. */
+      tabs: DetailPanelTab[];
+      children?: undefined;
+    }
+  | { tabs?: undefined; children: ReactNode }
+);
+
+/** The tabs of a panel: arrow keys, Home and End choose, and one of them is a stop for Tab. */
+function DetailTabs({
+  activeId,
+  idPrefix,
+  tabs,
+  onChoose
+}: {
+  activeId: string | undefined;
+  idPrefix: string;
+  tabs: DetailPanelTab[];
+  onChoose: (id: string) => void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  function handleKeyDown(event: ReactKeyboardEvent, index: number) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const next = nextTabIndex(event.key, index, tabs.length);
+    const nextTab = next === null ? undefined : tabs[next];
+    if (next === null || !nextTab) return;
+
+    event.preventDefault();
+    listRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+    onChoose(nextTab.id);
+  }
+
+  return (
+    <div ref={listRef} className="-mb-px flex self-stretch" role="tablist">
+      {tabs.map((tab, index) => {
+        const isActive = tab.id === activeId;
+        return (
+          <button
+            key={tab.id}
+            aria-controls={isActive ? `${idPrefix}-panel` : undefined}
+            aria-selected={isActive}
+            className={`inline-flex min-h-12 items-center gap-2 whitespace-nowrap border-b-2 px-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring-strong)] ${
+              isActive
+                ? "border-[var(--color-accent)] text-[var(--color-text-primary)]"
+                : "border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
+            }`}
+            id={`${idPrefix}-tab-${tab.id}`}
+            role="tab"
+            tabIndex={isActive ? 0 : -1}
+            type="button"
+            onClick={() => onChoose(tab.id)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
+          >
+            {tab.label}
+            {tab.count === undefined ? null : (
+              <span className="font-normal tabular-nums text-[var(--color-text-muted)]">{tab.count}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function DetailPanel({
-  storageKey,
+  listKey,
+  workspaceSlug,
   title,
   subtitle,
+  state,
+  actions = [],
+  mainAction,
+  menuActions = [],
   closeLabel,
   onClose,
+  tabs,
   children
 }: DetailPanelProps) {
+  const idPrefix = useId();
   const panelRef = useRef<HTMLElement>(null);
   const dragStartRef = useRef<{ pointerY: number; height: number } | null>(null);
   // The height the list and the panel share, null until it is measured.
   const [available, setAvailable] = useState<number | null>(null);
   const [wantedHeight, setWantedHeight] = useState<number | null>(null);
   const [isFullSize, setIsFullSize] = useState(false);
+  const [chosenTabId, setChosenTabId] = useState<string | null>(null);
+
+  const heightKey = detailPanelStorageKey(listKey, "height", workspaceSlug);
+  const tabKey = detailPanelStorageKey(listKey, "tab", workspaceSlug);
+  const activeTab = tabs ? getActiveTab(tabs, chosenTabId) : undefined;
 
   const height = available === null ? null : getDetailPanelHeight(available, wantedHeight);
 
@@ -93,12 +216,13 @@ export function DetailPanel({
 
     const observer = new ResizeObserver(() => setAvailable(container.clientHeight));
     observer.observe(container);
-    // Before the first paint, so the panel does not jump to its height.
+    // Before the first paint, so the panel jumps neither to its height nor to its tab.
     setAvailable(container.clientHeight);
-    setWantedHeight(parseStoredPanelHeight(window.localStorage.getItem(storageKey)));
+    setWantedHeight(parseStoredPanelHeight(window.localStorage.getItem(heightKey)));
+    setChosenTabId(window.localStorage.getItem(tabKey));
 
     return () => observer.disconnect();
-  }, [storageKey]);
+  }, [heightKey, tabKey]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -144,8 +268,13 @@ export function DetailPanel({
     // Only a drag is remembered: a height cut to a low window comes back with the window.
     if (nextHeight !== null && moved) {
       setWantedHeight(nextHeight);
-      window.localStorage.setItem(storageKey, String(nextHeight));
+      window.localStorage.setItem(heightKey, String(nextHeight));
     }
+  }
+
+  function chooseTab(id: string) {
+    setChosenTabId(id);
+    window.localStorage.setItem(tabKey, id);
   }
 
   const sizeLabel = isFullSize ? copy.restoreSize : copy.fullSize;
@@ -176,42 +305,94 @@ export function DetailPanel({
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-sm">
-        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--color-border)] px-4 py-2">
-          <div className="flex min-w-0 flex-1 items-baseline gap-3">
-            <div className="min-w-0 max-w-[60%] shrink-0 break-words text-sm font-semibold text-[var(--color-text-primary)]">{title}</div>
-            {subtitle ? (
-              <div className="min-w-0 break-words text-sm text-[var(--color-text-secondary)]">{subtitle}</div>
-            ) : null}
-          </div>
-          <Tooltip label={sizeLabel}>
-            <button
-              aria-label={sizeLabel}
-              className={headerButtonClassName}
-              type="button"
-              onClick={() => setIsFullSize((current) => !current)}
+        {/* One line; only in a window too narrow for all of it do the tabs or the buttons take another. */}
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 border-b border-[var(--color-border)] px-4">
+          <div className="flex min-h-12 min-w-0 flex-1 basis-40 items-center gap-2 text-sm">
+            <span
+              className="min-w-0 truncate font-semibold text-[var(--color-text-primary)]"
+              title={typeof title === "string" ? title : undefined}
             >
-              <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 20 20">
-                <path
-                  d={
-                    isFullSize
-                      ? "M8.5 3.5v5h-5M8.5 8.5l-5-5M11.5 16.5v-5h5M11.5 11.5l5 5"
-                      : "M11.5 3.5h5v5M16.5 3.5l-5.5 5.5M8.5 16.5h-5v-5M3.5 16.5 9 11"
-                  }
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="1.5"
-                />
-              </svg>
-            </button>
-          </Tooltip>
-          <Tooltip label={closeLabel}>
-            <button aria-label={closeLabel} className={headerButtonClassName} type="button" onClick={onClose}>
-              ×
-            </button>
-          </Tooltip>
+              {title}
+            </span>
+            {subtitle ? (
+              // Gives way before the name does.
+              <span className="min-w-0 shrink-[999] truncate text-[var(--color-text-secondary)]" title={subtitle}>
+                {subtitle}
+              </span>
+            ) : null}
+            {state ? <span className="inline-flex shrink-0 items-center gap-2">{state}</span> : null}
+          </div>
+          {tabs ? (
+            <DetailTabs activeId={activeTab?.id} idPrefix={idPrefix} tabs={tabs} onChoose={chooseTab} />
+          ) : null}
+          <div className="ml-auto flex items-center gap-2 py-2">
+            {actions.map((action) => (
+              <button
+                key={action.label}
+                className={`${plainButtonClassName} px-3`}
+                disabled={action.disabled}
+                type="button"
+                onClick={action.onSelect}
+              >
+                {action.label}
+              </button>
+            ))}
+            {mainAction ? (
+              <button
+                className={`${mainButtonClassName} px-3`}
+                disabled={mainAction.disabled}
+                type="button"
+                onClick={mainAction.onSelect}
+              >
+                {mainAction.label}
+              </button>
+            ) : null}
+            {menuActions.length > 0 ? <RowActionsMenu actions={menuActions} /> : null}
+            <Tooltip label={sizeLabel}>
+              <button
+                aria-label={sizeLabel}
+                className={`${plainButtonClassName} px-2`}
+                type="button"
+                onClick={() => setIsFullSize((current) => !current)}
+              >
+                <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 20 20">
+                  <path
+                    d={
+                      isFullSize
+                        ? "M8.5 3.5v5h-5M8.5 8.5l-5-5M11.5 16.5v-5h5M11.5 11.5l5 5"
+                        : "M11.5 3.5h5v5M16.5 3.5l-5.5 5.5M8.5 16.5h-5v-5M3.5 16.5 9 11"
+                    }
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="1.5"
+                  />
+                </svg>
+              </button>
+            </Tooltip>
+            <Tooltip label={closeLabel}>
+              <button aria-label={closeLabel} className={`${plainButtonClassName} px-2`} type="button" onClick={onClose}>
+                ×
+              </button>
+            </Tooltip>
+          </div>
         </div>
-        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto px-4 py-4">{children}</div>
+        {activeTab ? (
+          <div
+            key={activeTab.id}
+            aria-labelledby={`${idPrefix}-tab-${activeTab.id}`}
+            className={`min-h-0 overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring-strong)] ${
+              activeTab.flush ? "" : contentClassName
+            }`}
+            id={`${idPrefix}-panel`}
+            role="tabpanel"
+            tabIndex={0}
+          >
+            {activeTab.content}
+          </div>
+        ) : (
+          <div className={`min-h-0 overflow-y-auto ${contentClassName}`}>{children}</div>
+        )}
       </div>
     </aside>
   );

@@ -28,7 +28,7 @@ import {
 import { getPartProductionBuildsForWorkspace } from "@/server/builds/buildActions";
 import type { PartProductionBuildItem } from "@/server/builds/builds";
 import { BuildLink } from "@/app/entity-links";
-import { BUILD_STATE_BADGE_CLASS } from "@/app/builds-client";
+import { BUILD_STATE_BADGE_CLASS } from "@/app/build-state-badge";
 import type { DesignSummary } from "@/server/designs/designs";
 import {
   createBomLineItemAction,
@@ -612,6 +612,7 @@ export function DesignsClient({
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["designs", workspaceSlug] });
+      void queryClient.invalidateQueries({ queryKey: ["design-detail", workspaceSlug] });
       closeDialog(designDialogRef.current);
       setToastMessages((prev) => [
         ...prev,
@@ -791,9 +792,25 @@ export function DesignsClient({
       {selectedDesign ? (
         <DetailPanel
           closeLabel={copy.close}
+          listKey="designs"
+          mainAction={
+            canWrite ? { label: copy.edit, onSelect: () => openDesignDialog(selectedDesign) } : undefined
+          }
+          menuActions={
+            canWrite
+              ? [
+                  {
+                    icon: "delete",
+                    label: copy.delete,
+                    destructive: true,
+                    onSelect: () => setDesignPendingDelete(selectedDesign)
+                  }
+                ]
+              : []
+          }
           subtitle={selectedDesign.description ?? undefined}
           title={selectedDesign.name}
-          storageKey={`oso:designs-details-panel-height:${workspaceSlug}`}
+          workspaceSlug={workspaceSlug}
           onClose={closeDesignDetails}
         >
           <DetailColumns>
