@@ -97,7 +97,7 @@ import {
   getFloatingPanelStyle,
   type CategoryTreeItem
 } from "@/app/parts-category-tree-select";
-import { normalizeSourceValueKey } from "@/server/integrations/matchingKeys";
+import { readSupplierChoice, type SupplierValuePart } from "@/server/integrations/supplierChoiceValues";
 import { getPartBalancesForWorkspace } from "@/server/inventory/entryActions";
 import { formatConditionSplit, STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import { StockConditionSelect } from "@/app/stock-condition-select";
@@ -461,13 +461,20 @@ type MatchingDialogState = {
   /** The workspace categories stored for the supplier category (#509), the last used first (#765). */
   savedCategories: Array<{ id: string; path: string }>;
   /** What the supplier gave; which of it the rows show can depend on the target category (#761). */
-  sourceAttributes: Array<{ sourceAttribute: string; sourceValue: string; sourceUnit: string | null }>;
+  sourceAttributes: Array<{
+    sourceAttribute: string;
+    sourceValue: string;
+    sourceUnit: string | null;
+    sourceFurtherValues?: string[];
+  }>;
   rows: MatchingRow[];
 };
 /**
  * One supplier attribute in the matching dialog. `targetAttributeId` is a workspace attribute's
  * id, `MATCHING_IGNORE` or "" for none; `savedTarget` is what the stored matching suggested (#509),
- * which "Forget" deletes. `rememberedOptions` are the choice options remembered for the value (#695).
+ * which "Forget" deletes. `rememberedOptions` are the choice options remembered for the value (#695),
+ * `valueParts` the separate values it lists. For a choice attribute that allows several options,
+ * `pickedOptions` holds the option's label for each of them, "" for none, in place of `targetValue` (#763).
  */
 type MatchingRow = {
   sourceAttribute: string;
@@ -475,8 +482,10 @@ type MatchingRow = {
   sourceValue: string;
   targetAttributeId: string;
   targetValue: string;
+  pickedOptions: string[];
   savedTarget: string;
   rememberedOptions: Array<{ attributeId: string; optionId: string; label: string }>;
+  valueParts?: SupplierValuePart[];
 };
 
 /** The target of a supplier attribute marked "ignore" (#509), as the server reads it. */
@@ -1498,7 +1507,7 @@ export function PartsListClient({
     provider: SupplierProviderKey;
     sourceManufacturerName: string;
     sourceCategory: string | null;
-    sourceAttributes: Array<{ name: string; value: string; unit: string | null }>;
+    sourceAttributes: Array<{ name: string; value: string; unit: string | null; furtherValues?: string[] }>;
   }) {
     const hasDataToMap =
       Boolean(input.sourceCategory?.trim()) ||
@@ -1511,7 +1520,8 @@ export function PartsListClient({
     const sourceAttributes = input.sourceAttributes.map((attribute) => ({
       sourceAttribute: attribute.name,
       sourceValue: attribute.value,
-      sourceUnit: attribute.unit
+      sourceUnit: attribute.unit,
+      sourceFurtherValues: attribute.furtherValues
     }));
 
     try {
@@ -1756,7 +1766,7 @@ export function PartsListClient({
       nextRows[rowIndex] = {
         ...nextRows[rowIndex],
         targetAttributeId: nextTargetAttributeId,
-        targetValue: getMatchingTargetValue(
+        ...getMatchingTarget(
           nextRows[rowIndex],
           getMatchingAttributes(current).find((attribute) => attribute.id === nextTargetAttributeId)
         )
@@ -1782,6 +1792,22 @@ export function PartsListClient({
     });
   }
 
+  /** The option picked for one of the values a supplier lists in one field (#763). */
+  function handleMatchingPickedOptionChange(rowIndex: number, valueIndex: number, label: string) {
+    setMatchingState((current) =>
+      current
+        ? {
+            ...current,
+            rows: current.rows.map((row, index) =>
+              index === rowIndex
+                ? { ...row, pickedOptions: row.pickedOptions.map((picked, at) => (at === valueIndex ? label : picked)) }
+                : row
+            )
+          }
+        : current
+    );
+  }
+
   function confirmMatchingReassignment() {
     if (!matchingRowPendingReassign) {
       return;
@@ -1798,12 +1824,12 @@ export function PartsListClient({
       nextRows[previousRowIndex] = {
         ...nextRows[previousRowIndex],
         targetAttributeId: "",
-        targetValue: ""
+        ...NO_MATCHING_TARGET
       };
       nextRows[nextRowIndex] = {
         ...nextRows[nextRowIndex],
         targetAttributeId: nextTargetAttributeId,
-        targetValue: getMatchingTargetValue(
+        ...getMatchingTarget(
           nextRows[nextRowIndex],
           getMatchingAttributes(current).find((attribute) => attribute.id === nextTargetAttributeId)
         )
@@ -1850,7 +1876,7 @@ export function PartsListClient({
               ...currentRow,
               savedTarget: "",
               ...(currentRow.targetAttributeId === currentRow.savedTarget
-                ? { targetAttributeId: "", targetValue: "" }
+                ? { targetAttributeId: "", ...NO_MATCHING_TARGET }
                 : {})
             }
           : currentRow
@@ -1860,15 +1886,17 @@ export function PartsListClient({
     });
   }
 
-  /** "Forget" beside a value (#695): deletes the option remembered for it in this attribute. */
-  async function forgetMatchingValue(rowIndex: number) {
+  /**
+   * "Forget" beside a value (#695), or beside one of the values a field lists (#763): deletes the
+   * option remembered for it in this attribute.
+   */
+  async function forgetMatchingValue(rowIndex: number, sourceValue: string) {
     if (!matchingState) {
       return;
     }
 
     const row = matchingState.rows[rowIndex];
     const { targetAttributeId } = row;
-    const remembered = getRememberedOption(row);
 
     try {
       const result = await forgetSupplierMatchingForWorkspace({
@@ -1876,7 +1904,7 @@ export function PartsListClient({
         provider: matchingState.provider,
         sourceCategoryKey: matchingState.sourceCategoryKey,
         sourceAttributeKey: row.sourceAttributeKey,
-        sourceValue: row.sourceValue,
+        sourceValue,
         targetAttributeId
       });
 
@@ -1892,19 +1920,9 @@ export function PartsListClient({
         return current;
       }
 
+      const attribute = getMatchingAttributes(current).find((candidate) => candidate.id === targetAttributeId);
       const nextRows = current.rows.map((currentRow, index) =>
-        index === rowIndex
-          ? {
-              ...currentRow,
-              rememberedOptions: currentRow.rememberedOptions.filter(
-                (option) => option.attributeId !== targetAttributeId
-              ),
-              ...(currentRow.targetAttributeId === targetAttributeId &&
-              currentRow.targetValue === remembered?.label
-                ? { targetValue: "" }
-                : {})
-            }
-          : currentRow
+        index === rowIndex ? forgetRememberedOption(currentRow, sourceValue, attribute) : currentRow
       );
 
       return { ...current, rows: nextRows };
@@ -1961,18 +1979,23 @@ export function PartsListClient({
       return;
     }
 
-    const nextAttributeValues: Record<string, string> = {};
+    const nextAttributeValues: PartFormAttributeValues = {};
+    const attributes = getMatchingAttributes(matchingState);
 
     for (const row of matchingState.rows) {
       if (!row.targetAttributeId || row.targetAttributeId === MATCHING_IGNORE) {
         continue;
       }
 
-      nextAttributeValues[row.targetAttributeId] = row.targetValue;
+      nextAttributeValues[row.targetAttributeId] = allowsSeveralOptions(
+        attributes.find((attribute) => attribute.id === row.targetAttributeId)
+      )
+        ? [...new Set(row.pickedOptions.filter(Boolean))]
+        : row.targetValue;
     }
 
     setCreateSupplierMatchingPayload(
-      getSupplierMatchingPayloadValue(matchingState, getMatchingAttributes(matchingState))
+      getSupplierMatchingPayloadValue(matchingState, attributes)
     );
 
     setDialogAttributeValues((current) => ({
@@ -2938,7 +2961,17 @@ export function PartsListClient({
                             </td>
                             <td className="px-3 py-2">
                               {canEditTargetValue && selectedAttribute ? (
-                                selectedAttribute.type === "BOOLEAN" ? (
+                                allowsSeveralOptions(selectedAttribute) ? (
+                                  <MatchingOptionPicks
+                                    attribute={selectedAttribute}
+                                    copy={copy}
+                                    row={row}
+                                    onForget={(sourceValue) => void forgetMatchingValue(rowIndex, sourceValue)}
+                                    onPick={(valueIndex, label) =>
+                                      handleMatchingPickedOptionChange(rowIndex, valueIndex, label)
+                                    }
+                                  />
+                                ) : selectedAttribute.type === "BOOLEAN" ? (
                                   <select
                                     className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
                                     value={row.targetValue}
@@ -2985,11 +3018,11 @@ export function PartsListClient({
                                   />
                                 )
                               ) : null}
-                              {selectedAttribute && getRememberedOption(row) ? (
+                              {selectedAttribute && !allowsSeveralOptions(selectedAttribute) && getRememberedOption(row) ? (
                                 <div className="mt-1 flex justify-end">
                                   <ForgetMatchingButton
                                     copy={copy}
-                                    onClick={() => void forgetMatchingValue(rowIndex)}
+                                    onClick={() => void forgetMatchingValue(rowIndex, row.sourceValue)}
                                   />
                                 </div>
                               ) : null}
@@ -3366,7 +3399,7 @@ function applySuggestedTargetAttributes({
 
   return rows.map((row) => {
     if (row.targetAttributeId === MATCHING_IGNORE) {
-      return { ...row, targetValue: "" };
+      return { ...row, ...NO_MATCHING_TARGET };
     }
 
     const targetAttributeId =
@@ -3378,7 +3411,7 @@ function applySuggestedTargetAttributes({
       return {
         ...row,
         targetAttributeId: "",
-        targetValue: ""
+        ...NO_MATCHING_TARGET
       };
     }
 
@@ -3387,38 +3420,86 @@ function applySuggestedTargetAttributes({
     return {
       ...row,
       targetAttributeId,
-      targetValue: getMatchingTargetValue(row, availableAttributes.get(targetAttributeId))
+      ...getMatchingTarget(row, availableAttributes.get(targetAttributeId))
     };
   });
 }
 
+type MatchingTarget = Pick<MatchingRow, "targetValue" | "pickedOptions">;
+
+const NO_MATCHING_TARGET: MatchingTarget = { targetValue: "", pickedOptions: [] };
+
 /**
  * The value a row proposes for its attribute: the supplier's, except for a choice attribute (#695),
  * which takes one of its options: the one with the same text, else the one remembered for the
- * value, else none, for the user to pick.
+ * value, else none, for the user to pick. One that allows several options takes one for each value
+ * the supplier lists (#763).
  */
-function getMatchingTargetValue(row: MatchingRow, attribute: MatchingAttribute | undefined) {
+function getMatchingTarget(row: MatchingRow, attribute: MatchingAttribute | undefined): MatchingTarget {
   if (!attribute) {
-    return "";
+    return NO_MATCHING_TARGET;
   }
 
   if (attribute.type !== "CHOICE") {
-    return row.sourceValue;
+    return { targetValue: row.sourceValue, pickedOptions: [] };
   }
 
-  return (
-    findOptionByText(attribute, row.sourceValue)?.label ??
-    row.rememberedOptions.find((option) => option.attributeId === attribute.id)?.label ??
-    ""
-  );
+  const labels = readSupplierChoice(attribute, row).map(({ option }) => option?.label ?? "");
+
+  return allowsSeveralOptions(attribute)
+    ? { targetValue: "", pickedOptions: labels }
+    : { targetValue: labels[0], pickedOptions: [] };
 }
 
 type MatchingAttribute = ReturnType<typeof getMatchingTargetAttributes>[number];
 
-function findOptionByText(attribute: MatchingAttribute, text: string) {
-  return attribute.choiceOptions.find(
-    (option) => normalizeSourceValueKey(option.label) === normalizeSourceValueKey(text)
-  );
+function allowsSeveralOptions(attribute: MatchingAttribute | undefined) {
+  return attribute?.type === "CHOICE" && attribute.allowsSeveralOptions;
+}
+
+/** The row without the option remembered for one of its values: what else was picked stays. */
+function forgetRememberedOption(
+  row: MatchingRow,
+  sourceValue: string,
+  attribute: MatchingAttribute | undefined
+): MatchingRow {
+  if (!attribute) {
+    return row;
+  }
+
+  const others = (options: MatchingRow["rememberedOptions"]) =>
+    options.filter((option) => option.attributeId !== attribute.id);
+  const isWhole = sourceValue === row.sourceValue;
+  const next = {
+    ...row,
+    rememberedOptions: isWhole ? others(row.rememberedOptions) : row.rememberedOptions,
+    valueParts: row.valueParts?.map((part) =>
+      part.sourceValue === sourceValue ? { ...part, rememberedOptions: others(part.rememberedOptions) } : part
+    )
+  };
+
+  if (row.targetAttributeId !== attribute.id) {
+    return next;
+  }
+
+  const before = readSupplierChoice(attribute, row);
+  const forgotten = before.find((choice) => choice.sourceValue === sourceValue)?.option?.label;
+
+  if (!allowsSeveralOptions(attribute)) {
+    return row.targetValue === forgotten ? { ...next, targetValue: "" } : next;
+  }
+
+  // Without the option of the whole text, the values it lists are looked up one by one.
+  if (isWhole && readSupplierChoice(attribute, next).length !== row.pickedOptions.length) {
+    return { ...next, ...getMatchingTarget(next, attribute) };
+  }
+
+  return {
+    ...next,
+    pickedOptions: row.pickedOptions.map((picked, index) =>
+      before[index]?.sourceValue === sourceValue && picked === forgotten ? "" : picked
+    )
+  };
 }
 
 /** The option remembered for a row's value in the attribute it is matched to, if any (#695). */
@@ -3438,7 +3519,7 @@ function getPartNumberFromSupplierResult(result: {
 }
 
 function getMatchingRow(
-  row: Omit<MatchingRow, "targetAttributeId" | "targetValue" | "savedTarget"> &
+  row: Omit<MatchingRow, "targetAttributeId" | "targetValue" | "pickedOptions" | "savedTarget"> &
     Parameters<typeof getSuggestedTarget>[0]
 ): MatchingRow {
   return {
@@ -3447,8 +3528,10 @@ function getMatchingRow(
     sourceValue: row.sourceValue,
     targetAttributeId: getSuggestedTarget(row),
     targetValue: row.sourceValue,
+    pickedOptions: [],
     savedTarget: getSuggestedTarget(row),
-    rememberedOptions: row.rememberedOptions
+    rememberedOptions: row.rememberedOptions,
+    valueParts: row.valueParts
   };
 }
 
@@ -3461,6 +3544,56 @@ function getSuggestedTarget(row: { suggestedTargetAttributeId: string | null; ig
 function markSavedTargets(rows: MatchingRow[]) {
   return rows.map((row) =>
     row.savedTarget && row.targetAttributeId !== row.savedTarget ? { ...row, savedTarget: "" } : row
+  );
+}
+
+/**
+ * The options picked for a field of the supplier in an attribute that allows several (#763): a choice
+ * for each value it lists, empty for one that no option is known for.
+ */
+function MatchingOptionPicks({
+  attribute,
+  copy,
+  row,
+  onForget,
+  onPick
+}: {
+  attribute: MatchingAttribute;
+  copy: Copy;
+  row: MatchingRow;
+  onForget: (sourceValue: string) => void;
+  onPick: (valueIndex: number, label: string) => void;
+}) {
+  const choices = readSupplierChoice(attribute, row);
+
+  return (
+    <div className="grid gap-2">
+      {choices.map(({ sourceValue, isRemembered }, index) => (
+        <div key={sourceValue} className="grid gap-1">
+          {choices.length > 1 ? (
+            <span className="break-words font-mono text-xs text-[var(--color-text-secondary)]">{sourceValue}</span>
+          ) : null}
+          <select
+            aria-label={`${attribute.name}: ${sourceValue}`}
+            className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
+            value={row.pickedOptions[index] ?? ""}
+            onChange={(event) => onPick(index, event.currentTarget.value)}
+          >
+            <option value="">-</option>
+            {attribute.choiceOptions.map((choiceOption) => (
+              <option key={choiceOption.id} value={choiceOption.label}>
+                {choiceOption.label}
+              </option>
+            ))}
+          </select>
+          {isRemembered ? (
+            <div className="flex justify-end">
+              <ForgetMatchingButton copy={copy} onClick={() => onForget(sourceValue)} />
+            </div>
+          ) : null}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -3499,19 +3632,23 @@ function getSupplierMatchingPayloadValue(
         sourceAttributeKey: row.sourceAttributeKey,
         targetAttributeId: row.targetAttributeId
       })),
-    // The options picked for values that match none (#695).
+    // The options picked for values that match none (#695), of several in one field each alone (#763).
     valueMappings: state.rows.flatMap((row) => {
       const attribute = attributes.find((candidate) => candidate.id === row.targetAttributeId);
 
-      if (attribute?.type !== "CHOICE" || findOptionByText(attribute, row.sourceValue)) {
+      if (attribute?.type !== "CHOICE") {
         return [];
       }
 
-      const picked = attribute.choiceOptions.find((option) => option.label === row.targetValue);
+      const labels = allowsSeveralOptions(attribute) ? row.pickedOptions : [row.targetValue];
 
-      return picked
-        ? [{ sourceAttributeKey: row.sourceAttributeKey, sourceValue: row.sourceValue, targetOptionId: picked.id }]
-        : [];
+      return readSupplierChoice(attribute, row).flatMap(({ sourceValue, option, isRemembered }, index) => {
+        const picked = attribute.choiceOptions.find((candidate) => candidate.label === labels[index]);
+
+        return picked && (!option || isRemembered)
+          ? [{ sourceAttributeKey: row.sourceAttributeKey, sourceValue, targetOptionId: picked.id }]
+          : [];
+      });
     })
   });
 }

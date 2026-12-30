@@ -268,6 +268,11 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
      none (TME's `C0G (NP0)`, your `C0G`), pick the option: OSO remembers what the supplier's value means
      when the part is saved with it, and proposes that option next time, in every category. The choice
      has its own **Forget** button beside it. A value OSO does not know is left empty.
+   - When the supplier gives several values in one field (**Interface** `8bit BUS, I2C, SPI`) and your
+     choice attribute [allows several options](#several-options-of-a-choice-attribute), each value has its
+     own choice. Those OSO knows are already picked. Pick an option for `8bit BUS` once, and OSO knows it in
+     every combination from then on. A value you leave empty is not on the part. If an option is known for
+     the whole text, such as an older `I2C / SPI`, it is used instead until you choose **Forget** for it.
    - A target category or attribute that comes from a remembered mapping has a **Forget** button
      beside it. It deletes that remembered mapping (for an attribute, in the chosen target category),
      so it is no longer proposed, and clears the choice. Anyone who may edit parts can do this.

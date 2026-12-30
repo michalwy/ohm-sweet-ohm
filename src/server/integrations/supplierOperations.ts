@@ -27,7 +27,8 @@ export const supplierProviderSchema = z
 export const supplierSourceAttributeSchema = z.object({
   name: z.string().describe("E.g. \"Resistance\"."),
   value: z.string().describe("As the supplier gives it, e.g. \"10 kOhms\"."),
-  unit: z.string().nullable().describe("When given separately; else null.")
+  unit: z.string().nullable().describe("When given separately; else null."),
+  furtherValues: z.array(z.string()).optional().describe("Those of TME's after the first five, which are in value.")
 });
 
 export const supplierPartSchema = z.object({
@@ -172,7 +173,18 @@ export const getSupplierMatchingSuggestionsOperation = defineOperation({
           ignored: z.boolean().describe("Marked \"ignore\": leave it unmapped."),
           rememberedOptions: z
             .array(z.object({ attributeId: z.string(), optionId: z.string(), label: z.string() }))
-            .describe("The choice option this value was matched to, per attribute; none if an option has its text.")
+            .describe("The choice option this value was matched to, per attribute; none if an option has its text."),
+          valueParts: z
+            .array(
+              z.object({
+                sourceValue: z.string(),
+                rememberedOptions: z.array(z.object({ attributeId: z.string(), optionId: z.string(), label: z.string() }))
+              })
+            )
+            .optional()
+            .describe(
+              "Each value sourceValue lists, for an attribute that allowsSeveralOptions and has no option for the whole."
+            )
         })
       )
       .describe("One row per supplier attribute with a value.")
@@ -212,7 +224,7 @@ export const supplierMatchingInputSchema = z
     valueMappings: z
       .array(valueMappingSchema)
       .optional()
-      .describe("Choice options picked for supplier values that match none, when the part takes them.")
+      .describe("Choice options picked for supplier values that match none, when the part takes them; for one of several in a field, that value alone.")
   })
   .describe(
     "Record the supplier matches accepted for this part (category, manufacturer, attributes), for get_supplier_matching_suggestions to suggest next time."

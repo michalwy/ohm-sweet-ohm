@@ -31,7 +31,7 @@ export function listPageOutputSchema<TItem extends z.ZodType>(item: TItem) {
       .string()
       .nullable()
       .describe("Null on the last page."),
-    totalCount: z.number().int().describe("Items before any filter."),
-    filteredCount: z.number().int().describe("Items matching the filters.")
+    totalCount: z.number().int().describe("Before any filter."),
+    filteredCount: z.number().int().describe("Matching the filters.")
   });
 }

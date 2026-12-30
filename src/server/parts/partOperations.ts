@@ -226,7 +226,7 @@ const partWriteFields = {
     .describe(
       "An organization is created for a new name."
     ),
-  unitId: z.string().min(1).describe("Id of the unit of measure (see list_units)."),
+  unitId: z.string().min(1).describe("From list_units."),
   primaryCategoryId: z
     .string()
     .nullable()
