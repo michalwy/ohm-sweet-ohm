@@ -11,6 +11,9 @@ import { requestFailedText } from "@/app/request-failed-copy";
 export const dynamic = "force-dynamic";
 
 const copy = {
+  currency: "Currency",
+  currencyHelp:
+    "The workspace's primary currency. New purchase orders start with it when the supplier has no currency of its own.",
   priceEntryMode: "Default price entry mode",
   net: "Net",
   gross: "Gross",
@@ -50,6 +53,7 @@ export default async function OrderingPage({ params }: OrderingPageProps) {
     <OrderingDefaultsClient
       canManage={canManage}
       copy={copy}
+      currency={context.workspace.primaryCurrency}
       initialPriceEntryMode={
         (context.workspace.defaultPriceEntryMode as "net" | "gross") ?? "net"
       }

@@ -101,12 +101,15 @@ type Copy = {
   priceEntryModeNone: string;
   defaultTaxRate: string;
   defaultTaxRatePlaceholder: string;
+  defaultsHelp: string;
 };
 
 type OrganizationsClientProps = {
   canWrite: boolean;
   copy: Copy;
   initialPage?: ListPage<OrganizationSummary>;
+  /** What an empty field of a supplier takes on a new order, as shown in its place. */
+  workspaceDefaults: { currency: string; priceEntryMode: string; taxRate: string };
   workspaceSlug: string;
 };
 
@@ -136,6 +139,7 @@ export function OrganizationsClient({
   canWrite,
   copy,
   initialPage,
+  workspaceDefaults,
   workspaceSlug
 }: OrganizationsClientProps) {
   const queryClient = useQueryClient();
@@ -594,7 +598,7 @@ export function OrganizationsClient({
                   defaultValue={editingOrg?.currency ?? ""}
                   className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
                 >
-                  <option value="">{copy.chooseCurrency}</option>
+                  <option value="">{copy.chooseCurrency.replace("{value}", workspaceDefaults.currency)}</option>
                   {CURRENCIES.map((c) => (
                     <option key={c.code} value={c.code}>{c.code}</option>
                   ))}
@@ -611,7 +615,7 @@ export function OrganizationsClient({
                   defaultValue={editingOrg?.defaultPriceEntryMode ?? ""}
                   className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
                 >
-                  <option value="">{copy.priceEntryModeNone}</option>
+                  <option value="">{copy.priceEntryModeNone.replace("{value}", workspaceDefaults.priceEntryMode)}</option>
                   <option value="net">{copy.priceEntryModeNet}</option>
                   <option value="gross">{copy.priceEntryModeGross}</option>
                 </select>
@@ -626,10 +630,11 @@ export function OrganizationsClient({
                   name="defaultTaxRate"
                   type="text"
                   inputMode="decimal"
-                  placeholder={copy.defaultTaxRatePlaceholder}
+                  placeholder={copy.defaultTaxRatePlaceholder.replace("{value}", workspaceDefaults.taxRate)}
                   defaultValue={editingOrg?.defaultTaxRate ?? ""}
                   className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
                 />
+                <p className="text-xs text-[var(--color-text-muted)]">{copy.defaultsHelp}</p>
               </div>
             </div>
 

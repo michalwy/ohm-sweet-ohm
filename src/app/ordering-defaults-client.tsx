@@ -6,6 +6,8 @@ import { useMutation } from "@tanstack/react-query";
 import { updateWorkspaceOrderingDefaults } from "@/server/workspaces/orderingDefaults";
 
 type Copy = {
+  currency: string;
+  currencyHelp: string;
   priceEntryMode: string;
   net: string;
   gross: string;
@@ -23,6 +25,7 @@ type Copy = {
 type OrderingDefaultsClientProps = {
   canManage: boolean;
   copy: Copy;
+  currency: string;
   initialPriceEntryMode: "net" | "gross";
   initialTaxRate: string;
   workspaceSlug: string;
@@ -38,6 +41,7 @@ function getErrorMsg(copy: Copy, error: string) {
 export function OrderingDefaultsClient({
   canManage,
   copy,
+  currency,
   initialPriceEntryMode,
   initialTaxRate,
   workspaceSlug
@@ -83,6 +87,12 @@ export function OrderingDefaultsClient({
           {copy.noPermission}
         </p>
       ) : null}
+
+      <div className="grid gap-2">
+        <p className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.currency}</p>
+        <p className="text-sm text-[var(--color-text-primary)]">{currency}</p>
+        <p className="text-xs text-[var(--color-text-muted)]">{copy.currencyHelp}</p>
+      </div>
 
       <div className="grid gap-2">
         <label className="text-sm font-medium text-[var(--color-text-secondary)]">

@@ -151,7 +151,7 @@ This holds for the order's tax rate, which changes every line and additional cos
 
 **Supplier defaults** — set a default price entry mode, tax rate, and currency per supplier organization (under **Organizations**). When you select a supplier in the create-PO dialog, these fields are pre-filled automatically.
 
-**Workspace ordering defaults** — fallback defaults for price entry mode and tax rate when the selected supplier has no defaults. Configure them under **Settings → Ordering**.
+**Workspace ordering defaults** — what a new order takes where its supplier has no default of its own: the price entry mode and tax rate from **Settings → Ordering**, and the workspace's primary currency. The supplier's form shows them in place of an empty field, for example *Workspace default (PLN)*, so only a supplier that differs needs a value. A later change of a default does not touch existing orders.
 
 **Dual-entry pricing** — in the item dialog, enter either the unit price (or gross unit price) or the line total; the other field updates automatically. When both are sent, through the REST API or MCP too, they must agree within rounding: the line total is the quantity times the unit price to the cent, or the unit price is the line total over the quantity to four decimals. A pair that does not (quantity 10, unit price 1.00, line total 100.00) is refused as *invalid unit price line total* and nothing is saved; neither value silently wins.
 

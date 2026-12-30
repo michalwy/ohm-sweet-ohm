@@ -387,7 +387,7 @@ From either the row action button (visible in each part row when you have Purcha
 
 The dialog lets you:
 - Choose an existing **Draft** PO from a list (displayed as order number and supplier). If the part is already on the selected PO, the quantity is added to the last matching line rather than creating a duplicate; that line keeps its unit price, supplier SKU, tax rate and notes, and its totals follow the new quantity.
-- Or switch to **Create new purchase order** mode: choose a supplier from the autocomplete and optionally set an order number. A new Draft PO is created and the part is added in one step.
+- Or switch to **Create new purchase order** mode: choose a supplier from the autocomplete and optionally set an order number. A new Draft PO is created and the part is added in one step. The order takes its currency, tax rate and price entry mode from the supplier's defaults, or the workspace's where the supplier has none.
 - Enter the **Quantity** to add.
 
 On success a toast confirms the action and the PO history section refreshes automatically.
