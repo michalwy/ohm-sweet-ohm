@@ -107,6 +107,8 @@ export type DetailPanelProps = {
   subtitle?: string;
   /** The record's state, as a badge beside its name. */
   state?: ReactNode;
+  /** The one figure worth seeing in every tab, such as what an order costs; before the actions. */
+  figure?: { label: string; value: string };
   /** The actions used most, as buttons in this order. */
   actions?: DetailPanelAction[];
   /** The one action that matters most now, always the last button, in the accent colour. */
@@ -189,6 +191,7 @@ export function DetailPanel({
   title,
   subtitle,
   state,
+  figure,
   actions = [],
   mainAction,
   menuActions = [],
@@ -347,6 +350,15 @@ export function DetailPanel({
             <DetailTabs activeId={activeTab?.id} idPrefix={idPrefix} tabs={tabs} onChoose={chooseTab} />
           ) : null}
           <div className="ml-auto flex items-center gap-2 py-2">
+            {figure ? (
+              <span
+                className="mr-1 whitespace-nowrap font-mono text-sm font-semibold text-[var(--color-text-primary)]"
+                title={figure.label}
+              >
+                <span className="sr-only">{figure.label}: </span>
+                {figure.value}
+              </span>
+            ) : null}
             {actions.map((action) => (
               <button
                 key={action.label}

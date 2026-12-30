@@ -10,7 +10,6 @@ import { undoReceiptForWorkspace } from "@/server/purchase-orders/purchaseOrderA
 import type { PurchaseOrderItem, PurchaseOrderReceiptRecord } from "@/server/purchase-orders/purchaseOrderMutations";
 
 export type PurchaseOrderReceiptsCopy = {
-  heading: string;
   /** `{date}` is filled in; said of a delivery that was entered on another day than it arrived (#788). */
   entered: string;
   /** `{quantity}` and `{item}` are filled in. */
@@ -67,11 +66,10 @@ export function PurchaseOrderReceipts({
       .join(" · ");
 
   return (
-    <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-2 text-sm">
-      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.heading}</p>
-      <ul className="grid gap-3">
+    <>
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(24rem,100%),1fr))] items-start gap-3 text-sm">
         {receipts.map((receipt) => (
-          <li key={receipt.id}>
+          <li key={receipt.id} className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5">
             <div className="flex items-center justify-between gap-4">
               <span className="text-xs text-[var(--color-text-muted)]">
                 <DateDisplay value={receipt.receivedAt} className="whitespace-nowrap" />
@@ -121,6 +119,6 @@ export function PurchaseOrderReceipts({
           workspaceSlug={workspaceSlug}
         />
       ) : null}
-    </div>
+    </>
   );
 }

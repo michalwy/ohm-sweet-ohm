@@ -64,7 +64,7 @@ Each purchase order carries an optional `currency` field. If set, all items on t
 Whenever a PO's currency differs from the workspace primary currency, amounts are displayed in both:
 
 - In the PO item dialog: `"1.50 USD (≈ 1.38 EUR)"` for gross amounts.
-- In the PO detail panel totals footer: net and gross totals in PO currency plus primary-currency equivalents.
+- In the PO details panel, tab *Details*: net and gross totals in PO currency plus primary-currency equivalents; the gross total in PO currency also stands in the panel's header (#802).
 - In the PO list: optional `Net value` and `Gross value` columns (in PO currency) plus `Net value (EUR)` and `Gross value (EUR)` columns (in primary currency). All four are hidden by default.
 
 ### Exchange Rates

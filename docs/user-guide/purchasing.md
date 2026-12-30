@@ -93,8 +93,8 @@ Each item takes its likely price along, so you correct only the prices that diff
   refused because of it.
 - The prices are net. On an order in **Gross** mode the gross price is worked out from them.
 
-Such a price counts in the order's totals like any other. It is marked **Estimate** in the items table,
-and the order says how many prices are to be checked. The mark goes away when you change or clear the
+Such a price counts in the order's totals like any other. It is marked **Estimate** in the order's **Items** tab,
+which says how many prices are to be checked. The mark goes away when you change or clear the
 item's unit price; changing something else, such as the quantity or a note, keeps it. Click **Prices
 checked** when the rest are right: it clears every mark on the order. The mark blocks nothing: the
 order can be marked as ordered and received with it, and the stock is then costed at the estimated
@@ -112,6 +112,23 @@ Use **Purchase Orders** to track formal orders sent to a supplier.
 
 The list can be sorted by any of its columns, and every order appears exactly once however far you scroll (or page through the API). Sorted by order number, orders without a number are listed together: after the numbered ones ascending, before them descending. Orders that tie on the sorted column keep a fixed order among themselves.
 
+### What An Order Shows
+
+Click an order row to open the [details panel](index.md#the-details-panel) under the list. Its first line
+names the supplier, the order number and the status, and shows the order's **gross value** in the order's
+currency once an item or a cost has a price. Everything else is in five tabs, the same for every order; a tab with nothing in it says so.
+
+- **Items**: each item's part, manufacturer, description, supplier SKU, quantity ordered, unit price, tax
+  rate, line total and received quantity. An item that is not a part shows **Other item** and its
+  description. Items are [added](#adding-items) here, and prices
+  [taken from a shopping list](#estimated-prices-on-the-order) are checked here.
+- **Details**: every field of the order, among them the supplier's order number, the platform, the order
+  date, the tax rate and the notes, with the net and gross value and the exchange rate they are estimated at.
+- **Costs**: the [additional costs](#additional-costs-shipping-customs-handling).
+- **Receipts**: what was received and when, each delivery with [**Undo**](#undoing-a-receipt).
+- **Returns**: what [went back to the supplier](#returning-items-to-the-supplier), each return with
+  [**Undo**](#undoing-a-return).
+
 ### Pricing And Currencies
 
 OSO stores both net and gross amounts for every line and additional cost, and keeps the two in step when the order's tax rate changes (see below). The amounts of a line are fixed with the line: changing the tax rate in the supplier or workspace defaults later does not touch orders that already exist.
@@ -122,7 +139,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 **Exchange rates** — when the order currency differs from your primary currency:
 
-- The order's primary-currency totals use the rate of the day it is ordered (today's while it is a draft). They are an estimate: the detail panel shows the **Estimated rate** it is based on, with where it came from (ECB or manual) and its day.
+- The order's primary-currency totals use the rate of the day it is ordered (today's while it is a draft). They are an estimate: the order's **Details** tab shows the **Estimated rate** it is based on, with where it came from (ECB or manual) and its day.
 - The day it is ordered is the calendar day of the order date you give in **Mark as ordered** (now, unless you change it), in your time zone. The order keeps that day: items and additional costs added or repriced later use the same day's rate, even when your day and the UTC day differ. Moving the order date to another day makes that day the order's rate day and converts the order's figures again at its rate. Saving the order without touching the date, or changing only the time within the same day, keeps the rate day and converts nothing. The day is judged in your time zone in the order dialog, and in UTC through the API and MCP.
 - When the order's tax rate changes on a day for which no exchange rate can be found, the primary-currency gross figures are the primary-currency net figures plus the new tax. Where the gross price is the one that stays (see *Changing the tax rate* below), the net figures are the gross ones less the new tax.
 - Every receipt names the order item it received: the part's movement history shows the order in its **Source** column as a link, and the [stock integrity report](inventory.md#stock-integrity) compares each item's received quantity with its receipts.
@@ -161,7 +178,7 @@ This holds for the order's tax rate, which changes every line and additional cos
 
 **Inline price editing** — on the line items list, click the unit price or line total cell to edit it directly. Editing either field recalculates the other (`unitPrice = lineTotal / quantity` or `lineTotal = unitPrice * quantity`), respecting the order's price entry mode. Press Enter or click away to save, Escape to cancel. Leaving a cell with the value it had saves nothing. Not available once the order is fully received.
 
-**Order totals** — the detail panel shows a totals footer (net and gross) whenever at least one item has a price. If the order currency differs from your primary currency and the order has been marked as ordered, primary-currency equivalents are shown alongside.
+**Order totals** — the **Details** tab shows the net and gross value whenever at least one item or additional cost has a price, and the gross value also stands in the panel's first line. If the order currency differs from your primary currency and the order has been marked as ordered, primary-currency equivalents are shown alongside.
 
 **Average cost column** — the parts list has an **Avg. cost** column (hidden by default). It shows a **moving average** of the net receipt cost in your workspace primary currency. Each [condition](inventory.md#condition-of-stock) of the pieces keeps its own average; the column shows them together, over all pieces whose cost is known. Every receipt that carries a cost (a received purchase order item with a price, or additional costs allocated to it) blends its unit cost into the average, weighted by the stock already on hand and the quantity received. A completed build's output blends in at the cost of the parts it consumed. A receipt or positive adjustment without a cost, such as one recorded by hand, is valued at the current average and records it, marked as such in the movement history, so the average stays unchanged ([what a movement costs](inventory.md#what-a-movement-costs)). A part that holds stock but has no average yet (stock entered by hand) takes the first receipt's cost as the average of its whole stock, rather than averaging it with the unpriced stock as if that were free ([the first known cost](inventory.md#what-a-movement-costs)). Issues, transfers and negative adjustments never change the average.
 
@@ -169,9 +186,9 @@ This holds for the order's tax rate, which changes every line and additional cos
 
 A purchase order can carry one or more named additional costs — shipping, customs, handling, or anything else billed at the order level rather than per line item.
 
-- In the detail panel, the **Additional costs** section lists any costs already added. Use **Add cost** to add a new row, or the edit/remove icons next to an existing row to change or delete it.
+- The order's **Costs** tab lists any costs already added. Use **Add cost** to add a new row, or the edit/remove icons next to an existing row to change or delete it.
 - Each cost line is priced the same way as a regular order item: enter a net or gross amount (depending on the order's price entry mode) and optionally override the tax rate for that line — otherwise it falls back to the order's tax rate.
-- Additional costs are folded into the **Order totals** footer as regular priced lines (their own tax rate contributes to the gross total, same as an item).
+- Additional costs are folded into the order's net and gross value as regular priced lines (their own tax rate contributes to the gross total, same as an item).
 - At receive time, each additional cost is spread across the order's line items **proportionally to each line's net value**, using the full ordered quantity. The allocated net share is added to that item's unit cost, and the allocated gross share (reflecting that cost line's own tax rate) is added to its gross unit cost, before being recorded on the **Receipt** inventory movement — so it flows into the part's **Avg. cost** column just like the line price itself.
 - **When every priced line is free** (all priced at zero, for example samples), there is no value to spread over: the costs are spread over those lines **by ordered quantity** instead. Example: two lines at 0.00, of 10 and 30 pieces, plus 40.00 of shipping: each piece is received at 1.00. As soon as one line has a value above zero, the costs follow the values as described above.
 - **A line without a price takes no share** of the additional costs; its receipt takes the part's current average cost, as any receipt without a cost does. When an order has additional costs and no priced line at all, the receive dialog says before you post that those costs will not reach the cost of the received stock.
@@ -231,7 +248,7 @@ parts list, and add a part's price by hand. It needs the right to change organiz
 ### Adding Items
 
 1. Click an order row to open the [details panel](index.md#the-details-panel) under the list.
-2. Click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. The **Supplier SKU** is the supplier's own number for the item; you can correct or clear it later by editing the item.
+2. In the **Items** tab click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. The **Supplier SKU** is the supplier's own number for the item; you can correct or clear it later by editing the item.
 3. The other price fields show the complementary price (gross in net mode, net in gross mode).
 
 An item whose part is not recommended for new designs, in its last time buy or obsolete shows the part's
@@ -241,7 +258,7 @@ can still be ordered. Through the API and MCP each item carries it as
 
 ### Adding Multiple Items At Once
 
-Click **Add multiple items** (next to **Add item** in the detail panel, visible when the order is not yet Received) to open the part picker wizard. This is a two-step flow:
+Click **Add multiple items** (next to **Add item** in the **Items** tab, visible until anything on the order is received) to open the part picker wizard. This is a two-step flow:
 
 **Step 1 — Select parts.** A full-featured parts list opens in a dialog. You can search, filter by category or manufacturer, sort and resize columns, and configure which columns are visible — the same way as the main parts list. Column layout is saved independently per context. Parts already on the order are shown with an **Already on order** badge; you may still select them. Select parts using the checkbox column, then click **Set quantities**.
 
@@ -299,7 +316,7 @@ As soon as the first item of an order is received (in full or in part), the orde
 - the additional costs entered so far, the supplier, the order number, the tax rate and the order date can no longer change;
 - the order can no longer be reverted to draft, cancelled or deleted; it can still be [closed](#closing-an-order-short).
 
-Only the order's **notes**, the **supplier order number** and the **platform** can still be edited, also once the order is **Received** or **Closed** (an invoice number often arrives after the delivery), and [a cost that comes later](#a-cost-that-comes-after-the-delivery) can still be added. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`, or `order-already-received` and `order-closed` once the order is received or closed. A cancelled order cannot be edited at all.
+Only the order's **notes**, the **supplier order number** and the **platform** can still be edited, also once the order is **Received** or **Closed** (an invoice number often arrives after the delivery), and [a cost that comes later](#a-cost-that-comes-after-the-delivery) can still be added. The details panel hides the buttons for what is no longer allowed and its **Items** and **Costs** tabs say why, the **Edit** dialog shows only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`, or `order-already-received` and `order-closed` once the order is received or closed. A cancelled order cannot be edited at all.
 
 ### Reverting An Order To Draft
 
@@ -348,7 +365,7 @@ A receive is all or nothing: if any item is refused (for example an archived loc
 
 ### Undoing A Receipt
 
-A delivery saved by mistake, on the wrong order or in the wrong quantity, can be taken back while its pieces are in stock. The order lists under **Received** what was received and when, one entry for each **Receive items** you saved. Click **Undo** at the entry and confirm.
+A delivery saved by mistake, on the wrong order or in the wrong quantity, can be taken back while its pieces are in stock. The order's **Receipts** tab lists what was received and when, one entry for each **Receive items** you saved. Click **Undo** at the entry and confirm.
 
 - The pieces leave stock, from where the receipt put them.
 - The [average cost](inventory.md) becomes what it would be without the receipt, also when other deliveries came since.
@@ -365,20 +382,20 @@ Sometimes a receipt can no longer be undone. OSO then changes nothing and says w
 - **The same item was received again later.** Undo the later receipt first. "Later" always means entered later, whatever date the receipts carry.
 - **An additional cost was added after it.** [Remove that cost](#a-cost-that-comes-after-the-delivery) first.
 
-Receipts saved before this function came to OSO are not listed and cannot be undone.
+Receipts saved before this function came to OSO are not listed and cannot be undone. When an order has only such receipts, the tab says so.
 
 ### Returning Items To The Supplier
 
 A damaged or wrong part that was already received can go back to its supplier:
 
-1. Open the order and click **Return** at the item. The button is there as long as some of what was received has not been returned.
+1. Open the order and click **Return** at the item in the **Items** tab. The button is there as long as some of what was received has not been returned.
 2. Enter the quantity, and choose where the pieces are taken from and in which [condition](inventory.md#condition-of-stock) they are. A single location or condition is filled in for you. Only pieces that no started build has reserved can go back.
 3. Choose what you get **in return**:
    - **Money back** (the default): the order stays as it is.
    - **A replacement**: the pieces are **On order** again and the order is open until you receive them, also when it was already received or closed. Receive them with **Receive items**, as any delivery; they come in at the price of the pieces they replace, plus their share of a cost [added in the meantime](#a-cost-that-comes-after-the-delivery).
 4. Add a reason if you like, and save.
 
-The **Received** quantity does not change; what was returned, and what is still to come, is shown under it. The returns are listed below the items with their date, location, condition, reason and what became of them, and each is in the part's movement history as an **ISSUE** whose **Source** says *Returned* with a link to the order.
+The **Received** quantity does not change; what was returned, and what is still to come, is shown under it. The returns are listed in the **Returns** tab with their date, location, condition, reason and what became of them, and each is in the part's movement history as an **ISSUE** whose **Source** says *Returned* with a link to the order.
 
 **Cost.** The pieces leave stock at the price they came in at, with their share of the order's [additional costs](#additional-costs-shipping-customs-handling), not at the average. Example: 10 pieces at 4.00 and 10 at 8.00 have an average cost of 6.00; when the ten at 8.00 go back, the average is 4.00 again. If the item came in several receipts at different costs, their average is used. A cost [added after the delivery](#a-cost-that-comes-after-the-delivery) goes back with the pieces that carry it, each with its whole share. The average never goes below zero.
 
@@ -386,7 +403,7 @@ The order's totals stay what was ordered. OSO does not track the parcel or the r
 
 ### Undoing A Return
 
-A return recorded by mistake can be taken back as long as nothing followed it. Click **Undo** at the return, in the list below the items, and confirm.
+A return recorded by mistake can be taken back as long as nothing followed it. Click **Undo** at the return, in the **Returns** tab, and confirm.
 
 - The pieces are back in stock, where they were taken from and in the same condition. If you already put them back with an adjustment, take that adjustment back first: undoing adds them again.
 - The [average cost](inventory.md) becomes what it would be without the return, also when other deliveries came since. Example: 10 pieces at 4.00 and 10 at 8.00 have an average cost of 6.00; returning the ten at 8.00 makes it 4.00, and undoing that makes it 6.00 again.

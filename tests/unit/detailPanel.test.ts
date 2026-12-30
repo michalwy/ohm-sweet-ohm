@@ -238,6 +238,17 @@ describe("DetailPanel header", () => {
     ]);
   });
 
+  test("the figure stands before the actions, with its name for a screen reader", () => {
+    const html = render({
+      children: "",
+      figure: { label: "Gross value", value: "241.34 PLN" },
+      actions: [action("Mark as ordered")]
+    });
+
+    assert.match(html, /Gross value: <\/span>241\.34 PLN<\/span><button[^>]*>Mark as ordered/);
+    assert.doesNotMatch(render({ children: "" }), /font-mono/);
+  });
+
   test("only the main action has the accent colour", () => {
     const html = render({ children: "", mainAction: action("Edit"), actions: [action("Add to PO")] });
     const accented = html.split("<button").filter((button) => button.includes("bg-[var(--color-accent)]"));

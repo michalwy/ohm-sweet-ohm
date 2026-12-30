@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  type KeyboardEvent as ReactKeyboardEvent,
-  useMemo,
-  useRef,
-  useState
-} from "react";
+import { useMemo, useRef, useState } from "react";
 import { StockConditionSelect } from "@/app/stock-condition-select";
 import { Tooltip } from "@/app/floating";
 import { RowActionsMenu, type RowAction } from "@/app/row-actions-menu";
@@ -49,14 +44,16 @@ import {
 } from "@/server/purchase-orders/purchaseOrderActions";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
 import { CURRENCIES } from "@/app/currencies";
-import { PurchaseOrderReceipts, type PurchaseOrderReceiptsCopy } from "@/app/purchase-order-receipts";
+import {
+  formatOrderAmount,
+  getPurchaseOrderDetailTabs,
+  type PurchaseOrderDetailTabsCopy
+} from "@/app/purchase-order-detail-tabs";
 import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/purchase-order-return-dialog";
-import { PurchaseOrderReturns, type PurchaseOrderReturnsCopy } from "@/app/purchase-order-returns";
 import { describeRefusal } from "@/app/purchase-order-undo-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { PurchaseOrderPlatformInput, usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
 import { PartPickerCombobox, type PartPickerOption } from "@/app/part-picker-combobox";
-import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import type {
   PurchaseOrderAdditionalCost,
   PurchaseOrderDetail,
@@ -88,7 +85,6 @@ import {
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import {
-  DetailColumns,
   DetailPanel,
   ListSection,
   ListWithDetails,
@@ -98,25 +94,18 @@ import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { EmptyCell } from "@/app/list-table-cell";
 import { DateDisplay } from "@/app/date-display";
 import { MultiAddToPODialog, type MultiAddToPOCopy } from "@/app/multi-add-to-po-dialog";
-import { PartLink } from "@/app/entity-links";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
-import { returnableQuantity } from "@/lib/purchaseOrderReturns";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
 import { formatUnitAmount } from "@/lib/unitAmount";
 import {
   additionalCostToSave,
   effectiveTaxRate,
-  inlineLineTotalChange,
-  inlineUnitPriceChange,
   itemPriceFields,
   itemPricesToSave,
   lineTotalFor,
   oppositeAmount,
-  outstandingQuantity,
   overDeliveredQuantity,
-  shownLineTotal,
-  shownUnitPrice,
   unitPriceFor
 } from "@/lib/purchaseOrderAmounts";
 import { fromOrderDateFieldValue, orderDateFieldDay, toOrderDateFieldValue } from "@/lib/orderDateField";
@@ -126,271 +115,16 @@ function roundDisplay(n: number): string {
   return n.toFixed(2);
 }
 
-type InlinePriceSaveVars = {
-  workspaceSlug: string;
-  orderId: string;
-  itemId: string;
-  quantity: string;
-  supplierSku?: string | null;
-  unitPrice?: string | null;
-  lineNetTotal?: string | null;
-  unitGrossPrice?: string | null;
-  lineGrossTotal?: string | null;
-  currency?: string | null;
-  taxRate?: string | null;
-  notes?: string | null;
-};
-
-function InlinePriceCell({
-  item,
-  isGrossMode,
-  orderId,
-  workspaceSlug,
-  canWrite,
-  isReceived,
-  isPending,
-  onSave,
-  onInvalid,
-  noAttributeLabel,
-  estimateLabel,
-  estimateHelp,
-}: {
-  item: PurchaseOrderItem;
-  isGrossMode: boolean;
-  orderId: string;
-  workspaceSlug: string;
-  canWrite: boolean;
-  isReceived: boolean;
-  isPending: boolean;
-  onSave: (vars: InlinePriceSaveVars) => void;
-  onInvalid: () => void;
-  noAttributeLabel: string;
-  estimateLabel: string;
-  estimateHelp: string;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [inputValue, setInputValue] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const cancelledRef = useRef(false);
-
-  const pricing = { grossMode: isGrossMode };
-  const displayPrice = shownUnitPrice(item, pricing);
-
-  function startEditing() {
-    if (!canWrite || isReceived || isPending) return;
-    setInputValue(displayPrice ?? "");
-    setEditing(true);
-    cancelledRef.current = false;
-    requestAnimationFrame(() => {
-      inputRef.current?.select();
-    });
-  }
-
-  function commit() {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      setEditing(false);
-      return;
-    }
-    setEditing(false);
-    // Left as it was opened, the cell saves nothing (#595).
-    const change = inlineUnitPriceChange(inputValue, item, pricing);
-    if (change.kind === "unchanged") return;
-    if (change.kind === "invalid") {
-      onInvalid();
-      return;
-    }
-    onSave({
-      workspaceSlug,
-      orderId,
-      itemId: item.id,
-      quantity: item.quantity,
-      supplierSku: item.supplierSku,
-      ...change.prices,
-      currency: item.currency ?? null,
-      taxRate: item.taxRate ?? null,
-      notes: item.notes ?? null,
-    });
-  }
-
-  function handleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      inputRef.current?.blur();
-    } else if (e.key === "Escape") {
-      cancelledRef.current = true;
-      inputRef.current?.blur();
-    }
-  }
-
-  const editable = canWrite && !isReceived;
-  const displayText = displayPrice != null
-    ? `${displayPrice}${item.currency ? ` ${item.currency}` : ""}`
-    : noAttributeLabel;
-
-  return (
-    <td
-      className={`relative px-3 py-2 text-right font-mono text-[var(--color-text-secondary)] whitespace-nowrap${editable && !editing ? " cursor-pointer" : ""}${isPending ? " opacity-60" : ""}`}
-      onClick={!editing && editable ? startEditing : undefined}
-    >
-      {/* Invisible anchor — always reserves the column width */}
-      <span
-        aria-hidden={editing || undefined}
-        className={editing ? "invisible pointer-events-none" : (editable ? "hover:underline decoration-dotted underline-offset-2" : undefined)}
-        title={!editing && displayPrice != null ? `${item.unitPrice}${item.currency ? ` ${item.currency}` : ""}` : undefined}
-      >
-        {displayText}
-      </span>
-      {item.priceEstimated ? (
-        <div className="font-sans text-xs text-amber-700" title={estimateHelp}>
-          {estimateLabel}
-        </div>
-      ) : null}
-      {editing && (
-        <input
-          ref={inputRef}
-          autoFocus
-          type="text"
-          inputMode="decimal"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onBlur={commit}
-          className="absolute left-3 right-3 top-1/2 -translate-y-1/2 rounded border border-[var(--color-border-hover)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-sm text-right font-mono text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-1 focus:ring-[var(--color-ring)]"
-        />
-      )}
-    </td>
-  );
-}
-
-function InlineLineTotalCell({
-  item,
-  isGrossMode,
-  orderId,
-  workspaceSlug,
-  canWrite,
-  isReceived,
-  isPending,
-  onSave,
-  onInvalid,
-  noAttributeLabel,
-}: {
-  item: PurchaseOrderItem;
-  isGrossMode: boolean;
-  orderId: string;
-  workspaceSlug: string;
-  canWrite: boolean;
-  isReceived: boolean;
-  isPending: boolean;
-  onSave: (vars: InlinePriceSaveVars) => void;
-  onInvalid: () => void;
-  noAttributeLabel: string;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [inputValue, setInputValue] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const cancelledRef = useRef(false);
-
-  const pricing = { grossMode: isGrossMode };
-  const displayTotal = shownLineTotal(item, pricing);
-
-  function startEditing() {
-    if (!canWrite || isReceived || isPending) return;
-    setInputValue(displayTotal ?? "");
-    setEditing(true);
-    cancelledRef.current = false;
-    requestAnimationFrame(() => {
-      inputRef.current?.select();
-    });
-  }
-
-  function commit() {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      setEditing(false);
-      return;
-    }
-    setEditing(false);
-    // Left as it was opened, the cell saves nothing (#595).
-    const change = inlineLineTotalChange(inputValue, item, pricing);
-    if (change.kind === "unchanged") return;
-    if (change.kind === "invalid") {
-      onInvalid();
-      return;
-    }
-    onSave({
-      workspaceSlug,
-      orderId,
-      itemId: item.id,
-      quantity: item.quantity,
-      supplierSku: item.supplierSku,
-      ...change.prices,
-      currency: item.currency ?? null,
-      taxRate: item.taxRate ?? null,
-      notes: item.notes ?? null,
-    });
-  }
-
-  function handleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      inputRef.current?.blur();
-    } else if (e.key === "Escape") {
-      cancelledRef.current = true;
-      inputRef.current?.blur();
-    }
-  }
-
-  const editable = canWrite && !isReceived;
-  const displayText = displayTotal != null
-    ? `${displayTotal}${item.currency ? ` ${item.currency}` : ""}`
-    : noAttributeLabel;
-
-  return (
-    <td
-      className={`relative px-3 py-2 text-right font-mono text-[var(--color-text-secondary)] whitespace-nowrap${editable && !editing ? " cursor-pointer" : ""}${isPending ? " opacity-60" : ""}`}
-      onClick={!editing && editable ? startEditing : undefined}
-    >
-      {/* Invisible anchor — always reserves the column width */}
-      <span
-        aria-hidden={editing || undefined}
-        className={editing ? "invisible pointer-events-none" : (editable ? "hover:underline decoration-dotted underline-offset-2" : undefined)}
-        title={!editing && item.lineNetValue != null ? `${item.lineNetValue}${item.currency ? ` ${item.currency}` : ""}` : undefined}
-      >
-        {displayText}
-      </span>
-      {editing && (
-        <input
-          ref={inputRef}
-          autoFocus
-          type="text"
-          inputMode="decimal"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onBlur={commit}
-          className="absolute left-3 right-3 top-1/2 -translate-y-1/2 rounded border border-[var(--color-border-hover)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-sm text-right font-mono text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-1 focus:ring-[var(--color-ring)]"
-        />
-      )}
-    </td>
-  );
-}
-
-
-type Copy = PartLifecycleCopy & {
+type Copy = PurchaseOrderDetailTabsCopy & {
   newOrder: string;
   newOrderTitle: string;
   editOrder: string;
   editOrderTitle: string;
-  supplier: string;
   chooseSupplier: string;
   noSuppliers: string;
   loadingSuppliers: string;
-  orderNumber: string;
   orderNumberPlaceholder: string;
-  notes: string;
   notesPlaceholder: string;
-  supplierSku: string;
   createOrder: string;
   saveChanges: string;
   edit: string;
@@ -420,13 +154,9 @@ type Copy = PartLifecycleCopy & {
   receiveItems: string;
   receiveItemsTitle: string;
   receiveItemsBody: string;
-  items: string;
   itemsPlural: string;
   ordered: string;
-  received: string;
   remaining: string;
-  part: string;
-  quantity: string;
   receivedQty: string;
   condition: string;
   location: string;
@@ -436,21 +166,10 @@ type Copy = PartLifecycleCopy & {
   noMatchingLocations: string;
   expandLocation: string;
   collapseLocation: string;
-  unitPrice: string;
-  lineTotal: string;
-  currency: string;
   chooseCurrency: string;
-  taxRate: string;
-  taxRateShort: string;
   taxRatePlaceholder: string;
   taxRateHelp: string;
-  grossUnitPrice: string;
-  grossLineTotal: string;
-  addItem: string;
-  editItem: string;
-  removeItem: string;
   removeItemConfirmBody: string;
-  noItems: string;
   searchParts: string;
   loadingParts: string;
   searchPartsPlaceholder: string;
@@ -488,38 +207,17 @@ type Copy = PartLifecycleCopy & {
   orderDateInFuture: string;
   orderNumberTaken: string;
   permissionDenied: string;
-  requestFailed: string;
-  orderedAt: string;
-  receivedAt: string;
-  created: string;
-  createdBy: string;
-  supplierOrderNumber: string;
   supplierOrderNumberPlaceholder: string;
-  platform: string;
   platformPlaceholder: string;
   filterPlatform: string;
-  noAttribute: string;
-  totalNetValue: string;
-  totalGrossValue: string;
   totalNetValuePrimary: string;
   totalGrossValuePrimary: string;
-  orderTotals: string;
-  additionalCosts: string;
-  additionalCostsEmpty: string;
-  additionalCostsLockedNotice: string;
   /** Shown in the receive dialog when the order has additional costs and no priced line (#493). */
   additionalCostsUnallocatedNotice: string;
-  orderLockedNotice: string;
   orderLockedFieldsNotice: string;
-  addAdditionalCost: string;
   addAdditionalCostTitle: string;
-  editAdditionalCost: string;
   editAdditionalCostTitle: string;
-  costLabel: string;
   costLabelPlaceholder: string;
-  costAmount: string;
-  costAmountGross: string;
-  removeCost: string;
   removeAdditionalCostConfirmBody: string;
   /** For a cost added after a receipt (#714). */
   removeLateCostConfirmBody: string;
@@ -527,22 +225,11 @@ type Copy = PartLifecycleCopy & {
   lateCostRefusals: Record<string, string>;
   /** In the dialog, once something was received. */
   lateCostHelp: string;
-  /** `{date}` and `{rate}` are filled in: "1 USD = 0.92 EUR". */
-  costRate: string;
-  /** `{amount}` is filled in, with its currency. */
-  lateCostInStock: string;
-  lateCostAwaiting: string;
-  lateCostOnOrderOnly: string;
   additionalCostAddedToast: string;
   additionalCostUpdatedToast: string;
   additionalCostRemovedToast: string;
   labelRequired: string;
   unitPriceInvalid: string;
-  priceEstimated: string;
-  priceEstimatedHelp: string;
-  pricesEstimatedNotice: string;
-  pricesEstimatedLockedNotice: string;
-  confirmPrices: string;
   pricesCheckedToast: string;
   lineTotalInvalid: string;
   taxRateInvalid: string;
@@ -564,15 +251,9 @@ type Copy = PartLifecycleCopy & {
   filterOrderedAt: string;
   filterReceivedAt: string;
   filterTotalValue: string;
-  priceEntryMode: string;
-  priceEntryModeNet: string;
-  priceEntryModeGross: string;
   exchangeRateUnavailableTitle: string;
   exchangeRateUnavailableBody: string;
   manualRateLabel: string;
-  estimatedRate: string;
-  rateSourceProvider: string;
-  rateSourceManual: string;
   receiptRateLabel: string;
   receiptRateHelp: string;
   receivedDate: string;
@@ -592,23 +273,14 @@ type Copy = PartLifecycleCopy & {
   receiptRateInvalid: string;
   manualRateSubmit: string;
   multiAdd: MultiAddToPOCopy;
-  nonInventoryItem: string;
   addOtherItem: string;
   otherItemType: string;
-  itemDescription: string;
   itemDescriptionPlaceholder: string;
   descriptionRequired: string;
   noInventoryEffect: string;
-  /** Under an item's received quantity, once some of it went back (#423); `{quantity}` is filled in. */
-  returnedCount: string;
-  /** Beside it while replacements are on order; `{quantity}` is filled in. */
-  awaitedCount: string;
-  returnItem: string;
   returnedToast: string;
-  returns: PurchaseOrderReturnsCopy;
   returnUndoneToast: string;
   returnDialog: PurchaseOrderReturnCopy;
-  receipts: PurchaseOrderReceiptsCopy;
   receiptUndoneToast: string;
 };
 
@@ -982,7 +654,7 @@ export function PurchaseOrdersClient({
 
   // --- Detail query ---
 
-  const { data: orderDetail } = useQuery({
+  const { data: orderDetail, isError: isDetailError } = useQuery({
     queryKey: ["purchase-order-detail", workspaceSlug, selectedOrderId],
     queryFn: async () => {
       if (!selectedOrderId) return null;
@@ -1255,6 +927,12 @@ export function PurchaseOrdersClient({
   function openOrderDetails(orderId: string) {
     setSelectedOrderId(orderId);
     writeSelectedRecordParam("selectedOrderId", orderId);
+  }
+
+  function handleUndone(orderId: string, message: string) {
+    addToast(message);
+    refreshDetail(orderId);
+    reloadOrders();
   }
 
   function closeOrderDetails() {
@@ -1651,8 +1329,6 @@ export function PurchaseOrdersClient({
   const detailItems = useMemo(() => detail?.items ?? [], [detail]);
   // Once anything is received, items, prices and order details are fixed; only notes change (#407).
   const detailLocked = detail?.lockedAfterReceipt ?? false;
-  /** Prices carried over from a shopping list and not checked yet (#712). */
-  const estimatedPriceCount = detailItems.filter((item) => item.priceEstimated).length;
   const editingLocked = editingOrder?.lockedAfterReceipt ?? false;
   const existingParts = useMemo(
     () => new Map(
@@ -1662,8 +1338,6 @@ export function PurchaseOrdersClient({
     ),
     [detailItems]
   );
-  // Received items can go back to the supplier in any state of the order (#423).
-  const showReturns = canWrite && detailItems.some((item) => returnableQuantity(item) !== "0");
   const unreceived = detailItems.filter((item) => item.outstandingQuantity !== "0");
 
   const isGrossMode = (detail?.priceEntryMode ?? selectedOrder?.priceEntryMode ?? "net") === "gross";
@@ -2110,9 +1784,17 @@ export function PurchaseOrdersClient({
           const panelOrder = detail ?? selectedOrder;
           if (!panelOrder) return null;
           return (
-        <DetailPanel
+          <DetailPanel
             closeLabel={copy.close}
             {...getOrderActions(panelOrder)}
+            figure={
+              panelOrder.totalGrossValue === null
+                ? undefined
+                : {
+                    label: copy.totalGrossValue,
+                    value: formatOrderAmount(panelOrder.totalGrossValue, panelOrder.currency)
+                  }
+            }
             listKey="purchase-orders"
             state={
               <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusBadgeClass(panelOrder.status)}`}>
@@ -2120,367 +1802,38 @@ export function PurchaseOrdersClient({
               </span>
             }
             subtitle={panelOrder.orderNumber ?? undefined}
+            tabs={getPurchaseOrderDetailTabs({
+              copy,
+              order: detail ?? undefined,
+              isFailed: isDetailError || detail === null,
+              canWrite,
+              closeLabel: copy.close,
+              primaryCurrency,
+              workspaceSlug,
+              isConfirmingPrices: confirmPricesMutation.isPending,
+              isRemovingItem: removeItemMutation.isPending,
+              isSavingPrice: updateItemPriceMutation.isPending,
+              getErrorMessage: (error) => getErrorMsg(copy, error),
+              onAddCost: openCreateCostDialog,
+              onAddItem: openCreateItemDialog,
+              onAddMultipleItems: () => setMultiAddPOOpen(true),
+              onConfirmPrices: () =>
+                confirmPricesMutation.mutate({ workspaceSlug, orderId: panelOrder.id, pricesChecked: true }),
+              onEditCost: openEditCostDialog,
+              onEditItem: openEditItemDialog,
+              onInvalidLineTotal: () => addToast(copy.lineTotalInvalid),
+              onInvalidUnitPrice: () => addToast(copy.unitPriceInvalid),
+              onReceiptUndone: () => handleUndone(panelOrder.id, copy.receiptUndoneToast),
+              onRemoveCost: setCostPendingRemove,
+              onRemoveItem: setItemPendingRemove,
+              onReturnItem: setItemToReturn,
+              onReturnUndone: () => handleUndone(panelOrder.id, copy.returnUndoneToast),
+              onSavePrice: updateItemPriceMutation.mutate
+            })}
             title={panelOrder.supplierName}
             workspaceSlug={workspaceSlug}
             onClose={closeOrderDetails}
-          >
-            {/* Items section */}
-            <section className="grid gap-2">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{copy.items}</h3>
-                {!isFinalStatus(detail?.status) && !detailLocked ? (
-                  <div className="flex items-center gap-2">
-                    <button
-                      className="inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                      type="button"
-                      disabled={!canWrite}
-                      onClick={() => setMultiAddPOOpen(true)}
-                    >
-                      {copy.multiAdd.pickerTitle}
-                    </button>
-                    <button
-                      className="inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                      type="button"
-                      disabled={!canWrite}
-                      onClick={openCreateItemDialog}
-                    >
-                      {copy.addItem}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-
-              {detail && estimatedPriceCount > 0 && !isFinalStatus(detail.status) ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                  <p className="min-w-0 flex-1">
-                    {(detailLocked ? copy.pricesEstimatedLockedNotice : copy.pricesEstimatedNotice).replace(
-                      "{count}",
-                      String(estimatedPriceCount)
-                    )}
-                  </p>
-                  <button
-                    className="min-h-8 rounded-md border border-amber-300 bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                    type="button"
-                    disabled={!canWrite || confirmPricesMutation.isPending}
-                    onClick={() => confirmPricesMutation.mutate({ workspaceSlug, orderId: detail.id, pricesChecked: true })}
-                  >
-                    {copy.confirmPrices}
-                  </button>
-                </div>
-              ) : null}
-
-              {detailItems.length === 0 ? (
-                <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
-                  {copy.noItems}
-                </p>
-              ) : (
-                <div className="overflow-x-auto rounded-md border border-[var(--color-border)]">
-                  <table className="w-full min-w-max border-collapse text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg-subtle)]">
-                        <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">{copy.part}</th>
-                        <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">
-                          {isGrossMode ? copy.grossUnitPrice : copy.unitPrice}
-                        </th>
-                        <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">{copy.taxRateShort}</th>
-                        <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">
-                          {isGrossMode ? copy.grossLineTotal : copy.lineTotal}
-                        </th>
-                        <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">{copy.quantity}</th>
-                        <th className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)] whitespace-nowrap">{copy.received}</th>
-                        {showReturns ? <th className="px-3 py-2" /> : null}
-                        {!isFinalStatus(detail?.status) && !detailLocked ? (
-                          <th className="px-3 py-2" />
-                        ) : null}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detailItems.map((item) => {
-                        // All that was ordered came, and no replacement is awaited (#423).
-                        const isFullyReceived = outstandingQuantity(item) === "0" && item.outstandingQuantity === "0";
-                        return (
-                          <tr key={item.id} className={`group border-b border-[var(--color-border)] last:border-b-0 ${
-                              // The Return button at the end stays as clear as it is usable.
-                              !isFullyReceived ? "" : showReturns ? "[&>td:not(:last-child)]:opacity-60" : "opacity-60"
-                            }`}>
-                            <td className="px-3 py-2">
-                              {item.partId ? (
-                                <>
-                                  <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
-                                    <PartLink partId={item.partId} name={item.partCatalogNumber ?? item.partId} />
-                                    <PartLifecycleBadge
-                                      badgeLabels={copy.lifecycleBadgeLabels}
-                                      labels={copy.lifecycleStatusLabels}
-                                      status={item.partLifecycleStatus}
-                                    />
-                                  </div>
-                                  <div className="text-xs text-[var(--color-text-muted)]">{item.manufacturerName}</div>
-                                </>
-                              ) : (
-                                <>
-                                  <div className="font-medium text-[var(--color-text-primary)]">{item.description ?? "—"}</div>
-                                  <div className="text-xs italic text-[var(--color-text-muted)]">{copy.nonInventoryItem}</div>
-                                </>
-                              )}
-                            </td>
-                            <InlinePriceCell
-                              item={item}
-                              isGrossMode={isGrossMode}
-                              orderId={detail?.id ?? ""}
-                              workspaceSlug={workspaceSlug}
-                              canWrite={canWrite}
-                              isReceived={isFinalStatus(detail?.status) || detailLocked}
-                              isPending={updateItemPriceMutation.isPending}
-                              onSave={updateItemPriceMutation.mutate}
-                              onInvalid={() => addToast(copy.unitPriceInvalid)}
-                              noAttributeLabel={copy.noAttribute}
-                              estimateLabel={copy.priceEstimated}
-                              estimateHelp={copy.priceEstimatedHelp}
-                            />
-                            <td className="px-3 py-2 text-right text-[var(--color-text-muted)] whitespace-nowrap">
-                              {`${effectiveTaxRate(item.taxRate, detail?.taxRate) ?? 0}%`}
-                            </td>
-                            <InlineLineTotalCell
-                              item={item}
-                              isGrossMode={isGrossMode}
-                              orderId={detail?.id ?? ""}
-                              workspaceSlug={workspaceSlug}
-                              canWrite={canWrite}
-                              isReceived={isFinalStatus(detail?.status) || detailLocked}
-                              isPending={updateItemPriceMutation.isPending}
-                              onSave={updateItemPriceMutation.mutate}
-                              onInvalid={() => addToast(copy.lineTotalInvalid)}
-                              noAttributeLabel={copy.noAttribute}
-                            />
-                            <td className="px-3 py-2 text-right text-[var(--color-text-secondary)] whitespace-nowrap">{item.quantity}</td>
-                            <td className="px-3 py-2 text-right text-[var(--color-text-secondary)] whitespace-nowrap">
-                              {item.receivedQuantity}
-                              {isFullyReceived ? (
-                                <span className="ml-1 text-xs text-[var(--color-success)]">✓</span>
-                              ) : null}
-                              {item.returnedQuantity !== "0" ? (
-                                <div className="text-xs text-[var(--color-text-muted)]">
-                                  {copy.returnedCount.replace("{quantity}", item.returnedQuantity)}
-                                </div>
-                              ) : null}
-                              {item.returnedQuantity !== "0" && item.outstandingQuantity !== "0" ? (
-                                <div className="text-xs text-amber-700">
-                                  {copy.awaitedCount.replace("{quantity}", item.outstandingQuantity)}
-                                </div>
-                              ) : null}
-                            </td>
-                            {showReturns ? (
-                              <td className="px-3 py-2 text-right">
-                                {returnableQuantity(item) !== "0" ? (
-                                  <button
-                                    aria-label={`${copy.returnItem}: ${item.partCatalogNumber ?? item.description ?? ""}`}
-                                    className="min-h-7 whitespace-nowrap rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
-                                    type="button"
-                                    onClick={() => setItemToReturn(item)}
-                                  >
-                                    {copy.returnItem}
-                                  </button>
-                                ) : null}
-                              </td>
-                            ) : null}
-                            {!isFinalStatus(detail?.status) && !detailLocked ? (
-                              <td className="px-3 py-2">
-                                <div className="flex justify-end gap-1">
-                                  <Tooltip label={copy.editItem}>
-                                    <button
-                                      aria-label={copy.editItem}
-                                      className="min-h-7 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                                      disabled={!canWrite}
-                                      type="button"
-                                      onClick={() => openEditItemDialog(item)}
-                                    >
-                                      <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                        <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                                      </svg>
-                                    </button>
-                                  </Tooltip>
-                                  <Tooltip label={copy.removeItem}>
-                                    <button
-                                      aria-label={copy.removeItem}
-                                      className="min-h-7 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)] disabled:cursor-not-allowed disabled:opacity-60"
-                                      disabled={!canWrite || removeItemMutation.isPending}
-                                      type="button"
-                                      onClick={() => setItemPendingRemove(item)}
-                                    >
-                                      <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                        <path d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                                      </svg>
-                                    </button>
-                                  </Tooltip>
-                                </div>
-                              </td>
-                            ) : null}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {detail?.status === "ORDERED" && detailLocked ? (
-                <p className="text-xs text-[var(--color-text-placeholder)]">{copy.orderLockedNotice}</p>
-              ) : null}
-
-              <DetailColumns>
-                {detail && detail.receipts.length > 0 ? (
-                  <PurchaseOrderReceipts
-                    canWrite={canWrite}
-                    closeLabel={copy.close}
-                    copy={copy.receipts}
-                    getErrorMessage={(error) => getErrorMsg(copy, error)}
-                    items={detailItems}
-                    orderId={detail.id}
-                    receipts={detail.receipts}
-                    workspaceSlug={workspaceSlug}
-                    onUndone={() => {
-                      addToast(copy.receiptUndoneToast);
-                      refreshDetail(detail.id);
-                      reloadOrders();
-                    }}
-                  />
-                ) : null}
-
-                {detail && detail.returns.length > 0 ? (
-                  <PurchaseOrderReturns
-                    canWrite={canWrite}
-                    closeLabel={copy.close}
-                    copy={copy.returns}
-                    getErrorMessage={(error) => getErrorMsg(copy, error)}
-                    items={detailItems}
-                    orderId={detail.id}
-                    returns={detail.returns}
-                    workspaceSlug={workspaceSlug}
-                    onUndone={() => {
-                      addToast(copy.returnUndoneToast);
-                      refreshDetail(detail.id);
-                      reloadOrders();
-                    }}
-                  />
-                ) : null}
-
-                {detail ? (
-                  <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-1.5 text-sm">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.additionalCosts}</p>
-                      {canWrite && detail.status !== "CANCELLED" ? (
-                        <button
-                          type="button"
-                          className="text-xs font-medium text-[var(--color-accent)] hover:underline"
-                          onClick={openCreateCostDialog}
-                        >
-                          {copy.addAdditionalCost}
-                        </button>
-                      ) : null}
-                    </div>
-                    {detail.additionalCosts.length === 0 ? (
-                      <p className="text-[var(--color-text-placeholder)]">{copy.additionalCostsEmpty}</p>
-                    ) : (
-                      detail.additionalCosts.map((cost) => (
-                        <div key={cost.id}>
-                          <div className="flex items-center justify-between gap-4">
-                            <span className="text-[var(--color-text-secondary)]">{cost.label}</span>
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-[var(--color-text-primary)]">
-                                {isGrossMode ? (cost.grossAmount ?? cost.amount) : cost.amount}{detail.currency ? ` ${detail.currency}` : ""}
-                              </span>
-                              {canWrite && (cost.afterReceipt || !detail.additionalCostsLocked) ? (
-                                <div className="flex items-center gap-1">
-                                  {cost.afterReceipt ? null : (
-                                    <Tooltip label={copy.editAdditionalCost}>
-                                      <button
-                                        aria-label={copy.editAdditionalCost}
-                                        className="min-h-6 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
-                                        type="button"
-                                        onClick={() => openEditCostDialog(cost)}
-                                      >
-                                        <svg aria-hidden="true" className="h-3 w-3" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                          <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                                        </svg>
-                                      </button>
-                                    </Tooltip>
-                                  )}
-                                  <Tooltip label={copy.removeCost}>
-                                    <button
-                                      aria-label={copy.removeCost}
-                                      className="min-h-6 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)]"
-                                      type="button"
-                                      onClick={() => setCostPendingRemove(cost)}
-                                    >
-                                      <svg aria-hidden="true" className="h-3 w-3" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                        <path d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                                      </svg>
-                                    </button>
-                                  </Tooltip>
-                                </div>
-                              ) : null}
-                            </div>
-                          </div>
-                          <CostDetails
-                            copy={copy}
-                            cost={cost}
-                            grossMode={isGrossMode}
-                            orderCurrency={detail.currency}
-                            primaryCurrency={primaryCurrency}
-                          />
-                        </div>
-                      ))
-                    )}
-                    {detail.additionalCostsLocked ? (
-                      <p className="text-xs text-[var(--color-text-placeholder)]">{copy.additionalCostsLockedNotice}</p>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {(() => {
-                  if (!detail) return null;
-                  const { totalNetValue, totalGrossValue, totalNetValuePrimary, totalGrossValuePrimary } = detail;
-                  if (!totalNetValue && !totalGrossValue) return null;
-                  const showPrimary =
-                    totalNetValuePrimary != null &&
-                    detail.currency != null &&
-                    detail.currency !== primaryCurrency;
-                  return (
-                    <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-1.5 text-sm">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.orderTotals}</p>
-                      <div className="flex justify-between gap-4">
-                        <span className="text-[var(--color-text-secondary)]">{copy.totalNetValue}</span>
-                        <div className="text-right">
-                          <span className="font-mono text-[var(--color-text-primary)]">{totalNetValue}{detail.currency ? ` ${detail.currency}` : ""}</span>
-                          {showPrimary ? <div className="font-mono text-xs text-[var(--color-text-placeholder)]">≈{totalNetValuePrimary} {primaryCurrency}</div> : null}
-                        </div>
-                      </div>
-                      <div className="flex justify-between gap-4">
-                        <span className="text-[var(--color-text-secondary)]">{copy.totalGrossValue}</span>
-                        <div className="text-right">
-                          <span className="font-mono text-[var(--color-text-primary)]">{totalGrossValue}{detail.currency ? ` ${detail.currency}` : ""}</span>
-                          {showPrimary ? <div className="font-mono text-xs text-[var(--color-text-placeholder)]">≈{totalGrossValuePrimary} {primaryCurrency}</div> : null}
-                        </div>
-                      </div>
-                      {detail.estimatedExchangeRate && detail.currency ? (
-                        // An estimate: receipts are costed at their own day's rate (#411).
-                        <p className="text-xs text-[var(--color-text-muted)]">
-                          {copy.estimatedRate
-                            .replace("{from}", detail.currency)
-                            .replace("{rate}", detail.estimatedExchangeRate.rate)
-                            .replace("{to}", primaryCurrency)}{" "}
-                          ({(detail.estimatedExchangeRate.source === "MANUAL" ? copy.rateSourceManual : copy.rateSourceProvider).replace(
-                            "{date}",
-                            detail.estimatedExchangeRate.date
-                          )})
-                        </p>
-                      ) : null}
-                    </div>
-                  );
-                })()}
-              </DetailColumns>
-            </section>
-          </DetailPanel>
+          />
           );
         })()}
       </ListWithDetails>
@@ -3462,50 +2815,6 @@ export function PurchaseOrdersClient({
 /** The browser's IANA time zone, whose calendar day picks the exchange rate (#411). */
 function browserTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
-
-/**
- * Received, closed and cancelled orders are final: nothing on them changes (#408), except that a
- * return for a replacement (#423) and undoing a receipt (#713) open the first two again, and undoing
- * such a return (#748) finishes the order again.
- */
-function isFinalStatus(status: PurchaseOrderStatusValue | undefined) {
-  return status === "RECEIVED" || status === "CLOSED" || status === "CANCELLED";
-}
-
-/** Under a cost: what it was entered in and at which rate, and where one added after a receipt went (#714). */
-function CostDetails({
-  copy,
-  cost,
-  grossMode,
-  orderCurrency,
-  primaryCurrency
-}: {
-  copy: Copy;
-  cost: PurchaseOrderAdditionalCost;
-  grossMode: boolean;
-  orderCurrency: string | null;
-  primaryCurrency: string;
-}) {
-  const { afterReceipt, entered, exchangeRate } = cost;
-  const parts = [
-    entered ? `${grossMode ? entered.grossAmount : entered.amount} ${entered.currency}` : null,
-    exchangeRate
-      ? copy.costRate
-          .replace("{rate}", `1 ${entered?.currency ?? orderCurrency ?? ""} = ${exchangeRate.rate} ${primaryCurrency}`)
-          .replace("{date}", exchangeRate.date)
-      : null,
-    ...(afterReceipt
-      ? [
-          { text: copy.lateCostInStock, amount: afterReceipt.inStock },
-          { text: copy.lateCostAwaiting, amount: afterReceipt.awaitingReceipt },
-          { text: copy.lateCostOnOrderOnly, amount: afterReceipt.onOrderOnly }
-        ].map(({ text, amount }) =>
-          Number(amount) > 0 ? text.replace("{amount}", `${amount} ${primaryCurrency}`) : null
-        )
-      : [])
-  ].filter(Boolean);
-  return parts.length > 0 ? <p className="text-xs text-[var(--color-text-muted)]">{parts.join(" · ")}</p> : null;
 }
 
 function getString(formData: FormData, name: string) {
