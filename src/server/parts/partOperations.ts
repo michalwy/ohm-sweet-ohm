@@ -418,7 +418,7 @@ export const updatePartOperation = defineOperation({
       .boolean()
       .optional()
       .describe(
-        "true, once the user agrees, for a new unitId on a part with stock: the number stays (100 pcs become 100 m). Else unit-change-not-confirmed."
+        "true, once the user agrees, for a new unitId on a part with stock or used in orders, lists, BOMs, builds, prices or a minimum: numbers stay (100 pcs become 100 m). Else unit-change-not-confirmed, its details say where."
       ),
     description: partWriteFields.description.optional(),
     primaryCategoryId: partWriteFields.primaryCategoryId.optional(),

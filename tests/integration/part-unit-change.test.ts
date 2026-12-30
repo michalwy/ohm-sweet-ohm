@@ -44,7 +44,7 @@ describe("changing the unit of a part with stock (#709)", () => {
     const refused = await screenUpdate(stocked, { unitId: metre.id, description: "Wire", manufacturerName: "New maker" });
     assert.ok(!refused.ok);
     assert.equal(refused.error, "unit-change-not-confirmed");
-    assert.deepEqual(refused.unitChange, { stock: "100", unit: piece.symbol, newUnit: "m" });
+    assert.deepEqual(refused.unitChange, { stock: "100", unit: piece.symbol, newUnit: "m", minimumStock: null, uses: [] });
     assert.deepEqual(await stored(stocked.id), { unitId: piece.id, stock: "100", description: null });
     assert.equal(
       await prisma.organization.count({ where: { workspaceId: piece.workspaceId, name: "New maker" } }),

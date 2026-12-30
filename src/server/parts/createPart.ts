@@ -13,13 +13,12 @@ import {
   InvalidAttributeValueError,
   PartInUseError,
   setPartArchivedForActor,
-  UnitChangeNotConfirmedError,
   updatePartForActor,
   type PartFields,
   type RefusedAttributeValue,
-  type SupplierMatchingPayload,
-  type UnitChange
+  type SupplierMatchingPayload
 } from "@/server/parts/partMutations";
+import { UnitChangeNotConfirmedError, type UnitChange } from "@/server/parts/unitChange";
 import { IGNORE_SUPPLIER_ATTRIBUTE } from "@/server/integrations/matchingKeys";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 
