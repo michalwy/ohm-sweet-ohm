@@ -247,6 +247,7 @@ Click **Add multiple items** (next to **Add item** in the detail panel, visible 
 
 - **Back** returns to step 1 with your selection and quantities preserved.
 - If a selected part is already on the order, its existing quantity is incremented rather than creating a duplicate line; the line keeps its unit price, supplier SKU, tax rate and notes.
+- An assistant or API client can add a whole invoice this way, each line with its own price, supplier SKU, tax rate and note. Such a line is always a line of its own, so the order reads like the invoice. See [API and MCP](api-and-mcp.md).
 - The add is all or nothing, as on a shopping list: a part named twice ends as one line holding the sum, and two adds sent at the same moment each add their quantity.
 - Price fields are not set at this stage; edit individual items afterwards to add prices.
 

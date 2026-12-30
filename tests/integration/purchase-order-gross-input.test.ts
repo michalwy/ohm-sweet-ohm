@@ -1,15 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-
 import { Prisma } from "../../src/generated/prisma/client";
-import { POST as mcpPost } from "../../src/app/api/mcp/route";
-import { POST as addCost } from "../../src/app/api/v1/purchase-orders/[orderId]/additional-costs/route";
-import { PATCH as updateCost } from "../../src/app/api/v1/purchase-orders/[orderId]/additional-costs/[costId]/route";
-import { POST as addItem } from "../../src/app/api/v1/purchase-orders/[orderId]/items/route";
-import { PATCH as updateItem } from "../../src/app/api/v1/purchase-orders/[orderId]/items/[itemId]/route";
-import { GET as getOrder, PATCH as updateOrder } from "../../src/app/api/v1/purchase-orders/[orderId]/route";
 import { saveManualExchangeRate } from "../../src/server/currency/exchangeRates";
 import { amountFigures, lineFigures, typedGrossUnitPrice } from "../../src/server/purchase-orders/itemPricing";
 import {
@@ -19,93 +11,12 @@ import {
   markOrdered,
   receiveItems
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
-import { bearer, createTestToken } from "./apiFixtures";
+import { createTestToken } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
+import { ADAPTERS, figures, mcpApi, type Api, type Args } from "./purchaseOrderAdapters";
 import { setup, type Scope } from "./receiptFixtures";
 
 /** Gross prices and costs of a gross order, sent through REST and MCP (#794). */
-
-type Item = {
-  id: string;
-  quantity: string;
-  unitPrice: string | null;
-  unitGrossPrice: string | null;
-  lineNetValue: string | null;
-  lineGrossValue: string | null;
-};
-type Order = {
-  items: Item[];
-  additionalCosts: Array<{ id: string; amount: string; grossAmount: string | null; entered: unknown }>;
-  totalNetValue: string | null;
-  totalGrossValue: string | null;
-};
-type Args = Record<string, unknown>;
-
-/** The five calls the tests make, through one of the two adapters; `fails` answers a refusal's code. */
-type Api = {
-  addItem(orderId: string, args: Args): Promise<string>;
-  updateItem(orderId: string, itemId: string, args: Args): Promise<void>;
-  addCost(orderId: string, args: Args): Promise<string>;
-  updateCost(orderId: string, costId: string, args: Args): Promise<void>;
-  updateOrder(orderId: string, args: Args): Promise<void>;
-  read(orderId: string): Promise<Order>;
-  close(): Promise<void>;
-};
-
-const codeOf = (body: unknown) => (body as { error?: { code: string } }).error?.code;
-
-async function restApi(token: string): Promise<Api> {
-  type Handler = (request: Request, context: { params: Promise<never> }) => Promise<Response>;
-  const send = async <T,>(handler: unknown, method: string, params: Args, body?: Args) => {
-    const response = await (handler as Handler)(
-      new Request("http://localhost/api/v1/purchase-orders", {
-        method,
-        headers: { ...bearer(token), "content-type": "application/json" },
-        body: body && JSON.stringify(body)
-      }),
-      { params: Promise.resolve(params as never) }
-    );
-    const answer = (await response.json()) as T;
-    if (!response.ok) {
-      assert.equal(response.status, 400, JSON.stringify(answer));
-      throw new Error(codeOf(answer));
-    }
-    return answer;
-  };
-  return {
-    addItem: async (orderId, args) => (await send<{ itemId: string }>(addItem, "POST", { orderId }, args)).itemId,
-    updateItem: async (orderId, itemId, args) => void (await send(updateItem, "PATCH", { orderId, itemId }, args)),
-    addCost: async (orderId, args) => (await send<{ costId: string }>(addCost, "POST", { orderId }, args)).costId,
-    updateCost: async (orderId, costId, args) => void (await send(updateCost, "PATCH", { orderId, costId }, args)),
-    updateOrder: async (orderId, args) => void (await send(updateOrder, "PATCH", { orderId }, args)),
-    read: (orderId) => send<Order>(getOrder, "GET", { orderId }),
-    close: async () => {}
-  };
-}
-
-async function mcpApi(token: string): Promise<Api> {
-  const client = new Client({ name: "oso-integration-test", version: "1.0.0" });
-  await client.connect(
-    new StreamableHTTPClientTransport(new URL("http://localhost/api/mcp"), {
-      requestInit: { headers: bearer(token) },
-      fetch: async (input, init) => mcpPost(new Request(input, init))
-    })
-  );
-  const call = async <T,>(name: string, args: Args) => {
-    const result = await client.callTool({ name, arguments: args });
-    if (result.isError) throw new Error(codeOf(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)));
-    return result.structuredContent as T;
-  };
-  return {
-    addItem: async (orderId, args) => (await call<{ itemId: string }>("add_purchase_order_item", { orderId, ...args })).itemId,
-    updateItem: async (orderId, itemId, args) => void (await call("update_purchase_order_item", { orderId, itemId, ...args })),
-    addCost: async (orderId, args) => (await call<{ costId: string }>("add_purchase_order_cost", { orderId, ...args })).costId,
-    updateCost: async (orderId, costId, args) => void (await call("update_purchase_order_cost", { orderId, costId, ...args })),
-    updateOrder: async (orderId, args) => void (await call("update_purchase_order", { orderId, ...args })),
-    read: (orderId) => call<Order>("get_purchase_order", { orderId }),
-    close: () => client.close()
-  };
-}
 
 async function start(label: string, connect: (token: string) => Promise<Api>) {
   const scope = await setup(label);
@@ -116,20 +27,7 @@ async function start(label: string, connect: (token: string) => Promise<Api>) {
   return { scope, api: await connect(token.value), order };
 }
 
-/** An order's figures without what differs between two orders. */
-const figures = (order: Order) => ({
-  items: order.items.map(({ quantity, unitPrice, unitGrossPrice, lineNetValue, lineGrossValue }) => [
-    quantity,
-    unitPrice,
-    unitGrossPrice,
-    lineNetValue,
-    lineGrossValue
-  ]),
-  costs: order.additionalCosts.map(({ amount, grossAmount, entered }) => [amount, grossAmount, entered]),
-  totals: [order.totalNetValue, order.totalGrossValue]
-});
-
-for (const [adapter, connect] of [["REST", restApi], ["MCP", mcpApi]] as const) {
+for (const [adapter, connect] of ADAPTERS) {
   describe(`gross prices through ${adapter} (#794)`, () => {
     test("three lines of 15.00 are 45.00, and a cost of 15.00 is 15.00", async () => {
       const { scope, api, order } = await start("gross-in", connect);

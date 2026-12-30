@@ -1,9 +1,8 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
-
 import { Prisma } from "@/generated/prisma/client";
 import type { StockCondition } from "@/lib/stockConditions";
+import { createAscendingIds } from "@/server/db/ascendingIds";
 import {
   applyMovementsToLocationStock,
   assertReceiptLocations,
@@ -162,12 +161,4 @@ export async function receiveQuantitiesWithinTx(
   await refreshPartAverages(tx, { workspaceId, partIds: byCondition });
 
   return ids;
-}
-
-/**
- * Ids in ascending order. The movements of one batch have the same time, and whoever goes through a
- * part's movements again (`averageReplay.ts`) takes them by time and then by id.
- */
-function createAscendingIds(count: number): string[] {
-  return Array.from({ length: count }, () => randomUUID()).sort();
 }

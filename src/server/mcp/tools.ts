@@ -309,7 +309,7 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Update a purchase order", answerOrderSummary(purchaseOrderApi.updatePurchaseOrderImplementation), { readOnly: false, destructive: true, idempotent: true }),
   defineMcpTool("Delete a purchase order", purchaseOrderApi.deletePurchaseOrderImplementation, { readOnly: false, destructive: true }),
   defineMcpTool("Add an item to a purchase order", answerOrderSummary(purchaseOrderApi.addPurchaseOrderItemImplementation), { readOnly: false, destructive: false }),
-  defineMcpTool("Add parts to a purchase order", answerOrderSummary(purchaseOrderApi.addPurchaseOrderItemsImplementation), { readOnly: false, destructive: false }),
+  defineMcpTool("Add lines to a purchase order", answerOrderSummary(purchaseOrderApi.addPurchaseOrderItemsImplementation), { readOnly: false, destructive: false }),
   defineMcpTool("Update a purchase order item", answerOrderSummary(purchaseOrderApi.updatePurchaseOrderItemImplementation), { readOnly: false, destructive: true, idempotent: true }),
   defineMcpTool("Remove a purchase order item", answerOrderSummary(purchaseOrderApi.removePurchaseOrderItemImplementation), { readOnly: false, destructive: true }),
   defineMcpTool("Add an additional cost to a purchase order", answerOrderSummary(purchaseOrderApi.addAdditionalCostImplementation), { readOnly: false, destructive: false }),

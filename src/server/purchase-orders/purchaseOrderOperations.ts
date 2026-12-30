@@ -265,6 +265,27 @@ const itemPriceFields = {
   notes: optionalText().optional()
 };
 
+const newItemFields = {
+  partId: partIdSchema.nullish().describe("The part to buy; leave out for a free-text item."),
+  description: optionalText("A free-text item's description; needed when there is no partId.").optional(),
+  quantity: quantitySchema,
+  ...itemPriceFields
+};
+
+/** The fields of one item of several, described once, by the operation that adds a single one. */
+const newItemOfSeveralSchema = z.object({
+  partId: z.string().min(1).nullish(),
+  description: z.string().nullish(),
+  quantity: z.string().regex(DECIMAL_PATTERN),
+  supplierSku: z.string().nullish(),
+  unitPrice: z.string().regex(DECIMAL_PATTERN).nullish(),
+  lineNetTotal: z.string().regex(DECIMAL_PATTERN).nullish(),
+  unitGrossPrice: z.string().regex(DECIMAL_PATTERN).nullish(),
+  lineGrossTotal: z.string().regex(DECIMAL_PATTERN).nullish(),
+  taxRate: z.string().regex(DECIMAL_PATTERN).nullish(),
+  notes: z.string().nullish()
+} satisfies Record<keyof typeof newItemFields, z.ZodType>);
+
 export const listPurchaseOrdersOperation = defineOperation({
   name: "list_purchase_orders",
   description:
@@ -396,14 +417,11 @@ export const deletePurchaseOrderOperation = defineOperation({
 export const addPurchaseOrderItemOperation = defineOperation({
   name: "add_purchase_order_item",
   description:
-    "Add one item to a draft purchase order, or to an ordered one with nothing received yet (else order-locked-after-receipt): a part (partId), or a free-text item (description). For several parts, merging into the lines there, use add_purchase_order_items.",
+    "Add one item to a draft purchase order, or to an ordered one with nothing received yet (else order-locked-after-receipt): a part (partId), or a free-text item (description). For several, use add_purchase_order_items.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
-    partId: partIdSchema.nullish().describe("The part to buy; leave out for a free-text item."),
-    description: optionalText("A free-text item's description; needed when there is no partId.").optional(),
-    quantity: quantitySchema,
-    ...itemPriceFields
+    ...newItemFields
   }),
   output: z.object({
     itemId: z.string().describe("The new item's id."),
@@ -414,17 +432,18 @@ export const addPurchaseOrderItemOperation = defineOperation({
 export const addPurchaseOrderItemsOperation = defineOperation({
   name: "add_purchase_order_items",
   description:
-    "Add several parts to a purchase order at once: a part already on the order gets its quantity added to that item; any other part becomes a new item, unpriced. Not once anything on the order is received (order-locked-after-receipt).",
+    "Add several lines to a purchase order at once, e.g. a whole invoice; all or none. A line with only partId and quantity adds to the part's item there, if any, keeping its price; any other line becomes an item of its own. A refusal's issues name each bad line (items.0 is the first). Not once anything on the order is received (order-locked-after-receipt).",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
     items: z
-      .array(z.object({ partId: partIdSchema, quantity: quantitySchema }))
+      .array(newItemOfSeveralSchema)
       .min(1)
-      .describe("The parts to add, with how many of each.")
+      .describe("The lines, with add_purchase_order_item's fields.")
   }),
   output: z.object({
-    addedCount: z.number().int().describe("How many entries of items were added."),
+    addedCount: z.number().int().describe("How many lines were added."),
+    itemIds: z.array(z.string()).describe("The id of each line's item, in the order sent."),
     purchaseOrder: purchaseOrderSchema
   })
 });

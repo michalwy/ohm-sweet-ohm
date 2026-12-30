@@ -422,6 +422,21 @@ order's total by the sum of those, and a corrected tax rate moved prices that we
 - **An answer's `unitGrossPrice` is the one given**, null for a price given net. The app shows the gross of
   a net price in the same place, so its own reading of the order says which it is (`isPricedGross`).
 
+## 2026-12-30: a priced line of a bulk add is an item of its own (#795)
+
+The owner, 2026-12-30: an invoice line that comes with a price becomes a new item, also when its part is
+already on the order or stands twice in the same call. Adding it to the item there would lose money (the
+item keeps its price) or show a price that is on no invoice (an average).
+
+- **Any other detail does the same**: a supplier SKU, a tax rate, a note or a description, so that nothing
+  sent is dropped. Only a line with just a part and a quantity is added to the part's first item (#310),
+  also when that is an earlier line of the same call.
+- **All lines or none** (#489). The refusal has the code of the first bad line, as before, and its
+  `issues` name every bad line by its place in the call.
+- **The lines of one call share their time**, and an order's items are read by time and then by id, so the
+  ids are given in ascending order.
+- A repeated call adds its lines again: request ids are for calls that book stock (ADR 0039).
+
 ## 2026-12-30: estimates do not use an old exchange rate silently (#751)
 
 The owner, 2026-12-30: when the stored rate is more than 7 days old, a shopping list's estimate asks the
