@@ -15,11 +15,11 @@ Shopping list items can also be added directly from a Design's **Shortage analys
 
 1. Open **Shopping Lists** from the sidebar.
 2. Click **New list**, enter a name and optional notes, and save.
-3. Click a list row to open the detail panel on the right. Use the **Edit** icon button in the row to rename a list or update its notes, and **Delete** in the row's **⋯** menu to remove it.
+3. Click a list row to open the [details panel](index.md#the-details-panel) under the list. Use the **Edit** icon button in the row to rename a list or update its notes, and **Delete** in the row's **⋯** menu to remove it.
 
 ### Adding Items To A List
 
-1. Click a list row to open the detail panel on the right.
+1. Click a list row to open the [details panel](index.md#the-details-panel) under the list.
 2. Click **Add item**, search for a part by catalog number or description, set a quantity, and save.
 3. Items show an **On order** badge when they have been included in a purchase order. The badge shows the order number (e.g. **On order: #PO-2026-001**) when available, or the supplier name as a fallback.
 
@@ -228,7 +228,7 @@ parts list, and add a part's price by hand. It needs the right to change organiz
 
 ### Adding Items
 
-1. Click an order row to open the detail panel on the right.
+1. Click an order row to open the [details panel](index.md#the-details-panel) under the list.
 2. Click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. The **Supplier SKU** is the supplier's own number for the item; you can correct or clear it later by editing the item.
 3. The other price fields show the complementary price (gross in net mode, net in gross mode).
 

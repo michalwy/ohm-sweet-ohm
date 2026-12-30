@@ -15,6 +15,9 @@ progress (how many designator-units have been marked assembled). Both columns fo
 treatment: a numeric fraction and a progress bar. Columns can be shown, hidden, and reordered from
 *Configure list*.
 
+Click a build to open its [details panel](index.md#the-details-panel) under the list: its state, output,
+progress, BOM lines and units, and the buttons that move it on.
+
 ## Stock terms
 
 - **On hand** — the stock you physically have (the Stock column on the parts list).

@@ -41,7 +41,7 @@ number is shown but cannot be changed after creation.
 
 ### Viewing Design Details
 
-Click a design row to open its **details panel** on the right. The panel shows:
+Click a design row to open its [details panel](index.md#the-details-panel) under the list. The panel shows:
 
 - The **output part** catalog number.
 - The **revision history**.

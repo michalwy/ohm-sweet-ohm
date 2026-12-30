@@ -66,7 +66,8 @@ import {
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import { EmptyCell } from "@/app/list-table-cell";
-import { DetailPanel, useDetailsPanelWidth } from "@/app/detail-panel";
+import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
+import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
 import { MultiAddToSLDialog, type MultiAddToSLCopy } from "@/app/multi-add-to-sl-dialog";
 import { PartLink } from "@/app/entity-links";
@@ -442,24 +443,14 @@ export function ShoppingListsClient({
   function openListDetails(list: ShoppingListSummary) {
     setSelectedListId(list.id);
     setSelectedItemIds(new Set());
-    const url = new URL(window.location.href);
-    url.searchParams.set("selectedListId", list.id);
-    window.history.replaceState(window.history.state, "", url.toString());
+    writeSelectedRecordParam("selectedListId", list.id);
   }
 
   function closeListDetails() {
     setSelectedListId(null);
     setSelectedItemIds(new Set());
-    const url = new URL(window.location.href);
-    url.searchParams.delete("selectedListId");
-    window.history.replaceState(window.history.state, "", url.toString());
+    writeSelectedRecordParam("selectedListId", null);
   }
-
-  const {
-    width: detailsPanelWidth,
-    hasLoaded: hasLoadedDetailsPanelWidth,
-    startResizing: startResizingDetailsPanel
-  } = useDetailsPanelWidth(`oso:shopping-lists-details-panel-width:${workspaceSlug}`, 400);
 
   const selectedList = selectedListId
     ? (lists.find((l) => l.id === selectedListId) ?? null)
@@ -799,9 +790,9 @@ export function ShoppingListsClient({
 
   return (
     <>
-      <div className="flex min-h-0 flex-1 gap-4">
+      <ListWithDetails>
         {/* Main list */}
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-sm">
+        <ListSection>
           {/* Toolbar */}
           <ListPageToolbar
             columnVisibility={columnVisibility}
@@ -875,20 +866,19 @@ export function ShoppingListsClient({
             emptyState={<p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.noLists}</p>}
             errorState={<p className="px-4 py-10 text-sm text-[var(--color-error)]">{copy.loadError}</p>}
             onRowClick={openListDetails}
-            getRowHighlightClass={(list) => list.id === selectedListId ? "bg-[var(--color-bg-muted)]" : ""}
+            openRowId={panelList?.id ?? null}
             setColumnOrder={setColumnOrder}
           />
-        </section>
+        </ListSection>
 
         {/* Detail panel */}
-        {panelList && hasLoadedDetailsPanelWidth ? (
+        {panelList ? (
           <DetailPanel
             closeLabel={copy.close}
             subtitle={panelList.description ?? undefined}
             title={panelList.name}
-            width={detailsPanelWidth}
+            storageKey={`oso:shopping-lists-details-panel-height:${workspaceSlug}`}
             onClose={closeListDetails}
-            onStartResize={startResizingDetailsPanel}
           >
             <section className="grid gap-2">
               <div className="flex items-center justify-between">
@@ -1068,7 +1058,7 @@ export function ShoppingListsClient({
             </section>
           </DetailPanel>
         ) : null}
-      </div>
+      </ListWithDetails>
 
       {/* Add/edit list dialog */}
       <DialogShell

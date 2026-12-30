@@ -337,7 +337,7 @@ To clear the default location, click the **×** button next to the location pick
 
 ### Part Detail Panel
 
-Click any row in the parts list to open the detail panel on the right. The panel shows:
+Click any row in the parts list to open the [details panel](index.md#the-details-panel) under the list. The panel shows:
 
 - **Attributes** — all attribute values recorded for the part. A value of an attribute that was created while the page was open is listed too, for a moment under the name **New attribute**.
 - **Locations and stock** — current stock quantity per storage location, plus a button to record a new movement. Only locations with a non-zero quantity are listed; if the part has no stock anywhere, an empty-state message is shown instead. Requires Inventory read access.
@@ -366,7 +366,7 @@ Prices come in two ways:
   catalog number and its manufacturer: the same name, or a DigiKey manufacturer you matched to it when
   adding parts. When only other manufacturers have a product with that number, no DigiKey price is
   saved, so a part can stay without one. Opening a part also asks DigiKey for that
-  part's prices, and so does **Refresh prices**, but at most once a day per part: within 24 hours
+  part's prices, once it has been open for a moment, and so does **Refresh prices**, but at most once a day per part: within 24 hours
   of the last ask the stored prices are shown as they are. Only members who may add parts make
   DigiKey be asked. Prices are in the currency DigiKey answers in.
 - **From TME.** When TME is set up, opening a part (or **Refresh prices**) also asks TME, on the

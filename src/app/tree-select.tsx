@@ -216,6 +216,8 @@ export function useTreeSelect<T extends { id: string; parentId: string | null; n
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        // The key is spent: a details panel or a dialog under the open list keeps it out.
+        event.preventDefault();
         setIsOpen(false);
         setSearchQuery("");
       }

@@ -87,7 +87,8 @@ import {
 } from "@/app/list-table-config";
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
-import { DetailPanel, useDetailsPanelWidth } from "@/app/detail-panel";
+import { DetailColumns, DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
+import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { EmptyCell } from "@/app/list-table-cell";
 import { DateDisplay } from "@/app/date-display";
 import { MultiAddToPODialog, type MultiAddToPOCopy } from "@/app/multi-add-to-po-dialog";
@@ -1243,23 +1244,13 @@ export function PurchaseOrdersClient({
 
   function openOrderDetails(orderId: string) {
     setSelectedOrderId(orderId);
-    const url = new URL(window.location.href);
-    url.searchParams.set("selectedOrderId", orderId);
-    window.history.replaceState(window.history.state, "", url.toString());
+    writeSelectedRecordParam("selectedOrderId", orderId);
   }
 
   function closeOrderDetails() {
     setSelectedOrderId(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete("selectedOrderId");
-    window.history.replaceState(window.history.state, "", url.toString());
+    writeSelectedRecordParam("selectedOrderId", null);
   }
-
-  const {
-    width: detailsPanelWidth,
-    hasLoaded: hasLoadedDetailsPanelWidth,
-    startResizing: startResizingDetailsPanel
-  } = useDetailsPanelWidth(`oso:purchase-orders-details-panel-width:${workspaceSlug}`, 400);
 
   const selectedOrder = selectedOrderId
     ? (orders.find((o) => o.id === selectedOrderId) ?? null)
@@ -1951,9 +1942,9 @@ export function PurchaseOrdersClient({
 
   return (
     <>
-      <div className="flex min-h-0 flex-1 gap-4">
+      <ListWithDetails>
         {/* Main list */}
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-sm">
+        <ListSection>
           {/* Toolbar */}
           <ListPageToolbar
             columnVisibility={columnVisibility}
@@ -2027,23 +2018,22 @@ export function PurchaseOrdersClient({
             emptyState={<p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.noOrders}</p>}
             errorState={<p className="px-4 py-10 text-sm text-[var(--color-error)]">{copy.loadError}</p>}
             onRowClick={(order) => openOrderDetails(order.id)}
-            getRowHighlightClass={(order) => order.id === selectedOrderId ? "bg-[var(--color-bg-muted)]" : ""}
+            openRowId={(detail ?? selectedOrder)?.id ?? null}
             setColumnOrder={setColumnOrder}
           />
-        </section>
+        </ListSection>
 
         {/* Detail panel */}
         {(() => {
           const panelOrder = detail ?? selectedOrder;
-          if (!panelOrder || !hasLoadedDetailsPanelWidth) return null;
+          if (!panelOrder) return null;
           return (
         <DetailPanel
             closeLabel={copy.close}
             subtitle={panelOrder.orderNumber ?? undefined}
             title={panelOrder.supplierName}
-            width={detailsPanelWidth}
+            storageKey={`oso:purchase-orders-details-panel-height:${workspaceSlug}`}
             onClose={closeOrderDetails}
-            onStartResize={startResizingDetailsPanel}
           >
             {/* Status + actions */}
             <div className="flex flex-wrap items-center gap-2">
@@ -2302,165 +2292,167 @@ export function PurchaseOrdersClient({
                 </div>
               )}
 
-              {detail && detail.receipts.length > 0 ? (
-                <PurchaseOrderReceipts
-                  canWrite={canWrite}
-                  closeLabel={copy.close}
-                  copy={copy.receipts}
-                  getErrorMessage={(error) => getErrorMsg(copy, error)}
-                  items={detailItems}
-                  orderId={detail.id}
-                  receipts={detail.receipts}
-                  workspaceSlug={workspaceSlug}
-                  onUndone={() => {
-                    addToast(copy.receiptUndoneToast);
-                    refreshDetail(detail.id);
-                    reloadOrders();
-                  }}
-                />
-              ) : null}
-
-              {detail && detail.returns.length > 0 ? (
-                <PurchaseOrderReturns
-                  canWrite={canWrite}
-                  closeLabel={copy.close}
-                  copy={copy.returns}
-                  getErrorMessage={(error) => getErrorMsg(copy, error)}
-                  items={detailItems}
-                  orderId={detail.id}
-                  returns={detail.returns}
-                  workspaceSlug={workspaceSlug}
-                  onUndone={() => {
-                    addToast(copy.returnUndoneToast);
-                    refreshDetail(detail.id);
-                    reloadOrders();
-                  }}
-                />
-              ) : null}
-
               {detail?.status === "ORDERED" && detailLocked ? (
                 <p className="text-xs text-[var(--color-text-placeholder)]">{copy.orderLockedNotice}</p>
               ) : null}
 
-              {detail ? (
-                <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-1.5 text-sm">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.additionalCosts}</p>
-                    {canWrite && detail.status !== "CANCELLED" ? (
-                      <button
-                        type="button"
-                        className="text-xs font-medium text-[var(--color-accent)] hover:underline"
-                        onClick={openCreateCostDialog}
-                      >
-                        {copy.addAdditionalCost}
-                      </button>
-                    ) : null}
-                  </div>
-                  {detail.additionalCosts.length === 0 ? (
-                    <p className="text-[var(--color-text-placeholder)]">{copy.additionalCostsEmpty}</p>
-                  ) : (
-                    detail.additionalCosts.map((cost) => (
-                      <div key={cost.id}>
-                        <div className="flex items-center justify-between gap-4">
-                          <span className="text-[var(--color-text-secondary)]">{cost.label}</span>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-[var(--color-text-primary)]">
-                              {isGrossMode ? (cost.grossAmount ?? cost.amount) : cost.amount}{detail.currency ? ` ${detail.currency}` : ""}
-                            </span>
-                            {canWrite && (cost.afterReceipt || !detail.additionalCostsLocked) ? (
-                              <div className="flex items-center gap-1">
-                                {cost.afterReceipt ? null : (
-                                  <Tooltip label={copy.editAdditionalCost}>
+              <DetailColumns>
+                {detail && detail.receipts.length > 0 ? (
+                  <PurchaseOrderReceipts
+                    canWrite={canWrite}
+                    closeLabel={copy.close}
+                    copy={copy.receipts}
+                    getErrorMessage={(error) => getErrorMsg(copy, error)}
+                    items={detailItems}
+                    orderId={detail.id}
+                    receipts={detail.receipts}
+                    workspaceSlug={workspaceSlug}
+                    onUndone={() => {
+                      addToast(copy.receiptUndoneToast);
+                      refreshDetail(detail.id);
+                      reloadOrders();
+                    }}
+                  />
+                ) : null}
+
+                {detail && detail.returns.length > 0 ? (
+                  <PurchaseOrderReturns
+                    canWrite={canWrite}
+                    closeLabel={copy.close}
+                    copy={copy.returns}
+                    getErrorMessage={(error) => getErrorMsg(copy, error)}
+                    items={detailItems}
+                    orderId={detail.id}
+                    returns={detail.returns}
+                    workspaceSlug={workspaceSlug}
+                    onUndone={() => {
+                      addToast(copy.returnUndoneToast);
+                      refreshDetail(detail.id);
+                      reloadOrders();
+                    }}
+                  />
+                ) : null}
+
+                {detail ? (
+                  <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-1.5 text-sm">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.additionalCosts}</p>
+                      {canWrite && detail.status !== "CANCELLED" ? (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-[var(--color-accent)] hover:underline"
+                          onClick={openCreateCostDialog}
+                        >
+                          {copy.addAdditionalCost}
+                        </button>
+                      ) : null}
+                    </div>
+                    {detail.additionalCosts.length === 0 ? (
+                      <p className="text-[var(--color-text-placeholder)]">{copy.additionalCostsEmpty}</p>
+                    ) : (
+                      detail.additionalCosts.map((cost) => (
+                        <div key={cost.id}>
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-[var(--color-text-secondary)]">{cost.label}</span>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[var(--color-text-primary)]">
+                                {isGrossMode ? (cost.grossAmount ?? cost.amount) : cost.amount}{detail.currency ? ` ${detail.currency}` : ""}
+                              </span>
+                              {canWrite && (cost.afterReceipt || !detail.additionalCostsLocked) ? (
+                                <div className="flex items-center gap-1">
+                                  {cost.afterReceipt ? null : (
+                                    <Tooltip label={copy.editAdditionalCost}>
+                                      <button
+                                        aria-label={copy.editAdditionalCost}
+                                        className="min-h-6 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
+                                        type="button"
+                                        onClick={() => openEditCostDialog(cost)}
+                                      >
+                                        <svg aria-hidden="true" className="h-3 w-3" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+                                          <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+                                        </svg>
+                                      </button>
+                                    </Tooltip>
+                                  )}
+                                  <Tooltip label={copy.removeCost}>
                                     <button
-                                      aria-label={copy.editAdditionalCost}
-                                      className="min-h-6 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
+                                      aria-label={copy.removeCost}
+                                      className="min-h-6 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)]"
                                       type="button"
-                                      onClick={() => openEditCostDialog(cost)}
+                                      onClick={() => setCostPendingRemove(cost)}
                                     >
                                       <svg aria-hidden="true" className="h-3 w-3" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                        <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+                                        <path d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
                                       </svg>
                                     </button>
                                   </Tooltip>
-                                )}
-                                <Tooltip label={copy.removeCost}>
-                                  <button
-                                    aria-label={copy.removeCost}
-                                    className="min-h-6 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)]"
-                                    type="button"
-                                    onClick={() => setCostPendingRemove(cost)}
-                                  >
-                                    <svg aria-hidden="true" className="h-3 w-3" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                      <path d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                                    </svg>
-                                  </button>
-                                </Tooltip>
-                              </div>
-                            ) : null}
+                                </div>
+                              ) : null}
+                            </div>
                           </div>
+                          <CostDetails
+                            copy={copy}
+                            cost={cost}
+                            grossMode={isGrossMode}
+                            orderCurrency={detail.currency}
+                            primaryCurrency={primaryCurrency}
+                          />
                         </div>
-                        <CostDetails
-                          copy={copy}
-                          cost={cost}
-                          grossMode={isGrossMode}
-                          orderCurrency={detail.currency}
-                          primaryCurrency={primaryCurrency}
-                        />
-                      </div>
-                    ))
-                  )}
-                  {detail.additionalCostsLocked ? (
-                    <p className="text-xs text-[var(--color-text-placeholder)]">{copy.additionalCostsLockedNotice}</p>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {(() => {
-                if (!detail) return null;
-                const { totalNetValue, totalGrossValue, totalNetValuePrimary, totalGrossValuePrimary } = detail;
-                if (!totalNetValue && !totalGrossValue) return null;
-                const showPrimary =
-                  totalNetValuePrimary != null &&
-                  detail.currency != null &&
-                  detail.currency !== primaryCurrency;
-                return (
-                  <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-1.5 text-sm">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.orderTotals}</p>
-                    <div className="flex justify-between gap-4">
-                      <span className="text-[var(--color-text-secondary)]">{copy.totalNetValue}</span>
-                      <div className="text-right">
-                        <span className="font-mono text-[var(--color-text-primary)]">{totalNetValue}{detail.currency ? ` ${detail.currency}` : ""}</span>
-                        {showPrimary ? <div className="font-mono text-xs text-[var(--color-text-placeholder)]">≈{totalNetValuePrimary} {primaryCurrency}</div> : null}
-                      </div>
-                    </div>
-                    <div className="flex justify-between gap-4">
-                      <span className="text-[var(--color-text-secondary)]">{copy.totalGrossValue}</span>
-                      <div className="text-right">
-                        <span className="font-mono text-[var(--color-text-primary)]">{totalGrossValue}{detail.currency ? ` ${detail.currency}` : ""}</span>
-                        {showPrimary ? <div className="font-mono text-xs text-[var(--color-text-placeholder)]">≈{totalGrossValuePrimary} {primaryCurrency}</div> : null}
-                      </div>
-                    </div>
-                    {detail.estimatedExchangeRate && detail.currency ? (
-                      // An estimate: receipts are costed at their own day's rate (#411).
-                      <p className="text-xs text-[var(--color-text-muted)]">
-                        {copy.estimatedRate
-                          .replace("{from}", detail.currency)
-                          .replace("{rate}", detail.estimatedExchangeRate.rate)
-                          .replace("{to}", primaryCurrency)}{" "}
-                        ({(detail.estimatedExchangeRate.source === "MANUAL" ? copy.rateSourceManual : copy.rateSourceProvider).replace(
-                          "{date}",
-                          detail.estimatedExchangeRate.date
-                        )})
-                      </p>
+                      ))
+                    )}
+                    {detail.additionalCostsLocked ? (
+                      <p className="text-xs text-[var(--color-text-placeholder)]">{copy.additionalCostsLockedNotice}</p>
                     ) : null}
                   </div>
-                );
-              })()}
+                ) : null}
+
+                {(() => {
+                  if (!detail) return null;
+                  const { totalNetValue, totalGrossValue, totalNetValuePrimary, totalGrossValuePrimary } = detail;
+                  if (!totalNetValue && !totalGrossValue) return null;
+                  const showPrimary =
+                    totalNetValuePrimary != null &&
+                    detail.currency != null &&
+                    detail.currency !== primaryCurrency;
+                  return (
+                    <div className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-1.5 text-sm">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.orderTotals}</p>
+                      <div className="flex justify-between gap-4">
+                        <span className="text-[var(--color-text-secondary)]">{copy.totalNetValue}</span>
+                        <div className="text-right">
+                          <span className="font-mono text-[var(--color-text-primary)]">{totalNetValue}{detail.currency ? ` ${detail.currency}` : ""}</span>
+                          {showPrimary ? <div className="font-mono text-xs text-[var(--color-text-placeholder)]">≈{totalNetValuePrimary} {primaryCurrency}</div> : null}
+                        </div>
+                      </div>
+                      <div className="flex justify-between gap-4">
+                        <span className="text-[var(--color-text-secondary)]">{copy.totalGrossValue}</span>
+                        <div className="text-right">
+                          <span className="font-mono text-[var(--color-text-primary)]">{totalGrossValue}{detail.currency ? ` ${detail.currency}` : ""}</span>
+                          {showPrimary ? <div className="font-mono text-xs text-[var(--color-text-placeholder)]">≈{totalGrossValuePrimary} {primaryCurrency}</div> : null}
+                        </div>
+                      </div>
+                      {detail.estimatedExchangeRate && detail.currency ? (
+                        // An estimate: receipts are costed at their own day's rate (#411).
+                        <p className="text-xs text-[var(--color-text-muted)]">
+                          {copy.estimatedRate
+                            .replace("{from}", detail.currency)
+                            .replace("{rate}", detail.estimatedExchangeRate.rate)
+                            .replace("{to}", primaryCurrency)}{" "}
+                          ({(detail.estimatedExchangeRate.source === "MANUAL" ? copy.rateSourceManual : copy.rateSourceProvider).replace(
+                            "{date}",
+                            detail.estimatedExchangeRate.date
+                          )})
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })()}
+              </DetailColumns>
             </section>
           </DetailPanel>
           );
         })()}
-      </div>
+      </ListWithDetails>
 
       {/* Edit order dialog */}
       <DialogShell

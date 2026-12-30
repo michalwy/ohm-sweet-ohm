@@ -101,10 +101,12 @@ const copy = {
 
 type DesignsPageProps = {
   params: Promise<{ workspaceSlug: string }>;
+  searchParams?: Promise<{ selectedDesignId?: string }>;
 };
 
-export default async function DesignsPage({ params }: DesignsPageProps) {
+export default async function DesignsPage({ params, searchParams }: DesignsPageProps) {
   const { workspaceSlug } = await params;
+  const resolvedSearchParams = await searchParams;
   const session = await getCurrentSession();
 
   if (!session) {
@@ -134,6 +136,7 @@ export default async function DesignsPage({ params }: DesignsPageProps) {
       canWriteShoppingLists={canWriteShoppingLists}
       copy={copy}
       initialPage={initialPage}
+      initialSelectedDesignId={resolvedSearchParams?.selectedDesignId}
       workspaceSlug={workspaceSlug}
     />
   );
