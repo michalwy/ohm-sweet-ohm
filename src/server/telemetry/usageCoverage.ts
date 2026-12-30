@@ -166,5 +166,6 @@ export const actionUsage: Record<string, UsageCoverage> = {
   getNextDesignCatalogNumberAction: "reading",
   getPartsListFilterDataForWorkspace: "reading",
   getNextOrderNumberForWorkspace: "reading",
-  getPurchaseOrderPlatformsForWorkspace: "reading"
+  getPurchaseOrderPlatformsForWorkspace: "reading",
+  findSupplierToAddForWorkspace: "reading"
 };

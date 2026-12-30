@@ -90,7 +90,17 @@ export function CreatePurchaseOrderDialog({
   const [taxRate, setTaxRate] = useState(workspaceDefaultTaxRate ?? "");
 
   const handleSupplierSelect = useCallback(
-    (supplier: { id: string; name: string; currency: string | null; defaultPriceEntryMode: string | null; defaultTaxRate: string | null }) => {
+    (supplier: { id: string; name: string; currency: string | null; defaultPriceEntryMode: string | null; defaultTaxRate: string | null }, added: boolean) => {
+      setFormErrors({});
+      if (added) {
+        // A supplier added from here says only what it has a default for; the rest stays as typed.
+        if (supplier.currency) setCurrency(supplier.currency);
+        if (supplier.defaultPriceEntryMode === "net" || supplier.defaultPriceEntryMode === "gross") {
+          setPriceEntryMode(supplier.defaultPriceEntryMode);
+        }
+        if (supplier.defaultTaxRate) setTaxRate(supplier.defaultTaxRate);
+        return;
+      }
       setCurrency(supplier.currency ?? primaryCurrency);
       setPriceEntryMode(
         (supplier.defaultPriceEntryMode === "gross" ? "gross" : supplier.defaultPriceEntryMode === "net" ? "net" : null)
@@ -163,7 +173,11 @@ export function CreatePurchaseOrderDialog({
       {isOpen ? (
         <form
           key={formKey}
-          action={handleSubmit}
+          // Not `action`: React empties a form after its action, also when the save was refused.
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSubmit(new FormData(event.currentTarget));
+          }}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
           <DialogBody className="grid gap-4">
@@ -180,6 +194,7 @@ export function CreatePurchaseOrderDialog({
                 placeholder={copy.chooseSupplier}
                 noItemsLabel={copy.noSuppliers}
                 loadingLabel={copy.loadingSuppliers}
+                offersNew
                 onSupplierSelect={handleSupplierSelect}
               />
             </div>

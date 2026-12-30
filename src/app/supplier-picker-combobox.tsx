@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ComboboxBase } from "@/app/combobox-base";
+import { supplierPickerCopy } from "@/app/supplier-picker-copy";
+import {
+  addSupplierByNameForWorkspace,
+  findSupplierToAddForWorkspace
+} from "@/server/organizations/organizationActions";
 import { searchSupplierOrganizationsForWorkspace } from "@/server/purchase-orders/purchaseOrderActions";
 
 type SupplierOption = {
@@ -14,6 +19,9 @@ type SupplierOption = {
   defaultTaxRate: string | null;
 };
 
+/** The last entry of the list, for a typed name no supplier has. */
+type NewSupplierOption = { id: "new-supplier"; name: string; organizationExists: boolean };
+
 type SupplierPickerComboboxProps = {
   workspaceSlug: string;
   inputId: string;
@@ -22,7 +30,10 @@ type SupplierPickerComboboxProps = {
   loadingLabel: string;
   initialValue?: { id: string; name: string } | null;
   disabled?: boolean;
-  onSupplierSelect?: (supplier: SupplierOption) => void;
+  /** Offers to add a typed name that is no supplier yet, to a person who may change organizations. */
+  offersNew?: boolean;
+  /** `added`: the supplier was added from this field just now, so its empty defaults say nothing. */
+  onSupplierSelect?: (supplier: SupplierOption, added: boolean) => void;
 };
 
 export function SupplierPickerCombobox({
@@ -33,6 +44,7 @@ export function SupplierPickerCombobox({
   loadingLabel,
   initialValue,
   disabled,
+  offersNew = false,
   onSupplierSelect,
 }: SupplierPickerComboboxProps) {
   const [inputValue, setInputValue] = useState(initialValue?.name ?? "");
@@ -51,9 +63,28 @@ export function SupplierPickerCombobox({
     setIsDebouncing(true);
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      setDebouncedQuery(value);
+      // As names are stored, so repeated spaces do not hide a supplier.
+      setDebouncedQuery(value.trim().replace(/\s+/g, " "));
       setIsDebouncing(false);
     }, 300);
+  }
+
+  const queryClient = useQueryClient();
+  const addSupplier = useMutation({
+    mutationFn: async (name: string) => {
+      const result = await addSupplierByNameForWorkspace({ workspaceSlug, name });
+      if (result.ok) {
+        void queryClient.invalidateQueries({ queryKey: ["supplier-search", workspaceSlug] });
+        void queryClient.invalidateQueries({ queryKey: ["organizations", workspaceSlug] });
+      }
+      return result;
+    }
+  });
+
+  function selectSupplier(supplier: SupplierOption, added: boolean) {
+    setInputValue(supplier.name);
+    setSelectedId(supplier.id);
+    onSupplierSelect?.(supplier, added);
   }
 
   const { data, isFetching } = useQuery({
@@ -68,7 +99,25 @@ export function SupplierPickerCombobox({
     staleTime: 30_000,
   });
 
-  const items: SupplierOption[] = isDebouncing ? [] : (data ?? []);
+  // Asked beside the search, and shown with its answer: "no matching suppliers" must not come first.
+  const newSupplierQuery = useQuery({
+    queryKey: ["supplier-search", workspaceSlug, "to-add", debouncedQuery],
+    queryFn: async () => {
+      const result = await findSupplierToAddForWorkspace({ workspaceSlug, name: debouncedQuery });
+      return result.ok ? result.data : null;
+    },
+    enabled: offersNew && !disabled && debouncedQuery !== "",
+    staleTime: 30_000,
+  });
+
+  const isLoading = isDebouncing || isFetching || newSupplierQuery.isFetching;
+  const newSupplier = newSupplierQuery.data;
+  const items: Array<SupplierOption | NewSupplierOption> = isDebouncing
+    ? []
+    : [
+        ...(data ?? []),
+        ...(newSupplier && !isFetching ? [{ id: "new-supplier" as const, ...newSupplier }] : [])
+      ];
 
   return (
     <div className="relative">
@@ -77,9 +126,9 @@ export function SupplierPickerCombobox({
         inputId={inputId}
         inputValue={inputValue}
         placeholder={placeholder}
-        disabled={disabled}
+        disabled={disabled || addSupplier.isPending}
         openGate={!selectedId}
-        isLoading={isDebouncing || isFetching}
+        isLoading={isLoading}
         noItemsLabel={noItemsLabel}
         loadingLabel={loadingLabel}
         items={items}
@@ -91,20 +140,47 @@ export function SupplierPickerCombobox({
                 : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
             }`}
           >
-            {item.name}
+            {"organizationExists" in item ? (
+              <>
+                {(item.organizationExists
+                  ? supplierPickerCopy.useAsSupplier
+                  : supplierPickerCopy.createSupplier
+                ).replace("{name}", () => item.name)}
+                {item.organizationExists ? (
+                  <span className="block text-xs font-normal text-[var(--color-text-muted)]">
+                    {supplierPickerCopy.useAsSupplierHint}
+                  </span>
+                ) : null}
+              </>
+            ) : (
+              item.name
+            )}
           </div>
         )}
         onInputChange={(next) => {
           setInputValue(next);
           setSelectedId("");
+          addSupplier.reset();
           scheduleDebounce(next);
         }}
         onItemSelect={(item) => {
-          setInputValue(item.name);
-          setSelectedId(item.id);
-          onSupplierSelect?.(item);
+          if (!("organizationExists" in item)) {
+            selectSupplier(item, false);
+            return;
+          }
+          // The callback runs only while this field is still on the page.
+          addSupplier.mutate(item.name, {
+            onSuccess: (result) => {
+              if (result.ok) selectSupplier(result.data, true);
+            }
+          });
         }}
       />
+      {addSupplier.data?.ok === false ? (
+        <p className="mt-1 text-xs text-[var(--color-error)]" role="alert">
+          {supplierPickerCopy.addFailed}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -184,6 +184,10 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   },
   "src/server/organizations/organizationActions.ts": {
     getOrganizationsPageForWorkspace: { tool: "list_organizations" },
+    findSupplierToAddForWorkspace: {
+      excluded: `UI-only helper: whether a supplier field offers to add the typed name (${UI_HELPER}).`
+    },
+    addSupplierByNameForWorkspace: { tool: "create_organization" },
     createOrganizationAction: { tool: "create_organization" },
     updateOrganizationAction: { tool: "update_organization" },
     deleteOrganizationAction: { tool: "delete_organization" }

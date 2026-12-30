@@ -216,6 +216,7 @@ export function QuickAddToPODialog({
                       placeholder={copy.chooseSupplier}
                       noItemsLabel={copy.noSuppliers}
                       loadingLabel={copy.loadingLabel}
+                      offersNew
                       onSupplierSelect={(s) => setNewSupplierId(s.id)}
                     />
                     {fieldErrors.supplier ? (
