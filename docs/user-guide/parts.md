@@ -30,9 +30,21 @@ The **Value** column and every column for a **Quantity** attribute (e.g. `10 kΩ
 ### Changing the unit
 
 A part's unit can be changed in the part dialog. The part's numbers are not converted: with 100 pieces
-in stock, changing pieces to metres leaves 100 metres. When the part has stock, saving another unit
-therefore asks you to confirm first and shows the stock before and after; **Cancel** saves nothing and
-leaves the dialog open. A part without stock changes its unit without a question.
+in stock, changing pieces to metres leaves 100 metres, and 100 pieces on order arrive as 100 metres.
+Saving another unit therefore asks you to confirm first when the part has stock, or when its numbers
+stand somewhere else that is still used:
+
+- a draft purchase order, or an ordered one that still waits for the part,
+- a shopping list,
+- a BOM line pinned to the part, in any revision of a design,
+- a build that is not finished and still takes the part, or makes it,
+- its minimum stock (unless you change that at the same time),
+- a supplier price.
+
+The question shows the stock before and after and lists these places, up to five names of each kind; a
+kind of record you may not read is mentioned without names. **Cancel** saves nothing and leaves the
+dialog open. A part without stock that is used in none of these places changes its unit without a
+question. Received, closed and cancelled orders and finished builds do not count.
 
 ### Divisible parts
 

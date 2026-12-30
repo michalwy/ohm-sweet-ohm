@@ -20,7 +20,8 @@ import {
 import { createPortal } from "react-dom";
 
 import { createPart, deletePart, setPartArchived, updatePart } from "@/server/parts/createPart";
-import type { RefusedAttributeValue, UnitChange } from "@/server/parts/partMutations";
+import type { RefusedAttributeValue } from "@/server/parts/partMutations";
+import type { UnitChange, UnitChangeUse } from "@/server/parts/unitChange";
 import { toPartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
   PART_LIFECYCLE_STATUSES,
@@ -250,6 +251,15 @@ type Copy = {
   archiveInsteadConfirm: string;
   unitChangeTitle: string;
   unitChangeBody: string;
+  unitChangeBodyNoStock: string;
+  unitChangeUsedIn: string;
+  unitChangeMinimumStock: string;
+  unitChangePurchaseOrders: string;
+  unitChangeShoppingLists: string;
+  unitChangeDesigns: string;
+  unitChangeBuilds: string;
+  unitChangeSupplierPrices: string;
+  unitChangeMore: string;
   unitChangeConfirm: string;
   saveChanges: string;
   close: string;
@@ -576,7 +586,8 @@ export function PartsListClient({
   const [partToArchiveInstead, setPartToArchiveInstead] =
     useState<PartsListItem | null>(null);
   const [archiveInsteadIsReferenced, setArchiveInsteadIsReferenced] = useState(false);
-  // The part dialog's submit that changes the unit of a part with stock, until confirmed (#709).
+  // The part dialog's submit that changes the unit of a part with stock or used elsewhere, until
+  // confirmed (#709, #747).
   const [unitChangeToConfirm, setUnitChangeToConfirm] = useState<{
     change: UnitChange;
     formData: FormData;
@@ -3006,9 +3017,12 @@ export function PartsListClient({
       <ConfirmationDialog
         body={
           unitChangeToConfirm
-            ? copy.unitChangeBody.replace(
+            ? (unitChangeToConfirm.change.stock === "0"
+                ? copy.unitChangeBodyNoStock
+                : copy.unitChangeBody
+              ).replace(
                 /\{(stock|unit|newUnit)\}/g,
-                (_, name: keyof UnitChange) => unitChangeToConfirm.change[name]
+                (_, name: "stock" | "unit" | "newUnit") => unitChangeToConfirm.change[name]
               )
             : ""
         }
@@ -3030,7 +3044,9 @@ export function PartsListClient({
           setUnitChangeToConfirm(null);
           updatePartMutation.mutate(formData);
         }}
-      />
+      >
+        {unitChangeToConfirm ? <UnitChangeUses change={unitChangeToConfirm.change} copy={copy} /> : null}
+      </ConfirmationDialog>
 
       <PartMovementHistoryDialog
         copy={copy}
@@ -3120,8 +3136,47 @@ export function PartsListClient({
  * Offers archiving a part whose deletion was refused because it has stock or stock movement
  * history (#410): such a part can only be archived, which hides it and keeps its history.
  */
+/** Where else the part's numbers stand that a change of its unit leaves as they are (#747). */
+function UnitChangeUses({ change, copy }: { change: UnitChange; copy: Copy }) {
+  const labels: Record<UnitChangeUse["kind"], string> = {
+    purchaseOrders: copy.unitChangePurchaseOrders,
+    shoppingLists: copy.unitChangeShoppingLists,
+    designs: copy.unitChangeDesigns,
+    builds: copy.unitChangeBuilds,
+    supplierPrices: copy.unitChangeSupplierPrices
+  };
+  const rows = [
+    ...(change.minimumStock
+      ? [{ key: "minimumStock", label: copy.unitChangeMinimumStock, value: change.minimumStock }]
+      : []),
+    ...change.uses.map(({ kind, names, more }) => ({
+      key: kind,
+      label: labels[kind],
+      value: `${names.join(", ")}${more > 0 ? ` ${copy.unitChangeMore.replace("{count}", String(more))}` : ""}`
+    }))
+  ];
+
+  if (rows.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="mt-3 text-sm leading-6 text-[var(--color-text-secondary)]">
+      <p>{copy.unitChangeUsedIn}</p>
+      <ul className="mt-1 list-disc pl-5">
+        {rows.map(({ key, label, value }) => (
+          <li key={key} className="break-words">
+            {value ? `${label}: ${value}` : label}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ConfirmationDialog({
   body,
+  children,
   cancelLabel,
   closeLabel,
   confirmLabel,
@@ -3133,6 +3188,8 @@ function ConfirmationDialog({
   onConfirm
 }: {
   body: string;
+  /** Shown under the body. */
+  children?: React.ReactNode;
   cancelLabel: string;
   closeLabel: string;
   confirmLabel: string;
@@ -3179,6 +3236,7 @@ function ConfirmationDialog({
     >
       <DialogBody>
         <p className="text-sm leading-6 text-[var(--color-text-secondary)]">{body}</p>
+        {children}
       </DialogBody>
       <DialogFooter>
         <DialogSecondaryButton

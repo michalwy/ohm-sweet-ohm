@@ -175,9 +175,19 @@ const copy = {
   archiveInsteadReferencedBody:
     "A purchase order, shopping list, design or build refers to this part, so it cannot be deleted. Archive it instead: an archived part is hidden from the parts list, search and pickers, everything that refers to it stays as it is, and it can be unarchived at any time. A BOM line pinned to an archived part matches no part and shows a warning.",
   archiveInsteadConfirm: "Archive",
-  unitChangeTitle: "Change the unit of a part with stock?",
+  unitChangeTitle: "Change the unit of this part?",
   unitChangeBody:
     "This part has {stock} {unit} in stock. The number stays the same and is not converted: {stock} {unit} become {stock} {newUnit}.",
+  unitChangeBodyNoStock:
+    "This part has no stock, but it is used elsewhere. The numbers there stay the same and are not converted: 100 {unit} become 100 {newUnit}.",
+  unitChangeUsedIn: "Where else the numbers stay the same:",
+  unitChangeMinimumStock: "Minimum stock",
+  unitChangePurchaseOrders: "Purchase orders",
+  unitChangeShoppingLists: "Shopping lists",
+  unitChangeDesigns: "Designs",
+  unitChangeBuilds: "Builds",
+  unitChangeSupplierPrices: "Supplier prices",
+  unitChangeMore: "and {count} more",
   unitChangeConfirm: "Change unit",
   saveChanges: "Save changes",
   cancel: "Cancel",

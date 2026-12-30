@@ -21,6 +21,7 @@ import {
 } from "@/server/parts/attributes";
 import { parseAttributeValue } from "@/server/parts/attributeValues";
 import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
+import { getUnitChangeUses, UnitChangeNotConfirmedError } from "@/server/parts/unitChange";
 
 /**
  * Creating, changing and deleting a part, for an actor (#277). The one domain code behind the parts
@@ -244,9 +245,10 @@ async function validateNewPart(
  * a part whose default location was archived since can still have its description changed); the
  * parts dialog always sends every field.
  *
- * Another unit converts nothing: 100 pieces become 100 metres. For a part that has stock that must
- * be confirmed (`confirmUnitChange`), else it is refused with `unit-change-not-confirmed` (the
- * owner, 2026-12-25, #709: allowed with a warning).
+ * Another unit converts nothing: 100 pieces become 100 metres. For a part that has stock, or whose
+ * numbers stand somewhere else that is still used (`getUnitChangeUses`), that must be confirmed
+ * (`confirmUnitChange`), else it is refused with `unit-change-not-confirmed` (the owner, 2026-12-25,
+ * #709, and 2026-12-30, #747: allowed with a warning).
  */
 export async function updatePartForActor(
   actor: WorkspaceActor,
@@ -254,7 +256,7 @@ export async function updatePartForActor(
     attributeValues: PartAttributeValuesInput;
     /** Archives (true) or unarchives (false) the part (#410); `undefined` leaves it as it is. */
     isArchived?: boolean;
-    /** Changes the unit of a part that has stock, whose number stays the same (#709). */
+    /** Changes the unit of a part whose numbers stay the same (#709, #747). */
     confirmUnitChange?: boolean;
   }
 ): Promise<{ id: string }> {
@@ -306,12 +308,23 @@ export async function updatePartForActor(
   if (input.unitId !== undefined) {
     const unit = await validatePartUnit({ workspaceId, unitId: input.unitId });
 
-    if (input.unitId !== current.unitId && !current.currentStock.isZero() && !input.confirmUnitChange) {
-      throw new UnitChangeNotConfirmedError({
-        stock: current.currentStock.toString(),
-        unit: current.unit.symbol,
-        newUnit: unit.symbol
-      });
+    if (input.unitId !== current.unitId && !input.confirmUnitChange) {
+      const uses = await getUnitChangeUses(actor, input.id);
+      // A minimum changed in the same call is meant in the new unit already.
+      const keptMinimum =
+        minimumStock && !minimumStock.isZero() && current.minimumStock?.equals(minimumStock)
+          ? minimumStock.toFixed()
+          : null;
+
+      if (!current.currentStock.isZero() || keptMinimum || uses.length > 0) {
+        throw new UnitChangeNotConfirmedError({
+          stock: current.currentStock.toFixed(),
+          unit: current.unit.symbol,
+          newUnit: unit.symbol,
+          minimumStock: keptMinimum,
+          uses
+        });
+      }
     }
   }
 
@@ -889,28 +902,6 @@ export async function getEffectivePartAttributesForCategories({
     ...primaryAttributes,
     ...secondaryAttributes.filter((attribute) => !primaryAttributeIds.has(attribute.attribute.id))
   ];
-}
-
-export type UnitChange = { stock: string; unit: string; newUnit: string };
-
-/** A part with stock would change its unit without the caller having confirmed it (#709). */
-export class UnitChangeNotConfirmedError extends Error {
-  readonly change: UnitChange;
-
-  constructor(change: UnitChange) {
-    super("unit-change-not-confirmed");
-    this.change = change;
-  }
-
-  /** Passed on by the API, so a caller learns what would happen and how to confirm it. */
-  get details(): Record<string, string> {
-    const { stock, unit, newUnit } = this.change;
-
-    return {
-      ...this.change,
-      suggestion: `The part has stock and its number stays the same: ${stock} ${unit} become ${stock} ${newUnit}. Send confirmUnitChange true to change the unit anyway.`
-    };
-  }
 }
 
 export type RefusedAttributeValue = { attributeId: string; attributeName: string; value: string };
