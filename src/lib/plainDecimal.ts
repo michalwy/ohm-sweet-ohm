@@ -52,9 +52,10 @@ export function subtractPlainDecimals(minuend: string, subtrahend: string): stri
   return difference < 0n ? `-${text}` : text;
 }
 
-type ScaledInteger = { digits: bigint; scale: number };
+export type ScaledInteger = { digits: bigint; scale: number };
 
-function toScaledInteger(value: string): ScaledInteger {
+/** A plain decimal as a whole number and how many of its digits are decimals, for exact sums and products. */
+export function toScaledInteger(value: string): ScaledInteger {
   const text = readPlainDecimal(value);
   if (text === null) throw new Error("invalid-number-value");
   const [integer = "", fraction = ""] = text.replace("-", "").split(".");

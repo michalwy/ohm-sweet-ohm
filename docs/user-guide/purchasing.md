@@ -120,14 +120,40 @@ currency once an item or a cost has a price. Everything else is in five tabs, th
 
 - **Items**: each item's part, manufacturer, description, supplier SKU, quantity ordered, unit price, tax
   rate, line total and received quantity. An item that is not a part shows **Other item** and its
-  description. Items are [added](#adding-items) here, and prices
+  description. A price can be [typed over here](#editing-an-order), and prices
   [taken from a shopping list](#estimated-prices-on-the-order) are checked here.
 - **Details**: every field of the order, among them the supplier's order number, the platform, the order
   date, the tax rate and the notes, with the net and gross value and the exchange rate they are estimated at.
-- **Costs**: the [additional costs](#additional-costs-shipping-customs-handling).
+- **Costs**: the [additional costs](#additional-costs-shipping-customs-handling). One that
+  [comes after the delivery](#a-cost-that-comes-after-the-delivery) is added here.
 - **Receipts**: what was received and when, each delivery with [**Undo**](#undoing-a-receipt).
 - **Returns**: what [went back to the supplier](#returning-items-to-the-supplier), each return with
   [**Undo**](#undoing-a-return).
+
+### Editing An Order
+
+Click the pencil in the order's row, or **Edit order** in the details panel. The whole order opens in one
+large window: its own fields at the top, its items as a table with a field in every cell, the additional
+costs under them, and the totals at the bottom. Only the tables scroll.
+
+- **Moving around.** **Tab** goes to the next field and **Enter** to the same field one row down; from the
+  last row it goes to the field that adds a part. Enter never saves.
+- **Prices.** The unit price and the line total follow each other, and the totals follow what you type. A
+  [tax rate](#pricing-and-currencies) left empty takes the order's, which the empty field shows. A cost in
+  another currency joins the totals once it is saved and converted.
+- **Removing.** An item or a cost you remove stays in the table, struck through, until you save; **Keep** takes
+  it back. One you added just now disappears.
+- **Saving.** The window says how many changes are not saved: each field of the order is one, and each item or
+  cost that was added, changed or removed is one. **Save order** saves all of them at once or, when something
+  cannot be saved, none: then everything you typed stays, and every reason is shown at its field or under its
+  row. **Cancel**, the **×** and Escape ask first while something is not saved.
+- **When somebody else changed the order meanwhile**, nothing is saved and nothing of theirs is overwritten. The
+  window takes over what they changed, keeps what you typed, and marks the fields you both changed, with the
+  value each has now. Saving again puts yours in its place.
+
+The currency and the [price entry mode](#pricing-and-currencies) are shown and cannot be changed. What else can
+no longer change depends on the order's state, see
+[Once anything is received](#once-anything-is-received).
 
 ### Pricing And Currencies
 
@@ -165,7 +191,7 @@ This holds for the order's tax rate, which changes every line and additional cos
 
 **Price entry mode** — each PO has a price entry mode: **Net** (you enter net prices, gross is computed) or **Gross** (you enter gross prices, which are stored as typed, and net is worked out from them). Set at PO creation; cannot be changed afterwards.
 
-- In **Net** mode: enter net price per item; the dialog shows gross as a read-only computed value.
+- In **Net** mode: enter net price per item; gross is worked out from it.
 - In **Gross** mode: enter the gross price per item; OSO stores it as you typed it and works out `net = gross / (1 + taxRate / 100)`. A gross unit price, line total or additional cost of 15.00 reads 15.00 afterwards, and the order's gross total is the sum of those amounts. The net amounts are rounded as everywhere (12.20 at 23 %) and are what costs are based on.
 - The typed gross amount stays when you change something else on the line or the cost, such as a note, and when the tax rate changes. It is replaced when a net price is sent through the REST API or MCP. Lines priced before this was introduced keep the gross amounts they had.
 - The REST API and MCP take gross prices, line totals and additional costs on such an order too, and store them as sent, so an invoice with gross amounts entered by an assistant reads exactly as the invoice does. See [API and MCP](api-and-mcp.md).
@@ -174,7 +200,7 @@ This holds for the order's tax rate, which changes every line and additional cos
 
 **Workspace ordering defaults** — what a new order takes where its supplier has no default of its own: the price entry mode and tax rate from **Settings → Ordering**, and the workspace's primary currency. The supplier's form shows them in place of an empty field, for example *Workspace default (PLN)*, so only a supplier that differs needs a value. A later change of a default does not touch existing orders.
 
-**Dual-entry pricing** — in the item dialog, enter either the unit price (or gross unit price) or the line total; the other field updates automatically. When both are sent, through the REST API or MCP too, they must agree within rounding: the line total is the quantity times the unit price to the cent, or the unit price is the line total over the quantity to four decimals. A pair that does not (quantity 10, unit price 1.00, line total 100.00) is refused as *invalid unit price line total* and nothing is saved; neither value silently wins.
+**Dual-entry pricing** — when you [edit an order](#editing-an-order), enter either the unit price (or gross unit price) or the line total; the other field updates automatically. When both are sent, through the REST API or MCP too, they must agree within rounding: the line total is the quantity times the unit price to the cent, or the unit price is the line total over the quantity to four decimals. A pair that does not (quantity 10, unit price 1.00, line total 100.00) is refused as *invalid unit price line total* and nothing is saved; neither value silently wins.
 
 **Inline price editing** — on the line items list, click the unit price or line total cell to edit it directly. Editing either field recalculates the other (`unitPrice = lineTotal / quantity` or `lineTotal = unitPrice * quantity`), respecting the order's price entry mode. Press Enter or click away to save, Escape to cancel. Leaving a cell with the value it had saves nothing. Not available once the order is fully received.
 
@@ -186,7 +212,7 @@ This holds for the order's tax rate, which changes every line and additional cos
 
 A purchase order can carry one or more named additional costs — shipping, customs, handling, or anything else billed at the order level rather than per line item.
 
-- The order's **Costs** tab lists any costs already added. Use **Add cost** to add a new row, or the edit/remove icons next to an existing row to change or delete it.
+- The order's **Costs** tab lists any costs already added. Add, change and remove them under the items when you [edit the order](#editing-an-order).
 - Each cost line is priced the same way as a regular order item: enter a net or gross amount (depending on the order's price entry mode) and optionally override the tax rate for that line — otherwise it falls back to the order's tax rate.
 - Additional costs are folded into the order's net and gross value as regular priced lines (their own tax rate contributes to the gross total, same as an item).
 - At receive time, each additional cost is spread across the order's line items **proportionally to each line's net value**, using the full ordered quantity. The allocated net share is added to that item's unit cost, and the allocated gross share (reflecting that cost line's own tax rate) is added to its gross unit cost, before being recorded on the **Receipt** inventory movement — so it flows into the part's **Avg. cost** column just like the line price itself.
@@ -200,7 +226,7 @@ A purchase order can carry one or more named additional costs — shipping, cust
 
 #### A Cost That Comes After The Delivery
 
-A customs or courier invoice often comes when the parts are already on the shelf. Add it with **Add cost**, as any other, also on an order that is received in full or closed, and in the invoice's currency. When it has to be converted, you can give the day whose rate applies; left empty it is today.
+A customs or courier invoice often comes when the parts are already on the shelf. Add it with **Add cost** in the order's **Costs** tab, also on an order that is received in full or closed, and in the invoice's currency. When it has to be converted, you can give the day whose rate applies; left empty it is today.
 
 - It is spread over the lines in the same way, by their value and over the ordered quantity.
 - **The share of the pieces still in stock raises their average cost.** The share of the pieces already used, returned for money or never delivered stays only on the order: what they were used in is not re-valued.
@@ -247,9 +273,9 @@ parts list, and add a part's price by hand. It needs the right to change organiz
 
 ### Adding Items
 
-1. Click an order row to open the [details panel](index.md#the-details-panel) under the list.
-2. In the **Items** tab click **Add item**, search for a part, enter a quantity, and optionally fill in a supplier SKU, price (net or gross depending on the PO's price entry mode), and a per-item tax rate override. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. The **Supplier SKU** is the supplier's own number for the item; you can correct or clear it later by editing the item.
-3. The other price fields show the complementary price (gross in net mode, net in gross mode).
+1. [Edit the order](#editing-an-order).
+2. In the field above the items, type a part's catalog number or description and choose it. It becomes a new row: enter a quantity, and optionally a supplier SKU, a price (net or gross depending on the PO's price entry mode), a tax rate of its own and a note. For something that is not a part, click **Other item** and describe it. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. The **Supplier SKU** is the supplier's own number for the item; you can correct or clear it later in its cell.
+3. Save the order.
 
 An item whose part is not recommended for new designs, in its last time buy or obsolete shows the part's
 [lifecycle status](parts.md#lifecycle-status) beside it, as it is now. The mark blocks nothing: the part
@@ -258,17 +284,16 @@ can still be ordered. Through the API and MCP each item carries it as
 
 ### Adding Multiple Items At Once
 
-Click **Add multiple items** (next to **Add item** in the **Items** tab, visible until anything on the order is received) to open the part picker wizard. This is a two-step flow:
+While you [edit an order](#editing-an-order), click **Add multiple items** above its items to open the part picker wizard. This is a two-step flow:
 
 **Step 1 — Select parts.** A full-featured parts list opens in a dialog. You can search, filter by category or manufacturer, sort and resize columns, and configure which columns are visible — the same way as the main parts list. Column layout is saved independently per context. Parts already on the order are shown with an **Already on order** badge; you may still select them. Select parts using the checkbox column, then click **Set quantities**.
 
-**Step 2 — Set quantities.** Each selected part appears in a table with a quantity input (default: 1). Parts already on the order are flagged. Click **Add item(s)** to commit.
+**Step 2 — Set quantities.** Each selected part appears in a table with a quantity input (default: 1). Parts already on the order are flagged. Click **Add item(s)** to put them into the order's table, where you add their prices. They are saved with the order.
 
 - **Back** returns to step 1 with your selection and quantities preserved.
 - If a selected part is already on the order, its existing quantity is incremented rather than creating a duplicate line; the line keeps its unit price, supplier SKU, tax rate and notes.
 - An assistant or API client can add a whole invoice this way, each line with its own price, supplier SKU, tax rate and note. Such a line is always a line of its own, so the order reads like the invoice. See [API and MCP](api-and-mcp.md).
-- The add is all or nothing, as on a shopping list: a part named twice ends as one line holding the sum, and two adds sent at the same moment each add their quantity.
-- Price fields are not set at this stage; edit individual items afterwards to add prices.
+- Through the API and MCP the add is all or nothing, as on a shopping list: a part named twice ends as one line holding the sum, and two adds sent at the same moment each add their quantity.
 
 ### Marking An Order As Ordered
 
@@ -316,7 +341,7 @@ As soon as the first item of an order is received (in full or in part), the orde
 - the additional costs entered so far, the supplier, the order number, the tax rate and the order date can no longer change;
 - the order can no longer be reverted to draft, cancelled or deleted; it can still be [closed](#closing-an-order-short).
 
-Only the order's **notes**, the **supplier order number** and the **platform** can still be edited, also once the order is **Received** or **Closed** (an invoice number often arrives after the delivery), and [a cost that comes later](#a-cost-that-comes-after-the-delivery) can still be added. The details panel hides the buttons for what is no longer allowed and its **Items** and **Costs** tabs say why, the **Edit** dialog shows only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`, or `order-already-received` and `order-closed` once the order is received or closed. A cancelled order cannot be edited at all.
+Only the order's **notes**, the **supplier order number** and the **platform** can still be edited, also once the order is **Received** or **Closed** (an invoice number often arrives after the delivery), and [a cost that comes later](#a-cost-that-comes-after-the-delivery) can still be added. The details panel hides the buttons for what is no longer allowed and its **Items** and **Costs** tabs say why, **Edit order** shows the whole order with only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`, or `order-already-received` and `order-closed` once the order is received or closed. A cancelled order cannot be edited at all.
 
 ### Reverting An Order To Draft
 

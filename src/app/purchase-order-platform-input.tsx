@@ -3,6 +3,7 @@
 import type { ChangeEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import { LabelWithError } from "@/app/dialog-shell";
 import { getPurchaseOrderPlatformsForWorkspace } from "@/server/purchase-orders/purchaseOrderActions";
 
 /**
@@ -13,6 +14,7 @@ export function PurchaseOrderPlatformInput({
   workspaceSlug,
   id,
   label,
+  error,
   name = "platform",
   placeholder,
   defaultValue,
@@ -22,6 +24,7 @@ export function PurchaseOrderPlatformInput({
   workspaceSlug: string;
   id: string;
   label: string;
+  error?: string;
   name?: string;
   placeholder: string;
   defaultValue?: string | null;
@@ -33,11 +36,12 @@ export function PurchaseOrderPlatformInput({
   const listId = `${id}-suggestions`;
 
   return (
-    <div className="grid gap-2">
-      <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor={id}>
+    <div className="grid content-start gap-2">
+      <LabelWithError error={error} htmlFor={id}>
         {label}
-      </label>
+      </LabelWithError>
       <input
+        aria-invalid={error ? true : undefined}
         id={id}
         name={name}
         list={listId}

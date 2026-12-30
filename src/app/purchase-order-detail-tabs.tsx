@@ -51,10 +51,6 @@ export type PurchaseOrderDetailTabsCopy = PartLifecycleCopy & {
   grossLineTotal: string;
   received: string;
   noItems: string;
-  addItem: string;
-  addMultipleItems: string;
-  editItem: string;
-  removeItem: string;
   returnItem: string;
   nonInventoryItem: string;
   noAttribute: string;
@@ -97,7 +93,6 @@ export type PurchaseOrderDetailTabsCopy = PartLifecycleCopy & {
   additionalCostsEmpty: string;
   additionalCostsLockedNotice: string;
   addAdditionalCost: string;
-  editAdditionalCost: string;
   removeCost: string;
   /** `{date}` and `{rate}` are filled in: "1 USD = 0.92 EUR". */
   costRate: string;
@@ -125,20 +120,14 @@ export type PurchaseOrderDetailTabsInput = {
   primaryCurrency: string;
   workspaceSlug: string;
   isConfirmingPrices: boolean;
-  isRemovingItem: boolean;
   isSavingPrice: boolean;
   getErrorMessage: (error: string) => string;
   onAddCost: () => void;
-  onAddItem: () => void;
-  onAddMultipleItems: () => void;
   onConfirmPrices: () => void;
-  onEditCost: (cost: PurchaseOrderAdditionalCost) => void;
-  onEditItem: (item: PurchaseOrderItem) => void;
   onInvalidLineTotal: () => void;
   onInvalidUnitPrice: () => void;
   onReceiptUndone: () => void;
   onRemoveCost: (cost: PurchaseOrderAdditionalCost) => void;
-  onRemoveItem: (item: PurchaseOrderItem) => void;
   onReturnItem: (item: PurchaseOrderItem) => void;
   onReturnUndone: () => void;
   onSavePrice: (vars: InlinePriceSaveVars) => void;
@@ -200,38 +189,19 @@ function TableNote({ children }: { children: ReactNode }) {
   return <p className="px-4 py-2 text-xs text-[var(--color-text-muted)]">{children}</p>;
 }
 
-/** The edit or remove button of a line. */
-function LineButton({
-  disabled,
-  kind,
-  label,
-  onClick
-}: {
-  disabled?: boolean;
-  kind: "edit" | "remove";
-  label: string;
-  onClick: () => void;
-}) {
+/** The remove button of a line. */
+function RemoveLineButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <Tooltip label={label}>
       <button
         aria-label={label}
-        className={`min-h-7 rounded border bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-60 ${
-          kind === "edit"
-            ? "border-[var(--color-border-strong)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
-            : "border-[var(--color-error-border)] text-[var(--color-error)] hover:bg-[var(--color-error-soft)]"
-        }`}
-        disabled={disabled}
+        className="min-h-7 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)]"
         type="button"
         onClick={onClick}
       >
         <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20">
           <path
-            d={
-              kind === "edit"
-                ? "M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z"
-                : "M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5"
-            }
+            d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5"
             stroke="currentColor"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -256,26 +226,7 @@ function OrderItemsTab(props: OrderTabProps) {
 
   return (
     <>
-      <DetailTableBar
-        flush
-        actions={
-          canChangeItems ? (
-            <>
-              <button
-                className={tableBarButtonClassName}
-                disabled={!canWrite}
-                type="button"
-                onClick={props.onAddMultipleItems}
-              >
-                {copy.addMultipleItems}
-              </button>
-              <button className={tableBarButtonClassName} disabled={!canWrite} type="button" onClick={props.onAddItem}>
-                {copy.addItem}
-              </button>
-            </>
-          ) : null
-        }
-      >
+      <DetailTableBar flush>
         {estimatedPriceCount > 0 ? (
           <div className="flex min-w-0 flex-1 basis-96 flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">
             <p className="min-w-0 flex-1">
@@ -314,7 +265,6 @@ function OrderItemsTab(props: OrderTabProps) {
               <th className={numberHeadingClassName}>{isGrossMode ? copy.grossLineTotal : copy.lineTotal}</th>
               <th className={numberHeadingClassName}>{copy.received}</th>
               {showReturns ? <th className="px-3 py-2" /> : null}
-              {canChangeItems ? <th className="px-3 py-2" /> : null}
             </tr>
           </thead>
           <tbody>
@@ -440,19 +390,6 @@ function OrderItemRow({
           ) : null}
         </td>
       ) : null}
-      {canChangeItems ? (
-        <td className="px-3 py-2">
-          <div className="flex justify-end gap-1">
-            <LineButton disabled={!canWrite} kind="edit" label={copy.editItem} onClick={() => input.onEditItem(item)} />
-            <LineButton
-              disabled={!canWrite || input.isRemovingItem}
-              kind="remove"
-              label={copy.removeItem}
-              onClick={() => input.onRemoveItem(item)}
-            />
-          </div>
-        </td>
-      ) : null}
     </tr>
   );
 }
@@ -518,16 +455,19 @@ function OrderDetailsTab({ copy, order, primaryCurrency }: OrderTabProps) {
   );
 }
 
-function OrderCostsTab({ canWrite, copy, onAddCost, onEditCost, onRemoveCost, order, primaryCurrency }: OrderTabProps) {
+function OrderCostsTab({ canWrite, copy, onAddCost, onRemoveCost, order, primaryCurrency }: OrderTabProps) {
   const isGrossMode = order.priceEntryMode === "gross";
   const costs = order.additionalCosts;
+  // Only a cost that comes after a receipt is entered here (#714); the others are in the order's dialog.
+  const takesLateCosts = canWrite && order.additionalCostsLocked && order.status !== "CANCELLED";
+  const canRemoveSome = canWrite && costs.some((cost) => cost.afterReceipt);
 
   return (
     <>
       <DetailTableBar
         flush
         actions={
-          canWrite && order.status !== "CANCELLED" ? (
+          takesLateCosts ? (
             <button className={tableBarButtonClassName} type="button" onClick={onAddCost}>
               {copy.addAdditionalCost}
             </button>
@@ -545,7 +485,7 @@ function OrderCostsTab({ canWrite, copy, onAddCost, onEditCost, onRemoveCost, or
               <th className="px-3 py-2 font-semibold">{copy.costLabel}</th>
               <th className={numberHeadingClassName}>{copy.taxRateShort}</th>
               <th className={numberHeadingClassName}>{isGrossMode ? copy.costAmountGross : copy.costAmount}</th>
-              {canWrite ? <th className="w-24 px-3 py-2" /> : null}
+              {canRemoveSome ? <th className="w-16 px-3 py-2" /> : null}
             </tr>
           </thead>
           <tbody>
@@ -567,16 +507,9 @@ function OrderCostsTab({ canWrite, copy, onAddCost, onEditCost, onRemoveCost, or
                 <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-[var(--color-text-primary)]">
                   {formatOrderAmount(isGrossMode ? (cost.grossAmount ?? cost.amount) : cost.amount, order.currency)}
                 </td>
-                {canWrite ? (
-                  <td className="px-3 py-2">
-                    {cost.afterReceipt || !order.additionalCostsLocked ? (
-                      <div className="flex justify-end gap-1">
-                        {cost.afterReceipt ? null : (
-                          <LineButton kind="edit" label={copy.editAdditionalCost} onClick={() => onEditCost(cost)} />
-                        )}
-                        <LineButton kind="remove" label={copy.removeCost} onClick={() => onRemoveCost(cost)} />
-                      </div>
-                    ) : null}
+                {canRemoveSome ? (
+                  <td className="px-3 py-2 text-right">
+                    {cost.afterReceipt ? <RemoveLineButton label={copy.removeCost} onClick={() => onRemoveCost(cost)} /> : null}
                   </td>
                 ) : null}
               </tr>

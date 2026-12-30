@@ -27,6 +27,8 @@ type DialogShellProps = {
   description?: string;
   title: string;
   titleId: string;
+  /** Beside the title: the record's state. */
+  titleExtra?: ReactNode;
   widthClassName?: string;
   /** Forces the dialog inner container to a fixed height. Use to prevent height-jumping when list content changes. Omit for dialogs that should size to their content. */
   heightClassName?: string;
@@ -84,6 +86,7 @@ export const DialogShell = forwardRef<HTMLDialogElement, DialogShellProps>(
       description,
       title,
       titleId,
+      titleExtra,
       widthClassName = "w-[min(48rem,calc(100vw-3rem))]",
       heightClassName,
       onClose,
@@ -111,9 +114,12 @@ export const DialogShell = forwardRef<HTMLDialogElement, DialogShellProps>(
           <div className={`flex max-h-[calc(100vh-2rem)] min-h-0 flex-col${heightClassName ? ` ${heightClassName}` : ""}`}>
             <div className="flex items-start justify-between gap-4 border-b border-[var(--color-border)] px-5 py-4">
               <div>
-                <h2 id={titleId} className="text-lg font-semibold text-[var(--color-text-primary)]">
-                  {title}
-                </h2>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 id={titleId} className="text-lg font-semibold text-[var(--color-text-primary)]">
+                    {title}
+                  </h2>
+                  {titleExtra}
+                </div>
                 {description ? (
                   <p className="mt-1 text-sm leading-6 text-[var(--color-text-muted)]">
                     {description}
@@ -454,7 +460,7 @@ export function closeDialog(dialog: HTMLDialogElement | null) {
   dialog.close();
 }
 
-function focusFirstDialogField(dialog: HTMLDialogElement) {
+export function focusFirstDialogField(dialog: HTMLDialogElement) {
   const firstField = dialog.querySelector<HTMLElement>(
     [
       "input:not([type='hidden']):not(:disabled)",

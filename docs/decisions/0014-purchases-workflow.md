@@ -38,6 +38,8 @@ Two distinct concepts were identified:
 - When adding an item, the active supplier integration (DigiKey or TME) is queried to pre-fill supplier SKU and unit price for that part.
   - Amended 2026-12-25 (#711, the owner): the item dialog has a field for the supplier SKU, typed by hand, and
     no lookup. `lookup_supplier_item` still answers it through the API and MCP.
+  - Amended 2026-12-30 (#805, the owner): there is no item dialog any more. An order's fields, items and costs
+    are edited together in one large dialog with one save; the preview takes only in-line edits.
 - Partial receives are supported: each item tracks `receivedQuantity` independently. Receiving items generates one `InventoryEntry` (type: `RECEIPT`) per item received, choosing a target storage location at receive time.
 - An order can be received in multiple sessions until all items are fully received.
 - Amended 2026-12-16 (#408, the owner's answers to audit questions Q1 and Q2):
