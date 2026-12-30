@@ -73,7 +73,8 @@ import {
   DialogShell,
   getFieldInputClassName,
   LabelWithError,
-  openDialog
+  openDialog,
+  submitForm
 } from "@/app/dialog-shell";
 import { getNextToastId, ToastNotice, type ToastMessage } from "@/app/toast-notice";
 import type { StorageLocationListItem } from "@/server/inventory/locationMutations";
@@ -2396,11 +2397,7 @@ export function PurchaseOrdersClient({
           <form
             key={dialogFormKey}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
-            // Not `action`: React empties a form after its action, also when the save was refused.
-            onSubmit={(event) => {
-              event.preventDefault();
-              handleOrderSubmit(new FormData(event.currentTarget));
-            }}
+            onSubmit={submitForm(handleOrderSubmit)}
           >
             <DialogBody className="grid gap-4">
               {editingLocked ? (
@@ -2581,7 +2578,7 @@ export function PurchaseOrdersClient({
         onClose={closeItemDialog}
       >
         {itemDialogMode ? (
-          <form key={dialogFormKey} action={handleItemSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <form key={dialogFormKey} onSubmit={submitForm(handleItemSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <DialogBody className="grid gap-4">
               {itemDialogMode === "create" ? (
                 <div className="grid gap-3">
@@ -3000,7 +2997,7 @@ export function PurchaseOrdersClient({
         onClose={closeCostDialog}
       >
         {costDialogMode ? (
-          <form key={dialogFormKey} action={handleCostSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <form key={dialogFormKey} onSubmit={submitForm(handleCostSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <DialogBody className="grid gap-3">
               <div className="grid gap-2">
                 <LabelWithError error={costFormErrors.label} htmlFor="po-cost-label">{copy.costLabel}</LabelWithError>

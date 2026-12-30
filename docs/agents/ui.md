@@ -8,6 +8,9 @@
 - Build dialogs with the shared `src/app/dialog-shell.tsx` primitives. Do not duplicate the dialog
   header, close button, viewport constraint or default-tab height behavior in feature components;
   extend the shared shell first when a dialog needs a new common capability.
+- A form in a dialog is submitted with `onSubmit={submitForm(handler)}` (`dialog-shell.tsx`), never with a
+  form `action` that is a handler of the page: React empties the form after it, also when the save was
+  refused (#791). `pnpm lint` checks it.
 - Tabs inside a dialog are visual grouping only. A dialog has one logical save action that persists
   values from all tabs and closes the dialog when the save succeeds.
 - A dialog's height is set by its primary/default tab. It may be constrained by the viewport; when

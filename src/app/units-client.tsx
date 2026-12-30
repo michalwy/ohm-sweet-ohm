@@ -42,7 +42,8 @@ import {
   LabelWithError,
   closeDialog,
   getFieldInputClassName,
-  openDialog
+  openDialog,
+  submitForm
 } from "@/app/dialog-shell";
 import { BooleanIndicator } from "@/app/boolean-indicator";
 
@@ -511,11 +512,7 @@ export function UnitsClient({
         {unitDialogMode ? (
           <form
             key={dialogFormKey}
-            action={
-              unitDialogMode === "create"
-                ? handleCreateSubmit
-                : handleUpdateSubmit
-            }
+            onSubmit={submitForm(unitDialogMode === "create" ? handleCreateSubmit : handleUpdateSubmit)}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <DialogBody className="grid gap-4">
