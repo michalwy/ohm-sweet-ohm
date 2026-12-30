@@ -56,13 +56,15 @@ const copy = {
   searchOrganizations: "Search organizations",
   filterRole: "Role",
   currency: "Default currency",
-  chooseCurrency: "No default",
+  chooseCurrency: "Workspace default ({value})",
   defaultPriceEntryMode: "Default price entry mode",
   priceEntryModeNet: "Net",
   priceEntryModeGross: "Gross",
-  priceEntryModeNone: "No default",
+  priceEntryModeNone: "Workspace default ({value})",
   defaultTaxRate: "Default tax rate (%)",
-  defaultTaxRatePlaceholder: "0"
+  defaultTaxRatePlaceholder: "Workspace default ({value})",
+  workspaceHasNoTaxRate: "none",
+  defaultsHelp: "For new purchase orders. The workspace's defaults are under Settings → Ordering."
 };
 
 type OrganizationsPageProps = {
@@ -96,6 +98,11 @@ export default async function OrganizationsPage({ params }: OrganizationsPagePro
       canWrite={canWrite}
       copy={copy}
       initialPage={initialPage}
+      workspaceDefaults={{
+        currency: context.workspace.primaryCurrency,
+        priceEntryMode: context.workspace.defaultPriceEntryMode === "gross" ? copy.priceEntryModeGross : copy.priceEntryModeNet,
+        taxRate: context.workspace.defaultTaxRate?.toString() ?? copy.workspaceHasNoTaxRate
+      }}
       workspaceSlug={workspaceSlug}
     />
   );

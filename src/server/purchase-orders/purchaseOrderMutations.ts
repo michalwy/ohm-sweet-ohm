@@ -1941,6 +1941,18 @@ export async function getPurchaseOrderCreateDefaults(workspaceId: string, suppli
   };
 }
 
+/** Creates an order; a field the caller leaves out takes the default, `null` leaves it empty (#282, #781). */
+export async function createPurchaseOrderWithDefaults(input: Parameters<typeof createPurchaseOrder>[0]) {
+  const defaults = await getPurchaseOrderCreateDefaults(input.workspaceId, input.supplierId);
+
+  return createPurchaseOrder({
+    ...input,
+    currency: input.currency === undefined ? defaults.currency : input.currency,
+    taxRate: input.taxRate === undefined ? defaults.taxRate : input.taxRate,
+    priceEntryMode: input.priceEntryMode === undefined ? defaults.priceEntryMode : input.priceEntryMode
+  });
+}
+
 /** An item received beyond its ordered quantity, as a receipt reports it (#408). */
 export type OverDelivery = { itemId: string; orderedQuantity: string; receivedQuantity: string };
 

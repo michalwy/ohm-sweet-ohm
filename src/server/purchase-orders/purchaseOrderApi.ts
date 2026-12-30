@@ -10,12 +10,11 @@ import {
   addOrderItem,
   addOrderItems,
   assertPartBelongsToWorkspace,
-  createPurchaseOrder,
+  createPurchaseOrderWithDefaults,
   deleteAdditionalCost,
   deletePurchaseOrder,
   getDraftPurchaseOrders,
   getPartPurchaseOrderHistory,
-  getPurchaseOrderCreateDefaults,
   getPurchaseOrderDetail,
   getPurchaseOrders,
   lookupSupplierItem,
@@ -140,15 +139,14 @@ export const getPurchaseOrderImplementation = implementOperation(
 export const createPurchaseOrderImplementation = implementOperation(
   createPurchaseOrderOperation,
   async (actor, input) => {
-    const defaults = await getPurchaseOrderCreateDefaults(actor.workspace.id, input.supplierId);
-    const order = await createPurchaseOrder({
+    const order = await createPurchaseOrderWithDefaults({
       workspaceId: actor.workspace.id,
       supplierId: input.supplierId,
       createdByUserId: actor.user.id,
       orderNumber: input.orderNumber,
-      currency: input.currency === undefined ? defaults.currency : input.currency,
-      taxRate: input.taxRate === undefined ? defaults.taxRate : input.taxRate,
-      priceEntryMode: input.priceEntryMode === undefined ? defaults.priceEntryMode : input.priceEntryMode,
+      currency: input.currency,
+      taxRate: input.taxRate,
+      priceEntryMode: input.priceEntryMode,
       platform: input.platform,
       notes: input.notes
     });

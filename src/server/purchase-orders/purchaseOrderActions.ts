@@ -7,7 +7,7 @@ import {
   addAdditionalCost,
   addOrderItem,
   addOrderItems,
-  createPurchaseOrder,
+  createPurchaseOrderWithDefaults,
   deleteAdditionalCost,
   deletePurchaseOrder,
   generateOrderNumber,
@@ -175,7 +175,7 @@ export async function createPurchaseOrderForWorkspace(input: {
 }): Promise<PurchaseOrderActionResult<{ orderId: string }>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
-    const order = await createPurchaseOrder({
+    const order = await createPurchaseOrderWithDefaults({
       workspaceId: context.workspace.id,
       supplierId: input.supplierId,
       createdByUserId: context.user.id,
