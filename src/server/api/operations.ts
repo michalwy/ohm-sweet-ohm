@@ -60,8 +60,8 @@ export type InputIssue = {
 
 /**
  * The one error shape REST and MCP both return. `code` is a stable kebab-case string, like the
- * error codes server actions already report; `issues` is present for `invalid-input`
- * and `invalid-attribute-value`.
+ * error codes server actions already report; `issues` is present for `invalid-input`,
+ * `invalid-attribute-value` and the lines a bulk add to a purchase order refuses.
  */
 export type OperationError = {
   code: string;

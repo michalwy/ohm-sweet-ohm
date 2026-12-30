@@ -2,6 +2,8 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import type { WorkspaceActor } from "@/server/access-control/actor";
+import type { InputIssue } from "@/server/api/operations";
+import { createAscendingIds } from "@/server/db/ascendingIds";
 import { assertReceiptLocations } from "@/server/inventory/entryMutations";
 import { receiveQuantitiesWithinTx } from "@/server/inventory/receiveQuantities";
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
@@ -30,10 +32,12 @@ import {
 import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 import {
   amountFigures,
+  assertSentPrices,
   grossUnitPrice,
   isStoredPrice,
   keptPrices,
   lineFigures,
+  netUnitPriceSent,
   pricesForEdit,
   retaxedAmounts,
   sameAmount,
@@ -41,7 +45,8 @@ import {
   typedGrossUnitPrice,
   UNPRICED_LINE,
   type ItemPrices,
-  type LineFigures
+  type LineFigures,
+  type SentPrices
 } from "@/server/purchase-orders/itemPricing";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
@@ -62,6 +67,9 @@ import { countUse } from "@/server/telemetry/usage";
  * RECEIVED or CLOSED order again, until the replacement is received (#423).
  */
 export type PurchaseOrderStatusValue = "DRAFT" | "ORDERED" | "RECEIVED" | "CLOSED" | "CANCELLED";
+
+/** The order of an order's items: as they were added. Those of one bulk add share their time (#795). */
+const ITEM_ORDER = [{ createdAt: "asc" }, { id: "asc" }] satisfies Prisma.PurchaseOrderItemOrderByWithRelationInput[];
 
 export type PurchaseOrderItem = {
   id: string;
@@ -676,7 +684,7 @@ export async function getPurchaseOrderDetail(
         }
       },
       items: {
-        orderBy: { createdAt: "asc" },
+        orderBy: ITEM_ORDER,
         select: {
           id: true,
           partId: true,
@@ -1349,19 +1357,11 @@ export async function addOrderItem(input: {
 
   assertOrderOpen(order.status);
 
-  const normalizedDescription = normalizeOptionalText(input.description);
-  if (!input.partId && !normalizedDescription) {
-    throw new Error("missing-required-fields");
-  }
-
-  const part = input.partId ? await assertPartBelongsToWorkspace(input.workspaceId, input.partId) : null;
-
-  const quantity = parseQuantity(input.quantity);
-  assertQuantityFitsPart(quantity, part);
-  const prices = parseItemPrices(input);
-  assertPricesAgree(quantity, prices);
+  const { description, quantity, prices, taxRate: itemTaxRate } = parseNewItem(
+    input,
+    input.partId ? await assertPartBelongsToWorkspace(input.workspaceId, input.partId) : null
+  );
   assertItemCurrency(input.currency, order.currency);
-  const itemTaxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
   // Looked up before the transaction, which never waits for the rate service (#411).
   const orderRate = isPriced(prices) ? await resolveOrderRate(input.workspaceId, order) : null;
 
@@ -1398,7 +1398,7 @@ export async function addOrderItem(input: {
       data: {
         purchaseOrderId: input.orderId,
         partId: input.partId ?? null,
-        description: normalizedDescription,
+        description,
         quantity,
         supplierSku: normalizeOptionalText(input.supplierSku),
         ...figures,
@@ -1818,50 +1818,68 @@ export async function markOrdered(input: {
   countUse("order_placed", { workspaceId: input.workspaceId, work: `${input.orderId} ${now.toISOString()}` });
 }
 
+/** One line of a bulk add: what a single item takes, prices in the order's currency. */
+export type NewOrderLine = {
+  partId?: string | null;
+  description?: string | null;
+  quantity: string;
+  supplierSku?: string | null;
+  notes?: string | null;
+  taxRate?: string | null;
+} & SentPrices;
+
+/** Lines of a bulk add that cannot be taken: all of them, each by its place in the call (#795). */
+class OrderLinesRefusedError extends Error {
+  /** Passed on by the API. */
+  readonly issues: InputIssue[];
+
+  constructor(refused: Array<{ index: number; code: string }>) {
+    // The first line's own code, as when one item is added.
+    super(refused[0]!.code);
+    this.issues = refused.map(({ index, code }) => ({
+      path: `items.${index}`,
+      code,
+      message: `Line ${index + 1}: ${code.replaceAll("-", " ")}.`
+    }));
+  }
+}
+
 /**
- * Adds several parts to an order at once, as the UI's "add to purchase order" bulk action and the
- * parts list's quick-add do: a part already on the order gets its quantity added to that item
- * (keeping the item's other details, #310); any other part becomes a new item. Shared by the server
- * action and the API (#282).
+ * Adds several lines to an order at once, as the UI's "add to purchase order" bulk action and the
+ * parts list's quick-add do with parts and quantities, and the API also with an invoice's lines (#282,
+ * #795). A line with only a part and a quantity is added to the part's first item, which keeps its other
+ * details (#310), also when that is an earlier line of the same call. A line with anything else (a price,
+ * a supplier's number, a tax rate, a note) becomes an item of its own, so that nothing sent is dropped.
  *
- * All rows or none, in one transaction under the order's lock (#489): a part named twice in one
- * call ends as one item holding the sum, and each quantity is added to what the item holds when it
- * is applied, so overlapping bulk adds each add theirs.
+ * All lines or none, in one transaction under the order's lock (#489): each quantity is added to what
+ * the item holds when it is applied, so overlapping bulk adds each add theirs.
+ *
+ * @returns the id of each line's item, in the order of the lines.
  */
 export async function addOrderItems(input: {
   workspaceId: string;
   orderId: string;
-  items: Array<{ partId: string; quantity: string }>;
-}): Promise<{ addedCount: number }> {
+  items: NewOrderLine[];
+}): Promise<{ addedCount: number; itemIds: string[] }> {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
   assertOrderOpen(order.status);
 
-  // Every quantity is checked before anything is added, so one bad row adds nothing (#456, #461).
-  const parts = await workspaceDb(input.workspaceId).part.findMany({
-    where: { workspaceId: input.workspaceId, id: { in: [...new Set(input.items.map((item) => item.partId))] } },
-    select: { id: true, divisible: true }
-  });
-  const partsById = new Map(parts.map((part) => [part.id, part]));
-  const quantityByPartId = new Map<string, Prisma.Decimal>();
-  for (const item of input.items) {
-    const part = partsById.get(item.partId);
-    if (!part) throw new Error("part-not-found");
-    const quantity = parseQuantity(item.quantity);
-    assertQuantityFitsPart(quantity, part);
-    quantityByPartId.set(item.partId, (quantityByPartId.get(item.partId) ?? new Prisma.Decimal(0)).plus(quantity));
-  }
-  const partIds = [...quantityByPartId.keys()];
+  // Every line is checked before anything is added, so one bad line adds nothing (#456, #461).
+  const lines = await parseOrderLines(input.workspaceId, order, input.items);
+  const joiningPartIds = lines.flatMap((line) => (line.joins ? [line.partId!] : []));
 
-  // A priced item that grows needs the order's rate for its primary-currency figures. Resolved
-  // before the transaction, which never waits for the rate service (#411); the transaction checks
-  // that the order's rate day is still the one it was resolved for.
-  const needsRate = await workspaceDb(input.workspaceId).purchaseOrderItem.findFirst({
-    where: { purchaseOrderId: input.orderId, partId: { in: partIds }, unitPrice: { not: null } },
-    select: { id: true }
-  });
+  // A new price, and a priced item that grows, needs the order's rate for its primary-currency
+  // figures. Resolved before the transaction, which never waits for the rate service (#411); the
+  // transaction checks that the order's rate day is still the one it was resolved for.
+  const needsRate =
+    lines.some((line) => isPriced(line.prices)) ||
+    (await workspaceDb(input.workspaceId).purchaseOrderItem.findFirst({
+      where: { purchaseOrderId: input.orderId, partId: { in: joiningPartIds }, unitPrice: { not: null } },
+      select: { id: true }
+    })) !== null;
   const orderRate = needsRate ? await resolveOrderRate(input.workspaceId, order) : null;
 
-  await workspaceDb(input.workspaceId).$transaction(async (tx) => {
+  const itemIds = await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so the items and the quantities they move follow the order as it is
     // now (#370), and an overlapping bulk add runs before or after this one (#489).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
@@ -1869,55 +1887,93 @@ export async function addOrderItems(input: {
     await assertNothingReceived(tx, input.orderId);
 
     const existing = await tx.purchaseOrderItem.findMany({
-      where: { purchaseOrderId: input.orderId, partId: { in: partIds } },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      where: { purchaseOrderId: input.orderId, partId: { in: joiningPartIds } },
+      orderBy: ITEM_ORDER,
       select: { id: true, partId: true, quantity: true, unitPrice: true, unitGrossPrice: true, currency: true, taxRate: true }
     });
-    const existingByPartId = new Map<string, (typeof existing)[number]>();
-    for (const item of existing) {
-      if (item.partId && !existingByPartId.has(item.partId)) existingByPartId.set(item.partId, item);
-    }
     const sameRateDay = locked.currency === order.currency && orderRateDay(locked) === orderRateDay(order);
 
     // Every part it changes, in one statement, in id order (#463).
-    await lockPartsInIdOrder(tx, input.workspaceId, partIds);
-    const fractionIds = input.items.filter((item) => !parseQuantity(item.quantity).isInteger()).map((item) => item.partId);
+    await lockPartsInIdOrder(tx, input.workspaceId, lines.map((line) => line.partId));
+    const fractionIds = lines.flatMap((line) => (line.quantity.isInteger() ? [] : [line.partId]));
     if (!(await lockStillDivisible(tx, input.workspaceId, fractionIds))) {
       throw new Error("fractional-quantity-not-allowed");
     }
 
-    for (const [partId, quantity] of quantityByPartId) {
-      const item = existingByPartId.get(partId);
-      if (item) {
-        const newQuantity = item.quantity.plus(quantity);
-        let figures: Partial<LineFigures> = {};
-        if (item.unitPrice) {
-          const inOrderCurrency = (item.currency ?? locked.currency) === locked.currency;
-          if (inOrderCurrency) {
-            // Priced after the rate was looked up, or the order was marked as ordered meanwhile.
-            if (!orderRate || !sameRateDay) throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
-            assertRateNotMissing(locked, orderRate.rate);
-          }
-          const effectiveTaxRate = item.taxRate ?? locked.taxRate ?? NO_TAX;
-          // From the price as it was typed, gross or net (#607).
-          const typedGross = typedGrossUnitPrice(item, effectiveTaxRate);
-          figures = lineFigures(
-            { basis: typedGross ? "gross" : "net", unit: typedGross ?? item.unitPrice, lineTotal: null },
-            newQuantity,
-            effectiveTaxRate,
-            inOrderCurrency && orderRate ? orderRate.rate : null
-          );
-        }
-        await tx.purchaseOrderItem.update({
-          where: { id: item.id },
-          data: { quantity: newQuantity, ...figures }
-        });
-      } else {
-        await tx.purchaseOrderItem.create({
-          data: { purchaseOrderId: input.orderId, partId, quantity }
-        });
+    // The item each line goes to: a new one, or its part's first one.
+    const grown = new Map<string, Prisma.Decimal>();
+    const created: Array<(typeof lines)[number] & { id: string }> = [];
+    const firstItemOfPart = new Map<string, { id: string; created?: (typeof created)[number] }>();
+    for (const { id, partId } of existing) {
+      if (!firstItemOfPart.has(partId!)) firstItemOfPart.set(partId!, { id });
+    }
+    // The items of one call share their time, and are read by time and then by id.
+    const newIds = createAscendingIds(lines.length);
+    const lineItemIds = lines.map((line, index) => {
+      const first = line.joins ? firstItemOfPart.get(line.partId!) : undefined;
+      if (first?.created) {
+        const { prices, quantity } = first.created;
+        // The longer line is priced by the unit, as an item that is there already.
+        const unit = prices.unit ?? prices.lineTotal?.div(quantity).toDecimalPlaces(UNIT_AMOUNT_DECIMALS) ?? null;
+        first.created.prices = { ...prices, unit, lineTotal: null };
+        first.created.quantity = quantity.plus(line.quantity);
+        return first.id;
       }
-      // A draft order's items count as planned, an ordered one's as on order (#407).
+      if (first) {
+        grown.set(first.id, (grown.get(first.id) ?? new Prisma.Decimal(0)).plus(line.quantity));
+        return first.id;
+      }
+      const item = { ...line, id: newIds[index]! };
+      created.push(item);
+      if (line.partId && !firstItemOfPart.has(line.partId)) firstItemOfPart.set(line.partId, { id: item.id, created: item });
+      return item.id;
+    });
+
+    for (const item of existing) {
+      const added = grown.get(item.id);
+      if (!added) continue;
+      const newQuantity = item.quantity.plus(added);
+      let figures: Partial<LineFigures> = {};
+      if (item.unitPrice) {
+        const inOrderCurrency = (item.currency ?? locked.currency) === locked.currency;
+        if (inOrderCurrency) {
+          // Priced after the rate was looked up, or the order was marked as ordered meanwhile.
+          if (!orderRate || !sameRateDay) throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
+          assertRateNotMissing(locked, orderRate.rate);
+        }
+        const effectiveTaxRate = item.taxRate ?? locked.taxRate ?? NO_TAX;
+        // From the price as it was typed, gross or net (#607).
+        const typedGross = typedGrossUnitPrice(item, effectiveTaxRate);
+        figures = lineFigures(
+          { basis: typedGross ? "gross" : "net", unit: typedGross ?? item.unitPrice, lineTotal: null },
+          newQuantity,
+          effectiveTaxRate,
+          inOrderCurrency && orderRate ? orderRate.rate : null
+        );
+      }
+      await tx.purchaseOrderItem.update({
+        where: { id: item.id },
+        data: { quantity: newQuantity, ...figures }
+      });
+    }
+
+    await tx.purchaseOrderItem.createMany({
+      data: created.map(({ id, partId, description, quantity, supplierSku, notes, prices, taxRate, joins }) => ({
+        id,
+        purchaseOrderId: input.orderId,
+        partId,
+        description,
+        quantity,
+        supplierSku,
+        notes,
+        taxRate,
+        currency: joins ? null : locked.currency,
+        ...priceItemLine(locked, isPriced(prices) ? orderRate : null, prices, quantity, taxRate)
+      }))
+    });
+
+    // A draft order's items count as planned, an ordered one's as on order (#407).
+    for (const [partId, quantity] of sumQtyByPartId(lines)) {
       await tx.part.update({
         where: { id: partId },
         data: locked.status === "DRAFT" ? { plannedQty: { increment: quantity } } : { onOrderQty: { increment: quantity } }
@@ -1925,9 +1981,48 @@ export async function addOrderItems(input: {
     }
 
     await recomputeOrderTotalsFromItems(tx, input.orderId);
+
+    return lineItemIds;
   });
 
-  return { addedCount: input.items.length };
+  return { addedCount: input.items.length, itemIds };
+}
+
+/** The lines of a bulk add, read and checked: one that cannot be taken refuses the call. */
+async function parseOrderLines(
+  workspaceId: string,
+  order: { priceEntryMode: string | null },
+  lines: NewOrderLine[]
+) {
+  const partIds = [...new Set(lines.flatMap((line) => line.partId || []))];
+  const parts = await workspaceDb(workspaceId).part.findMany({
+    where: { workspaceId, id: { in: partIds } },
+    select: { id: true, divisible: true }
+  });
+  const partsById = new Map(parts.map((part) => [part.id, part]));
+
+  const refused: Array<{ index: number; code: string }> = [];
+  const parsed = lines.flatMap((line, index) => {
+    try {
+      const partId = line.partId || null;
+      const part = partId ? partsById.get(partId) : null;
+      if (part === undefined) throw new Error("part-not-found");
+      assertSentPrices(order, line);
+      const item = parseNewItem({ ...line, unitPrice: netUnitPriceSent(line) }, part);
+      const supplierSku = normalizeOptionalText(line.supplierSku);
+      const notes = normalizeOptionalText(line.notes);
+      const hasDetails = item.description || supplierSku || notes || item.taxRate || item.prices.unit || item.prices.lineTotal;
+      return [{ ...item, partId, supplierSku, notes, joins: partId !== null && !hasDetails }];
+    } catch (error) {
+      // Every check above refuses with a code; anything else is a fault and stays one.
+      if (!(error instanceof Error) || !/^[a-z0-9]+(-[a-z0-9]+)+$/.test(error.message)) throw error;
+      refused.push({ index, code: error.message });
+      return [];
+    }
+  });
+
+  if (refused.length > 0) throw new OrderLinesRefusedError(refused);
+  return parsed;
 }
 
 /**
@@ -3295,6 +3390,21 @@ export function parseQuantity(rawValue: string) {
   return quantity;
 }
 
+/** What a new item is given, read and checked, for a part of the workspace or a free-text item. */
+function parseNewItem(
+  input: { description?: string | null; quantity: string; taxRate?: string | null } & SentPrices,
+  part: { divisible: boolean } | null
+) {
+  const description = normalizeOptionalText(input.description);
+  if (!part && !description) throw new Error("missing-required-fields");
+
+  const quantity = parseQuantity(input.quantity);
+  assertQuantityFitsPart(quantity, part);
+  const prices = parseItemPrices(input);
+  assertPricesAgree(quantity, prices);
+  return { description, quantity, prices, taxRate: input.taxRate ? parseTaxRate(input.taxRate) : null };
+}
+
 function parseUnitPrice(rawValue: string) {
   const normalized = rawValue.trim();
   if (!normalized) return null;
@@ -3310,12 +3420,7 @@ function parseUnitPrice(rawValue: string) {
  * The prices sent for an item: the gross ones when either is there, else the net ones. The line
  * total is read before the unit price, which the API may have derived from it (#456).
  */
-function parseItemPrices(input: {
-  unitPrice?: string | null;
-  lineNetTotal?: string | null;
-  unitGrossPrice?: string | null;
-  lineGrossTotal?: string | null;
-}): ItemPrices {
+function parseItemPrices(input: SentPrices): ItemPrices {
   const basis = input.unitGrossPrice || input.lineGrossTotal ? "gross" : "net";
   const [unit, total] =
     basis === "gross" ? [input.unitGrossPrice, input.lineGrossTotal] : [input.unitPrice, input.lineNetTotal];

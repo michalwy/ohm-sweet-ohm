@@ -12,6 +12,52 @@ type Decimal = Prisma.Decimal;
 /** An item's prices as they are given: net or gross, a unit price, a line total or both. */
 export type ItemPrices = { basis: "net" | "gross"; unit: Decimal | null; lineTotal: Decimal | null };
 
+/** Prices as the API is sent them; the app sends its own, already worked out. */
+export type SentPrices = {
+  unitPrice?: string | null;
+  lineNetTotal?: string | null;
+  /** Prices typed gross, instead of the two net ones: stored as they are, the net worked out (#607). */
+  unitGrossPrice?: string | null;
+  lineGrossTotal?: string | null;
+};
+
+/**
+ * Whether the amounts sent for an item or a cost are gross. A gross order takes net or gross ones, never
+ * both at once: neither would silently win (#492). A net order takes net ones only, as in the app (#794).
+ */
+export function isSentGross(
+  order: { priceEntryMode: string | null },
+  net: Array<string | null | undefined>,
+  gross: Array<string | null | undefined>
+): boolean {
+  const isAmount = (value: string | null | undefined) => value !== null && value !== undefined;
+  if (!gross.some(isAmount)) return false;
+  if (order.priceEntryMode !== "gross") throw new Error("invalid-gross-amount-on-net-order");
+  if (net.some(isAmount)) throw new Error("invalid-net-and-gross-amounts");
+  return true;
+}
+
+/** `isSentGross` for the prices of an item: refuses those the order does not take. */
+export function assertSentPrices(order: { priceEntryMode: string | null }, prices: SentPrices): boolean {
+  return isSentGross(order, [prices.unitPrice, prices.lineNetTotal], [prices.unitGrossPrice, prices.lineGrossTotal]);
+}
+
+/** The net unit price of a line total, as the UI derives it when you type a line total. */
+export function unitPriceFromLineTotal(lineNetTotal: string, quantity: string): string | null {
+  try {
+    const qty = new Prisma.Decimal(quantity.trim());
+
+    return qty.greaterThan(0) ? new Prisma.Decimal(lineNetTotal.trim()).div(qty).toFixed(10) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The net unit price of a new item: as sent, else that of its line total. */
+export function netUnitPriceSent(item: SentPrices & { quantity: string }): string | null {
+  return item.unitPrice ?? (item.lineNetTotal ? unitPriceFromLineTotal(item.lineNetTotal, item.quantity) : null);
+}
+
 export type LineFigures = {
   unitPrice: Decimal | null;
   /** The gross unit price as it was typed; null for a price that was typed net. */

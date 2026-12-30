@@ -476,7 +476,7 @@ export const restEndpoints: RestEndpoint[] = [
   { method: "patch", path: "/purchase-orders/{orderId}", summary: "Update a purchase order", tag: "Purchase orders", operation: updatePurchaseOrderOperation },
   { method: "delete", path: "/purchase-orders/{orderId}", summary: "Delete a purchase order", tag: "Purchase orders", operation: deletePurchaseOrderOperation },
   { method: "post", path: "/purchase-orders/{orderId}/items", summary: "Add an item to a purchase order", tag: "Purchase orders", operation: addPurchaseOrderItemOperation },
-  { method: "post", path: "/purchase-orders/{orderId}/items/batch", summary: "Add several parts to a purchase order", tag: "Purchase orders", operation: addPurchaseOrderItemsOperation },
+  { method: "post", path: "/purchase-orders/{orderId}/items/batch", summary: "Add several lines to a purchase order", tag: "Purchase orders", operation: addPurchaseOrderItemsOperation },
   { method: "patch", path: "/purchase-orders/{orderId}/items/{itemId}", summary: "Update a purchase order item", tag: "Purchase orders", operation: updatePurchaseOrderItemOperation },
   { method: "delete", path: "/purchase-orders/{orderId}/items/{itemId}", summary: "Remove a purchase order item", tag: "Purchase orders", operation: removePurchaseOrderItemOperation },
   { method: "post", path: "/purchase-orders/{orderId}/additional-costs", summary: "Add an additional cost", tag: "Purchase orders", operation: addAdditionalCostOperation },

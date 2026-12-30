@@ -1,10 +1,15 @@
 import "server-only";
 
-import { Prisma } from "@/generated/prisma/client";
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import { implementOperation } from "@/server/api/execute";
 import { resolveExchangeRate, saveManualExchangeRate } from "@/server/currency/exchangeRates";
 import { getSupplierOrganizationsForWorkspace } from "@/server/organizations/organizations";
+import {
+  assertSentPrices,
+  isSentGross,
+  netUnitPriceSent,
+  unitPriceFromLineTotal
+} from "@/server/purchase-orders/itemPricing";
 import {
   addAdditionalCost,
   addOrderItem,
@@ -85,32 +90,6 @@ async function readPurchaseOrder(actor: WorkspaceActor, orderId: string) {
   };
 }
 
-/**
- * Whether the amounts sent for an item or a cost are gross. A gross order takes net or gross ones, never
- * both at once: neither would silently win (#492). A net order takes net ones only, as in the app (#794).
- */
-function isSentGross(
-  order: { priceEntryMode: "net" | "gross" },
-  net: Array<string | null | undefined>,
-  gross: Array<string | null | undefined>
-): boolean {
-  const isAmount = (value: string | null | undefined) => value !== null && value !== undefined;
-
-  if (!gross.some(isAmount)) {
-    return false;
-  }
-
-  if (order.priceEntryMode !== "gross") {
-    throw new Error("invalid-gross-amount-on-net-order");
-  }
-
-  if (net.some(isAmount)) {
-    throw new Error("invalid-net-and-gross-amounts");
-  }
-
-  return true;
-}
-
 async function readPurchaseOrderItem(actor: WorkspaceActor, orderId: string, itemId: string) {
   const order = await readPurchaseOrder(actor, orderId);
   const item = order.items.find((candidate) => candidate.id === itemId);
@@ -120,17 +99,6 @@ async function readPurchaseOrderItem(actor: WorkspaceActor, orderId: string, ite
   }
 
   return { order, item };
-}
-
-/** The net unit price of a line total, as the UI derives it when you type a line total. */
-function unitPriceFromLineTotal(lineNetTotal: string, quantity: string): string | null {
-  try {
-    const qty = new Prisma.Decimal(quantity.trim());
-
-    return qty.greaterThan(0) ? new Prisma.Decimal(lineNetTotal.trim()).div(qty).toFixed(10) : null;
-  } catch {
-    return null;
-  }
 }
 
 function parseRateDate(date: string) {
@@ -229,13 +197,7 @@ export const addPurchaseOrderItemImplementation = implementOperation(
   async (actor, input) => {
     // Priced in the order's currency, as the UI's item dialog does.
     const order = await readPurchaseOrder(actor, input.orderId);
-    isSentGross(order, [input.unitPrice, input.lineNetTotal], [input.unitGrossPrice, input.lineGrossTotal]);
-    const unitPrice =
-      input.unitPrice !== undefined
-        ? input.unitPrice
-        : input.lineNetTotal
-          ? unitPriceFromLineTotal(input.lineNetTotal, input.quantity)
-          : null;
+    assertSentPrices(order, input);
     const item = await addOrderItem({
       workspaceId: actor.workspace.id,
       orderId: input.orderId,
@@ -243,7 +205,7 @@ export const addPurchaseOrderItemImplementation = implementOperation(
       description: input.description,
       quantity: input.quantity,
       supplierSku: input.supplierSku,
-      unitPrice,
+      unitPrice: netUnitPriceSent(input),
       lineNetTotal: input.lineNetTotal,
       unitGrossPrice: input.unitGrossPrice,
       lineGrossTotal: input.lineGrossTotal,
@@ -276,11 +238,7 @@ export const updatePurchaseOrderItemImplementation = implementOperation(
   async (actor, input) => {
     const { order, item: current } = await readPurchaseOrderItem(actor, input.orderId, input.itemId);
     const quantity = input.quantity ?? current.quantity;
-    const sentGross = isSentGross(
-      order,
-      [input.unitPrice, input.lineNetTotal],
-      [input.unitGrossPrice, input.lineGrossTotal]
-    );
+    const sentGross = assertSentPrices(order, input);
     // Without a price the item keeps its own, whichever of net and gross it was typed as (#746). A null
     // unit price, net or gross, clears it.
     const isPriceSent =

@@ -76,11 +76,9 @@ describe("MCP tools that change a purchase order (#793)", () => {
       { itemCount: 1, totalNetValue: "10.00", totalGrossValue: "12.30" }
     );
     assert.deepEqual(nothingElse, {});
-    assert.deepEqual(
-      await change("add_purchase_order_items", { items: [{ partId: scope.twinId, quantity: "3" }] }, { itemCount: 2 }),
-      { addedCount: 1 }
-    );
+    const added = await change("add_purchase_order_items", { items: [{ partId: scope.twinId, quantity: "3" }] }, { itemCount: 2 });
     const twinItem = (await whole()).items.find((item) => item.id !== itemId)!.id;
+    assert.deepEqual(added, { addedCount: 1, itemIds: [twinItem] });
     await change("update_purchase_order_item", { itemId: twinItem, unitPrice: "1" }, { totalNetValue: "13.00" });
     await change("remove_purchase_order_item", { itemId: twinItem }, { itemCount: 1, totalNetValue: "10.00" });
 
