@@ -251,6 +251,14 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
      two supplier attributes, **Operating voltage (AC)** and **Operating voltage (DC)**. Map each to its
      own attribute, or ignore the one you do not need; each is remembered separately, and separately from
      a field with a single rating (`50V DC`), which stays **Operating voltage**.
+   - When TME gives a range in one field (**Supply voltage** `2.3...5.5V DC`), its ends are two supplier
+     attributes, **Supply voltage (min)** and **Supply voltage (max)**. It is the same for every range with
+     a unit, such as **Operating temperature** `-40...85°C`. A split-supply range (`± 2.25...20V DC`) is
+     **(split, min)** and **(split, max)**, with the voltage of one rail.
+   - Memory sizes in one field (**Memory** `224B SRAM, 3500B FLASH`) are one supplier attribute for each
+     kind, **Memory (SRAM)** and **Memory (FLASH)**; a single size has its kind in the name too.
+   - If you have already mapped such a field as a whole to a text or choice attribute, it is still listed
+     beside the new ones and filled in, until you choose **Forget** for it.
    - For a choice attribute, the option with the supplier's own text is chosen for you. When there is
      none (TME's `C0G (NP0)`, your `C0G`), pick the option: OSO remembers what the supplier's value means
      when the part is saved with it, and proposes that option next time, in every category. The choice

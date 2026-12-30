@@ -18,6 +18,13 @@
 - A parameter with one AC and one DC value is two supplier attributes, `… (AC)` and `… (DC)` (#694,
   `splitAcDcRating`, applied where `tme.ts` reads parameters). A supplier attribute's name is its
   matching's key: renaming one loses what the workspace has matched.
+- A range (`2.3...5.5V DC`) and memory sizes (`224B SRAM`) are one supplier attribute per value: `… (min)`,
+  `… (max)`, `… (split, min)`, `… (SRAM)` (#761, `tmeFieldParts.ts`, forms in `docs/integrations-tme.md`).
+  `tme.ts` still returns the undivided field; `supplierLookup.ts` divides it, because the field stays beside
+  its parts where the workspace has matched it to a text or choice attribute (the owner, 2026-12-30, #761).
+  The lookup keeps it when it is matched in any category, `getSupplierMatchingSuggestions` only when it is
+  matched in the part's own, so the dialog asks again with everything the supplier gave when the target
+  category changes.
 - For full source category paths, derive from cached `GET /products/categories/list` data (`id` +
   `parent_id`) rather than relying on the immediate `product.category.name` alone.
 

@@ -454,6 +454,8 @@ type MatchingDialogState = {
   targetCategoryId: string;
   /** The workspace category stored for the supplier category (#509); "" when none. */
   savedTargetCategoryId: string;
+  /** What the supplier gave; which of it the rows show can depend on the target category (#761). */
+  sourceAttributes: Array<{ sourceAttribute: string; sourceValue: string; sourceUnit: string | null }>;
   rows: MatchingRow[];
 };
 /**
@@ -463,8 +465,6 @@ type MatchingDialogState = {
  */
 type MatchingRow = {
   sourceAttribute: string;
-  sourceAttributeName: string;
-  sourceUnit: string | null;
   sourceAttributeKey: string;
   sourceValue: string;
   targetAttributeId: string;
@@ -1490,17 +1490,19 @@ export function PartsListClient({
       return;
     }
 
+    const sourceAttributes = input.sourceAttributes.map((attribute) => ({
+      sourceAttribute: attribute.name,
+      sourceValue: attribute.value,
+      sourceUnit: attribute.unit
+    }));
+
     try {
       const initialResult = await getSupplierMatchingSuggestionsForWorkspace({
         workspaceSlug,
         provider: input.provider,
         sourceManufacturerName: input.sourceManufacturerName,
         sourceCategory: input.sourceCategory,
-        sourceAttributes: input.sourceAttributes.map((attribute) => ({
-          sourceAttribute: attribute.name,
-          sourceValue: attribute.value,
-          sourceUnit: attribute.unit
-        })),
+        sourceAttributes,
         targetCategoryId: null
       });
 
@@ -1517,11 +1519,7 @@ export function PartsListClient({
           provider: input.provider,
           sourceManufacturerName: input.sourceManufacturerName,
           sourceCategory: input.sourceCategory,
-          sourceAttributes: input.sourceAttributes.map((attribute) => ({
-            sourceAttribute: attribute.name,
-            sourceValue: attribute.value,
-            sourceUnit: attribute.unit
-          })),
+          sourceAttributes,
           targetCategoryId
         });
 
@@ -1530,18 +1528,7 @@ export function PartsListClient({
         }
       }
 
-      const rows = attributeRows.map((row) => ({
-        sourceAttribute: row.sourceAttribute,
-        sourceAttributeName: row.sourceAttributeName,
-        sourceUnit: row.sourceUnit,
-        sourceAttributeKey: row.sourceAttributeKey,
-        sourceValue: row.sourceValue,
-        targetAttributeId: getSuggestedTarget(row),
-        targetValue: row.sourceValue,
-        savedTarget: getSuggestedTarget(row),
-        rememberedOptions: row.rememberedOptions
-      }));
-
+      const rows = attributeRows.map(getMatchingRow);
       const filteredRows = markSavedTargets(
         applySuggestedTargetAttributes({
           categoryAttributesByCategoryId,
@@ -1561,6 +1548,7 @@ export function PartsListClient({
         sourceCategoryKey: initialResult.payload.sourceCategoryKey,
         targetCategoryId,
         savedTargetCategoryId: targetCategoryId,
+        sourceAttributes,
         rows: filteredRows
       });
       setSkipMatchingPendingConfirmation(false);
@@ -1581,11 +1569,7 @@ export function PartsListClient({
         provider: matchingState.provider,
         sourceManufacturerName: matchingState.sourceManufacturerName,
         sourceCategory: matchingState.sourceCategory,
-        sourceAttributes: matchingState.rows.map((row) => ({
-          sourceAttribute: row.sourceAttributeName,
-          sourceValue: row.sourceValue,
-          sourceUnit: row.sourceUnit
-        })),
+        sourceAttributes: matchingState.sourceAttributes,
         targetCategoryId: targetCategoryId || null
       });
 
@@ -1593,11 +1577,7 @@ export function PartsListClient({
         return;
       }
 
-      const suggestedByKey = new Map(
-        suggestionResult.payload.attributeRows
-          .filter((row) => getSuggestedTarget(row))
-          .map((row) => [row.sourceAttributeKey, getSuggestedTarget(row)])
-      );
+      const suggestedRows = suggestionResult.payload.attributeRows.map(getMatchingRow);
 
       setMatchingState((current) => {
         if (!current) {
@@ -1609,13 +1589,14 @@ export function PartsListClient({
             categoryAttributesByCategoryId,
             globalWorkspaceAttributesForMatching,
             targetCategoryId,
-            rows: current.rows.map((row) => ({
+            // A row with no suggestion here keeps what was chosen for it.
+            rows: suggestedRows.map((row) => ({
               ...row,
               targetAttributeId:
-                suggestedByKey.get(row.sourceAttributeKey) ??
-                row.targetAttributeId,
-              targetValue: row.sourceValue,
-              savedTarget: suggestedByKey.get(row.sourceAttributeKey) ?? ""
+                row.targetAttributeId ||
+                (current.rows.find((item) => item.sourceAttributeKey === row.sourceAttributeKey)
+                  ?.targetAttributeId ??
+                  "")
             }))
           })
         );
@@ -3388,6 +3369,21 @@ function getPartNumberFromSupplierResult(result: {
   manufacturerPartNumber: string | null;
 }) {
   return result.manufacturerPartNumber ?? result.catalogNumber;
+}
+
+function getMatchingRow(
+  row: Omit<MatchingRow, "targetAttributeId" | "targetValue" | "savedTarget"> &
+    Parameters<typeof getSuggestedTarget>[0]
+): MatchingRow {
+  return {
+    sourceAttribute: row.sourceAttribute,
+    sourceAttributeKey: row.sourceAttributeKey,
+    sourceValue: row.sourceValue,
+    targetAttributeId: getSuggestedTarget(row),
+    targetValue: row.sourceValue,
+    savedTarget: getSuggestedTarget(row),
+    rememberedOptions: row.rememberedOptions
+  };
 }
 
 /** What a suggestion row proposes (#509): its attribute, `MATCHING_IGNORE`, or "" for nothing. */
