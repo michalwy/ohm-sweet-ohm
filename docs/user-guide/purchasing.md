@@ -15,7 +15,7 @@ Shopping list items can also be added directly from a Design's **Shortage analys
 
 1. Open **Shopping Lists** from the sidebar.
 2. Click **New list**, enter a name and optional notes, and save.
-3. Click a list row to open the detail panel on the right. Use the **Edit** and **Delete** icon buttons in the row to rename, update notes, or remove a list.
+3. Click a list row to open the detail panel on the right. Use the **Edit** icon button in the row to rename a list or update its notes, and **Delete** in the row's **⋯** menu to remove it.
 
 ### Adding Items To A List
 
@@ -274,7 +274,7 @@ The order list can be filtered by every status: Draft, Ordered, Received, Closed
 
 ### Deleting An Order
 
-Draft orders, ordered orders with nothing received yet, and cancelled orders can be deleted using the delete icon in the order list. An order with anything received cannot be deleted.
+Draft orders, ordered orders with nothing received yet, and cancelled orders can be deleted with **Delete** in the row's **⋯** menu in the order list. An order with anything received cannot be deleted.
 
 Deleting a draft order takes its items out of the **Planned** column in the parts list; deleting an ordered order takes them out of **On order** (a cancelled one has already left it). Shopping list items that the order's items came from count as **Planned** again, with the shopping list item's quantity, since those shopping list items still exist.
 

@@ -298,7 +298,7 @@ offered only when adding a part, not when editing one.
 
 ### Archiving A Part
 
-A part you no longer use can be archived with the **Archive** row action, whether or not it has
+A part you no longer use can be archived with **Archive** in the row's **⋯** menu, whether or not it has
 stock. An archived part:
 
 - is hidden from the parts list, from search, and from every part picker (adding a part to a
@@ -311,7 +311,7 @@ stock. An archived part:
 - can be shown again with the **Archived parts** filter: **Hide archived** (the default), **Only
   archived** or **Show all**. An archived part carries an **Archived** badge beside its catalog
   number;
-- can be restored at any time with the **Unarchive** row action.
+- can be restored at any time with **Unarchive** in the same menu.
 
 Through the API and MCP, `update_part` (`PATCH /parts/{id}`) with `isArchived` archives or
 unarchives a part, and `list_parts` (`GET /parts`) leaves archived parts out unless `archived` is

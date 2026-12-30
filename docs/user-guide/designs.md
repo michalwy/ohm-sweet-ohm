@@ -199,7 +199,7 @@ and target quantity, so you can spot missing parts before creating the build.
 
 ### Deleting a Design
 
-Click **Delete** on a design and confirm.
+Choose **Delete** in the **⋯** menu of a design's row and confirm.
 
 Deletion is blocked if the output part has any recorded inventory (current stock above zero or any historical stock movements). Move stock to zero and ensure no inventory history exists before deleting.
 

@@ -47,7 +47,7 @@
 - Hierarchical management lists (part categories, storage locations) are built on
   `src/app/tree-list.tsx`: `TreeList` owns the nested list, the expand/collapse toggle and indentation,
   `TreeListRow` the row chrome, `getTreeListRowToneClassName` the assignable/organizational colouring,
-  `TreeListRowActions` the add-child/edit/delete buttons, and `usePersistedTreeExpansion` expansion
+  `TreeListRowActions` the add-child and edit buttons and the row menu with delete, and `usePersistedTreeExpansion` expansion
   saved in localStorage. A screen supplies only the row content and its domain actions (#15).
 - **Tooltips and hover popovers** are built on `src/app/floating.tsx` (#129, #123): `Tooltip` labels
   an icon-only button — every icon-only row action is wrapped in one, with the same text as its
@@ -58,6 +58,11 @@
   (Popover API), so they also show above an open modal dialog. Placement is the pure
   `computeFloatingPosition` in `src/app/floating-position.ts`. Do not add ad-hoc per-button
   tooltips or another floating library; extend these.
+- **Archive and delete are not visible in a list's rows** (the owner, 2026-12-30, #777): they are entries
+  of the "⋯" menu at the end of the row, `RowActionsMenu` in `src/app/row-actions-menu.tsx`, also where
+  delete would be its only entry. A new list does the same; a closed menu is one button, and its entries
+  are rendered only while it is open. Removing a line inside a detail panel or a form (an order's item, a
+  BOM line, a cost) keeps its own button.
 - Reserve URL state for navigation, filters, sorting, pagination, selected records and deep-linkable
   UI. Never put ephemeral success feedback in URL parameters; use a local toast.
 - **Measured quantities are centered** — the part Value column and Quantity-type attribute columns,

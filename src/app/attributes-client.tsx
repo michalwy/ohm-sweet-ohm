@@ -26,6 +26,7 @@ import {
   type ListColumnDefinition
 } from "@/app/list-table-config";
 import { Tooltip } from "@/app/floating";
+import { RowActionsMenu } from "@/app/row-actions-menu";
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import { EmptyCell } from "@/app/list-table-cell";
@@ -479,38 +480,17 @@ export function AttributesClient({
                 </svg>
               </button>
             </Tooltip>
-            <Tooltip label={copy.delete}>
-              <button
-                className="min-h-8 rounded-md border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)] focus:outline-none focus:ring-2 focus:ring-[var(--color-error-border)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
-                aria-label={copy.delete}
-                disabled={
-                  !isDatabaseAvailable ||
-                  !canWriteAttributes ||
-                  deleteAttributeMutation.isPending
+            <RowActionsMenu
+              actions={[
+                {
+                  icon: "delete",
+                  label: copy.delete,
+                  destructive: true,
+                  disabled: !isDatabaseAvailable || !canWriteAttributes || deleteAttributeMutation.isPending,
+                  onSelect: () => handleDeleteAttribute(row.original)
                 }
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  handleDeleteAttribute(row.original);
-                }}
-              >
-                <svg
-                  aria-hidden="true"
-                  className="h-4 w-4"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <path
-                    d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              </button>
-            </Tooltip>
+              ]}
+            />
           </div>
         )
       })

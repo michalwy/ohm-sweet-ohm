@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HTMLAttributes, ReactNode } from "react";
 import { Tooltip } from "@/app/floating";
+import { RowActionsMenu } from "@/app/row-actions-menu";
 import {
   parseStoredExpandedIds,
   serializeExpandedIds,
@@ -194,10 +195,8 @@ export function TreeListRow({
 
 const secondaryActionClassName =
   "min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]";
-const destructiveActionClassName =
-  "min-h-9 rounded-md border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)] focus:outline-none focus:ring-2 focus:ring-[var(--color-error-border)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]";
 
-/** The standard row actions: add a child, edit, delete. Clicks do not reach the row. */
+/** The standard row actions: add a child, edit, and delete in the row menu. Clicks do not reach the row. */
 export function TreeListRowActions({
   addChildLabel,
   deleteLabel,
@@ -256,34 +255,18 @@ export function TreeListRowActions({
           </svg>
         </button>
       </Tooltip>
-      <Tooltip label={deleteLabel}>
-        <button
-          className={destructiveActionClassName}
-          aria-label={deleteLabel}
-          disabled={disabled}
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            onDelete();
-          }}
-        >
-          <svg
-            aria-hidden="true"
-            className="h-4 w-4"
-            viewBox="0 0 20 20"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </button>
-      </Tooltip>
+      <RowActionsMenu
+        actions={[
+          {
+            icon: "delete",
+            label: deleteLabel,
+            destructive: true,
+            disabled,
+            onSelect: onDelete
+          }
+        ]}
+        size="md"
+      />
     </>
   );
 }
