@@ -246,7 +246,7 @@ As soon as the first item of an order is received (in full or in part), the orde
 - the additional costs entered so far, the supplier, the order number, the tax rate and the order date can no longer change;
 - the order can no longer be reverted to draft, cancelled or deleted; it can still be [closed](#closing-an-order-short).
 
-Only the order's **notes**, the **supplier order number** and the **platform** can still be edited, and [a cost that comes later](#a-cost-that-comes-after-the-delivery) can still be added. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`.
+Only the order's **notes**, the **supplier order number** and the **platform** can still be edited, also once the order is **Received** or **Closed** (an invoice number often arrives after the delivery), and [a cost that comes later](#a-cost-that-comes-after-the-delivery) can still be added. The detail panel hides the buttons for what is no longer allowed and says why, the **Edit** dialog shows only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`, or `order-already-received` and `order-closed` once the order is received or closed. A cancelled order cannot be edited at all.
 
 ### Reverting An Order To Draft
 
@@ -254,7 +254,7 @@ If you need to make changes after marking an order as ordered, click **Revert to
 
 ### Closing An Order Short
 
-When a supplier will not deliver the rest of an order (a line was cancelled, or out of stock for good), click **Close order** in the detail panel of an ordered order that has anything received. The order ends with what was delivered: whatever was not delivered leaves the **On order** column in the parts list, nothing more can be received, and the order shows as **Closed**, with its received quantities. A closed order is final, like a received one: it cannot be edited, reverted or deleted; only a [return for a replacement](#returning-items-to-the-supplier) opens it again. Its additional costs stay booked only for what was received ([Additional costs](#additional-costs-shipping-customs-handling)).
+When a supplier will not deliver the rest of an order (a line was cancelled, or out of stock for good), click **Close order** in the detail panel of an ordered order that has anything received. The order ends with what was delivered: whatever was not delivered leaves the **On order** column in the parts list, nothing more can be received, and the order shows as **Closed**, with its received quantities. A closed order is final, like a received one: it cannot be reverted or deleted, and only its [notes, supplier order number and platform](#once-anything-is-received) can still be edited; only a [return for a replacement](#returning-items-to-the-supplier) opens it again. Its additional costs stay booked only for what was received ([Additional costs](#additional-costs-shipping-customs-handling)).
 
 ### Cancelling An Order
 
@@ -262,7 +262,7 @@ An ordered order with nothing received yet can be cancelled with **Cancel order*
 
 **Shopping list items on cancel and on close.** Cancelling an order hands its shopping list items back, exactly as deleting it does: they count as **Planned** again with their own quantity, lose their **On order** badge, and can be converted to an order again. The cancelled order keeps its lines for the record. Closing an order short does not: its shopping list items stay on the closed order, and what was not delivered is not put back on any list. If you still need it, add it to a list again.
 
-The order list can be filtered by every status: Draft, Ordered, Received, Closed and Cancelled.
+The order list can be filtered by every status: Draft, Ordered, Received, Closed and Cancelled. It can also be filtered by **Net value**; **≠** and **∉** (not between) show the orders without a total too. A value that is not a number is refused.
 
 ### Deleting An Order
 

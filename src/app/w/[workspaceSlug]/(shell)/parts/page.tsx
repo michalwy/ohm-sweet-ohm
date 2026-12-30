@@ -68,7 +68,7 @@ const copy = {
   divisibleHint:
     "Takes fractional quantities in stock, BOMs and builds (e.g. 0.5 m of wire). New parts follow the unit's default.",
   partHasFractionalStock:
-    "The part holds a fractional quantity (in stock, allocated or reserved), or an unfinished build takes a fraction of it per designator: bring it to whole numbers, or finish or cancel the build, before turning this off.",
+    "A fraction of this part is still in stock, in a build, on a shopping list or on a purchase order (also one that undoing a delivery would bring back): bring it to whole numbers, or finish or cancel the build or the order, before turning this off.",
   partPinnedByFractionalBomLine:
     "A BOM line pinned to this part takes a fraction of it per designator: change that line to a whole amount before turning this off.",
   noMatchingManufacturers: "No matching manufacturers",

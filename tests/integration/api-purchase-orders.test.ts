@@ -540,8 +540,17 @@ describe("REST /api/v1/purchase-orders", () => {
       { ...history.items[0], orderId: created.id, quantity: "5", status: "RECEIVED" }
     ]);
 
+    // The notes, the supplier's order number and the platform stay editable (#739); nothing else does.
+    const invoiced = await json<Order>(
+      await updateOrder(
+        jsonRequest(`${base}/purchase-orders/${created.id}`, "PATCH", readWrite, { notes: "late" }),
+        params({ orderId: created.id })
+      )
+    );
+    assert.equal(invoiced.notes, "late");
+
     const tooLate = await updateOrder(
-      jsonRequest(`${base}/purchase-orders/${created.id}`, "PATCH", readWrite, { notes: "late" }),
+      jsonRequest(`${base}/purchase-orders/${created.id}`, "PATCH", readWrite, { orderNumber: "PO-TOO-LATE" }),
       params({ orderId: created.id })
     );
 

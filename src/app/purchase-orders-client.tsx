@@ -1822,7 +1822,7 @@ export function PurchaseOrdersClient({
               <button
                 aria-label={copy.edit}
                 className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
-                disabled={!canWrite || isFinalStatus(row.original.status)}
+                disabled={!canWrite || row.original.status === "CANCELLED"}
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();

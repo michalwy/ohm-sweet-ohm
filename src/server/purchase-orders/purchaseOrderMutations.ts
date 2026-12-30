@@ -9,6 +9,7 @@ import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { parseDecimalInput } from "@/server/numbers";
+import { parseNumberValue } from "@/lib/quantityParsing";
 import {
   calendarDay,
   dayToDate,
@@ -245,35 +246,36 @@ export type PurchaseOrdersPageInput = {
   totalNetValueFilter?: string | null;
 };
 
-function buildTotalNetValueWhere(serialized: string): Prisma.PurchaseOrderWhereInput | null {
+/**
+ * The net total filter. One that cannot be read, or whose value is not a number, is refused: dropped
+ * or half read it would answer with orders nobody asked for (#740). The negated ones include orders
+ * without a total, which the database would leave out of a negation.
+ */
+function buildTotalNetValueWhere(serialized: string): Prisma.PurchaseOrderWhereInput {
+  const refusal = "invalid-total-net-value-filter";
   const parsed = deserializeNumericFilter(serialized);
-  if (!parsed) return null;
+  if (!parsed) throw new Error(refusal);
 
-  function toDecimal(raw: string): Prisma.Decimal | null {
-    const n = parseFloat(raw);
-    return isNaN(n) ? null : new Prisma.Decimal(n);
+  // Read as the filter's field reads it, a decimal comma included.
+  function toDecimal(raw: string): Prisma.Decimal {
+    const number = parseNumberValue({ rawValue: raw });
+    if (!number.ok) throw new Error(refusal);
+    return new Prisma.Decimal(number.value);
   }
+
+  const orWithoutTotal = (where: Prisma.PurchaseOrderWhereInput): Prisma.PurchaseOrderWhereInput => ({
+    OR: [where, { totalNetValue: null }]
+  });
 
   if ("rawMin" in parsed) {
-    const min = toDecimal(parsed.rawMin);
-    const max = toDecimal(parsed.rawMax);
-    if (!min || !max) return null;
-    if (parsed.op === "between") {
-      return { totalNetValue: { gte: min, lte: max } };
-    }
-    return { NOT: { totalNetValue: { gte: min, lte: max } } };
+    const range = { totalNetValue: { gte: toDecimal(parsed.rawMin), lte: toDecimal(parsed.rawMax) } };
+    return parsed.op === "between" ? range : orWithoutTotal({ NOT: range });
   }
 
-  const val = toDecimal(parsed.rawValue);
-  if (!val) return null;
-  const { op } = parsed;
-  if (op === "eq") return { totalNetValue: { equals: val } };
-  if (op === "neq") return { NOT: { totalNetValue: { equals: val } } };
-  if (op === "gt") return { totalNetValue: { gt: val } };
-  if (op === "gte") return { totalNetValue: { gte: val } };
-  if (op === "lt") return { totalNetValue: { lt: val } };
-  if (op === "lte") return { totalNetValue: { lte: val } };
-  return null;
+  const value = toDecimal(parsed.rawValue);
+  if (parsed.op === "neq") return orWithoutTotal({ NOT: { totalNetValue: { equals: value } } });
+  if (parsed.op === "eq") return { totalNetValue: { equals: value } };
+  return { totalNetValue: { [parsed.op]: value } };
 }
 
 type SupplierNameCursor = { supplierName: string; id: string };
@@ -406,8 +408,7 @@ async function readPurchaseOrders(
     if (parsed) whereClauses.push({ receivedAt: dateRangeToUtcBounds(parsed) });
   }
   if (input.totalNetValueFilter) {
-    const numericWhere = buildTotalNetValueWhere(input.totalNetValueFilter);
-    if (numericWhere) whereClauses.push(numericWhere);
+    whereClauses.push(buildTotalNetValueWhere(input.totalNetValueFilter));
   }
 
   const filteredWhere: Prisma.PurchaseOrderWhereInput =
@@ -979,7 +980,8 @@ export async function updatePurchaseOrder(input: {
   pricesChecked?: boolean;
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
-  assertOrderOpen(order.status);
+  // Refused here only as cancelled; a received or closed one is checked against the fields below.
+  if (order.status === "CANCELLED") assertOrderOpen(order.status);
   // The currency is fixed once the order exists (#502): sending it back unchanged is fine.
   if (input.currency !== undefined && parseCurrency(input.currency) !== order.currency) {
     throw new Error("invalid-currency-change");
@@ -993,6 +995,7 @@ export async function updatePurchaseOrder(input: {
   }
 
   const newTaxRate = input.taxRate !== undefined ? (input.taxRate ? parseTaxRate(input.taxRate) : null) : undefined;
+  assertOrderTakesChange(input, newTaxRate, order);
   const plan = planOrderRepricing(order, input, newTaxRate);
 
   // Fetch the rate OUTSIDE the transaction to avoid holding a DB connection during an API call.
@@ -1008,7 +1011,7 @@ export async function updatePurchaseOrder(input: {
     // Under the order's lock, so a tax-rate change cannot overlap a receive that reads the gross
     // values it changes (#370, #374).
     const locked = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
-    assertOrderOpen(locked.status);
+    assertOrderTakesChange(input, newTaxRate, locked);
     if (input.currency !== undefined && parseCurrency(input.currency) !== locked.currency) {
       throw new Error("invalid-currency-change");
     }
@@ -1027,7 +1030,8 @@ export async function updatePurchaseOrder(input: {
     ) {
       throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
     }
-    // Once anything is received only the notes and the supplier's order number may change; a field
+    // Once anything is received only the notes, the supplier's order number and the platform may
+    // change; a field
     // sent with the value it already has is not a change, so a caller that sends the whole order
     // back with new notes still works.
     if (changesLockedFields(input, newTaxRate, locked) && (await hasReceivedAnything(tx, input.orderId))) {
@@ -1106,8 +1110,25 @@ function planOrderRepricing(
 }
 
 /**
+ * A cancelled order takes no change at all. A received or closed one takes the notes, the supplier's
+ * order number and the platform, which change no number (#739); anything else is refused by its
+ * status (`order-already-received`, `order-closed`).
+ */
+function assertOrderTakesChange(
+  input: Parameters<typeof changesLockedFields>[0] & { pricesChecked?: boolean },
+  newTaxRate: Prisma.Decimal | null | undefined,
+  current: Parameters<typeof changesLockedFields>[2] & { status: string }
+) {
+  if (current.status === "DRAFT" || current.status === "ORDERED") return;
+  const isFinished = current.status === "RECEIVED" || current.status === "CLOSED";
+  if (!isFinished || input.pricesChecked || changesLockedFields(input, newTaxRate, current)) {
+    assertOrderOpen(current.status);
+  }
+}
+
+/**
  * Whether an update changes a field that is fixed once anything on the order is received: anything
- * but the notes and the supplier's order number (the owner, 2026-12-16, #407).
+ * but the notes, the supplier's order number and the platform (the owner, 2026-12-16, #407; #435).
  */
 function changesLockedFields(
   input: {
@@ -2845,7 +2866,7 @@ async function getWorkspacePrimaryCurrency(workspaceId: string): Promise<string>
 async function assertOrderBelongsToWorkspace(workspaceId: string, orderId: string) {
   const order = await workspaceDb(workspaceId).purchaseOrder.findFirst({
     where: { id: orderId, workspaceId },
-    select: { id: true, status: true, supplierId: true, currency: true, taxRate: true, orderedAt: true, rateDay: true }
+    select: { id: true, status: true, supplierId: true, orderNumber: true, currency: true, taxRate: true, orderedAt: true, rateDay: true }
   });
   if (!order) throw new Error("purchase-order-not-found");
   return order;

@@ -45,8 +45,12 @@ everywhere, with a message saying so.
 The **Divisible** checkbox in the part dialog sets it. A new part takes its unit's default (on for
 metres, grams and litres, off for pieces) until you change the checkbox; after that the setting is
 the part's own, and changing the part's unit later does not change it. A part cannot stop being
-divisible while it holds a fractional quantity — in stock, allocated to a build or reserved by one,
-on a shopping list, or on a draft or ordered purchase order; bring it to whole numbers first. A
+divisible while a fraction of it is still anywhere: in stock (also in one condition at a location),
+allocated to a build or reserved by one, on a shopping list, or on a draft or ordered purchase order,
+whether ordered, received, still to come or awaited as a replacement. A received or closed order
+counts too while one of its deliveries can still be
+[undone](purchasing.md#undoing-a-receipt) and undoing it would bring a fraction back. Bring it to whole
+numbers first. A
 build counts by what each designator takes, whatever the total: two wires of 0.5 m allocated as 1 m
 keep the part divisible until the build is completed or cancelled, or takes another part. Nor
 can it while a BOM line pinned to it takes a fraction of it per designator: change that line to a

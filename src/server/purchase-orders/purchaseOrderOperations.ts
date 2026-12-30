@@ -303,7 +303,7 @@ export const listPurchaseOrdersOperation = defineOperation({
       .regex(NUMERIC_FILTER_PATTERN)
       .nullish()
       .describe(
-        "Net total: \"<op>:<value>\" (op eq, neq, gt, gte, lt, lte; e.g. \"gte:100\"), \"between:<min>:<max>\" or \"not-between:<min>:<max>\"."
+        "Net total: \"<op>:<value>\" (op eq, neq, gt, gte, lt, lte; e.g. \"gte:100\"), \"between:<min>:<max>\" or \"not-between:<min>:<max>\". neq and not-between include orders without a total; a value that is not a number is refused (invalid-total-net-value-filter)."
       )
   }),
   output: listPageOutputSchema(purchaseOrderSummarySchema)
@@ -346,7 +346,7 @@ export const createPurchaseOrderOperation = defineOperation({
 export const updatePurchaseOrderOperation = defineOperation({
   name: "update_purchase_order",
   description:
-    "Change a purchase order. Only the fields sent change; null clears a field. The currency is fixed. orderedAt can change only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber, platform and pricesChecked can be sent (else order-locked-after-receipt).",
+    "Change a purchase order. Only the fields sent change; null clears a field. The currency is fixed. orderedAt can change only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber, platform and pricesChecked can be sent (else order-locked-after-receipt). A received or closed order takes only notes, supplierOrderNumber and platform (else order-already-received, order-closed); a cancelled one nothing.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,

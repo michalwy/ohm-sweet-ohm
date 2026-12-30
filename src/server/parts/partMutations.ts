@@ -5,6 +5,8 @@ import { requireActorPermission, type WorkspaceActor } from "@/server/access-con
 import { isPartLifecycleStatus, type PartLifecycleStatus } from "@/lib/partLifecycle";
 import type { InputIssue } from "@/server/api/operations";
 import { workspaceDb } from "@/server/db/prisma";
+import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
+import { couldUndoBringBackFraction } from "@/server/parts/fractionalReceipts";
 import { parseDecimalInput } from "@/server/numbers";
 import { learnSupplierMatching, type SupplierValueMapping } from "@/server/integrations/matchingLearning";
 import type { SupplierProviderKey } from "@/server/integrations/types";
@@ -288,11 +290,6 @@ export async function updatePartForActor(
 
   const lifecycleStatus = parseLifecycleStatus(input.lifecycleStatus);
 
-  if (input.divisible === false && current.divisible) {
-    await assertNoFractionalStock({ workspaceId, partId: input.id });
-    await assertNoFractionalPinnedBomLine({ workspaceId, partId: input.id });
-  }
-
   const categoriesChanged =
     input.primaryCategoryId !== undefined || input.secondaryCategoryId !== undefined;
   const primaryCategoryId =
@@ -345,6 +342,10 @@ export async function updatePartForActor(
           partId: input.id,
           replacedById: input.replacedById
         });
+      }
+
+      if (input.divisible === false) {
+        await assertCanStopBeingDivisible({ tx, workspaceId, partId: input.id });
       }
 
       const result = await tx.part.updateMany({
@@ -706,22 +707,64 @@ async function validatePartUnit({ workspaceId, unitId }: { workspaceId: string; 
 }
 
 /**
- * A part that holds a fractional quantity anywhere — in stock at a location, allocated or reserved
- * by a build, on a shopping list or on an open (draft or ordered) purchase order — cannot stop being
- * divisible (#418, #461): whole-number movements could never take that stock out again, nor receive
- * that order line in full. `part-has-fractional-stock` otherwise.
+ * Refuses to switch Divisible off while anything can still put a fraction of the part somewhere. Runs
+ * in the transaction that changes the part, under the part's lock, which every stock movement and
+ * delivery takes too, so none slips in between the check and the change (#738).
+ */
+async function assertCanStopBeingDivisible({
+  tx,
+  workspaceId,
+  partId
+}: {
+  tx: Prisma.TransactionClient;
+  workspaceId: string;
+  partId: string;
+}) {
+  await lockPartsInIdOrder(tx, workspaceId, [partId]);
+  const part = await tx.part.findFirst({ where: { id: partId, workspaceId }, select: { divisible: true } });
+
+  if (!part?.divisible) {
+    return;
+  }
+
+  await assertNoFractionalStock({ tx, workspaceId, partId });
+  await assertNoFractionalPinnedBomLine({ tx, workspaceId, partId });
+}
+
+/**
+ * A part that holds a fractional quantity anywhere — in stock at a location or in one condition there,
+ * allocated or reserved by a build, on a shopping list or on a purchase order — cannot stop being
+ * divisible (#418, #461, #738): whole-number movements could never take that stock out again, nor
+ * receive that order line in full. `part-has-fractional-stock` otherwise.
  *
  * A build that is not finished counts by what each designator takes, not by the total (#598): two
  * designators of 0.5 are allocated as 1, but are assembled as two issues of 0.5. While it is being
  * allocated that is its allocation's line; once started, its rows not assembled yet. A completed or
  * cancelled build takes nothing more and does not count.
+ *
+ * On a draft or ordered purchase order the ordered, received and dropped quantities of a line count,
+ * and so what it still waits for; so do the replacements of returns, awaited or received. A received
+ * or closed order counts only through a delivery that can still be undone.
  */
-async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: string; partId: string }) {
-  const rows = await workspaceDb(workspaceId).$queryRaw<Array<{ found: boolean }>>`
+async function assertNoFractionalStock({
+  tx,
+  workspaceId,
+  partId
+}: {
+  tx: Prisma.TransactionClient;
+  workspaceId: string;
+  partId: string;
+}) {
+  const rows = await tx.$queryRaw<Array<{ found: boolean }>>`
     SELECT (
       EXISTS (
         SELECT 1 FROM "PartLocationStock"
-        WHERE "workspaceId" = ${workspaceId} AND "partId" = ${partId} AND "quantity" <> trunc("quantity")
+        WHERE "workspaceId" = ${workspaceId} AND "partId" = ${partId}
+          AND ("quantity" <> trunc("quantity")
+            OR "newQuantity" <> trunc("newQuantity")
+            OR "nosQuantity" <> trunc("nosQuantity")
+            OR "usedQuantity" <> trunc("usedQuantity")
+            OR "salvagedQuantity" <> trunc("salvagedQuantity"))
       )
       OR EXISTS (
         SELECT 1 FROM "BuildLineAllocation" a
@@ -750,12 +793,22 @@ async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: s
         JOIN "PurchaseOrder" o ON o.id = i."purchaseOrderId"
         WHERE o."workspaceId" = ${workspaceId} AND i."partId" = ${partId}
           AND o."status" IN ('DRAFT', 'ORDERED')
-          AND i."quantity" <> trunc(i."quantity")
+          AND (i."quantity" <> trunc(i."quantity")
+            OR i."receivedQuantity" <> trunc(i."receivedQuantity")
+            OR i."undeliveredQuantity" <> trunc(i."undeliveredQuantity"))
+      )
+      OR EXISTS (
+        SELECT 1 FROM "PurchaseOrderReturn" r
+        JOIN "PurchaseOrderItem" i ON i.id = r."purchaseOrderItemId"
+        JOIN "PurchaseOrder" o ON o.id = i."purchaseOrderId"
+        WHERE o."workspaceId" = ${workspaceId} AND i."partId" = ${partId}
+          AND (r."awaitedQuantity" <> trunc(r."awaitedQuantity")
+            OR (o."status" = 'ORDERED' AND r."replacedQuantity" <> trunc(r."replacedQuantity")))
       )
     ) AS found
   `;
 
-  if (rows[0]?.found) {
+  if (rows[0]?.found || (await couldUndoBringBackFraction(tx, workspaceId, partId))) {
     throw new Error("part-has-fractional-stock");
   }
 }
@@ -766,8 +819,16 @@ async function assertNoFractionalStock({ workspaceId, partId }: { workspaceId: s
  * never be allocated. `part-pinned-by-fractional-bom-line` otherwise; the line is neither rounded
  * nor unpinned (the owner's delegated decision, 2026-12-17).
  */
-async function assertNoFractionalPinnedBomLine({ workspaceId, partId }: { workspaceId: string; partId: string }) {
-  const rows = await workspaceDb(workspaceId).$queryRaw<Array<{ found: boolean }>>`
+async function assertNoFractionalPinnedBomLine({
+  tx,
+  workspaceId,
+  partId
+}: {
+  tx: Prisma.TransactionClient;
+  workspaceId: string;
+  partId: string;
+}) {
+  const rows = await tx.$queryRaw<Array<{ found: boolean }>>`
     SELECT EXISTS (
       SELECT 1 FROM "BomLineItem"
       WHERE "workspaceId" = ${workspaceId} AND "pinnedPartId" = ${partId}
