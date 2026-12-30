@@ -61,7 +61,9 @@ When the build is created, the chosen revision's bill of materials is **frozen**
 each BOM line becomes a build line. Each designator needs `target quantity` parts, so a line with
 designators `R1, R2, R3` and a target quantity of 2 requires 6 parts in total. The build also
 pre-fills a suggested allocation for each line from stock that is currently available, which you
-can adjust. Stock that other builds have already allocated or reserved is left out of the
+can adjust. The suggestion looks at all lines together, the way the shortage preview does: a line
+that several parts fit leaves the part another line needs to that line, and a line that on-hand
+stock cannot cover is planned against incoming stock of any part that fits it. Stock that other builds have already allocated or reserved is left out of the
 suggestion, so a second build planned on the same parts starts without them.
 
 ## Build states
@@ -98,8 +100,8 @@ part is drawn from its own **source location**. For each entry you choose the **
 parts that match the line's specification **and still have available stock**, each shown with its
 manufacturer and available quantity), the **source location** to consume from, and a **quantity**.
 **Add part** adds another entry, pre-filled with the next best available part, location, and
-quantity to cover what is still unallocated (the same greedy suggestion the build makes when it is
-created); adjust it as needed. The remove button drops an entry.
+quantity to cover what is still unallocated (for this line only; other lines keep their
+allocations); adjust it as needed. The remove button drops an entry.
 
 Saving refuses a part that does not match its line, an archived one included. An allocation saved
 before its part stopped matching (the part was archived, or the BOM line changed) stays as it is

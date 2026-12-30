@@ -107,8 +107,10 @@ model BuildDesignatorAssignment {  // per (designator × part) — the assembly 
   pinned part (best-stocked location); an unpinned line draws from its matching parts and their
   non-zero locations until the requirement is covered (or stock runs out, leaving a partial
   suggestion). The pass threads a running per-(part, location) usage tally across lines, so lines
-  sharing a part do not each claim the same stock. The pure greedy logic lives in
-  `src/lib/buildAllocation.ts`.
+  sharing a part do not each claim the same stock. *(Amended 2026-12-30, #735.)* The lines are
+  pre-filled together, not one by one: a line several parts fit leaves the part another line needs
+  to that line, and any matching part's incoming stock may cover what on-hand stock does not. The
+  logic lives in `src/lib/stockMatching.ts`, shared with the shortage analysis (ADR 0024).
 
 ### Distribution to the assembly ledger
 

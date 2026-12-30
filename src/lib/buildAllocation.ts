@@ -1,6 +1,7 @@
 /**
  * Split-allocation logic for builds: distributing a BOM line's required units across multiple
- * parts (each with its own source location and quantity) and suggesting an initial split.
+ * parts (each with its own source location and quantity). The initial split is suggested by
+ * `src/lib/stockMatching.ts`.
  *
  * A line's requirement is `designatorCount × targetQuantity` units. Those units may be split
  * across several parts (e.g. 20 Yageo + 30 Royal Ohm). The split is expressed as a list of
@@ -26,13 +27,6 @@ export type DesignatorPartRow = {
   unitIndex: number;
   partId: string;
   sourceLocationId: string | null;
-};
-
-/** A candidate part+location the greedy suggestion can draw from, best-first. */
-export type AllocationCandidate = {
-  partId: string;
-  sourceLocationId: string | null;
-  available: number;
 };
 
 /** Total units across all entries. */
@@ -105,32 +99,4 @@ export function distributeAllocations(
   }
 
   return rows;
-}
-
-/**
- * Greedily suggest an initial split covering `required` units from the given candidates, taking
- * from each best-first candidate until the requirement is met. Candidates with no available stock
- * are skipped. If total availability is short, the returned entries cover fewer than `required`
- * units (the UI surfaces the gap); if `required` is 0 or there are no candidates, returns `[]`.
- */
-export function suggestAllocation(
-  required: number,
-  candidates: AllocationCandidate[]
-): AllocationEntry[] {
-  const entries: AllocationEntry[] = [];
-  let remaining = required;
-
-  for (const candidate of candidates) {
-    if (remaining <= 0) break;
-    if (candidate.available <= 0) continue;
-    const take = Math.min(remaining, candidate.available);
-    entries.push({
-      partId: candidate.partId,
-      sourceLocationId: candidate.sourceLocationId,
-      quantity: take
-    });
-    remaining -= take;
-  }
-
-  return entries;
 }

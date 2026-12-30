@@ -54,6 +54,11 @@ same. Holdings are read in a fixed number of grouped queries per pool load (#380
 creation pre-fill (ADR 0025, continuous allocation) leaves other builds' allocations out of the
 stock it suggests from in the same way.
 
+**Amended 2026-12-30 (#735).** Lines are matched to stock, not served greedily: see *Shared pool,
+netted once*. A line's `availableQty` and `incomingQty` are what it gets in that matching, read
+before any sub-assembly takes stock, so they show what a build of this revision would be pre-filled
+with.
+
 ### Aggregate across matches
 
 A line's available quantity is the summed available stock of **all** parts matching its
@@ -66,6 +71,24 @@ This is consistent with builds splitting one line's allocation across multiple p
 Each part's available stock is a single pool consumed as the BOM tree is walked, so a part
 used by multiple lines or sub-designs competes for one pool. This keeps the procurement
 list honest instead of double-counting the same stock.
+
+**Amended 2026-12-30 (#735).** The pool stays, but which part covers which line is decided for all
+lines together. Serving lines one by one in BOM order, each from its parts in catalog-number order,
+let a line that several parts fit use up the only part a later line accepts, and report a shortage
+that was not there. Now `src/lib/stockMatching.ts` finds a maximum flow from parts to lines with
+augmenting paths: a line left short makes earlier lines that other parts also fit change parts. An
+earlier line never loses coverage to a later one, on-hand stock is still used before incoming stock,
+and where nothing would be short the result is the same as before. The build creation pre-fill uses
+the same function, so the two agree. Serving pinned lines first was the smaller alternative; it does
+not settle two unpinned lines whose parts only overlap.
+
+- A revision's own lines are served before the lines of the sub-assemblies it is short of. Before,
+  a sub-assembly was exploded as soon as its line was reached and could take stock from a later line
+  of the revision itself.
+- The analysis counts amounts; the pre-fill gives whole designators (ADR 0036). The matching is exact
+  when all lines sharing parts take the same quantity per designator. With different ones it is a
+  packing problem, solved well but not always perfectly: the pre-fill may then leave a line partly
+  allocated although some other split would have fitted.
 
 ### Recursive resolution
 

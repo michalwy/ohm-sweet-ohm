@@ -153,7 +153,9 @@ analysis reports what cannot be fulfilled from current stock.
   **Short after delivery** is what is still missing once incoming stock arrives. Stock is
   **combined across all parts that match the line's spec**: on-hand stock of every matching
   part is used before any incoming stock, so a line is short only when the matching parts
-  together cannot cover it. Lines with no matching part are flagged. Lines whose
+  together cannot cover it. When several lines want the same part, a line that other parts also
+  fit takes one of those and leaves the part to the line that needs it; when there is not enough
+  for all of them, the line higher in the bill of materials is covered first. Lines with no matching part are flagged. Lines whose
   shortage will be resolved by building a sub-assembly show a **"via [Design name]"** badge,
   indicating the shortfall is covered by exploding into that Design's BOM rather than
   purchasing the part. Hover a line row to reveal a navigation icon — click it to open the
@@ -170,7 +172,9 @@ and still lists the lines that are short now.
 If a matching part is itself the output of another Design, the analysis nets that
 sub-assembly's own stock first and then recurses into that Design's latest revision, so the
 **To acquire** list contains only leaf (purchasable) parts. Stock shared between several
-lines or sub-assemblies is counted once. If Designs reference each other in a loop, the
+lines or sub-assemblies is counted once: the design's own lines are covered first, then the lines
+of the sub-assemblies it still needs, and a line that several parts fit leaves room for the others
+there too. If Designs reference each other in a loop, the
 cycle is reported instead of analyzed.
 
 Next to **To acquire**, click **Create shopping list** to add these items to a new or
