@@ -254,3 +254,21 @@ describe("a save brings the page up to date (#702)", () => {
     assert.deepEqual([page.refreshes, page.reloads, page.notices], [0, 0, ["saved-on-old-page"]]);
   });
 });
+
+describe("a read brings what the page's own data does not know yet (#768)", () => {
+  test("the page is drawn anew when nothing is lost by it", async () => {
+    for (const [build, work] of [["old", false], ["old", true], ["new", false]] as const) {
+      const { page, renewal } = openPage({ build });
+      page.work = work;
+      await renewal.foundNewerData();
+      assert.deepEqual([page.refreshes, page.notices], [1, []]);
+    }
+  });
+
+  test("an old page that holds something stays as it is, and says nothing", async () => {
+    const { page, renewal } = openPage({ build: "new" });
+    page.work = true;
+    await renewal.foundNewerData();
+    assert.deepEqual([page.refreshes, page.reloads, page.notices], [0, 0, []]);
+  });
+});

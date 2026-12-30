@@ -179,6 +179,18 @@ export function createPageRenewal(environment: PageRenewalEnvironment) {
       environment.refresh();
     },
 
+    /**
+     * A read brought something the page's own data does not know yet: that is read again. From another build it
+     * would be a full load, so then only when nothing is lost by it. Nobody asked for it, so it says nothing.
+     */
+    async foundNewerData() {
+      if (environment.hasWork() && (await isUpdated())) {
+        return;
+      }
+
+      environment.refresh();
+    },
+
     /** A save was refused, before it did anything, because the page is of another build. */
     saveRefusedAsTooOld() {
       environment.notify("page-too-old");

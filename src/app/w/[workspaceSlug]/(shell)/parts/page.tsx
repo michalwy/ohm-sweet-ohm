@@ -268,6 +268,7 @@ const copy = {
   loadingMoreParts: "Loading more parts...",
   locationsAndStock: "Locations and stock",
   noAttributes: "No attributes for this part.",
+  newAttribute: "New attribute",
   movementHistory: "Movement history",
   viewMovementHistory: "View movement history",
   noHistory: "No movements recorded yet.",

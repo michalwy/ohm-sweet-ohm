@@ -144,6 +144,8 @@ action is called by pages of the release before**:
   `src/proxy.ts`.** Next.js takes one for a change of the page: it draws the page anew after every read, and loads an old one in
   full. Read the session with `getCurrentSession` or `readSession`, which never renew it; the page has it renewed (#702).
 - **A save goes through `useMutation`**, which brings the page up to date after it, or calls `router.refresh()` itself.
+  A read that brings something the page's own data does not know (a part's value of an attribute created since) asks
+  `usePageRenewal().foundNewerData()` (#768).
 - No inline server actions: the key behind the ids is public (`next.config.mjs`).
 
 In the browser, `useQuery` and `useMutation` bring the rest: repeated reads, a notice for a failed save that
