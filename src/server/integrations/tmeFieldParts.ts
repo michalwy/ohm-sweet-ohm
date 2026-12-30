@@ -4,7 +4,7 @@ import { parseQuantityValue } from "@/lib/quantityParsing";
 import { splitAcDcRating } from "@/server/integrations/acDcRatings";
 import { buildSourceAttributeKey } from "@/server/integrations/matchingKeys";
 
-type SourceAttribute = { name: string; value: string; unit: string | null };
+type SourceAttribute = { name: string; value: string; unit: string | null; furtherValues?: string[] };
 type Range = { split: boolean; min: string; max: string };
 
 /** "2.3", "2.3V", "-40", "85 °C", "5.5V DC": a number, its unit and TME's DC or AC mark. */
@@ -23,7 +23,8 @@ const MEMORY_SIZE = /^(\d+(?:\.\d+)?\s*[kKMG]?[Bb])\s+([A-Za-z-]*R[AO]M|FLASH)$/
  *
  * An AC or DC half (#694) keeps its mark: `… (AC, min)`. A part never divides again.
  */
-export function divideTmeField(attribute: SourceAttribute): SourceAttribute[] | null {
+export function divideTmeField({ name, value, unit }: SourceAttribute): SourceAttribute[] | null {
+  const attribute = { name, value, unit };
   const values = attribute.value.split(",").map((value) => value.trim());
 
   return divideRanges(attribute, values) ?? divideMemorySizes(attribute, values);

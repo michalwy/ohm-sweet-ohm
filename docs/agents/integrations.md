@@ -70,6 +70,11 @@
   `save_supplier_matching`'s `valueMappings`. An option with the value's own text wins over it; an
   unknown value stays empty. It goes with its option. Managed as kind `value`; `all` leaves it, because
   it belongs to no supplier category.
+- **A field that lists several values fills several options** (#763) of a choice attribute that allows them:
+  the whole text first, then each value alone (`valueParts`), with what is remembered for that value. Only
+  `readSupplierChoice` (`supplierChoiceValues.ts`) applies the rule, for the dialog and for
+  `create_part_from_supplier`; the order is in `docs/integrations-tme.md`. TME's text keeps the first five
+  values, because stored matchings are keyed by it; the others travel as `furtherValues`.
 - The search and attribute tools carry the MCP `openWorldHint` (`openWorld: true` in `tools.ts`).
 - **`create_part_from_supplier`** (#510, `createPartFromSupplier.ts`) is the dialog's path in one
   call and sends exactly the dialog's requests: one search with the number as typed and the

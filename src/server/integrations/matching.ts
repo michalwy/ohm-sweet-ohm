@@ -15,6 +15,7 @@ export async function getSupplierMatchingSuggestionsForWorkspace(input: {
     sourceAttribute: string;
     sourceValue: string;
     sourceUnit?: string | null;
+    sourceFurtherValues?: string[];
   }>;
   targetCategoryId: string | null;
 }) {

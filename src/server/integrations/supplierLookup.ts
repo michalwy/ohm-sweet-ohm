@@ -15,7 +15,8 @@ import {
 import { getWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
 import { getSupplierPartSearchProvider } from "@/server/integrations/providers";
 import { fetchTmeProductParameters } from "@/server/integrations/tme";
-import { divideTmeFields } from "@/server/integrations/tmeFieldParts";
+import { divideSupplierValue, type SupplierValuePart } from "@/server/integrations/supplierChoiceValues";
+import { divideTmeField, divideTmeFields } from "@/server/integrations/tmeFieldParts";
 import { getPartCategories } from "@/server/parts/categories";
 import { fillLifecycleStatusFromDigiKey } from "@/server/parts/digikeyLifecycleFill";
 import { savePricesFromLookup } from "@/server/parts/supplierPrices";
@@ -185,6 +186,12 @@ export type SupplierAttributeDraft = {
    * None for an attribute with an option of the same text: that option wins.
    */
   rememberedOptions: RememberedOption[];
+  /**
+   * The separate values when `sourceValue` lists several, for a choice attribute that lets a part have
+   * several options and has none for the whole text (#763); see `readSupplierChoice`. Left out for one
+   * value, and for a field that TME's dividing already gives under names of its own (#761).
+   */
+  valueParts?: SupplierValuePart[];
 };
 
 export type RememberedOption = { attributeId: string; optionId: string; label: string };
@@ -232,6 +239,7 @@ export async function getSupplierMatchingSuggestions(input: {
     sourceAttribute: string;
     sourceValue: string;
     sourceUnit?: string | null;
+    sourceFurtherValues?: string[];
   }>;
   targetCategoryId: string | null;
   anySourceCategory?: boolean;
@@ -304,19 +312,38 @@ export async function getSupplierMatchingSuggestions(input: {
           input.sourceAttributes.map((item) => ({
             name: item.sourceAttribute,
             value: item.sourceValue,
-            unit: item.sourceUnit ?? null
+            unit: item.sourceUnit ?? null,
+            furtherValues: item.sourceFurtherValues
           })),
           (key) => undividedFieldTargets.has(bestBySourceAttribute.get(key)?.targetAttributeId ?? "")
-        ).map(({ name, value, unit }) => ({ sourceAttribute: name, sourceValue: value, sourceUnit: unit }))
+        ).map(({ name, value, unit, furtherValues }) => ({
+          sourceAttribute: name,
+          sourceValue: value,
+          sourceUnit: unit,
+          sourceFurtherValues: furtherValues
+        }))
       : input.sourceAttributes;
+  const partsOf = (item: (typeof sourceAttributes)[number]) => {
+    const field = { name: item.sourceAttribute, value: item.sourceValue, unit: item.sourceUnit ?? null };
+
+    return input.provider === "tme" && divideTmeField(field)
+      ? []
+      : divideSupplierValue(item.sourceValue, item.sourceFurtherValues);
+  };
   const rememberedOptions = await getRememberedOptions({
     workspaceId: input.workspaceId,
     provider: input.provider,
-    values: sourceAttributes.map((item) => ({
-      sourceAttributeKey: buildSourceAttributeKey({ name: item.sourceAttribute, unit: item.sourceUnit ?? null }),
-      sourceValueKey: normalizeSourceValueKey(item.sourceValue)
-    }))
+    values: sourceAttributes.flatMap((item) => {
+      const sourceAttributeKey = buildSourceAttributeKey({ name: item.sourceAttribute, unit: item.sourceUnit ?? null });
+
+      return [item.sourceValue, ...partsOf(item)].map((value) => ({
+        sourceAttributeKey,
+        sourceValueKey: normalizeSourceValueKey(value)
+      }));
+    })
   });
+  const rememberedFor = (sourceAttributeKey: string, value: string) =>
+    rememberedOptions.get(valueId({ sourceAttributeKey, sourceValueKey: normalizeSourceValueKey(value) })) ?? [];
   const rows: SupplierAttributeDraft[] = sourceAttributes
     .map((item) => {
       const sourceValue = normalizeSourceValue(item.sourceValue);
@@ -329,6 +356,10 @@ export async function getSupplierMatchingSuggestions(input: {
         unit: item.sourceUnit ?? null
       });
       const best = bestBySourceAttribute.get(sourceAttributeKey);
+      const valueParts = partsOf(item).map((part) => ({
+        sourceValue: part,
+        rememberedOptions: rememberedFor(sourceAttributeKey, part)
+      }));
 
       return {
         sourceAttribute: formatSourceAttributeDisplay({
@@ -341,9 +372,8 @@ export async function getSupplierMatchingSuggestions(input: {
         sourceValue,
         suggestedTargetAttributeId: best?.targetAttributeId ?? null,
         ignored: best !== undefined && best.targetAttributeId === null,
-        rememberedOptions:
-          rememberedOptions.get(valueId({ sourceAttributeKey, sourceValueKey: normalizeSourceValueKey(sourceValue) })) ??
-          []
+        rememberedOptions: rememberedFor(sourceAttributeKey, sourceValue),
+        ...(valueParts.length > 0 ? { valueParts } : {})
       };
     })
     .filter((item): item is SupplierAttributeDraft => item !== null);

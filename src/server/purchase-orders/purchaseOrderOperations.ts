@@ -71,11 +71,11 @@ const currencySchema = z
   .regex(CURRENCY_PATTERN)
   .describe("An ISO 4217 currency code, e.g. \"EUR\".");
 
-const optionalText = (description: string) =>
+const optionalText = (description = "") =>
   z
     .string()
     .nullable()
-    .describe(`${description} Trimmed; empty or null clears it.`);
+    .describe(`${description} Trimmed; empty or null clears it.`.trim());
 
 const totalsShape = {
   totalNetValue: z.string().nullable().describe("Net total of the priced items and additional costs, in the order's currency."),
@@ -254,7 +254,7 @@ const itemPriceFields = {
       "Net line total, kept exactly instead of unit price × quantity. Sent without unitPrice, the unit price is derived from it."
     ),
   taxRate: taxRateSchema.nullable().optional().describe("The item's own tax rate; null means the order's."),
-  notes: optionalText("Free-text notes.").optional()
+  notes: optionalText().optional()
 };
 
 export const listPurchaseOrdersOperation = defineOperation({
@@ -342,7 +342,7 @@ export const createPurchaseOrderOperation = defineOperation({
       .optional()
       .describe("Whether the UI shows and takes prices net or gross."),
     platform: optionalText("Marketplace it is bought through.").optional(),
-    notes: optionalText("Free-text notes.").optional()
+    notes: optionalText().optional()
   }),
   output: purchaseOrderSchema
 });
@@ -366,7 +366,7 @@ export const updatePurchaseOrderOperation = defineOperation({
       .nullable()
       .optional()
       .describe("When it was ordered (ISO 8601); only on an ordered order (order-not-ordered otherwise)."),
-    notes: optionalText("Free-text notes.").optional(),
+    notes: optionalText().optional(),
     pricesChecked: z
       .literal(true)
       .optional()

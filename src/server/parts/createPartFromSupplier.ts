@@ -11,6 +11,7 @@ import {
   type SupplierAttributeDraft,
   type SupplierCategoryCandidate
 } from "@/server/integrations/supplierLookup";
+import { readSupplierChoice } from "@/server/integrations/supplierChoiceValues";
 import { SUPPLIER_SEARCH_PAGE_SIZE } from "@/server/integrations/supplierOperations";
 import { TME_MIN_SEARCH_LENGTH } from "@/server/integrations/tme";
 import type { SupplierPartSearchItem, SupplierProviderKey } from "@/server/integrations/types";
@@ -33,8 +34,9 @@ import {
  * dialog's page size, and for TME the parameter lookup the dialog makes after a pick. Values are
  * written as the dialog writes them — the supplier's value as typed into the attribute — and a
  * value the attribute cannot take is left out and reported, as is a supplier attribute with no
- * stored mapping (the owner, 2026-12-17, #510: a missing mapping does not block creation). The
- * An option remembered for a value of a choice attribute is used where none has its text (#695). The
+ * stored mapping (the owner, 2026-12-17, #510: a missing mapping does not block creation). Of several
+ * values for a choice attribute that allows several options, the known ones are written and each unknown
+ * one is reported (the owner, 2026-12-30, #763). An option remembered for a value of a choice attribute is used where none has its text (#695). The
  * accepted matching is recorded as the dialog records it, unless the caller turns that off (on by
  * default, the owner, 2026-12-17, #510). A dry run refuses whatever the creation would (#624).
  *
@@ -181,7 +183,8 @@ export async function createPartFromSupplierForActor(
   const sourceAttributes = (lookedUp?.sourceAttributes ?? item.sourceAttributes).map((attribute) => ({
     sourceAttribute: attribute.name,
     sourceValue: attribute.value,
-    sourceUnit: attribute.unit
+    sourceUnit: attribute.unit,
+    sourceFurtherValues: attribute.furtherValues
   }));
   const warnings: SupplierPartWarning[] =
     foundAs === "exact"
@@ -280,27 +283,35 @@ export async function createPartFromSupplierForActor(
       continue;
     }
 
-    // An option remembered for the value (#695); there is none when an option has the value's text.
-    const remembered = row.rememberedOptions.find((option) => option.attributeId === target);
+    if (effective.attribute.type === "CHOICE") {
+      // An option with the value's text, else one remembered for it (#695); of several values, each (#763).
+      const choices = readSupplierChoice(effective.attribute, row);
+      const known = choices.flatMap(({ sourceValue, option, isRemembered }) =>
+        option ? [choices.length > 1 || isRemembered ? option.label : sourceValue] : []
+      );
+      const labels = [...new Set(known)];
 
-    if (remembered) {
-      valueMappings.push({
-        sourceAttributeKey: row.sourceAttributeKey,
-        sourceValue: row.sourceValue,
-        targetOptionId: remembered.optionId
-      });
+      for (const { sourceValue, option, isRemembered } of choices) {
+        if (!option) {
+          warnings.push({ reason: "invalid-value", source: row.sourceAttribute, value: sourceValue, attributeId: target });
+        } else if (isRemembered) {
+          valueMappings.push({ sourceAttributeKey: row.sourceAttributeKey, sourceValue, targetOptionId: option.id });
+        }
+      }
+
+      if (labels.length > 0) {
+        values.set(target, labels.length > 1 ? labels : labels[0]);
+      }
+      continue;
     }
-
-    const value = remembered?.label ?? row.sourceValue;
 
     try {
       parseAttributeValue({
         type: effective.attribute.type,
-        rawValue: value,
-        baseUnitSymbol: effective.attribute.baseUnitSymbol,
-        choiceOptions: effective.attribute.choiceOptions
+        rawValue: row.sourceValue,
+        baseUnitSymbol: effective.attribute.baseUnitSymbol
       });
-      values.set(target, value);
+      values.set(target, row.sourceValue);
     } catch {
       warnings.push({
         reason: "invalid-value",

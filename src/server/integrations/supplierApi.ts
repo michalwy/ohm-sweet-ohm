@@ -80,7 +80,8 @@ export const getSupplierMatchingSuggestionsImplementation = implementOperation(
       sourceAttributes: input.sourceAttributes.map((attribute) => ({
         sourceAttribute: attribute.name,
         sourceValue: attribute.value,
-        sourceUnit: attribute.unit
+        sourceUnit: attribute.unit,
+        sourceFurtherValues: attribute.furtherValues
       })),
       targetCategoryId: input.targetCategoryId ?? null
     })

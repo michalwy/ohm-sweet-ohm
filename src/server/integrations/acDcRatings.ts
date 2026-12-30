@@ -1,6 +1,6 @@
 // Pure, so unit tests can load it.
 
-type SourceAttribute = { name: string; value: string; unit: string | null };
+type SourceAttribute = { name: string; value: string; unit: string | null; furtherValues?: string[] };
 
 /** A value with a number that ends in AC or DC, as TME writes "63V AC" and "90...264V AC"; not "24V AC/DC". */
 const RATING = /^(?=.*\d).*(?<!\/\s*)(AC|DC)$/i;

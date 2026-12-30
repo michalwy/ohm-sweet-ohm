@@ -106,6 +106,25 @@ A parameter whose whole value has one of these forms becomes one supplier attrib
 - The texts are as users reported them; only `4.5...16V DC` has been seen in a live answer. What is sent
   to TME does not change.
 
+### Several values for one choice attribute (#763)
+
+A parameter can list values that do not exclude each other: `Interface` = `8bit BUS, I2C, SPI`. TME sends
+them as separate `values[]`; OSO joins the first five with a comma and a space, which is the text stored
+matchings know. The others come beside it as `furtherValues`, so none is lost.
+
+When the parameter is matched to a choice attribute that lets a part have several options, the text is read
+in this order (`readSupplierChoice` in `src/server/integrations/supplierChoiceValues.ts`):
+
+1. the option with the whole text, else the option remembered for it;
+2. else each value on its own, divided at a comma followed by a space (`1,5 mm` stays whole), by the same
+   rule: the option with its text, else the one remembered for it. A value given twice counts once.
+
+A value with no option is never guessed: the others are filled in and it is named, in the dialog beside its
+empty choice and over the API as an `invalid-value` warning (the owner, 2026-12-30, #763). Any other
+attribute takes the text as one value, as before. A field that is divided under names of its own (#694, #761)
+is not divided again. The rule belongs to the attribute, so DigiKey's values are read the same way. What is
+sent to the supplier does not change.
+
 ### A number the search does not list (#693)
 
 The same request is sent once more often through the API and MCP (#693): when

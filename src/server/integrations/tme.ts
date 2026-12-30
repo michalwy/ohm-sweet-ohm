@@ -684,15 +684,23 @@ function mapParameterRowsToSourceAttributes(rows: unknown[]) {
         const valueRecord = valueEntry as Record<string, unknown>;
         return getStringValue(valueRecord, "value", "Value");
       })
-      .filter((value): value is string => Boolean(value))
-      .slice(0, 5);
+      .filter((value): value is string => Boolean(value));
 
     if (joinedValues.length === 0) {
       continue;
     }
 
+    // The text keeps the first five, which stored matchings know; the others are given beside it, for
+    // an attribute that takes them all (#763).
+    const furtherValues = joinedValues.slice(5);
+
     sourceAttributes.push(
-      ...splitAcDcRating({ name: parameterName, value: joinedValues.join(", "), unit: null })
+      ...splitAcDcRating({
+        name: parameterName,
+        value: joinedValues.slice(0, 5).join(", "),
+        unit: null,
+        ...(furtherValues.length > 0 ? { furtherValues } : {})
+      })
     );
   }
 

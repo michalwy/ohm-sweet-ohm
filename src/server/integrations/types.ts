@@ -34,6 +34,8 @@ export type SupplierPartSearchItem = {
     name: string;
     value: string;
     unit: string | null;
+    /** The values TME gives after the first five, which `value` leaves out (#763). */
+    furtherValues?: string[];
   }>;
   /** The product's prices when the answer carries them (DigiKey does; TME's search does not). */
   prices?: SupplierItemPrices | null;
