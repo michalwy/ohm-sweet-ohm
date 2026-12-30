@@ -76,9 +76,9 @@ validation error quotes its input, a parser the text it could not read, a databa
     closed lists; today that is one, whose data a part was made from, and `surface`: `app`, `mcp` or `api`, by
     the address that was called. When an event needs a count or a duration, up to ten goes as it is and more
     in ranges, unless a view needs the sum; that event's entry then says why. What § 2 to 4 keep out stays out.
-14. **The list of events (`usageEvents.ts`) is a proposal** until the owner has said yes to it, and nothing is
-    sent before that. It holds one event for each thing a workshop does from beginning to end, and none for
-    dictionaries, drafts, corrections or settings.
+14. **The list of events (`usageEvents.ts`) is the owner's** (approved 2026-12-30, #659), and so is each change of
+    it. It holds one event for each thing a workshop does from beginning to end, and none for dictionaries,
+    drafts, corrections or settings.
 15. **What was left out is caught.** Every operation that changes something, and every server action that has no
     tool, says in `usageCoverage.ts` which events it counts or why none; a test fails without it.
 16. **The switch is the workspace's** (`Workspace.isUsageCounted`), for its administrators, on *Settings →

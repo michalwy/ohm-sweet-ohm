@@ -1,8 +1,8 @@
 import { createHmac } from "node:crypto";
 
 /**
- * The events by which an installation counts its use, where it is set up to (#659, ADR 0054). **The list is
- * a proposal: the owner's yes is needed before anything is sent.**
+ * The events by which an installation counts its use, where it is set up to (#659, ADR 0054). **The owner
+ * approved this list on 2026-12-30; each change of it is his decision.**
  *
  * An event says that something was done in a workspace and how, never what it was about or who did it. A
  * property is one word of a closed list; add another kind (yes or no, a count, a duration, larger ones in
