@@ -73,10 +73,33 @@ If you are setting up a new workspace, this sequence usually works best:
   short preview without leaving the page — manufacturer, catalog number and description for a part;
   supplier, status and number of items for a purchase order; name, description and number of items
   for a shopping list. Click the icon to open that record.
+- **The details panel.** Click a row in **Parts**, **Storage Locations**, **Designs**, **Builds**,
+  **Shopping Lists** or **Purchase Orders** and what is in it opens in a panel under the list. A click means
+  the same on every one of them; see [The Details Panel](#the-details-panel).
+- **Filters and buttons.** The filters a list starts with stand in one row with its buttons; more filters
+  take more rows. Where a list shows its number of records, it stands above the buttons with **Clear filters**.
 - **What you changed is in every list you open next**: an order made from a shopping list is in the
   purchase orders at once. A change made elsewhere, by Claude, over the API or by another person, shows
   when you open the list, or after a moment away when you come back to the window; a list you are looking at
   does not change by itself.
+
+### The Details Panel
+
+The panel lies under the list and takes the whole width of the page, so that both the list and the record
+have room for their columns.
+
+- **Open a record** with a click on its row, or with **Enter** or **Space** on the row you reached with the
+  keyboard.
+- **Go through the list with the arrow keys.** While the panel is open, **↑**, **↓**, **Home** and **End** in
+  the list also show the record they move to. While it is closed they only move.
+- **Change its height** by dragging its upper edge. The list always keeps a few rows and the panel its
+  first lines. Your browser remembers the height for each list; in a lower window the panel is lower, and
+  gets its height back with the window.
+- **Fill the list's place** with the arrows button at the top right of the panel; the same button, now **Show
+  the list again**, brings the list back where you left it.
+- **Close it** with **×** or **Escape**. An open dialog, a menu or a field you are typing in takes **Escape**
+  first.
+- **The address of the page names the open record**, so a reload or a copied link opens it again.
 
 ## When OSO Is Updated While You Work
 

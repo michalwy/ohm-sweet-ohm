@@ -116,8 +116,19 @@ export function ListPageToolbar({
       }
     }
 
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      // The key is spent: a details panel or a dialog around the list stays open.
+      event.preventDefault();
+      setIsColumnsMenuOpen(false);
+    }
+
     window.addEventListener("mousedown", handlePointerDown);
-    return () => window.removeEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [isColumnsMenuOpen]);
 
   const groupIds = useMemo(
@@ -151,85 +162,94 @@ export function ListPageToolbar({
 
   const hasFilters = filterContent != null;
 
+  const count =
+    countText != null ? <p className="min-w-28 text-sm text-[var(--color-text-muted)]">{countText}</p> : null;
+
   return (
     <div
-      className={`flex items-${hasFilters ? "end" : "center"} gap-3 border-b border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-4 py-3`}
+      className={`flex ${hasFilters ? "items-end" : "items-center"} gap-3 rounded-t-lg border-b border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-4 py-3`}
     >
-      {filterContent ? <div className="min-w-0 flex-1">{filterContent}</div> : null}
-      <div className="ml-auto flex min-h-9 flex-shrink-0 items-center gap-3">
-        {countText != null ? (
-          <p className="min-w-28 text-sm text-[var(--color-text-muted)]">{countText}</p>
+      {hasFilters ? <div className="min-w-0 flex-1">{filterContent}</div> : null}
+      <div className="ml-auto grid shrink-0 gap-1.5">
+        {/* Over the buttons, in the line of the filters' names, so that all of it fits in one row. */}
+        {hasFilters && (count || onClearFilters) ? (
+          <div className="flex items-center justify-between gap-3">
+            {count}
+            {clearFiltersLabel && onClearFilters ? (
+              <button
+                className="ml-auto rounded text-sm font-medium text-[var(--color-accent)] hover:underline focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:text-[var(--color-text-placeholder)] disabled:no-underline"
+                disabled={!hasActiveFilters}
+                type="button"
+                onClick={onClearFilters}
+              >
+                {clearFiltersLabel}
+              </button>
+            ) : null}
+          </div>
         ) : null}
-        {clearFiltersLabel && onClearFilters ? (
-          <button
-            className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
-            disabled={!hasActiveFilters}
-            type="button"
-            onClick={onClearFilters}
-          >
-            {clearFiltersLabel}
-          </button>
-        ) : null}
-        {configureFiltersLabel && onConfigureFilters ? (
-          <button
-            className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-            type="button"
-            onClick={onConfigureFilters}
-          >
-            {configureFiltersLabel}
-          </button>
-        ) : null}
-        <div ref={columnsMenuRef} className="relative">
-          <button
-            className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
-            type="button"
-            onClick={() => setIsColumnsMenuOpen((current) => !current)}
-          >
-            {configureListLabel}
-          </button>
-          {isColumnsMenuOpen ? (
-            <div
-              aria-label={visibleColumnsLabel}
-              className="absolute right-0 z-20 mt-2 min-w-64 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-2 shadow-lg"
-              role="menu"
+        <div className="flex min-h-9 items-center justify-end gap-3">
+          {hasFilters ? null : count}
+          {configureFiltersLabel && onConfigureFilters ? (
+            <button
+              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+              type="button"
+              onClick={onConfigureFilters}
             >
-              <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-                {visibleColumnsLabel}
-              </p>
-              <div className="grid gap-1">
-                {defaultColumns.map((column) => (
-                  <ColumnCheckbox
-                    key={column.id}
-                    column={column}
-                    columnVisibility={columnVisibility}
-                    setColumnVisible={setColumnVisible}
-                  />
-                ))}
-              </div>
-              {groupedColumns.map(({ group, columns }) =>
-                columns.length > 0 ? (
-                  <div key={group.groupId}>
-                    <div className="my-2 border-t border-[var(--color-border)]" />
-                    <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-                      {group.label}
-                    </p>
-                    <div className="grid max-h-56 gap-1 overflow-auto">
-                      {columns.map((column) => (
-                        <ColumnCheckbox
-                          key={column.id}
-                          column={column}
-                          columnVisibility={columnVisibility}
-                          setColumnVisible={setColumnVisible}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ) : null
-              )}
-            </div>
+              {configureFiltersLabel}
+            </button>
           ) : null}
+          <div ref={columnsMenuRef} className="relative">
+            <button
+              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+              type="button"
+              onClick={() => setIsColumnsMenuOpen((current) => !current)}
+            >
+              {configureListLabel}
+            </button>
+            {isColumnsMenuOpen ? (
+              <div
+                aria-label={visibleColumnsLabel}
+                className="absolute right-0 z-20 mt-2 max-h-[60vh] min-w-64 overflow-y-auto rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)] p-2 shadow-lg"
+                role="menu"
+              >
+                <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                  {visibleColumnsLabel}
+                </p>
+                <div className="grid gap-1">
+                  {defaultColumns.map((column) => (
+                    <ColumnCheckbox
+                      key={column.id}
+                      column={column}
+                      columnVisibility={columnVisibility}
+                      setColumnVisible={setColumnVisible}
+                    />
+                  ))}
+                </div>
+                {groupedColumns.map(({ group, columns }) =>
+                  columns.length > 0 ? (
+                    <div key={group.groupId}>
+                      <div className="my-2 border-t border-[var(--color-border)]" />
+                      <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                        {group.label}
+                      </p>
+                      <div className="grid max-h-56 gap-1 overflow-auto">
+                        {columns.map((column) => (
+                          <ColumnCheckbox
+                            key={column.id}
+                            column={column}
+                            columnVisibility={columnVisibility}
+                            setColumnVisible={setColumnVisible}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ) : null
+                )}
+              </div>
+            ) : null}
+          </div>
+          {primaryAction}
         </div>
-        {primaryAction}
       </div>
     </div>
   );

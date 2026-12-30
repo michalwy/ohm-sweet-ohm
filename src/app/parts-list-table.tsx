@@ -23,18 +23,11 @@ export type PartsListTableProps = {
   errorState?: React.ReactNode;
   testId?: string;
   onRowClick?: (part: PartsListItem) => void;
-  /** Returns extra CSS classes for the row (e.g. "bg-slate-100" for selected rows). */
-  getRowHighlightClass?: (part: PartsListItem) => string;
+  /** The part the details panel shows; see `ListTable`. */
+  openRowId?: string | null;
   setColumnOrder?: (updater: (order: string[]) => string[]) => void;
 };
 
 export function PartsListTable(props: PartsListTableProps) {
-  const { onRowClick, getRowHighlightClass, ...rest } = props;
-  return (
-    <ListTable<PartsListItem>
-      {...rest}
-      onRowClick={onRowClick}
-      getRowHighlightClass={getRowHighlightClass}
-    />
-  );
+  return <ListTable<PartsListItem> {...props} />;
 }

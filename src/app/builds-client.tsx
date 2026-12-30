@@ -53,7 +53,8 @@ import {
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import { useBuildsQuery } from "@/app/use-builds-query";
-import { DetailPanel, useDetailsPanelWidth } from "@/app/detail-panel";
+import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
+import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { buildTree } from "@/app/tree-picker-utils";
 import { PartLink } from "@/app/entity-links";
 import { DateDisplay } from "@/app/date-display";
@@ -286,7 +287,7 @@ function DesignFilterControl({
 
   if (value && resolvedName) {
     return (
-      <div className="flex min-h-9 min-w-40 items-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm text-[var(--color-text-primary)]">
+      <div className="flex min-h-9 w-36 items-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm text-[var(--color-text-primary)]">
         <span className="flex-1 truncate">{resolvedName}</span>
         <button
           aria-label="Clear design filter"
@@ -341,7 +342,7 @@ function DesignCombobox({
   const options = query ? (searchResults ?? []) : allDesigns;
 
   return (
-    <div className="relative min-w-52">
+    <div className="relative w-36">
       <input
         className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] disabled:cursor-not-allowed disabled:opacity-60"
         disabled={disabled}
@@ -562,6 +563,18 @@ export function BuildsClient({
     void queryClient.invalidateQueries({ queryKey: ["shortage", workspaceSlug] });
   }
 
+  // --- URL sync & panel ---
+
+  function openBuildDetails(buildId: string) {
+    setSelectedBuildId(buildId);
+    writeSelectedRecordParam("selectedBuildId", buildId);
+  }
+
+  function closeBuildDetails() {
+    setSelectedBuildId(null);
+    writeSelectedRecordParam("selectedBuildId", null);
+  }
+
   // --- Mutations ---
 
   const createMutation = useMutation({
@@ -578,7 +591,7 @@ export function BuildsClient({
       invalidateBuilds();
       closeDialog(createDialogRef.current);
       pushToast(copy.createdToast);
-      setSelectedBuildId(data.id);
+      openBuildDetails(data.id);
     },
     onError: (error) => showRefusal(error)
   });
@@ -667,7 +680,7 @@ export function BuildsClient({
     },
     onSuccess: () => {
       invalidateBuilds();
-      setSelectedBuildId(null);
+      closeBuildDetails();
       setBuildPendingDeleteId(null);
     },
     onError: (error) => {
@@ -893,19 +906,21 @@ export function BuildsClient({
     getCoreRowModel: getCoreRowModel()
   });
 
-  const {
-    width: detailsPanelWidth,
-    hasLoaded: hasLoadedDetailsPanelWidth,
-    startResizing: startResizingDetailsPanel
-  } = useDetailsPanelWidth(`oso:builds-details-panel-width:${workspaceSlug}`, 460);
-
   const selectedBuild = selectedBuildId
     ? (currentBuilds.find((b) => b.id === selectedBuildId) ?? null)
     : null;
+  // A build opened by its address may not be on the loaded part of the list; its detail will do.
+  const panelBuild = selectedBuild ?? buildDetail ?? null;
+
+  function getBuildName(buildId: string) {
+    const build =
+      currentBuilds.find((b) => b.id === buildId) ?? (buildDetail?.id === buildId ? buildDetail : null);
+    return build?.designName ?? "";
+  }
 
   return (
-    <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
-      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-elevated)] shadow-sm">
+    <ListWithDetails>
+      <ListSection>
         <ListPageToolbar
           totalCount={totalCount}
           filteredCount={filteredCount}
@@ -983,29 +998,28 @@ export function BuildsClient({
             </div>
           }
           errorState={<p className="px-4 py-10 text-sm text-[var(--color-error)]">{copy.loadError}</p>}
-          onRowClick={(build) => setSelectedBuildId(build.id)}
-          getRowHighlightClass={(build) => build.id === selectedBuildId ? "bg-[var(--color-bg-muted)]" : ""}
+          onRowClick={(build) => openBuildDetails(build.id)}
+          openRowId={panelBuild?.id ?? null}
           setColumnOrder={setColumnOrder}
         />
-      </section>
+      </ListSection>
 
-      {selectedBuild && hasLoadedDetailsPanelWidth ? (
+      {panelBuild ? (
         <DetailPanel
           closeLabel={copy.close}
-          subtitle={`v${selectedBuild.revisionNumber}`}
+          subtitle={`v${panelBuild.revisionNumber}`}
           title={
             <div className="flex items-center gap-2">
-              <span>{selectedBuild.designName}</span>
+              <span>{panelBuild.designName}</span>
               <span
-                className={`inline-flex w-fit shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[selectedBuild.state] ?? ""}`}
+                className={`inline-flex w-fit shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[panelBuild.state] ?? ""}`}
               >
-                {copy.states[selectedBuild.state] ?? selectedBuild.state}
+                {copy.states[panelBuild.state] ?? panelBuild.state}
               </span>
             </div>
           }
-          width={detailsPanelWidth}
-          onClose={() => setSelectedBuildId(null)}
-          onStartResize={startResizingDetailsPanel}
+          storageKey={`oso:builds-details-panel-height:${workspaceSlug}`}
+          onClose={closeBuildDetails}
         >
           <BuildDetailContent
             actionPending={buildActionPending}
@@ -1013,8 +1027,6 @@ export function BuildsClient({
             canWriteShoppingLists={canWriteShoppingLists}
             copy={copy}
             detail={buildDetail ?? null}
-            unitsAssembled={selectedBuild.unitsAssembled}
-            unitsTotal={selectedBuild.unitsTotal}
             workspaceSlug={workspaceSlug}
             onSetBuildAllocations={(input) => setAllocationsMutation.mutate(input)}
             onAssemble={(input) => assembleMutation.mutate(input)}
@@ -1038,11 +1050,7 @@ export function BuildsClient({
         confirmLabel={copy.deleteBuild}
         deleteLabel={copy.deleteBuild}
         isPending={deleteMutation.isPending}
-        itemName={
-          buildPendingDeleteId
-            ? (currentBuilds.find((b) => b.id === buildPendingDeleteId)?.designName ?? "")
-            : ""
-        }
+        itemName={buildPendingDeleteId ? getBuildName(buildPendingDeleteId) : ""}
         open={Boolean(buildPendingDeleteId)}
         onCancel={() => setBuildPendingDeleteId(null)}
         onConfirm={confirmDeleteBuild}
@@ -1055,11 +1063,7 @@ export function BuildsClient({
         confirmLabel={copy.closeBuild}
         deleteLabel={copy.closeBuild}
         isPending={closeMutation.isPending}
-        itemName={
-          buildPendingCloseId
-            ? (currentBuilds.find((b) => b.id === buildPendingCloseId)?.designName ?? "")
-            : ""
-        }
+        itemName={buildPendingCloseId ? getBuildName(buildPendingCloseId) : ""}
         open={Boolean(buildPendingCloseId)}
         onCancel={() => setBuildPendingCloseId(null)}
         onConfirm={() => {
@@ -1183,7 +1187,7 @@ export function BuildsClient({
         messages={toastMessages}
         onDismiss={(id) => setToastMessages((prev) => prev.filter((m) => m.id !== id))}
       />
-    </div>
+    </ListWithDetails>
   );
 }
 
@@ -1201,8 +1205,6 @@ type BuildDetailContentProps = {
   canWriteShoppingLists: boolean;
   copy: BuildsCopy;
   detail: BuildDetail | null;
-  unitsAssembled: number;
-  unitsTotal: number;
   workspaceSlug: string;
   onSetBuildAllocations: (input: BuildAllocationsInput) => void;
   onAssemble: (input: { assignmentId: string }) => void;
@@ -1228,8 +1230,6 @@ function BuildDetailContent({
   canWriteShoppingLists,
   copy,
   detail,
-  unitsAssembled,
-  unitsTotal,
   workspaceSlug,
   onSetBuildAllocations,
   onAssemble,
@@ -1268,6 +1268,12 @@ function BuildDetailContent({
 
   const build = detail;
   const editable = build.state === "ALLOCATING";
+  // In designator rows, as the list counts its progress.
+  const unitsTotal = detail.lines.reduce((sum, line) => sum + line.designatorCount * detail.targetQuantity, 0);
+  const unitsAssembled = detail.lines.reduce(
+    (sum, line) => sum + line.assignments.filter((assignment) => assignment.assembled).length,
+    0
+  );
   const unitsComplete = detail.units.filter((u) => u.status === "complete").length;
   const entriesFor = (line: BuildLine): AllocationDraft[] => draftsByLine[line.id] ?? draftsFromLine(line);
 
@@ -1542,7 +1548,7 @@ function BuildDetailContent({
         {detail.lines.length === 0 ? (
           <p className="text-sm text-[var(--color-text-muted)]">—</p>
         ) : (
-          <div className="grid gap-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(28rem,100%),1fr))] items-start gap-2">
             {detail.lines.map((line) => (
               <BuildLineRow
                 key={line.id}

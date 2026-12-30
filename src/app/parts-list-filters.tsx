@@ -76,18 +76,20 @@ export function PartsListFilters({
           />
         </div>
       ) : null}
-      <ManufacturerAutocomplete
-        compact
-        disabled={disabled}
-        inputId="manufacturer-filter"
-        label={copy.filterByManufacturer}
-        noMatchingLabel={copy.noMatchingManufacturers}
-        name="manufacturerFilter"
-        placeholder={copy.allManufacturers}
-        suggestions={manufacturerOptions}
-        value={manufacturerFilter}
-        onValueChange={onManufacturerChange}
-      />
+      <div className="min-w-52">
+        <ManufacturerAutocomplete
+          compact
+          disabled={disabled}
+          inputId="manufacturer-filter"
+          label={copy.filterByManufacturer}
+          noMatchingLabel={copy.noMatchingManufacturers}
+          name="manufacturerFilter"
+          placeholder={copy.allManufacturers}
+          suggestions={manufacturerOptions}
+          value={manufacturerFilter}
+          onValueChange={onManufacturerChange}
+        />
+      </div>
     </>
   );
 }

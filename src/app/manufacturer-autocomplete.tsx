@@ -42,7 +42,7 @@ export function ManufacturerAutocomplete({
   );
 
   return (
-    <div className={`relative grid text-sm font-medium text-[var(--color-text-secondary)] ${compact ? "min-w-52 gap-1.5" : "gap-2"}`}>
+    <div className={`relative grid text-sm font-medium text-[var(--color-text-secondary)] ${compact ? "gap-1.5" : "gap-2"}`}>
       <LabelWithError htmlFor={inputId} error={error}>
         {label}
       </LabelWithError>

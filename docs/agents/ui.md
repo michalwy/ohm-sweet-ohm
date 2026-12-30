@@ -66,6 +66,25 @@
   delete would be its only entry. A new list does the same; a closed menu is one button, and its entries
   are rendered only while it is open. Removing a line inside a detail panel or a form (an order's item, a
   BOM line, a cost) keeps its own button.
+- **A record's details lie under its list, never beside it, and a click on a row means the same everywhere**
+  (the owner, 2026-12-30, #800): it shows the record in the panel. A page gives `ListWithDetails` one
+  `ListSection` and, while a record is open, one `DetailPanel` (`src/app/detail-panel.tsx`); the panel owns its
+  place, height, full size and Escape, so a page adds none of these. The rules without a DOM are in
+  `detail-panel-layout.ts`: the height is dragged at the upper edge, kept in localStorage for each list
+  (`oso:<list>-details-panel-height:<slug>`) and cut to what leaves list and panel usable.
+  - `ListTable` gets the open record as `openRowId`; its row then stands out, stays in sight, and the arrow keys
+    show the record they rest on (`use-open-record.ts`). A list that is not a table uses the same hook.
+    Arrow keys pass records nobody asked for, so **what a panel asks of a supplier waits until the record has
+    stayed open** (`part-supplier-prices.tsx`), and a panel must be cheap to open.
+  - The open record is in the address (`writeSelectedRecordParam`), the page reads it, and the panel also opens
+    for a record that is not on the loaded part of the list.
+  - **Escape belongs to the innermost thing that is open.** A menu or dropdown that closes on Escape calls
+    `preventDefault()`, else the panel under it closes too; an open dialog and a field being edited are known
+    to the panel.
+  - The panel is wide: tables take its width, short sections stand side by side in `DetailColumns`.
+- **Filters and buttons above a list take one row** with the list's default filters in a window 1440 px wide
+  (#800). `ListPageToolbar` puts the count and *Clear filters* over the buttons for this; a filter shown by
+  default stays narrow (about `w-44`), and only the search field grows.
 - Reserve URL state for navigation, filters, sorting, pagination, selected records and deep-linkable
   UI. Never put ephemeral success feedback in URL parameters; use a local toast.
 - **Measured quantities are centered** — the part Value column and Quantity-type attribute columns,

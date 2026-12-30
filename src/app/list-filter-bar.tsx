@@ -227,10 +227,10 @@ type FilterControlProps = {
 function FilterControl({ filter, value, onChange, disabled }: FilterControlProps) {
   if (filter.type === "text") {
     return (
-      <label className="grid min-w-72 gap-1.5 text-sm font-medium text-[var(--color-text-secondary)]">
+      <label className="grid max-w-72 grow basis-36 gap-1.5 text-sm font-medium text-[var(--color-text-secondary)]">
         {filter.label}
         <input
-          className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+          className="min-h-9 w-full min-w-0 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
           disabled={disabled}
           type="search"
           value={value}

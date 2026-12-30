@@ -5,13 +5,14 @@ import { flexRender, type Table } from "@tanstack/react-table";
 
 import { MEASURED_QUANTITY_CELL_CLASS } from "@/app/list-column-align";
 import type { ListColumnDefinition } from "@/app/list-table-config";
-import { isRowOpenKey } from "@/app/list-table-keys";
+import { isRowOpenKey, nextRowIndex } from "@/app/list-table-keys";
 import { InfiniteListViewport } from "@/app/infinite-list";
 import {
   ListTableHeaderCell,
   useColumnDragReorder,
   useColumnResizeCursor
 } from "@/app/list-page-toolbar";
+import { useOpenRecord } from "@/app/use-open-record";
 
 // The active row's frame is drawn cell by cell: an outline on the <tr> is painted over by the
 // sticky actions cell, which leaves the frame open on the right (#621).
@@ -40,8 +41,11 @@ export type ListTableProps<TData> = {
   errorState?: React.ReactNode;
   testId?: string;
   onRowClick?: (row: TData) => void;
-  /** Returns extra CSS classes for the row (e.g. "bg-[var(--color-bg-muted)]" for selected rows). */
-  getRowHighlightClass?: (row: TData) => string;
+  /**
+   * The record the details panel shows, null while no panel is open. Its row stands out, and the
+   * arrow keys then show the record they move to, as a click on it would.
+   */
+  openRowId?: string | null;
   /** Pass to enable column drag-reorder. */
   setColumnOrder?: (updater: (order: string[]) => string[]) => void;
 };
@@ -63,7 +67,7 @@ export function ListTable<TData extends { id: string }>({
   errorState,
   testId,
   onRowClick,
-  getRowHighlightClass,
+  openRowId = null,
   setColumnOrder
 }: ListTableProps<TData>) {
   const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
@@ -81,47 +85,39 @@ export function ListTable<TData extends { id: string }>({
     [columnDefs]
   );
 
+  const getRowElement = useCallback((id: string) => rowRefsMap.current.get(id), []);
+  // While the list loads there is no row to keep in sight.
+  const showOnMove = useOpenRecord(isInitialLoading ? null : openRowId, getRowElement);
+
   const handleTbodyKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
       if (!onRowClick) return;
       const rows = table.getRowModel().rows;
       if (rows.length === 0) return;
 
-      const key = event.key;
-      if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(key)) return;
+      const nextIndex = nextRowIndex(event.key, activeRowIndex, rows.length);
+      if (nextIndex === null) return;
 
       event.preventDefault();
 
-      const current = activeRowIndex ?? 0;
-      let nextIndex: number;
-
-      if (key === "ArrowDown") {
-        nextIndex = Math.min(current + 1, rows.length - 1);
-        if (nextIndex === rows.length - 1 && hasNextPage && !isFetchingNextPage) {
-          loadMore();
-        }
-      } else if (key === "ArrowUp") {
-        nextIndex = Math.max(current - 1, 0);
-      } else if (key === "Home") {
-        nextIndex = 0;
-      } else {
-        nextIndex = rows.length - 1;
-        if (hasNextPage && !isFetchingNextPage) {
-          loadMore();
-        }
+      const isDownwards = event.key === "ArrowDown" || event.key === "End";
+      if (isDownwards && nextIndex === rows.length - 1 && hasNextPage && !isFetchingNextPage) {
+        loadMore();
       }
 
       const targetRow = rows[nextIndex];
       if (targetRow) {
+        const rowData = targetRow.original;
         setActiveRowIndex(nextIndex);
-        rowRefsMap.current.get(targetRow.original.id)?.focus();
+        rowRefsMap.current.get(rowData.id)?.focus();
+        showOnMove(rowData.id, () => onRowClick(rowData));
       }
     },
-    [activeRowIndex, table, onRowClick, hasNextPage, isFetchingNextPage, loadMore]
+    [activeRowIndex, table, onRowClick, hasNextPage, isFetchingNextPage, loadMore, showOnMove]
   );
 
   return (
-    <div className={["flex min-h-0 flex-1 flex-col", containerClassName].filter(Boolean).join(" ")}>
+    <div className={["flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-lg", containerClassName].filter(Boolean).join(" ")}>
       <InfiniteListViewport
         emptyState={emptyState}
         errorState={errorState}
@@ -173,7 +169,7 @@ export function ListTable<TData extends { id: string }>({
           <tbody className="bg-[var(--color-bg-elevated)]" onKeyDown={handleTbodyKeyDown}>
             {table.getRowModel().rows.map((row, rowIndex) => {
               const rowData = row.original;
-              const highlightClass = getRowHighlightClass?.(rowData) ?? "";
+              const highlightClass = rowData.id === openRowId ? "bg-[var(--color-bg-muted)]" : "";
               const isHovered = hoveredRowId === rowData.id;
               const isKeyboardActive = activeRowIndex === rowIndex;
               const rowClass = highlightClass || (isHovered ? "bg-[var(--color-bg-subtle)]" : "");
@@ -185,7 +181,7 @@ export function ListTable<TData extends { id: string }>({
                     if (el) rowRefsMap.current.set(rowData.id, el);
                     else rowRefsMap.current.delete(rowData.id);
                   }}
-                  className={`group border-b border-[var(--color-border)] ${rowClass} ${onRowClick ? "cursor-pointer" : ""} ${isKeyboardActive ? ACTIVE_ROW_FRAME_CLASS : ""}`}
+                  className={`group scroll-mt-10 border-b border-[var(--color-border)] ${rowClass} ${onRowClick ? "cursor-pointer" : ""} ${isKeyboardActive ? ACTIVE_ROW_FRAME_CLASS : ""}`}
                   role={onRowClick ? "button" : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
                   onClick={onRowClick ? () => onRowClick(rowData) : undefined}

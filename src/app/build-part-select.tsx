@@ -64,7 +64,10 @@ export function BuildPartSelect({
       setOpen(false);
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      // The key is spent: the details panel stays open.
+      event.preventDefault();
+      setOpen(false);
     }
 
     window.addEventListener("resize", reposition);

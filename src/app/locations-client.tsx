@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { FilterBar } from "@/app/list-filter-bar";
 import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
@@ -17,8 +18,11 @@ import {
 import type { StorageLocationListItem } from "@/server/inventory/locationMutations";
 import { formatConditionSplit } from "@/app/stock-condition-copy";
 import { getLocationStockForWorkspace } from "@/server/inventory/entryActions";
-import { DetailPanel, useDetailsPanelWidth } from "@/app/detail-panel";
+import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import { PartLink } from "@/app/entity-links";
+import { nextRowIndex } from "@/app/list-table-keys";
+import { writeSelectedRecordParam } from "@/app/selected-record-url";
+import { useOpenRecord } from "@/app/use-open-record";
 import {
   DeleteConfirmationDialog,
   DialogActions,
@@ -155,30 +159,38 @@ export function LocationsClient({
   const selectedLocation = selectedLocationId
     ? (locations.find((location) => location.id === selectedLocationId) ?? null)
     : null;
-  const {
-    width: detailsPanelWidth,
-    hasLoaded: hasLoadedDetailsPanelWidth,
-    startResizing: startResizingDetailsPanel
-  } = useDetailsPanelWidth(`oso:locations-details-panel-width:${workspaceSlug}`, 480);
-
-  function setSelectedLocationInUrl(locationId: string | null) {
-    const url = new URL(window.location.href);
-    if (locationId) {
-      url.searchParams.set("selectedLocationId", locationId);
-    } else {
-      url.searchParams.delete("selectedLocationId");
-    }
-    window.history.replaceState(window.history.state, "", url.toString());
-  }
+  const listRef = useRef<HTMLDivElement>(null);
+  const getLocationElement = useCallback(
+    (id: string) => getLocationButtons(listRef.current).find((button) => button.dataset.locationId === id),
+    []
+  );
+  const showOnMove = useOpenRecord(selectedLocation?.id ?? null, getLocationElement);
 
   function openLocationDetails(location: StorageLocationListItem) {
     setSelectedLocationId(location.id);
-    setSelectedLocationInUrl(location.id);
+    writeSelectedRecordParam("selectedLocationId", location.id);
   }
 
   function closeLocationDetails() {
     setSelectedLocationId(null);
-    setSelectedLocationInUrl(null);
+    writeSelectedRecordParam("selectedLocationId", null);
+  }
+
+  // The arrow keys go from name to name, as they go from row to row in the other lists.
+  function handleListKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const buttons = getLocationButtons(listRef.current);
+    const current = buttons.findIndex((button) => button === event.target);
+    if (current < 0) return;
+
+    const nextIndex = nextRowIndex(event.key, current, buttons.length);
+    if (nextIndex === null) return;
+
+    event.preventDefault();
+    const nextButton = buttons[nextIndex];
+    const nextLocation = locations.find((location) => location.id === nextButton?.dataset.locationId);
+    if (!nextButton || !nextLocation) return;
+    nextButton.focus();
+    showOnMove(nextLocation.id, () => openLocationDetails(nextLocation));
   }
 
   const createMutation = useMutation({
@@ -276,7 +288,7 @@ export function LocationsClient({
             emptyLabel={copy.filterParentLocation}
             clearable={Boolean(value)}
             onClear={() => onChange("")}
-            className="min-w-52"
+            className="w-48"
             disabled={disabled}
           />
         )
@@ -428,20 +440,22 @@ export function LocationsClient({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <div className="mb-3 flex flex-wrap items-end gap-3">
-        <FilterBar
-          ref={filterBarRef}
-          configurableFilters={configurableFilters}
-          disabled={false}
-          filterOrder={filterOrder}
-          filterValues={filterValues}
-          filterVisibility={filterVisibility}
-          filters={locationFilterDefs}
-          onFilterChange={setFilterValue}
-          setFilterOrder={setFilterOrder}
-          setFilterVisible={setFilterVisible}
-        />
-        <div className="ml-auto flex items-center gap-2">
+      <div className="mb-3 flex items-end gap-3">
+        <div className="min-w-0 flex-1">
+          <FilterBar
+            ref={filterBarRef}
+            configurableFilters={configurableFilters}
+            disabled={false}
+            filterOrder={filterOrder}
+            filterValues={filterValues}
+            filterVisibility={filterVisibility}
+            filters={locationFilterDefs}
+            onFilterChange={setFilterValue}
+            setFilterOrder={setFilterOrder}
+            setFilterVisible={setFilterVisible}
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
           <button
             className="min-h-9 text-sm font-medium text-[var(--color-text-muted)] transition hover:text-[var(--color-text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring)] focus:ring-offset-2"
             type="button"
@@ -476,20 +490,61 @@ export function LocationsClient({
           </button>
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 gap-4">
-        <div className="min-h-0 flex-1 overflow-auto rounded-md border border-[var(--color-border)] bg-[var(--color-bg-elevated)]">
-          {locations.length === 0 ? (
-            <p className="px-4 py-6 text-sm text-[var(--color-text-secondary)]">{copy.noLocations}</p>
-          ) : filteredLocations !== null ? (
-            <div className="p-4">
-              {filteredLocations.length === 0 ? (
-                <p className="text-sm text-[var(--color-text-muted)]">{copy.noMatchingLocations}</p>
-              ) : (
+      <ListWithDetails>
+        <ListSection>
+          <div ref={listRef} className="min-h-0 flex-1 overflow-auto rounded-lg" onKeyDown={handleListKeyDown}>
+            {locations.length === 0 ? (
+              <p className="px-4 py-6 text-sm text-[var(--color-text-secondary)]">{copy.noLocations}</p>
+            ) : filteredLocations !== null ? (
+              <div className="p-4">
+                {filteredLocations.length === 0 ? (
+                  <p className="text-sm text-[var(--color-text-muted)]">{copy.noMatchingLocations}</p>
+                ) : (
+                  <TreeList
+                    expandedIds={expandedLocationIds}
+                    getToggleLabel={getLocationToggleLabel(copy)}
+                    items={filteredLocations.map((location) => ({ ...location, children: [] }))}
+                    onToggleExpanded={() => undefined}
+                    renderRow={(location, context) => (
+                      <LocationRow
+                        canOpen={canOpenLocations}
+                        canWriteLocations={canWriteLocations}
+                        context={context}
+                        copy={copy}
+                        isDatabaseAvailable={isDatabaseAvailable}
+                        location={location}
+                        onAddChild={(parentId) => openCreateForm(parentId)}
+                        onDelete={(locationToDelete) => {
+                          setErrors({});
+                          setLocationPendingDelete(locationToDelete);
+                        }}
+                        onEdit={openEditForm}
+                        onOpen={openLocationDetails}
+                        selectedLocationId={selectedLocationId}
+                      />
+                    )}
+                  />
+                )}
+              </div>
+            ) : (
+              <div className="p-4">
+                <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--color-text-muted)]">
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-3 w-3 rounded-sm border border-[var(--color-border-hover)] bg-[var(--color-bg-elevated)]" />
+                    {copy.assignable}
+                  </span>
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-3 w-3 rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg-muted)]" />
+                    {copy.organizational}
+                  </span>
+                </div>
                 <TreeList
                   expandedIds={expandedLocationIds}
                   getToggleLabel={getLocationToggleLabel(copy)}
-                  items={filteredLocations.map((location) => ({ ...location, children: [] }))}
-                  onToggleExpanded={() => undefined}
+                  items={locationTree}
+                  onToggleExpanded={(locationId) =>
+                    setExpandedLocationIds((currentIds) => toggleExpandedId(currentIds, locationId))
+                  }
                   renderRow={(location, context) => (
                     <LocationRow
                       canOpen={canOpenLocations}
@@ -509,57 +564,17 @@ export function LocationsClient({
                     />
                   )}
                 />
-              )}
-            </div>
-          ) : (
-            <div className="p-4">
-              <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[var(--color-text-muted)]">
-                <span className="inline-flex items-center gap-2">
-                  <span className="h-3 w-3 rounded-sm border border-[var(--color-border-hover)] bg-[var(--color-bg-elevated)]" />
-                  {copy.assignable}
-                </span>
-                <span className="inline-flex items-center gap-2">
-                  <span className="h-3 w-3 rounded-sm border border-[var(--color-border-strong)] bg-[var(--color-bg-muted)]" />
-                  {copy.organizational}
-                </span>
               </div>
-              <TreeList
-                expandedIds={expandedLocationIds}
-                getToggleLabel={getLocationToggleLabel(copy)}
-                items={locationTree}
-                onToggleExpanded={(locationId) =>
-                  setExpandedLocationIds((currentIds) => toggleExpandedId(currentIds, locationId))
-                }
-                renderRow={(location, context) => (
-                  <LocationRow
-                    canOpen={canOpenLocations}
-                    canWriteLocations={canWriteLocations}
-                    context={context}
-                    copy={copy}
-                    isDatabaseAvailable={isDatabaseAvailable}
-                    location={location}
-                    onAddChild={(parentId) => openCreateForm(parentId)}
-                    onDelete={(locationToDelete) => {
-                      setErrors({});
-                      setLocationPendingDelete(locationToDelete);
-                    }}
-                    onEdit={openEditForm}
-                    onOpen={openLocationDetails}
-                    selectedLocationId={selectedLocationId}
-                  />
-                )}
-              />
-            </div>
-          )}
-        </div>
-        {selectedLocation && hasLoadedDetailsPanelWidth ? (
+            )}
+          </div>
+        </ListSection>
+        {selectedLocation ? (
           <DetailPanel
             closeLabel={copy.close}
             title={selectedLocation.name}
             subtitle={selectedLocation.isArchived ? copy.archived : undefined}
-            width={detailsPanelWidth}
+            storageKey={`oso:locations-details-panel-height:${workspaceSlug}`}
             onClose={closeLocationDetails}
-            onStartResize={startResizingDetailsPanel}
           >
             <LocationStockSection
               copy={copy}
@@ -577,7 +592,7 @@ export function LocationsClient({
             />
           </DetailPanel>
         ) : null}
-      </div>
+      </ListWithDetails>
       {errors.delete ? (
         <div className="mt-3">
           <ErrorBubble align="start">{errors.delete}</ErrorBubble>
@@ -816,7 +831,8 @@ function LocationRow({
       {canOpen ? (
         // Its click bubbles to the row, which opens the location; the button adds keyboard access.
         <button
-          className="block max-w-full truncate rounded text-left text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+          className="block max-w-full scroll-my-3 truncate rounded text-left text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+          data-location-id={location.id}
           type="button"
         >
           {location.name}
@@ -829,6 +845,10 @@ function LocationRow({
       ) : null}
     </TreeListRow>
   );
+}
+
+function getLocationButtons(list: HTMLElement | null): HTMLElement[] {
+  return Array.from(list?.querySelectorAll<HTMLElement>("[data-location-id]") ?? []);
 }
 
 function getFormString(formData: FormData, name: string) {

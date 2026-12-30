@@ -83,7 +83,8 @@ Generating needs permission to manage locations.
 
 ## See What a Location Holds
 
-Click a location in the **Locations** tree to open its details panel. **Stored parts** lists every
+Click a location in the **Locations** tree to open its [details panel](index.md#the-details-panel)
+under the list. **Stored parts** lists every
 part with non-zero stock held directly in that location, showing the part's catalog number (with a
 link to the part), manufacturer and description, and its **Stock** and **Available** quantities
 there — the same per-location figures as the part's **Locations and stock** table.

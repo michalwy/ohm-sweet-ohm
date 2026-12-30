@@ -23,7 +23,12 @@ import type {
  * The part details panel's supplier price list (#421, #483). Opening the part asks DigiKey and TME
  * for its prices, each when set up and not asked for this part within 24 hours; "Refresh prices"
  * does the same on demand. Prices can be typed in by hand per supplier.
+ *
+ * A part only passed on the way with the arrow keys (#800) is not one that was opened: the question
+ * waits until the part has stayed in the panel for `PRICES_ASKED_AFTER_MS`.
  */
+
+const PRICES_ASKED_AFTER_MS = 1000;
 
 const copy = {
   heading: "Supplier prices",
@@ -66,8 +71,16 @@ export function PartSupplierPrices({
   const queryKey = ["part-supplier-prices", workspaceSlug, partId];
   const [editing, setEditing] = useState<PartSupplierPriceEntry | "new" | null>(null);
 
+  // The caller gives each part its own instance (`key`), so this starts again with the next part.
+  const [hasStayed, setHasStayed] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setHasStayed(true), PRICES_ASKED_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   const query = useQuery({
     queryKey,
+    enabled: hasStayed,
     queryFn: async () => {
       const result = await getPartPricesOnOpenForWorkspace({ workspaceSlug, partId });
       if (!result.ok) throw new Error(result.error);
@@ -109,7 +122,7 @@ export function PartSupplierPrices({
           ) : null}
         </div>
       </div>
-      {query.isLoading ? (
+      {query.isPending ? (
         <p className="text-sm text-[var(--color-text-secondary)]">{copy.loading}</p>
       ) : query.isError || !query.data ? (
         <p className="text-sm text-[var(--color-text-secondary)]">{copy.error}</p>
