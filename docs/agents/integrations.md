@@ -53,6 +53,15 @@
   the other mappings of what it names and starts a new mapping at 0 acceptances. None of it sends
   anything to DigiKey or TME. Deleting needs `parts:write`, like every matching tool (the owner,
   2026-12-17, #509).
+- **A supplier category can have several workspace categories** (#765; the owner, 2026-12-30): every
+  category a part from it was saved in counts, one mistaken pick too, until it is forgotten.
+  `categoryCandidates` (`supplierLookup.ts`) lists them, the last used first, and the first is the one
+  proposed, however often another was used. A category that was deleted or cannot hold parts is left out;
+  one only saved through the API comes last. With two or more the dialog lists them beside its choice, and
+  `create_part_from_supplier` without `primaryCategoryId` creates nothing (`ambiguous-category`, after the
+  same requests as any call). Nothing is guessed from the part's description or values.
+  `save_supplier_matching` replaces them unless `addCategory` is true; `scopeCategoryId` narrows **Forget**
+  and `delete_supplier_matchings` to one.
 - **A supplier's value can mean a choice option** (#695, `SupplierValueMappingStat`): per supplier,
   supplier attribute and value, and in every category, the option it was matched to, scored like the
   other mappings, so one per workspace attribute is suggested (`rememberedOptions`). It is learned from

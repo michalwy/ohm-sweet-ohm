@@ -157,6 +157,7 @@ type Copy = {
   matchingDialogTitle: string;
   matchingDialogBody: string;
   sourceCategoryLabel: string;
+  severalCategories: string;
   sourceManufacturerLabel: string;
   targetManufacturerLabel: string;
   targetCategoryLabel: string;
@@ -456,8 +457,8 @@ type MatchingDialogState = {
   sourceCategory: string | null;
   sourceCategoryKey: string;
   targetCategoryId: string;
-  /** The workspace category stored for the supplier category (#509); "" when none. */
-  savedTargetCategoryId: string;
+  /** The workspace categories stored for the supplier category (#509), the last used first (#765). */
+  savedCategories: Array<{ id: string; path: string }>;
   /** What the supplier gave; which of it the rows show can depend on the target category (#761). */
   sourceAttributes: Array<{ sourceAttribute: string; sourceValue: string; sourceUnit: string | null }>;
   rows: MatchingRow[];
@@ -1565,7 +1566,7 @@ export function PartsListClient({
         sourceCategory: input.sourceCategory,
         sourceCategoryKey: initialResult.payload.sourceCategoryKey,
         targetCategoryId,
-        savedTargetCategoryId: targetCategoryId,
+        savedCategories: initialResult.payload.categoryCandidates,
         sourceAttributes,
         rows: filteredRows
       });
@@ -1911,8 +1912,11 @@ export function PartsListClient({
     });
   }
 
-  /** "Forget" on the category (#509): deletes the stored workspace category and clears it. */
-  async function forgetMatchingCategory() {
+  /**
+   * "Forget" on a category (#509): deletes that stored workspace category. When it was the chosen
+   * one, the last used of those left takes its place (#765), or none.
+   */
+  async function forgetMatchingCategory(categoryId: string) {
     if (!matchingState) {
       return;
     }
@@ -1921,7 +1925,8 @@ export function PartsListClient({
       const result = await forgetSupplierMatchingForWorkspace({
         workspaceSlug,
         provider: matchingState.provider,
-        sourceCategoryKey: matchingState.sourceCategoryKey
+        sourceCategoryKey: matchingState.sourceCategoryKey,
+        scopeCategoryId: categoryId
       });
 
       if (!result.ok) {
@@ -1931,12 +1936,14 @@ export function PartsListClient({
       return;
     }
 
+    const isLeft = (category: { id: string }) => category.id !== categoryId;
+
     setMatchingState((current) =>
-      current ? { ...current, savedTargetCategoryId: "" } : current
+      current ? { ...current, savedCategories: current.savedCategories.filter(isLeft) } : current
     );
 
-    if (matchingState.targetCategoryId === matchingState.savedTargetCategoryId) {
-      await handleMatchingTargetCategoryChange("");
+    if (matchingState.targetCategoryId === categoryId) {
+      await handleMatchingTargetCategoryChange(matchingState.savedCategories.find(isLeft)?.id ?? "");
     }
   }
 
@@ -2833,9 +2840,48 @@ export function PartsListClient({
                       void handleMatchingTargetCategoryChange(nextCategoryId);
                     }}
                   />
-                  {matchingState.savedTargetCategoryId ? (
+                  {matchingState.savedCategories.length > 1 ? (
+                    <div className="col-start-2 -mt-1 grid gap-1 text-sm">
+                      <p className="text-[var(--color-text-secondary)]" id="matching-several-categories">
+                        {copy.severalCategories}
+                      </p>
+                      <ul aria-labelledby="matching-several-categories" className="grid max-h-40 gap-1 overflow-y-auto">
+                        {matchingState.savedCategories.map((category) => {
+                          const isChosen = category.id === matchingState.targetCategoryId;
+
+                          return (
+                            <li key={category.id} className="flex items-center gap-2">
+                              <button
+                                aria-pressed={isChosen}
+                                className={`min-w-0 flex-1 break-words rounded-md border px-3 py-1.5 text-left ${
+                                  isChosen
+                                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)]"
+                                    : "border-[var(--color-border)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
+                                }`}
+                                type="button"
+                                onClick={() => {
+                                  if (!isChosen) {
+                                    void handleMatchingTargetCategoryChange(category.id);
+                                  }
+                                }}
+                              >
+                                {category.path}
+                              </button>
+                              <ForgetMatchingButton
+                                copy={copy}
+                                onClick={() => void forgetMatchingCategory(category.id)}
+                              />
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : matchingState.savedCategories.length === 1 ? (
                     <div className="col-start-2 -mt-1 flex justify-end">
-                      <ForgetMatchingButton copy={copy} onClick={() => void forgetMatchingCategory()} />
+                      <ForgetMatchingButton
+                        copy={copy}
+                        onClick={() => void forgetMatchingCategory(matchingState.savedCategories[0].id)}
+                      />
                     </div>
                   ) : null}
                 </div>

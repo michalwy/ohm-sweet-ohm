@@ -244,6 +244,11 @@ When a supplier integration is active for the workspace (DigiKey or TME, see
    to your own manufacturer, categories and attributes, and adjust the values. Your mapping is
    remembered and proposed the next time a part from that supplier uses the same names. Choose
    **Skip matching** to keep only the filled-in fields; nothing is remembered then.
+   - One supplier category can cover several of yours: TME's **THT universal diodes** holds both rectifiers
+     and switching diodes. Once parts from it were saved in two or more of your categories, the dialog
+     lists them under **Target category**. The one you used last is already chosen; click another to change
+     it, and its own attribute mapping is loaded. Any other category can still be picked from the field
+     itself. A category that got on the list by mistake leaves it with the **Forget** button beside it.
    - To stop being asked about a supplier attribute you never use (packaging, for example), choose
      **Ignore** as its target attribute: that is remembered too, and the attribute is proposed as
      ignored next time.

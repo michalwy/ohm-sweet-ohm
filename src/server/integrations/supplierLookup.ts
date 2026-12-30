@@ -16,6 +16,7 @@ import { getWorkspaceActiveSupplierProvider } from "@/server/integrations/provid
 import { getSupplierPartSearchProvider } from "@/server/integrations/providers";
 import { fetchTmeProductParameters } from "@/server/integrations/tme";
 import { divideTmeFields } from "@/server/integrations/tmeFieldParts";
+import { getPartCategories } from "@/server/parts/categories";
 import { fillLifecycleStatusFromDigiKey } from "@/server/parts/digikeyLifecycleFill";
 import { savePricesFromLookup } from "@/server/parts/supplierPrices";
 import type {
@@ -188,18 +189,35 @@ export type SupplierAttributeDraft = {
 
 export type RememberedOption = { attributeId: string; optionId: string; label: string };
 
+/** A workspace category stored for a supplier category (#765). */
+export type SupplierCategoryCandidate = {
+  id: string;
+  path: string;
+  timesAccepted: number;
+  /** When a part was last created with it, as ISO 8601; null for one only saved through the API. */
+  lastUsedAt: string | null;
+};
+
 export type SupplierMatchingSuggestions = {
   sourceCategoryKey: string;
   sourceManufacturerKey: string;
+  /** The first of `categoryCandidates`. */
   suggestedTargetCategoryId: string | null;
+  /**
+   * The workspace categories stored for the supplier category that can hold parts, the last used
+   * first. Two or more make it ambiguous (the owner, 2026-12-30, #765).
+   */
+  categoryCandidates: SupplierCategoryCandidate[];
+  /** Categories are stored, but each was deleted or cannot hold parts. Not in the API's answer. */
+  categoryUnavailable: boolean;
   suggestedTargetManufacturerName: string | null;
   attributeRows: SupplierAttributeDraft[];
 };
 
 /**
- * What the workspace has learned from earlier parts created from supplier results: the category,
- * the manufacturer and, per supplier attribute, the workspace attribute it was matched to most
- * often. Reads only this workspace's statistics; makes no request to the supplier.
+ * What the workspace has learned from earlier parts created from supplier results: the categories,
+ * the last used first (#765), the manufacturer and, per supplier attribute, the workspace attribute
+ * it was matched to most often. Reads only this workspace's statistics; makes no request to the supplier.
  *
  * `anySourceCategory` is for a part whose supplier category is not known (#693): no category is
  * suggested, and the attribute mappings are the ones learned for the workspace category under any
@@ -228,12 +246,10 @@ export async function getSupplierMatchingSuggestions(input: {
     ...(input.anySourceCategory ? {} : { sourceCategoryKey })
   };
 
-  const [categoryCandidates, attributeCandidates, ignoreCandidates, manufacturerCandidates] = await Promise.all([
-    workspaceDb(input.workspaceId).supplierCategoryMappingStat.findMany({
-      where: { workspaceId: input.workspaceId, provider: input.provider, sourceCategoryKey },
-      orderBy: [{ score: "desc" }, { lastUsedAt: "desc" }, { createdAt: "desc" }],
-      select: { targetCategoryId: true, score: true, lastUsedAt: true }
-    }),
+  const [categories, attributeCandidates, ignoreCandidates, manufacturerCandidates] = await Promise.all([
+    input.anySourceCategory
+      ? { candidates: [], unavailable: false }
+      : getCategoryCandidates({ workspaceId: input.workspaceId, provider: input.provider, sourceCategoryKey }),
     workspaceDb(input.workspaceId).supplierAttributeMappingStat.findMany({
       where: attributeScope,
       orderBy: [{ score: "desc" }, { lastUsedAt: "desc" }, { createdAt: "desc" }],
@@ -257,7 +273,6 @@ export async function getSupplierMatchingSuggestions(input: {
     })
   ]);
 
-  const bestTargetCategoryId = input.anySourceCategory ? null : (categoryCandidates[0]?.targetCategoryId ?? null);
   // Per supplier attribute, the best of its mappings and its "ignore" (#509): the highest score,
   // then the most recently used, then the newest.
   const bestBySourceAttribute = new Map<
@@ -336,9 +351,53 @@ export async function getSupplierMatchingSuggestions(input: {
   return {
     sourceCategoryKey,
     sourceManufacturerKey,
-    suggestedTargetCategoryId: bestTargetCategoryId,
+    suggestedTargetCategoryId: categories.candidates[0]?.id ?? null,
+    categoryCandidates: categories.candidates,
+    categoryUnavailable: categories.unavailable,
     suggestedTargetManufacturerName: manufacturerCandidates[0]?.targetManufacturer.name ?? null,
     attributeRows: rows
+  };
+}
+
+/**
+ * The workspace categories stored for a supplier category (#765), the last used first; one that was
+ * only saved through the API, and never used, comes after those. A stored category that was deleted
+ * or cannot hold parts is left out.
+ */
+async function getCategoryCandidates(input: {
+  workspaceId: string;
+  provider: SupplierProviderKey;
+  sourceCategoryKey: string;
+}): Promise<{ candidates: SupplierCategoryCandidate[]; unavailable: boolean }> {
+  const stored = await workspaceDb(input.workspaceId).supplierCategoryMappingStat.findMany({
+    where: input,
+    orderBy: [{ lastUsedAt: "desc" }, { score: "desc" }, { createdAt: "desc" }],
+    select: { targetCategoryId: true, score: true, lastUsedAt: true }
+  });
+
+  if (stored.length === 0) {
+    return { candidates: [], unavailable: false };
+  }
+
+  const paths = new Map(
+    (await getPartCategories(input.workspaceId))
+      .filter((category) => category.isAssignable)
+      .map((category) => [category.id, category.path])
+  );
+  const candidates = stored.flatMap(({ targetCategoryId, score, lastUsedAt }) => {
+    const path = paths.get(targetCategoryId);
+
+    return path === undefined
+      ? []
+      : [{ id: targetCategoryId, path, timesAccepted: score, lastUsedAt: score > 0 ? lastUsedAt.toISOString() : null }];
+  });
+
+  return {
+    candidates: [
+      ...candidates.filter((candidate) => candidate.lastUsedAt !== null),
+      ...candidates.filter((candidate) => candidate.lastUsedAt === null)
+    ],
+    unavailable: candidates.length === 0
   };
 }
 

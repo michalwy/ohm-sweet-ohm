@@ -40,10 +40,10 @@ export async function getSupplierMatchingSuggestionsForWorkspace(input: {
 
 /**
  * The matching dialog's "Forget" (#509): deletes the stored workspace category of a supplier
- * category (`sourceAttributeKey` omitted), or a supplier attribute's stored mappings and "ignore"
- * in the scope of the dialog's workspace category; with `sourceValue`, only the option remembered for
- * that value in the workspace attribute `targetAttributeId` (#695). The same as
- * `delete_supplier_matchings`.
+ * category (`sourceAttributeKey` omitted), only `scopeCategoryId` when given (#765), or a supplier
+ * attribute's stored mappings and "ignore" in the scope of the dialog's workspace category; with
+ * `sourceValue`, only the option remembered for that value in the workspace attribute
+ * `targetAttributeId` (#695). The same as `delete_supplier_matchings`.
  */
 export async function forgetSupplierMatchingForWorkspace(input: {
   workspaceSlug: string;
@@ -84,7 +84,12 @@ export async function forgetSupplierMatchingForWorkspace(input: {
           sourceAttributeKey: input.sourceAttributeKey,
           scopeCategoryId: input.scopeCategoryId ?? null
         }
-      : { kind: "category", provider: input.provider, sourceKey: input.sourceCategoryKey }
+      : {
+          kind: "category",
+          provider: input.provider,
+          sourceKey: input.sourceCategoryKey,
+          scopeCategoryId: input.scopeCategoryId ?? undefined
+        }
   );
 
   return { ok: true as const, deleted };
