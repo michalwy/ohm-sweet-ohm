@@ -6,6 +6,7 @@ import { workspaceDb } from "@/server/db/prisma";
 import { parseDesignatorRange } from "@/lib/designators";
 import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 import { readPlainDecimal } from "@/lib/plainDecimal";
+import { lockStillDivisible } from "@/server/inventory/partLocks";
 import { STORED_DECIMAL_PLACES } from "@/server/numbers";
 import {
   parseAttributeValue,
@@ -241,6 +242,20 @@ async function validateLineItemReferences(
   return { ...parsed, quantityPerDesignator };
 }
 
+/**
+ * The check `validateLineItemReferences` makes of a pinned part, made again in the transaction that
+ * writes the line, under the part's lock (#744).
+ */
+async function pinnedPartStillFits(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  pinnedPartId: string | null | undefined,
+  quantityPerDesignator: Prisma.Decimal
+): Promise<boolean> {
+  if (!pinnedPartId || quantityPerDesignator.isInteger()) return true;
+  return lockStillDivisible(tx, workspaceId, [pinnedPartId]);
+}
+
 // --- Queries ---
 
 export type BomDialogData = {
@@ -467,33 +482,39 @@ export async function createBomLineItem({
   });
   const sortOrder = (last?.sortOrder ?? -1) + 1;
 
-  const created = await workspaceDb(workspaceId).bomLineItem.create({
-    data: {
-      workspaceId,
-      revisionId,
-      categoryId: input.categoryId ?? null,
-      pinnedPartId: input.pinnedPartId ?? null,
-      designators: input.designators.trim(),
-      quantity: references.quantity,
-      quantityPerDesignator: references.quantityPerDesignator,
-      sortOrder,
-      notes: input.notes?.trim() || null,
-      matchers: {
-        create: resolved.map((matcher) => ({
-          workspaceId,
-          attributeId: matcher.attributeId,
-          operator: matcher.operator,
-          textValue: matcher.textValue,
-          numberValue: matcher.numberValue,
-          quantityBaseValue: matcher.quantityBaseValue,
-          booleanValue: matcher.booleanValue,
-          choiceOptionId: matcher.choiceOptionId,
-          displayValue: matcher.displayValue
-        }))
-      }
-    },
-    select: { id: true }
+  const created = await workspaceDb(workspaceId).$transaction(async (tx) => {
+    if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, references.quantityPerDesignator))) {
+      return null;
+    }
+    return tx.bomLineItem.create({
+      data: {
+        workspaceId,
+        revisionId,
+        categoryId: input.categoryId ?? null,
+        pinnedPartId: input.pinnedPartId ?? null,
+        designators: input.designators.trim(),
+        quantity: references.quantity,
+        quantityPerDesignator: references.quantityPerDesignator,
+        sortOrder,
+        notes: input.notes?.trim() || null,
+        matchers: {
+          create: resolved.map((matcher) => ({
+            workspaceId,
+            attributeId: matcher.attributeId,
+            operator: matcher.operator,
+            textValue: matcher.textValue,
+            numberValue: matcher.numberValue,
+            quantityBaseValue: matcher.quantityBaseValue,
+            booleanValue: matcher.booleanValue,
+            choiceOptionId: matcher.choiceOptionId,
+            displayValue: matcher.displayValue
+          }))
+        }
+      },
+      select: { id: true }
+    });
   });
+  if (!created) return { ok: false, error: "fractional-quantity-not-allowed" };
 
   return { ok: true, data: { id: created.id } };
 }
@@ -527,7 +548,10 @@ export async function updateBomLineItem({
     return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
   }
 
-  await workspaceDb(workspaceId).$transaction(async (tx) => {
+  const saved = await workspaceDb(workspaceId).$transaction(async (tx) => {
+    if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, references.quantityPerDesignator))) {
+      return false;
+    }
     await tx.bomMatcher.deleteMany({ where: { lineItemId } });
     await tx.bomLineItem.update({
       where: { id: lineItemId },
@@ -553,7 +577,9 @@ export async function updateBomLineItem({
         }
       }
     });
+    return true;
   });
+  if (!saved) return { ok: false, error: "fractional-quantity-not-allowed" };
 
   return { ok: true, data: null };
 }
