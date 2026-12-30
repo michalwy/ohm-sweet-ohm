@@ -40,6 +40,7 @@ import * as supplierPricesApi from "@/server/parts/supplierPricesApi";
 import * as purchaseOrderApi from "@/server/purchase-orders/purchaseOrderApi";
 import * as shoppingListApi from "@/server/shopping-lists/shoppingListApi";
 import * as unitApi from "@/server/units/unitApi";
+import { answerOrderSummary } from "@/server/mcp/orderSummaryAnswers";
 import {
   createPartsImplementation,
   createPartFromSupplierImplementation,
@@ -301,27 +302,27 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("A part's stock per location", getPartStockBalancesImplementation, {
     readOnly: true
   }),
-  // Purchase orders (#282)
+  // Purchase orders (#282). One that changes an order answers its summary (#793).
   defineMcpTool("List purchase orders", purchaseOrderApi.listPurchaseOrdersImplementation, { readOnly: true }),
   defineMcpTool("Get a purchase order", purchaseOrderApi.getPurchaseOrderImplementation, { readOnly: true }, { view: "purchase-order-receive" }),
   defineMcpTool("Create a purchase order", purchaseOrderApi.createPurchaseOrderImplementation, { readOnly: false, destructive: false }),
-  defineMcpTool("Update a purchase order", purchaseOrderApi.updatePurchaseOrderImplementation, { readOnly: false, destructive: true, idempotent: true }),
+  defineMcpTool("Update a purchase order", answerOrderSummary(purchaseOrderApi.updatePurchaseOrderImplementation), { readOnly: false, destructive: true, idempotent: true }),
   defineMcpTool("Delete a purchase order", purchaseOrderApi.deletePurchaseOrderImplementation, { readOnly: false, destructive: true }),
-  defineMcpTool("Add an item to a purchase order", purchaseOrderApi.addPurchaseOrderItemImplementation, { readOnly: false, destructive: false }),
-  defineMcpTool("Add parts to a purchase order", purchaseOrderApi.addPurchaseOrderItemsImplementation, { readOnly: false, destructive: false }),
-  defineMcpTool("Update a purchase order item", purchaseOrderApi.updatePurchaseOrderItemImplementation, { readOnly: false, destructive: true, idempotent: true }),
-  defineMcpTool("Remove a purchase order item", purchaseOrderApi.removePurchaseOrderItemImplementation, { readOnly: false, destructive: true }),
-  defineMcpTool("Add an additional cost to a purchase order", purchaseOrderApi.addAdditionalCostImplementation, { readOnly: false, destructive: false }),
-  defineMcpTool("Update an additional cost of a purchase order", purchaseOrderApi.updateAdditionalCostImplementation, { readOnly: false, destructive: true, idempotent: true }),
-  defineMcpTool("Delete an additional cost of a purchase order", purchaseOrderApi.deleteAdditionalCostImplementation, { readOnly: false, destructive: true }),
-  defineMcpTool("Mark a purchase order ordered", purchaseOrderApi.markPurchaseOrderOrderedImplementation, { readOnly: false, destructive: false }),
-  defineMcpTool("Receive purchase order items", purchaseOrderApi.receivePurchaseOrderItemsImplementation, { readOnly: false, destructive: false }),
-  defineMcpTool("Return purchase order items", purchaseOrderApi.returnPurchaseOrderItemImplementation, { readOnly: false, destructive: false }),
-  defineMcpTool("Undo a purchase order receipt", purchaseOrderApi.undoPurchaseOrderReceiptImplementation, { readOnly: false, destructive: true }),
-  defineMcpTool("Undo a purchase order return", purchaseOrderApi.undoPurchaseOrderReturnImplementation, { readOnly: false, destructive: true }),
-  defineMcpTool("Revert a purchase order to draft", purchaseOrderApi.revertPurchaseOrderToDraftImplementation, { readOnly: false, destructive: true }),
-  defineMcpTool("Close a purchase order", purchaseOrderApi.closePurchaseOrderImplementation, { readOnly: false, destructive: true }),
-  defineMcpTool("Cancel a purchase order", purchaseOrderApi.cancelPurchaseOrderImplementation, { readOnly: false, destructive: true }),
+  defineMcpTool("Add an item to a purchase order", answerOrderSummary(purchaseOrderApi.addPurchaseOrderItemImplementation), { readOnly: false, destructive: false }),
+  defineMcpTool("Add parts to a purchase order", answerOrderSummary(purchaseOrderApi.addPurchaseOrderItemsImplementation), { readOnly: false, destructive: false }),
+  defineMcpTool("Update a purchase order item", answerOrderSummary(purchaseOrderApi.updatePurchaseOrderItemImplementation), { readOnly: false, destructive: true, idempotent: true }),
+  defineMcpTool("Remove a purchase order item", answerOrderSummary(purchaseOrderApi.removePurchaseOrderItemImplementation), { readOnly: false, destructive: true }),
+  defineMcpTool("Add an additional cost to a purchase order", answerOrderSummary(purchaseOrderApi.addAdditionalCostImplementation), { readOnly: false, destructive: false }),
+  defineMcpTool("Update an additional cost of a purchase order", answerOrderSummary(purchaseOrderApi.updateAdditionalCostImplementation), { readOnly: false, destructive: true, idempotent: true }),
+  defineMcpTool("Delete an additional cost of a purchase order", answerOrderSummary(purchaseOrderApi.deleteAdditionalCostImplementation), { readOnly: false, destructive: true }),
+  defineMcpTool("Mark a purchase order ordered", answerOrderSummary(purchaseOrderApi.markPurchaseOrderOrderedImplementation), { readOnly: false, destructive: false }),
+  defineMcpTool("Receive purchase order items", answerOrderSummary(purchaseOrderApi.receivePurchaseOrderItemsImplementation), { readOnly: false, destructive: false }),
+  defineMcpTool("Return purchase order items", answerOrderSummary(purchaseOrderApi.returnPurchaseOrderItemImplementation), { readOnly: false, destructive: false }),
+  defineMcpTool("Undo a purchase order receipt", answerOrderSummary(purchaseOrderApi.undoPurchaseOrderReceiptImplementation), { readOnly: false, destructive: true }),
+  defineMcpTool("Undo a purchase order return", answerOrderSummary(purchaseOrderApi.undoPurchaseOrderReturnImplementation), { readOnly: false, destructive: true }),
+  defineMcpTool("Revert a purchase order to draft", answerOrderSummary(purchaseOrderApi.revertPurchaseOrderToDraftImplementation), { readOnly: false, destructive: true }),
+  defineMcpTool("Close a purchase order", answerOrderSummary(purchaseOrderApi.closePurchaseOrderImplementation), { readOnly: false, destructive: true }),
+  defineMcpTool("Cancel a purchase order", answerOrderSummary(purchaseOrderApi.cancelPurchaseOrderImplementation), { readOnly: false, destructive: true }),
   defineMcpTool("List draft purchase orders", purchaseOrderApi.listDraftPurchaseOrdersImplementation, { readOnly: true }),
   defineMcpTool("Purchase history of a part", purchaseOrderApi.getPartPurchaseHistoryImplementation, { readOnly: true }),
   defineMcpTool("Search suppliers", purchaseOrderApi.searchSuppliersImplementation, { readOnly: true }),

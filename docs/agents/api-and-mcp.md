@@ -160,6 +160,10 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    **A list tool's page is 15 items over MCP when the call names no `pageSize`** (`listPageSize.ts`),
    50 over REST and in the app: a model reads it, and Claude Code moves a text result over 50,000
    characters to a file.
+   **A tool that changes a purchase order answers its summary**, not the order (#793): it is registered
+   with `answerOrderSummary(implementation)` (`src/server/mcp/orderSummaryAnswers.ts`), which replaces
+   the whole order in the operation's output and result by what `list_purchase_orders` gives. The
+   operation and REST keep the whole order. Register a new tool that changes an order the same way.
 4. **Integration tests** for the area's endpoints and tools.
 5. **User guide**: add the area's row — or its endpoints and tools to an existing row — to the
    table under *What is available* in `docs/user-guide/api-and-mcp.md` (#287), with REST paths

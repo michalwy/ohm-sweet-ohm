@@ -602,6 +602,18 @@ async function readPurchaseOrders(
   return { items, nextCursor, totalCount, filteredCount };
 }
 
+/** One order as the list shows it (#793); null when the workspace has none with this id. */
+export async function getPurchaseOrderSummary(
+  workspaceId: string,
+  orderId: string
+): Promise<PurchaseOrderSummary | null> {
+  const order = await workspaceDb(workspaceId).purchaseOrder.findFirst({
+    where: { id: orderId, workspaceId },
+    select: orderSelectShape
+  });
+  return order && toOrderSummary(order);
+}
+
 export async function getPurchaseOrderDetail(
   workspaceId: string,
   orderId: string

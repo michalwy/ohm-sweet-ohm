@@ -571,14 +571,15 @@ describe("MCP App views (#355, #356, #359, #360)", () => {
 
     assert.ok(request.ok);
 
-    const received = await o.call<{ overDeliveries: unknown[]; purchaseOrder: ReceiveOrder }>(
-      "receive_purchase_order_items",
-      request.arguments
-    );
+    const received = await o.call<{ overDeliveries: unknown[] }>("receive_purchase_order_items", request.arguments);
 
     assert.deepEqual(received.overDeliveries, []);
+
+    // The answer has no lines (#793), so the view reads the order again.
+    const afterFirst = await o.call<ReceiveOrder>("get_purchase_order", { orderId: o.orderId });
+
     assert.deepEqual(
-      received.purchaseOrder.items.map((item) => [item.id, item.receivedQuantity]),
+      afterFirst.items.map((item) => [item.id, item.receivedQuantity]),
       [
         [o.firstItemId, "4"],
         [o.secondItemId, "0"]
@@ -597,7 +598,7 @@ describe("MCP App views (#355, #356, #359, #360)", () => {
 
     // What the view shows after reading the order again: the first line's rest, the second as it was.
     assert.deepEqual(
-      plain(view.openRows(received.purchaseOrder, { choices, defaultLocationId: workspace.defaultLocationId })).map(
+      plain(view.openRows(afterFirst, { choices, defaultLocationId: workspace.defaultLocationId })).map(
         (row) => [row.itemId, row.open]
       ),
       [
@@ -620,6 +621,25 @@ describe("MCP App views (#355, #356, #359, #360)", () => {
     assert.equal(
       await prisma.inventoryEntry.count({ where: { workspaceId: o.workspaceId, partId: o.secondPartId } }),
       0
+    );
+
+    // Line by line until everything is in: then nothing is left to receive.
+    for (const row of view.openRows(afterFirst, { choices, defaultLocationId: workspace.defaultLocationId })) {
+      const rest = view.receiveArguments({ orderId: order.id, row: { ...row, selected: true }, timeZone: "UTC" });
+
+      assert.ok(rest.ok);
+      await o.call("receive_purchase_order_items", rest.arguments);
+    }
+
+    const afterAll = await o.call<ReceiveOrder>("get_purchase_order", { orderId: o.orderId });
+
+    assert.equal(afterAll.status, "RECEIVED");
+    assert.deepEqual(
+      afterAll.items.map((item) => [item.id, item.receivedQuantity]),
+      [
+        [o.firstItemId, "6"],
+        [o.secondItemId, "3"]
+      ]
     );
   });
 

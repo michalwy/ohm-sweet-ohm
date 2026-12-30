@@ -370,9 +370,12 @@ export async function createIsolationSide(
     orderId: undoableOrderId
   });
   const returned = await receiveFreeText("Isolation flux");
-  const { returns: undoableReturns } = await runAs<{ returns: { id: string }[] }>(actor, "return_purchase_order_item", {
+  await runAs(actor, "return_purchase_order_item", {
     ...returned,
     quantity: "1"
+  });
+  const { returns: undoableReturns } = await runAs<{ returns: { id: string }[] }>(actor, "get_purchase_order", {
+    orderId: returned.orderId
   });
   const list = await prisma.shoppingList.findFirstOrThrow({
     where: { workspaceId, items: { some: {} } },

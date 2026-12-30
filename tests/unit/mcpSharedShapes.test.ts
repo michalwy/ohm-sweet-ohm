@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 
 import { getOperationJsonSchemas } from "../../src/server/api/operations";
+import { withOrderSummaryOutput } from "../../src/server/mcp/orderSummaryOperation";
 import { compactOutputSchema, shapeKey, sharedShapes } from "../../src/server/mcp/sharedShapes";
 
 /**
@@ -12,8 +13,12 @@ import { compactOutputSchema, shapeKey, sharedShapes } from "../../src/server/mc
  * tool it refers to describes the shape in full.
  *
  * Every operation is checked, found as `tools.ts` finds them: the exported operations of every
- * `*Operations.ts` module under `src/server/`.
+ * `*Operations.ts` module under `src/server/`. The tools that change a purchase order answer its
+ * summary where their operation answers the order (#793); all others answer what their operation does.
  */
+
+/** The tools that answer the whole purchase order. */
+const WHOLE_ORDER_TOOLS = ["get_purchase_order", "create_purchase_order"];
 
 type JsonObject = Record<string, unknown>;
 type Operation = { name: string; input: never; output: never };
@@ -37,7 +42,10 @@ async function loadOperations() {
         "input" in value &&
         "output" in value
       ) {
-        operations.push(value as Operation);
+        const operation = value as Operation;
+        const short = WHOLE_ORDER_TOOLS.includes(operation.name) ? null : withOrderSummaryOutput(value as never);
+
+        operations.push(short ? (short.operation as unknown as Operation) : operation);
       }
     }
   }
