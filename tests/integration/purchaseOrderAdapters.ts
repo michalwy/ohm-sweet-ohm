@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
-import { GET as listMovements } from "../../src/app/api/v1/inventory/entries/route";
+import { GET as listMovements, POST as createMovement } from "../../src/app/api/v1/inventory/entries/route";
 import { POST as addCost } from "../../src/app/api/v1/purchase-orders/[orderId]/additional-costs/route";
 import { PATCH as updateCost } from "../../src/app/api/v1/purchase-orders/[orderId]/additional-costs/[costId]/route";
 import { POST as addItems } from "../../src/app/api/v1/purchase-orders/[orderId]/items/batch/route";
@@ -37,8 +37,16 @@ export type Args = Record<string, unknown>;
 type AddedItems = { addedCount: number; itemIds: string[] };
 
 /** The calls the tests make, through one of the two adapters. A refusal is thrown (`RefusedError`). */
+export type Movement = {
+  id: string;
+  entryType: string;
+  quantity: string;
+  occurredAt: string;
+  createdAt: string;
+  exchangeRate: unknown;
+};
 export type MovementPage = {
-  items: Array<{ id: string; entryType: string; quantity: string; occurredAt: string; createdAt: string; exchangeRate: unknown }>;
+  items: Movement[];
   nextCursor: string | null;
 };
 export type Api = {
@@ -49,6 +57,8 @@ export type Api = {
   updateCost(orderId: string, costId: string, args: Args): Promise<void>;
   updateOrder(orderId: string, args: Args): Promise<void>;
   receive(orderId: string, args: Args): Promise<void>;
+  /** Records a movement by hand. */
+  move(args: Args): Promise<Movement>;
   /** A page of a part's movements, and the cursor of the next one. */
   movements(partId: string, args?: Record<string, string>): Promise<MovementPage>;
   read(orderId: string): Promise<Order>;
@@ -94,6 +104,7 @@ export async function restApi(token: string): Promise<Api> {
     updateCost: async (orderId, costId, args) => void (await send(updateCost, "PATCH", { orderId, costId }, args)),
     updateOrder: async (orderId, args) => void (await send(updateOrder, "PATCH", { orderId }, args)),
     receive: async (orderId, args) => void (await send(receive, "POST", { orderId }, args)),
+    move: (args) => send<Movement>(createMovement, "POST", {}, args),
     movements: async (partId, args = {}) => {
       const response = await listMovements(
         new Request(`http://localhost/api/v1/inventory/entries?${new URLSearchParams({ partId, ...args })}`, { headers: bearer(token) }),
@@ -132,6 +143,7 @@ export async function mcpApi(token: string): Promise<Api> {
     updateCost: async (orderId, costId, args) => void (await call("update_purchase_order_cost", { orderId, costId, ...args })),
     updateOrder: async (orderId, args) => void (await call("update_purchase_order", { orderId, ...args })),
     receive: async (orderId, args) => void (await call("receive_purchase_order_items", { orderId, ...args })),
+    move: (args) => call<Movement>("create_inventory_entry", args),
     movements: (partId, { pageSize, ...args } = {}) =>
       call<MovementPage>("list_inventory_entries", { partId, ...args, ...(pageSize ? { pageSize: Number(pageSize) } : {}) }),
     read: (orderId) => call<Order>("get_purchase_order", { orderId }),

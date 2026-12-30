@@ -39,7 +39,7 @@ export const createInventoryEntryImplementation = implementOperation(
   createInventoryEntryOperation,
   async (actor, input) => {
     const { requestId, ...request } = input;
-    const { unitCost, ...movement } = request;
+    const { unitCost, occurredAt, ...movement } = request;
     // Booked once per request id (#469): a repeat answers with the movement the first call booked.
     let isBooked = false;
     const { entryId } = await bookOnce(
@@ -49,6 +49,7 @@ export const createInventoryEntryImplementation = implementOperation(
           workspaceId: actor.workspace.id,
           ...movement,
           salvagedUnitCost: unitCost,
+          occurredAt: occurredAt ? new Date(occurredAt) : null,
           createdByUserId: actor.user.id
         });
         isBooked = true;

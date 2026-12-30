@@ -10,6 +10,7 @@ import {
 import { getLocationsForWorkspace } from "@/server/inventory/locationActions";
 import type { PartsListItem } from "@/server/parts/getParts";
 import { compareStockConditions, STOCK_CONDITIONS, type StockCondition } from "@/lib/stockConditions";
+import { fromOrderDateFieldValue } from "@/lib/orderDateField";
 import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 import {
   INVENTORY_ADJUSTMENT_REASONS,
@@ -40,6 +41,9 @@ type Copy = {
   fromLocation: string;
   toLocation: string;
   note: string;
+  occurredAt: string;
+  occurredAtHelp: string;
+  occurredAtInFuture: string;
   addMovement: string;
   stockEntryType: string;
   receipt: string;
@@ -117,6 +121,9 @@ function getStockActionErrorMessage(
   entryType: EntryType,
   details: Record<string, string> | undefined
 ) {
+  if (error === "invalid-occurred-date-in-future") {
+    return copy.occurredAtInFuture;
+  }
   if (error === "insufficient-stock") {
     return copy.stockInsufficientStock;
   }
@@ -188,6 +195,7 @@ export function PartStockDialog({
   const [fromLocationId, setFromLocationId] = useState("");
   const [toLocationId, setToLocationId] = useState("");
   const [note, setNote] = useState("");
+  const [occurredAt, setOccurredAt] = useState("");
   const [adjustmentReason, setAdjustmentReason] = useState<InventoryAdjustmentReason | "">("");
   // "" until one is chosen: then the only condition held at the location counts, if there is one.
   const [condition, setCondition] = useState<StockCondition | "">("");
@@ -206,6 +214,7 @@ export function PartStockDialog({
     setFromLocationId("");
     setToLocationId("");
     setNote("");
+    setOccurredAt("");
     setAdjustmentReason("");
     setCondition("");
     setToCondition("");
@@ -318,6 +327,7 @@ export function PartStockDialog({
       setFromLocationId("");
       setToLocationId("");
       setNote("");
+      setOccurredAt("");
       setAdjustmentReason("");
       setCondition("");
       setToCondition("");
@@ -381,7 +391,8 @@ export function PartStockDialog({
       toCondition: entryType === "CONDITION" && toCondition ? toCondition : null,
       unitCost: showSalvagedUnitCost ? salvagedUnitCost.trim() || null : null,
       adjustmentReason: entryType === "ADJUSTMENT" && adjustmentReason ? adjustmentReason : null,
-      note: note || null
+      note: note || null,
+      occurredAt: fromOrderDateFieldValue(occurredAt)
     });
   }
 
@@ -567,6 +578,18 @@ export function PartStockDialog({
                 onChange={(event) => setNote(event.currentTarget.value)}
                 value={note}
               />
+            </label>
+
+            <label className="grid justify-items-start gap-1 text-sm">
+              <span className="font-medium text-[var(--color-text-secondary)]">{copy.occurredAt}</span>
+              <input
+                className={fieldClassName}
+                disabled={!canWriteInventory}
+                onChange={(event) => setOccurredAt(event.currentTarget.value)}
+                type="datetime-local"
+                value={occurredAt}
+              />
+              <span className="text-xs text-[var(--color-text-muted)]">{copy.occurredAtHelp}</span>
             </label>
           </section>
         </DialogBody>

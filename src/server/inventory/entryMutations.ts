@@ -40,6 +40,7 @@ import {
   getListPageSize,
   type ListPage
 } from "@/server/pagination";
+import { toMovementDate } from "@/server/inventory/movementDate";
 import { countUse } from "@/server/telemetry/usage";
 
 export type InventoryEntryType = "RECEIPT" | "ISSUE" | "TRANSFER" | "ADJUSTMENT";
@@ -69,6 +70,12 @@ export type CreateInventoryEntryInput = {
    */
   salvagedUnitCost?: string | null;
   note?: string | null;
+  /**
+   * When it happened, for a movement written down afterwards (#790; the owner, 2026-12-30): not in the
+   * future (`invalid-occurred-date-in-future`), now when left out. For the history only: the stock is
+   * checked and valued as it is now.
+   */
+  occurredAt?: Date | null;
   /**
    * Why an adjustment changed the stock (#416); `OTHER` when an adjustment gives none. Any other
    * movement refuses one (`invalid-adjustment-reason`).
@@ -130,6 +137,10 @@ export async function createInventoryEntryWithinTx(
   if (adjustmentReason && !adjustmentReasonFitsQuantity(adjustmentReason, quantity.isNegative())) {
     throw new Error("invalid-adjustment-reason-sign");
   }
+  const occurredAt = toMovementDate(input.occurredAt, {
+    now: new Date(),
+    futureCode: "invalid-occurred-date-in-future"
+  });
   const toCondition = parseCondition(input.toCondition);
   const nextEntryShape = {
     fromLocationId: input.fromLocationId ?? null,
@@ -243,7 +254,8 @@ export async function createInventoryEntryWithinTx(
         purchaseOrderItemId: input.purchaseOrderItemId ?? null,
         purchaseOrderReturnId: input.purchaseOrderReturnId ?? null,
         undoesEntryId: input.undoesEntryId ?? null,
-        buildId: input.buildId ?? null
+        buildId: input.buildId ?? null,
+        occurredAt
       }
     });
 

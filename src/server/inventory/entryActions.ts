@@ -59,6 +59,8 @@ export async function createInventoryEntryForWorkspace(input: {
   unitCost?: string | null;
   adjustmentReason?: InventoryAdjustmentReason | null;
   note?: string | null;
+  /** An ISO instant; now when left out (#790). */
+  occurredAt?: string | null;
 }): Promise<InventoryActionResult<null>> {
   try {
     const context = await getAuthorizedInventoryContext({
@@ -67,11 +69,12 @@ export async function createInventoryEntryForWorkspace(input: {
     });
 
     // The schema strips the workspace slug: the workspace is the session's.
-    const { unitCost, ...movement } = parseActionInput(createInventoryEntryOperation, input);
+    const { unitCost, occurredAt, ...movement } = parseActionInput(createInventoryEntryOperation, input);
     await createInventoryEntry({
       workspaceId: context.workspace.id,
       ...movement,
       salvagedUnitCost: unitCost,
+      occurredAt: occurredAt ? new Date(occurredAt) : null,
       createdByUserId: context.user.id
     });
     return getSuccessState(null);

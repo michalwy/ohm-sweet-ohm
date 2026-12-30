@@ -233,6 +233,10 @@ const copy = {
   noBalances: "No stock recorded yet.",
   currentStock: "Current stock by location",
   stockSaved: "Stock movement saved",
+  occurredAt: "Date (optional)",
+  occurredAtHelp:
+    "Left empty, it is now. A past date is only for the movement history: stock and average cost change as they would now.",
+  occurredAtInFuture: "The date cannot be in the future.",
   stockActionInvalid: "Check stock movement fields and try again.",
   stockInsufficientStock: "Not enough stock at the source location for this quantity.",
   stockReservedByBuild:

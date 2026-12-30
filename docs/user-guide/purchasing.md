@@ -286,7 +286,7 @@ The order then stands on that day in the order list and in the part's purchase h
 - An additional cost in **another currency than the order's** still needs a rate for today while the order is a draft, because its amount is shown in the order's currency. Add such a cost after marking the order as ordered.
 - The received date can be neither in the future nor before the day the order was placed. The order's own **Received** date is the day of its latest delivery, also when you enter the deliveries in another order.
 - A received date cannot be edited afterwards: [undo the receipt](#undoing-a-receipt) and receive again.
-- Returns, builds and stock-takes always take today's date.
+- Returns, builds and stock-takes always take today's date. A [movement recorded by hand](inventory.md#record-stock-movements) can have a past one.
 - Through the REST API and MCP, send the dates as `orderedAt` (`2024-03-05T12:00:00Z`) when marking the order as ordered and `receivedAt` when receiving, and the pieces that are gone as an item's `goneQuantity`, with your `timeZone` if the day should be judged there and not in UTC.
 
 ### Once Anything Is Received
