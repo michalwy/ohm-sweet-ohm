@@ -8,6 +8,7 @@ import {
   addAdditionalCost,
   addOrderItem,
   addOrderItems,
+  closeOrder,
   createPurchaseOrder,
   deletePurchaseOrder,
   getPurchaseOrderDetail,
@@ -393,6 +394,60 @@ describe("purchase orders — locked once anything is received (#407)", () => {
     assert.equal(after.taxRate, before.taxRate);
     assert.equal(after.orderedAt?.getTime(), before.orderedAt?.getTime());
   });
+
+  for (const [status, refusal] of [["RECEIVED", "order-already-received"], ["CLOSED", "order-closed"]] as const) {
+    test(`a ${status.toLowerCase()} order takes the notes, the supplier's order number and the platform, nothing else (#739)`, async () => {
+      const fixture = await createFixture(`finished-${status.toLowerCase()}`);
+      const { workspaceId, userId, locationId, partAId, otherSupplierId } = fixture;
+      const { orderId, itemId } = await createPartlyReceivedOrder(fixture);
+      if (status === "CLOSED") {
+        await closeOrder({ workspaceId, orderId });
+      } else {
+        await receiveItems({
+          workspaceId,
+          orderId,
+          createdByUserId: userId,
+          items: [{ itemId, quantity: "4", locationId }]
+        });
+      }
+      const before = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: orderId } });
+      assert.equal(before.status, status);
+      const countersBefore = await counters(partAId);
+
+      // A whole order sent back with the three fields changed, as the API and the dialog may.
+      await updatePurchaseOrder({
+        workspaceId,
+        orderId,
+        supplierId: before.supplierId,
+        orderNumber: before.orderNumber,
+        currency: before.currency,
+        supplierOrderNumber: "INV-7",
+        platform: "Allegro",
+        notes: "Invoice arrived"
+      });
+
+      const refused = { message: refusal };
+      await assert.rejects(() => updatePurchaseOrder({ workspaceId, orderId, supplierId: otherSupplierId }), refused);
+      await assert.rejects(() => updatePurchaseOrder({ workspaceId, orderId, orderNumber: "PO-OTHER" }), refused);
+      await assert.rejects(() => updatePurchaseOrder({ workspaceId, orderId, taxRate: "23" }), refused);
+      await assert.rejects(
+        () => updatePurchaseOrder({ workspaceId, orderId, orderedAt: new Date("2026-01-02T00:00:00Z") }),
+        refused
+      );
+      await assert.rejects(() => updatePurchaseOrder({ workspaceId, orderId, pricesChecked: true }), refused);
+      await assert.rejects(() => updatePurchaseOrder({ workspaceId, orderId, notes: "y", taxRate: "23" }), refused);
+
+      const after = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: orderId } });
+      assert.deepEqual(
+        { ...after, supplierOrderNumber: null, platform: null, notes: null, updatedAt: null },
+        { ...before, supplierOrderNumber: null, platform: null, notes: null, updatedAt: null }
+      );
+      assert.equal(after.supplierOrderNumber, "INV-7");
+      assert.equal(after.platform, "Allegro");
+      assert.equal(after.notes, "Invoice arrived");
+      assert.deepEqual(await counters(partAId), countersBefore);
+    });
+  }
 
   test("the order says it is locked, in its detail and in the list", async () => {
     const fixture = await createFixture("flag");

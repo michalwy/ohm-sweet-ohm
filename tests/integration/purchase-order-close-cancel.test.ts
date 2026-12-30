@@ -118,7 +118,8 @@ describe("closing a purchase order short (#408)", () => {
       }),
       { message: "order-closed" }
     );
-    await assert.rejects(updatePurchaseOrder({ workspaceId: f.workspaceId, orderId, notes: "x" }), {
+    // Its number, unlike its notes (#739), stays as it is.
+    await assert.rejects(updatePurchaseOrder({ workspaceId: f.workspaceId, orderId, orderNumber: "PO-X" }), {
       message: "order-closed"
     });
     await assert.rejects(revertOrderToDraft({ workspaceId: f.workspaceId, orderId }), {
