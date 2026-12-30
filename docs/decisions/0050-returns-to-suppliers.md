@@ -36,6 +36,10 @@ How it is stored:
   not know (as in ADR 0049); that release shows a return as an ordinary issue.
 - **`PurchaseOrderItem.undeliveredQuantity`** is what an order closed short had dropped, written when
   a return opens the order again, so that only the replacement is on order and not the old rest.
+- **`PurchaseOrderReturn.givenUpQuantity`** is what the order's last closing gave up of the awaited
+  replacements (#737), so that undoing a receipt on the closed order (ADR 0052) brings back exactly
+  that. A return that opens the order again sets it to 0: given up for good. Null means that nothing
+  is recorded, on an open order and on one closed before #737.
 
 What the owner's decisions left open **(reading)**:
 
@@ -43,6 +47,9 @@ What the owner's decisions left open **(reading)**:
   returned of it. Nobody records which receipt a piece in stock is from. It includes the share of the
   order's additional costs and of an over-delivery, and in another currency the rate of the
   receipt's day. Where no receipt names the item (booked before #468), the average is used.
+  An additional cost added after a receipt is kept apart from that average, because pieces used before
+  it carry none of it: the pieces that carry it go back first, each with its whole share, and never
+  with more than was put on them (#736; ADR 0015, *Amendments*, 2026-12-30).
 - **Any pieces of the part can go back**, wherever they are now and also when some of the delivery
   was used since: pieces of a part are not told apart. The limits are those of any issue: what the
   location holds in that condition, less what started builds reserve there.
@@ -52,7 +59,7 @@ What the owner's decisions left open **(reading)**:
   more than everything left; the rest then costs zero. When nothing is left the last average stays,
   as with any issue.
 - **A replacement comes in at what the pieces it replaces left at**, in the order's and in the
-  primary currency, so no exchange rate is asked for. A receipt fills the ordered quantity first,
+  primary currency, so no exchange rate is asked for. A cost added while it was awaited comes on top. A receipt fills the ordered quantity first,
   then the replacements, oldest return first, with one movement for each.
 - **Replacements received count as received**, so an item can read *ordered 10, received 13,
   returned 3*, and a faulty replacement can go back too.
@@ -64,7 +71,8 @@ What the owner's decisions left open **(reading)**:
 - **A free-text item can be returned** too; it is not in stock, so nothing moves.
 - **The permission is that of receiving**, `purchase-orders:write`.
 
-The migration only adds: a table with its row-level security policy, and two columns.
+The migrations only add: a table with its row-level security policy, two columns, and later one more
+(#737).
 
 ## Alternatives considered
 

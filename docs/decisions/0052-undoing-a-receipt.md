@@ -46,7 +46,11 @@ What the owner's decision left open **(reading)**:
 - **An additional cost added to the order after the delivery is removed first** (#714, ADR 0015): its
   share is on these pieces.
 - **The order waits for the pieces again.** One received in full or closed since is `ORDERED` and
-  waits for everything it has not received. A replacement is awaited again.
+  waits for everything it has not received. A replacement is awaited again, and so is what the last
+  closing gave up (`givenUpQuantity`, ADR 0050); what an earlier closing gave up, before a return
+  opened the order again, stays given up (#737). An order closed before #737 has no record of it: one
+  that had not been closed short before waits for every replacement that never came, as it did until
+  then; any other waits for the undone delivery alone.
 - **Deliveries booked before #713 cannot be undone**: nothing says what belonged together or what the
   average was. They are not listed on the order.
 - **The permission is that of receiving**, `purchase-orders:write`.

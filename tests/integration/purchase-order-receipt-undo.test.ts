@@ -206,6 +206,85 @@ describe("undoing a delivery puts everything back (#713)", () => {
   });
 });
 
+describe("on an order closed more than once, only what the last closing gave up comes back (#737)", () => {
+  const close = (scope: Scope, { orderId }: Bought) => closeOrder({ workspaceId: scope.workspaceId, orderId });
+  const onOrder = async (scope: Scope) => ((await stock(scope)) as { onOrderQty: string }).onOrderQty;
+
+  /** The order's status, what its item waits for, and what each return does. */
+  async function waiting(scope: Scope, bought: Bought) {
+    const { status, items, returns } = await detail(scope, bought);
+    assert.equal(await onOrder(scope), items[0].outstandingQuantity);
+    await assertConsistent(scope);
+    return [status, items[0].outstandingQuantity, ...returns.map((row) => row.awaitedQuantity)];
+  }
+
+  /** Two returns for a replacement; the first one's are given up by a closing before the second. */
+  async function closedTwice(label: string) {
+    const scope = await setup(label);
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "10");
+    await sendBack(scope, bought, "2", true);
+    await close(scope, bought);
+    await sendBack(scope, bought, "3", true);
+    assert.deepEqual(await waiting(scope, bought), ["ORDERED", "3", "0", "3"]);
+    return { scope, bought };
+  }
+
+  test("replacements an earlier closing gave up stay given up", async () => {
+    const { scope, bought } = await closedTwice("undo-closed-twice");
+    const receiptId = await receive(scope, bought, "1");
+    await close(scope, bought);
+    assert.deepEqual(await waiting(scope, bought), ["CLOSED", "0", "0", "0"]);
+    await undo(scope, bought, receiptId);
+    assert.deepEqual(await waiting(scope, bought), ["ORDERED", "3", "0", "3"]);
+
+    // And once more, from there.
+    const again = await receive(scope, bought, "2");
+    await close(scope, bought);
+    await undo(scope, bought, again);
+    assert.deepEqual(await waiting(scope, bought), ["ORDERED", "3", "0", "3"]);
+    await receive(scope, bought, "3");
+    assert.deepEqual(await waiting(scope, bought), ["RECEIVED", "0", "0", "0"]);
+  });
+
+  test("the same when the order was not closed again but received in full", async () => {
+    const { scope, bought } = await closedTwice("undo-closed-received");
+    const receiptId = await receive(scope, bought, "3");
+    assert.equal((await detail(scope, bought)).status, "RECEIVED");
+    await undo(scope, bought, receiptId);
+    assert.deepEqual(await waiting(scope, bought), ["ORDERED", "3", "0", "3"]);
+  });
+
+  test("ordered pieces dropped by an earlier closing stay dropped, the replacements of the last come back", async () => {
+    const scope = await setup("undo-closed-short-twice");
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "6");
+    await close(scope, bought);
+    await sendBack(scope, bought, "2", true);
+    const receiptId = await receive(scope, bought, "1");
+    await close(scope, bought);
+    await undo(scope, bought, receiptId);
+    assert.deepEqual(await waiting(scope, bought), ["ORDERED", "2", "2"]);
+  });
+
+  test("an order closed before #737 has no record: one closed once waits for all, else for the delivery alone", async () => {
+    const forget = (scope: Scope) =>
+      prisma.purchaseOrderReturn.updateMany({ where: { workspaceId: scope.workspaceId }, data: { givenUpQuantity: null } });
+    for (const [received, outstanding] of [["10", "2"], ["6", "1"]]) {
+      const scope = await setup(`undo-closed-before-${received}`);
+      const bought = await order(scope, "10", "4");
+      await receive(scope, bought, received);
+      if (received === "6") await close(scope, bought);
+      await sendBack(scope, bought, "2", true);
+      const receiptId = await receive(scope, bought, "1");
+      await close(scope, bought);
+      await forget(scope);
+      await undo(scope, bought, receiptId);
+      assert.deepEqual(await waiting(scope, bought), ["ORDERED", outstanding, outstanding]);
+    }
+  });
+});
+
 describe("an order whose only delivery was undone (#713)", () => {
   test("is as free as one that never received anything: back to draft, changed, received, deleted", async () => {
     const scope = await setup("undo-then-edit");

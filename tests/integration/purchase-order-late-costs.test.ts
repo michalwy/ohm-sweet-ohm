@@ -202,6 +202,191 @@ describe("a cost added after a receipt (#714)", () => {
   });
 });
 
+describe("a cost after a receipt and pieces sent back (#736)", () => {
+  const net = async (scope: Scope) => (await average(scope))[0];
+  /** What the last return left stock at, net and gross. */
+  const leftAt = async (scope: Scope) => {
+    const row = await prisma.inventoryEntry.findFirstOrThrow({
+      where: { partId: scope.partId, purchaseOrderReturnId: { not: null } },
+      orderBy: { createdAt: "desc" }
+    });
+    return [Number(row.unitCostPrimary), Number(row.unitGrossCostPrimary)];
+  };
+
+  test("pieces used before the cost do not thin out the share of those that go back", async () => {
+    const scope = await setup("late-return-used");
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "10");
+    await takeOut(scope, "6");
+    await addCost(scope, bought, "5", { taxRate: "20" });
+    await receive(scope, await order(scope, "4", "4.5"), "4");
+    await sendBack(scope, bought, "4");
+    assert.deepEqual(await leftAt(scope), [4.5, 4.6]);
+    assert.deepEqual(await average(scope), [4.5, 4.5]);
+    await assertConsistent(scope);
+  });
+
+  test("the same in two returns, with a cost before and one after the first of them", async () => {
+    const scope = await setup("late-return-twice");
+    await receive(scope, await order(scope, "10", "2"), "10", { locationId: scope.b });
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "10");
+    await takeOut(scope, "4");
+    // The part still has as many pieces as the order brought, so all ten count as in stock.
+    await addCost(scope, bought, "5");
+    await sendBack(scope, bought, "2");
+    assert.deepEqual(await leftAt(scope), [4.5, 4.5]);
+    await addCost(scope, bought, "10");
+    await sendBack(scope, bought, "4");
+    assert.deepEqual(await leftAt(scope), [5.5, 5.5]);
+    await assertConsistent(scope);
+  });
+
+  test("more pieces go back than carry the cost: they take all of it and no more", async () => {
+    const scope = await setup("late-return-more");
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "10");
+    await takeOut(scope, "6");
+    await addCost(scope, bought, "5");
+    await receive(scope, await order(scope, "6", "4"), "6");
+    // Four with half a euro each among ten pieces at 4.
+    await sendBack(scope, bought, "5");
+    assert.deepEqual(await leftAt(scope), [4.4, 4.4]);
+    assert.equal(await net(scope), 4);
+    await sendBack(scope, bought, "1");
+    assert.deepEqual(await leftAt(scope), [4, 4]);
+  });
+
+  test("a delivery that came after the cost brought its share along: every piece goes back with one", async () => {
+    const scope = await setup("late-return-later-delivery");
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "4");
+    await takeOut(scope, "3");
+    await addCost(scope, bought, "5");
+    await receive(scope, bought, "6");
+    await sendBack(scope, bought, "1");
+    assert.deepEqual(await leftAt(scope), [4.5, 4.5]);
+    await sendBack(scope, bought, "5");
+    assert.deepEqual(await leftAt(scope), [4.5, 4.5]);
+    assert.equal(await net(scope), 4.5);
+  });
+
+  test("a cost, a return and its replacement end at the same average in every order", async () => {
+    const steps = {
+      cost: (scope: Scope, bought: Bought) => addCost(scope, bought, "5"),
+      back: (scope: Scope, bought: Bought) => sendBack(scope, bought, "2", true),
+      replacement: (scope: Scope, bought: Bought) => receive(scope, bought, "2")
+    };
+    for (const entries of [["back", "cost", "replacement"], ["back", "replacement", "cost"], ["cost", "back", "replacement"]] as const) {
+      const scope = await setup("late-replacement");
+      const bought = await order(scope, "10", "4");
+      await receive(scope, bought, "10");
+      for (const entry of entries) await steps[entry](scope, bought);
+      const label = entries.join(", ");
+      assert.deepEqual(await average(scope), [4.5, 4.5], label);
+      assert.deepEqual(await split(scope, bought), ["5.00", "0.00", "0.00"], label);
+      // The replacement carries its share like any other piece.
+      await sendBack(scope, bought, "10");
+      assert.deepEqual(await leftAt(scope), [4.5, 4.5], label);
+      await assertConsistent(scope);
+    }
+  });
+
+  test("the order shows the share of an awaited replacement as still to come, until it is given up", async () => {
+    const scope = await setup("late-replacement-split");
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "10");
+    await sendBack(scope, bought, "3", true);
+    await receive(scope, bought, "1");
+    await addCost(scope, bought, "5");
+    assert.deepEqual(await split(scope, bought), ["4.00", "1.00", "0.00"]);
+    await receive(scope, bought, "1");
+    assert.deepEqual(await split(scope, bought), ["4.50", "0.50", "0.00"]);
+    assert.deepEqual(await average(scope), [4.5, 4.5]);
+    await closeOrder({ workspaceId: scope.workspaceId, orderId: bought.orderId });
+    assert.deepEqual(await split(scope, bought), ["4.50", "0.00", "0.50"]);
+  });
+
+  test("a replacement that comes with extra pieces shares its cost with them", async () => {
+    const scope = await setup("late-replacement-over");
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "10");
+    await sendBack(scope, bought, "2", true);
+    await addCost(scope, bought, "5");
+    await receive(scope, bought, "5");
+    // 13 pieces for the 45.00 the order cost.
+    assert.equal(await net(scope), 3.4615);
+    assert.deepEqual(await split(scope, bought), ["5.00", "0.00", "0.00"]);
+    await sendBack(scope, bought, "13");
+    assert.deepEqual(await leftAt(scope), [3.4615, 3.4615]);
+  });
+
+  test("the pieces of an over-delivery: the replacement carries what each of them does", async () => {
+    const scope = await setup("late-replacement-spread");
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "20");
+    await sendBack(scope, bought, "4", true);
+    await addCost(scope, bought, "10");
+    assert.deepEqual(await split(scope, bought), ["8.00", "2.00", "0.00"]);
+    await receive(scope, bought, "4");
+    assert.deepEqual(await average(scope), [2.5, 2.5]);
+    assert.deepEqual(await split(scope, bought), ["10.00", "0.00", "0.00"]);
+  });
+
+  test("on an order in a foreign currency the replacement carries the cost at the cost's own rate", async () => {
+    const scope = await setup("late-replacement-currency");
+    await setRate(scope, "XTS", "0.5");
+    const bought = await order(scope, "10", "4", { currency: "XTS" });
+    await receive(scope, bought, "10");
+    await sendBack(scope, bought, "2", true);
+    await setRate(scope, "XTS", "0.8");
+    await addCost(scope, bought, "10");
+    await receive(scope, bought, "2");
+    // 4 XTS at 0.5, and 1 XTS at 0.8.
+    assert.deepEqual(await average(scope), [2.8, 2.8]);
+    const row = await prisma.inventoryEntry.findFirstOrThrow({ where: { partId: scope.partId }, orderBy: { createdAt: "desc" } });
+    assert.deepEqual([Number(row.unitCost), row.costCurrency], [5, "XTS"]);
+  });
+
+  test("undoing the replacement and removing the cost restore the averages exactly", async () => {
+    const scope = await setup("late-replacement-undo");
+    await receive(scope, await order(scope, "3", "1.1111"), "3");
+    const bought = await order(scope, "7", "2.7");
+    await receive(scope, bought, "7");
+    await sendBack(scope, bought, "2", true);
+    const withoutCost = await stock(scope);
+    const cost = await addCost(scope, bought, "3.33");
+    const withCost = [await stock(scope), await split(scope, bought)];
+    const replacement = await receive(scope, bought, "2");
+    await assert.rejects(removeCost(scope, bought, cost.id), /cost-followed-by-receipt/);
+    await undo(scope, bought, replacement);
+    assert.deepEqual([await stock(scope), await split(scope, bought)], withCost);
+    await removeCost(scope, bought, cost.id);
+    assert.deepEqual(await stock(scope), withoutCost);
+    await assertConsistent(scope);
+  });
+
+  test("a replacement received before #736 carried nothing, and the order says so", async () => {
+    const scope = await setup("late-replacement-before");
+    const bought = await order(scope, "10", "4");
+    await receive(scope, bought, "10");
+    await sendBack(scope, bought, "2", true);
+    await addCost(scope, bought, "5");
+    await receive(scope, bought, "2");
+    const { id } = await prisma.inventoryEntry.findFirstOrThrow({ where: { partId: scope.partId }, orderBy: { createdAt: "desc" } });
+    await prisma.inventoryEntry.update({ where: { id }, data: { unitCost: 4, unitCostPrimary: 4, unitGrossCostPrimary: 4 } });
+    await prisma.part.update({ where: { id: scope.partId }, data: { avgNetCostPrimary: 4.4, avgGrossCostPrimary: 4.4 } });
+    await prisma.partConditionCost.updateMany({
+      where: { partId: scope.partId },
+      data: { avgNetCostPrimary: 4.4, avgGrossCostPrimary: 4.4 }
+    });
+    assert.deepEqual(await split(scope, bought), ["4.00", "0.00", "1.00"]);
+    // All ten together leave with exactly what is on them.
+    await sendBack(scope, bought, "10");
+    assert.deepEqual(await leftAt(scope), [4.4, 4.4]);
+  });
+});
+
 describe("costs in another currency (#714)", () => {
   test("before a receipt: kept at their own day's rate, whatever the receipt's is", async () => {
     const scope = await setup("cost-currency");

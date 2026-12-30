@@ -48,7 +48,7 @@ import { readStockStates, storeStockState } from "@/server/inventory/stockState"
 import { allocateCosts, getAllocationBase, hasOwnRate } from "@/server/purchase-orders/costAllocation";
 import { bookLateCost, splitLateCost, takeBackLateCost, type LateCostSplit } from "@/server/purchase-orders/lateCosts";
 import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
-import { getReturnedCosts, type ReturnedCost } from "@/server/purchase-orders/returnedCosts";
+import { getReplacementCosts, type ReturnedCost } from "@/server/purchase-orders/returnedCosts";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
 
 /**
@@ -645,7 +645,9 @@ export async function getPurchaseOrderDetail(
               purchaseOrderReturnId: true,
               quantity: true,
               coveredQuantity: true,
-              inventoryEntry: { select: { condition: true, toLocation: { select: { name: true } } } }
+              inventoryEntry: {
+                select: { condition: true, unitCostPrimary: true, toLocation: { select: { name: true } } }
+              }
             }
           }
         }
@@ -691,7 +693,9 @@ export async function getPurchaseOrderDetail(
               reason: true,
               createdAt: true,
               createdByUser: { select: { name: true } },
-              inventoryEntries: { select: { condition: true, fromLocation: { select: { name: true } } } }
+              inventoryEntries: {
+                select: { condition: true, unitCostPrimary: true, fromLocation: { select: { name: true } } }
+              }
             }
           }
         }
@@ -769,7 +773,7 @@ export async function getPurchaseOrderDetail(
             orderCurrency: order.currency,
             isOpen: order.status === "ORDERED",
             items: order.items,
-            replacements: replacementsByItem,
+            returns,
             receipts: order.receipts
           })
         : null
@@ -2050,7 +2054,7 @@ export async function receiveItems(input: {
       });
     }
     const replacedReturnIds = receipts.flatMap(({ lots }) => lots.flatMap((lot) => lot.returnId ?? []));
-    const returnedCosts = await getReturnedCosts(tx, { workspaceId: input.workspaceId, returnIds: replacedReturnIds });
+    const replacementCosts = await getReplacementCosts(tx, { ...input, returnIds: replacedReturnIds });
 
     // The delivery itself, with what its parts hold and cost before it, so it can be undone (#713).
     const receiptId = await recordReceipt(tx, {
@@ -2113,12 +2117,13 @@ export async function receiveItems(input: {
 
     for (const { orderItem, qty, covered, lots, locationId, condition } of receipts) {
       // One movement for the ordered pieces and one for the replacements of each return, because each
-      // has a cost of its own: a replacement comes in at what the piece it replaces left at (#423).
+      // has a cost of its own: a replacement comes in at what the piece it replaces left at (#423),
+      // with its share of the additional costs added since (#736).
       for (const lot of lots) {
         const cost: ReturnedCost & { rate: ResolvedExchangeRate | null } =
           lot.returnId === null
             ? getOrderedCost(orderItem)
-            : { ...(returnedCosts.get(lot.returnId) ?? NO_COST), rate: null };
+            : { ...(replacementCosts.get(lot.returnId) ?? NO_COST), rate: null };
 
         // An over-delivery spreads the line's cost over every unit received (the owner, 2026-12-16,
         // #408): the units of this receipt that were still outstanding carry their cost, and it is
@@ -2292,7 +2297,8 @@ export async function closeOrder(input: { workspaceId: string; orderId: string }
       where: { purchaseOrderId: input.orderId, partId: { not: null } },
       select: { id: true, partId: true, quantity: true, receivedQuantity: true, undeliveredQuantity: true }
     });
-    const replacementsByItem = sumReplacements(await getOrderReturns(tx, input));
+    const returns = await getOrderReturns(tx, input);
+    const replacementsByItem = sumReplacements(returns);
     const undelivered = items
       .map((item) => ({
         partId: item.partId,
@@ -2303,14 +2309,13 @@ export async function closeOrder(input: { workspaceId: string; orderId: string }
       await tx.part.update({ where: { id: partId }, data: { onOrderQty: { decrement: delta } } });
     }
 
-    await tx.purchaseOrderReturn.updateMany({
-      where: {
-        workspaceId: input.workspaceId,
-        purchaseOrderItem: { purchaseOrderId: input.orderId },
-        awaitedQuantity: { gt: 0 }
-      },
-      data: { awaitedQuantity: 0 }
-    });
+    // What each return gives up now is written down, so that undoing a receipt can bring it back (#737).
+    for (const row of returns.filter((candidate) => candidate.replacement)) {
+      await tx.purchaseOrderReturn.update({
+        where: { id: row.id },
+        data: { awaitedQuantity: 0, givenUpQuantity: row.awaitedQuantity }
+      });
+    }
 
     await tx.purchaseOrder.update({
       where: { id: input.orderId },

@@ -12,14 +12,15 @@ import {
   takesPiecesOut
 } from "@/server/inventory/stockState";
 import { getPartEvents, restorePartAverages } from "@/server/purchase-orders/averageReplay";
-import { allocateCosts, getAllocationBase } from "@/server/purchase-orders/costAllocation";
+import { carriesCostsSinceReturn, getLateShares } from "@/server/purchase-orders/lateShares";
 import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 
 /**
  * Additional costs added after a receipt, such as a customs invoice (the owner, 2026-12-25, #714; ADR
  * 0015): the share of the pieces still in stock raises their average cost, the share of the pieces
- * already used stays only on the order, and pieces received later carry theirs with the receipt.
+ * already used stays only on the order, and pieces received later, replacements too, carry theirs with
+ * the receipt.
  *
  * Everything here runs under the locks of the order and its parts.
  */
@@ -49,7 +50,13 @@ export async function bookLateCost(
     select: orderItemSelect
   });
   const returns = await getOrderReturns(tx, input);
-  const perPiece = allocateCosts(getAllocationBase(items, input.orderCurrency), [cost]);
+  const lateShares = getLateShares({
+    currency: input.orderCurrency,
+    items,
+    costs: [cost],
+    replacements: sumReplacements(returns),
+    receiptLines: []
+  });
 
   const partIds = [...new Set(items.flatMap((item) => item.partId ?? []))];
   const states = await readStockStates(tx, { workspaceId, partIds });
@@ -60,16 +67,12 @@ export async function bookLateCost(
     const free = { ...state.onHand };
     const shares = [];
     for (const item of items.filter((candidate) => candidate.partId === partId)) {
-      const net = perPiece.net.get(item.id) ?? ZERO;
-      const netPrimary = perPiece.netPrimary.get(item.id) ?? ZERO;
+      const [{ present }] = lateShares.get(item.id)!;
+      // Pieces sent back are not there; the replacement still to come brings its share along.
       const own = returns.filter((row) => row.purchaseOrderItemId === item.id);
-      // A replacement came in at what the piece it replaces left at, and stands for that piece.
-      const received = item.receivedQuantity.minus(sumOf(own.map((row) => row.replacedQuantity)));
       const kept = item.receivedQuantity.minus(sumOf(own.map((row) => row.quantity)));
-      if (!received.greaterThan(0) || !kept.greaterThan(0) || (net.isZero() && netPrimary.isZero())) continue;
+      if (!kept.greaterThan(0) || (present.unitCost.isZero() && present.unitCostPrimary.isZero())) continue;
 
-      // An over-delivery shares what the ordered pieces carry, as at the receipt (#408).
-      const spread = Prisma.Decimal.min(received, item.quantity).div(received);
       const placed = await placePieces(tx, { workspaceId, itemId: item.id, partId, kept, free, isCosted });
       for (const [condition, quantity] of placed) {
         shares.push({
@@ -79,9 +82,7 @@ export async function bookLateCost(
           partId,
           condition,
           quantity,
-          unitCost: net.mul(spread).toDecimalPlaces(10),
-          unitCostPrimary: netPrimary.mul(spread).toDecimalPlaces(10),
-          unitGrossCostPrimary: (perPiece.grossPrimary.get(item.id) ?? ZERO).mul(spread).toDecimalPlaces(10)
+          ...present
         });
       }
     }
@@ -210,16 +211,15 @@ export type LateCostSplit = {
   inStock: string;
   /** Waits for pieces still to be received. */
   awaitingReceipt: string;
-  /** Only on the order: used, returned or undelivered pieces, and items that are not in stock. */
+  /**
+   * Only on the order: used and undelivered pieces, returned ones that nothing replaces, and items that
+   * are not in stock.
+   */
   onOrderOnly: string;
 };
 
 export function splitLateCost(input: {
-  cost: {
-    amount: Prisma.Decimal;
-    grossAmount: Prisma.Decimal | null;
-    amountPrimary: Prisma.Decimal | null;
-    grossAmountPrimary: Prisma.Decimal | null;
+  cost: Parameters<typeof getLateShares>[0]["costs"][number] & {
     addedAfterReceiptAt: Date;
     shares: Array<{ quantity: Prisma.Decimal; unitCostPrimary: Prisma.Decimal }>;
   };
@@ -227,31 +227,61 @@ export function splitLateCost(input: {
   /** Whether the order still waits for anything. */
   isOpen: boolean;
   items: Array<Prisma.PurchaseOrderItemGetPayload<{ select: typeof orderItemSelect }>>;
-  replacements: ReturnType<typeof sumReplacements>;
+  returns: Array<{
+    id: string;
+    purchaseOrderItemId: string;
+    awaitedQuantity: Prisma.Decimal;
+    replacedQuantity: Prisma.Decimal;
+    createdAt: Date;
+    /** The movement that took the pieces out; none for a free-text item. */
+    inventoryEntries: Array<{ unitCostPrimary: Prisma.Decimal | null }>;
+  }>;
   receipts: Array<{
     createdAt: Date;
     undoneAt: Date | null;
-    lines: Array<{ purchaseOrderItemId: string; purchaseOrderReturnId: string | null; coveredQuantity: Prisma.Decimal }>;
+    lines: Array<{
+      purchaseOrderItemId: string;
+      purchaseOrderReturnId: string | null;
+      quantity: Prisma.Decimal;
+      coveredQuantity: Prisma.Decimal;
+      inventoryEntry: { unitCostPrimary: Prisma.Decimal | null } | null;
+    }>;
   }>;
 }): LateCostSplit {
-  const { cost, items } = input;
+  const { cost, items, returns } = input;
   const total = cost.amountPrimary ?? cost.amount;
-  const perPiece = allocateCosts(getAllocationBase(items, input.orderCurrency), [cost]).netPrimary;
-  const receivedSince = input.receipts
-    .filter((receipt) => receipt.undoneAt === null && receipt.createdAt > cost.addedAfterReceiptAt)
-    .flatMap((receipt) => receipt.lines)
-    .filter((line) => line.purchaseOrderReturnId === null);
+  const replacements = sumReplacements(returns);
+  const receiptLines = input.receipts
+    .filter((receipt) => receipt.undoneAt === null)
+    .flatMap((receipt) => receipt.lines.map((line) => ({ ...line, receipt })));
+  const lateShares = getLateShares({ currency: input.orderCurrency, items, costs: [cost], replacements, receiptLines });
+  // Pieces that were away when the cost was added; those sent back later had their share.
+  const awayThen = new Map(returns.filter((row) => row.createdAt < cost.addedAfterReceiptAt).map((row) => [row.id, row]));
 
   let inStock = sumOf(cost.shares.map((share) => share.unitCostPrimary.mul(share.quantity)));
   let awaiting = ZERO;
   for (const item of items) {
-    const share = perPiece.get(item.id);
-    if (!share || item.partId === null) continue;
-    const covered = receivedSince.filter((line) => line.purchaseOrderItemId === item.id).map((line) => line.coveredQuantity);
-    inStock = inStock.plus(share.mul(sumOf(covered)));
-    if (input.isOpen) {
-      awaiting = awaiting.plus(share.mul(getItemOutstanding(item, input.replacements.get(item.id)).ordered));
+    if (item.partId === null) continue;
+    const [{ ordered, present }] = lateShares.get(item.id)!;
+    for (const line of receiptLines) {
+      if (line.purchaseOrderItemId !== item.id || line.receipt.createdAt <= cost.addedAfterReceiptAt) continue;
+      if (line.purchaseOrderReturnId === null) {
+        inStock = inStock.plus(ordered.unitCostPrimary.mul(line.coveredQuantity));
+        continue;
+      }
+      const replaced = awayThen.get(line.purchaseOrderReturnId);
+      const cameAt = { ...line, unitCostPrimary: line.inventoryEntry?.unitCostPrimary ?? null };
+      if (replaced && carriesCostsSinceReturn(cameAt, replaced.inventoryEntries[0]?.unitCostPrimary)) {
+        inStock = inStock.plus(present.unitCostPrimary.mul(line.coveredQuantity));
+      }
     }
+    if (!input.isOpen) continue;
+    const awaited = sumOf(
+      [...awayThen.values()].filter((row) => row.purchaseOrderItemId === item.id).map((row) => row.awaitedQuantity)
+    );
+    awaiting = awaiting
+      .plus(ordered.unitCostPrimary.mul(getItemOutstanding(item, replacements.get(item.id)).ordered))
+      .plus(present.unitCostPrimary.mul(awaited));
   }
   const inStockShown = Prisma.Decimal.min(inStock.toDecimalPlaces(2), total);
   const awaitingShown = Prisma.Decimal.min(awaiting.toDecimalPlaces(2), total.minus(inStockShown));

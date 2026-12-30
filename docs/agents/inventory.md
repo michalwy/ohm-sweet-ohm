@@ -32,7 +32,7 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   leaves at what the pieces came in at (`purchaseOrderReturnId`, `getReceivedCost`). What an order
   item still waits for is `getItemOutstanding` (`orderProgress.ts`), or `outstandingQuantity` on the
   order detail, never ordered minus received: a replacement is on order again after its item was
-  received in full.
+  received in full. What closing an order gave up is on the return (`givenUpQuantity`, #737).
 - Undoing a receipt (ADR 0052, #713) works the averages out again from the state before the delivery,
   through the movements since (`stockState.ts`, `applyMovement`). A change to how a movement moves an
   average goes into `getChangedConditionCosts`, which both use; a new way to change an average
@@ -40,7 +40,8 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   leaves out the undone ones (`undoneByEntry: { is: null }`).
 - An additional cost added after a receipt (ADR 0015, #714) is the only thing that changes an average
   without a movement (`lateCosts.ts`): it takes the locks of the order and its parts, and writes the
-  part's state before it so that it can be taken back.
+  part's state before it so that it can be taken back. What a piece carries of it, at the time or when
+  it comes later, is `getLateShares` (`lateShares.ts`, #736).
 - Which stock covers which BOM line (#735, ADR 0024) is decided in one place,
   `src/lib/stockMatching.ts`, for the shortage analysis and the pre-fill of a new build. Neither
   serves lines from stock on its own: a second way would make the two disagree.

@@ -116,7 +116,7 @@ const NUMBER_COLUMNS: ReadonlyArray<{
   },
   {
     table: "PurchaseOrderReturn",
-    columns: ["quantity", "awaitedQuantity", "replacedQuantity"],
+    columns: ["quantity", "awaitedQuantity", "replacedQuantity", "givenUpQuantity"],
     workspace: 't."workspaceId"'
   },
   {

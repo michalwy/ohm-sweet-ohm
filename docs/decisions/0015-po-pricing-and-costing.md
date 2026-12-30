@@ -349,8 +349,8 @@ locked. A statement marked **(reading)** is this ADR's own and the owner can cha
   previous release cannot read. `PurchaseOrderCostShare` says how much went onto how many pieces of
   which item and condition; `PurchaseOrderCostPart` keeps the part's state before it, as a receipt does
   (ADR 0052).
-- **A return** of such pieces takes their share out again: `getReceivedCost` counts it. A replacement
-  still awaited when the cost was added comes in at what its piece left at, without a share (reading).
+- **A return** of such pieces takes their share out again: `getReceivedCost` counts it. How the two meet
+  is in the amendment of 2026-12-30 (#736).
 - **It can be removed, not edited (reading)**, while nothing of a part it raised was taken out of stock
   and nothing more of the order was received. The averages are worked out again from the state before it
   (`averageReplay.ts`), which receipts and later costs of other orders go through too. Undoing a receipt
@@ -365,3 +365,22 @@ locked. A statement marked **(reading)** is this ADR's own and the owner can cha
   spreading the whole cost over the pieces left, which would make the last ones carry the used ones'.
 - **While both releases run**, the previous one refuses a cost after a receipt as before, and receives
   an order with a cost in another currency at the receipt's rate instead of the cost's own.
+
+## 2026-12-30: a cost after a receipt, returns and replacements (#736)
+
+Two of the owner's decisions of 2026-12-25 meet here: a returned piece leaves at what it came in at
+(#423), and a later cost is on the pieces that were in stock when it was added (#714).
+
+- **A returned piece takes its whole share of the cost along.** The share used to be divided over every
+  piece received, used ones included, so too much of it stayed on the rest. `getReceivedCost`
+  (`returnedCosts.ts`) now goes through the item's receipts, returns and later costs in order, and keeps
+  what each cost put on some of the pieces apart from the average they came in at. Pieces are not told
+  apart, so those that carry a cost go back first, and together they never take more than was put there.
+- **A replacement awaited when the cost was added carries its share when it comes**, as an ordered piece
+  received later does. Until then the order shows the share as awaiting receipt, and once the
+  replacement is given up, as only on the order. The average is then the same whether the cost, the
+  return or the replacement was entered first. This replaces the reading of 2026-12-25 that it came in
+  without a share.
+- **What was booked before stays as it was.** A replacement received without its share is recognised by
+  its movement's cost, the order goes on showing that share as only on the order, and a later return
+  takes out what is really on the pieces.

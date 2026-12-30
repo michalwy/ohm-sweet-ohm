@@ -246,8 +246,9 @@ async function putAveragesBack(
 
 /**
  * The order waits for the delivery again. One that was received in full or closed since is open again
- * and waits for everything it has not received; pieces it had dropped before a return opened it stay
- * dropped (`undeliveredQuantity`, ADR 0050).
+ * and waits for everything it has not received, replacements that closing it gave up among it. What an
+ * earlier closing dropped, before a return opened the order again, stays dropped (`undeliveredQuantity`
+ * and `givenUpQuantity`, ADR 0050).
  */
 async function putOrderBack(
   tx: Prisma.TransactionClient,
@@ -261,20 +262,29 @@ async function putOrderBack(
   const returns = await getOrderReturns(tx, order);
   const outstandingBefore = getOutstandingByItem(items, returns, order.status === "ORDERED");
 
-  // Closing the order gave up every replacement still awaited. It is open again as if it had not been.
-  const droppedByClosing =
-    order.status === "CLOSED" && items.every((item) => item.undeliveredQuantity.isZero());
+  // An order closed before #737 does not say what that gave up. All that was not replaced, unless it had
+  // been closed short before: then it cannot be told apart, and only this delivery is awaited again.
+  const closedOnce = items.every((item) => item.undeliveredQuantity.isZero());
+  const getGivenUp = (row: (typeof returns)[number]) => {
+    if (order.status !== "CLOSED" || !row.replacement) return new Prisma.Decimal(0);
+    const notReplaced = row.quantity.minus(row.replacedQuantity).minus(row.awaitedQuantity);
+    if (row.givenUpQuantity === null) return closedOnce ? notReplaced : new Prisma.Decimal(0);
+    return Prisma.Decimal.min(row.givenUpQuantity, notReplaced);
+  };
   const returnsAfter = [];
   for (const row of returns) {
     const received = sumOf(
       receipt.lines.filter((line) => line.purchaseOrderReturnId === row.id).map((line) => line.coveredQuantity)
     );
     const replacedQuantity = row.replacedQuantity.minus(received);
-    const awaitedQuantity =
-      droppedByClosing && row.replacement ? row.quantity.minus(replacedQuantity) : row.awaitedQuantity.plus(received);
+    const givenUp = getGivenUp(row);
+    const awaitedQuantity = row.awaitedQuantity.plus(received).plus(givenUp);
     returnsAfter.push({ ...row, replacedQuantity, awaitedQuantity });
-    if (awaitedQuantity.equals(row.awaitedQuantity) && received.isZero()) continue;
-    await tx.purchaseOrderReturn.update({ where: { id: row.id }, data: { replacedQuantity, awaitedQuantity } });
+    if (givenUp.isZero() && received.isZero()) continue;
+    await tx.purchaseOrderReturn.update({
+      where: { id: row.id },
+      data: { replacedQuantity, awaitedQuantity, givenUpQuantity: null }
+    });
   }
 
   const itemsAfter = [];
