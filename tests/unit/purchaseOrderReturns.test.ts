@@ -5,10 +5,12 @@ import { getReturnSources, getReturnState, returnableQuantity } from "../../src/
 
 describe("what the return dialog offers (#423)", () => {
   test("no more can be returned than was received and not returned yet", () => {
-    assert.equal(returnableQuantity({ receivedQuantity: "10", returnedQuantity: "0" }), "10");
-    assert.equal(returnableQuantity({ receivedQuantity: "2.5", returnedQuantity: "0.75" }), "1.75");
-    assert.equal(returnableQuantity({ receivedQuantity: "3", returnedQuantity: "3" }), "0");
-    assert.equal(returnableQuantity({ receivedQuantity: "0", returnedQuantity: "0" }), "0");
+    assert.equal(returnableQuantity({ receivedQuantity: "10", returnedQuantity: "0", goneQuantity: "0" }), "10");
+    assert.equal(returnableQuantity({ receivedQuantity: "2.5", returnedQuantity: "0.75", goneQuantity: "0" }), "1.75");
+    assert.equal(returnableQuantity({ receivedQuantity: "3", returnedQuantity: "3", goneQuantity: "0" }), "0");
+    assert.equal(returnableQuantity({ receivedQuantity: "0", returnedQuantity: "0", goneQuantity: "0" }), "0");
+    assert.equal(returnableQuantity({ receivedQuantity: "10", returnedQuantity: "1", goneQuantity: "7" }), "2");
+    assert.equal(returnableQuantity({ receivedQuantity: "10", returnedQuantity: "0", goneQuantity: "10" }), "0");
   });
 
   test("pieces are taken from where some are free, named by full path", () => {

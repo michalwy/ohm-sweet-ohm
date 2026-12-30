@@ -18,6 +18,8 @@ export type PurchaseOrderReceiptsCopy = {
   /** `{location}` and `{condition}` are filled in. */
   lineTarget: string;
   lineReplacement: string;
+  /** `{quantity}` is filled in; said of pieces that were gone when they were entered (#789). */
+  lineGone: string;
 } & UndoCopy;
 
 /** What the order received, delivery by delivery, each with **Undo** (#713, ADR 0052). */
@@ -58,6 +60,7 @@ export function PurchaseOrderReceipts({
             .replace("{location}", () => line.locationName ?? "")
             .replace("{condition}", STOCK_CONDITION_LABELS[line.condition])
         : null,
+      line.goneQuantity === "0" ? null : copy.lineGone.replace("{quantity}", line.goneQuantity),
       line.replacement ? copy.lineReplacement : null
     ]
       .filter(Boolean)

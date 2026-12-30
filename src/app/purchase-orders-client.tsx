@@ -569,6 +569,10 @@ type Copy = PartLifecycleCopy & {
   receiptRateHelp: string;
   receivedDate: string;
   receivedDateHelp: string;
+  goneQty: string;
+  goneHelp: string;
+  goneInvalid: string;
+  inStockNow: string;
   receivedDateRequired: string;
   receivedDateInFuture: string;
   receivedDateBeforeOrder: string;
@@ -615,7 +619,18 @@ type PurchaseOrdersClientProps = {
   workspaceDefaultLocationId?: string | null;
 };
 
-type ReceiveRowState = { quantity: string; locationId: string | null; condition: StockCondition };
+type ReceiveRowState = {
+  quantity: string;
+  /** How many of them are no longer there (#789); counts only once the received date is in the past. */
+  gone: string;
+  locationId: string | null;
+  condition: StockCondition;
+};
+
+const NO_RECEIVE_ROW: ReceiveRowState = { quantity: "", gone: "", locationId: null, condition: RECEIVED_CONDITION };
+
+/** Whether every piece of a line is gone, so that none needs a location. */
+const isAllGone = (row: ReceiveRowState) => row.gone.trim() !== "" && Number(row.gone) === Number(row.quantity);
 
 function SupplierFilterControl({
   value,
@@ -1336,6 +1351,7 @@ export function PurchaseOrdersClient({
         // inventory effect and gets none.
         rows.set(item.id, {
           quantity: remaining,
+          gone: "",
           locationId:
             item.partId === null
               ? ""
@@ -1356,6 +1372,8 @@ export function PurchaseOrdersClient({
     setReceiveMissingLocationIds(new Set());
     setDialogFormKey((k) => k + 1);
     setReceiveDialogOpen(true);
+    // What is in stock now is shown beside the pieces that are gone (#789).
+    refreshDetail(detail.id);
     window.requestAnimationFrame(() => openDialog(receiveDialogRef.current));
   }
 
@@ -1546,6 +1564,7 @@ export function PurchaseOrdersClient({
     const itemsToReceive: Array<{
       itemId: string;
       quantity: string;
+      goneQuantity: string | null;
       locationId: string | null;
       condition: StockCondition | null;
     }> = [];
@@ -1555,11 +1574,13 @@ export function PurchaseOrdersClient({
       if (!row.quantity.trim() || Number(row.quantity) <= 0) continue;
       const item = unreceived.find((i) => i.id === itemId);
       const isNonInventory = item?.partId === null || item?.partId === undefined;
-      if (!isNonInventory && !row.locationId) { missingLocations.add(itemId); continue; }
+      const gone = !isNonInventory && showGone ? row.gone.trim() : "";
+      if (!isNonInventory && !row.locationId && !(gone && isAllGone(row))) { missingLocations.add(itemId); continue; }
       itemsToReceive.push({
         itemId,
         quantity: row.quantity,
-        locationId: row.locationId ?? null,
+        goneQuantity: gone || null,
+        locationId: row.locationId || null,
         condition: isNonInventory ? null : row.condition
       });
     }
@@ -1600,6 +1621,8 @@ export function PurchaseOrdersClient({
   const detail = orderDetail as PurchaseOrderDetail | null | undefined;
   /** The day typed in the receive window that has a rate to show: not today's, and one the server takes. */
   const receiptRateDay = receivedDate.value === receivedDate.prefilled ? null : orderDateFieldDay(receivedDate.value);
+  /** Pieces of a past delivery can be gone by now (#789). Field texts compare as the times they stand for. */
+  const showGone = receivedDate.value !== "" && receivedDate.value < receivedDate.prefilled;
   const receiptRateQuery = useQuery({
     queryKey: ["purchase-orders", workspaceSlug, "receipt-rate", detail?.currency, primaryCurrency, receiptRateDay],
     enabled:
@@ -2884,6 +2907,24 @@ export function PurchaseOrdersClient({
               !detail.items.some((item) => item.unitPrice !== null) ? (
                 <p className="text-sm text-amber-700">{copy.additionalCostsUnallocatedNotice}</p>
               ) : null}
+              <div className="grid justify-items-start gap-1">
+                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-received-at">
+                  {copy.receivedDate}
+                </label>
+                <input
+                  id="po-received-at"
+                  type="datetime-local"
+                  aria-describedby="po-received-at-help"
+                  value={receivedDate.value}
+                  onChange={(e) => {
+                    setReceivedDate({ ...receivedDate, value: e.target.value });
+                    setReceiveFormErrors({});
+                  }}
+                  className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                />
+                <p id="po-received-at-help" className="text-xs text-[var(--color-text-muted)]">{copy.receivedDateHelp}</p>
+                {showGone ? <p className="text-xs text-[var(--color-text-muted)]">{copy.goneHelp}</p> : null}
+              </div>
               {assignableLocations.length === 0 ? (
                 <p className="text-sm text-amber-700">{copy.noLocations}</p>
               ) : (
@@ -2894,17 +2935,16 @@ export function PurchaseOrdersClient({
                         <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.part}</th>
                         <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.remaining}</th>
                         <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.receivedQty}</th>
+                        {showGone ? (
+                          <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.goneQty}</th>
+                        ) : null}
                         <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.condition}</th>
                         <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.location}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {unreceived.map((item) => {
-                        const row = receiveRows.get(item.id) ?? {
-                          quantity: "",
-                          locationId: null,
-                          condition: RECEIVED_CONDITION
-                        };
+                        const row = receiveRows.get(item.id) ?? NO_RECEIVE_ROW;
                         const remaining = item.outstandingQuantity;
                         const extra = overDeliveredQuantity(row.quantity, remaining);
                         const isNonInventory = item.partId === null;
@@ -2944,6 +2984,30 @@ export function PurchaseOrdersClient({
                                 </p>
                               ) : null}
                             </td>
+                            {showGone ? (
+                              <td className="px-3 py-2">
+                                {isNonInventory ? null : (
+                                  <>
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      aria-label={`${copy.goneQty}: ${item.partCatalogNumber}`}
+                                      aria-describedby={`receive-stock-${item.id}`}
+                                      value={row.gone}
+                                      onChange={(e) => setReceiveRows((prev) => {
+                                        const next = new Map(prev);
+                                        next.set(item.id, { ...row, gone: e.target.value });
+                                        return next;
+                                      })}
+                                      className="w-24 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                                    />
+                                    <p id={`receive-stock-${item.id}`} className="mt-1 text-xs text-[var(--color-text-muted)]">
+                                      {copy.inStockNow.replace("{quantity}", item.partCurrentStock ?? "0")}
+                                    </p>
+                                  </>
+                                )}
+                              </td>
+                            ) : null}
                             <td className="px-3 py-2">
                               {isNonInventory ? null : (
                                 <StockConditionSelect
@@ -2993,23 +3057,6 @@ export function PurchaseOrdersClient({
                   </table>
                 </div>
               )}
-              <div className="grid justify-items-start gap-1">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-received-at">
-                  {copy.receivedDate}
-                </label>
-                <input
-                  id="po-received-at"
-                  type="datetime-local"
-                  aria-describedby="po-received-at-help"
-                  value={receivedDate.value}
-                  onChange={(e) => {
-                    setReceivedDate({ ...receivedDate, value: e.target.value });
-                    setReceiveFormErrors({});
-                  }}
-                  className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                />
-                <p id="po-received-at-help" className="text-xs text-[var(--color-text-muted)]">{copy.receivedDateHelp}</p>
-              </div>
             </DialogBody>
             {detail?.currency && detail.currency !== primaryCurrency ? (
               <div className="grid gap-1 px-6 pb-2">
@@ -3456,5 +3503,6 @@ function getErrorMsg(copy: Copy, error: string) {
   if (error === "invalid-received-date-in-future") return copy.receivedDateInFuture;
   if (error === "invalid-received-date-before-order") return copy.receivedDateBeforeOrder;
   if (error === "invalid-rate-date-in-future") return copy.rateDateInFuture;
+  if (error === "invalid-gone-quantity") return copy.goneInvalid;
   return copy.invalidInput;
 }

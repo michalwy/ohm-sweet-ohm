@@ -453,6 +453,7 @@ type ReceiveRow = {
   received: string;
   open: string;
   quantity: string;
+  gone: string;
   locationId: string | null;
   selected: boolean;
 };
@@ -619,6 +620,27 @@ describe("MCP App purchase order receiving view (#356)", () => {
     assert.equal(dated("2024-03-05T10:30").arguments?.receivedAt, new Date(2024, 2, 5, 10, 30).toISOString());
     assert.equal("receivedAt" in (dated("").arguments ?? {}), false);
     assert.equal(dated("yesterday").ok, false);
+  });
+
+  test("of a past delivery, pieces can be gone, and need no location when all of them are (#789)", () => {
+    const [row] = view.openRows(order);
+    const send = (change: Partial<ReceiveRow>, receivedAt = "2024-03-05T10:30") =>
+      plain(view.receiveArguments({ orderId: "order", row: { ...row, quantity: "4", ...change }, receivedAt })) as {
+        ok: boolean;
+        arguments?: { items: unknown[] };
+      };
+
+    assert.deepEqual(send({ gone: "3", locationId: "drawer" }).arguments?.items, [
+      { itemId: "a", quantity: "4", goneQuantity: "3", locationId: "drawer" }
+    ]);
+    assert.deepEqual(send({ gone: "4.0" }).arguments?.items, [{ itemId: "a", quantity: "4", goneQuantity: "4.0", locationId: null }]);
+    assert.equal(send({ gone: "3" }).ok, false, "one comes in, and has to go somewhere");
+    assert.equal(send({ gone: "5", locationId: "drawer" }).ok, false);
+    assert.equal(send({ gone: "-1", locationId: "drawer" }).ok, false);
+    // Without a past date the field is not shown, so what was typed there before is not sent.
+    assert.deepEqual(send({ gone: "3", locationId: "drawer" }, "").arguments?.items, [
+      { itemId: "a", quantity: "4", locationId: "drawer" }
+    ]);
   });
 
   test("more than is open is flagged as an over-delivery, which the tool allows", () => {

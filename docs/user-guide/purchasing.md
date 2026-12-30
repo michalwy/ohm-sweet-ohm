@@ -266,10 +266,20 @@ To enter the invoices of past months or years, give each order the day it was re
 1. Create the order and add its items and additional costs as usual. In a foreign currency this works also when there is no exchange rate for today.
 2. Click **Mark as ordered** and set the order date to the day on the invoice.
 3. Click **Receive items** and set the **Received date** to the day the delivery arrived.
+4. Under **No longer in stock** enter, for each line, how many of the pieces are not there any more. When all of them are gone, the line needs no location.
+5. Save, and go on with the next purchase.
 
 The order then stands on that day in the order list and in the part's purchase history, and its amounts in your primary currency are worked out at that day's exchange rate. When there is no rate for that day, OSO asks you for it, naming the day. The delivery stands on its own day on the order and in the part's movement history, where OSO also says when you entered it, and its cost is converted at the rate of that day.
 
 **What a past delivery does to the average cost.** The average changes from the moment you enter it, and what was already used keeps its cost. Example: 10 pieces came in March at 4.00 and 6 of them went into a build in June. In December you enter an invoice of two years ago, 10 pieces at 1.00. The 14 pieces in stock are now worth 26.00, an average of 1.8571, and the build still costs 24.00: together the 50.00 you paid. Had you entered the old invoice first, the build would have taken pieces at 2.50.
+
+**Pieces that are no longer there.** They count as received: the order is complete and the purchase is in the part's history. But they change neither the stock nor the average cost, and what they cost stays only on the order. Example: 4 pieces are in stock at 4.00, and you enter an old invoice of 10 pieces at 1.00. With all 10 gone, there are still 4 at 4.00. With 7 gone, 3 come in, and there are 7 at 2.7143. Taking the gone pieces out afterwards with an adjustment would leave their old price in the average.
+
+- An additional cost is spread over all pieces ordered, as always; the share of the gone ones stays on the order, also of a cost that comes later.
+- Gone pieces cannot be returned to the supplier.
+- The order's list of receipts shows both numbers, and such a receipt can be [undone](#undoing-a-receipt) as any other. A line that brought nothing into stock can be undone whatever was used since.
+
+**Pieces you have already counted in by hand.** Do not add them a second time. When they were entered without a cost, receive the whole invoice and then correct the count: 40 pieces counted in by hand, 100 received at 3.00 and the count set back to 40 give 40 pieces at 3.00, because [the first known cost](inventory.md#what-a-movement-costs) prices the whole stock. When they already have a cost, enter the pieces of this invoice that you counted in before as **No longer in stock**, so that only the others come in.
 
 - The date can be any earlier day, but not a later one than today.
 - A generated order number carries the year in which you enter the order. Type another number when you create the order if you want the year of the purchase.
@@ -277,7 +287,7 @@ The order then stands on that day in the order list and in the part's purchase h
 - The received date can be neither in the future nor before the day the order was placed. The order's own **Received** date is the day of its latest delivery, also when you enter the deliveries in another order.
 - A received date cannot be edited afterwards: [undo the receipt](#undoing-a-receipt) and receive again.
 - Returns, builds and stock-takes always take today's date.
-- Through the REST API and MCP, send the dates as `orderedAt` (`2024-03-05T12:00:00Z`) when marking the order as ordered and `receivedAt` when receiving, with your `timeZone` if the day should be judged there and not in UTC.
+- Through the REST API and MCP, send the dates as `orderedAt` (`2024-03-05T12:00:00Z`) when marking the order as ordered and `receivedAt` when receiving, and the pieces that are gone as an item's `goneQuantity`, with your `timeZone` if the day should be judged there and not in UTC.
 
 ### Once Anything Is Received
 
@@ -319,7 +329,8 @@ When parts arrive:
 2. For each item, enter the quantity received and choose a destination storage location using the tree picker. If the part has a default location set, the picker is pre-filled with that location; a part without one gets the [workspace default location](inventory.md#workspace-default-location), if set. The picker shows your full location hierarchy — click the arrow to expand a node, or type in the search box to filter by name.
 3. The pieces are booked as **New**; choose another [condition](inventory.md#condition-of-stock) for a line that brings used, NOS or salvaged ones.
 4. The **Received date** is filled in with now. Change it when the delivery arrived on an earlier day ([Entering Past Purchases](#entering-past-purchases)); in a foreign currency the rate of that day applies.
-5. Save.
+5. When the received date is in the past, each line also has **No longer in stock**: how many of the pieces are not there any more. Beside it you see how many of the part are in stock now.
+6. Save.
 
 With Claude connected to OSO, an order can also be received in the conversation, in a form like this dialog ([Receiving a purchase order in the conversation](api-and-mcp.md#receiving-a-purchase-order-in-the-conversation)).
 

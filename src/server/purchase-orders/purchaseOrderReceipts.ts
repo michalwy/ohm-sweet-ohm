@@ -79,6 +79,7 @@ const receiptSelect = {
     select: {
       quantity: true,
       coveredQuantity: true,
+      goneQuantity: true,
       purchaseOrderReturnId: true,
       purchaseOrderItem: {
         select: { id: true, partId: true, description: true, part: { select: { catalogNumber: true } } }
@@ -107,10 +108,15 @@ type ReceiptItem = Receipt["lines"][number]["purchaseOrderItem"];
 /** How a refusal names an order item. */
 const itemName = (item: ReceiptItem) => item.part?.catalogNumber ?? item.description ?? "";
 
-/** The lines that brought pieces into stock; a free-text item brings none. */
+/** Whether a line brought nothing in: a free-text item's, or one whose pieces were all gone (#789). */
+const broughtNothing = ({ purchaseOrderItem, quantity, goneQuantity }: Receipt["lines"][number]) =>
+  purchaseOrderItem.partId === null || goneQuantity.equals(quantity);
+
+/** The lines that brought pieces into stock. */
 function stockLines(receipt: Receipt) {
-  return receipt.lines.flatMap(({ inventoryEntry, purchaseOrderItem }) => {
-    if (purchaseOrderItem.partId === null) return [];
+  return receipt.lines.flatMap((line) => {
+    const { inventoryEntry, purchaseOrderItem } = line;
+    if (purchaseOrderItem.partId === null || broughtNothing(line)) return [];
     if (!inventoryEntry?.toLocationId) {
       throw new UndoRefusedError("receipt-cannot-be-undone", { item: itemName(purchaseOrderItem) });
     }
@@ -143,8 +149,12 @@ async function assertItemsUntouchedSince(tx: Prisma.TransactionClient, workspace
     throw new UndoRefusedError("receipt-followed-by-receipt", { item: nameOf(receivedAgain.purchaseOrderItemId) });
   }
 
+  // Pieces that never came into stock are not the ones sent back (#789).
+  const inStockIds = receipt.lines
+    .filter((line) => !line.goneQuantity.equals(line.quantity))
+    .map((line) => line.purchaseOrderItem.id);
   const sentBack = await tx.purchaseOrderReturn.findFirst({
-    where: { workspaceId, purchaseOrderItemId: { in: itemIds }, createdAt: later, undoneAt: null },
+    where: { workspaceId, purchaseOrderItemId: { in: inStockIds }, createdAt: later, undoneAt: null },
     select: { purchaseOrderItemId: true }
   });
   if (sentBack) throw new UndoRefusedError("receipt-pieces-used", { item: nameOf(sentBack.purchaseOrderItemId) });

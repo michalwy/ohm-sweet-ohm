@@ -1557,7 +1557,11 @@ model PurchaseOrderReceiptLine {
   quantity              Decimal
   /// How many of them the order waited for; the rest is an over-delivery (#408).
   coveredQuantity       Decimal
-  /// The movement that brought them into stock; null for a free-text item.
+  /// How many of them were no longer there when an old delivery was entered (#789): part of what was
+  /// received, but not of what came into stock.
+  goneQuantity          Decimal @default(0)
+  /// The movement that brought them into stock, less the ones that are gone; null for a free-text item
+  /// and when all of them are gone.
   inventoryEntryId      String? @unique
 
   workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

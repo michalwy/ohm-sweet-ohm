@@ -51,6 +51,7 @@ export async function couldUndoBringBackFraction(
           purchaseOrderReturnId: true,
           quantity: true,
           coveredQuantity: true,
+          goneQuantity: true,
           purchaseOrderItem: { select: { partId: true } },
           inventoryEntry: { select: { id: true, createdAt: true } }
         }
@@ -87,6 +88,7 @@ type Receipt = {
     purchaseOrderReturnId: string | null;
     quantity: Prisma.Decimal;
     coveredQuantity: Prisma.Decimal;
+    goneQuantity: Prisma.Decimal;
     purchaseOrderItem: { partId: string | null };
     inventoryEntry: { id: string; createdAt: Date } | null;
   }>;
@@ -103,7 +105,7 @@ const sum = (values: Prisma.Decimal[]) => values.reduce((total, value) => total.
 function bringsFraction(receipt: Receipt, partId: string): boolean {
   const fraction = (value: Prisma.Decimal) => !value.isInteger();
   const own = receipt.lines.filter((line) => line.purchaseOrderItem.partId === partId);
-  if (own.some((line) => fraction(line.quantity) || fraction(line.coveredQuantity))) return true;
+  if (own.some((line) => [line.quantity, line.coveredQuantity, line.goneQuantity].some(fraction))) return true;
 
   return receipt.purchaseOrder.items.some((item) => {
     const lines = receipt.lines.filter((line) => line.purchaseOrderItemId === item.id);
@@ -128,10 +130,12 @@ function bringsFraction(receipt: Receipt, partId: string): boolean {
  * other refusals pass again once something else is undone or moved back.
  */
 async function canStillBeUndone(tx: Prisma.TransactionClient, workspaceId: string, receipt: Receipt): Promise<boolean> {
+  // For a line whose pieces were all gone, nothing that left stock since matters (#789).
+  const lines = receipt.lines.filter((line) => !line.goneQuantity.equals(line.quantity));
   const sentBack = await tx.purchaseOrderReturn.findFirst({
     where: {
       workspaceId,
-      purchaseOrderItemId: { in: receipt.lines.map((line) => line.purchaseOrderItemId) },
+      purchaseOrderItemId: { in: lines.map((line) => line.purchaseOrderItemId) },
       createdAt: { gt: receipt.createdAt },
       orderBefore: { equals: Prisma.DbNull }
     },
@@ -139,9 +143,9 @@ async function canStillBeUndone(tx: Prisma.TransactionClient, workspaceId: strin
   });
   if (sentBack) return false;
 
-  const partIds = new Set(receipt.lines.flatMap((line) => line.purchaseOrderItem.partId ?? []));
+  const partIds = new Set(lines.flatMap((line) => line.purchaseOrderItem.partId ?? []));
   for (const partId of partIds) {
-    const entries = receipt.lines
+    const entries = lines
       .filter((line) => line.purchaseOrderItem.partId === partId)
       .map((line) => line.inventoryEntry);
     // Without its movement a delivery cannot be undone.

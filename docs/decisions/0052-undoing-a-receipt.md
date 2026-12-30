@@ -60,6 +60,10 @@ Undoing does not look at that day: the rules above, `stockBefore` and the averag
 by the order in which movements were entered. An undone delivery no longer counts for the order's received
 date, which goes back to the latest delivery that stands.
 
+**2026-12-30 (#789): pieces that were gone.** A line whose pieces were all gone when it was entered booked no
+movement, so what was used or sent back since does not matter for it. The other rules hold for it too: a
+later delivery of the same item, and a cost added to the order since, are undone first.
+
 The migration only adds: three tables with their row-level security policies, and one column.
 
 ## Alternatives considered

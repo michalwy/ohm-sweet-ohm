@@ -86,7 +86,7 @@ export async function order(scope: Scope, quantity: string, unitPrice: string | 
   return { orderId: created.id, itemId: item.id };
 }
 
-export type ReceiveOptions = { locationId?: string; condition?: StockCondition };
+export type ReceiveOptions = { locationId?: string | null; condition?: StockCondition; goneQuantity?: string };
 
 /** Receives `quantity` and answers the delivery's id. */
 export async function receive(scope: Scope, bought: Bought, quantity: string, options: ReceiveOptions = {}) {

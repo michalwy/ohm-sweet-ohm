@@ -490,7 +490,7 @@ describe("what is kept, REST and MCP (#713)", () => {
     assert.equal(receipts.length, 1);
     assert.ok(receipts[0].undoneAt && receipts[0].authorName && receipts[0].undoneByName);
     assert.deepEqual(receipts[0].lines, [
-      { itemId: bought.itemId, quantity: "5", replacement: false, locationName: scope.aName, condition: "NEW" }
+      { itemId: bought.itemId, quantity: "5", goneQuantity: "0", replacement: false, locationName: scope.aName, condition: "NEW" }
     ]);
     const movements = await prisma.inventoryEntry.findMany({
       where: { partId: scope.partId },

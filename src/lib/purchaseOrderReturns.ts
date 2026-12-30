@@ -4,9 +4,17 @@ import type { StockCondition } from "@/lib/stockConditions";
 
 /** What the return dialog and the order's list of returns show (#423, ADR 0050). */
 
-/** How many received pieces of an item can still go back to the supplier; `"0"` for none. */
-export function returnableQuantity(item: { receivedQuantity: string; returnedQuantity: string }): string {
-  return outstandingQuantity({ quantity: item.receivedQuantity, receivedQuantity: item.returnedQuantity });
+/**
+ * How many received pieces of an item can still go back to the supplier; `"0"` for none. Pieces that were
+ * gone when their delivery was entered cannot (#789).
+ */
+export function returnableQuantity(item: {
+  receivedQuantity: string;
+  returnedQuantity: string;
+  goneQuantity: string;
+}): string {
+  const cameIn = outstandingQuantity({ quantity: item.receivedQuantity, receivedQuantity: item.goneQuantity });
+  return outstandingQuantity({ quantity: cameIn, receivedQuantity: item.returnedQuantity });
 }
 
 export type ReturnSource = {
