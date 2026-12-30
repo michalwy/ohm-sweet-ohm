@@ -29,9 +29,16 @@ describe("MCP nullable values written as two types (#787)", () => {
     );
   });
 
+  test("the two texts of a field become one (#794)", () => {
+    assert.deepEqual(
+      withNullableTypes({ description: "The order's rate.", anyOf: [{ type: "string", description: "In percent." }, none] }),
+      { description: "The order's rate. In percent.", type: ["string", "null"] }
+    );
+  });
+
   test("anything it could not write without losing something stays as it is", () => {
     for (const schema of [
-      { description: "The order's rate.", anyOf: [{ type: "string", description: "In percent." }, none] },
+      { title: "Rate", anyOf: [{ type: "string", title: "Percent" }, none] },
       { anyOf: [{ type: "object", properties: {} }, none] },
       { anyOf: [{ type: "array", items: { type: "string" } }, none] },
       { anyOf: [{ type: "boolean", const: true }, none] },

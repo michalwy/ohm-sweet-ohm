@@ -312,6 +312,7 @@ with only the net kept, to the cent, 15.00 at 23 % read back as 15.01.
 - **The column is trusted only while it fits the net unit price** (within a ten-thousandth): a
   release that does not know it, running next to this one or after a roll-back, changes the net price alone.
 - The screen sends what was typed; REST and MCP keep taking net amounts and their shape does not change.
+  *They take gross ones too since #794, below.*
 
 ## 2026-12-25: a shopping list's estimate becomes the order's price, to be checked (#712)
 
@@ -405,6 +406,21 @@ gross orders, the rule of #374 and #607. Net orders keep the net amounts, as bef
   price read before a tax change is no longer the item's, and sending it back would bring the fault back.
 - **An item's price that is sent wins**: a net price sent with a new tax rate is taken as net.
 - Nothing received is worked out again: neither rate can change once anything is received.
+
+## 2026-12-30: REST and MCP take gross prices on a gross order (#794)
+
+An invoice with gross prices could be sent only net, to the cent, so a line could read 0.01 off and the
+order's total by the sum of those, and a corrected tax rate moved prices that were paid gross.
+
+- **On a gross order** an item takes `unitGrossPrice`, `lineGrossTotal` or both, and an additional cost
+  `grossAmount`. They go where a price typed in the app goes (#607), so the figures are the same.
+- **On a net order they are refused** (`invalid-gross-amount-on-net-order`): the app offers no such field
+  either, and a gross price stays through a tax change on gross orders only (#746).
+- **Net and gross amounts for one item or cost are refused** (`invalid-net-and-gross-amounts`), as a pair
+  that disagrees is (#492). Null is no amount: a client may send every field it knows. On an item,
+  `unitGrossPrice: null` clears the price, as `unitPrice: null` does.
+- **An answer's `unitGrossPrice` is the one given**, null for a price given net. The app shows the gross of
+  a net price in the same place, so its own reading of the order says which it is (`isPricedGross`).
 
 ## 2026-12-30: estimates do not use an old exchange rate silently (#751)
 
