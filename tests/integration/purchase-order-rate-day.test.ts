@@ -13,6 +13,7 @@ import {
   markOrdered,
   updatePurchaseOrder
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * An order's figures in the primary currency (#501): gross follows a tax change whether or not a
@@ -29,11 +30,6 @@ function providerFails() {
   globalThis.fetch = (async () => {
     throw new Error("provider unavailable");
   }) as typeof fetch;
-}
-
-function randomCurrency() {
-  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  return Array.from(randomBytes(3), (byte) => letters[byte % 26]).join("");
 }
 
 /** A time zone whose calendar day is not UTC's right now: one of the two always qualifies. */
@@ -78,7 +74,7 @@ describe("an order's primary-currency figures (#501)", () => {
   test("gross in the primary currency follows a tax change made while no rate is available", async () => {
     providerFails();
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const today = calendarDay(new Date());
     await saveManualExchangeRate({ workspaceId: f.workspaceId, userId: f.userId, from: currency, to: "PLN", day: today, rate: "4" });
 
@@ -108,7 +104,7 @@ describe("an order's primary-currency figures (#501)", () => {
   test("an order marked as ordered in the user's day keeps that day for later edits", async () => {
     providerFails();
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const now = new Date();
     // One of the two always has a calendar day other than UTC's.
     const timeZone = calendarDay(now, "Pacific/Kiritimati") !== calendarDay(now) ? "Pacific/Kiritimati" : "Pacific/Pago_Pago";
@@ -134,7 +130,7 @@ describe("an order's primary-currency figures (#501)", () => {
   test("a new order date becomes the rate day", async () => {
     providerFails();
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const yesterday = calendarDay(new Date(Date.now() - 24 * 60 * 60 * 1000));
     await saveManualExchangeRate({ workspaceId: f.workspaceId, userId: f.userId, from: currency, to: "PLN", day: calendarDay(new Date()), rate: "4" });
     await saveManualExchangeRate({ workspaceId: f.workspaceId, userId: f.userId, from: currency, to: "PLN", day: yesterday, rate: "5" });
@@ -155,7 +151,7 @@ describe("an order's primary-currency figures (#501)", () => {
   test("an edit that sends the order date back unchanged keeps the rate day and the figures (#520)", async () => {
     providerFails();
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const { timeZone, userDay, utcDay } = zoneWithAnotherDay();
     await saveManualExchangeRate({ workspaceId: f.workspaceId, userId: f.userId, from: currency, to: "PLN", day: userDay, rate: "4" });
     await saveManualExchangeRate({ workspaceId: f.workspaceId, userId: f.userId, from: currency, to: "PLN", day: utcDay, rate: "5" });
@@ -185,7 +181,7 @@ describe("an order's primary-currency figures (#501)", () => {
   test("an order date moved within its day keeps the rate day; another day prices the order again (#520)", async () => {
     providerFails();
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const { timeZone, userDay } = zoneWithAnotherDay();
     // Only the user's day has a rate: a lookup for any other day fails.
     await saveManualExchangeRate({ workspaceId: f.workspaceId, userId: f.userId, from: currency, to: "PLN", day: userDay, rate: "4" });
@@ -226,7 +222,7 @@ describe("an order's primary-currency figures (#501)", () => {
   test("an order ordered before the rate day was kept gets its day written down on the next date edit (#520)", async () => {
     providerFails();
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const utcDay = calendarDay(new Date());
     await saveManualExchangeRate({ workspaceId: f.workspaceId, userId: f.userId, from: currency, to: "PLN", day: utcDay, rate: "4" });
 
@@ -246,7 +242,7 @@ describe("an order's primary-currency figures (#501)", () => {
 
   test("an update whose rate was chosen before the order's rate day changed is sent again (#520)", async () => {
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const today = calendarDay(new Date());
     const yesterday = calendarDay(new Date(Date.now() - 24 * 60 * 60 * 1000));
     providerFails();

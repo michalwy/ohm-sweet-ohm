@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { afterEach, describe, test } from "node:test";
 
 import { Client, StreamableHTTPClientTransport, type ElicitRequest, type ElicitResult } from "@modelcontextprotocol/client";
@@ -10,6 +9,7 @@ import { CONFIRMED_TOOLS } from "../../src/server/mcp/elicitation";
 import { adminMcpTools, mcpTools } from "../../src/server/mcp/tools";
 import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
 import { createApiTestWorkspace, createTestToken, insertTestTokenRow, uniqueSuffix } from "./apiFixtures";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * Asking the user in the middle of a tool call (#357, ADR 0044).
@@ -32,12 +32,6 @@ afterEach(() => {
 
 function providerWithoutRates() {
   globalThis.fetch = (async () => new Response("{}", { status: 404 })) as typeof fetch;
-}
-
-function randomCurrency() {
-  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-
-  return Array.from(randomBytes(3), (byte) => letters[byte % 26]).join("");
 }
 
 type Answer = (request: ElicitRequest["params"]) => ElicitResult | Promise<ElicitResult>;
@@ -830,7 +824,7 @@ describe("MCP elicitation (#357)", () => {
       providerWithoutRates();
 
       const context = await setup(label);
-      const currency = randomCurrency();
+      const currency = await uniqueCurrency();
       const part = await seedPart(context.workspace.id);
       const supplier = await seedSupplier(context.workspace.id, currency);
       // A draft line is priced without a rate (#787); marking the order is what asks for it.

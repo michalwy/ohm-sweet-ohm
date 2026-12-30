@@ -18,6 +18,7 @@ import { setWorkspaceActiveSupplierProvider } from "../../src/server/integration
 import { PRICE_CHECK_INTERVAL_MS, refreshPartSupplierPrices } from "../../src/server/parts/supplierPrices";
 import { resolveMemberActor } from "../../src/server/access-control/actor";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * The supplier price list (#421): prices saved from DigiKey's search answer with their date, the
@@ -522,7 +523,7 @@ describe("supplier price list (#421)", () => {
   test("reading a list asks the rate provider at most once a day per currency (#500)", async () => {
     const ws = await fixture("prices-rate-once", false);
     // A currency of its own: what the server remembers asking about is shared by every test.
-    const currency = `Q${String.fromCharCode(65 + Math.floor(Math.random() * 26), 65 + Math.floor(Math.random() * 26))}`;
+    const currency = await uniqueCurrency();
     await ok(
       await setPrice(
         request(`${base}/parts/${ws.part.id}/prices`, ws.token, "PUT", {

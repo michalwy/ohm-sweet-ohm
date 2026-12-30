@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { describe, test } from "node:test";
 
 import { resolveTokenActor } from "../../src/server/api-tokens/apiTokenAccess";
@@ -28,6 +27,7 @@ import {
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
 import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * What the purchase order screen saves, end to end: the amounts its dialogs and inline cells work
@@ -327,7 +327,7 @@ describe("an item saved while its order changes fits the order as it is then (#5
 
     test(`an item ${action} while a foreign-currency order is marked as ordered on a day with another rate`, async () => {
       const s = await setup();
-      const letters = Array.from(randomBytes(3), (byte) => String.fromCharCode(65 + (byte % 26))).join("");
+      const letters = await uniqueCurrency();
       const now = new Date();
       const utcDay = calendarDay(now);
       const timeZone = calendarDay(now, "Pacific/Kiritimati") !== utcDay ? "Pacific/Kiritimati" : "Pacific/Pago_Pago";

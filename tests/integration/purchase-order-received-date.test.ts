@@ -2,7 +2,6 @@
 import "./isolation/nextRuntime";
 
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import type { StockCondition } from "../../src/lib/stockConditions";
@@ -39,6 +38,7 @@ import {
   type Scope
 } from "./receiptFixtures";
 import { RECEIVERS } from "./receivers";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * Deliveries entered after the day they arrived (#788; the owner, 2026-12-30): the day is on the receipt,
@@ -64,7 +64,7 @@ async function setup(label: string) {
   const scope = await setupScope(label);
   const { workspaceId, userId } = scope;
   await prisma.workspace.update({ where: { id: workspaceId }, data: { primaryCurrency: "PLN" } });
-  const currency = Array.from(randomBytes(3), (byte) => String.fromCharCode(65 + (byte % 26))).join("");
+  const currency = await uniqueCurrency();
   const saveRate = (day: string, rate: string) =>
     saveManualExchangeRate({ workspaceId, userId, from: currency, to: "PLN", day, rate });
   return { ...scope, currency, saveRate };

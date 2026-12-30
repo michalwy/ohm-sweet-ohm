@@ -4,7 +4,6 @@ import { countQueries, queryCountingPrisma } from "./queryCounter";
 import "./isolation/nextRuntime";
 
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 
 import { calendarDay, saveManualExchangeRate } from "../../src/server/currency/exchangeRates";
@@ -34,6 +33,7 @@ import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
 import { runInRequest } from "./isolation/requestScope";
 import { prisma } from "./ownerPrisma";
 import { signInAsOwner } from "./signedInOwner";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * Saving everything changed on an order at once (#804): what the single calls give one after the other, or
@@ -74,9 +74,7 @@ async function setup(partCount = 5) {
     }))
   });
   const parts = await prisma.part.findMany({ where: { workspaceId }, orderBy: { catalogNumber: "asc" }, select: { id: true } });
-  // Codes of its own: published rates are shared by all workspaces. The first letters keep the two apart.
-  const code = (first: string) => first + Array.from(randomBytes(2), (byte) => String.fromCharCode(65 + (byte % 26))).join("");
-  const [currency, costCurrency] = [code("X"), code("Y")];
+  const [currency, costCurrency] = [await uniqueCurrency(), await uniqueCurrency()];
   const saveRate = (from: string, day: string, rate: string) =>
     saveManualExchangeRate({ workspaceId, userId: owner.id, from, to: "PLN", day, rate });
   return {

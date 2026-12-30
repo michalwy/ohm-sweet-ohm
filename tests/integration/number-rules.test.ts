@@ -10,6 +10,7 @@ import { createInventoryEntry } from "../../src/server/inventory/entryMutations"
 import { addOrderItem, createPurchaseOrder } from "../../src/server/purchase-orders/purchaseOrderMutations";
 import { addShoppingListItem } from "../../src/server/shopping-lists/shoppingListMutations";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * The database's number rules (#467, migration `20261217090000_number_rules`): no stored quantity,
@@ -67,7 +68,7 @@ async function setup() {
   });
   const day = new Date(Date.UTC(2001, 0, 1 + (parseInt(suffix.slice(0, 4), 16) % 3000)));
   const rate = await prisma.exchangeRate.create({
-    data: { baseCurrency: `Q${suffix.slice(0, 2).toUpperCase()}`, quoteCurrency: "EUR", date: day, rate: 4 }
+    data: { baseCurrency: await uniqueCurrency(), quoteCurrency: "EUR", date: day, rate: 4 }
   });
   const workspaceRate = await prisma.workspaceExchangeRate.create({
     data: { workspaceId, baseCurrency: "USD", quoteCurrency: "EUR", date: day, rate: 0.9 }
