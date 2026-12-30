@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { browserErrors } from "@/app/browser-errors";
 import { noticeButtonClassName, usePageRenewal } from "@/app/page-renewal-provider";
 import { pageRenewalCopy as copy } from "@/app/page-renewal-copy";
 
@@ -9,9 +10,11 @@ import { pageRenewalCopy as copy } from "@/app/page-renewal-copy";
  * A page that broke. When OSO was updated since it was opened, that is the likely reason and a fresh
  * page is the cure, so it reloads by itself (#676); otherwise it says so.
  */
-export default function BrokenPage() {
+export default function BrokenPage({ error }: { error: Error & { digest?: string } }) {
   const renewal = usePageRenewal();
   const [isChecked, setIsChecked] = useState(false);
+
+  useEffect(() => browserErrors.pageBroke(error), [error]);
 
   useEffect(() => {
     void renewal.broke().then((isRenewing) => {

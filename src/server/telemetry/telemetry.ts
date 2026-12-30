@@ -21,6 +21,9 @@ import { readTelemetrySettings, type TelemetrySettings } from "@/server/telemetr
 /** Which part of OhmSweetOhm the process is. */
 export type TelemetryService = "app" | "worker";
 
+/** Where an event is from. A browser's errors are passed on by the app, and say so. */
+type Source = TelemetryService | "browser";
+
 const SEND_TIMEOUT_MS = 5_000;
 /** An error that repeats must not turn into a flood: what is above these is lost. */
 const MAX_AT_ONCE = 10;
@@ -114,6 +117,20 @@ export function reportError(error: unknown, place: { route?: string } = {}): voi
   }
 }
 
+/** Whether this installation takes the errors of its people's browsers, to report them (#658). */
+export function reportsBrowserErrors(): boolean {
+  return currentSettings() !== null;
+}
+
+/** Reports an error of somebody's browser, already held to the form: `browserErrors.ts` does that. */
+export function reportBrowserError(described: DescribedError[], route: string): void {
+  const settings = currentSettings();
+
+  if (settings) {
+    send(settings, async () => errorEvent(settings, described, route, "browser"));
+  }
+}
+
 function wasReported(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
     return false;
@@ -154,18 +171,23 @@ type TelemetryEvent = {
 };
 
 /** What every event says of where it is from. Nobody has a profile, and no address or place is taken. */
-function commonProperties(settings: TelemetrySettings) {
+function commonProperties(settings: TelemetrySettings, service: Source) {
   return {
     unit: settings.unit,
     release: getAppVersion(),
-    service: state.service,
+    service,
     $process_person_profile: false,
     $geoip_disable: true,
     $ip: null
   };
 }
 
-function errorEvent(settings: TelemetrySettings, described: DescribedError[], route: string): TelemetryEvent {
+function errorEvent(
+  settings: TelemetrySettings,
+  described: DescribedError[],
+  route: string,
+  service: Source = state.service
+): TelemetryEvent {
   return {
     event: "$exception",
     // The format asks for a sender; it is the installation, never a person.
@@ -173,7 +195,7 @@ function errorEvent(settings: TelemetrySettings, described: DescribedError[], ro
     uuid: randomUUID(),
     timestamp: new Date().toISOString(),
     properties: {
-      ...commonProperties(settings),
+      ...commonProperties(settings, service),
       route,
       error_code: described[0]?.code ?? null,
       $exception_level: "error",
@@ -187,7 +209,7 @@ function errorEvent(settings: TelemetrySettings, described: DescribedError[], ro
                 type: "raw",
                 // The format has the innermost call last.
                 frames: [...one.places].reverse().map((place) => ({
-                  platform: "node:javascript",
+                  platform: service === "browser" ? "web:javascript" : "node:javascript",
                   filename: place.file,
                   function: place.function ?? "?",
                   lineno: place.line,

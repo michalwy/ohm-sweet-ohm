@@ -417,6 +417,8 @@ const ROUTES_OUTSIDE_THE_REST_API: Record<string, string> = {
     "Better Auth (sign-up, sign-in, sign-out, the session): it acts on the person's account, never on a workspace.",
   "src/app/api/feedback/route.ts":
     "Sends in-app feedback, instance-wide by design (#325); the workspace slug it may name is kept only for a member, as submitFeedbackAction's probe checks (the same submitFeedback).",
+  "src/app/api/browser-errors/route.ts":
+    "Takes an error of a signed-in person's browser (#658): reads and answers nothing of a workspace, and what it passes on names none (browser-errors.test.ts).",
   "src/app/api/version/route.ts":
     "Which build answers (#676): needs no sign-in, reads nothing, answers the build's random id only.",
   "src/app/api/health/live/route.ts":

@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-12-30
 
-Built by #657 (errors of the server); #658 (errors of the browser) and #659 (counted use) build on it. The
+Built by #657 (errors of the server) and #658 (errors of the browser); #659 (counted use) builds on it. The
 owner decided on 2026-12-25 that the app may report errors, and that **an installation that somebody runs
 themselves never sends anything to the project's author**; on 2026-12-30, to build it with sending off. The
 rest is this ADR's own reading, and the owner can change it.
@@ -25,7 +25,7 @@ validation error quotes its input, a parser the text it could not read, a databa
    - While it is off, the app shows nothing about it.
 2. **A report holds a closed list of things**: the error's type and code, the places in OhmSweetOhm's own
    code, the route as a pattern, the installation's name, the version, and which part it was (`app`,
-   `worker`). It has no profile, no place and no sender's address, and its sender is the installation.
+   `worker`, or `browser`). It has no profile, no place and no sender's address, and its sender is the installation.
 3. **Type and code are held to a form**: letters, digits, `_` and `-`, at most 60 characters, otherwise
    `other`. Anybody can set an error's name.
 4. **The message goes only when the whole of it is on a list** (`knownMessages.ts`) of fixed sentences. It is
@@ -47,6 +47,19 @@ validation error quotes its input, a parser the text it could not read, a databa
    Unlike a wrong identity source, it puts nobody's data at risk.
 9. **The format is the one PostHog takes** (`POST <address>/batch/`, an error as `$exception`), written out
    here in a few lines. Anything that takes that format can stand at the address.
+10. **A browser sends its errors to the installation's own address only** (#658), and only the pages that
+    signed-in people see do so: sign-in, sign-up, invitations and the consent screen report nothing (the
+    owner, 2026-12-25). While reporting is off those pages do not even get the listener, and the address
+    answers 404 without looking at what came.
+    - No cookie, nothing kept in the browser, no script of anybody else.
+    - The page already sends only the form of § 2 to 5. **The server believes none of it**: it asks for a
+      session, takes 16 KB and ten errors in ten minutes from one person, reads known fields only, and holds
+      each to the form again. A route that is not a page of the app is `other`.
+    - Who sent it decides only whether it is taken. The report does not say, and names the part `browser`.
+    - An error with no place in the app's own scripts is not reported (a browser extension's), nor one of a
+      page from before an update: its scripts are not this version's, and the update is the likely reason.
+    - The places are those of the built scripts, because browsers get no source maps. React's numbered
+      errors keep their number as the code (`react-418`).
 
 ## Consequences
 
