@@ -16,6 +16,7 @@ import {
   searchDigiKeyParts,
   upsertWorkspaceDigiKeyIntegration
 } from "../../src/server/integrations/digikey";
+import { deleteSupplierMatchings } from "../../src/server/integrations/matchingManagement";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
 import {
   fetchTmeProductParameters,
@@ -1106,6 +1107,326 @@ describe("an AC and a DC rating in one TME field (#694)", () => {
         names
       );
     }
+  });
+});
+
+describe("a range and memory sizes in one TME field (#761)", () => {
+  const usualParameters = tmeParameters;
+  const parameter = (name: string, ...values: string[]): TmeParameter => ({
+    name,
+    values: values.map((value) => ({ value }))
+  });
+
+  before(() => {
+    tmeSearchAnswer = {
+      status: "OK",
+      data: {
+        products: {
+          elements: [{ symbol: "NE555P", producer: "MICROCHIP", description: "Microcontroller", category: { id: 3 } }]
+        },
+        parameters: { elements: [parameter("Supply voltage", "2.3...5.5V DC")] },
+        counters: { total: 1 }
+      }
+    };
+  });
+
+  after(() => {
+    tmeParameters = usualParameters;
+  });
+
+  async function prepare(label: string) {
+    const ws = await createSupplierWorkspace(label, "tme");
+    const otherCategory = await createPartCategory({
+      workspaceId: ws.workspace.id,
+      parentId: null,
+      name: "Other",
+      isAssignable: true
+    });
+    const [minimum, maximum, sram, text] = await Promise.all(
+      (
+        [
+          ["Minimum voltage", "QUANTITY", "V"],
+          ["Maximum voltage", "QUANTITY", "V"],
+          ["SRAM", "QUANTITY", "B"],
+          ["Voltage range", "TEXT", null]
+        ] as const
+      ).map(async ([name, type, baseUnitSymbol], sortOrder) => {
+        const attribute = await createAttribute({ workspaceId: ws.workspace.id, name, type, baseUnitSymbol });
+
+        for (const categoryId of [ws.timersId, otherCategory.id]) {
+          await attachOrOverrideCategoryAttribute({
+            workspaceId: ws.workspace.id,
+            categoryId,
+            attributeId: attribute.id,
+            sortOrder,
+            defaultValue: null,
+            isPrimary: false
+          });
+        }
+
+        return attribute.id;
+      })
+    );
+
+    return {
+      ...ws,
+      otherCategoryId: otherCategory.id,
+      minimum,
+      maximum,
+      sram,
+      text,
+      save: async (mappings: Record<string, string>) => {
+        const response = await saveMatching(
+          new Request(`${base}/supplier-matchings`, {
+            method: "PUT",
+            headers: { ...bearer(ws.readWrite), "content-type": "application/json" },
+            body: JSON.stringify({
+              provider: "tme",
+              sourceCategoryKey: "Diodes",
+              targetCategoryId: ws.timersId,
+              attributeMappings: Object.entries(mappings).map(([sourceAttributeKey, targetAttributeId]) => ({
+                sourceAttributeKey,
+                targetAttributeId
+              }))
+            })
+          })
+        );
+
+        assert.equal(response.status, 200, await response.clone().text());
+      },
+      create: async (partCatalogNumber: string, primaryCategoryId?: string) => {
+        const { result, requests } = await takeRecorded(() =>
+          createPartFromSupplier(
+            post(`${base}/parts/from-supplier`, ws.readWrite, {
+              catalogNumber: "NE555P",
+              partCatalogNumber,
+              unitId: ws.unitId,
+              primaryCategoryId
+            })
+          )
+        );
+
+        assert.equal(result.status, 200, await result.clone().text());
+
+        const body = (await result.json()) as {
+          part: { attributeValues: Record<string, string> };
+          warnings: Array<{ reason: string; source: string }>;
+        };
+
+        return {
+          values: body.part.attributeValues,
+          warnings: body.warnings.map((warning) => [warning.reason, warning.source]),
+          requests: requests.filter((request) => !request.url.includes("/products/categories/list"))
+        };
+      },
+      attributes: async () => {
+        const response = await supplierAttributes(
+          get(`${base}/supplier-parts/attributes?catalogNumber=NE555P`, ws.readWrite)
+        );
+        const body = (await response.json()) as {
+          sourceAttributes: Array<{ name: string; value: string; unit: string | null }>;
+        };
+
+        return body.sourceAttributes;
+      },
+      suggest: async (sourceAttributes: unknown, targetCategoryId: string, provider = "tme") => {
+        const response = await matchingSuggestions(
+          post(`${base}/supplier-matching-suggestions`, ws.readWrite, {
+            provider,
+            sourceCategory: "Diodes",
+            sourceAttributes,
+            targetCategoryId
+          })
+        );
+        const body = (await response.json()) as {
+          attributeRows: Array<{ sourceAttribute: string; suggestedTargetAttributeId: string | null }>;
+        };
+
+        return body.attributeRows.map((row) => [row.sourceAttribute, row.suggestedTargetAttributeId]);
+      }
+    };
+  }
+
+  test("the values are matched, ignored and remembered on their own", async () => {
+    const ws = await prepare("supplier-tme-ranges");
+
+    tmeParameters = [parameter("Supply voltage", "5V DC")];
+
+    const single = await ws.create("SINGLE");
+
+    tmeParameters = [
+      parameter("Supply voltage", "2.3...5.5V DC"),
+      parameter("Memory", "128B EEPROM", "224B SRAM", "3500B FLASH")
+    ];
+
+    const unmatched = await ws.create("RANGE-UNMATCHED");
+
+    assert.deepEqual(unmatched.values, {});
+    assert.deepEqual(
+      unmatched.warnings,
+      [
+        ["unmapped-category", "Diodes"],
+        ...[
+          "Supply voltage (min)",
+          "Supply voltage (max)",
+          "Memory (EEPROM)",
+          "Memory (SRAM)",
+          "Memory (FLASH)"
+        ].map((source) => ["unmapped-attribute", source])
+      ]
+    );
+    assert.deepEqual(unmatched.requests, single.requests, "the requests do not depend on the answer");
+
+    await ws.save({
+      "Supply voltage (min)": ws.minimum,
+      "Supply voltage (max)": ws.maximum,
+      "Memory (SRAM)": ws.sram,
+      "Memory (EEPROM)": "ignore",
+      "Memory (FLASH)": "ignore"
+    });
+
+    const first = await ws.create("RANGE-1");
+
+    assert.deepEqual(first.values, { [ws.minimum]: "2.3V DC", [ws.maximum]: "5.5V DC", [ws.sram]: "224B" });
+    assert.deepEqual(first.warnings, []);
+    assert.deepEqual(first.requests, single.requests);
+
+    // The next part, with other values and a single memory.
+    tmeParameters = [parameter("Supply voltage", "1.8...3.6V DC"), parameter("Memory", "4kB SRAM")];
+
+    const next = await ws.create("RANGE-2");
+
+    assert.deepEqual(next.values, { [ws.minimum]: "1.8V DC", [ws.maximum]: "3.6V DC", [ws.sram]: "4kB" });
+    assert.deepEqual(next.warnings, []);
+    assert.deepEqual(next.requests, single.requests);
+
+    // The read tools show the same, the search result too, and also for a field as TME writes it.
+    const parts = [
+      { name: "Supply voltage (min)", value: "1.8V DC", unit: null },
+      { name: "Supply voltage (max)", value: "3.6V DC", unit: null }
+    ];
+    const attributes = await ws.attributes();
+
+    assert.deepEqual(attributes, [...parts, { name: "Memory (SRAM)", value: "4kB", unit: null }]);
+
+    const search = (await (
+      await searchSupplierParts(get(`${base}/supplier-parts?query=NE555P`, ws.readWrite))
+    ).json()) as { items: Array<{ sourceAttributes: Array<{ name: string; value: string }> }> };
+
+    assert.deepEqual(
+      search.items[0].sourceAttributes.map((attribute) => [attribute.name, attribute.value]),
+      [
+        ["Supply voltage (min)", "2.3V DC"],
+        ["Supply voltage (max)", "5.5V DC"]
+      ]
+    );
+
+    const undivided = [{ name: "Supply voltage", value: "1.8...3.6V DC", unit: null }];
+    const rows = [
+      ["Supply voltage (min)", ws.minimum],
+      ["Supply voltage (max)", ws.maximum]
+    ];
+
+    assert.deepEqual(await ws.suggest(parts, ws.timersId), rows);
+    assert.deepEqual(await ws.suggest(undivided, ws.timersId), rows);
+    assert.deepEqual(await ws.suggest(undivided, ws.timersId, "digikey"), [["Supply voltage", null]]);
+  });
+
+  test("a matching saved for the undivided field works until it is deleted", async () => {
+    const ws = await prepare("supplier-tme-undivided");
+    const parts = [
+      ["Supply voltage (min)", null],
+      ["Supply voltage (max)", null]
+    ];
+
+    tmeParameters = [parameter("Supply voltage", "2.3...5.5V DC")];
+    await ws.save({ "Supply voltage": ws.text });
+
+    // Creating parts records the matching again: it stays, beside the new attributes.
+    for (const number of ["UNDIVIDED-1", "UNDIVIDED-2"]) {
+      const created = await ws.create(number, ws.timersId);
+
+      assert.deepEqual(created.values, { [ws.text]: "2.3...5.5V DC" });
+      assert.deepEqual(created.warnings, [
+        ["unmapped-attribute", "Supply voltage (min)"],
+        ["unmapped-attribute", "Supply voltage (max)"]
+      ]);
+    }
+
+    const attributes = await ws.attributes();
+
+    assert.deepEqual(
+      attributes.map((attribute) => attribute.name),
+      ["Supply voltage", "Supply voltage (min)", "Supply voltage (max)"]
+    );
+    assert.deepEqual(await ws.suggest(attributes, ws.timersId), [["Supply voltage", ws.text], ...parts]);
+
+    // In a category where it is not matched, only the new ones are offered.
+    assert.deepEqual(await ws.suggest(attributes, ws.otherCategoryId), parts);
+
+    const elsewhere = await ws.create("UNDIVIDED-ELSEWHERE", ws.otherCategoryId);
+
+    assert.deepEqual(elsewhere.values, {});
+    assert.deepEqual(
+      elsewhere.warnings.map(([, source]) => source),
+      ["Supply voltage (min)", "Supply voltage (max)"]
+    );
+
+    // All three filled together.
+    await ws.save({ "Supply voltage (min)": ws.minimum, "Supply voltage (max)": ws.maximum });
+
+    const together = await ws.create("UNDIVIDED-AND-PARTS", ws.timersId);
+
+    assert.deepEqual(together.values, {
+      [ws.text]: "2.3...5.5V DC",
+      [ws.minimum]: "2.3V DC",
+      [ws.maximum]: "5.5V DC"
+    });
+
+    // Deleted, as "Forget" does: the undivided field is gone, its parts stay matched.
+    const { deleted } = await deleteSupplierMatchings(ws.workspace.id, {
+      kind: "attribute",
+      provider: "tme",
+      sourceKey: "Diodes",
+      sourceAttributeKey: "Supply voltage",
+      scopeCategoryId: ws.timersId
+    });
+
+    assert.equal(deleted, 1);
+
+    const forgotten = await ws.create("FORGOTTEN", ws.timersId);
+
+    assert.deepEqual(forgotten.values, { [ws.minimum]: "2.3V DC", [ws.maximum]: "5.5V DC" });
+    assert.deepEqual(forgotten.warnings, []);
+    assert.deepEqual(
+      (await ws.attributes()).map((attribute) => attribute.name),
+      ["Supply voltage (min)", "Supply voltage (max)"]
+    );
+  });
+
+  test("an ignored undivided field, or one matched for its single values, is not offered", async () => {
+    const ws = await prepare("supplier-tme-undivided-ignored");
+
+    for (const target of ["ignore", ws.minimum]) {
+      await ws.save({ "Supply voltage": target });
+      tmeParameters = [parameter("Supply voltage", "2.3...5.5V DC")];
+
+      const range = await ws.create(`RANGE-${target}`, ws.timersId);
+
+      assert.deepEqual(range.values, {});
+      assert.deepEqual(range.warnings, [
+        ["unmapped-attribute", "Supply voltage (min)"],
+        ["unmapped-attribute", "Supply voltage (max)"]
+      ]);
+    }
+
+    // The single value keeps the field's name and matching.
+    tmeParameters = [parameter("Supply voltage", "5V DC")];
+
+    const single = await ws.create("SINGLE", ws.timersId);
+
+    assert.deepEqual(single.values, { [ws.minimum]: "5V DC" });
+    assert.deepEqual(single.warnings, []);
   });
 });
 

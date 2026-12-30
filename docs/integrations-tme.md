@@ -78,6 +78,34 @@ value or two (`Operating voltage` = `63V AC, 100V DC`), becomes two supplier att
 one text joined with commas. It changes only how the answer is read, not what is sent. Which of the two
 forms TME uses has not been seen.
 
+### A range or memory sizes in one parameter (#761)
+
+A parameter whose whole value has one of these forms becomes one supplier attribute per value
+(`divideTmeField` in `src/server/integrations/tmeFieldParts.ts`; the owner, 2026-12-30, #761):
+
+| TME parameter | Supplier attributes |
+| --- | --- |
+| `Supply voltage` = `2.3...5.5V DC` | `Supply voltage (min)` = `2.3V DC`, `Supply voltage (max)` = `5.5V DC` |
+| `Operating temperature` = `-40...85°C` | `… (min)` = `-40°C`, `… (max)` = `85°C` |
+| `Voltage supply range` = `± 2.25...20V DC, 4.5...40V DC` | `… (split, min)` = `2.25V DC`, `… (split, max)` = `20V DC` (one rail), `… (min)` = `4.5V DC`, `… (max)` = `40V DC` |
+| `Operating voltage` = `90...264V AC, 120...370V DC` | `… (AC, min)`, `… (AC, max)`, `… (DC, min)`, `… (DC, max)` |
+| `Memory` = `128B EEPROM, 224B SRAM, 3500B FLASH` | `Memory (EEPROM)` = `128B`, `Memory (SRAM)` = `224B`, `Memory (FLASH)` = `3500B` |
+| `Memory` = `64kB FLASH` | `Memory (FLASH)` = `64kB` |
+
+- A range needs a unit, written once at the end (it belongs to both values) or on both, and a first value
+  that is not above the second. `±` is a split supply only with a voltage; with another unit it is a
+  tolerance and stays as it is.
+- A memory size is a number of bytes or bits followed by a kind that ends in `RAM` or `ROM`, or `FLASH`.
+- Every other text stays one attribute: two ordinary ranges in one parameter, `24...240V AC/DC`,
+  `1...10`, the same kind of memory twice. Nothing is guessed.
+- **A matching saved for the undivided field keeps working until it is deleted**: in the supplier and
+  workspace category it was saved for, the undivided field is offered before its parts. That is for a text
+  or choice attribute, which can hold the text; a matching to a quantity attribute is for the field's
+  single values (`5V DC`) and does not bring the range back. An "ignore" of the undivided field is not
+  carried over to the parts.
+- The texts are as users reported them; only `4.5...16V DC` has been seen in a live answer. What is sent
+  to TME does not change.
+
 ### A number the search does not list (#693)
 
 The same request is sent once more often through the API and MCP (#693): when

@@ -1,8 +1,8 @@
 import "server-only";
 
+import type { AttributeType } from "@/generated/prisma/enums";
 import type { WorkspaceActor } from "@/server/access-control/actor";
 import { workspaceDb } from "@/server/db/prisma";
-import { splitAcDcRating } from "@/server/integrations/acDcRatings";
 import {
   buildSourceAttributeKey,
   formatSourceAttributeDisplay,
@@ -15,6 +15,7 @@ import {
 import { getWorkspaceActiveSupplierProvider } from "@/server/integrations/providerSettings";
 import { getSupplierPartSearchProvider } from "@/server/integrations/providers";
 import { fetchTmeProductParameters } from "@/server/integrations/tme";
+import { divideTmeFields } from "@/server/integrations/tmeFieldParts";
 import { fillLifecycleStatusFromDigiKey } from "@/server/parts/digikeyLifecycleFill";
 import { savePricesFromLookup } from "@/server/parts/supplierPrices";
 import type {
@@ -91,9 +92,21 @@ export async function searchSupplierParts(input: {
       await fillLifecycleStatusFromDigiKey(input.actor, { items: result.page.items });
     }
 
-    return result.ok
-      ? { ok: true, provider: activeProvider, page: result }
-      : { ok: false, provider: activeProvider, error: result.error };
+    if (!result.ok) {
+      return { ok: false, provider: activeProvider, error: result.error };
+    }
+
+    if (activeProvider === "tme") {
+      const isMatched = await getUndividedTmeFieldCheck(workspaceId);
+      const items = result.page.items.map((item) => ({
+        ...item,
+        sourceAttributes: divideTmeFields(item.sourceAttributes, isMatched)
+      }));
+
+      return { ok: true, provider: activeProvider, page: { ...result, page: { ...result.page, items } } };
+    }
+
+    return { ok: true, provider: activeProvider, page: result };
   } catch {
     return { ok: false, provider: activeProvider, error: "search-request-failed" };
   }
@@ -123,10 +136,38 @@ export async function getSupplierPartAttributes(input: {
       symbol: input.catalogNumber
     });
 
-    return { provider, sourceAttributes: sourceAttributes.length > 0 ? sourceAttributes : null };
+    return {
+      provider,
+      sourceAttributes:
+        sourceAttributes.length > 0
+          ? divideTmeFields(sourceAttributes, await getUndividedTmeFieldCheck(input.workspaceId))
+          : null
+    };
   } catch {
     return { provider, sourceAttributes: null };
   }
+}
+
+/**
+ * The attribute types that can hold the text of an undivided TME field ("2.3...5.5V DC"). A matching
+ * to another type is for the single values of the same field ("5V DC") and never fills a range (#761).
+ */
+const UNDIVIDED_FIELD_TYPES: AttributeType[] = ["TEXT", "CHOICE"];
+
+/**
+ * Which undivided TME fields to offer beside their parts before the categories are known (#761): those
+ * the workspace has matched in any of them. `getSupplierMatchingSuggestions` keeps only those matched
+ * in the part's own.
+ */
+async function getUndividedTmeFieldCheck(workspaceId: string) {
+  const matched = await workspaceDb(workspaceId).supplierAttributeMappingStat.findMany({
+    where: { workspaceId, provider: "tme", attribute: { type: { in: UNDIVIDED_FIELD_TYPES } } },
+    distinct: ["sourceAttributeKey"],
+    select: { sourceAttributeKey: true }
+  });
+  const keys = new Set(matched.map((mapping) => mapping.sourceAttributeKey));
+
+  return (sourceAttributeKey: string) => keys.has(sourceAttributeKey);
 }
 
 export type SupplierAttributeDraft = {
@@ -201,7 +242,8 @@ export async function getSupplierMatchingSuggestions(input: {
         targetAttributeId: true,
         score: true,
         lastUsedAt: true,
-        createdAt: true
+        createdAt: true,
+        attribute: { select: { type: true } }
       }
     }),
     workspaceDb(input.workspaceId).supplierAttributeIgnoreStat.findMany({
@@ -234,15 +276,23 @@ export async function getSupplierMatchingSuggestions(input: {
     }
   }
 
-  // TME's attributes come split already (`tme.ts`); this is for a caller that sends the field as TME
-  // writes it (#694).
+  const undividedFieldTargets = new Set(
+    attributeCandidates
+      .filter((candidate) => UNDIVIDED_FIELD_TYPES.includes(candidate.attribute.type))
+      .map((candidate) => candidate.targetAttributeId)
+  );
+  // TME's attributes come divided already; dividing them here is for a caller that sends a field as TME
+  // writes it (#694, #761), and drops an undivided field that is not matched in this category.
   const sourceAttributes =
     input.provider === "tme"
-      ? input.sourceAttributes.flatMap((item) =>
-          splitAcDcRating({ name: item.sourceAttribute, value: item.sourceValue, unit: item.sourceUnit ?? null }).map(
-            ({ name, value, unit }) => ({ sourceAttribute: name, sourceValue: value, sourceUnit: unit })
-          )
-        )
+      ? divideTmeFields(
+          input.sourceAttributes.map((item) => ({
+            name: item.sourceAttribute,
+            value: item.sourceValue,
+            unit: item.sourceUnit ?? null
+          })),
+          (key) => undividedFieldTargets.has(bestBySourceAttribute.get(key)?.targetAttributeId ?? "")
+        ).map(({ name, value, unit }) => ({ sourceAttribute: name, sourceValue: value, sourceUnit: unit }))
       : input.sourceAttributes;
   const rememberedOptions = await getRememberedOptions({
     workspaceId: input.workspaceId,
