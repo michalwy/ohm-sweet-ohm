@@ -31,8 +31,10 @@ import {
   amountFigures,
   grossUnitPrice,
   isStoredPrice,
+  keptPrices,
   lineFigures,
   pricesForEdit,
+  retaxedAmounts,
   sameAmount,
   taxFactor,
   typedGrossUnitPrice,
@@ -1080,7 +1082,7 @@ export async function updatePurchaseOrder(input: {
       await applyRateToAllItems(tx, input.orderId, rate);
     }
     if (plan.taxRateChanged) {
-      await applyOrderTaxRate(tx, input.orderId, newTaxRate ?? new Prisma.Decimal(0), rate);
+      await applyOrderTaxRate(tx, input.orderId, locked, newTaxRate ?? NO_TAX, rate);
     }
     return updated;
   }));
@@ -1408,6 +1410,11 @@ export async function updateOrderItem(input: {
   /** Prices typed gross, instead of the two net ones: stored as they are, the net worked out (#607). */
   unitGrossPrice?: string | null;
   lineGrossTotal?: string | null;
+  /**
+   * The edit leaves the item's price alone: its unit price stays, and with `line` its line total too
+   * while the quantity is the same. The prices above are then not read (#746).
+   */
+  keepPrice?: "unit" | "line";
   currency?: string | null;
   taxRate?: string | null;
   notes?: string | null;
@@ -1430,7 +1437,7 @@ export async function updateOrderItem(input: {
 
   const oldItem = await workspaceDb(input.workspaceId).purchaseOrderItem.findUnique({
     where: { id: input.itemId },
-    select: { quantity: true }
+    select: { quantity: true, unitPrice: true }
   });
   if (!oldItem) throw new Error("purchase-order-item-not-found");
   // A fraction already stored (before #461) may stay while the item's other fields are edited.
@@ -1439,7 +1446,8 @@ export async function updateOrderItem(input: {
   }
 
   // Looked up before the transaction, which never waits for the rate service (#411).
-  const orderRate = isPriced(prices) ? await resolveOrderRate(input.workspaceId, order) : null;
+  const needsRate = input.keepPrice ? oldItem.unitPrice !== null : isPriced(prices);
+  const orderRate = needsRate ? await resolveOrderRate(input.workspaceId, order) : null;
 
   await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so the item change and the quantities it moves follow the order's
@@ -1470,17 +1478,20 @@ export async function updateOrderItem(input: {
     ) {
       throw new Error("fractional-quantity-not-allowed");
     }
-    // The prices the item already has are not judged again: a net pair worked out from a gross one
-    // carries the rounding of both (#607).
-    if (!isStoredPrice(prices, newQuantity, currentItem)) assertPricesAgree(newQuantity, prices);
     const taxRate = newTaxRate !== undefined ? newTaxRate : currentItem.taxRate;
-    const editedPrices = pricesForEdit(
-      prices,
-      newQuantity,
-      currentItem,
-      currentItem.taxRate ?? locked.taxRate ?? NO_TAX,
-      taxRate ?? locked.taxRate ?? NO_TAX
-    );
+    const storedRate = currentItem.taxRate ?? locked.taxRate ?? NO_TAX;
+    const newRate = taxRate ?? locked.taxRate ?? NO_TAX;
+    let editedPrices: ItemPrices;
+    if (input.keepPrice) {
+      // Priced after the rate was looked up.
+      if (currentItem.unitPrice && !orderRate) throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
+      editedPrices = keptPrices(input.keepPrice, newQuantity, currentItem, storedRate, newRate, isGrossOrder(locked));
+    } else {
+      // The prices the item already has are not judged again: a net pair worked out from a gross one
+      // carries the rounding of both (#607).
+      if (!isStoredPrice(prices, newQuantity, currentItem)) assertPricesAgree(newQuantity, prices);
+      editedPrices = pricesForEdit(prices, newQuantity, currentItem, storedRate, newRate);
+    }
     const figures = priceItemLine(locked, orderRate, editedPrices, newQuantity, taxRate);
 
     await tx.purchaseOrderItem.update({
@@ -1492,7 +1503,9 @@ export async function updateOrderItem(input: {
         supplierSku: input.supplierSku !== undefined ? normalizeOptionalText(input.supplierSku) : undefined,
         ...figures,
         // An estimate stays one until its unit price is changed or removed (#712).
-        priceEstimated: currentItem.priceEstimated && sameAmount(figures.unitPrice, currentItem.unitPrice),
+        priceEstimated:
+          currentItem.priceEstimated &&
+          (input.keepPrice !== undefined || sameAmount(figures.unitPrice, currentItem.unitPrice)),
         currency: normalizeOptionalText(input.currency),
         taxRate: newTaxRate,
         notes: normalizeOptionalText(input.notes)
@@ -1622,8 +1635,9 @@ export async function addAdditionalCost(input: { workspaceId: string; orderId: s
 
 /** Changes a cost, until anything is received; one added after a receipt is removed and added again. */
 export async function updateAdditionalCost(
-  // The currency is kept when it is left out; null is the order's.
-  input: { workspaceId: string; orderId: string; costId: string } & AdditionalCostInput
+  // The currency is kept when it is left out; null is the order's. With `keepAmount` the edit leaves
+  // the amount alone, and none is read (#746).
+  input: { workspaceId: string; orderId: string; costId: string; keepAmount?: boolean } & AdditionalCostInput
 ) {
   const { workspaceId, orderId, costId } = input;
   const order = await assertOrderBelongsToWorkspace(workspaceId, orderId);
@@ -1632,7 +1646,7 @@ export async function updateAdditionalCost(
 
   const label = normalizeOptionalText(input.label);
   if (!label) throw new Error("missing-required-fields");
-  const given = parseAdditionalCostAmount(input);
+  const sent = input.keepAmount ? null : parseAdditionalCostAmount(input);
   const taxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
 
   const effectiveTaxRate = taxRate ?? order.taxRate ?? NO_TAX;
@@ -1646,18 +1660,21 @@ export async function updateAdditionalCost(
 
   await workspaceDb(workspaceId).$transaction(async (tx) => {
     await lockAdditionalCostsForChange(tx, workspaceId, orderId, order, { costId });
-    // An unchanged net amount at an unchanged rate keeps the gross one, which may have been typed (#607).
+    // An unchanged net amount at an unchanged rate keeps the gross one, which may have been typed
+    // (#607). On a gross order the gross one stays whatever the rate, unless an amount is sent (#746).
     const current = await tx.purchaseOrderAdditionalCost.findUniqueOrThrow({ where: { id: costId } });
     if (current.enteredCurrency !== before.enteredCurrency) throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
     const [currentNet, currentGross] = current.enteredCurrency
       ? [current.enteredAmount ?? current.amount, current.enteredGrossAmount]
       : [current.amount, current.grossAmount];
+    const given = sent ?? { basis: "net" as const, amount: currentNet };
     const unchanged =
       given.basis === "net" &&
       given.amount.equals(currentNet) &&
       rates.enteredCurrency === current.enteredCurrency &&
       effectiveTaxRate.equals(current.taxRate ?? order.taxRate ?? NO_TAX);
-    const kept = unchanged && currentGross ? { basis: "gross" as const, amount: currentGross } : given;
+    const keepsGross = unchanged || (!sent && isGrossOrder(order));
+    const kept = keepsGross && currentGross ? { basis: "gross" as const, amount: currentGross } : given;
     await tx.purchaseOrderAdditionalCost.update({
       where: { id: costId },
       data: { label, taxRate, ...additionalCostFigures(kept, effectiveTaxRate, rates) }
@@ -2582,75 +2599,109 @@ export async function recomputeOrderTotalsFromItems(
 }
 
 /**
- * Re-computes the gross values (and their primary-currency twins) of every line and additional
- * cost that takes its tax rate from the order, then the order's totals (#374). Rows with a rate of
- * their own are untouched. The net amounts stay, so a gross unit price that was typed no longer
- * applies (#607). The primary figure is only written where the row already has one; without
- * a rate for the day it is the row's net primary figure plus the tax (#501).
+ * Works out again what the order's new tax rate changes: the figures of every line and additional cost
+ * that takes its rate from the order, then the order's totals (#374). Rows with a rate of their own are
+ * untouched. The net amounts stay and the gross ones follow, except on a gross order: there a price
+ * typed gross stays, with its line total, and so does the gross amount of an additional cost, and the
+ * net ones follow (#746). A primary figure is only written where the row already has one; without a
+ * rate for the day, the one that follows is worked out from its stored twin (#501).
  */
 async function applyOrderTaxRate(
   tx: Prisma.TransactionClient,
   orderId: string,
+  before: { taxRate: Prisma.Decimal | null; priceEntryMode: string | null },
   orderTaxRate: Prisma.Decimal,
   primaryRate: Prisma.Decimal | null
 ): Promise<void> {
-  const factor = taxFactor(orderTaxRate);
+  const isGross = isGrossOrder(before);
 
   const items = await tx.purchaseOrderItem.findMany({
     where: { purchaseOrderId: orderId, taxRate: null, lineNetValue: { not: null } },
-    select: { id: true, lineNetValue: true, lineNetValuePrimary: true }
+    select: {
+      id: true,
+      unitPrice: true,
+      unitGrossPrice: true,
+      lineNetValue: true,
+      lineGrossValue: true,
+      lineNetValuePrimary: true,
+      lineGrossValuePrimary: true
+    }
   });
   for (const item of items) {
-    const gross = item.lineNetValue!.mul(factor).toDecimalPlaces(2);
+    const typedGross = isGross && item.lineGrossValue ? typedGrossUnitPrice(item, before.taxRate ?? NO_TAX) : null;
+    const amounts = retaxedAmounts(
+      typedGross ? "gross" : "net",
+      {
+        net: item.lineNetValue!,
+        gross: item.lineGrossValue,
+        netPrimary: item.lineNetValuePrimary,
+        grossPrimary: item.lineGrossValuePrimary
+      },
+      orderTaxRate,
+      primaryRate
+    );
     await tx.purchaseOrderItem.update({
       where: { id: item.id },
       data: {
-        unitGrossPrice: null,
-        lineGrossValue: gross,
-        ...(item.lineNetValuePrimary !== null
-          ? { lineGrossValuePrimary: grossPrimary(gross, item.lineNetValuePrimary, factor, primaryRate) }
-          : {})
+        ...(typedGross
+          ? { unitPrice: typedGross.div(taxFactor(orderTaxRate)).toDecimalPlaces(UNIT_AMOUNT_DECIMALS) }
+          : { unitGrossPrice: null }),
+        lineNetValue: amounts.net,
+        lineGrossValue: amounts.gross,
+        lineNetValuePrimary: amounts.netPrimary,
+        lineGrossValuePrimary: amounts.grossPrimary
       }
     });
   }
 
   const costs = await tx.purchaseOrderAdditionalCost.findMany({
     where: { purchaseOrderId: orderId, taxRate: null },
-    select: { id: true, amount: true, amountPrimary: true, enteredCurrency: true, enteredAmount: true }
+    select: {
+      id: true,
+      amount: true,
+      grossAmount: true,
+      amountPrimary: true,
+      grossAmountPrimary: true,
+      enteredCurrency: true,
+      enteredAmount: true,
+      enteredGrossAmount: true
+    }
   });
   for (const cost of costs) {
-    const gross = cost.amount.mul(factor).toDecimalPlaces(2);
-    // A cost in another currency has a rate of its own, not the order's (#714).
-    const costRate = cost.enteredCurrency ? null : primaryRate;
+    const kept = isGross && cost.grossAmount ? "gross" : "net";
+    const amounts = retaxedAmounts(
+      kept,
+      {
+        net: cost.amount,
+        gross: cost.grossAmount,
+        netPrimary: cost.amountPrimary,
+        grossPrimary: cost.grossAmountPrimary
+      },
+      orderTaxRate,
+      // A cost in another currency has a rate of its own, not the order's (#714).
+      cost.enteredCurrency ? null : primaryRate
+    );
+    const entered = cost.enteredAmount
+      ? retaxedAmounts(
+          kept,
+          { net: cost.enteredAmount, gross: cost.enteredGrossAmount, netPrimary: null, grossPrimary: null },
+          orderTaxRate,
+          null
+        )
+      : null;
     await tx.purchaseOrderAdditionalCost.update({
       where: { id: cost.id },
       data: {
-        grossAmount: gross,
-        ...(cost.amountPrimary !== null
-          ? { grossAmountPrimary: grossPrimary(gross, cost.amountPrimary, factor, costRate) }
-          : {}),
-        ...(cost.enteredAmount !== null
-          ? { enteredGrossAmount: cost.enteredAmount.mul(factor).toDecimalPlaces(2) }
-          : {})
+        amount: amounts.net,
+        grossAmount: amounts.gross,
+        amountPrimary: amounts.netPrimary,
+        grossAmountPrimary: amounts.grossPrimary,
+        ...(entered ? { enteredAmount: entered.net, enteredGrossAmount: entered.gross } : {})
       }
     });
   }
 
   await recomputeOrderTotalsFromItems(tx, orderId);
-}
-
-/**
- * A row's gross figure in the primary currency after a tax change: its gross converted at the rate
- * when one is known, else its stored net primary figure plus the tax, so gross never stays at the
- * old tax while its order-currency twin moves (#501).
- */
-function grossPrimary(
-  gross: Prisma.Decimal,
-  netPrimary: Prisma.Decimal,
-  factor: Prisma.Decimal,
-  primaryRate: Prisma.Decimal | null
-): Prisma.Decimal {
-  return (primaryRate ? gross.mul(primaryRate) : netPrimary.mul(factor)).toDecimalPlaces(2);
 }
 
 async function applyRateToAllItems(
@@ -2885,7 +2936,7 @@ async function getWorkspacePrimaryCurrency(workspaceId: string): Promise<string>
 async function assertOrderBelongsToWorkspace(workspaceId: string, orderId: string) {
   const order = await workspaceDb(workspaceId).purchaseOrder.findFirst({
     where: { id: orderId, workspaceId },
-    select: { id: true, status: true, supplierId: true, orderNumber: true, currency: true, taxRate: true, orderedAt: true, rateDay: true }
+    select: { id: true, status: true, supplierId: true, orderNumber: true, currency: true, taxRate: true, priceEntryMode: true, orderedAt: true, rateDay: true }
   });
   if (!order) throw new Error("purchase-order-not-found");
   return order;
@@ -2916,10 +2967,16 @@ export async function lockPurchaseOrder(tx: Prisma.TransactionClient, workspaceI
       supplierOrderNumber: true,
       currency: true,
       taxRate: true,
+      priceEntryMode: true,
       orderedAt: true,
       rateDay: true
     }
   });
+}
+
+/** Whether the order's prices are entered gross; an order without a mode is net. */
+function isGrossOrder(order: { priceEntryMode: string | null }): boolean {
+  return order.priceEntryMode === "gross";
 }
 
 /**

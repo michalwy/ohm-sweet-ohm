@@ -307,7 +307,7 @@ with only the net kept, to the cent, 15.00 at 23 % read back as 15.01.
 - **An edit that sends the item's own net price back keeps the gross one** (a note, a quantity changed
   through the API). A new net price replaces it.
 - **A change of the order's tax rate still keeps the net amounts** (#374) and works the gross ones out,
-  so a typed gross unit price is cleared.
+  so a typed gross unit price is cleared. *Replaced for gross orders on 2026-12-30 (#746), below.*
 - **The column is trusted only while it fits the net unit price** (within a ten-thousandth): a
   release that does not know it, running next to this one or after a roll-back, changes the net price alone.
 - The screen sends what was typed; REST and MCP keep taking net amounts and their shape does not change.
@@ -384,3 +384,22 @@ Two of the owner's decisions of 2026-12-25 meet here: a returned piece leaves at
 - **What was booked before stays as it was.** A replacement received without its share is recognised by
   its movement's cost, the order goes on showing that share as only on the order, and a later return
   takes out what is really on the pieces.
+
+## 2026-12-30: a gross order keeps its typed gross prices when the tax rate changes (#746)
+
+The owner, 2026-12-30: on a gross order a change of the tax rate, of the order or of one item, keeps the
+typed gross price and works the net one out again. The typed price is what was paid; keeping the net one
+made a rate filled in later raise the price and the cost of the stock by the tax. This replaces, for
+gross orders, the rule of #374 and #607. Net orders keep the net amounts, as before.
+
+- **Which rows keep the gross**: items whose gross unit price was typed (`unitGrossPrice` is set and fits
+  the net one), with their line total, and every additional cost. An item of a gross order priced net
+  (through the API, or proposed from a supplier's net price, #712) keeps the net one: that is its source.
+  An additional cost does not record which of its amounts was typed, so the order's mode decides.
+- **In the primary currency** the net figure is converted at the order's rate, or without one worked out
+  from the stored gross figure, the mirror of #501. A cost in another currency keeps its own rate (#714).
+- **An edit says that it leaves the price alone** (`keepPrice` of an item, `keepAmount` of a cost) instead
+  of sending the net price back. The server then takes the price from the row under the order's lock. A net
+  price read before a tax change is no longer the item's, and sending it back would bring the fault back.
+- **An item's price that is sent wins**: a net price sent with a new tax rate is taken as net.
+- Nothing received is worked out again: neither rate can change once anything is received.

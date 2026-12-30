@@ -110,7 +110,7 @@ The list can be sorted by any of its columns, and every order appears exactly on
 
 ### Pricing And Currencies
 
-OSO stores both net and gross amounts for every line and additional cost, and keeps the gross amounts in step when the order's tax rate changes (see below). The gross amount of a line is fixed with the line: changing the tax rate in the supplier or workspace defaults later does not touch orders that already exist.
+OSO stores both net and gross amounts for every line and additional cost, and keeps the two in step when the order's tax rate changes (see below). The amounts of a line are fixed with the line: changing the tax rate in the supplier or workspace defaults later does not touch orders that already exist.
 
 **Workspace primary currency** is set when you create a workspace and cannot be changed. It is used for all cost summaries and the average cost column in the parts list.
 
@@ -120,7 +120,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 - The order's primary-currency totals use the rate of the day it is ordered (today's while it is a draft). They are an estimate: the detail panel shows the **Estimated rate** it is based on, with where it came from (ECB or manual) and its day.
 - The day it is ordered is your calendar day when you click **Mark as ordered**, in your time zone. The order keeps that day: items and additional costs added or repriced later use the same day's rate, even when your day and the UTC day differ. Moving the order date to another day makes that day the order's rate day and converts the order's figures again at its rate. Saving the order without touching the date, or changing only the time within the same day, keeps the rate day and converts nothing. The day is judged in your time zone in the order dialog, and in UTC through the API and MCP.
-- When the order's tax rate changes on a day for which no exchange rate can be found, the primary-currency gross figures are the primary-currency net figures plus the new tax.
+- When the order's tax rate changes on a day for which no exchange rate can be found, the primary-currency gross figures are the primary-currency net figures plus the new tax. Where the gross price is the one that stays (see *Changing the tax rate* below), the net figures are the gross ones less the new tax.
 - Every receipt names the order item it received: the part's movement history shows the order in its **Source** column as a link, and the [stock integrity report](inventory.md#stock-integrity) compares each item's received quantity with its receipts.
 - What a receipt costs in the primary currency, and so the **Avg. cost**, uses the rate of the day you **receive** it. The receipt keeps that rate, its day and its source; the part's movement history shows them in the **Exchange rate** column.
 - In the receive dialog you can type the rate for that receipt (for example the one on your card statement). It is used for that receipt only and shown as *manual*.
@@ -133,13 +133,19 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 **Tax rate cascade** — tax rate defaults follow this hierarchy: per-item override → PO default → supplier default → workspace ordering default → 0. Set workspace-level defaults under **Settings → Ordering**. The supplier and workspace defaults fill in the rate of a new order; an existing order without a rate counts as 0 %. A rate of 0 is a rate of its own: a 0 % order, or a 0 % line on a 23 % order, has equal net and gross amounts.
 
-**Changing the order tax rate** — editing a draft or ordered order's tax rate keeps the net amounts and recomputes the gross amount of every line and additional cost that takes its rate from the order (also one that was typed gross), and the order totals, in the order currency and in the primary currency. Lines and costs with a rate of their own are not touched. Once anything on the order is received, its tax rate can no longer change.
+**Changing the tax rate** — the price you typed stays, and the other one is worked out again:
+
+- On an order in **Net** mode the net amounts stay and the gross ones follow.
+- On an order in **Gross** mode the gross amounts stay, because they are what you paid, and the net ones follow. Example: 10 pieces at 12.30 gross on an order without a tax rate are 123.00 net and gross. Set the rate to 23 %: the gross total stays 123.00, the net one becomes 100.00, and the pieces are received at 10.00 each.
+- A line of a Gross order that got a **net** price keeps the net one: a price sent through the REST API or MCP, or carried over from a [shopping list](#estimated-prices-on-the-order) and not typed over since. So does a line that shows a gross price worked out before OSO kept typed ones. Additional costs of a Gross order always keep the gross amount.
+
+This holds for the order's tax rate, which changes every line and additional cost that takes its rate from the order, and for the rate of a single line or cost, in the app, the REST API and MCP. Lines and costs with a rate of their own are not touched by a change of the order's rate. The order totals follow, in the order currency and in the primary currency. Once anything on the order is received, neither rate can change, so what was received keeps its cost.
 
 **Price entry mode** — each PO has a price entry mode: **Net** (you enter net prices, gross is computed) or **Gross** (you enter gross prices, which are stored as typed, and net is worked out from them). Set at PO creation; cannot be changed afterwards.
 
 - In **Net** mode: enter net price per item; the dialog shows gross as a read-only computed value.
 - In **Gross** mode: enter the gross price per item; OSO stores it as you typed it and works out `net = gross / (1 + taxRate / 100)`. A gross unit price, line total or additional cost of 15.00 reads 15.00 afterwards, and the order's gross total is the sum of those amounts. The net amounts are rounded as everywhere (12.20 at 23 %) and are what costs are based on.
-- The typed gross amount stays when you change something else on the line or the cost, such as a note. It is replaced when a net price is sent through the REST API or MCP, and worked out again from the net amount when the **order's** tax rate changes. Lines priced before this was introduced keep the gross amounts they had.
+- The typed gross amount stays when you change something else on the line or the cost, such as a note, and when the tax rate changes. It is replaced when a net price is sent through the REST API or MCP. Lines priced before this was introduced keep the gross amounts they had.
 
 **Supplier defaults** — set a default price entry mode, tax rate, and currency per supplier organization (under **Organizations**). When you select a supplier in the create-PO dialog, these fields are pre-filled automatically.
 

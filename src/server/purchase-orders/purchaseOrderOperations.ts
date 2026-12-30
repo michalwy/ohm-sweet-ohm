@@ -13,9 +13,10 @@ import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
  * (`purchaseOrderMutations.ts`, `exchangeRates.ts`) as the server actions in
  * `purchaseOrderActions.ts`.
  *
- * Money and quantities are decimal strings, so no precision is lost. Prices sent are net: an order in
- * gross price entry mode only changes how the UI shows and takes prices. As in the UI, an order's
- * currency is fixed once it exists, and its items are priced in it.
+ * Money and quantities are decimal strings, so no precision is lost. Prices sent are net, on an order in
+ * gross price entry mode too: the mode says how the UI shows and takes prices, and which of the two
+ * stays when a tax rate changes (#746). As in the UI, an order's currency is fixed once it exists, and
+ * its items are priced in it.
  */
 
 const DECIMAL_PATTERN = /^\s*\d+(\.\d+)?\s*$/;
@@ -356,7 +357,7 @@ export const updatePurchaseOrderOperation = defineOperation({
     ).optional(),
     supplierOrderNumber: optionalText("The supplier's number for this order.").optional(),
     platform: optionalText("Marketplace it is bought through.").optional(),
-    taxRate: taxRateSchema.nullable().optional().describe("The order's default tax rate, in percent."),
+    taxRate: taxRateSchema.nullable().optional().describe("The order's default tax rate, in percent. A change keeps net prices and works gross ones out again; on a gross order it keeps prices typed gross, and the net ones follow."),
     orderedAt: z.iso
       .datetime()
       .nullable()
@@ -419,7 +420,7 @@ export const addPurchaseOrderItemsOperation = defineOperation({
 export const updatePurchaseOrderItemOperation = defineOperation({
   name: "update_purchase_order_item",
   description:
-    "Change an item of a draft purchase order, or of an ordered one with nothing received yet (else order-locked-after-receipt). Only the fields sent change; null clears a field. Without a quantity or price the line total stays; else it becomes unit price × quantity unless lineNetTotal is sent.",
+    "Change an item of a draft purchase order, or of an ordered one with nothing received yet (else order-locked-after-receipt). Only the fields sent change; null clears a field. Without a quantity or price the line total stays; else it becomes unit price × quantity unless lineNetTotal is sent. A new tax rate alone keeps a price typed gross on a gross order, else the net one.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -466,7 +467,7 @@ export const addAdditionalCostOperation = defineOperation({
 export const updateAdditionalCostOperation = defineOperation({
   name: "update_purchase_order_cost",
   description:
-    "Change an additional cost of a purchase order, until anything is received. Only the fields sent change; null clears the tax rate.",
+    "Change an additional cost of a purchase order, until anything is received. Only the fields sent change; null clears the tax rate. Without an amount, a gross order's cost keeps its gross amount.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,

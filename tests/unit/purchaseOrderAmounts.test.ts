@@ -125,11 +125,11 @@ describe("a gross amount is sent as typed (#607)", () => {
     assert.deepEqual(additionalCostToSave({ amount: "15,00", taxRate: "" }, net("23")), { ok: true, cost: { amount: "15.00" } });
   });
 
-  test("an item opened and saved with its prices untouched sends the stored net ones", () => {
+  test("an item opened and saved with its prices untouched keeps them, and sends the stored net ones along (#746)", () => {
     const item = stored({ quantity: "10", unitPrice: "1.2195", unitGrossPrice: "1.50", lineNetValue: "12.20", lineGrossValue: "15.00", taxRate: null });
     assert.deepEqual(itemPricesToSave(itemPriceFields(item, gross("23")), gross("23"), item), {
       ok: true,
-      prices: { unitPrice: "1.2195", lineNetTotal: "12.20" }
+      prices: { unitPrice: "1.2195", lineNetTotal: "12.20", keepPrice: "line" }
     });
   });
 });
