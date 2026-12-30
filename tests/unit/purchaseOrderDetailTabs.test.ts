@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
+import { draft, part, states, whole, type Order } from "./purchaseOrderFixtures";
 import { renderDetailTab } from "./renderDetailTab";
 
 import {
@@ -8,12 +9,6 @@ import {
   type PurchaseOrderDetailTabsCopy,
   type PurchaseOrderDetailTabsInput
 } from "@/app/purchase-order-detail-tabs";
-
-type Order = NonNullable<PurchaseOrderDetailTabsInput["order"]>;
-type Item = Order["items"][number];
-type Cost = Order["additionalCosts"][number];
-type Receipt = Order["receipts"][number];
-type Return = Order["returns"][number];
 
 // Every text is its own key, so a test names what it looks for without the page's words.
 const keys: object = new Proxy({}, { get: (_, key) => String(key) });
@@ -47,171 +42,6 @@ const copy = new Proxy({} as PurchaseOrderDetailTabsCopy, {
   }
 });
 
-const part: Item = {
-  id: "item-1",
-  partId: "part-1",
-  partCatalogNumber: "NE555P",
-  partDescription: "Timer, bipolar, DIP-8",
-  manufacturerName: "Texas Instruments",
-  partLifecycleStatus: "NRND",
-  description: null,
-  sourceShoppingListItemId: null,
-  quantity: "20",
-  receivedQuantity: "0",
-  returnedQuantity: "0",
-  goneQuantity: "0",
-  outstandingQuantity: "0",
-  supplierSku: "SKU-555",
-  unitPrice: "1.0976",
-  unitGrossPrice: "1.35",
-  isPricedGross: true,
-  priceEstimated: false,
-  lineNetValue: "21.95",
-  lineGrossValue: "27.00",
-  lineNetValuePrimary: "94.39",
-  lineGrossValuePrimary: "116.10",
-  currency: "EUR",
-  taxRate: null,
-  notes: null,
-  partDefaultLocationId: null,
-  partCurrentStock: "0"
-};
-
-const freeText: Item = {
-  ...part,
-  id: "item-2",
-  partId: null,
-  partCatalogNumber: null,
-  partDescription: null,
-  manufacturerName: null,
-  partLifecycleStatus: null,
-  description: "Oscilloscope probe",
-  supplierSku: null,
-  partCurrentStock: null
-};
-
-const cost: Cost = {
-  id: "cost-1",
-  label: "Shipping",
-  amount: "10.00",
-  taxRate: null,
-  grossAmount: "12.30",
-  amountPrimary: "43.00",
-  grossAmountPrimary: "52.89",
-  entered: null,
-  exchangeRate: null,
-  afterReceipt: null
-};
-
-const lateCost: Cost = {
-  ...cost,
-  id: "cost-2",
-  label: "Customs",
-  entered: { currency: "USD", amount: "5.00", grossAmount: "6.15" },
-  exchangeRate: { rate: "4.01", source: "PROVIDER", date: "2026-12-20" },
-  afterReceipt: { inStock: "20.05", awaitingReceipt: "0.00", onOrderOnly: "0.00" }
-};
-
-const receipt: Receipt = {
-  id: "receipt-1",
-  receivedAt: "2026-12-10T10:00:00.000Z",
-  createdAt: "2026-12-10T10:00:00.000Z",
-  authorName: "Ada",
-  undoneAt: null,
-  undoneByName: null,
-  lines: [{ itemId: "item-1", quantity: "8", goneQuantity: "0", replacement: false, locationName: "Drawer A", condition: "NEW" }]
-};
-
-const returned: Return = {
-  id: "return-1",
-  itemId: "item-1",
-  quantity: "3",
-  replacement: false,
-  awaitedQuantity: "0",
-  replacedQuantity: "0",
-  reason: "bent pins",
-  locationName: "Drawer A",
-  condition: "NEW",
-  createdAt: "2026-12-12T10:00:00.000Z",
-  authorName: "Ada",
-  undoneAt: null,
-  undoneByName: null,
-  undoable: true
-};
-
-const draft: Order = {
-  id: "order-1",
-  supplierId: "supplier-1",
-  supplierName: "TME",
-  sourceShoppingListId: null,
-  status: "DRAFT",
-  orderNumber: "PO-118",
-  supplierOrderNumber: "ZS/88123",
-  platform: "Allegro",
-  currency: "EUR",
-  taxRate: "23",
-  priceEntryMode: "gross",
-  supplierDefaultTaxRate: null,
-  supplierDefaultPriceEntryMode: null,
-  orderedAt: null,
-  receivedAt: null,
-  notes: "Ask for one parcel.",
-  createdByName: "Grace",
-  createdAt: "2026-12-01T10:00:00.000Z",
-  updatedAt: "2026-12-01T10:00:00.000Z",
-  totalNetValue: "31.95",
-  totalGrossValue: "39.30",
-  totalNetValuePrimary: "137.39",
-  totalGrossValuePrimary: "168.99",
-  additionalCosts: [cost],
-  additionalCostsLocked: false,
-  estimatedExchangeRate: { rate: "4.3", source: "PROVIDER", date: "2026-12-01" },
-  lockedAfterReceipt: false,
-  items: [part, freeText],
-  receipts: [],
-  returns: []
-};
-
-const waiting = { ...part, outstandingQuantity: "20" };
-const partly = { ...part, receivedQuantity: "8", outstandingQuantity: "12" };
-const whole = { ...part, receivedQuantity: "20" };
-
-/** The order in every state it can be in. */
-const states = {
-  draft,
-  ordered: { ...draft, status: "ORDERED", orderedAt: "2026-12-02T10:00:00.000Z", items: [waiting] },
-  partlyReceived: {
-    ...draft,
-    status: "ORDERED",
-    orderedAt: "2026-12-02T10:00:00.000Z",
-    items: [partly],
-    lockedAfterReceipt: true,
-    additionalCostsLocked: true,
-    receipts: [receipt]
-  },
-  received: {
-    ...draft,
-    status: "RECEIVED",
-    orderedAt: "2026-12-02T10:00:00.000Z",
-    receivedAt: "2026-12-10T10:00:00.000Z",
-    items: [whole],
-    lockedAfterReceipt: true,
-    additionalCostsLocked: true,
-    additionalCosts: [cost, lateCost],
-    receipts: [receipt],
-    returns: [returned]
-  },
-  closed: {
-    ...draft,
-    status: "CLOSED",
-    items: [{ ...partly, outstandingQuantity: "0" }],
-    lockedAfterReceipt: true,
-    additionalCostsLocked: true,
-    receipts: [receipt]
-  },
-  cancelled: { ...draft, status: "CANCELLED" }
-} satisfies Record<string, Order>;
-
 const nothing = () => {};
 const input: PurchaseOrderDetailTabsInput = {
   copy,
@@ -222,20 +52,14 @@ const input: PurchaseOrderDetailTabsInput = {
   primaryCurrency: "PLN",
   workspaceSlug: "bench",
   isConfirmingPrices: false,
-  isRemovingItem: false,
   isSavingPrice: false,
   getErrorMessage: (error) => error,
   onAddCost: nothing,
-  onAddItem: nothing,
-  onAddMultipleItems: nothing,
   onConfirmPrices: nothing,
-  onEditCost: nothing,
-  onEditItem: nothing,
   onInvalidLineTotal: nothing,
   onInvalidUnitPrice: nothing,
   onReceiptUndone: nothing,
   onRemoveCost: nothing,
-  onRemoveItem: nothing,
   onReturnItem: nothing,
   onReturnUndone: nothing,
   onSavePrice: nothing
@@ -310,10 +134,10 @@ describe("Items", () => {
   test("the buttons follow the order's state", () => {
     const itemButtons = (order: Order, canWrite = true) =>
       buttonNames(tabHtml("items", order, { canWrite })).filter((name) => !name.startsWith("Go to "));
-    const change = ["addMultipleItems", "addItem", "editItem", "removeItem"];
 
-    assert.deepEqual(itemButtons(states.ordered), change);
-    assert.deepEqual(itemButtons({ ...draft, items: [part] }), change);
+    // Items are added, edited and removed in the order's dialog (#805).
+    assert.deepEqual(itemButtons(states.ordered), []);
+    assert.deepEqual(itemButtons(draft), []);
     assert.deepEqual(itemButtons(states.partlyReceived), ["returnItem: NE555P"]);
     assert.deepEqual(itemButtons(states.received), ["returnItem: NE555P"]);
     assert.deepEqual(itemButtons(states.closed), ["returnItem: NE555P"]);
@@ -390,10 +214,11 @@ describe("Costs, Receipts and Returns", () => {
     assert.match(html, /additionalCostsLockedNotice/);
   });
 
-  test("Costs: the buttons follow the order's state, and a late cost is only removed", () => {
+  test("Costs: only a cost that comes after a receipt is added and removed here (#714, #805)", () => {
     const costButtons = (order: Order, canWrite = true) => buttonNames(tabHtml("costs", order, { canWrite }));
 
-    assert.deepEqual(costButtons(draft), ["addAdditionalCost", "editAdditionalCost", "removeCost"]);
+    assert.deepEqual(costButtons(draft), []);
+    assert.deepEqual(costButtons(states.ordered), []);
     assert.deepEqual(costButtons(states.partlyReceived), ["addAdditionalCost"]);
     assert.deepEqual(costButtons(states.received), ["addAdditionalCost", "removeCost"]);
     assert.ok(!costButtons(states.cancelled).includes("addAdditionalCost"));

@@ -41,8 +41,8 @@ item.taxRate → order.taxRate → supplier.defaultTaxRate → workspace.default
 
 Each PO has a `priceEntryMode` field (`"net"` or `"gross"`, default `"net"`), set at creation and **immutable** afterwards (like currency).
 
-- **Net mode**: user enters net price in the item dialog; gross is shown as a computed read-only value.
-- **Gross mode**: user enters gross price; net is back-calculated as `net = gross / (1 + effectiveTaxRate / 100)` and stored. The computed section shows the resulting net value.
+- **Net mode**: user enters net price; gross is computed.
+- **Gross mode**: user enters gross price; net is back-calculated as `net = gross / (1 + effectiveTaxRate / 100)` and stored.
 
 The DB always stores net. Gross is always derived at query/display time.
 
@@ -63,7 +63,6 @@ Each purchase order carries an optional `currency` field. If set, all items on t
 
 Whenever a PO's currency differs from the workspace primary currency, amounts are displayed in both:
 
-- In the PO item dialog: `"1.50 USD (≈ 1.38 EUR)"` for gross amounts.
 - In the PO details panel, tab *Details*: net and gross totals in PO currency plus primary-currency equivalents; the gross total in PO currency also stands in the panel's header (#802).
 - In the PO list: optional `Net value` and `Gross value` columns (in PO currency) plus `Net value (EUR)` and `Gross value (EUR)` columns (in primary currency). All four are hidden by default.
 
@@ -544,3 +543,7 @@ creates an order with its items and costs. REST and MCP keep the single calls.
 - **It is worked out twice**: by a read without locks, which says which rates are needed (#411), and again under
   the locks of the order, the shopping list items and the parts, in the order the single calls lock them.
 - **The number of statements does not grow with the items.** Each additional cost has a statement of its own.
+- **What the dialog counts, sends and totals is worked out in one place**, `src/lib/purchaseOrderForm.ts` (#805),
+  without React, so tests cover it. An item whose quantity and prices nobody typed in sends no price, and so
+  keeps the one it has (#590, #746). The totals while typing repeat the server's rounding, to the cent; only a
+  cost in another currency waits for the save, because the server knows its rate.

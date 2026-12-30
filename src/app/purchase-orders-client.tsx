@@ -24,21 +24,18 @@ import {
 
 import {
   addAdditionalCostForWorkspace,
-  addOrderItemForWorkspace,
   deleteAdditionalCostForWorkspace,
   deletePurchaseOrderForWorkspace,
   getPurchaseOrderDetailForWorkspace,
   getPurchaseOrdersForWorkspace,
   markOrderedForWorkspace,
   receiveItemsForWorkspace,
-  removeOrderItemForWorkspace,
   revertOrderToDraftForWorkspace,
   closeOrderForWorkspace,
   cancelOrderForWorkspace,
   getExchangeRateForWorkspace,
   saveManualExchangeRateForWorkspace,
   searchSupplierOrganizationsForWorkspace,
-  updateAdditionalCostForWorkspace,
   updateOrderItemForWorkspace,
   updatePurchaseOrderForWorkspace
 } from "@/server/purchase-orders/purchaseOrderActions";
@@ -49,11 +46,11 @@ import {
   getPurchaseOrderDetailTabs,
   type PurchaseOrderDetailTabsCopy
 } from "@/app/purchase-order-detail-tabs";
+import { PurchaseOrderDialog, type PurchaseOrderDialogCopy } from "@/app/purchase-order-dialog";
 import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/purchase-order-return-dialog";
 import { describeRefusal } from "@/app/purchase-order-undo-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
-import { PurchaseOrderPlatformInput, usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
-import { PartPickerCombobox, type PartPickerOption } from "@/app/part-picker-combobox";
+import { usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
 import type {
   PurchaseOrderAdditionalCost,
   PurchaseOrderDetail,
@@ -93,20 +90,14 @@ import {
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { EmptyCell } from "@/app/list-table-cell";
 import { DateDisplay } from "@/app/date-display";
-import { MultiAddToPODialog, type MultiAddToPOCopy } from "@/app/multi-add-to-po-dialog";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
-import { formatUnitAmount } from "@/lib/unitAmount";
 import {
   additionalCostToSave,
   effectiveTaxRate,
-  itemPriceFields,
-  itemPricesToSave,
-  lineTotalFor,
   oppositeAmount,
-  overDeliveredQuantity,
-  unitPriceFor
+  overDeliveredQuantity
 } from "@/lib/purchaseOrderAmounts";
 import { fromOrderDateFieldValue, orderDateFieldDay, toOrderDateFieldValue } from "@/lib/orderDateField";
 
@@ -115,18 +106,16 @@ function roundDisplay(n: number): string {
   return n.toFixed(2);
 }
 
-type Copy = PurchaseOrderDetailTabsCopy & {
+type Copy = PurchaseOrderDetailTabsCopy & PurchaseOrderDialogCopy & {
   newOrder: string;
   newOrderTitle: string;
   editOrder: string;
-  editOrderTitle: string;
   chooseSupplier: string;
   noSuppliers: string;
   loadingSuppliers: string;
   orderNumberPlaceholder: string;
   notesPlaceholder: string;
   createOrder: string;
-  saveChanges: string;
   edit: string;
   delete: string;
   close: string;
@@ -169,11 +158,7 @@ type Copy = PurchaseOrderDetailTabsCopy & {
   chooseCurrency: string;
   taxRatePlaceholder: string;
   taxRateHelp: string;
-  removeItemConfirmBody: string;
   searchParts: string;
-  loadingParts: string;
-  searchPartsPlaceholder: string;
-  noMatchingParts: string;
   revertToDraft: string;
   revertToDraftConfirmTitle: string;
   revertToDraftConfirmBody: string;
@@ -192,13 +177,10 @@ type Copy = PurchaseOrderDetailTabsCopy & {
   updatedToast: string;
   deletedToast: string;
   orderedToast: string;
-  itemAddedToast: string;
   itemUpdatedToast: string;
-  itemRemovedToast: string;
   receivedToast: string;
   nameRequired: string;
   quantityRequired: string;
-  partRequired: string;
   locationRequired: string;
   invalidInput: string;
   fractionalQuantityNotAllowed: string;
@@ -207,16 +189,13 @@ type Copy = PurchaseOrderDetailTabsCopy & {
   orderDateInFuture: string;
   orderNumberTaken: string;
   permissionDenied: string;
-  supplierOrderNumberPlaceholder: string;
   platformPlaceholder: string;
   filterPlatform: string;
   totalNetValuePrimary: string;
   totalGrossValuePrimary: string;
   /** Shown in the receive dialog when the order has additional costs and no priced line (#493). */
   additionalCostsUnallocatedNotice: string;
-  orderLockedFieldsNotice: string;
   addAdditionalCostTitle: string;
-  editAdditionalCostTitle: string;
   costLabelPlaceholder: string;
   removeAdditionalCostConfirmBody: string;
   /** For a cost added after a receipt (#714). */
@@ -226,7 +205,6 @@ type Copy = PurchaseOrderDetailTabsCopy & {
   /** In the dialog, once something was received. */
   lateCostHelp: string;
   additionalCostAddedToast: string;
-  additionalCostUpdatedToast: string;
   additionalCostRemovedToast: string;
   labelRequired: string;
   unitPriceInvalid: string;
@@ -266,17 +244,11 @@ type Copy = PurchaseOrderDetailTabsCopy & {
   receivedDateInFuture: string;
   receivedDateBeforeOrder: string;
   costRateDay: string;
-  /** What an empty day means: today's rate, or for a cost that has one, the rate it keeps. */
+  /** What an empty day means. */
   costRateDayToday: string;
-  costRateDayKept: string;
   rateDateInFuture: string;
   receiptRateInvalid: string;
   manualRateSubmit: string;
-  multiAdd: MultiAddToPOCopy;
-  addOtherItem: string;
-  otherItemType: string;
-  itemDescriptionPlaceholder: string;
-  descriptionRequired: string;
   noInventoryEffect: string;
   returnedToast: string;
   returnUndoneToast: string;
@@ -408,7 +380,6 @@ export function PurchaseOrdersClient({
   const [pinnedOrderId, setPinnedOrderId] = useState<string | null>(
     initialPinnedOrderId ?? null
   );
-  const [orderDialogMode, setOrderDialogMode] = useState<"edit" | null>(null);
   const [createOrderDialogOpen, setCreateOrderDialogOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<ShownOrder | null>(null);
   const [orderPendingDelete, setOrderPendingDelete] = useState<ShownOrder | null>(null);
@@ -419,40 +390,22 @@ export function PurchaseOrdersClient({
   const [receiptRate, setReceiptRate] = useState("");
   /** The receive window's date (#788); as it was filled in, it is the moment of the click. */
   const [receivedDate, setReceivedDate] = useState({ value: "", prefilled: "" });
-  const [itemDialogMode, setItemDialogMode] = useState<"create" | "edit" | null>(null);
-  const [editingItem, setEditingItem] = useState<PurchaseOrderItem | null>(null);
-  const [itemType, setItemType] = useState<"part" | "other">("part");
-  const [itemDescription, setItemDescription] = useState("");
-  const [itemPendingRemove, setItemPendingRemove] = useState<PurchaseOrderItem | null>(null);
   const [receiveDialogOpen, setReceiveDialogOpen] = useState(false);
   const [itemToReturn, setItemToReturn] = useState<PurchaseOrderItem | null>(null);
   const [receiveRows, setReceiveRows] = useState<Map<string, ReceiveRowState>>(new Map());
-  const [partSearchQuery, setPartSearchQuery] = useState("");
-  const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
-  const [orderFormErrors, setOrderFormErrors] = useState<Record<string, string>>({});
-  const [itemFormErrors, setItemFormErrors] = useState<Record<string, string>>({});
   const [receiveFormErrors, setReceiveFormErrors] = useState<Record<string, string>>({});
   const [receiveMissingLocationIds, setReceiveMissingLocationIds] = useState<Set<string>>(new Set());
-  const [itemUnitPrice, setItemUnitPrice] = useState("");
-  const [itemLineTotal, setItemLineTotal] = useState("");
-  const [itemQuantity, setItemQuantity] = useState("1");
-  const [itemTaxRate, setItemTaxRate] = useState("");
-  const [itemCurrency, setItemCurrency] = useState("");
   const [dialogFormKey, setDialogFormKey] = useState(0);
-  const [multiAddPOOpen, setMultiAddPOOpen] = useState(false);
   const [toastMessages, setToastMessages] = useState<ToastMessage[]>([]);
   const filterBarRef = useRef<FilterBarHandle>(null);
   const nextToastIdRef = useRef(0);
-  const orderDialogRef = useRef<HTMLDialogElement>(null);
   const createOrderDialogRef = useRef<HTMLDialogElement>(null);
-  const itemDialogRef = useRef<HTMLDialogElement>(null);
   const receiveDialogRef = useRef<HTMLDialogElement>(null);
   const markOrderedDialogRef = useRef<HTMLDialogElement>(null);
   const revertToDraftDialogRef = useRef<HTMLDialogElement>(null);
   const endOrderDialogRef = useRef<HTMLDialogElement>(null);
   const costDialogRef = useRef<HTMLDialogElement>(null);
-  const [costDialogMode, setCostDialogMode] = useState<"create" | "edit" | null>(null);
-  const [editingCost, setEditingCost] = useState<PurchaseOrderAdditionalCost | null>(null);
+  const [costDialogOpen, setCostDialogOpen] = useState(false);
   const [costLabel, setCostLabel] = useState("");
   const [costAmount, setCostAmount] = useState("");
   const [costTaxRate, setCostTaxRate] = useState("");
@@ -697,25 +650,6 @@ export function PurchaseOrdersClient({
     }
   });
 
-  const updateOrderMutation = useMutation({
-    mutationFn: updatePurchaseOrderForWorkspace,
-    onSuccess: (result, variables) => {
-      if (!result.ok) {
-        if (result.error === "exchange-rate-unavailable" && result.errorDetails) {
-          openRateDialog(result.errorDetails, () => updateOrderMutation.mutate(variables));
-          return;
-        }
-        setOrderFormErrors({ submit: getErrorMsg(copy, result.error) });
-        return;
-      }
-      closeOrderDialog();
-      addToast(copy.updatedToast);
-      // The open detail panel works prices out with the order's tax rate, which may have changed (#590).
-      refreshDetail(variables.orderId);
-      reloadOrders();
-    }
-  });
-
   const deleteOrderMutation = useMutation({
     mutationFn: deletePurchaseOrderForWorkspace,
     onSuccess: (result) => {
@@ -775,42 +709,6 @@ export function PurchaseOrdersClient({
     }
   });
 
-  const addItemMutation = useMutation({
-    mutationFn: addOrderItemForWorkspace,
-    onSuccess: (result, variables) => {
-      if (!result.ok) {
-        if (result.error === "exchange-rate-unavailable" && result.errorDetails) {
-          openRateDialog(result.errorDetails, () => addItemMutation.mutate(variables));
-          return;
-        }
-        setItemFormErrors({ submit: getErrorMsg(copy, result.error) });
-        return;
-      }
-      closeItemDialog();
-      addToast(copy.itemAddedToast);
-      refreshDetail(variables.orderId);
-      reloadOrders();
-    }
-  });
-
-  const updateItemMutation = useMutation({
-    mutationFn: updateOrderItemForWorkspace,
-    onSuccess: (result, variables) => {
-      if (!result.ok) {
-        if (result.error === "exchange-rate-unavailable" && result.errorDetails) {
-          openRateDialog(result.errorDetails, () => updateItemMutation.mutate(variables));
-          return;
-        }
-        setItemFormErrors({ submit: getErrorMsg(copy, result.error) });
-        return;
-      }
-      closeItemDialog();
-      addToast(copy.itemUpdatedToast);
-      refreshDetail(variables.orderId);
-      reloadOrders();
-    }
-  });
-
   const updateItemPriceMutation = useMutation({
     mutationFn: updateOrderItemForWorkspace,
     onSuccess: (result, variables) => {
@@ -834,17 +732,6 @@ export function PurchaseOrdersClient({
       if (!result.ok) { addToast(getErrorMsg(copy, result.error)); return; }
       addToast(copy.pricesCheckedToast);
       refreshDetail(variables.orderId);
-    }
-  });
-
-  const removeItemMutation = useMutation({
-    mutationFn: removeOrderItemForWorkspace,
-    onSuccess: (result, variables) => {
-      if (!result.ok) { addToast(getErrorMsg(copy, result.error)); return; }
-      setItemPendingRemove(null);
-      addToast(copy.itemRemovedToast);
-      refreshDetail(variables.orderId);
-      reloadOrders();
     }
   });
 
@@ -884,24 +771,6 @@ export function PurchaseOrdersClient({
       }
       closeCostDialog();
       addToast(copy.additionalCostAddedToast);
-      refreshDetail(variables.orderId);
-      reloadOrders();
-    }
-  });
-
-  const updateAdditionalCostMutation = useMutation({
-    mutationFn: updateAdditionalCostForWorkspace,
-    onSuccess: (result, variables) => {
-      if (!result.ok) {
-        if (result.error === "exchange-rate-unavailable" && result.errorDetails) {
-          openRateDialog(result.errorDetails, () => updateAdditionalCostMutation.mutate(variables));
-          return;
-        }
-        setCostFormErrors({ submit: getErrorMsg(copy, result.error) });
-        return;
-      }
-      closeCostDialog();
-      addToast(copy.additionalCostUpdatedToast);
       refreshDetail(variables.orderId);
       reloadOrders();
     }
@@ -956,69 +825,6 @@ export function PurchaseOrdersClient({
     setCreateOrderDialogOpen(false);
   }
 
-  function openEditOrderDialog(order: ShownOrder) {
-    setEditingOrder(order);
-    setOrderDialogMode("edit");
-    setOrderFormErrors({});
-    setDialogFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => openDialog(orderDialogRef.current));
-  }
-
-  function closeOrderDialog() {
-    closeDialog(orderDialogRef.current);
-    setOrderDialogMode(null);
-    setEditingOrder(null);
-    setOrderFormErrors({});
-  }
-
-  function openCreateItemDialog() {
-    setEditingItem(null);
-    setItemDialogMode("create");
-    setItemType("part");
-    setItemDescription("");
-    setItemFormErrors({});
-    setSelectedPartId(null);
-    setPartSearchQuery("");
-    setItemUnitPrice("");
-    setItemLineTotal("");
-    setItemQuantity("1");
-    setItemTaxRate(orderPricing.orderTaxRate ?? "");
-    setItemCurrency(orderDetail?.currency ?? selectedOrder?.currency ?? "");
-    setDialogFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => openDialog(itemDialogRef.current));
-  }
-
-  function openEditItemDialog(item: PurchaseOrderItem) {
-    setEditingItem(item);
-    setItemDialogMode("edit");
-    setItemType(item.partId !== null ? "part" : "other");
-    setItemDescription(item.description ?? "");
-    setItemFormErrors({});
-    setSelectedPartId(item.partId);
-    setPartSearchQuery("");
-    // The stored line total, not unit price × quantity, which would drift (10 / 3 × 3 = 9.99).
-    const fields = itemPriceFields(item, orderPricing);
-    setItemQuantity(fields.quantity);
-    setItemTaxRate(fields.taxRate);
-    setItemCurrency(item.currency ?? "");
-    setItemUnitPrice(fields.unitPrice);
-    setItemLineTotal(fields.lineTotal);
-    setDialogFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => openDialog(itemDialogRef.current));
-  }
-
-  function closeItemDialog() {
-    closeDialog(itemDialogRef.current);
-    setItemDialogMode(null);
-    setEditingItem(null);
-    setItemFormErrors({});
-    setSelectedPartId(null);
-    setPartSearchQuery("");
-    setItemUnitPrice("");
-    setItemLineTotal("");
-    setItemQuantity("1");
-  }
-
   function openReceiveDialog() {
     const detail = orderDetail as PurchaseOrderDetail | null | undefined;
     if (!detail) return;
@@ -1063,9 +869,8 @@ export function PurchaseOrdersClient({
     setReceiveMissingLocationIds(new Set());
   }
 
-  function openCreateCostDialog() {
-    setCostDialogMode("create");
-    setEditingCost(null);
+  function openCostDialog() {
+    setCostDialogOpen(true);
     setCostFormErrors({});
     setCostLabel("");
     setCostAmount("");
@@ -1076,25 +881,9 @@ export function PurchaseOrdersClient({
     window.requestAnimationFrame(() => openDialog(costDialogRef.current));
   }
 
-  function openEditCostDialog(cost: PurchaseOrderAdditionalCost) {
-    setCostDialogMode("edit");
-    setEditingCost(cost);
-    setCostFormErrors({});
-    setCostLabel(cost.label);
-    setCostTaxRate(cost.taxRate ?? "");
-    const mode = detail?.priceEntryMode ?? selectedOrder?.priceEntryMode ?? "net";
-    const shown = cost.entered ?? cost;
-    setCostAmount(mode === "gross" ? (shown.grossAmount ?? shown.amount) : shown.amount);
-    setCostCurrency(cost.entered?.currency ?? detail?.currency ?? primaryCurrency);
-    setCostRateDay("");
-    setDialogFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => openDialog(costDialogRef.current));
-  }
-
   function closeCostDialog() {
     closeDialog(costDialogRef.current);
-    setCostDialogMode(null);
-    setEditingCost(null);
+    setCostDialogOpen(false);
     setCostFormErrors({});
   }
 
@@ -1108,22 +897,10 @@ export function PurchaseOrdersClient({
     }
     const taxRate = getString(formData, "taxRate") || null;
 
-    if (costDialogMode === "create" && selectedOrderId) {
+    if (selectedOrderId) {
       addAdditionalCostMutation.mutate({
         workspaceSlug,
         orderId: selectedOrderId,
-        label,
-        ...cost.cost,
-        taxRate,
-        currency: costCurrency,
-        rateDate: costHasOwnRate ? costRateDay || null : null,
-        timeZone: browserTimeZone()
-      });
-    } else if (editingCost && selectedOrderId) {
-      updateAdditionalCostMutation.mutate({
-        workspaceSlug,
-        orderId: selectedOrderId,
-        costId: editingCost.id,
         label,
         ...cost.cost,
         taxRate,
@@ -1135,108 +912,6 @@ export function PurchaseOrdersClient({
   }
 
   // --- Form handlers ---
-
-  function handleOrderSubmit(formData: FormData) {
-    const supplierId = getString(formData, "supplierId");
-    if (!supplierId && !editingOrder?.lockedAfterReceipt) { setOrderFormErrors({ supplier: copy.nameRequired }); return; }
-
-    if (editingOrder?.lockedAfterReceipt) {
-      // Only the notes, the supplier's order number and the platform can change once anything is
-      // received (#407, #435); the other fields stay as they are.
-      updateOrderMutation.mutate({
-        workspaceSlug,
-        orderId: editingOrder.id,
-        supplierOrderNumber: getString(formData, "supplierOrderNumber") || null,
-        platform: getString(formData, "platform") || null,
-        notes: getString(formData, "notes") || null
-      });
-    } else if (editingOrder) {
-      updateOrderMutation.mutate({
-        workspaceSlug,
-        orderId: editingOrder.id,
-        supplierId,
-        orderNumber: getString(formData, "orderNumber") || null,
-        supplierOrderNumber: getString(formData, "supplierOrderNumber") || null,
-        platform: getString(formData, "platform") || null,
-        currency: getString(formData, "currency") || null,
-        taxRate: getString(formData, "taxRate") || null,
-        // The order date goes out only when it was changed: a save of anything else leaves the
-        // date, and with it the order's rate day and converted figures, alone (#520).
-        ...(editingOrder.status === "ORDERED" &&
-        getString(formData, "orderedAt") !== toOrderDateFieldValue(editingOrder.orderedAt)
-          ? { orderedAt: fromOrderDateFieldValue(getString(formData, "orderedAt")), timeZone: browserTimeZone() }
-          : {}),
-        notes: getString(formData, "notes") || null
-      });
-    }
-  }
-
-  function handleItemSubmit(formData: FormData) {
-    const quantity = getString(formData, "quantity");
-
-    if (itemType === "part") {
-      if (!selectedPartId) { setItemFormErrors({ part: copy.partRequired }); return; }
-    } else if (!itemDescription.trim()) {
-      setItemFormErrors({ part: copy.descriptionRequired });
-      return;
-    }
-    if (!quantity) { setItemFormErrors({ quantity: copy.quantityRequired }); return; }
-
-    // The line total goes along, so that it is kept as typed instead of being worked out from the
-    // rounded unit price.
-    const read = itemPricesToSave(
-      { quantity: itemQuantity, unitPrice: itemUnitPrice, lineTotal: itemLineTotal, taxRate: itemTaxRate },
-      orderPricing,
-      itemDialogMode === "edit" ? editingItem : null
-    );
-    if (!read.ok) {
-      const messages = { unitPrice: copy.unitPriceInvalid, lineTotal: copy.lineTotalInvalid, taxRate: copy.taxRateInvalid };
-      setItemFormErrors({ [read.field]: messages[read.field] });
-      return;
-    }
-    const { prices } = read;
-
-    if (itemDialogMode === "create" && selectedOrderId) {
-      if (itemType === "part" && selectedPartId) {
-        addItemMutation.mutate({
-          workspaceSlug,
-          orderId: selectedOrderId,
-          partId: selectedPartId,
-          quantity,
-          ...prices,
-          currency: getString(formData, "currency") || null,
-          taxRate: getString(formData, "taxRate") || null,
-          supplierSku: getString(formData, "supplierSku") || null,
-          notes: getString(formData, "notes") || null
-        });
-      } else if (itemType === "other") {
-        addItemMutation.mutate({
-          workspaceSlug,
-          orderId: selectedOrderId,
-          description: itemDescription.trim(),
-          quantity,
-          ...prices,
-          currency: getString(formData, "currency") || null,
-          taxRate: getString(formData, "taxRate") || null,
-          supplierSku: getString(formData, "supplierSku") || null,
-          notes: getString(formData, "notes") || null
-        });
-      }
-    } else if (editingItem && selectedOrderId) {
-      updateItemMutation.mutate({
-        workspaceSlug,
-        orderId: selectedOrderId,
-        itemId: editingItem.id,
-        quantity,
-        description: editingItem.partId === null ? itemDescription : undefined,
-        ...prices,
-        currency: getString(formData, "currency") || null,
-        taxRate: getString(formData, "taxRate") || null,
-        supplierSku: getString(formData, "supplierSku") || null,
-        notes: getString(formData, "notes") || null
-      });
-    }
-  }
 
   function handleReceiveSubmit() {
     if (!selectedOrderId) return;
@@ -1325,27 +1000,15 @@ export function PurchaseOrdersClient({
   /** A cost converted at a rate of its own: in another currency than the order's, or added after a receipt (#714). */
   const costHasOwnRate =
     costCurrency !== primaryCurrency &&
-    (costCurrency !== (detail?.currency ?? primaryCurrency) || (costDialogMode === "create" && (detail?.lockedAfterReceipt ?? false)));
+    (costCurrency !== (detail?.currency ?? primaryCurrency) || (detail?.lockedAfterReceipt ?? false));
   const detailItems = useMemo(() => detail?.items ?? [], [detail]);
   // Once anything is received, items, prices and order details are fixed; only notes change (#407).
   const detailLocked = detail?.lockedAfterReceipt ?? false;
-  const editingLocked = editingOrder?.lockedAfterReceipt ?? false;
-  const existingParts = useMemo(
-    () => new Map(
-      detailItems
-        .filter((item): item is typeof item & { partId: string } => item.partId !== null)
-        .map((item) => [item.partId, item.quantity])
-    ),
-    [detailItems]
-  );
   const unreceived = detailItems.filter((item) => item.outstandingQuantity !== "0");
 
   const isGrossMode = (detail?.priceEntryMode ?? selectedOrder?.priceEntryMode ?? "net") === "gross";
   const orderPricing = { grossMode: isGrossMode, orderTaxRate: detail ? detail.taxRate : selectedOrder?.taxRate };
-  // Every figure worked out here uses the rate the line or cost is saved with (#590).
-  const itemRate = { grossMode: isGrossMode, taxRate: effectiveTaxRate(itemTaxRate, orderPricing.orderTaxRate) };
-  const itemComputedOppositeUnit = oppositeAmount(itemUnitPrice, { ...itemRate, format: formatUnitAmount });
-  const itemComputedOppositeLine = oppositeAmount(itemLineTotal, { ...itemRate, format: roundDisplay });
+  // Worked out at the rate the cost is saved with (#590).
   const costComputedOpposite = oppositeAmount(costAmount, {
     grossMode: isGrossMode,
     taxRate: effectiveTaxRate(costTaxRate, orderPricing.orderTaxRate),
@@ -1353,16 +1016,12 @@ export function PurchaseOrdersClient({
   });
 
   const isMutating =
-    updateOrderMutation.isPending ||
-    addItemMutation.isPending ||
-    updateItemMutation.isPending ||
     receiveItemsMutation.isPending ||
     markOrderedMutation.isPending ||
     revertToDraftMutation.isPending ||
     endOrderMutation.isPending ||
     saveManualRateMutation.isPending ||
-    addAdditionalCostMutation.isPending ||
-    updateAdditionalCostMutation.isPending;
+    addAdditionalCostMutation.isPending;
 
   function statusLabel(status: PurchaseOrderStatusValue) {
     if (status === "DRAFT") return copy.statusDraft;
@@ -1393,7 +1052,7 @@ export function PurchaseOrdersClient({
     const editOrder: DetailPanelAction = {
       label: copy.editOrder,
       disabled: !canWrite,
-      onSelect: () => openEditOrderDialog(order)
+      onSelect: () => setEditingOrder(order)
     };
     const deleteOrder: RowAction = {
       icon: "delete",
@@ -1647,7 +1306,7 @@ export function PurchaseOrdersClient({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  openEditOrderDialog(row.original);
+                  setEditingOrder(row.original);
                 }}
               >
                 <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
@@ -1811,21 +1470,15 @@ export function PurchaseOrdersClient({
               primaryCurrency,
               workspaceSlug,
               isConfirmingPrices: confirmPricesMutation.isPending,
-              isRemovingItem: removeItemMutation.isPending,
               isSavingPrice: updateItemPriceMutation.isPending,
               getErrorMessage: (error) => getErrorMsg(copy, error),
-              onAddCost: openCreateCostDialog,
-              onAddItem: openCreateItemDialog,
-              onAddMultipleItems: () => setMultiAddPOOpen(true),
+              onAddCost: openCostDialog,
               onConfirmPrices: () =>
                 confirmPricesMutation.mutate({ workspaceSlug, orderId: panelOrder.id, pricesChecked: true }),
-              onEditCost: openEditCostDialog,
-              onEditItem: openEditItemDialog,
               onInvalidLineTotal: () => addToast(copy.lineTotalInvalid),
               onInvalidUnitPrice: () => addToast(copy.unitPriceInvalid),
               onReceiptUndone: () => handleUndone(panelOrder.id, copy.receiptUndoneToast),
               onRemoveCost: setCostPendingRemove,
-              onRemoveItem: setItemPendingRemove,
               onReturnItem: setItemToReturn,
               onReturnUndone: () => handleUndone(panelOrder.id, copy.returnUndoneToast),
               onSavePrice: updateItemPriceMutation.mutate
@@ -1838,143 +1491,29 @@ export function PurchaseOrdersClient({
         })()}
       </ListWithDetails>
 
-      {/* Edit order dialog */}
-      <DialogShell
-        ref={orderDialogRef}
-        closeLabel={copy.close}
-        title={copy.editOrderTitle}
-        titleId="order-dialog-title"
-        widthClassName="w-[min(32rem,calc(100vw-3rem))]"
-        onClose={closeOrderDialog}
-      >
-        {orderDialogMode ? (
-          <form
-            key={dialogFormKey}
-            className="flex min-h-0 flex-1 flex-col overflow-hidden"
-            onSubmit={submitForm(handleOrderSubmit)}
-          >
-            <DialogBody className="grid gap-4">
-              {editingLocked ? (
-                <p className="text-sm text-[var(--color-text-secondary)]">{copy.orderLockedFieldsNotice}</p>
-              ) : null}
-              <div className="grid gap-2">
-                <LabelWithError error={orderFormErrors.supplier} htmlFor="order-supplier">
-                  {copy.supplier}
-                </LabelWithError>
-                <SupplierPickerCombobox
-                  workspaceSlug={workspaceSlug}
-                  inputId="order-supplier"
-                  placeholder={copy.chooseSupplier}
-                  noItemsLabel={copy.noSuppliers}
-                  loadingLabel={copy.loadingSuppliers}
-                  initialValue={editingOrder ? { id: editingOrder.supplierId, name: editingOrder.supplierName } : null}
-                  disabled={editingLocked}
-                  offersNew
-                />
-              </div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="order-number">
-                  {copy.orderNumber}
-                </label>
-                <input
-                  id="order-number"
-                  name="orderNumber"
-                  placeholder={copy.orderNumberPlaceholder}
-                  defaultValue={editingOrder?.orderNumber ?? ""}
-                  disabled={editingLocked}
-                  className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                />
-              </div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="order-supplier-order-number">
-                  {copy.supplierOrderNumber}
-                </label>
-                <input
-                  id="order-supplier-order-number"
-                  name="supplierOrderNumber"
-                  placeholder={copy.supplierOrderNumberPlaceholder}
-                  defaultValue={editingOrder?.supplierOrderNumber ?? ""}
-                  className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                />
-              </div>
-              <PurchaseOrderPlatformInput
-                workspaceSlug={workspaceSlug}
-                id="order-platform"
-                label={copy.platform}
-                placeholder={copy.platformPlaceholder}
-                defaultValue={editingOrder?.platform}
-              />
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]">
-                    {copy.currency}
-                  </label>
-                  <input type="hidden" name="currency" value={editingOrder?.currency ?? ""} />
-                  <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
-                    {editingOrder?.currency || "—"}
-                  </div>
-                </div>
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="order-tax-rate">
-                    {copy.taxRate}
-                  </label>
-                  <input
-                    id="order-tax-rate"
-                    name="taxRate"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder={copy.taxRatePlaceholder}
-                    defaultValue={editingOrder?.taxRate ?? ""}
-                    disabled={editingLocked}
-                    className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                  />
-                </div>
-              </div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]">
-                  {copy.priceEntryMode}
-                </label>
-                <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center capitalize">
-                  {editingOrder?.priceEntryMode === "gross" ? copy.priceEntryModeGross : copy.priceEntryModeNet}
-                </div>
-              </div>
-              {editingOrder?.status === "ORDERED" ? (
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="order-ordered-at">
-                    {copy.orderedAt}
-                  </label>
-                  <input
-                    type="datetime-local"
-                    id="order-ordered-at"
-                    name="orderedAt"
-                    defaultValue={toOrderDateFieldValue(editingOrder.orderedAt)}
-                    disabled={editingLocked}
-                    className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                  />
-                </div>
-              ) : null}
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="order-notes">
-                  {copy.notes}
-                </label>
-                <textarea
-                  id="order-notes"
-                  name="notes"
-                  rows={3}
-                  placeholder={copy.notesPlaceholder}
-                  defaultValue={editingOrder?.notes ?? ""}
-                  className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] resize-none"
-                />
-              </div>
-            </DialogBody>
-            <DialogActions
-              actionLabel={copy.saveChanges}
-              disabled={isMutating}
-              error={orderFormErrors.submit}
-            />
-          </form>
-        ) : null}
-      </DialogShell>
+      {editingOrder ? (
+        <PurchaseOrderDialog
+          key={editingOrder.id}
+          copy={copy}
+          getErrorMessage={(error) => getErrorMsg(copy, error)}
+          order={editingOrder}
+          primaryCurrency={primaryCurrency}
+          state={
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusBadgeClass(editingOrder.status)}`}>
+              {statusLabel(editingOrder.status)}
+            </span>
+          }
+          workspaceSlug={workspaceSlug}
+          onClose={() => setEditingOrder(null)}
+          onRateRequired={openRateDialog}
+          onSaved={(orderId) => {
+            setEditingOrder(null);
+            addToast(copy.updatedToast);
+            refreshDetail(orderId);
+            reloadOrders();
+          }}
+        />
+      ) : null}
 
       {/* Create order dialog (shared component) */}
       <CreatePurchaseOrderDialog
@@ -2021,249 +1560,6 @@ export function PurchaseOrdersClient({
           addToast(copy.createdToast);
         }}
       />
-
-      {/* Add/edit item dialog */}
-      <DialogShell
-        ref={itemDialogRef}
-        closeLabel={copy.close}
-        title={itemDialogMode === "create" ? copy.addItem : copy.editItem}
-        titleId="po-item-dialog-title"
-        widthClassName="w-[min(40rem,calc(100vw-3rem))]"
-        onClose={closeItemDialog}
-      >
-        {itemDialogMode ? (
-          <form key={dialogFormKey} onSubmit={submitForm(handleItemSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <DialogBody className="grid gap-4">
-              {itemDialogMode === "create" ? (
-                <div className="grid gap-3">
-                  <div className="flex gap-2 rounded-md border border-[var(--color-border)] p-1">
-                    <button
-                      type="button"
-                      onClick={() => { setItemType("part"); setItemFormErrors({}); setItemDescription(""); }}
-                      className={`flex-1 rounded px-3 py-1.5 text-sm font-medium transition ${itemType === "part" ? "bg-[var(--color-accent)] text-white" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"}`}
-                    >
-                      {copy.part}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setItemType("other"); setItemFormErrors({}); setSelectedPartId(null); setPartSearchQuery(""); }}
-                      className={`flex-1 rounded px-3 py-1.5 text-sm font-medium transition ${itemType === "other" ? "bg-[var(--color-accent)] text-white" : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"}`}
-                    >
-                      {copy.addOtherItem}
-                    </button>
-                  </div>
-                  {itemType === "part" ? (
-                    <div className="grid gap-2">
-                      <LabelWithError error={itemFormErrors.part}>{copy.part}</LabelWithError>
-                      <PartPickerCombobox
-                        workspaceSlug={workspaceSlug}
-                        inputValue={partSearchQuery}
-                        selectedPartId={selectedPartId}
-                        placeholder={copy.searchPartsPlaceholder}
-                        loadingLabel={copy.loadingParts}
-                        noMatchesLabel={copy.noMatchingParts}
-                        onInputChange={(value) => { setPartSearchQuery(value); setSelectedPartId(null); }}
-                        onSelect={(part: PartPickerOption) => { setSelectedPartId(part.id); setPartSearchQuery(`${part.catalogNumber} — ${part.manufacturerName}`); }}
-                      />
-                    </div>
-                  ) : (
-                    <div className="grid gap-2">
-                      <LabelWithError error={itemFormErrors.part} htmlFor="po-item-description">{copy.itemDescription}</LabelWithError>
-                      <input
-                        id="po-item-description"
-                        type="text"
-                        value={itemDescription}
-                        onChange={(e) => setItemDescription(e.target.value)}
-                        placeholder={copy.itemDescriptionPlaceholder}
-                        className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                      />
-                    </div>
-                  )}
-                </div>
-              ) : editingItem?.partId !== null ? (
-                <div className="grid gap-1">
-                  <p className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.part}</p>
-                  <p className="text-sm text-[var(--color-text-primary)]">{editingItem?.partCatalogNumber} — {editingItem?.manufacturerName}</p>
-                </div>
-              ) : (
-                <div className="grid gap-2">
-                  <LabelWithError error={itemFormErrors.part} htmlFor="po-item-description-edit">{copy.itemDescription}</LabelWithError>
-                  <input
-                    id="po-item-description-edit"
-                    type="text"
-                    value={itemDescription}
-                    onChange={(e) => setItemDescription(e.target.value)}
-                    placeholder={copy.itemDescriptionPlaceholder}
-                    className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-2 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                  />
-                </div>
-              )}
-
-              <div className="grid gap-2">
-                <LabelWithError error={itemFormErrors.quantity} htmlFor="po-item-quantity">{copy.quantity}</LabelWithError>
-                <input
-                  id="po-item-quantity"
-                  name="quantity"
-                  type="text"
-                  inputMode="decimal"
-                  value={itemQuantity}
-                  onChange={(e) => {
-                    const qty = e.target.value;
-                    setItemQuantity(qty);
-                    setItemLineTotal(lineTotalFor(qty, itemUnitPrice));
-                  }}
-                  placeholder="1"
-                  className={getFieldInputClassName(
-                    "min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]",
-                    Boolean(itemFormErrors.quantity)
-                  )}
-                />
-              </div>
-
-              {/* Net price row */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-2">
-                  <LabelWithError error={!isGrossMode ? itemFormErrors.unitPrice : undefined} htmlFor="po-item-net-price">{copy.unitPrice}</LabelWithError>
-                  {isGrossMode ? (
-                    <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
-                      {itemComputedOppositeUnit}
-                    </div>
-                  ) : (
-                    <input
-                      id="po-item-net-price"
-                      type="text"
-                      inputMode="decimal"
-                      value={itemUnitPrice}
-                      onChange={(e) => {
-                        const price = e.target.value;
-                        setItemUnitPrice(price);
-                        setItemLineTotal(lineTotalFor(itemQuantity, price));
-                      }}
-                      className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.unitPrice))}
-                    />
-                  )}
-                </div>
-                <div className="grid gap-2">
-                  <LabelWithError error={!isGrossMode ? itemFormErrors.lineTotal : undefined} htmlFor="po-item-net-line-total">{copy.lineTotal}</LabelWithError>
-                  {isGrossMode ? (
-                    <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
-                      {itemComputedOppositeLine}
-                    </div>
-                  ) : (
-                    <input
-                      id="po-item-net-line-total"
-                      type="text"
-                      inputMode="decimal"
-                      value={itemLineTotal}
-                      onChange={(e) => {
-                        const total = e.target.value;
-                        setItemLineTotal(total);
-                        setItemUnitPrice(unitPriceFor(itemQuantity, total));
-                      }}
-                      className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.lineTotal))}
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* Gross price row */}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-2">
-                  <LabelWithError error={isGrossMode ? itemFormErrors.unitPrice : undefined} htmlFor="po-item-gross-price">{copy.grossUnitPrice}</LabelWithError>
-                  {isGrossMode ? (
-                    <input
-                      id="po-item-gross-price"
-                      type="text"
-                      inputMode="decimal"
-                      value={itemUnitPrice}
-                      onChange={(e) => {
-                        const price = e.target.value;
-                        setItemUnitPrice(price);
-                        setItemLineTotal(lineTotalFor(itemQuantity, price));
-                      }}
-                      className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.unitPrice))}
-                    />
-                  ) : (
-                    <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
-                      {itemComputedOppositeUnit}
-                    </div>
-                  )}
-                </div>
-                <div className="grid gap-2">
-                  <LabelWithError error={isGrossMode ? itemFormErrors.lineTotal : undefined} htmlFor="po-item-gross-line-total">{copy.grossLineTotal}</LabelWithError>
-                  {isGrossMode ? (
-                    <input
-                      id="po-item-gross-line-total"
-                      type="text"
-                      inputMode="decimal"
-                      value={itemLineTotal}
-                      onChange={(e) => {
-                        const total = e.target.value;
-                        setItemLineTotal(total);
-                        setItemUnitPrice(unitPriceFor(itemQuantity, total));
-                      }}
-                      className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.lineTotal))}
-                    />
-                  ) : (
-                    <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
-                      {itemComputedOppositeLine}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="grid gap-2">
-                  <LabelWithError error={itemFormErrors.taxRate} htmlFor="po-item-tax-rate">{copy.taxRate}</LabelWithError>
-                  <input
-                    id="po-item-tax-rate"
-                    name="taxRate"
-                    type="text"
-                    inputMode="decimal"
-                    value={itemTaxRate}
-                    onChange={(e) => setItemTaxRate(e.target.value)}
-                    placeholder={detail?.taxRate ?? copy.taxRatePlaceholder}
-                    className={getFieldInputClassName("min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]", Boolean(itemFormErrors.taxRate))}
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.currency}</label>
-                  <input type="hidden" name="currency" value={itemCurrency} />
-                  <div className="min-h-10 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-sm text-[var(--color-text-muted)] flex items-center">
-                    {itemCurrency || detail?.currency || "—"}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-item-supplier-sku">{copy.supplierSku}</label>
-                <input
-                  id="po-item-supplier-sku"
-                  name="supplierSku"
-                  type="text"
-                  defaultValue={editingItem?.supplierSku ?? ""}
-                  className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                />
-              </div>
-
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-item-notes">{copy.notes}</label>
-                <input
-                  id="po-item-notes"
-                  name="notes"
-                  defaultValue={editingItem?.notes ?? ""}
-                  className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                />
-              </div>
-            </DialogBody>
-            <DialogActions
-              actionLabel={itemDialogMode === "create" ? copy.addItem : copy.saveChanges}
-              disabled={isMutating}
-              error={itemFormErrors.submit}
-            />
-          </form>
-        ) : null}
-      </DialogShell>
 
       {/* Receive items dialog */}
       <DialogShell
@@ -2482,16 +1778,16 @@ export function PurchaseOrdersClient({
         />
       ) : null}
 
-      {/* Add / edit additional cost dialog */}
+      {/* A cost that comes after a receipt (#714); the others are in the order's dialog. */}
       <DialogShell
         ref={costDialogRef}
         closeLabel={copy.close}
-        title={costDialogMode === "create" ? copy.addAdditionalCostTitle : copy.editAdditionalCostTitle}
+        title={copy.addAdditionalCostTitle}
         titleId="additional-cost-dialog-title"
         widthClassName="w-[min(28rem,calc(100vw-3rem))]"
         onClose={closeCostDialog}
       >
-        {costDialogMode ? (
+        {costDialogOpen ? (
           <form key={dialogFormKey} onSubmit={submitForm(handleCostSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <DialogBody className="grid gap-3">
               <div className="grid gap-2">
@@ -2572,18 +1868,16 @@ export function PurchaseOrdersClient({
                     className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                   />
                   <p id="po-cost-rate-day-help" className="text-xs leading-5 text-[var(--color-text-muted)]">
-                    {editingCost?.exchangeRate && editingCost.entered?.currency === costCurrency
-                      ? copy.costRateDayKept
-                      : copy.costRateDayToday}
+                    {copy.costRateDayToday}
                   </p>
                 </div>
               ) : null}
-              {costDialogMode === "create" && detail?.lockedAfterReceipt ? (
+              {detail?.lockedAfterReceipt ? (
                 <p className="text-xs leading-5 text-[var(--color-text-muted)]">{copy.lateCostHelp}</p>
               ) : null}
             </DialogBody>
             <DialogActions
-              actionLabel={costDialogMode === "create" ? copy.addAdditionalCost : copy.saveChanges}
+              actionLabel={copy.addAdditionalCost}
               disabled={isMutating}
               error={costFormErrors.submit}
             />
@@ -2724,24 +2018,6 @@ export function PurchaseOrdersClient({
         }}
       />
 
-      {/* Remove item confirmation */}
-      <DeleteConfirmationDialog
-        body={copy.removeItemConfirmBody}
-        cancelLabel={copy.cancelDelete}
-        closeLabel={copy.close}
-        confirmLabel={copy.confirmDelete}
-        deleteLabel={copy.removeItem}
-        isPending={removeItemMutation.isPending}
-        itemName={itemPendingRemove?.partCatalogNumber ?? ""}
-        open={Boolean(itemPendingRemove)}
-        onCancel={() => setItemPendingRemove(null)}
-        onConfirm={() => {
-          if (itemPendingRemove && selectedOrderId) {
-            removeItemMutation.mutate({ workspaceSlug, orderId: selectedOrderId, itemId: itemPendingRemove.id });
-          }
-        }}
-      />
-
       {/* Manual exchange rate dialog */}
       <DialogShell
         ref={rateRequiredDialogRef}
@@ -2790,22 +2066,6 @@ export function PurchaseOrdersClient({
           </div>
         ) : null}
       </DialogShell>
-
-      {selectedOrderId ? (
-        <MultiAddToPODialog
-          workspaceSlug={workspaceSlug}
-          orderId={selectedOrderId}
-          existingParts={existingParts}
-          open={multiAddPOOpen}
-          copy={copy.multiAdd}
-          onClose={() => setMultiAddPOOpen(false)}
-          onSuccess={() => {
-            refreshDetail(selectedOrderId);
-            reloadOrders();
-            addToast(copy.itemAddedToast);
-          }}
-        />
-      ) : null}
 
       <ToastNotice messages={toastMessages} onDismiss={(id) => setToastMessages((msgs) => msgs.filter((m) => m.id !== id))} />
     </>

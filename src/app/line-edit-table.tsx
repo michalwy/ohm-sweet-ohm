@@ -1,0 +1,280 @@
+"use client";
+
+import { createContext, useContext, type KeyboardEvent, type ReactNode } from "react";
+
+import { Tooltip } from "@/app/floating";
+import { EmptyCell } from "@/app/list-table-cell";
+import { recordEditCopy } from "@/app/record-edit-copy";
+
+// A record's lines with their fields in the cells, for `record-edit-dialog.tsx` (#805): a bar with the
+// number of lines and what adds one, a heading that stays in sight, and rows that say themselves why they
+// were refused. Enter goes to the same field of the row below, Tab to the next field.
+
+export type LineColumn = { id: string; label: string; align?: "right"; className?: string };
+
+export function LineEditSection({
+  title,
+  count,
+  controls,
+  columns,
+  emptyText,
+  children
+}: {
+  title: string;
+  count: number;
+  /** What adds a line. The place Enter goes to from the last row carries `data-line-add`. */
+  controls?: ReactNode;
+  columns: LineColumn[];
+  /** Shown while there is no line. */
+  emptyText: string;
+  /** `LineEditRow`s. */
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={title} onKeyDown={goToRowBelow}>
+      <div className="sticky left-0 top-0 z-20 flex h-12 items-center gap-4 border-b border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-5">
+        <h3 className="shrink-0 text-sm font-semibold text-[var(--color-text-primary)]">
+          {title} <span className="ml-1 font-normal text-[var(--color-text-muted)]">{count}</span>
+        </h3>
+        {controls}
+      </div>
+      {count > 0 ? (
+        <table className="w-full min-w-[60rem] text-left text-sm [&_td:first-child]:pl-5 [&_th:first-child]:pl-5">
+          <thead className="sticky top-12 z-10 text-[var(--color-text-secondary)]">
+            <tr>
+              {columns.map(({ id, label, align, className = "" }) => (
+                <th
+                  key={id}
+                  className={`whitespace-nowrap px-2 py-1.5 font-semibold ${align === "right" ? "text-right" : ""} ${className}`}
+                >
+                  {label}
+                </th>
+              ))}
+              <th className="w-24 px-2 py-1.5" />
+            </tr>
+          </thead>
+          <tbody>{children}</tbody>
+        </table>
+      ) : (
+        <p className="px-5 py-4 text-sm text-[var(--color-text-muted)]">{emptyText}</p>
+      )}
+    </section>
+  );
+}
+
+/** Enter in a line's field: the same field one row down, and from the last row to what adds a line. */
+function goToRowBelow(event: KeyboardEvent<HTMLElement>) {
+  const { target, currentTarget } = event;
+  if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+  if (!(target instanceof HTMLInputElement) || !target.dataset.lineField) return;
+  event.preventDefault();
+  const column = [...currentTarget.querySelectorAll<HTMLInputElement>(`input[data-line-field="${target.dataset.lineField}"]`)];
+  const below = column[column.indexOf(target) + 1];
+  const next = below ?? currentTarget.querySelector<HTMLElement>("[data-line-add] input, button[data-line-add]");
+  next?.focus();
+  below?.select();
+}
+
+/** Puts the cursor into a field of a line that was just added. */
+export function focusLineField(line: string, field: string) {
+  window.requestAnimationFrame(() => {
+    const row = document.querySelector(`dialog[open] tr[data-line="${CSS.escape(line)}"]`);
+    const input = row?.querySelector<HTMLInputElement>(`[data-line-field="${CSS.escape(field)}"]`);
+    input?.focus();
+    input?.select?.();
+  });
+}
+
+type LineContext = { name: string; isReadOnly: boolean; isRemoved: boolean; invalidFields: ReadonlySet<string> };
+const LineContext = createContext<LineContext>({ name: "", isReadOnly: true, isRemoved: false, invalidFields: new Set() });
+
+export type LineReason = { fields: string[]; text: string };
+
+export function LineEditRow({
+  line,
+  name,
+  columnCount,
+  isReadOnly = false,
+  isRemoved,
+  reasons,
+  removeLabel,
+  onKeep,
+  onRemove,
+  children
+}: {
+  /** The line's key. */
+  line: string;
+  /** What a screen reader calls the line in the name of each of its fields. */
+  name: string;
+  /** Of the table, without the one of the remove button. */
+  columnCount: number;
+  isReadOnly?: boolean;
+  /** Taken out: struck through until the save, and it can be kept after all. */
+  isRemoved: boolean;
+  /** Why the line was refused; the fields it is about are marked. */
+  reasons: LineReason[];
+  removeLabel: string;
+  onKeep: () => void;
+  onRemove: () => void;
+  /** The cells, one for each column. */
+  children: ReactNode;
+}) {
+  const invalidFields = new Set(reasons.flatMap(({ fields }) => fields));
+
+  return (
+    <LineContext.Provider value={{ name, isReadOnly: isReadOnly || isRemoved, isRemoved, invalidFields }}>
+      <tr
+        className={`border-t border-[var(--color-border)] first:border-t-0 ${
+          isRemoved ? "bg-[var(--color-bg-subtle)] [&>td:not(:last-child)]:line-through [&>td:not(:last-child)]:opacity-60" : ""
+        }`}
+        data-line={line}
+      >
+        {children}
+        <td className="whitespace-nowrap py-1 pl-2 pr-5 text-right">
+          {isReadOnly ? null : isRemoved ? (
+            <button
+              aria-label={`${recordEditCopy.keepLine}: ${name}`}
+              className="min-h-7 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
+              type="button"
+              onClick={onKeep}
+            >
+              {recordEditCopy.keepLine}
+            </button>
+          ) : (
+            <Tooltip label={removeLabel}>
+              <button
+                aria-label={`${removeLabel}: ${name}`}
+                className="min-h-7 rounded border border-transparent px-2 py-0.5 text-[var(--color-text-muted)] transition hover:border-[var(--color-error-border)] hover:bg-[var(--color-error-soft)] hover:text-[var(--color-error)]"
+                type="button"
+                onClick={onRemove}
+              >
+                <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 20 20">
+                  <path
+                    d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5"
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="1.5"
+                  />
+                </svg>
+              </button>
+            </Tooltip>
+          )}
+        </td>
+      </tr>
+      {isRemoved || reasons.length > 0 ? (
+        <tr className={isRemoved ? "bg-[var(--color-bg-subtle)]" : ""}>
+          <td className="px-2 pb-1.5 text-xs" colSpan={columnCount + 1}>
+            {isRemoved ? <span className="text-[var(--color-text-muted)]">{recordEditCopy.lineRemoved}</span> : null}
+            {reasons.map(({ text }) => (
+              <p key={text} className="font-medium text-[var(--color-error)]" data-line-reason="" tabIndex={-1}>
+                {text}
+              </p>
+            ))}
+          </td>
+        </tr>
+      ) : null}
+    </LineContext.Provider>
+  );
+}
+
+const cellFieldClassName =
+  "min-h-8 w-full rounded border bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]";
+
+function useLineField(field: string, label: string) {
+  const { name, isReadOnly, invalidFields } = useContext(LineContext);
+  const isInvalid = invalidFields.has(field);
+  return {
+    isReadOnly,
+    attributes: {
+      "aria-invalid": isInvalid || undefined,
+      "aria-label": `${label}: ${name}`,
+      "data-line-field": field,
+      className: `${cellFieldClassName} ${
+        isInvalid ? "border-[var(--color-error)]" : "border-[var(--color-border-strong)] hover:border-[var(--color-border-hover)]"
+      }`
+    }
+  };
+}
+
+/** A cell with a field in it, or its text where the line cannot change. */
+export function LineTextCell({
+  field,
+  label,
+  value,
+  onValueChange,
+  align,
+  children,
+  inputMode,
+  placeholder,
+  type = "text"
+}: {
+  field: string;
+  label: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  align?: "right";
+  /** Under the field. */
+  children?: ReactNode;
+  inputMode?: "decimal";
+  /** What counts while the field is empty; also shown where the line cannot change. */
+  placeholder?: string;
+  type?: "text" | "date";
+}) {
+  const { isReadOnly, attributes } = useLineField(field, label);
+  return (
+    <td className={`px-2 py-1 align-top ${align === "right" ? "text-right" : ""}`}>
+      {isReadOnly ? (
+        <span className="block min-h-8 py-1.5 text-[var(--color-text-secondary)]">{value || placeholder || <EmptyCell />}</span>
+      ) : (
+        <input
+          {...attributes}
+          autoComplete="off"
+          className={`${attributes.className} ${align === "right" ? "text-right font-mono" : ""}`}
+          inputMode={inputMode}
+          placeholder={placeholder}
+          type={type}
+          value={value}
+          onChange={(event) => onValueChange(event.target.value)}
+        />
+      )}
+      {children}
+    </td>
+  );
+}
+
+export function LineSelectCell({
+  field,
+  label,
+  options,
+  value,
+  onValueChange
+}: {
+  field: string;
+  label: string;
+  options: string[];
+  value: string;
+  onValueChange: (value: string) => void;
+}) {
+  const { isReadOnly, attributes } = useLineField(field, label);
+  return (
+    <td className="px-2 py-1 align-top">
+      {isReadOnly ? (
+        <span className="block min-h-8 py-1.5 text-[var(--color-text-secondary)]">{value}</span>
+      ) : (
+        <select {...attributes} value={value} onChange={(event) => onValueChange(event.target.value)}>
+          {options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      )}
+    </td>
+  );
+}
+
+/** A cell that only says something: which part the line is. */
+export function LineNameCell({ children }: { children: ReactNode }) {
+  return <td className="max-w-96 px-2 py-1 align-top">{children}</td>;
+}

@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
 
 import type { PartsListItem } from "@/server/parts/getParts";
-import { addMultipleOrderItemsForWorkspace } from "@/server/purchase-orders/purchaseOrderActions";
 import { closeDialog, DialogBody, DialogFooter, DialogPrimaryButton, DialogSecondaryButton, DialogShell, openDialog } from "@/app/dialog-shell";
 import { PartPickerListModal, type PartPickerCopy } from "@/app/part-picker-list-modal";
 
@@ -19,14 +17,12 @@ export type MultiAddToPOCopy = PartPickerCopy & {
   back: string;
   addItems: string;
   addItem: string;
-  submitting: string;
 };
 
 type MultiAddToPODialogProps = {
   workspaceSlug: string;
-  orderId: string;
   /**
-   * Parts already on this order: partId → current quantity string.
+   * Parts already on this order: partId → its quantity, as it is typed.
    * Used to show "Already on order · N" badge in step 2 and to mark parts
    * in the picker table.
    */
@@ -34,7 +30,8 @@ type MultiAddToPODialogProps = {
   open: boolean;
   copy: MultiAddToPOCopy;
   onClose: () => void;
-  onSuccess: () => void;
+  /** The chosen parts, for the order's form: nothing is saved here (#805). */
+  onAdd: (added: Array<{ part: PartsListItem; quantity: string }>) => void;
 };
 
 /** Format "5.0000" → "5", "2.5" → "2.5". */
@@ -46,12 +43,11 @@ function fmtQty(qty: string): string {
 
 export function MultiAddToPODialog({
   workspaceSlug,
-  orderId,
   existingParts,
   open,
   copy,
   onClose,
-  onSuccess
+  onAdd
 }: MultiAddToPODialogProps) {
   const [step, setStep] = useState<"select" | "quantities">("select");
   const [selectedParts, setSelectedParts] = useState<PartsListItem[]>([]);
@@ -110,20 +106,10 @@ export function MultiAddToPODialog({
     handleClose();
   }
 
-  const addMutation = useMutation({
-    mutationFn: async () => {
-      const items = selectedParts.map((part) => ({
-        partId: part.id,
-        quantity: quantities.get(part.id) ?? "1"
-      }));
-      const result = await addMultipleOrderItemsForWorkspace({ workspaceSlug, orderId, items });
-      if (!result.ok) throw new Error(result.error);
-    },
-    onSuccess: () => {
-      handleClose();
-      onSuccess();
-    }
-  });
+  function handleAdd() {
+    onAdd(selectedParts.map((part) => ({ part, quantity: quantities.get(part.id) ?? "1" })));
+    handleClose();
+  }
 
   // The picker only needs IDs; derive the Set so we don't expose the Map.
   const existingPartIds = new Set(existingParts.keys());
@@ -162,7 +148,7 @@ export function MultiAddToPODialog({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            addMutation.mutate();
+            handleAdd();
           }}
         >
           <DialogBody>
@@ -212,15 +198,13 @@ export function MultiAddToPODialog({
               {copy.cancel}
             </DialogSecondaryButton>
             <div className="flex gap-3">
-              <DialogSecondaryButton onClick={handleBack} disabled={addMutation.isPending}>
+              <DialogSecondaryButton onClick={handleBack}>
                 {copy.back}
               </DialogSecondaryButton>
-              <DialogPrimaryButton disabled={addMutation.isPending || selectedParts.length === 0}>
-                {addMutation.isPending
-                  ? copy.submitting
-                  : selectedParts.length === 1
-                    ? copy.addItem
-                    : copy.addItems.replace("{count}", String(selectedParts.length))}
+              <DialogPrimaryButton disabled={selectedParts.length === 0}>
+                {selectedParts.length === 1
+                  ? copy.addItem
+                  : copy.addItems.replace("{count}", String(selectedParts.length))}
               </DialogPrimaryButton>
             </div>
           </DialogFooter>

@@ -5,6 +5,10 @@
   this. One such decision: the reporter's own feedback pages (`src/app/feedback/`) are usable at the width
   of a phone (#652).
 - Use modal dialogs for list actions such as adding, editing and similar focused workflows.
+- **A record with lines is edited in one large dialog with one save** (the owner, 2026-12-30, #805): its own
+  fields, its lines as a table and its totals together. Its preview takes only in-line edits, and has no button
+  that adds, edits or removes a line; what is a step of the record (receive, mark as ordered) keeps its own
+  dialog. See [§ A record with its lines](#a-record-with-its-lines).
 - Build dialogs with the shared `src/app/dialog-shell.tsx` primitives. Do not duplicate the dialog
   header, close button, viewport constraint or default-tab height behavior in feature components;
   extend the shared shell first when a dialog needs a new common capability.
@@ -89,8 +93,8 @@
     the one that matters most now, always the last button and the only one of the panel in the accent colour, and
     `menuActions` is the rest, in the "⋯" menu where a row has it. Archive and delete are always there. The main
     action follows the record's state (*Receive items* for an ordered order, *Edit order* for a draft); what a
-    state does not allow at all is left out, what only waits for something is disabled. A button that adds a line
-    to a table stays with that table, in the plain style.
+    state does not allow at all is left out, what only waits for something is disabled. A button that
+    adds a line stays with its table, in the plain style, as long as the record has no large dialog of its own (#805).
   - **Tabs** are for a panel with more than one content. A page passes only those the person may see and gives
     each the number of its entries where it has one, so its queries run while the panel is open, not while the
     tab is; only the open tab is rendered. `flush` lets a tab that is one table reach the panel's edges. A tab
@@ -124,6 +128,33 @@
 - A field whose value survives a reload by itself (a filter kept in the address) sits under
   `data-reload-safe`; anything else somebody typed keeps the page from renewing itself after an update
   (`architecture.md` § *An open page outlives a release*).
+
+## A record with its lines
+
+The large dialog is shared code; purchase orders are the first to use it (#805). **A record adds its fields and
+its rules, never a frame of its own**: extend the shared files when one is missing something.
+
+- **`src/app/record-edit-dialog.tsx`**: `RecordEditDialog` is the frame. The header fields and the footer stay,
+  the tables scroll. It opens itself when mounted, says how many changes are not saved, asks before they are
+  lost (Cancel, ×, Escape), is locked while it saves, and after a refused save leads to the first marked field.
+  It has **no `<form>`**, so Enter never saves. `RecordTextField`, `RecordNotesField` and `RecordFixedField` are
+  the header's fields.
+- **`src/app/line-edit-table.tsx`**: `LineEditSection` is one table (a bar with the count and what adds a line,
+  a heading that stays), `LineEditRow` a line, `LineTextCell`, `LineSelectCell` and `LineNameCell` its cells.
+  Enter goes to the same field one row down and from the last row to `data-line-add`; a saved line that is taken
+  out stays struck through with **Keep**; the reasons of a refusal stand under the line and mark their fields.
+- **`src/app/record-edit-copy.ts`**: the words that are the same for every record.
+- **`src/lib/recordEdit.ts`**: what a line and a problem are, and how what was typed is put on the record as it
+  is now after somebody else changed it (`rebaseLines`).
+
+The record's own part, for orders:
+
+- **`src/lib/purchaseOrderForm.ts`** holds everything typed in one object and answers from it what is changed,
+  what a save sends, what is wrong and what the totals are. It has no React, so its tests need no page. **The
+  count and what is sent come from one function**, so they cannot disagree.
+- **`src/app/purchase-order-dialog.tsx`** lays the fields out; `purchase-order-problems.ts` puts a refusal into words.
+- The save takes all changes in one call or none, each beside what was seen, and names every refused place
+  (`savePurchaseOrder`, ADR 0015, #804). Another record needs a save of this kind first.
 
 ## Never `autoFocus` inside a dialog
 

@@ -35,6 +35,9 @@ type SupplierPickerComboboxProps = {
   offersNew?: boolean;
   /** `added`: the supplier was added from this field just now, so its empty defaults say nothing. */
   onSupplierSelect?: (supplier: SupplierOption, added: boolean) => void;
+  /** Typing over a chosen supplier leaves none. */
+  onSupplierClear?: () => void;
+  isInvalid?: boolean;
 };
 
 export function SupplierPickerCombobox({
@@ -47,6 +50,8 @@ export function SupplierPickerCombobox({
   disabled,
   offersNew = false,
   onSupplierSelect,
+  onSupplierClear,
+  isInvalid,
 }: SupplierPickerComboboxProps) {
   const [inputValue, setInputValue] = useState(initialValue?.name ?? "");
   const [selectedId, setSelectedId] = useState(initialValue?.id ?? "");
@@ -126,6 +131,7 @@ export function SupplierPickerCombobox({
       <ComboboxBase
         inputId={inputId}
         inputValue={inputValue}
+        inputAriaInvalid={isInvalid}
         placeholder={placeholder}
         disabled={disabled || addSupplier.isPending}
         openGate={!selectedId}
@@ -161,6 +167,7 @@ export function SupplierPickerCombobox({
         onInputChange={(next) => {
           setInputValue(next);
           setSelectedId("");
+          onSupplierClear?.();
           addSupplier.reset();
           scheduleDebounce(next);
         }}
