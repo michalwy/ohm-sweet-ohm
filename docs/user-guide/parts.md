@@ -420,7 +420,8 @@ Supported attribute types are:
 - choice
 
 For quantity attributes, you define a base unit symbol, and optionally a [display unit](#display-unit).  
-For choice attributes, you can manage option lists and option order.
+For choice attributes, you can manage option lists and option order. When you rename an option, the new name
+is shown at once everywhere the option is used: parts, defaults, BOM lines, shortage analysis and builds.
 
 ### How Quantity Values Are Written
 

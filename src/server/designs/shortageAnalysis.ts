@@ -6,6 +6,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission, hasWorkspacePermission } from "@/server/access-control/authorize";
 import { workspaceDb } from "@/server/db/prisma";
 import { createStockMatching, fromStockAmount, toStockAmount, type StockTake } from "@/lib/stockMatching";
+import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
 
 import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
 
@@ -54,7 +55,7 @@ export type LineShortageMatcherFilter = {
   attributeId: string;
   type: "TEXT" | "NUMBER" | "QUANTITY" | "BOOLEAN" | "CHOICE";
   operator: "EQ" | "NEQ" | "LT" | "LTE" | "GT" | "GTE";
-  /** Formatted display value as stored in BomMatcher.displayValue (e.g. "10kΩ", "SMD"). Used for QUANTITY and TEXT. */
+  /** The compared value as it is shown (e.g. "10kΩ", "SMD"). Used for QUANTITY and TEXT. */
   displayValue: string | null;
   /** Parsed decimal string from BomMatcher.numberValue. Used for NUMBER type to build filter URL params. */
   numberValue: string | null;
@@ -248,7 +249,7 @@ const bomLineSelect = {
       quantityBaseValue: true,
       booleanValue: true,
       choiceOptionId: true,
-      displayValue: true,
+      ...shownValueSelect,
       attribute: { select: { type: true } }
     }
   }
@@ -681,7 +682,7 @@ export async function analyzeShortage({
             attributeId: m.attributeId,
             type: m.attribute.type as LineShortageMatcherFilter["type"],
             operator: m.operator as LineShortageMatcherFilter["operator"],
-            displayValue: m.displayValue ?? null,
+            displayValue: getShownValue(m),
             numberValue: m.numberValue?.toString() ?? null,
             booleanValue: m.booleanValue ?? null,
             choiceOptionId: m.choiceOptionId ?? null

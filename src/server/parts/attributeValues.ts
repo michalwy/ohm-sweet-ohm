@@ -164,6 +164,24 @@ function parseChoiceValue({
   };
 }
 
+/** What `getShownValue` needs of a stored value: select it wherever a stored value is shown. */
+export const shownValueSelect = {
+  displayValue: true,
+  choiceOption: { select: { label: true } }
+} as const;
+
+/**
+ * A stored value as it is shown. A choice is stored by its option's id and shown with the option's
+ * label as it is now (ADR 0011); the text stored beside it is the label it was saved with, so it is
+ * out of date once the option is renamed (#764).
+ */
+export function getShownValue(stored: {
+  displayValue: string | null;
+  choiceOption: { label: string } | null;
+}): string | null {
+  return stored.choiceOption?.label ?? stored.displayValue;
+}
+
 function normalizeNumberDisplay(value: string) {
   return normalizeDecimalString(normalizeWhitespace(value).replace(",", "."));
 }

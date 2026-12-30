@@ -36,6 +36,7 @@ import {
   getStorageLocations,
   type StorageLocationListItem
 } from "@/server/inventory/locationMutations";
+import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
 import { getPartCategories } from "@/server/parts/categories";
 import { isCancellable } from "@/server/builds/buildTransitions";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
@@ -1351,7 +1352,7 @@ async function loadLineMatchSpecDisplays(
         select: {
           attributeId: true,
           operator: true,
-          displayValue: true,
+          ...shownValueSelect,
           attribute: { select: { name: true } }
         }
       }
@@ -1365,7 +1366,7 @@ async function loadLineMatchSpecDisplays(
         attributeId: m.attributeId,
         attributeName: m.attribute.name,
         operator: m.operator as MatcherOperator,
-        displayValue: m.displayValue
+        displayValue: getShownValue(m)
       }))
     });
   }

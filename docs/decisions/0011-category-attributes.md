@@ -67,7 +67,7 @@ Typed value storage keeps normalized values for comparison/search and display va
 - `NUMBER`: normalized numeric value plus cleaned display value.
 - `QUANTITY`: normalized base-unit value plus cleaned display value.
 - `BOOLEAN`: boolean value; display is `Yes` or `No`.
-- `CHOICE`: choice option id; display uses the option label.
+- `CHOICE`: choice option id; display uses the option label, read from the option each time (#764). The label a value was saved with is stored beside the id and is out of date after a rename, so it is never shown, searched or sorted by while the id is there.
 
 For `QUANTITY`, the attribute defines one base unit. Missing unit input means the base unit. The parser accepts known SI prefixes and aliases, then normalizes display to a canonical unit form while preserving the user's chosen scale. Supported prefixes are `p`, `n`, `µ`/`u`, `m`, no prefix, `k`, `M`, and `G`.
 

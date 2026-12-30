@@ -5,8 +5,13 @@ import { toActionErrorCode } from "@/server/actionErrors";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import { workspaceDb } from "@/server/db/prisma";
 import { getPartCategories } from "@/server/parts/categories";
-import { getPartReplacements, type PartsListItem } from "@/server/parts/getParts";
+import {
+  getPartReplacements,
+  type PartAttributeValueListItem,
+  type PartsListItem
+} from "@/server/parts/getParts";
 import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
+import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
 import {
   createPartForActor,
   deletePartForActor,
@@ -405,7 +410,7 @@ async function getPartListItem({
           orderBy: [{ attribute: { name: "asc" } }, { id: "asc" }],
           select: {
             attributeId: true,
-            displayValue: true
+            ...shownValueSelect
           }
         }
       }
@@ -431,11 +436,11 @@ async function getPartListItem({
       null
     : null;
   const attributeValues = part.attributeValues
-    .filter((attributeValue) => attributeValue.displayValue !== null)
     .map((attributeValue) => ({
       attributeId: attributeValue.attributeId,
-      displayValue: attributeValue.displayValue ?? ""
-    }));
+      displayValue: getShownValue(attributeValue)
+    }))
+    .filter((attributeValue): attributeValue is PartAttributeValueListItem => attributeValue.displayValue !== null);
 
   return {
     id: part.id,

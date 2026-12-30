@@ -9,6 +9,8 @@ import { readPlainDecimal } from "@/lib/plainDecimal";
 import { lockStillDivisible } from "@/server/inventory/partLocks";
 import { STORED_DECIMAL_PLACES } from "@/server/numbers";
 import {
+  getShownValue,
+  shownValueSelect,
   parseAttributeValue,
   type AttributeValueType,
   type ParsedAttributeValue
@@ -343,7 +345,7 @@ export async function getBomLineItems({
           id: true,
           attributeId: true,
           operator: true,
-          displayValue: true,
+          ...shownValueSelect,
           textValue: true,
           numberValue: true,
           quantityBaseValue: true,
@@ -391,7 +393,7 @@ export async function getBomLineItems({
         attributeName: matcher.attribute.name,
         attributeType: matcher.attribute.type,
         operator: matcher.operator,
-        displayValue: matcher.displayValue
+        displayValue: getShownValue(matcher)
       })),
       matchCount: matches.length
     });
