@@ -26,6 +26,7 @@ import { toPartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
   PART_LIFECYCLE_STATUSES,
   PART_LIFECYCLE_UNKNOWN,
+  isPartLifecycleWarning,
   toPartLifecycleFilter,
   type PartLifecycleStatus
 } from "@/lib/partLifecycle";
@@ -40,14 +41,13 @@ import {
 } from "@/server/integrations/matching";
 import { ManufacturerAutocomplete, type ManufacturerSuggestion } from "@/app/manufacturer-autocomplete";
 import type { PartCategoryListItem } from "@/server/parts/categories";
-import type { PartReference, PartsListItem } from "@/server/parts/getParts";
+import type { PartsListItem } from "@/server/parts/getParts";
 import { getPartsListPageForWorkspace } from "@/server/parts/listActions";
 import type { EffectiveCategoryAttribute } from "@/server/parts/attributes";
 import type { AttributeListItem } from "@/server/parts/attributeMutations";
 import type { SupplierProviderKey } from "@/server/integrations/types";
 import type { UnitListItem } from "@/server/units/getUnits";
-import { DetailColumns, DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
-import { MEASURED_QUANTITY_CELL_CLASS } from "@/app/list-column-align";
+import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import {
   useListTableConfiguration
 } from "@/app/list-table-config";
@@ -75,7 +75,7 @@ import {
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { PartMovementHistoryDialog } from "@/app/part-movement-history-dialog";
 import { PartStockDialog } from "@/app/part-stock-dialog";
-import { PartSupplierPrices } from "@/app/part-supplier-prices";
+import { getPartDetailTabs } from "@/app/part-detail-tabs";
 import { QuickAddToPODialog } from "@/app/part-quick-add-po-dialog";
 import { QuickAddToSLDialog } from "@/app/part-quick-add-sl-dialog";
 import { useDebouncedValue } from "@/app/use-debounced-value";
@@ -100,8 +100,6 @@ import {
 } from "@/app/parts-category-tree-select";
 import { readSupplierChoice, type SupplierValuePart } from "@/server/integrations/supplierChoiceValues";
 import { getPartBalancesForWorkspace } from "@/server/inventory/entryActions";
-import { formatConditionSplit, STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
-import { StockConditionSelect } from "@/app/stock-condition-select";
 import type { StockCondition } from "@/lib/stockConditions";
 import { getLocationsForWorkspace } from "@/server/inventory/locationActions";
 import type { StorageLocationListItem } from "@/server/inventory/locationMutations";
@@ -114,21 +112,14 @@ import {
   type LocationTreeSelectCopy
 } from "@/app/location-tree-select";
 import { getPartPurchaseOrderHistoryForWorkspace } from "@/server/purchase-orders/purchaseOrderActions";
-import type { PartPurchaseOrderHistoryItem } from "@/server/purchase-orders/purchaseOrderMutations";
 import { getPartShoppingListMembershipForWorkspace } from "@/server/shopping-lists/shoppingListActions";
-import type { PartShoppingListMembershipItem } from "@/server/shopping-lists/shoppingListMutations";
 import {
   getPartBuildAllocationsForWorkspace,
   getPartProductionBuildsForWorkspace
 } from "@/server/builds/buildActions";
-import type { PartBuildAllocationItem, PartProductionBuildItem } from "@/server/builds/builds";
-import { BUILD_STATE_BADGE_CLASS } from "@/app/builds-client";
-import { BuildLink, PartLink, PoLink, SlLink } from "@/app/entity-links";
 import { PartPickerCombobox } from "@/app/part-picker-combobox";
 import { SUPPLIER_ANSWER } from "@/app/list-copies";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
-import { DateDisplay } from "@/app/date-display";
-import { BooleanIndicator } from "@/app/boolean-indicator";
 import type { InventoryAdjustmentReason } from "@/lib/adjustmentReasons";
 
 type Copy = {
@@ -405,6 +396,9 @@ type Copy = {
   slMembershipColList: string;
   slMembershipColQty: string;
   slMembershipColNotes: string;
+  buildsTab: string;
+  noBuilds: string;
+  loadingDetails: string;
   buildAllocations: string;
   buildAllocationsColBuild: string;
   buildAllocationsColState: string;
@@ -944,9 +938,11 @@ export function PartsListClient({
     }
   }, [newAttributeIds, pageRenewal]);
   async function refreshPartsLists() {
-    await queryClient.invalidateQueries({
-      queryKey: ["parts-list", workspaceSlug]
-    });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["parts-list", workspaceSlug] }),
+      // The open part when it is not on the loaded part of the list.
+      queryClient.invalidateQueries({ queryKey: ["part-detail", workspaceSlug] })
+    ]);
   }
 
   async function getSuggestionSourceAttributesForMatching(input: {
@@ -1082,6 +1078,7 @@ export function PartsListClient({
 
       const deletedPart =
         currentPartsById.get(result.id) ?? partPendingDelete ?? editingPart;
+      if (result.id === selectedPartId) closePartDetails();
       await refreshPartsLists();
       setEditingPart(null);
       setPartPendingDelete(null);
@@ -1463,37 +1460,6 @@ export function PartsListClient({
       return result.data;
     }
   });
-
-  // The part's stock by condition (#627), and the one its locations are narrowed to; a choice made
-  // for another part that this one does not hold is no choice.
-  const selectedPartConditions = selectedPartBalancesQuery.data?.conditions ?? [];
-  const stockConditionFilter = selectedPartConditions.some((held) => held.condition === chosenStockCondition)
-    ? chosenStockCondition
-    : "";
-
-  const selectedPartLocationRows = useMemo(() => {
-    const locationNameById = new Map(
-      (detailsPanelLocationsQuery.data ?? []).map((location) => [
-        location.id,
-        location.name
-      ])
-    );
-
-    return (selectedPartBalancesQuery.data?.balances ?? [])
-      .map((row) => ({
-        locationId: row.locationId,
-        locationName: locationNameById.get(row.locationId) ?? row.locationId,
-        quantity: stockConditionFilter
-          ? (row.conditions.find((held) => held.condition === stockConditionFilter)?.quantity ?? "0")
-          : row.quantity,
-        split: stockConditionFilter ? null : formatConditionSplit(row.conditions),
-        availableQuantity: row.availableQuantity
-      }))
-      .filter((row) => Number(row.quantity) !== 0)
-      .sort((left, right) =>
-        left.locationName.localeCompare(right.locationName, "en")
-      );
-  }, [detailsPanelLocationsQuery.data, selectedPartBalancesQuery.data, stockConditionFilter]);
 
   async function openMatchingDialogFromSupplierResult(input: {
     provider: SupplierProviderKey;
@@ -2098,470 +2064,106 @@ export function PartsListClient({
         </ListSection>
         {selectedPart ? (
           <DetailPanel
+            actions={[
+              ...(canWriteInventory
+                ? [
+                    {
+                      label: copy.addMovement,
+                      disabled: !isDatabaseAvailable,
+                      onSelect: () => setPartForStockDialog(selectedPart)
+                    }
+                  ]
+                : []),
+              ...(canWritePurchaseOrders
+                ? [
+                    {
+                      label: copy.addToPurchaseOrder,
+                      disabled: !isDatabaseAvailable,
+                      onSelect: () => setPartForPODialog(selectedPart)
+                    }
+                  ]
+                : [])
+            ]}
             closeLabel={copy.close}
-            subtitle={
-              <>
-                {selectedPart.manufacturerName}
-                {selectedPart.description ? ` · ${selectedPart.description}` : null}
-              </>
+            listKey="parts"
+            mainAction={{
+              label: copy.editPart,
+              disabled: !isDatabaseAvailable,
+              onSelect: () => openPartDialog(selectedPart)
+            }}
+            menuActions={[
+              ...(canWriteShoppingLists
+                ? [
+                    {
+                      label: copy.addToShoppingList,
+                      disabled: !isDatabaseAvailable,
+                      onSelect: () => setPartForSLDialog(selectedPart)
+                    }
+                  ]
+                : []),
+              ...(canReadInventory
+                ? [
+                    {
+                      label: copy.viewMovementHistory,
+                      disabled: !isDatabaseAvailable,
+                      onSelect: () => setShowHistoryDialog(true)
+                    }
+                  ]
+                : []),
+              {
+                icon: selectedPart.isArchived ? "unarchive" : "archive",
+                label: selectedPart.isArchived ? copy.unarchivePart : copy.archivePart,
+                disabled: !isDatabaseAvailable || archivePartMutation.isPending,
+                onSelect: () => handleSetPartArchived(selectedPart, !selectedPart.isArchived)
+              },
+              {
+                icon: "delete",
+                label: copy.deletePart,
+                destructive: true,
+                disabled: !isDatabaseAvailable || deletePartMutation.isPending,
+                onSelect: () => handleDeletePart(selectedPart)
+              }
+            ]}
+            state={
+              selectedPart.isArchived || isPartLifecycleWarning(selectedPart.lifecycleStatus) ? (
+                <>
+                  {selectedPart.isArchived ? (
+                    <span className="rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)]">
+                      {copy.archivedBadge}
+                    </span>
+                  ) : null}
+                  <PartLifecycleBadge
+                    badgeLabels={copy.lifecycleBadgeLabels}
+                    labels={copy.lifecycleStatusLabels}
+                    status={selectedPart.lifecycleStatus}
+                  />
+                </>
+              ) : null
             }
-            title={
-              <span className="inline-flex items-center gap-2">
-                <span className="font-mono">{selectedPart.catalogNumber}</span>
-                <PartLifecycleBadge
-                  badgeLabels={copy.lifecycleBadgeLabels}
-                  labels={copy.lifecycleStatusLabels}
-                  status={selectedPart.lifecycleStatus}
-                />
-              </span>
-            }
-            storageKey={`oso:parts-details-panel-height:${workspaceSlug}`}
+            subtitle={[selectedPart.manufacturerName, selectedPart.description].filter(Boolean).join(" · ")}
+            tabs={getPartDetailTabs({
+              copy,
+              part: selectedPart,
+              workspaceSlug,
+              workspaceAttributes,
+              primaryCurrency,
+              canReadInventory,
+              canReadPurchaseOrders,
+              canReadShoppingLists,
+              canReadBuilds,
+              balances: selectedPartBalancesQuery,
+              locations: detailsPanelLocationsQuery,
+              chosenStockCondition,
+              onChooseStockCondition: setChosenStockCondition,
+              purchaseOrders: partPurchaseOrderHistoryQuery,
+              shoppingLists: partShoppingListMembershipQuery,
+              buildAllocations: partBuildAllocationsQuery,
+              productionBuilds: partProductionBuildsQuery
+            })}
+            title={<span className="font-mono">{selectedPart.catalogNumber}</span>}
+            workspaceSlug={workspaceSlug}
             onClose={closePartDetails}
-          >
-            {(canWriteInventory || canWritePurchaseOrders || canWriteShoppingLists || canReadInventory) ? (
-              <div className="flex flex-wrap gap-2">
-                {canWriteInventory ? (
-                  <button
-                    className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
-                    disabled={!isDatabaseAvailable}
-                    type="button"
-                    onClick={() => setPartForStockDialog(selectedPart)}
-                  >
-                    {copy.addMovement}
-                  </button>
-                ) : null}
-                {canWritePurchaseOrders ? (
-                  <button
-                    className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
-                    disabled={!isDatabaseAvailable}
-                    type="button"
-                    onClick={() => setPartForPODialog(selectedPart)}
-                  >
-                    {copy.addToPurchaseOrder}
-                  </button>
-                ) : null}
-                {canWriteShoppingLists ? (
-                  <button
-                    className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
-                    disabled={!isDatabaseAvailable}
-                    type="button"
-                    onClick={() => setPartForSLDialog(selectedPart)}
-                  >
-                    {copy.addToShoppingList}
-                  </button>
-                ) : null}
-                {canReadInventory ? (
-                  <button
-                    className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
-                    disabled={!isDatabaseAvailable}
-                    type="button"
-                    onClick={() => setShowHistoryDialog(true)}
-                  >
-                    {copy.viewMovementHistory}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            <div className="flex flex-wrap gap-x-8 gap-y-2 empty:hidden">
-              {canReadInventory && canReadPurchaseOrders && canReadBuilds &&
-              selectedPart.balanceQuantity !== null ? (
-                <p className="text-sm text-[var(--color-text-secondary)]">
-                  <span className="font-semibold text-[var(--color-text-primary)]">
-                    {copy.balance}:
-                  </span>{" "}
-                  {selectedPart.balanceQuantity}
-                </p>
-              ) : null}
-              {selectedPart.minimumStock !== null ? (
-                <p className="text-sm text-[var(--color-text-secondary)]">
-                  <span className="font-semibold text-[var(--color-text-primary)]">
-                    {copy.minimumStock}:
-                  </span>{" "}
-                  {selectedPart.minimumStock}
-                </p>
-              ) : null}
-              {selectedPart.lifecycleStatus !== null ? (
-                <p className="text-sm text-[var(--color-text-secondary)]">
-                  <span className="font-semibold text-[var(--color-text-primary)]">
-                    {copy.lifecycle}:
-                  </span>{" "}
-                  {copy.lifecycleStatusLabels[selectedPart.lifecycleStatus]}
-                </p>
-              ) : null}
-              <PartReferenceLinks
-                label={copy.replacedBy}
-                parts={selectedPart.replacedBy ? [selectedPart.replacedBy] : []}
-              />
-              <PartReferenceLinks label={copy.replaces} parts={selectedPart.replaces} />
-            </div>
-            <DetailColumns>
-              <section className="grid gap-2">
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                  {copy.attributes}
-                </h3>
-                {selectedPart.attributeValues.length === 0 ? (
-                  <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
-                    {copy.noAttributes}
-                  </p>
-                ) : (
-                  <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-                    <table className="w-full table-fixed text-left text-sm">
-                      <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                        <tr>
-                          <th className="px-3 py-2 font-semibold">Attribute</th>
-                          <th className={`px-3 py-2 font-semibold ${MEASURED_QUANTITY_CELL_CLASS}`}>Value</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selectedPart.attributeValues.map((attributeValue) => {
-                          const workspaceAttribute = workspaceAttributes.find(
-                            (attribute) =>
-                              attribute.id === attributeValue.attributeId
-                          );
-                          const attributeName =
-                            workspaceAttribute?.name ?? copy.newAttribute;
-
-                          return (
-                            <tr
-                              key={attributeValue.attributeId}
-                              className="border-t border-[var(--color-border)]"
-                            >
-                              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                                {attributeName}
-                              </td>
-                              <td className={`px-3 py-2 text-[var(--color-text-primary)] ${MEASURED_QUANTITY_CELL_CLASS}`}>
-                                {workspaceAttribute?.type === "BOOLEAN" ? (
-                                  <BooleanIndicator
-                                    value={attributeValue.displayValue === "Yes"}
-                                    label={attributeValue.displayValue}
-                                  />
-                                ) : (
-                                  attributeValue.displayValue
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-              {canReadInventory ? (
-                <section className="grid gap-2">
-                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                    {copy.locationsAndStock}
-                  </h3>
-                  {selectedPartConditions.length > 1 ? (
-                    <StockConditionSelect
-                      ariaLabel={copy.stockCondition}
-                      className="w-fit rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                      conditions={selectedPartConditions.map((held) => held.condition)}
-                      onChange={setChosenStockCondition}
-                      placeholder={copy.allStockConditions}
-                      value={stockConditionFilter}
-                    />
-                  ) : null}
-                  {selectedPartBalancesQuery.isLoading ||
-                  detailsPanelLocationsQuery.isLoading ? (
-                    <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
-                      {copy.loadingParts}
-                    </p>
-                  ) : selectedPartBalancesQuery.isError ||
-                    detailsPanelLocationsQuery.isError ? (
-                    <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
-                      {copy.requestFailed}
-                    </p>
-                  ) : selectedPartLocationRows.length === 0 ? (
-                    <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
-                      {copy.noStock}
-                    </p>
-                  ) : (
-                    <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-                      <table className="w-full table-fixed text-left text-sm">
-                        <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                          <tr>
-                            <th className="px-3 py-2 font-semibold">Location</th>
-                            <th className="px-3 py-2 font-semibold">Stock</th>
-                            {stockConditionFilter ? null : (
-                              <th className="px-3 py-2 font-semibold">{copy.available}</th>
-                            )}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {selectedPartLocationRows.map((row) => (
-                            <tr
-                              key={row.locationId}
-                              className="border-t border-[var(--color-border)]"
-                            >
-                              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                                {row.locationName}
-                              </td>
-                              <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
-                                {row.quantity}
-                                {row.split ? (
-                                  <div className="text-xs font-normal text-[var(--color-text-secondary)]">
-                                    {row.split}
-                                  </div>
-                                ) : null}
-                              </td>
-                              {stockConditionFilter ? null : (
-                                <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
-                                  {row.availableQuantity}
-                                </td>
-                              )}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                  {selectedPartConditions.some((held) => held.condition !== "NOT_STATED") ? (
-                    <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-                      <table className="w-full table-fixed text-left text-sm">
-                        <caption className="sr-only">{copy.stockByCondition}</caption>
-                        <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                          <tr>
-                            <th className="px-3 py-2 font-semibold">{copy.stockCondition}</th>
-                            <th className="px-3 py-2 font-semibold">{copy.stock}</th>
-                            <th className="px-3 py-2 font-semibold">{copy.avgNetCost}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {selectedPartConditions.map((held) => (
-                            <tr key={held.condition} className="border-t border-[var(--color-border)]">
-                              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                                {STOCK_CONDITION_LABELS[held.condition]}
-                              </td>
-                              <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
-                                {held.quantity}
-                              </td>
-                              <td className="px-3 py-2 tabular-nums text-[var(--color-text-secondary)]">
-                                {held.avgNetCost === null ? "—" : `${held.avgNetCost} ${primaryCurrency}`}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : null}
-                </section>
-              ) : null}
-            </DetailColumns>
-            <PartSupplierPrices
-              key={selectedPart.id}
-              canWrite
-              partId={selectedPart.id}
-              workspaceSlug={workspaceSlug}
-            />
-            {canReadPurchaseOrders &&
-             !partPurchaseOrderHistoryQuery.isLoading &&
-             !partPurchaseOrderHistoryQuery.isError &&
-             (partPurchaseOrderHistoryQuery.data ?? []).length > 0 ? (
-              <section className="grid gap-2">
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                  {copy.poHistory}
-                </h3>
-                <div className="max-h-64 overflow-y-auto rounded-md border border-[var(--color-border)]">
-                  <table className="w-full text-left text-sm">
-                    <thead className="sticky top-0 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                      <tr>
-                        <th className="px-3 py-2 font-semibold">{copy.poHistoryColOrder}</th>
-                        <th className="px-3 py-2 font-semibold">{copy.poHistoryColSupplier}</th>
-                        <th className="px-3 py-2 font-semibold">{copy.poHistoryColStatus}</th>
-                        <th className="px-3 py-2 font-semibold">{copy.poHistoryColDate}</th>
-                        <th className="px-3 py-2 text-right font-semibold">{copy.poHistoryColQty}</th>
-                        <th className="px-3 py-2 text-right font-semibold">{copy.poHistoryColUnitPriceNet}</th>
-                        <th className="px-3 py-2 text-right font-semibold">{copy.poHistoryColUnitPriceGross}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(partPurchaseOrderHistoryQuery.data ?? []).map((entry: PartPurchaseOrderHistoryItem) => (
-                        <tr key={`${entry.orderId}`} className="group border-t border-[var(--color-border)] first:border-t-0">
-                          <td className="px-3 py-2 align-middle font-mono text-xs text-[var(--color-text-secondary)]">
-                            <PoLink poId={entry.orderId} reference={entry.orderNumber ?? entry.orderId.slice(0, 8)} />
-                          </td>
-                          <td className="px-3 py-2 align-middle text-[var(--color-text-secondary)]">
-                            {entry.supplierName}
-                          </td>
-                          <td className="px-3 py-2 align-middle">
-                            <span className={[
-                              "inline-block rounded px-1.5 py-0.5 font-mono text-xs font-medium",
-                              entry.status === "RECEIVED" || entry.status === "CLOSED"
-                                ? "bg-green-100 text-green-800"
-                                : entry.status === "ORDERED"
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-[var(--color-bg-muted)] text-[var(--color-text-secondary)]"
-                            ].join(" ")}>
-                              {entry.status}
-                            </span>
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2 align-middle text-xs text-[var(--color-text-placeholder)]">
-                            {entry.orderedAt
-                              ? <DateDisplay value={entry.orderedAt} />
-                              : "—"}
-                          </td>
-                          <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-                            {entry.quantity}
-                          </td>
-                          <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-secondary)]">
-                            {entry.unitPriceNetPrimary != null ? (
-                              <>
-                                <span>{entry.unitPriceNetPrimary} {primaryCurrency}</span>
-                                {entry.currency && entry.currency !== primaryCurrency && entry.unitPriceNet != null ? (
-                                  <p className="text-xs text-[var(--color-text-placeholder)]">{entry.unitPriceNet} {entry.currency}</p>
-                                ) : null}
-                              </>
-                            ) : entry.unitPriceNet != null ? (
-                              <span>{entry.unitPriceNet}{entry.currency ? ` ${entry.currency}` : ""}</span>
-                            ) : "—"}
-                          </td>
-                          <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-secondary)]">
-                            {entry.unitPriceGrossPrimary != null ? (
-                              <>
-                                <span>{entry.unitPriceGrossPrimary} {primaryCurrency}</span>
-                                {entry.currency && entry.currency !== primaryCurrency && entry.unitPriceGross != null ? (
-                                  <p className="text-xs text-[var(--color-text-placeholder)]">{entry.unitPriceGross} {entry.currency}</p>
-                                ) : null}
-                              </>
-                            ) : entry.unitPriceGross != null ? (
-                              <span>{entry.unitPriceGross}{entry.currency ? ` ${entry.currency}` : ""}</span>
-                            ) : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
-            {canReadShoppingLists &&
-             !partShoppingListMembershipQuery.isLoading &&
-             !partShoppingListMembershipQuery.isError &&
-             (partShoppingListMembershipQuery.data ?? []).length > 0 ? (
-              <section className="grid gap-2">
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                  {copy.shoppingLists}
-                </h3>
-                <div className="max-h-64 overflow-y-auto rounded-md border border-[var(--color-border)]">
-                  <table className="w-full text-left text-sm">
-                    <thead className="sticky top-0 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                      <tr>
-                        <th className="px-3 py-2 font-semibold">{copy.slMembershipColList}</th>
-                        <th className="px-3 py-2 text-right font-semibold">{copy.slMembershipColQty}</th>
-                        <th className="px-3 py-2 font-semibold">{copy.slMembershipColNotes}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(partShoppingListMembershipQuery.data ?? []).map((entry: PartShoppingListMembershipItem) => (
-                        <tr key={entry.shoppingListId} className="group border-t border-[var(--color-border)] first:border-t-0">
-                          <td className="px-3 py-2 align-middle">
-                            <SlLink slId={entry.shoppingListId} name={entry.shoppingListName} />
-                          </td>
-                          <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-                            {entry.quantity}
-                          </td>
-                          <td className="px-3 py-2 align-middle text-[var(--color-text-muted)]">
-                            {entry.notes ?? "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
-            {canReadBuilds &&
-             !partBuildAllocationsQuery.isLoading &&
-             !partBuildAllocationsQuery.isError &&
-             (partBuildAllocationsQuery.data ?? []).length > 0 ? (
-              <section className="grid gap-2">
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                  {copy.buildAllocations}
-                </h3>
-                <div className="max-h-64 overflow-y-auto rounded-md border border-[var(--color-border)]">
-                  <table className="w-full text-left text-sm">
-                    <thead className="sticky top-0 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                      <tr>
-                        <th className="px-3 py-2 font-semibold">{copy.buildAllocationsColBuild}</th>
-                        <th className="px-3 py-2 font-semibold">{copy.buildAllocationsColState}</th>
-                        <th className="px-3 py-2 text-right font-semibold">{copy.buildAllocationsColAllocated}</th>
-                        <th className="px-3 py-2 text-right font-semibold">{copy.buildAllocationsColReserved}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(partBuildAllocationsQuery.data ?? []).map((entry: PartBuildAllocationItem) => (
-                        <tr key={entry.buildId} className="group border-t border-[var(--color-border)] first:border-t-0">
-                          <td className="px-3 py-2 align-middle">
-                            <BuildLink
-                              buildId={entry.buildId}
-                              label={`${entry.designName} r${entry.revisionNumber} ×${entry.targetQuantity}`}
-                            />
-                          </td>
-                          <td className="px-3 py-2 align-middle">
-                            <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[entry.state] ?? ""}`}
-                            >
-                              {copy.buildStates[entry.state] ?? entry.state}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-                            {entry.allocatedQty > 0 ? entry.allocatedQty : "—"}
-                          </td>
-                          <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-                            {entry.reservedQty > 0 ? entry.reservedQty : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
-            {canReadBuilds &&
-             !partProductionBuildsQuery.isLoading &&
-             !partProductionBuildsQuery.isError &&
-             (partProductionBuildsQuery.data ?? []).length > 0 ? (
-              <section className="grid gap-2">
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                  {copy.productionBuilds}
-                </h3>
-                <div className="max-h-64 overflow-y-auto rounded-md border border-[var(--color-border)]">
-                  <table className="w-full text-left text-sm">
-                    <thead className="sticky top-0 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                      <tr>
-                        <th className="px-3 py-2 font-semibold">{copy.productionBuildsColBuild}</th>
-                        <th className="px-3 py-2 font-semibold">{copy.productionBuildsColState}</th>
-                        <th className="px-3 py-2 text-right font-semibold">{copy.productionBuildsColQty}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(partProductionBuildsQuery.data ?? []).map((entry: PartProductionBuildItem) => (
-                        <tr key={entry.buildId} className="group border-t border-[var(--color-border)] first:border-t-0">
-                          <td className="px-3 py-2 align-middle">
-                            <BuildLink
-                              buildId={entry.buildId}
-                              label={`${entry.designName} r${entry.revisionNumber} ×${entry.targetQuantity}`}
-                            />
-                          </td>
-                          <td className="px-3 py-2 align-middle">
-                            <span
-                              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[entry.state] ?? ""}`}
-                            >
-                              {copy.buildStates[entry.state] ?? entry.state}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-                            {entry.inProductionQty}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
-          </DetailPanel>
+          />
         ) : null}
       </ListWithDetails>
 
@@ -3789,24 +3391,6 @@ function getPartReplacementChoice(part: PartsListItem): PartReplacementChoice {
   return part.replacedBy
     ? { partId: part.replacedBy.id, input: part.replacedBy.catalogNumber }
     : NO_REPLACEMENT;
-}
-
-/** One side of a recorded replacement on the details panel, as links; nothing when there is none. */
-function PartReferenceLinks({ label, parts }: { label: string; parts: PartReference[] }) {
-  if (parts.length === 0) {
-    return null;
-  }
-
-  return (
-    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-[var(--color-text-secondary)]">
-      <span className="font-semibold text-[var(--color-text-primary)]">{label}:</span>
-      {parts.map((part) => (
-        <span key={part.id} className="group">
-          <PartLink name={`${part.manufacturerName} ${part.catalogNumber}`} partId={part.id} />
-        </span>
-      ))}
-    </div>
-  );
 }
 
 /** What the part form holds for an attribute: a list for one that allows several options (#762). */

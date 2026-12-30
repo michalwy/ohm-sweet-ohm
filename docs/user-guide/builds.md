@@ -16,7 +16,9 @@ treatment: a numeric fraction and a progress bar. Columns can be shown, hidden, 
 *Configure list*.
 
 Click a build to open its [details panel](index.md#the-details-panel) under the list: its state, output,
-progress, BOM lines and units, and the buttons that move it on.
+progress, BOM lines and units. The buttons that move it on are at the right of the panel's first line: **Apply**
+and **Start** while it is allocating, **Receive finished units** once it is started; the rest is in the
+**⋯** menu beside them: the printouts, **Close build**, **Cancel build** and **Delete**.
 
 ## Stock terms
 
@@ -228,7 +230,7 @@ cannot be closed; cancel it instead.
 
 ## Printing a pick list
 
-From **Allocating**, **Started**, or **In progress**, choose **Print pick list** to open a
+From **Allocating**, **Started**, or **In progress**, choose **Print pick list** in the **⋯** menu to open a
 printable document (in a new tab) listing every part to physically gather, grouped by **source
 location** to minimize walking back and forth, with a blank checkbox next to each line for
 tick-off while picking. Each line shows the part's catalog number, manufacturer, the BOM line's
@@ -245,7 +247,7 @@ the tab. Use your browser's print dialog (including "Print to PDF") to produce a
 
 ## Printing an assembly list
 
-From **Started**, **In progress**, or **Completed**, choose **Print assembly list** to open a
+From **Started**, **In progress**, or **Completed**, choose **Print assembly list**, in the **⋯** menu until the build is completed, to open a
 printable document (in a new tab) for use while assembling. It mirrors the unit grid from the
 build detail view: grouped by **unit**, then by **designator** in order, each line showing the
 designator, the assigned part's catalog number, manufacturer, full category, and source location.

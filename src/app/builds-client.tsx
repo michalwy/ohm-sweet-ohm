@@ -7,7 +7,6 @@ import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
 import { useDebouncedValue } from "@/app/use-debounced-value";
-import Link from "next/link";
 import {
   createColumnHelper,
   getCoreRowModel,
@@ -53,7 +52,8 @@ import {
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import { useBuildsQuery } from "@/app/use-builds-query";
-import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
+import { BUILD_STATE_BADGE_CLASS } from "@/app/build-state-badge";
+import { DetailPanel, ListSection, ListWithDetails, type DetailPanelProps } from "@/app/detail-panel";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { buildTree } from "@/app/tree-picker-utils";
 import { PartLink } from "@/app/entity-links";
@@ -193,14 +193,6 @@ type BuildsClientProps = {
 const columnHelper = createColumnHelper<BuildSummary>();
 
 const BUILD_STATES: BuildState[] = ["ALLOCATING", "STARTED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
-
-export const BUILD_STATE_BADGE_CLASS: Record<string, string> = {
-  ALLOCATING: "bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]",
-  STARTED: "bg-[var(--color-warning-soft)] text-[var(--color-warning)]",
-  IN_PROGRESS: "bg-[var(--color-warning-soft)] text-[var(--color-warning)]",
-  COMPLETED: "bg-[var(--color-success-soft)] text-[var(--color-success)]",
-  CANCELLED: "bg-[var(--color-error-soft)] text-[var(--color-error)]"
-};
 
 /** A refused build action, with the refusal's details when it has them (#409). */
 class BuildRefusal extends Error {
@@ -1005,42 +997,27 @@ export function BuildsClient({
       </ListSection>
 
       {panelBuild ? (
-        <DetailPanel
-          closeLabel={copy.close}
-          subtitle={`v${panelBuild.revisionNumber}`}
-          title={
-            <div className="flex items-center gap-2">
-              <span>{panelBuild.designName}</span>
-              <span
-                className={`inline-flex w-fit shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[panelBuild.state] ?? ""}`}
-              >
-                {copy.states[panelBuild.state] ?? panelBuild.state}
-              </span>
-            </div>
-          }
-          storageKey={`oso:builds-details-panel-height:${workspaceSlug}`}
-          onClose={closeBuildDetails}
-        >
-          <BuildDetailContent
-            actionPending={buildActionPending}
-            canWrite={canWrite}
-            canWriteShoppingLists={canWriteShoppingLists}
-            copy={copy}
-            detail={buildDetail ?? null}
-            workspaceSlug={workspaceSlug}
-            onSetBuildAllocations={(input) => setAllocationsMutation.mutate(input)}
-            onAssemble={(input) => assembleMutation.mutate(input)}
-            onAssembleUnit={(input) => assembleUnitMutation.mutate(input)}
-            onReassign={(input) => reassignMutation.mutate(input)}
-            onStart={(buildId) => startMutation.mutate(buildId)}
-            onCancel={(buildId) => cancelMutation.mutate(buildId)}
-            onReceiveUnits={(buildId) => receiveUnitsMutation.mutate(buildId)}
-            onClose={(buildId) => setBuildPendingCloseId(buildId)}
-            onDelete={(buildId) => setBuildPendingDeleteId(buildId)}
-            onToast={(msg) => pushToast(msg)}
-            onCreateSubBuild={canWrite ? openCreateDialogPrefilled : undefined}
-          />
-        </DetailPanel>
+        <BuildDetailPanel
+          build={panelBuild}
+          actionPending={buildActionPending}
+          canWrite={canWrite}
+          canWriteShoppingLists={canWriteShoppingLists}
+          copy={copy}
+          detail={buildDetail ?? null}
+          workspaceSlug={workspaceSlug}
+          onSetBuildAllocations={(input) => setAllocationsMutation.mutate(input)}
+          onAssemble={(input) => assembleMutation.mutate(input)}
+          onAssembleUnit={(input) => assembleUnitMutation.mutate(input)}
+          onReassign={(input) => reassignMutation.mutate(input)}
+          onStart={(buildId) => startMutation.mutate(buildId)}
+          onCancel={(buildId) => cancelMutation.mutate(buildId)}
+          onReceiveUnits={(buildId) => receiveUnitsMutation.mutate(buildId)}
+          onCloseBuild={(buildId) => setBuildPendingCloseId(buildId)}
+          onDelete={(buildId) => setBuildPendingDeleteId(buildId)}
+          onToast={(msg) => pushToast(msg)}
+          onCreateSubBuild={canWrite ? openCreateDialogPrefilled : undefined}
+          onClosePanel={closeBuildDetails}
+        />
       ) : null}
 
       <DeleteConfirmationDialog
@@ -1198,7 +1175,9 @@ type BuildAllocationsInput = {
   lines: { buildLineItemId: string; entries: AllocationEntryInput[] }[];
 };
 
-type BuildDetailContentProps = {
+type BuildDetailPanelProps = {
+  /** What the panel names before the whole build has come. */
+  build: Pick<BuildSummary, "designName" | "revisionNumber" | "state">;
   /** A build action's request is running: its buttons are disabled until it settles. */
   actionPending: boolean;
   canWrite: boolean;
@@ -1213,7 +1192,8 @@ type BuildDetailContentProps = {
   onStart: (buildId: string) => void;
   onCancel: (buildId: string) => void;
   onReceiveUnits: (buildId: string) => void;
-  onClose: (buildId: string) => void;
+  onCloseBuild: (buildId: string) => void;
+  onClosePanel: () => void;
   onDelete: (buildId: string) => void;
   onToast: (msg: string) => void;
   onCreateSubBuild?: (prefill: { designId: string; revisionId: string; targetQuantity: number }) => void;
@@ -1224,7 +1204,9 @@ const actionButtonClass =
 const primaryActionClass =
   "inline-flex min-h-8 items-center rounded-md bg-[var(--color-accent)] px-3 py-1 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50";
 
-function BuildDetailContent({
+/** The panel of one build. It owns the allocations being typed, because the header's buttons need them. */
+function BuildDetailPanel({
+  build: namedBuild,
   actionPending,
   canWrite,
   canWriteShoppingLists,
@@ -1238,11 +1220,12 @@ function BuildDetailContent({
   onStart,
   onCancel,
   onReceiveUnits,
-  onClose,
+  onCloseBuild,
+  onClosePanel,
   onDelete,
   onToast,
   onCreateSubBuild
-}: BuildDetailContentProps) {
+}: BuildDetailPanelProps) {
   const [shortageModalOpen, setShortageModalOpen] = useState(false);
   // Full per-line allocation drafts are owned here so a single build-wide Apply can persist every
   // line atomically — per-line saves could otherwise leave the build over-allocated.
@@ -1262,8 +1245,28 @@ function BuildDetailContent({
     setDraftsByLine((prev) => ({ ...prev, [lineId]: entries }));
   }, []);
 
+  const header = {
+    closeLabel: copy.close,
+    listKey: "builds",
+    state: (
+      <span
+        className={`inline-flex w-fit shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[namedBuild.state] ?? ""}`}
+      >
+        {copy.states[namedBuild.state] ?? namedBuild.state}
+      </span>
+    ),
+    subtitle: `v${namedBuild.revisionNumber}`,
+    title: namedBuild.designName,
+    workspaceSlug,
+    onClose: onClosePanel
+  };
+
   if (!detail) {
-    return <p className="text-sm text-[var(--color-text-muted)]">{copy.loadingBuilds}</p>;
+    return (
+      <DetailPanel {...header}>
+        <p className="text-sm text-[var(--color-text-muted)]">{copy.loadingBuilds}</p>
+      </DetailPanel>
+    );
   }
 
   const build = detail;
@@ -1338,8 +1341,70 @@ function BuildDetailContent({
     });
   }
 
+  /** What the header offers in the build's state: the next step of the build is the main one. */
+  function getBuildActions(): Pick<DetailPanelProps, "actions" | "mainAction" | "menuActions"> {
+    const openPrintout = (page: "pick-list" | "assembly-list") => () => {
+      window.open(`/w/${workspaceSlug}/builds/${build.id}/${page}`, "_blank", "noopener");
+    };
+    const pickList = { label: copy.printPickList, onSelect: openPrintout("pick-list") };
+    const assemblyList = { label: copy.printAssemblyList, onSelect: openPrintout("assembly-list") };
+
+    if (build.state === "COMPLETED") {
+      return { actions: [assemblyList] };
+    }
+    if (build.state === "CANCELLED") {
+      return {};
+    }
+
+    const isAllocating = build.state === "ALLOCATING";
+    const printouts = isAllocating ? [pickList] : [pickList, assemblyList];
+    if (!canWrite) {
+      return { actions: printouts };
+    }
+
+    if (isAllocating) {
+      return {
+        actions: [
+          { label: copy.applyAllocation, disabled: !applyEnabled || actionPending, onSelect: handleApply }
+        ],
+        mainAction: {
+          label: copy.start,
+          disabled: !readyToStart || actionPending,
+          onSelect: () => onStart(build.id)
+        },
+        menuActions: [
+          ...printouts,
+          {
+            icon: "delete",
+            label: copy.deleteBuild,
+            destructive: true,
+            disabled: actionPending,
+            onSelect: () => onDelete(build.id)
+          }
+        ]
+      };
+    }
+
+    return {
+      mainAction: {
+        label: `${copy.receiveUnits} (${build.unitsFinished - build.unitsReceived})`,
+        disabled: actionPending || build.unitsFinished <= build.unitsReceived,
+        onSelect: () => onReceiveUnits(build.id)
+      },
+      menuActions: [
+        ...printouts,
+        {
+          label: copy.closeBuild,
+          disabled: actionPending || build.unitsFinished === 0,
+          onSelect: () => onCloseBuild(build.id)
+        },
+        { label: copy.cancelBuild, disabled: actionPending, onSelect: () => onCancel(build.id) }
+      ]
+    };
+  }
+
   return (
-    <>
+    <DetailPanel {...header} {...getBuildActions()}>
       <section className="grid grid-cols-4 divide-x divide-[var(--color-border)] overflow-hidden rounded-lg border border-[var(--color-border)]">
         <div className="grid gap-1 px-3 py-2.5">
           <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
@@ -1431,102 +1496,14 @@ function BuildDetailContent({
         </div>
       )}
 
-      {(canWrite ||
-        detail.state === "ALLOCATING" ||
-        detail.state === "STARTED" ||
-        detail.state === "IN_PROGRESS" ||
-        detail.state === "COMPLETED") && (
-        <section className="grid gap-2">
-          <div className="flex flex-wrap gap-2">
-            {canWrite && detail.state === "ALLOCATING" && (
-              <>
-                <button
-                  className={primaryActionClass}
-                  type="button"
-                  disabled={!applyEnabled || actionPending}
-                  onClick={handleApply}
-                >
-                  {copy.applyAllocation}
-                </button>
-                <button
-                  className={primaryActionClass}
-                  type="button"
-                  disabled={!readyToStart || actionPending}
-                  onClick={() => onStart(detail.id)}
-                >
-                  {copy.start}
-                </button>
-                <button
-                  className={actionButtonClass}
-                  type="button"
-                  disabled={actionPending}
-                  onClick={() => onDelete(detail.id)}
-                >
-                  {copy.deleteBuild}
-                </button>
-              </>
-            )}
-            {canWrite && (detail.state === "STARTED" || detail.state === "IN_PROGRESS") && (
-            <>
-              <button
-                className={actionButtonClass}
-                type="button"
-                disabled={actionPending || detail.unitsFinished <= detail.unitsReceived}
-                onClick={() => onReceiveUnits(detail.id)}
-              >
-                {copy.receiveUnits} ({detail.unitsFinished - detail.unitsReceived})
-              </button>
-              <button
-                className={actionButtonClass}
-                type="button"
-                disabled={actionPending || detail.unitsFinished === 0}
-                onClick={() => onClose(detail.id)}
-              >
-                {copy.closeBuild}
-              </button>
-              <button
-                className={actionButtonClass}
-                type="button"
-                disabled={actionPending}
-                onClick={() => onCancel(detail.id)}
-              >
-                {copy.cancelBuild}
-              </button>
-            </>
-          )}
-          {(detail.state === "ALLOCATING" || detail.state === "STARTED" || detail.state === "IN_PROGRESS") && (
-            <Link
-              className={actionButtonClass}
-              href={`/w/${workspaceSlug}/builds/${detail.id}/pick-list`}
-              target="_blank"
-            >
-              {copy.printPickList}
-            </Link>
-          )}
-          {(detail.state === "STARTED" ||
-            detail.state === "IN_PROGRESS" ||
-            detail.state === "COMPLETED") && (
-            <Link
-              className={actionButtonClass}
-              href={`/w/${workspaceSlug}/builds/${detail.id}/assembly-list`}
-              target="_blank"
-            >
-              {copy.printAssemblyList}
-            </Link>
-          )}
-          </div>
-          {detail.state === "ALLOCATING" && (
-            <div className="border-t border-[var(--color-border)] pt-1">
-              <ShortageStatus
-                workspaceSlug={workspaceSlug}
-                revisionId={detail.revisionId}
-                targetQuantity={detail.targetQuantity}
-                buildId={detail.id}
-                onOpen={() => setShortageModalOpen(true)}
-              />
-            </div>
-          )}
-        </section>
+      {detail.state === "ALLOCATING" && (
+        <ShortageStatus
+          workspaceSlug={workspaceSlug}
+          revisionId={detail.revisionId}
+          targetQuantity={detail.targetQuantity}
+          buildId={detail.id}
+          onOpen={() => setShortageModalOpen(true)}
+        />
       )}
 
       {detail.units.length > 0 && (
@@ -1584,7 +1561,7 @@ function BuildDetailContent({
             : undefined
         }
       />
-    </>
+    </DetailPanel>
   );
 }
 

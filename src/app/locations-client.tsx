@@ -159,6 +159,9 @@ export function LocationsClient({
   const selectedLocation = selectedLocationId
     ? (locations.find((location) => location.id === selectedLocationId) ?? null)
     : null;
+  const canStockTake =
+    canWriteInventory && selectedLocation !== null && selectedLocation.isAssignable && !selectedLocation.isArchived;
+  const [isStockTakeOpen, setIsStockTakeOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const getLocationElement = useCallback(
     (id: string) => getLocationButtons(listRef.current).find((button) => button.dataset.locationId === id),
@@ -571,26 +574,63 @@ export function LocationsClient({
         {selectedLocation ? (
           <DetailPanel
             closeLabel={copy.close}
+            actions={[
+              {
+                label: copy.addChild,
+                disabled: !isDatabaseAvailable || !canWriteLocations,
+                onSelect: () => openCreateForm(selectedLocation.id)
+              },
+              ...(canStockTake
+                ? [{ label: copy.stockTake, onSelect: () => setIsStockTakeOpen(true) }]
+                : [])
+            ]}
+            listKey="locations"
+            mainAction={{
+              label: copy.edit,
+              disabled: !isDatabaseAvailable || !canWriteLocations,
+              onSelect: () => openEditForm(selectedLocation)
+            }}
+            menuActions={[
+              {
+                icon: "delete",
+                label: copy.delete,
+                destructive: true,
+                disabled: !isDatabaseAvailable || !canWriteLocations,
+                onSelect: () => {
+                  setErrors({});
+                  setLocationPendingDelete(selectedLocation);
+                }
+              }
+            ]}
+            state={
+              selectedLocation.isArchived ? (
+                <span className="rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-xs font-medium text-[var(--color-text-secondary)]">
+                  {copy.archived}
+                </span>
+              ) : null
+            }
             title={selectedLocation.name}
-            subtitle={selectedLocation.isArchived ? copy.archived : undefined}
-            storageKey={`oso:locations-details-panel-height:${workspaceSlug}`}
+            workspaceSlug={workspaceSlug}
             onClose={closeLocationDetails}
           >
-            <LocationStockSection
-              copy={copy}
-              location={selectedLocation}
-              canStockTake={
-                canWriteInventory && selectedLocation.isAssignable && !selectedLocation.isArchived
-              }
-              onToast={(message) =>
-                setToastMessages((current) => [
-                  ...current,
-                  { id: getNextToastId(nextToastIdRef), message }
-                ])
-              }
-              workspaceSlug={workspaceSlug}
-            />
+            <LocationStockSection copy={copy} location={selectedLocation} workspaceSlug={workspaceSlug} />
           </DetailPanel>
+        ) : null}
+        {selectedLocation && canStockTake && isStockTakeOpen ? (
+          <LocationStockTakeDialog
+            copy={copy}
+            locationId={selectedLocation.id}
+            locationName={selectedLocation.name}
+            open={isStockTakeOpen}
+            onClose={() => setIsStockTakeOpen(false)}
+            onPosted={(message) =>
+              setToastMessages((current) => [
+                ...current,
+                { id: getNextToastId(nextToastIdRef), message }
+              ])
+            }
+            workspaceSlug={workspaceSlug}
+          />
         ) : null}
       </ListWithDetails>
       {errors.delete ? (
@@ -871,21 +911,16 @@ function getAncestorIds(
 }
 
 function LocationStockSection({
-  canStockTake,
   copy,
   location,
-  onToast,
   workspaceSlug
 }: {
-  canStockTake: boolean;
   copy: Copy;
   location: StorageLocationListItem;
-  onToast: (message: string) => void;
   workspaceSlug: string;
 }) {
   const locationId = location.id;
   const [includeSublocations, setIncludeSublocations] = useState(false);
-  const [isStockTakeOpen, setIsStockTakeOpen] = useState(false);
   const stockQuery = useQuery({
     queryKey: ["location-stock", workspaceSlug, locationId, includeSublocations],
     queryFn: async () => {
@@ -916,28 +951,8 @@ function LocationStockSection({
             />
             {copy.includeSublocations}
           </label>
-          {canStockTake ? (
-            <button
-              type="button"
-              className="rounded-md border border-[var(--color-border-strong)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
-              onClick={() => setIsStockTakeOpen(true)}
-            >
-              {copy.stockTake}
-            </button>
-          ) : null}
         </div>
       </div>
-      {canStockTake && isStockTakeOpen ? (
-        <LocationStockTakeDialog
-          copy={copy}
-          locationId={locationId}
-          locationName={location.name}
-          open={isStockTakeOpen}
-          onClose={() => setIsStockTakeOpen(false)}
-          onPosted={onToast}
-          workspaceSlug={workspaceSlug}
-        />
-      ) : null}
       {stockQuery.isLoading ? (
         <p className={messageClassName}>{copy.loadingStock}</p>
       ) : stockQuery.isError ? (

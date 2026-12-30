@@ -5,9 +5,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { FloatingLayer, Tooltip } from "@/app/floating";
 import { nextMenuIndex } from "@/app/row-actions-menu-keys";
 
-// The "⋯" menu at the end of a list row (#777): the operations a person rarely needs and should not
-// hit by accident, such as archive and delete. A closed menu is one button; its entries are rendered
-// only while it is open, in the browser's top layer, so a scrolling table does not cut them off.
+// The "⋯" menu at the end of a list row (#777) and of a details panel's buttons (#801): the operations
+// a person rarely needs and should not hit by accident, such as archive and delete. A closed menu is one
+// button; its entries are rendered only while it is open, in the browser's top layer, so a scrolling
+// table does not cut them off.
 
 const copy = {
   moreActions: "More actions"
@@ -21,7 +22,8 @@ const iconPaths = {
 };
 
 export type RowAction = {
-  icon: keyof typeof iconPaths;
+  /** Left out where the words say enough; the words of all entries stay in one line. */
+  icon?: keyof typeof iconPaths;
   label: string;
   /** Shown as dangerous. */
   destructive?: boolean;
@@ -50,11 +52,13 @@ export function RowActionsMenuList({
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
   onSelect: (action: RowAction) => void;
 }) {
+  const hasIcons = actions.some((action) => action.icon);
+
   return (
     <div ref={menuRef} aria-label={copy.moreActions} id={id} role="menu" onKeyDown={onKeyDown}>
       {actions.map((action) => (
         <button
-          key={action.icon}
+          key={action.label}
           aria-disabled={action.disabled ? true : undefined}
           className={`flex min-h-9 w-full items-center gap-2 whitespace-nowrap rounded px-3 py-1.5 text-left text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-inset ${
             action.disabled
@@ -70,21 +74,25 @@ export function RowActionsMenuList({
             if (!action.disabled) onSelect(action);
           }}
         >
-          <svg
-            aria-hidden="true"
-            className="h-4 w-4 shrink-0"
-            fill="none"
-            viewBox="0 0 20 20"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d={iconPaths[action.icon]}
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="1.5"
-            />
-          </svg>
+          {hasIcons ? (
+            <svg
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0"
+              fill="none"
+              viewBox="0 0 20 20"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              {action.icon ? (
+                <path
+                  d={iconPaths[action.icon]}
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.5"
+                />
+              ) : null}
+            </svg>
+          ) : null}
           {action.label}
         </button>
       ))}

@@ -82,6 +82,21 @@
     `preventDefault()`, else the panel under it closes too; an open dialog and a field being edited are known
     to the panel.
   - The panel is wide: tables take its width, short sections stand side by side in `DetailColumns`.
+- **Every panel has the same header, and no panel has buttons of its own above its content** (#801, #128): the
+  record's name, subtitle and state, the tabs, then on the right the actions, the full size and *close*.
+  - **Actions** are given as data, so their order cannot differ: `actions` are the few used most, `mainAction` is
+    the one that matters most now, always the last button and the only one of the panel in the accent colour, and
+    `menuActions` is the rest, in the "⋯" menu where a row has it. Archive and delete are always there. The main
+    action follows the record's state (*Receive items* for an ordered order, *Edit order* for a draft); what a
+    state does not allow at all is left out, what only waits for something is disabled. A button that adds a line
+    to a table stays with that table, in the plain style.
+  - **Tabs** are for a panel with more than one content. A page passes only those the person may see and gives
+    each the number of its entries where it has one, so its queries run while the panel is open, not while the
+    tab is; only the open tab is rendered. `flush` lets a tab that is one table reach the panel's edges. A tab
+    is never blank: it says that it loads, that it failed or that there is nothing (`DetailMessage`). The tab
+    chosen last is kept in localStorage for each list (`oso:<list>-details-panel-tab:<slug>`). Name and subtitle
+    are cut to one line, so a long text (a description) stands in a tab as well. The parts panel is the
+    pattern: `part-detail-tabs.tsx`.
 - **Filters and buttons above a list take one row** with the list's default filters in a window 1440 px wide
   (#800). `ListPageToolbar` puts the count and *Clear filters* over the buttons for this; a filter shown by
   default stays narrow (about `w-44`), and only the search field grows.

@@ -47,6 +47,14 @@ describe("RowActionsMenuList", () => {
     assert.match(html, /<\/svg>Delete<\/button>/);
   });
 
+  test("an entry may have no picture; the words then stay in line with those that have one", () => {
+    const plain: RowAction = { label: "Add to shopping list", onSelect: () => {} };
+
+    assert.equal(count(render([plain, ...actions()]), "<svg"), 3);
+    assert.equal(count(render([plain, ...actions()]), "<path"), 2);
+    assert.equal(count(render([plain]), "<svg"), 0);
+  });
+
   test("marks only the dangerous entry, and says which one is unavailable", () => {
     const [archive = "", remove = ""] = render(actions({ archive: true })).split("</button>");
 
