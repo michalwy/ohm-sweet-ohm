@@ -89,7 +89,7 @@ export type CreatePartFromSupplierInput = {
   defaultLocationId?: string | null;
   divisible?: boolean;
   minimumStock?: string | null;
-  attributeValues?: Record<string, string | null>;
+  attributeValues?: Record<string, string | string[] | null>;
   recordMatching?: boolean;
   dryRun?: boolean;
 };
@@ -103,7 +103,7 @@ export type CreatePartFromSupplierResult = {
     description: string | null;
     primaryCategoryId: string | null;
     secondaryCategoryId: string | null;
-    attributeValues: Record<string, string>;
+    attributeValues: Record<string, string | string[]>;
     /** From DigiKey's answer (#630), as the dialog fills it in; null when it gives none. */
     lifecycleStatus: PartLifecycleStatus | null;
   };
@@ -252,7 +252,7 @@ export async function createPartFromSupplierForActor(
     ...partAttributes.map((entry) => entry.attribute.id)
   ]);
   const accepted = acceptSuggestions(rows, offered);
-  const values = new Map<string, string>();
+  const values = new Map<string, string | string[]>();
   const valueMappings: SupplierValueMapping[] = [];
 
   for (const { row, target } of accepted) {
@@ -313,7 +313,7 @@ export async function createPartFromSupplierForActor(
 
   // The caller's own values win, and are checked as create_part checks them.
   for (const [attributeId, value] of Object.entries(input.attributeValues ?? {})) {
-    if (value === null || value.trim() === "") {
+    if (value === null || [value].flat().every((entry) => entry.trim() === "")) {
       values.delete(attributeId);
     } else {
       values.set(attributeId, value);

@@ -27,7 +27,11 @@ export const partAttributeValueSchema = z.object({
   attributeName: z.string().describe("The attribute's name, e.g. \"Resistance\"."),
   displayValue: z
     .string()
-    .describe("The value as the app shows it, e.g. \"10 kΩ\"; can be sent back as it is.")
+    .describe("The value as the app shows it, e.g. \"10 kΩ\"; can be sent back as it is, unless options is there."),
+  options: z
+    .array(z.string())
+    .optional()
+    .describe("Each option's label, if the attribute allows several; send these back.")
 });
 
 const partReferenceSchema = z.object({
@@ -192,7 +196,7 @@ export const listPartsOperation = defineOperation({
       .array(z.string().regex(/^[^=]+=.+$/))
       .optional()
       .describe(
-        `Each "<attributeId>=<filter>"; all must match. A filter is text to look for, "<op>:<value>" as in stockFilter, e.g. "gte:10k" (number and quantity attributes), "true" or "false" (yes/no), or a choice option's id or "${NONE}".`
+        `Each "<attributeId>=<filter>"; all must match. A filter is text to look for, "<op>:<value>" as in stockFilter, e.g. "gte:10k" (number and quantity attributes), "true" or "false" (yes/no), or a choice option's id (parts that have it, perhaps among others) or "${NONE}".`
       )
   }),
   output: listPageOutputSchema(partSchema)
@@ -210,7 +214,7 @@ export const getPartOperation = defineOperation({
 });
 
 const attributeValuesInputDescription =
-  "Values by attribute id, as typed in the app (\"10k\", \"10 kΩ\", \"true\", a choice option's label); null or \"\" clears one. Only attributes of the part's categories.";
+  "Values by attribute id, as typed in the app (\"10k\", \"10 kΩ\", \"true\", a choice option's label or, where several are allowed, a list of labels); null or \"\" clears one. Only attributes of the part's categories.";
 
 const partWriteFields = {
   catalogNumber: z.string().trim().min(1).describe("The manufacturer's catalog number."),
@@ -252,7 +256,7 @@ const partWriteFields = {
     .nullable()
     .describe("The part that replaces it, information only; null for none."),
   attributeValues: z
-    .record(z.string(), z.string().nullable())
+    .record(z.string(), z.union([z.string(), z.array(z.string())]).nullable())
     .describe(attributeValuesInputDescription)
 };
 
@@ -331,7 +335,9 @@ export const createPartFromSupplierOperation = defineOperation({
         description: z.string().nullable(),
         primaryCategoryId: z.string().nullable(),
         secondaryCategoryId: z.string().nullable(),
-        attributeValues: z.record(z.string(), z.string()).describe("By attribute id, as typed."),
+        attributeValues: z
+          .record(z.string(), z.union([z.string(), z.array(z.string())]))
+          .describe("By attribute id, as typed."),
         lifecycleStatus: partLifecycleStatusSchema
       })
       .describe("The part's fields as created, or as they would be."),
@@ -493,7 +499,7 @@ export const listLowStockPartsOperation = defineOperation({
       partId: z.string(),
       catalogNumber: z.string(),
       manufacturerName: z.string(),
-      description: z.string().nullable().describe("The part's description; null when none."),
+      description: z.string().nullable().describe("Null when none."),
       minimumStock: quantity("The minimum"),
       currentStock: quantity("In stock"),
       onOrderQuantity: quantity("On open orders"),

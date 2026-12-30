@@ -51,6 +51,7 @@ const WORKSPACE_TABLES = [
   "InventoryEntry",
   "Organization",
   "Part",
+  "PartAttributeFurtherOption",
   "PartAttributeValue",
   "PartCategory",
   "PartCategoryClosure",

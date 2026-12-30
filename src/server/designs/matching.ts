@@ -201,7 +201,8 @@ async function resolveUnpinnedSpecs(
           numberValue: true,
           quantityBaseValue: true,
           booleanValue: true,
-          choiceOptionId: true
+          choiceOptionId: true,
+          furtherOptions: { select: { choiceOptionId: true } }
         }
       }
     },
@@ -217,7 +218,8 @@ async function resolveUnpinnedSpecs(
         numberValue: value.numberValue?.toString() ?? null,
         quantityBaseValue: value.quantityBaseValue?.toString() ?? null,
         booleanValue: value.booleanValue,
-        choiceOptionId: value.choiceOptionId
+        choiceOptionId: value.choiceOptionId,
+        furtherOptionIds: value.furtherOptions.map((option) => option.choiceOptionId)
       });
     }
     valuesByPart.set(part.id, values);
@@ -383,7 +385,10 @@ function sqlMatcherCondition(
     }
     case "CHOICE":
       if (matcher.operator !== "EQ" || !matcher.choiceOptionId) return null;
-      return Prisma.sql`v."choiceOptionId" = ${matcher.choiceOptionId}`;
+      return Prisma.sql`(v."choiceOptionId" = ${matcher.choiceOptionId} OR EXISTS (
+        SELECT 1 FROM "PartAttributeFurtherOption" further
+        WHERE further."partAttributeValueId" = v."id" AND further."choiceOptionId" = ${matcher.choiceOptionId}
+      ))`;
     case "BOOLEAN":
       if (
         matcher.operator !== "EQ" ||

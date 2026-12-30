@@ -214,7 +214,7 @@ Every workspace attribute can be filtered independently. All attribute filters a
 - **Numeric attributes** (NUMBER type) — same numeric operator controls as Current stock.
 - **Quantity attributes** (QUANTITY type with a physical unit) — same numeric operators with full SI-prefix support (e.g. enter `≥ 1kΩ` to filter a resistance column).
 - **Boolean attributes** — three-way select: **Any** (no filter), **Yes**, **No**.
-- **Choice attributes** — select a specific option from the attribute's defined values, or **No value** to show only parts where that attribute has not been set.
+- **Choice attributes** — select a specific option from the attribute's defined values, or **No value** to show only parts where that attribute has not been set. For an attribute that [allows several options](#several-options-of-a-choice-attribute), an option finds every part that has it, alone or among others.
 
 Attribute filter values are reflected in the URL and persist across page reloads.
 
@@ -427,6 +427,25 @@ Supported attribute types are:
 For quantity attributes, you define a base unit symbol, and optionally a [display unit](#display-unit).  
 For choice attributes, you can manage option lists and option order. When you rename an option, the new name
 is shown at once everywhere the option is used: parts, defaults, BOM lines, shortage analysis and builds.
+
+### Several Options Of A Choice Attribute
+
+Some choices are not exclusive: a display can speak both I2C and SPI. Tick **A part can have several options**
+in the attribute's dialog, and the part form shows a checkbox for each option: pick any number of them, or none.
+
+- **What you see** is one text, such as `I2C, SPI`, in the attribute's option order: in the parts list, the
+  **Value** column and the part's details. The search finds it and the list sorts by it.
+- **A filter or a BOM line still names one option**, and finds every part that has it, alone or among others.
+  In a BOM line, `≠` takes the parts that do not have it, those without a value included. Asking for two
+  options at once is not possible.
+- **A default** is one option or none.
+- **Turning it on changes no part.** An older option that names a combination, such as `I2C, SPI`, stays one
+  option; nothing divides it for you.
+- **Turning it off** is refused while any part has several options, and the dialog says how many parts do.
+- **An option that any part has**, alone or among others, cannot be deleted.
+
+In the starter dictionaries, **Interface Protocol** allows several options. Loading them into a workspace that
+already has the attribute leaves yours as it is.
 
 ### How Quantity Values Are Written
 

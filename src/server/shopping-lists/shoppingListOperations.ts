@@ -24,12 +24,12 @@ const partIdSchema = z.string().min(1).describe("Part id.");
 const quantitySchema = z
   .string()
   .regex(QUANTITY_PATTERN)
-  .describe("How many to buy: a positive decimal string, e.g. \"10\" or \"2.5\".");
+  .describe("A positive decimal string, e.g. \"2.5\".");
 
 const descriptionSchema = z
   .string()
   .nullable()
-  .describe("Free-text note, trimmed; empty or null clears it.");
+  .describe("Trimmed; empty or null clears it.");
 
 export const shoppingListSummarySchema = linkedRecord("shopping-list", z.object({
   id: z.string().describe("The shopping list's id."),
@@ -119,7 +119,7 @@ export const listShoppingListsOperation = defineOperation({
     sortDir: z
       .enum(["asc", "desc"])
       .optional()
-      .describe("Sort direction; newest first for createdAt and ascending otherwise when omitted."),
+      .describe("Omitted: newest first for createdAt, else ascending."),
     searchQuery: z
       .string()
       .nullish()

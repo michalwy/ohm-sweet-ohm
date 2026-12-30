@@ -19,7 +19,7 @@ import {
   getEffectivePartCategoryAttributes,
   type EffectiveCategoryAttribute
 } from "@/server/parts/attributes";
-import { parseAttributeValue } from "@/server/parts/attributeValues";
+import { findChoiceOptions, parseAttributeValue } from "@/server/parts/attributeValues";
 import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
 import { getUnitChangeUses, UnitChangeNotConfirmedError } from "@/server/parts/unitChange";
 import { countUse } from "@/server/telemetry/usage";
@@ -79,7 +79,9 @@ export type PartFields = {
 };
 
 /**
- * Submitted attribute values, by attribute id; an empty string clears the value.
+ * Submitted attribute values, by attribute id; an empty string or list clears the value. A list is for
+ * a choice attribute that allows several options (#762), one label each; a text is one value, never
+ * divided. A list of one is that value, whatever the attribute.
  *
  * Only the attributes in the map change, the others keep their values. An id that is not effective for
  * the part's categories is:
@@ -89,7 +91,7 @@ export type PartFields = {
  * - refused with `invalid-attribute` in `"patch"` (the API).
  */
 export type PartAttributeValuesInput = {
-  values: Map<string, string>;
+  values: Map<string, string | string[]>;
   mode: "form" | "patch";
 };
 
@@ -175,7 +177,10 @@ export async function createPartForActor(
           attributeMappings: supplierMatching.attributeMappings,
           ignoredSourceAttributeKeys: supplierMatching.ignoredSourceAttributeKeys,
           valueMappings: supplierMatching.valueMappings,
-          savedOptionIds: attributeValueWrites.flatMap(({ data }) => data?.choiceOptionId ?? []),
+          savedOptionIds: attributeValueWrites.flatMap(({ data, furtherOptionIds }) => [
+            ...(data?.choiceOptionId ? [data.choiceOptionId] : []),
+            ...furtherOptionIds
+          ]),
           sourceManufacturerKey: supplierMatching.sourceManufacturerKey,
           targetManufacturerId: manufacturer.id
         });
@@ -940,7 +945,11 @@ export class InvalidAttributeValueError extends Error {
   }
 }
 
-function describeExpectedValue({ type, baseUnitSymbol }: EffectiveCategoryAttribute["attribute"]) {
+function describeExpectedValue({
+  type,
+  baseUnitSymbol,
+  allowsSeveralOptions
+}: EffectiveCategoryAttribute["attribute"]) {
   switch (type) {
     case "QUANTITY":
       return `a quantity in ${baseUnitSymbol ?? "the attribute's unit"}`;
@@ -949,15 +958,19 @@ function describeExpectedValue({ type, baseUnitSymbol }: EffectiveCategoryAttrib
     case "BOOLEAN":
       return "yes or no";
     case "CHOICE":
-      return "one of the attribute's options";
+      return allowsSeveralOptions
+        ? "one of the attribute's options (send several as a list)"
+        : "one of the attribute's options";
     case "TEXT":
       return "a text";
   }
 }
 
 type AttributeValueWrite = {
-  attributeId: string;
+  attribute: EffectiveCategoryAttribute["attribute"];
   data: ReturnType<typeof getPartAttributeValueData> | null;
+  /** The options beside `data.choiceOptionId`, for an attribute that allows several (#762). */
+  furtherOptionIds: string[];
 };
 
 async function getAttributeValueWrites({
@@ -998,12 +1011,35 @@ async function getAttributeValueWrites({
 
   for (const effectiveAttribute of targets) {
     const { attribute } = effectiveAttribute;
-    const rawValue = (values.get(attribute.id) ?? "").trim();
+    const rawValues = [values.get(attribute.id) ?? []]
+      .flat()
+      .map((value) => value.trim())
+      .filter(Boolean);
+
+    if (attribute.type === "CHOICE" && attribute.allowsSeveralOptions) {
+      const { options, unknown } = findChoiceOptions(rawValues, attribute.choiceOptions);
+
+      refused.push(...unknown.map((value) => ({ attribute, value })));
+      writes.push({
+        attribute,
+        // The first option in the attribute's order: the one a reader of one option gets.
+        data: options[0] ? getPartAttributeValueData({ effectiveAttribute, rawValue: options[0].label }) : null,
+        furtherOptionIds: options.slice(1).map((option) => option.id)
+      });
+      continue;
+    }
+
+    const rawValue = rawValues.join(", ");
 
     try {
+      if (rawValues.length > 1) {
+        throw new Error("one-value-expected");
+      }
+
       writes.push({
-        attributeId: attribute.id,
-        data: rawValue ? getPartAttributeValueData({ effectiveAttribute, rawValue }) : null
+        attribute,
+        data: rawValue ? getPartAttributeValueData({ effectiveAttribute, rawValue }) : null,
+        furtherOptionIds: []
       });
     } catch {
       refused.push({ attribute, value: rawValue });
@@ -1085,25 +1121,67 @@ async function syncPartAttributeValues({
   partId: string;
   attributeValueWrites: AttributeValueWrite[];
 }) {
-  for (const attributeValueWrite of attributeValueWrites) {
-    if (!attributeValueWrite.data) {
-      await tx.partAttributeValue.deleteMany({
-        where: { workspaceId, partId, attributeId: attributeValueWrite.attributeId }
-      });
+  for (const { attribute, data, furtherOptionIds } of attributeValueWrites) {
+    const attributeId = attribute.id;
+
+    if (!data) {
+      await tx.partAttributeValue.deleteMany({ where: { workspaceId, partId, attributeId } });
       continue;
     }
 
-    await tx.partAttributeValue.upsert({
+    const { id: partAttributeValueId } = await tx.partAttributeValue.upsert({
       where: {
-        partId_attributeId: { partId, attributeId: attributeValueWrite.attributeId }
+        partId_attributeId: { partId, attributeId }
       },
       create: {
         workspaceId,
         partId,
-        attributeId: attributeValueWrite.attributeId,
-        ...attributeValueWrite.data
+        attributeId,
+        ...data
       },
-      update: attributeValueWrite.data
+      update: data,
+      select: { id: true }
     });
+
+    if (!attribute.allowsSeveralOptions) {
+      continue;
+    }
+
+    await tx.partAttributeFurtherOption.deleteMany({ where: { workspaceId, partAttributeValueId } });
+
+    if (furtherOptionIds.length > 0) {
+      const optionIds = [data.choiceOptionId, ...furtherOptionIds];
+      const labels = attribute.choiceOptions.filter(({ id }) => optionIds.includes(id)).map(({ label }) => label);
+
+      await assertStillAllowsSeveralOptions({ tx, workspaceId, attribute, labels });
+      await tx.partAttributeFurtherOption.createMany({
+        data: furtherOptionIds.map((choiceOptionId) => ({ workspaceId, partAttributeValueId, choiceOptionId }))
+      });
+    }
+  }
+}
+
+/** Waits for a change of the attribute under way, and holds off the next until the part is saved (#762). */
+async function assertStillAllowsSeveralOptions({
+  tx,
+  workspaceId,
+  attribute,
+  labels
+}: {
+  tx: Prisma.TransactionClient;
+  workspaceId: string;
+  attribute: EffectiveCategoryAttribute["attribute"];
+  labels: string[];
+}) {
+  const [current] = await tx.$queryRaw<Array<{ allowsSeveralOptions: boolean }>>`
+    SELECT "allowsSeveralOptions" FROM "Attribute"
+    WHERE "id" = ${attribute.id} AND "workspaceId" = ${workspaceId}
+    FOR SHARE
+  `;
+
+  if (!current?.allowsSeveralOptions) {
+    throw new InvalidAttributeValueError([
+      { attribute: { ...attribute, allowsSeveralOptions: false }, value: labels.join(", ") }
+    ]);
   }
 }

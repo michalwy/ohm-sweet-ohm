@@ -17,6 +17,8 @@ export type EffectiveCategoryAttribute = {
     type: AttributeValueType;
     baseUnitSymbol: string | null;
     displayUnitSymbol: string | null;
+    /** Whether a part can have several of a CHOICE attribute's options (#762). */
+    allowsSeveralOptions: boolean;
     choiceOptions: Array<{
       id: string;
       label: string;
@@ -64,6 +66,7 @@ const attributeSelect = {
   type: true,
   baseUnitSymbol: true,
   displayUnitSymbol: true,
+  allowsSeveralOptions: true,
   choiceOptions: {
     orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }],
     select: {
@@ -275,6 +278,47 @@ export async function assertCanChangeAttributeShape({
   }
 }
 
+/**
+ * A choice attribute goes back to one option only when no part has several of it (the owner,
+ * 2026-12-30, #762): the others would be lost. `details.parts` says how many do.
+ */
+export class SeveralOptionsInUseError extends Error {
+  readonly details: Record<string, string>;
+
+  constructor(parts: number) {
+    super("attribute-several-options-in-use");
+    this.details = { parts: String(parts) };
+  }
+}
+
+export async function assertNoPartHasSeveralOptions({
+  tx,
+  workspaceId,
+  attributeId
+}: {
+  tx: Prisma.TransactionClient;
+  workspaceId: string;
+  attributeId: string;
+}) {
+  const [{ parts }] = await tx.$queryRaw<[{ parts: number }]>`
+    SELECT count(DISTINCT pav."partId")::int AS "parts"
+    FROM "PartAttributeValue" pav
+    JOIN "PartAttributeFurtherOption" further
+      ON further."partAttributeValueId" = pav."id" AND further."choiceOptionId" <> pav."choiceOptionId"
+    WHERE pav."workspaceId" = ${workspaceId} AND pav."attributeId" = ${attributeId}
+  `;
+
+  if (parts > 0) {
+    throw new SeveralOptionsInUseError(parts);
+  }
+
+  // What is left repeats the part's one option, which a version that knows only that one can leave
+  // behind while an update rolls out. Kept, it would be a second option once the first changes.
+  await tx.partAttributeFurtherOption.deleteMany({
+    where: { workspaceId, partAttributeValue: { attributeId } }
+  });
+}
+
 export async function assertCanDeleteChoiceOption({
   workspaceId,
   optionId
@@ -284,10 +328,16 @@ export async function assertCanDeleteChoiceOption({
 }) {
   const [
     partValueCount,
+    furtherPartValueCount,
     categoryDefaultValueCount,
     workspaceDefaultValueCount
   ] = await Promise.all([
     workspaceDb(workspaceId).partAttributeValue.count({
+      where: {
+        choiceOptionId: optionId
+      }
+    }),
+    workspaceDb(workspaceId).partAttributeFurtherOption.count({
       where: {
         choiceOptionId: optionId
       }
@@ -306,6 +356,7 @@ export async function assertCanDeleteChoiceOption({
 
   if (
     partValueCount > 0 ||
+    furtherPartValueCount > 0 ||
     categoryDefaultValueCount > 0 ||
     workspaceDefaultValueCount > 0
   ) {

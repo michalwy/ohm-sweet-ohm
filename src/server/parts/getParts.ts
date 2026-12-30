@@ -13,6 +13,13 @@ import {
   getListPageSize,
   type ListPage
 } from "@/server/pagination";
+import {
+  findPartIdsByJoinedOptions,
+  hasOptionWhere,
+  readShownAttributeValues,
+  shownValueSql,
+  type ShownAttributeValue
+} from "@/server/parts/shownAttributeValues";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import type { PartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
@@ -68,10 +75,7 @@ export type PartsListItem = {
   attributeValues: PartAttributeValueListItem[];
 };
 
-export type PartAttributeValueListItem = {
-  attributeId: string;
-  displayValue: string;
-};
+export type PartAttributeValueListItem = ShownAttributeValue;
 
 export type PartsListResult = {
   page: ListPage<PartsListItem>;
@@ -235,7 +239,12 @@ export async function getPartsListPage(
     filters: input,
     filterCategoryIds,
     filterLocationIds,
-    searchCategoryIds
+    searchCategoryIds,
+    searchPartIds: await findPartIdsByJoinedOptions(
+      workspaceDb(context.workspace.id),
+      context.workspace.id,
+      normalizeSearchText(input.searchQuery)
+    )
   });
   const attributeFilterConditions = await buildAttributeFilterConditions({
     workspaceId: context.workspace.id,
@@ -541,38 +550,16 @@ type SelectedPartListItem = Prisma.PartGetPayload<{
   select: typeof partListSelect;
 }> & { attributeValues: PartAttributeValueListItem[] };
 
-/** `getShownValue` in SQL, for `pav` and its option `aco`. */
-const shownValueSql = Prisma.raw(`COALESCE(aco."label", pav."displayValue")`);
-
-/**
- * The parts of a list with their attribute values as they are shown. The values and the labels of
- * their options are one query, so that the labels cost the list no round trip of their own (#579).
- */
+/** The parts of a list with their attribute values as they are shown. */
 async function readListParts(
   db: Prisma.TransactionClient,
   args: Pick<Prisma.PartFindManyArgs, "where" | "orderBy" | "take">
 ): Promise<SelectedPartListItem[]> {
   const parts = await db.part.findMany({ ...args, select: partListSelect });
-  const valuesByPartId = new Map<string, PartAttributeValueListItem[]>(parts.map((part) => [part.id, []]));
-
-  if (parts.length > 0) {
-    const values = await db.$queryRaw<Array<PartAttributeValueListItem & { partId: string }>>`
-      SELECT pav."partId", pav."attributeId", ${shownValueSql} AS "displayValue"
-      FROM "PartAttributeValue" pav
-      JOIN "Attribute" a ON a.id = pav."attributeId"
-      LEFT JOIN "AttributeChoiceOption" aco ON aco.id = pav."choiceOptionId"
-      WHERE pav."partId" = ANY(${[...valuesByPartId.keys()]}) AND ${shownValueSql} IS NOT NULL
-      ORDER BY a."name", pav.id
-    `;
-
-    for (const { partId, attributeId, displayValue } of values) {
-      valuesByPartId.get(partId)?.push({ attributeId, displayValue });
-    }
-  }
+  const valuesByPartId = await readShownAttributeValues(db, parts.map((part) => part.id));
 
   return parts.map((part) => ({ ...part, attributeValues: valuesByPartId.get(part.id) ?? [] }));
 }
-
 
 async function getDecimalFieldSortedPartsListPage({
   field,
@@ -947,7 +934,7 @@ async function getAttributeFieldSortedPartsListPage({
       }
     }
   } else {
-    // TEXT / CHOICE / BOOLEAN: sort by the shown value as text (`getShownValue`: a choice's is its option's label)
+    // TEXT / CHOICE / BOOLEAN: sort by the shown value as text (a choice's is its option's label, or those of its options)
     const colSql = shownValueSql;
     const dirSql = Prisma.raw(sortDirection === "desc" ? "DESC" : "ASC");
 
@@ -1195,7 +1182,7 @@ async function buildAttributeFilterConditions({
           return { NOT: { attributeValues: { some: { attributeId } } } };
         }
         if (value) {
-          return { attributeValues: { some: { attributeId, choiceOptionId: value } } };
+          return hasOptionWhere(attributeId, value);
         }
         return null;
 
@@ -1269,13 +1256,16 @@ function getPartsListWhere({
   filters,
   filterCategoryIds,
   filterLocationIds,
-  searchCategoryIds
+  searchCategoryIds,
+  searchPartIds
 }: {
   workspaceId: string;
   filters: PartsListFilters;
   filterCategoryIds: string[];
   filterLocationIds: string[];
   searchCategoryIds: string[];
+  /** Parts the search finds by the joined text of several options (`findPartIdsByJoinedOptions`). */
+  searchPartIds: string[];
 }): Prisma.PartWhereInput {
   const conditions: Prisma.PartWhereInput[] = [
     { workspaceId, ...getArchivedWhere(filters.archivedFilter) }
@@ -1335,16 +1325,22 @@ function getPartsListWhere({
           }
         },
         {
-          // The shown value (`getShownValue`): a choice's is its option's label, not the text stored with it.
+          // The shown value: a choice's is its options' labels, not the text stored with it.
           attributeValues: {
             some: {
               OR: [
                 { choiceOptionId: null, displayValue: { contains: searchQuery, mode: "insensitive" } },
-                { choiceOption: { label: { contains: searchQuery, mode: "insensitive" } } }
+                { choiceOption: { label: { contains: searchQuery, mode: "insensitive" } } },
+                {
+                  furtherOptions: {
+                    some: { choiceOption: { label: { contains: searchQuery, mode: "insensitive" } } }
+                  }
+                }
               ]
             }
           }
         },
+        ...(searchPartIds.length > 0 ? [{ id: { in: searchPartIds } }] : []),
         ...(searchCategoryIds.length > 0
           ? [
               {

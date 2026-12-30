@@ -54,7 +54,7 @@ const partIdSchema = z.string().min(1).describe("Part id.");
 const quantitySchema = z
   .string()
   .regex(DECIMAL_PATTERN)
-  .describe("A positive decimal string, e.g. \"10\" or \"2.5\".");
+  .describe("A positive decimal string, e.g. \"2.5\".");
 
 const priceSchema = z
   .string()
@@ -64,7 +64,7 @@ const priceSchema = z
 const taxRateSchema = z
   .string()
   .regex(DECIMAL_PATTERN)
-  .describe("Tax rate in percent, from 0 to below 100, e.g. \"23\".");
+  .describe("Tax rate in percent, 0 to below 100.");
 
 const currencySchema = z
   .string()
@@ -282,7 +282,7 @@ export const listPurchaseOrdersOperation = defineOperation({
     sortDir: z
       .enum(["asc", "desc"])
       .optional()
-      .describe("Sort direction; newest first for createdAt and ascending otherwise when omitted."),
+      .describe("Omitted: newest first for createdAt, else ascending."),
     searchQuery: z
       .string()
       .nullish()
@@ -702,8 +702,8 @@ export const lookupSupplierItemOperation = defineOperation({
 });
 
 const rateFields = {
-  from: currencySchema.describe("The currency converted from, e.g. \"USD\"."),
-  to: currencySchema.describe("The currency converted to, e.g. \"EUR\"."),
+  from: currencySchema.describe("Its code, e.g. \"USD\"."),
+  to: currencySchema.describe("Its code, e.g. \"EUR\"."),
   date: z.string().regex(DATE_PATTERN).describe("The day, YYYY-MM-DD.")
 };
 

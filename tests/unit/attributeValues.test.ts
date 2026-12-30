@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  findChoiceOptions,
   normalizeDictionaryName,
   parseAttributeValue
 } from "../../src/server/parts/attributeValues";
@@ -124,6 +125,17 @@ describe("attribute value parsing", () => {
         }),
       /invalid-quantity-unit/
     );
+  });
+
+  test("finds several options by label, in the attribute's order and each once (#762)", () => {
+    const [i2c, spi, both] = ["I2C", "SPI", "I2C, SPI"].map((label) => ({ id: label, label }));
+    const find = (labels: string[]) => findChoiceOptions(labels, [i2c, spi, both]);
+
+    assert.deepEqual(find([]), { options: [], unknown: [] });
+    assert.deepEqual(find(["spi", " I2C ", "SPI"]), { options: [i2c, spi], unknown: [] });
+    // A label with a comma is one option; a text is never divided.
+    assert.deepEqual(find(["I2C, SPI"]), { options: [both], unknown: [] });
+    assert.deepEqual(find(["SPI, I2C", "SPI"]), { options: [spi], unknown: ["SPI, I2C"] });
   });
 
   test("stores choice values by option id", () => {

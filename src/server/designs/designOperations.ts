@@ -27,7 +27,7 @@ const attributeTypeSchema = z
 const notesSchema = z
   .string()
   .nullable()
-  .describe("Free-text notes, trimmed; empty or null clears them.");
+  .describe("Trimmed; empty or null clears them.");
 
 const targetQuantitySchema = z.number().int().min(1).describe("How many units of the design to build.");
 
@@ -69,7 +69,7 @@ const matcherInputSchema = z.object({
   rawValue: z
     .string()
     .describe(
-      'As typed in the app: text, a number, a quantity ("10k", "10kΩ"), "true"/"false", or a choice option\'s label.'
+      'As typed in the app: "10k", "10 kΩ", "true", a choice option\'s label.'
     )
 });
 
@@ -85,7 +85,7 @@ const matchSpecInputShape = {
   matchers: z
     .array(matcherInputSchema)
     .optional()
-    .describe("Conditions a part must meet, at most one per attribute; none when omitted.")
+    .describe("Conditions a part must meet, at most one per attribute. EQ with a CHOICE option: the part has it, perhaps among others; NEQ: it does not.")
 };
 
 const lineItemInputShape = {

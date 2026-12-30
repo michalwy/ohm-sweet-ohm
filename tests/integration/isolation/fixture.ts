@@ -278,7 +278,11 @@ export async function createIsolationSide(
   const attribute = await runAs<{ id: string; choiceOptions: { id: string }[] }>(actor, "create_attribute", {
     name: `Isolation choice ${marker}`,
     type: "CHOICE",
-    choiceOptions: [{ label: `Option ${marker}`, sortOrder: 0 }]
+    allowsSeveralOptions: true,
+    choiceOptions: [
+      { label: `Option ${marker}`, sortOrder: 0 },
+      { label: `Second option ${marker}`, sortOrder: 1 }
+    ]
   });
 
   const textAttribute = await runAs<{ id: string }>(actor, "create_attribute", {
@@ -295,6 +299,11 @@ export async function createIsolationSide(
   }
   await runAs(actor, "save_workspace_attribute_configuration", {
     attributes: [{ attributeId: attribute.id, sortOrder: 0 }]
+  });
+  // A part with several options of one attribute (#762).
+  await runAs(actor, "update_part", {
+    id: part2.id,
+    attributeValues: { [attribute.id]: [`Option ${marker}`, `Second option ${marker}`] }
   });
 
   const draftOrder = await prisma.purchaseOrder.findFirstOrThrow({

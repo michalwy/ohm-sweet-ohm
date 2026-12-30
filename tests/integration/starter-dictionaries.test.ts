@@ -121,6 +121,33 @@ describe("starter dictionaries seeding", () => {
     );
   });
 
+  test("lets a new Interface Protocol hold several options, and leaves one that exists as it is (#762)", async () => {
+    const allowsSeveral = async (workspaceId: string) =>
+      (await prisma.attribute.findFirstOrThrow({ where: { workspaceId, name: "Interface Protocol" } }))
+        .allowsSeveralOptions;
+    const { workspace } = await createTestWorkspace(uniqueSuffix());
+
+    await prisma.attribute.create({
+      data: {
+        workspaceId: workspace.id,
+        name: "Interface Protocol",
+        normalizedName: "interface protocol",
+        type: "CHOICE"
+      }
+    });
+    await applyStarterDictionaries(prisma, workspace.id);
+    assert.equal(await allowsSeveral(workspace.id), false);
+
+    const fresh = await createTestWorkspace(uniqueSuffix());
+
+    await applyStarterDictionaries(prisma, fresh.workspace.id);
+    assert.equal(await allowsSeveral(fresh.workspace.id), true);
+    assert.equal(
+      await prisma.attribute.count({ where: { workspaceId: fresh.workspace.id, allowsSeveralOptions: true } }),
+      1
+    );
+  });
+
   test("idempotency: applying twice yields the same counts", async () => {
     const suffix = uniqueSuffix();
     const { workspace } = await createTestWorkspace(suffix);

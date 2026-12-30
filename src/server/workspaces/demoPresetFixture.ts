@@ -5,6 +5,8 @@ export type AttributeFixture = {
   baseUnitSymbol?: string;
   /** The unit values are always shown in (#625); without it, an automatic prefix. */
   displayUnitSymbol?: string;
+  /** A part can have several of the choices (#762); without it, one. */
+  allowsSeveralOptions?: boolean;
   choices?: Array<{ key: string; label: string; sortOrder: number }>;
 };
 
@@ -257,6 +259,7 @@ export const DEMO_PRESET_FIXTURE: DemoPresetFixture = {
       key: "interfaceProtocol",
       name: "Interface Protocol",
       type: "CHOICE",
+      allowsSeveralOptions: true,
       choices: [
         { key: "iface_i2c", label: "I2C", sortOrder: 0 },
         { key: "iface_spi", label: "SPI", sortOrder: 1 },

@@ -24,6 +24,7 @@ Attributes have:
 - `baseUnitSymbol`, only for `QUANTITY`
 - `displayUnitSymbol`, optional, only for `QUANTITY`
 - choice options, only for `CHOICE`
+- `allowsSeveralOptions`, only for `CHOICE`, off by default (#762)
 
 Choice options have stable ids and editable labels. Option labels are unique per attribute after trimming, collapsing whitespace, and comparing case-insensitively. Part values store the option id, not the option label.
 
@@ -67,7 +68,17 @@ Typed value storage keeps normalized values for comparison/search and display va
 - `NUMBER`: normalized numeric value plus cleaned display value.
 - `QUANTITY`: normalized base-unit value plus cleaned display value.
 - `BOOLEAN`: boolean value; display is `Yes` or `No`.
-- `CHOICE`: choice option id; display uses the option label, read from the option each time (#764). The label a value was saved with is stored beside the id and is out of date after a rename, so it is never shown, searched or sorted by while the id is there.
+- `CHOICE`: choice option id; display uses the option label, read from the option each time (#764). The label a value was saved with is stored beside the id and is out of date after a rename, so it is never shown, searched or sorted by while the id is there. With several options, see below.
+
+### Several options of a choice attribute
+
+*Update 2026-12-30 (#762), the owner's decisions:* a `CHOICE` attribute may let a part have several of its options, for a property whose options do not exclude each other (a display with both I2C and SPI). It is a setting of each attribute, off by default. It can always be switched on, which changes no part, and is switched off only while no part has several options (`attribute-several-options-in-use`, with the number of such parts). A default stays one option or none, and an option that any part has cannot be deleted.
+
+**Storage.** The first option, in the attribute's option order when the part was saved, stays in `PartAttributeValue.choiceOptionId`, where the only option was before. The others are rows of `PartAttributeFurtherOption` (the value's id, the option's id, and `workspaceId` for the row-level security of [0047](0047-workspace-isolation-in-the-database.md)). A part has option X when the column or one of the rows names X; which one says nothing about the option.
+
+The alternative was one table with a row for every option of every choice value. It would read more evenly, but every stored choice would have to be copied into it, and a version from before the change, which runs beside the new one while an update rolls out or after a step back, would neither find nor keep what was saved meanwhile. This way the migration only adds, one-option values are stored and read as before, and such a version shows, filters and edits the first option and leaves the rest alone. When it changes the first option to one the part also has in a row, the same option is there twice: readers count it once.
+
+**Shown text.** The options' labels in the attribute's present option order, joined with a comma and a space: `I2C, SPI`. It is computed in SQL from the options each time (`shownAttributeValues.ts`) and never stored, so a rename or a new order needs no update of parts. It is only text: nothing ever divides it, because a label may hold a comma itself. The API takes a list of labels and answers one (`options`) beside the text.
 
 For `QUANTITY`, the attribute defines one base unit. Missing unit input means the base unit. The parser accepts known SI prefixes and aliases, then normalizes display to a canonical unit form while preserving the user's chosen scale. Supported prefixes are `p`, `n`, `µ`/`u`, `m`, no prefix, `k`, `M`, and `G`.
 
