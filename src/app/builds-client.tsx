@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FilterBar } from "@/app/list-filter-bar";
 import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
@@ -53,7 +53,14 @@ import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import { useBuildsQuery } from "@/app/use-builds-query";
 import { BUILD_STATE_BADGE_CLASS } from "@/app/build-state-badge";
-import { DetailPanel, ListSection, ListWithDetails, type DetailPanelProps } from "@/app/detail-panel";
+import {
+  DetailMessage,
+  DetailPanel,
+  ListSection,
+  ListWithDetails,
+  type DetailPanelProps,
+  type DetailPanelTab
+} from "@/app/detail-panel";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { buildTree } from "@/app/tree-picker-utils";
 import { PartLink } from "@/app/entity-links";
@@ -119,7 +126,10 @@ export type BuildsCopy = {
   invalidInput: string;
   actionFailed: string;
   createdToast: string;
-  bom: string;
+  allocationsTab: string;
+  loadingDetails: string;
+  noLines: string;
+  noUnits: string;
   designators: string;
   part: string;
   sourceLocation: string;
@@ -520,12 +530,13 @@ export function BuildsClient({
 
   // --- Detail + create options ---
 
-  const { data: buildDetail } = useQuery({
+  const { data: buildDetail, isError: isBuildDetailError } = useQuery({
     queryKey: ["build-detail", workspaceSlug, selectedBuildId],
     queryFn: async () => {
       if (!selectedBuildId) return null;
       const result = await getBuildDetailAction({ workspaceSlug, buildId: selectedBuildId });
-      return result.ok ? result.data : null;
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
     },
     enabled: Boolean(selectedBuildId)
   });
@@ -1004,6 +1015,7 @@ export function BuildsClient({
           canWriteShoppingLists={canWriteShoppingLists}
           copy={copy}
           detail={buildDetail ?? null}
+          isDetailError={isBuildDetailError}
           workspaceSlug={workspaceSlug}
           onSetBuildAllocations={(input) => setAllocationsMutation.mutate(input)}
           onAssemble={(input) => assembleMutation.mutate(input)}
@@ -1184,6 +1196,8 @@ type BuildDetailPanelProps = {
   canWriteShoppingLists: boolean;
   copy: BuildsCopy;
   detail: BuildDetail | null;
+  /** The build could not be read. */
+  isDetailError: boolean;
   workspaceSlug: string;
   onSetBuildAllocations: (input: BuildAllocationsInput) => void;
   onAssemble: (input: { assignmentId: string }) => void;
@@ -1204,14 +1218,52 @@ const actionButtonClass =
 const primaryActionClass =
   "inline-flex min-h-8 items-center rounded-md bg-[var(--color-accent)] px-3 py-1 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50";
 
+/**
+ * The tabs of a build. One still being allocated has no units yet, so it has no tab for them; both are
+ * known from its state, before the whole build has come. `content` is null until then.
+ */
+export function getBuildDetailTabs({
+  content,
+  copy,
+  isError,
+  state,
+  unitCount,
+  lineCount
+}: {
+  content: { units: ReactNode; allocations: ReactNode } | null;
+  copy: Pick<BuildsCopy, "allocationsTab" | "loadingDetails" | "noUnits" | "requestFailed" | "units">;
+  isError: boolean;
+  state: BuildState;
+  unitCount?: number;
+  lineCount?: number;
+}): DetailPanelTab[] {
+  // Data that is there stays: allocations may be typed in it.
+  const message = content ? null : <DetailMessage>{isError ? copy.requestFailed : copy.loadingDetails}</DetailMessage>;
+  const units: DetailPanelTab = {
+    id: "units",
+    label: copy.units,
+    count: unitCount,
+    content: message ?? (unitCount === 0 ? <DetailMessage>{copy.noUnits}</DetailMessage> : content?.units)
+  };
+  const allocations: DetailPanelTab = {
+    id: "allocations",
+    label: copy.allocationsTab,
+    count: lineCount,
+    content: message ?? content?.allocations
+  };
+
+  return state === "ALLOCATING" ? [allocations] : [units, allocations];
+}
+
 /** The panel of one build. It owns the allocations being typed, because the header's buttons need them. */
-function BuildDetailPanel({
+export function BuildDetailPanel({
   build: namedBuild,
   actionPending,
   canWrite,
   canWriteShoppingLists,
   copy,
   detail,
+  isDetailError,
   workspaceSlug,
   onSetBuildAllocations,
   onAssemble,
@@ -1227,6 +1279,8 @@ function BuildDetailPanel({
   onCreateSubBuild
 }: BuildDetailPanelProps) {
   const [shortageModalOpen, setShortageModalOpen] = useState(false);
+  // Kept here, because the grid is gone while the other tab is open.
+  const [chosenUnit, setChosenUnit] = useState<{ buildId: string; unitIndex: number } | null>(null);
   // Full per-line allocation drafts are owned here so a single build-wide Apply can persist every
   // line atomically — per-line saves could otherwise leave the build over-allocated.
   const [draftsByLine, setDraftsByLine] = useState<Record<string, AllocationDraft[]>>({});
@@ -1263,9 +1317,10 @@ function BuildDetailPanel({
 
   if (!detail) {
     return (
-      <DetailPanel {...header}>
-        <p className="text-sm text-[var(--color-text-muted)]">{copy.loadingBuilds}</p>
-      </DetailPanel>
+      <DetailPanel
+        {...header}
+        tabs={getBuildDetailTabs({ content: null, copy, isError: isDetailError, state: namedBuild.state })}
+      />
     );
   }
 
@@ -1403,79 +1458,99 @@ function BuildDetailPanel({
     };
   }
 
-  return (
-    <DetailPanel {...header} {...getBuildActions()}>
-      <section className="grid grid-cols-4 divide-x divide-[var(--color-border)] overflow-hidden rounded-lg border border-[var(--color-border)]">
-        <div className="grid gap-1 px-3 py-2.5">
-          <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
-            {copy.outputPart}
+  // In sight on both tabs, so low: a line under each name, and no space around the tiles.
+  const summary = (
+    <section className="grid grid-cols-4 divide-x divide-[var(--color-border)]">
+      <div className="grid content-start gap-0.5 px-4 py-2">
+        <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
+          {copy.outputPart}
+        </p>
+        <p className="truncate font-mono text-sm font-medium text-[var(--color-text-primary)]">
+          <PartLink partId={detail.outputPart.id} name={detail.outputPart.catalogNumber} />
+        </p>
+      </div>
+      <div className="grid content-start gap-0.5 px-4 py-2">
+        <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
+          {copy.outputLocation}
+        </p>
+        <p className="truncate text-sm font-medium text-[var(--color-text-primary)]">
+          {detail.outputLocation?.name ?? <EmptyCell />}
+        </p>
+      </div>
+      <div className="grid content-start gap-0.5 px-4 py-2">
+        <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
+          {copy.targetQuantity}
+        </p>
+        <p className="text-sm font-medium text-[var(--color-text-primary)]">
+          {detail.targetQuantity}
+        </p>
+        {detail.outputUnitCost !== null ? (
+          <p className="text-xs text-[var(--color-text-secondary)]">
+            {copy.outputUnitCost}: <span className="tabular-nums">{detail.outputUnitCost}</span>
           </p>
-          <p className="truncate font-mono text-sm font-medium text-[var(--color-text-primary)]">
-            <PartLink partId={detail.outputPart.id} name={detail.outputPart.catalogNumber} />
-          </p>
-        </div>
-        <div className="grid gap-1 px-3 py-2.5">
-          <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
-            {copy.outputLocation}
-          </p>
-          <p className="truncate text-sm font-medium text-[var(--color-text-primary)]">
-            {detail.outputLocation?.name ?? <EmptyCell />}
-          </p>
-        </div>
-        <div className="grid gap-1 px-3 py-2.5">
-          <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
-            {copy.targetQuantity}
-          </p>
-          <p className="text-sm font-medium text-[var(--color-text-primary)]">
-            {detail.targetQuantity}
-          </p>
-          {detail.outputUnitCost !== null ? (
-            <p className="text-xs text-[var(--color-text-secondary)]">
-              {copy.outputUnitCost}: <span className="tabular-nums">{detail.outputUnitCost}</span>
+        ) : null}
+      </div>
+      <div className="grid content-start gap-0.5 px-4 py-2">
+        <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
+          {editable ? copy.allocatedOfRequired : copy.progress}
+        </p>
+        {editable ? (
+          <>
+            <p className="text-sm font-medium text-[var(--color-text-primary)]">
+              {allocationTotals.onHand + allocationTotals.incoming} / {allocationTotals.required}{" "}
+              {copy.allocatedOfRequired}
+              {allocationTotals.incoming > 0 ? ` (${allocationTotals.incoming} ${copy.incoming})` : ""}
             </p>
-          ) : null}
-        </div>
-        <div className="grid gap-1 px-3 py-2.5">
-          <p className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
-            {editable ? copy.allocatedOfRequired : copy.progress}
-          </p>
-          {editable ? (
-            <>
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">
-                {allocationTotals.onHand + allocationTotals.incoming} / {allocationTotals.required}{" "}
-                {copy.allocatedOfRequired}
-                {allocationTotals.incoming > 0 ? ` (${allocationTotals.incoming} ${copy.incoming})` : ""}
-              </p>
-              <AllocationSplitProgressBar
-                onHandPercent={
-                  allocationTotals.required > 0
-                    ? (allocationTotals.onHand / allocationTotals.required) * 100
-                    : 0
-                }
-                incomingPercent={
-                  allocationTotals.required > 0
-                    ? (allocationTotals.incoming / allocationTotals.required) * 100
-                    : 0
-                }
-              />
-            </>
-          ) : (
-            <>
-              <p className="text-sm font-medium text-[var(--color-text-primary)]">
-                {unitsComplete} / {detail.targetQuantity} {copy.unitsComplete}
-              </p>
-              <p className="text-xs text-[var(--color-text-muted)]">
+            <AllocationSplitProgressBar
+              onHandPercent={
+                allocationTotals.required > 0
+                  ? (allocationTotals.onHand / allocationTotals.required) * 100
+                  : 0
+              }
+              incomingPercent={
+                allocationTotals.required > 0
+                  ? (allocationTotals.incoming / allocationTotals.required) * 100
+                  : 0
+              }
+            />
+          </>
+        ) : (
+          <>
+            <p className="text-sm font-medium text-[var(--color-text-primary)]">
+              {unitsComplete} / {detail.targetQuantity} {copy.unitsComplete}
+            </p>
+            <p className="flex flex-wrap gap-x-3 text-xs text-[var(--color-text-muted)]">
+              <span>
                 {detail.unitsReceived} / {detail.targetQuantity} {copy.unitsReceived}
-              </p>
-              <p className="text-xs text-[var(--color-text-muted)]">
+              </span>
+              <span>
                 {unitsAssembled} / {unitsTotal} {copy.partsAssembled}
-              </p>
-              <LinearProgressBar percent={unitsTotal > 0 ? (unitsAssembled / unitsTotal) * 100 : 0} />
-            </>
-          )}
-        </div>
-      </section>
+              </span>
+            </p>
+            <LinearProgressBar percent={unitsTotal > 0 ? (unitsAssembled / unitsTotal) * 100 : 0} />
+          </>
+        )}
+      </div>
+    </section>
+  );
 
+  const units = (
+    <BuildUnitGrid
+      key={detail.id}
+      actionPending={actionPending}
+      canWrite={canWrite}
+      copy={copy}
+      detail={detail}
+      initialUnitIndex={chosenUnit?.buildId === detail.id ? chosenUnit.unitIndex : undefined}
+      onAssemble={onAssemble}
+      onAssembleUnit={onAssembleUnit}
+      onChooseUnit={(unitIndex) => setChosenUnit({ buildId: build.id, unitIndex })}
+      onReassign={onReassign}
+    />
+  );
+
+  const allocations = (
+    <>
       {detail.state === "ALLOCATING" && detail.allocationWarnings.length > 0 && (
         <div className="rounded-md border border-[var(--color-warning)] bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[var(--color-warning)]">
           <p className="font-semibold">{copy.allocationWarningHeading}</p>
@@ -1506,43 +1581,43 @@ function BuildDetailPanel({
         />
       )}
 
-      {detail.units.length > 0 && (
-        <BuildUnitGrid
-          actionPending={actionPending}
-          canWrite={canWrite}
-          copy={copy}
-          detail={detail}
-          onAssemble={onAssemble}
-          onAssembleUnit={onAssembleUnit}
-          onReassign={onReassign}
-        />
+      {detail.lines.length === 0 ? (
+        <DetailMessage>{copy.noLines}</DetailMessage>
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(28rem,100%),1fr))] items-start gap-2">
+          {detail.lines.map((line) => (
+            <BuildLineRow
+              key={line.id}
+              canWrite={canWrite}
+              copy={copy}
+              editable={editable}
+              line={line}
+              locations={detail.locations}
+              entries={entriesFor(line)}
+              externalUsage={externalUsageFor(line.id)}
+              onEntriesChange={(entries) => setLineEntries(line.id, entries)}
+            />
+          ))}
+        </div>
       )}
+    </>
+  );
 
-      <section className="grid gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-          {copy.bom}
-        </p>
-        {detail.lines.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-muted)]">—</p>
-        ) : (
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(28rem,100%),1fr))] items-start gap-2">
-            {detail.lines.map((line) => (
-              <BuildLineRow
-                key={line.id}
-                canWrite={canWrite}
-                copy={copy}
-                editable={editable}
-                line={line}
-                locations={detail.locations}
-                entries={entriesFor(line)}
-                externalUsage={externalUsageFor(line.id)}
-                onEntriesChange={(entries) => setLineEntries(line.id, entries)}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-
+  return (
+    <>
+      <DetailPanel
+        {...header}
+        {...getBuildActions()}
+        summary={summary}
+        tabs={getBuildDetailTabs({
+          content: { units, allocations },
+          copy,
+          isError: isDetailError,
+          lineCount: detail.lines.length,
+          state: build.state,
+          unitCount: detail.units.length
+        })}
+      />
       <ShortageAnalysisModal
         open={shortageModalOpen}
         onClose={() => setShortageModalOpen(false)}
@@ -1561,7 +1636,7 @@ function BuildDetailPanel({
             : undefined
         }
       />
-    </DetailPanel>
+    </>
   );
 }
 
@@ -2439,30 +2514,32 @@ function BuildUnitGrid({
   canWrite,
   copy,
   detail,
+  initialUnitIndex,
   onAssemble,
   onAssembleUnit,
+  onChooseUnit,
   onReassign
 }: {
   actionPending: boolean;
   canWrite: boolean;
   copy: BuildsCopy;
   detail: BuildDetail;
+  /** The unit chosen before, if one was; else the first that is not complete is shown. */
+  initialUnitIndex: number | undefined;
+  onChooseUnit: (unitIndex: number) => void;
   onAssemble: (input: { assignmentId: string }) => void;
   onAssembleUnit: (input: { buildId: string; unitIndex: number }) => void;
   onReassign: (input: { assignmentId: string; partId: string; sourceLocationId: string | null }) => void;
 }) {
   const units = detail.units;
   const [selectedUnitIndex, setSelectedUnitIndex] = useState<number>(
-    units.find((u) => u.status !== "complete")?.unitIndex ?? units[0]?.unitIndex ?? 1
+    initialUnitIndex ?? units.find((u) => u.status !== "complete")?.unitIndex ?? units[0]?.unitIndex ?? 1
   );
   const selectedUnit = units.find((u) => u.unitIndex === selectedUnitIndex) ?? units[0];
   const linesById = useMemo(() => new Map(detail.lines.map((line) => [line.id, line])), [detail.lines]);
 
   return (
     <section className="grid gap-2">
-      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-        {copy.units}
-      </p>
       <div className="flex flex-wrap gap-1.5">
         {units.map((unit) => {
           const percent =
@@ -2476,7 +2553,10 @@ function BuildUnitGrid({
               className={`relative overflow-hidden rounded border border-[var(--color-border-strong)] px-2 py-1 text-xs font-medium text-[var(--color-text-secondary)] ${
                 unit.unitIndex === selectedUnit?.unitIndex ? "ring-2 ring-[var(--color-accent)]" : ""
               }`}
-              onClick={() => setSelectedUnitIndex(unit.unitIndex)}
+              onClick={() => {
+                setSelectedUnitIndex(unit.unitIndex);
+                onChooseUnit(unit.unitIndex);
+              }}
             >
               <span
                 className="absolute inset-y-0 left-0 bg-[var(--color-success-soft)] transition-[width]"

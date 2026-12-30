@@ -41,13 +41,15 @@ number is shown but cannot be changed after creation.
 
 ### Viewing Design Details
 
-Click a design row to open its [details panel](index.md#the-details-panel) under the list. The panel shows:
+Click a design row to open its [details panel](index.md#the-details-panel) under the list. It has these tabs:
 
-- The **output part** catalog number.
-- The **revision history**.
-- The **bill of materials** for the currently selected revision.
-- An **In Production** section listing each Started or In Progress build currently producing this design's output part (hidden when none are active). Shows build reference (design name, revision, target quantity; click to open that build), state, and quantity in production. Requires Builds read access.
-- A **Shortage analysis** for the currently selected revision.
+- **BOM** — the [bill of materials](#bill-of-materials) of the selected revision.
+- **Revisions** — the design's description, the catalog number of its **output part**, and its revisions.
+- **Builds** — each Started or In Progress build currently producing this design's output part: build reference (design name, revision, target quantity; click to open that build), state, and the quantity in production. Requires Builds read access.
+- **Shortage** — the [shortage analysis](#shortage-analysis) of the selected revision.
+
+The **BOM** and **Shortage** tabs are of one revision, the same on both. **Revision** at the top of each names it and
+changes it for both. A design opens on its latest revision.
 
 #### Revisions
 
@@ -55,7 +57,7 @@ Click a design row to open its [details panel](index.md#the-details-panel) under
 - To add a new revision, click **Add revision** and optionally enter notes.
 - To edit revision notes, click the edit icon next to a revision.
 - Revision numbers are assigned automatically and cannot be changed.
-- Click a revision row to select it and view (or edit) its bill of materials below.
+- Click a revision row to select it for the **BOM** and **Shortage** tabs; the selected one is highlighted.
 
 ## Bill of Materials
 
@@ -64,7 +66,7 @@ the design. BOM line items are defined as **specs** (what kind of part is needed
 than fixed pointers to specific parts, so passive components can be substituted from
 inventory while specific components can still be pinned to one exact part.
 
-Select a revision in the details panel to see its line items. Each line item shows its
+Choose a revision on the **BOM** tab of the details panel to see its line items. Each line item shows its
 designators, quantity, spec, and the number of inventory parts that currently match.
 
 ### Designators and Quantity
@@ -133,7 +135,7 @@ table also shows a live match count per line item.
 
 ## Shortage Analysis
 
-Below the bill of materials, the details panel shows a **Shortage analysis** for the
+The **Shortage** tab of the details panel shows the shortage analysis of the
 selected revision. Enter a **target quantity** (how many units you intend to build) and the
 analysis reports what cannot be fulfilled from current stock.
 

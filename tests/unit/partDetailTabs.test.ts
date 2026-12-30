@@ -1,24 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-
-import "./withoutServerActions";
+import { failed, keysAsCopy, loaded, loading, renderDetailTab } from "./renderDetailTab";
 
 import { getPartDetailTabs, type PartDetailTabsCopy, type PartDetailTabsInput } from "@/app/part-detail-tabs";
-import { WorkspaceProvider } from "@/app/workspace-context";
 
-// Every text is its own key, so a test names what it looks for without the page's words.
-const copy = new Proxy({} as PartDetailTabsCopy, {
-  get: (_, key) =>
-    key === "lifecycleStatusLabels" || key === "buildStates" ? new Proxy({}, { get: (_, name) => name }) : key
-});
-
-const loaded = <Data>(data: Data) => ({ data, isLoading: false, isError: false });
-const loading = { data: undefined, isLoading: true, isError: false };
-const failed = { data: undefined, isLoading: false, isError: true };
+const copy = keysAsCopy<PartDetailTabsCopy>(["lifecycleStatusLabels", "buildStates"]);
 
 const build = { designName: "Bench supply", revisionNumber: 2, targetQuantity: 5, state: "STARTED" as const };
 
@@ -80,17 +67,10 @@ const input: PartDetailTabsInput = {
   productionBuilds: loaded([{ ...build, buildId: "build-2", inProductionQty: 3 }])
 };
 
-function render(content: ReactNode) {
-  const workspace = { workspaceSlug: "bench", children: content };
-  return renderToStaticMarkup(
-    createElement(QueryClientProvider, { client: new QueryClient() }, createElement(WorkspaceProvider, workspace))
-  );
-}
-
 function tabHtml(id: string, change: Partial<PartDetailTabsInput> = {}) {
   const tab = getPartDetailTabs({ ...input, ...change }).find((candidate) => candidate.id === id);
   assert.ok(tab, id);
-  return render(tab.content);
+  return renderDetailTab(tab.content);
 }
 
 const summary = (change: Partial<PartDetailTabsInput> = {}) =>

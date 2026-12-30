@@ -19,8 +19,10 @@ Shopping list items can also be added directly from a Design's **Shortage analys
 
 ### Adding Items To A List
 
-1. Click a list row to open the [details panel](index.md#the-details-panel) under the list.
-2. Click **Add item**, search for a part by catalog number or description, set a quantity, and save.
+1. Click a list row to open the [details panel](index.md#the-details-panel) under the list. It has two tabs:
+   **Items**, what is on the list with its [estimated cost](#estimated-cost), and **Details**, the whole
+   description, and when and by whom the list was made.
+2. On **Items**, click **Add item**, search for a part by catalog number or description, set a quantity, and save.
 3. Items show an **On order** badge when they have been included in a purchase order. The badge shows the order number (e.g. **On order: #PO-2026-001**) when available, or the supplier name as a fallback.
 
 An item whose part is not recommended for new designs, in its last time buy or obsolete shows the part's
@@ -30,7 +32,7 @@ can still be listed, and converted to an order. Through the API and MCP each ite
 
 ### Adding Multiple Items At Once
 
-Click **Add multiple items** (next to **Add item** in the detail panel) to open the part picker wizard. This is a two-step flow:
+Click **Add multiple items** (next to **Add item** on the **Items** tab) to open the part picker wizard. This is a two-step flow:
 
 **Step 1 — Select parts.** A full-featured parts list opens in a dialog. You can search, filter by category or manufacturer, sort and resize columns, and configure which columns are visible — the same way as the main parts list. Column layout is saved independently per context (so the shopping list picker and the purchase order picker each remember their own column configuration). Parts already on the list are shown with an **Already on list** badge; you may still select them (the quantity will be merged). Select parts using the checkbox column, then click **Set quantities**.
 
@@ -71,7 +73,7 @@ and the list's estimated total, in the workspace's primary currency:
 
 ### Converting Items To A Purchase Order
 
-1. Select one or more items using the checkboxes in the detail panel. Items already on a purchase order have a disabled checkbox and cannot be re-converted.
+1. Select one or more items using the checkboxes on the **Items** tab. They stay selected while you look at the other tab. Items already on a purchase order have a disabled checkbox and cannot be re-converted.
 2. Click **Convert to order (N)**.
 3. A dialog lists all your draft purchase orders. Select one and click **Add to order** to append the items to that order.
 4. To create a new purchase order instead, click **New order**. Fill in the supplier (required), optional order number, and optional notes, then click **Create order**. The selected items are added to the new order automatically.

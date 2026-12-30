@@ -1,11 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
-
 import { BooleanIndicator } from "@/app/boolean-indicator";
 import { BUILD_STATE_BADGE_CLASS } from "@/app/build-state-badge";
 import { DateDisplay } from "@/app/date-display";
 import { DetailColumns, DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
+import { DetailFact, getRowsTab, ProductionBuildsTable, type Loaded } from "@/app/detail-tab-content";
 import { BuildLink, PartLink, PoLink, SlLink } from "@/app/entity-links";
 import { MEASURED_QUANTITY_CELL_CLASS } from "@/app/list-column-align";
 import { PartSupplierPrices } from "@/app/part-supplier-prices";
@@ -22,9 +21,6 @@ import type { PartShoppingListMembershipItem } from "@/server/shopping-lists/sho
 
 // The tabs of the parts list's details panel (#801). The page asks for the data, so that every tab can
 // show its number of entries; what is in a tab is rendered only while it is the open one.
-
-/** What the tabs take from a query. */
-type Loaded<Data> = { data: Data | undefined; isLoading: boolean; isError: boolean };
 
 type PartBalances = Extract<Awaited<ReturnType<typeof getPartBalancesForWorkspace>>, { ok: true }>["data"];
 
@@ -172,27 +168,6 @@ export function getPartDetailTabs(input: PartDetailTabsInput): DetailPanelTab[] 
   return tabs;
 }
 
-/** A tab that is one table: its number of rows, and what stands there while there is none to show. */
-function getRowsTab<Row>(
-  copy: PartDetailTabsCopy,
-  query: Loaded<Row[]>,
-  emptyMessage: string,
-  renderTable: (rows: Row[]) => ReactNode
-): Pick<DetailPanelTab, "count" | "flush" | "content"> {
-  const rows = query.isError ? undefined : query.data;
-
-  if (rows && rows.length > 0) {
-    return { count: rows.length, flush: true, content: renderTable(rows) };
-  }
-
-  return {
-    count: rows?.length,
-    content: (
-      <DetailMessage>{query.isError ? copy.requestFailed : rows ? emptyMessage : copy.loadingDetails}</DetailMessage>
-    )
-  };
-}
-
 function PartDetailsTab({
   canSeeBalance,
   copy,
@@ -209,35 +184,17 @@ function PartDetailsTab({
   return (
     <>
       {part.description ? (
-        <p className="text-sm text-[var(--color-text-secondary)]">
-          <span className="font-semibold text-[var(--color-text-primary)]">{copy.description}:</span>{" "}
-          {part.description}
-        </p>
+        <DetailFact label={copy.description}>{part.description}</DetailFact>
       ) : null}
       <div className="flex flex-wrap gap-x-8 gap-y-2 empty:hidden">
         {canSeeBalance && part.balanceQuantity !== null ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            <span className="font-semibold text-[var(--color-text-primary)]">
-              {copy.balance}:
-            </span>{" "}
-            {part.balanceQuantity}
-          </p>
+          <DetailFact label={copy.balance}>{part.balanceQuantity}</DetailFact>
         ) : null}
         {part.minimumStock !== null ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            <span className="font-semibold text-[var(--color-text-primary)]">
-              {copy.minimumStock}:
-            </span>{" "}
-            {part.minimumStock}
-          </p>
+          <DetailFact label={copy.minimumStock}>{part.minimumStock}</DetailFact>
         ) : null}
         {part.lifecycleStatus !== null ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            <span className="font-semibold text-[var(--color-text-primary)]">
-              {copy.lifecycle}:
-            </span>{" "}
-            {copy.lifecycleStatusLabels[part.lifecycleStatus]}
-          </p>
+          <DetailFact label={copy.lifecycle}>{copy.lifecycleStatusLabels[part.lifecycleStatus]}</DetailFact>
         ) : null}
         <PartReferenceLinks
           label={copy.replacedBy}
@@ -616,37 +573,7 @@ function PartBuildsTab({
         <section className="grid gap-2">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{copy.productionBuilds}</h3>
           <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-          <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-              <tr>
-                <th className="px-3 py-2 font-semibold">{copy.productionBuildsColBuild}</th>
-                <th className="px-3 py-2 font-semibold">{copy.productionBuildsColState}</th>
-                <th className="px-3 py-2 text-right font-semibold">{copy.productionBuildsColQty}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {production.data.map((entry) => (
-                <tr key={entry.buildId} className="group border-t border-[var(--color-border)] first:border-t-0">
-                  <td className="px-3 py-2 align-middle">
-                    <BuildLink
-                      buildId={entry.buildId}
-                      label={`${entry.designName} r${entry.revisionNumber} ×${entry.targetQuantity}`}
-                    />
-                  </td>
-                  <td className="px-3 py-2 align-middle">
-                    <span
-                      className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[entry.state] ?? ""}`}
-                    >
-                      {copy.buildStates[entry.state] ?? entry.state}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-                    {entry.inProductionQty}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+            <ProductionBuildsTable copy={copy} rows={production.data} />
           </div>
         </section>
       ) : null}

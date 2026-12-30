@@ -40,6 +40,8 @@ const copy = {
   items: "Items",
   itemsPlural: "items",
   listItems: "Items",
+  detailsTab: "Details",
+  loadingDetails: "Loading...",
   addItem: "Add item",
   editItem: "Edit item",
   removeItem: "Remove item",

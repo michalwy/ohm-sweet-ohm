@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { analyzeShortageAction } from "@/server/designs/bomActions";
@@ -87,7 +87,6 @@ function buildPartsListUrl(workspaceSlug: string, line: LineShortage): string {
 }
 
 export type ShortagePanelCopy = {
-  heading: string;
   targetQuantity: string;
   selectRevision: string;
   loading: string;
@@ -134,7 +133,6 @@ export type ShortagePanelCopy = {
 };
 
 export const DEFAULT_SHORTAGE_COPY: ShortagePanelCopy = {
-  heading: "Shortage analysis",
   targetQuantity: "Target quantity",
   selectRevision: "Select a revision to analyze shortages.",
   loading: "Analyzing…",
@@ -506,6 +504,8 @@ function ShortageBody({
 
 type ShortagePanelProps = {
   workspaceSlug: string;
+  /** Names the revision analyzed, beside the target quantity, and changes it. */
+  revisionSelect?: ReactNode;
   revisionId: string | null;
   targetQuantity: number;
   onTargetQuantityChange?: (value: number) => void;
@@ -516,6 +516,7 @@ type ShortagePanelProps = {
 
 export function ShortagePanel({
   workspaceSlug,
+  revisionSelect,
   revisionId,
   targetQuantity,
   onTargetQuantityChange,
@@ -526,16 +527,14 @@ export function ShortagePanel({
   const query = useShortageAnalysis(workspaceSlug, revisionId, targetQuantity);
 
   return (
-    <section className="grid gap-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-          {copy.heading}
-        </p>
+    <section className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        {revisionSelect}
         {onTargetQuantityChange && (
-          <label className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+          <label className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
             {copy.targetQuantity}
             <input
-              className="w-20 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-2 py-1 text-right text-sm"
+              className="min-h-8 w-20 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg)] px-2 py-1 text-right text-sm"
               type="number"
               min={1}
               step={1}

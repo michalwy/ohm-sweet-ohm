@@ -113,6 +113,8 @@ export type DetailPanelProps = {
   mainAction?: DetailPanelAction;
   /** The rest, in the "⋯" menu; archive and delete always go there. */
   menuActions?: RowAction[];
+  /** The record's key figures: in sight on every tab, over what scrolls. A line or two, the panel may be low. */
+  summary?: ReactNode;
   closeLabel: string;
   onClose: () => void;
 } & (
@@ -190,6 +192,7 @@ export function DetailPanel({
   actions = [],
   mainAction,
   menuActions = [],
+  summary,
   closeLabel,
   onClose,
   tabs,
@@ -278,6 +281,24 @@ export function DetailPanel({
   }
 
   const sizeLabel = isFullSize ? copy.restoreSize : copy.fullSize;
+
+  const contentHeightClassName = summary ? "min-h-32 flex-1" : "min-h-0";
+  const content = activeTab ? (
+    <div
+      key={activeTab.id}
+      aria-labelledby={`${idPrefix}-tab-${activeTab.id}`}
+      className={`${contentHeightClassName} overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring-strong)] ${
+        activeTab.flush ? "" : contentClassName
+      }`}
+      id={`${idPrefix}-panel`}
+      role="tabpanel"
+      tabIndex={0}
+    >
+      {activeTab.content}
+    </div>
+  ) : (
+    <div className={`${contentHeightClassName} overflow-y-auto ${contentClassName}`}>{children}</div>
+  );
 
   return (
     <aside
@@ -377,21 +398,14 @@ export function DetailPanel({
             </Tooltip>
           </div>
         </div>
-        {activeTab ? (
-          <div
-            key={activeTab.id}
-            aria-labelledby={`${idPrefix}-tab-${activeTab.id}`}
-            className={`min-h-0 overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-ring-strong)] ${
-              activeTab.flush ? "" : contentClassName
-            }`}
-            id={`${idPrefix}-panel`}
-            role="tabpanel"
-            tabIndex={0}
-          >
-            {activeTab.content}
+        {summary ? (
+          // Only in a panel too low for the figures and a few lines under them does all of it scroll.
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="shrink-0 border-b border-[var(--color-border)]">{summary}</div>
+            {content}
           </div>
         ) : (
-          <div className={`min-h-0 overflow-y-auto ${contentClassName}`}>{children}</div>
+          content
         )}
       </div>
     </aside>
