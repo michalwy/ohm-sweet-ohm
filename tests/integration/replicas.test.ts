@@ -12,6 +12,7 @@ import { PgBoss } from "pg-boss";
 
 import { prisma } from "./ownerPrisma";
 import { workspacePages } from "../../src/app/workspace-pages";
+import { BROWSER_FILE } from "../../src/lib/browserErrorForm";
 import { feedbackNumber } from "../../src/server/feedback/feedbackNumber";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
 import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
@@ -21,8 +22,8 @@ import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixt
  * way the container image starts them: the web process is `next start` of a production build, run by
  * node itself; the worker copies run the worker's own start and clean stop
  * (`fixtures/worker-copy.ts`). The build takes about a minute, so what else needs a production build
- * is here too: how the workspace pages are answered (#578), the reporter's feedback pages (#651), and
- * what a page opened before an update relies on (#676).
+ * is here too: how the workspace pages are answered (#578), the reporter's feedback pages (#651),
+ * what a page opened before an update relies on (#676), and reports of errors (#657, #658).
  */
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -688,7 +689,8 @@ describe("an error report from a production build (#657)", () => {
     }[];
   };
 
-  test("names the places in our source, not the built files, and holds nothing of the request", async () => {
+  /** Runs with a web process that reports errors to a small server, whose texts are what it reported. */
+  const withReportingWeb = async (run: (web: Web, texts: string[]) => Promise<void>) => {
     const texts: string[] = [];
     const receiver = createHttpServer((request, response) => {
       const chunks: Buffer[] = [];
@@ -711,8 +713,18 @@ describe("an error report from a production build (#657)", () => {
         OSO_TELEMETRY: "errors",
         OSO_TELEMETRY_URL: `http://127.0.0.1:${address.port}`,
         OSO_TELEMETRY_TOKEN: "token-of-the-project",
-        OSO_TELEMETRY_UNIT: "workshop"
+        OSO_TELEMETRY_UNIT: "workshop",
+        OSO_FEEDBACK_ENABLED: "1"
       });
+      await run(web, texts);
+    } finally {
+      receiver.closeAllConnections();
+      receiver.close();
+    }
+  };
+
+  test("names the places in our source, not the built files, and holds nothing of the request", async () => {
+    await withReportingWeb(async (web, texts) => {
       const { workspace, owner } = await createApiTestWorkspace("error-build");
       const { value: token } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
       // PostgreSQL takes no text with this character, which is an error nobody expects.
@@ -751,9 +763,60 @@ describe("an error report from a production build (#657)", () => {
       assert.ok(!texts[0].includes("VALUE-OF-THE-CALL"), texts[0]);
       assert.equal((JSON.parse(texts[0]) as Report).batch[0].properties.route, "/oauth/authorize");
       assert.ok(web.output.some((line) => line.includes('"telemetry-on"')));
-    } finally {
-      receiver.closeAllConnections();
-      receiver.close();
+    });
+  });
+
+  test("a page has the reporter of browser errors only where errors are reported, and its reports are taken (#658)", async () => {
+    const { workspace, owner } = await createApiTestWorkspace("browser-error-build");
+    const cookie = await sessionCookie(owner.id);
+    const pages = [`/w/${workspace.slug}/parts`, "/workspaces", "/feedback"];
+    const post = (web: Web, build: string) =>
+      fetch(`${web.url}/api/browser-errors`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({
+          build,
+          route: "/w/[workspaceSlug]/parts",
+          errors: [{ type: "TypeError", code: null, message: null, places: [] }]
+        })
+      });
+    const pagesWithReporter = async (web: Web) => {
+      const texts = await Promise.all(
+        [...pages, "/sign-in"].map(async (path) => {
+          const response = await fetch(`${web.url}${path}`, { headers: { cookie: path === "/sign-in" ? "" : cookie } });
+
+          return response.text();
+        })
+      );
+
+      return texts.map((text) => text.includes("BrowserErrorsListener"));
+    };
+
+    const silent = await startWeb("web that does not report", databaseUrl, { OSO_FEEDBACK_ENABLED: "1" });
+    assert.deepEqual(await pagesWithReporter(silent), [false, false, false, false]);
+    assert.equal((await post(silent, "")).status, 404);
+    silent.child.kill("SIGTERM");
+    await silent.exited;
+
+    await withReportingWeb(async (web, texts) => {
+      assert.deepEqual(await pagesWithReporter(web), [true, true, true, false]);
+
+      const { build } = (await status(`${web.url}/api/version`)).body as { build: string };
+
+      // A page from before an update: taken, and not passed on.
+      assert.equal((await post(web, "another-build")).status, 204);
+      assert.equal((await post(web, build)).status, 204);
+      await waitFor("the report", () => texts.length > 0, 10_000);
+      assert.equal(texts.length, 1);
+      assert.equal((JSON.parse(texts[0]) as Report).batch[0].properties.service, "browser");
+    });
+
+    // The places a browser names are those files, so the form they are held to has to fit them.
+    const scripts = (await readdir(`${DIST_DIR}/static/chunks`)).filter((file) => file.endsWith(".js"));
+
+    assert.ok(scripts.length > 0);
+    for (const script of scripts) {
+      assert.match(`_next/static/chunks/${script}`, BROWSER_FILE);
     }
   });
 });

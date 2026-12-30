@@ -262,11 +262,16 @@ their log as they start (`telemetry-on`).
 - the places in OSO's own code where it happened;
 - the route as a pattern, such as `/w/[workspaceSlug]/parts`, never the address somebody was at, or the kind
   of background job;
-- the name of your installation, OSO's version, and whether it was the app or the worker.
+- the name of your installation, OSO's version, and whether it was the app, the worker or somebody's browser.
 
 **What it never holds:** names, email addresses, anything people typed or stored, file names, links, prices,
 quantities, identifiers of people or things, or who was signed in. The error's own message goes along only when
 it is one of a fixed list of sentences that hold no value. The full message is in your own log.
+
+**Browsers.** Errors in the browser of somebody who is signed in are reported too. The browser sends them to
+OSO itself, never to your error tracker, and OSO checks them and passes them on in the same form, without
+saying whose browser it was. Pages that people see without signing in report nothing, and nothing is stored
+in the browser. The places are those of the built scripts, not of OSO's source.
 
 **It never gets in the way.** A report is sent in the background. One that cannot be sent is lost, and the
 log says so once (`telemetry-not-sent`). With a wrong setting OSO runs as usual, reports nothing, and names the

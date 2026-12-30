@@ -28,8 +28,8 @@ export type DescribedError = {
 /** What stands in place of a type, a code or a route that is not of the form asked for. */
 export const OTHER = "other";
 
-const MAX_CAUSES = 3;
-const MAX_PLACES = 30;
+export const MAX_CAUSES = 3;
+export const MAX_PLACES = 30;
 
 const WORD = /^[A-Za-z0-9_-]{1,60}$/;
 
@@ -40,6 +40,11 @@ export function heldToForm(text: unknown): string {
 
 /** The error and what caused it, the error first. `root` is the app's folder. */
 export function describeError(error: unknown, root: string): DescribedError[] {
+  return describeWith(error, (one) => ownPlaces(one, root));
+}
+
+/** The same with another way to find the places: a browser names files in its own way. */
+export function describeWith(error: unknown, placesOf: (error: Error) => Place[]): DescribedError[] {
   const described: DescribedError[] = [];
   const seen = new Set<unknown>();
   let current = error;
@@ -59,7 +64,7 @@ export function describeError(error: unknown, root: string): DescribedError[] {
       type: heldToForm(current.name),
       code: typeof code === "string" && code !== "" ? heldToForm(code) : null,
       message: KNOWN_ERROR_MESSAGES.has(current.message) ? current.message : null,
-      places: ownPlaces(current, root)
+      places: placesOf(current)
     });
 
     current = current.cause;
@@ -73,7 +78,7 @@ const OWN_FILE = /^(?:(?:src|scripts)\/|\.next[\w-]*\/server\/)/;
 const NOT_OWN_FILE = /(?:^|\/)node_modules\/|^src\/generated\//;
 const FILE_FORM = /^[\w@.()[\]~+-]+(?:\/[\w@.()[\]~+-]+)*$/;
 const FUNCTION_FORM = /^(?:async |new )?[\w$]+(?:\.[\w$<>]+){0,4}$/;
-const CALL = /^\s+at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/;
+export const CALL = /^\s+at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/;
 
 /** The path when it names a file of ours, relative to the app's folder; null for any other. */
 export function ownFile(file: string): string | null {
@@ -105,7 +110,7 @@ function ownPlaces(error: Error, root: string): Place[] {
  * the rest must begin with a call; otherwise the message was changed after the stack was made and the
  * old one may still be in it, so there are no lines.
  */
-function callsOf(error: Error): string[] {
+export function callsOf(error: Error): string[] {
   const stack = typeof error.stack === "string" ? error.stack : "";
   const head = /^[\w$.-]{1,100}(?: \[[\w-]{1,60}\])?/.exec(stack)?.[0];
 

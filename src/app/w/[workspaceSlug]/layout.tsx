@@ -5,6 +5,7 @@ import {
   getCurrentSession,
   getCurrentWorkspaceContextBySlug
 } from "@/server/auth/currentContext";
+import { BrowserErrorsReporter } from "@/app/browser-errors-reporter";
 import { DateFormatProvider } from "@/app/date-format-context";
 
 export default async function WorkspaceLayout({
@@ -37,6 +38,7 @@ export default async function WorkspaceLayout({
       timeFormat={context.user.timeFormat}
       relativeFormat={context.user.relativeFormat}
     >
+      <BrowserErrorsReporter />
       {children}
     </DateFormatProvider>
   );
