@@ -560,6 +560,7 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     replacement: true
   })),
   undo_purchase_order_receipt: probe(({ id }) => ({ orderId: id("undoableOrderId"), receiptId: id("undoableReceiptId") })),
+  undo_purchase_order_return: probe(({ id }) => ({ orderId: id("returnOrderId"), returnId: id("undoableReturnId") })),
   revert_purchase_order_to_draft: probe(({ id }) => ({ orderId: id("orderedOrderId") })),
   close_purchase_order: probe(({ id }) => ({ orderId: id("orderedOrderId") })),
   cancel_purchase_order: probe(({ id }) => ({ orderId: id("orderedOrderId") })),

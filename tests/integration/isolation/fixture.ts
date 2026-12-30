@@ -58,6 +58,9 @@ export type WorkspaceIds = {
   /** A received order whose only delivery can still be undone (#713). */
   undoableOrderId: string;
   undoableReceiptId: string;
+  /** A received order whose only return can still be undone (#748). */
+  returnOrderId: string;
+  undoableReturnId: string;
   listId: string;
   listItemId: string;
   designId: string;
@@ -337,21 +340,30 @@ export async function createIsolationSide(
     label: `Customs ${marker}`,
     amount: "2.50"
   });
-  const undoableOrder = await runAs<{ id: string }>(actor, "create_purchase_order", { supplierId: supplier.id });
-  const { itemId: undoableItemId } = await runAs<{ itemId: string }>(actor, "add_purchase_order_item", {
-    orderId: undoableOrder.id,
-    description: `Isolation solder ${marker}`,
-    quantity: "1",
-    unitPrice: "3"
-  });
+  const receiveFreeText = async (description: string) => {
+    const order = await runAs<{ id: string }>(actor, "create_purchase_order", { supplierId: supplier.id });
+    const { itemId } = await runAs<{ itemId: string }>(actor, "add_purchase_order_item", {
+      orderId: order.id,
+      description: `${description} ${marker}`,
+      quantity: "1",
+      unitPrice: "3"
+    });
 
-  await runAs(actor, "mark_purchase_order_ordered", { orderId: undoableOrder.id });
-  await runAs(actor, "receive_purchase_order_items", {
-    orderId: undoableOrder.id,
-    items: [{ itemId: undoableItemId, quantity: "1", locationId: location2.id }]
-  });
+    await runAs(actor, "mark_purchase_order_ordered", { orderId: order.id });
+    await runAs(actor, "receive_purchase_order_items", {
+      orderId: order.id,
+      items: [{ itemId, quantity: "1", locationId: location2.id }]
+    });
+    return { orderId: order.id, itemId };
+  };
+  const { orderId: undoableOrderId } = await receiveFreeText("Isolation solder");
   const { receipts: undoableReceipts } = await runAs<{ receipts: { id: string }[] }>(actor, "get_purchase_order", {
-    orderId: undoableOrder.id
+    orderId: undoableOrderId
+  });
+  const returned = await receiveFreeText("Isolation flux");
+  const { returns: undoableReturns } = await runAs<{ returns: { id: string }[] }>(actor, "return_purchase_order_item", {
+    ...returned,
+    quantity: "1"
   });
   const list = await prisma.shoppingList.findFirstOrThrow({
     where: { workspaceId, items: { some: {} } },
@@ -496,8 +508,10 @@ export async function createIsolationSide(
       receivedOrderId: receivedOrder.id,
       receivedItemId,
       receivedLocationId: location2.id,
-      undoableOrderId: undoableOrder.id,
+      undoableOrderId,
       undoableReceiptId: undoableReceipts[0].id,
+      returnOrderId: returned.orderId,
+      undoableReturnId: undoableReturns[0].id,
       listId: list.id,
       listItemId: list.items[0].id,
       designId: design.id,

@@ -15,8 +15,9 @@ import {
 
 /**
  * Working a part's averages out again as if something had never been booked on it: a delivery that is
- * undone (#713, ADR 0052) or an additional cost added after a receipt that is removed (#714). It starts
- * from the state written down before that, and applies again everything booked on the part since.
+ * undone (#713, ADR 0052), a return that is (#748, ADR 0050) or an additional cost added after a receipt
+ * that is removed (#714). It starts from the state written down before that, and applies again everything
+ * booked on the part since.
  */
 
 const eventMovementSelect = {

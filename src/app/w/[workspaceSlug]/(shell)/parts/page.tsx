@@ -280,6 +280,7 @@ const copy = {
   historyColSource: "Source",
   historyReturnedTo: "Returned:",
   historyReceiptUndone: "Receipt undone:",
+  historyReturnUndone: "Return undone:",
   poHistory: "Purchase Orders",
   noPurchaseOrders: "No purchase orders for this part.",
   poHistoryColOrder: "Order",

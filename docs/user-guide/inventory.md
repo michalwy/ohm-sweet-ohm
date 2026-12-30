@@ -227,8 +227,8 @@ A movement that brings stock in records its cost per unit, net, in the workspace
 
 A movement that takes stock out leaves the average as it is, with two exceptions: pieces
 [returned to the supplier](purchasing.md#returning-items-to-the-supplier) leave at the price they
-came in at, and [undoing a receipt](purchasing.md#undoing-a-receipt) puts the average back to what it
-would be without it. An
+came in at, and undoing [a receipt](purchasing.md#undoing-a-receipt) puts the average back to what it
+would be without it, as undoing [a return](purchasing.md#undoing-a-return) does. An
 [additional cost that comes after the delivery](purchasing.md#a-cost-that-comes-after-the-delivery)
 raises it without any movement.
 

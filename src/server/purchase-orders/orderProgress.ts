@@ -57,10 +57,13 @@ export function sumReplacements(
   return byItem;
 }
 
-/** An order's returns, oldest first: the order in which their replacements are received. */
+/**
+ * An order's returns, oldest first: the order in which their replacements are received. One that was
+ * undone (#748) is not among them.
+ */
 export async function getOrderReturns(tx: Prisma.TransactionClient, input: { workspaceId: string; orderId: string }) {
   return tx.purchaseOrderReturn.findMany({
-    where: { workspaceId: input.workspaceId, purchaseOrderItem: { purchaseOrderId: input.orderId } },
+    where: { workspaceId: input.workspaceId, purchaseOrderItem: { purchaseOrderId: input.orderId }, undoneAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true,

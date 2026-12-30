@@ -33,7 +33,10 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   item still waits for is `getItemOutstanding` (`orderProgress.ts`), or `outstandingQuantity` on the
   order detail, never ordered minus received: a replacement is on order again after its item was
   received in full. What closing an order gave up is on the return (`givenUpQuantity`, #737).
-- Undoing a receipt (ADR 0052, #713) works the averages out again from the state before the delivery,
+  A return can be undone (#748), and its row stays: a query over returns leaves out those with
+  `undoneAt`, as `getOrderReturns` does. The movement that undoes it is a `RECEIPT` without an order
+  item, so that it never counts as received.
+- Undoing a receipt (ADR 0052, #713) or a return works the averages out again from the state before it,
   through the movements since (`stockState.ts`, `applyMovement`). A change to how a movement moves an
   average goes into `getChangedConditionCosts`, which both use; a new way to change an average
   without a movement has to be known to `averageReplay.ts`. A query that sums an order item's receipts

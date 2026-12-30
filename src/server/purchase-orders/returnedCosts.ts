@@ -59,7 +59,8 @@ export async function getReceivedCost(
       OR: [
         // A receipt that was undone brought nothing (#713).
         { purchaseOrderItemId: itemId, entryType: "RECEIPT", undoneByEntry: { is: null } },
-        { purchaseOrderReturn: { purchaseOrderItemId: itemId } }
+        // Neither did a return that was undone take anything (#748).
+        { purchaseOrderReturn: { purchaseOrderItemId: itemId }, undoneByEntry: { is: null } }
       ]
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],

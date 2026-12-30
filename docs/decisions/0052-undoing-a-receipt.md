@@ -38,7 +38,7 @@ What the owner's decision left open **(reading)**:
 - **The whole delivery is undone**, not single lines of it.
 - **"Used" means that anything of the part left stock since**: an issue, a build, a return or an
   adjustment down. Pieces of a part are not told apart (ADR 0050), so whose pieces they were cannot be
-  said. Another delivery that was undone since does not count.
+  said. Another delivery or a return (#748, ADR 0050) that was undone since does not count.
 - **The pieces have to be where the delivery put them**, in the same condition, and free of what
   started builds reserve. Moved ones can be moved back.
 - **The same item's later delivery is undone first.** Its share of the line's cost depends on what had

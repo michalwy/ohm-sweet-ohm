@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
+import { Prisma } from "../../src/generated/prisma/client";
 import { PATCH as updatePartRoute } from "../../src/app/api/v1/parts/[id]/route";
 import {
   addOrderItem,
@@ -11,7 +12,7 @@ import {
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
 import { bearer, createTestToken } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
-import { move, order, receive, sendBack, setup, undo, type Scope } from "./receiptFixtures";
+import { move, order, receive, sendBack, setup, undo, undoSentBack, type Scope } from "./receiptFixtures";
 
 /**
  * Every place that could still put a fraction of a part somewhere keeps it divisible (#738). Stock
@@ -36,7 +37,8 @@ async function switchOff(scope: Scope) {
 const REFUSED = "part-has-fractional-stock";
 
 /** Brings the stock back to a whole number. */
-const addHalf = (scope: Scope) => move(scope, { entryType: "RECEIPT", quantity: "0.5", toLocationId: scope.a });
+const addHalf = (scope: Scope, condition?: "NEW") =>
+  move(scope, { entryType: "RECEIPT", quantity: "0.5", toLocationId: scope.a, condition });
 const take = (scope: Scope, quantity: string) =>
   move(scope, { entryType: "ISSUE", quantity, fromLocationId: scope.a });
 
@@ -97,8 +99,42 @@ describe("switching Divisible off (#738)", () => {
     const bought = await order(scope, "5", "1");
     await receive(scope, bought, "2.5");
     await receive(scope, bought, "2.5");
-    await sendBack(scope, bought, "1");
+    const { returnId } = await sendBack(scope, bought, "1");
+    // The return can be undone, and then the receipts can (#748).
+    assert.equal(await switchOff(scope), REFUSED);
+
+    // One recorded before #748 stays for good.
+    await prisma.purchaseOrderReturn.update({ where: { id: returnId }, data: { orderBefore: Prisma.DbNull } });
     assert.equal(await switchOff(scope), "switched");
+  });
+
+  test("refused while undoing a return would bring a fraction back, and allowed once it is undone or cannot be", async () => {
+    for (const settle of ["undo", "use"]) {
+      const scope = await setup(`off-return-${settle}`);
+      const bought = await order(scope, "5", "1");
+      await receive(scope, bought, "5");
+      const { returnId } = await sendBack(scope, bought, "0.5");
+      await addHalf(scope, "NEW");
+      assert.equal(await switchOff(scope), REFUSED);
+
+      if (settle === "undo") {
+        await undoSentBack(scope, bought, returnId);
+        await take(scope, "0.5");
+      } else {
+        await take(scope, "1");
+      }
+      assert.equal(await switchOff(scope), "switched");
+    }
+  });
+
+  test("refused while undoing a return would bring back the fraction a closed order had dropped", async () => {
+    const scope = await setup("off-return-closed");
+    const bought = await order(scope, "2.5", "1");
+    await receive(scope, bought, "2");
+    await closeOrder({ workspaceId: scope.workspaceId, orderId: bought.orderId });
+    await sendBack(scope, bought, "1", true);
+    await receive(scope, bought, "1");
+    assert.equal(await switchOff(scope), REFUSED);
   });
 
   test("refused while undoing a receipt would reopen a closed order for a fraction", async () => {

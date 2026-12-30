@@ -93,8 +93,9 @@ export type CreateInventoryEntryInput = {
    */
   purchaseOrderReturnId?: string | null;
   /**
-   * The receipt movement an `ISSUE` undoes (#713), set by the code that undoes a delivery, which also
-   * puts the averages back (`restoreAverages`).
+   * The movement this one undoes, set by the code that undoes a delivery (#713: an `ISSUE` against a
+   * receipt) or a return (#748: a `RECEIPT` against its issue), which also puts the averages back
+   * (`restoreAverages`).
    */
   undoesEntryId?: string | null;
 };
@@ -1591,7 +1592,7 @@ export type InventoryHistoryItem = {
 export type MovementSource = {
   purchaseOrder: { id: string; orderNumber: string | null; itemId: string } | null;
   build: { id: string; designName: string; revisionNumber: number } | null;
-  /** The receipt this movement took back, for a delivery undone on its order (#713). */
+  /** The movement this one took back, for a delivery (#713) or a return (#748) undone on its order. */
   undoesEntryId: string | null;
 };
 
@@ -1603,6 +1604,7 @@ const movementSourceSelect = {
   undoesEntryId: true,
   purchaseOrderItem: orderItemSourceSelect,
   purchaseOrderReturn: { select: { purchaseOrderItem: orderItemSourceSelect } },
+  undoesEntry: { select: { purchaseOrderReturn: { select: { purchaseOrderItem: orderItemSourceSelect } } } },
   build: {
     select: { id: true, designRevision: { select: { revisionNumber: true, design: { select: { name: true } } } } }
   }
@@ -1611,7 +1613,8 @@ const movementSourceSelect = {
 function toMovementSource(
   entry: Prisma.InventoryEntryGetPayload<{ select: typeof movementSourceSelect }>
 ): MovementSource {
-  const orderItem = entry.purchaseOrderItem ?? entry.purchaseOrderReturn?.purchaseOrderItem;
+  const orderReturn = entry.purchaseOrderReturn ?? entry.undoesEntry?.purchaseOrderReturn;
+  const orderItem = entry.purchaseOrderItem ?? orderReturn?.purchaseOrderItem;
   return {
     purchaseOrder: orderItem
       ? {

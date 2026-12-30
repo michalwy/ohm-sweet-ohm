@@ -107,6 +107,11 @@ export type PurchaseOrderReturnRecord = {
   condition: StockCondition | null;
   createdAt: string;
   authorName: string | null;
+  /** When it was undone (#748); null while it stands. */
+  undoneAt: string | null;
+  undoneByName: string | null;
+  /** False for one recorded before #748: nothing says what the stock and the order were before it. */
+  undoable: boolean;
 };
 
 /** One delivery received on an order (#713). One received before deliveries were kept is not listed. */
@@ -693,6 +698,9 @@ export async function getPurchaseOrderDetail(
               reason: true,
               createdAt: true,
               createdByUser: { select: { name: true } },
+              undoneAt: true,
+              undoneByUser: { select: { name: true } },
+              orderBefore: true,
               inventoryEntries: {
                 select: { condition: true, unitCostPrimary: true, fromLocation: { select: { name: true } } }
               }
@@ -708,7 +716,8 @@ export async function getPurchaseOrderDetail(
   const returns = order.items
     .flatMap((item) => item.returns)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
-  const replacementsByItem = sumReplacements(returns);
+  const standingReturns = returns.filter((row) => row.undoneAt === null);
+  const replacementsByItem = sumReplacements(standingReturns);
 
   const primaryCurrency = await getWorkspacePrimaryCurrency(workspaceId);
   const estimate =
@@ -773,7 +782,7 @@ export async function getPurchaseOrderDetail(
             orderCurrency: order.currency,
             isOpen: order.status === "ORDERED",
             items: order.items,
-            returns,
+            returns: standingReturns,
             receipts: order.receipts
           })
         : null
@@ -799,7 +808,8 @@ export async function getPurchaseOrderDetail(
       // Plain notation (never 1e-8), so a form that sends it back sends a plain decimal (#456).
       quantity: item.quantity.toFixed(),
       receivedQuantity: item.receivedQuantity.toFixed(),
-      returnedQuantity: item.returns
+      returnedQuantity: standingReturns
+        .filter((row) => row.purchaseOrderItemId === item.id)
         .reduce((sum, row) => sum.plus(row.quantity), new Prisma.Decimal(0))
         .toFixed(),
       outstandingQuantity:
@@ -844,7 +854,10 @@ export async function getPurchaseOrderDetail(
       locationName: row.inventoryEntries[0]?.fromLocation?.name ?? null,
       condition: row.inventoryEntries[0]?.condition ?? null,
       createdAt: row.createdAt.toISOString(),
-      authorName: row.createdByUser?.name ?? null
+      authorName: row.createdByUser?.name ?? null,
+      undoneAt: row.undoneAt?.toISOString() ?? null,
+      undoneByName: row.undoneByUser?.name ?? null,
+      undoable: row.undoneAt === null && row.orderBefore !== null
     }))
   };
 }
@@ -2917,7 +2930,8 @@ export async function lockPurchaseOrder(tx: Prisma.TransactionClient, workspaceI
       currency: true,
       taxRate: true,
       orderedAt: true,
-      rateDay: true
+      rateDay: true,
+      receivedAt: true
     }
   });
 }

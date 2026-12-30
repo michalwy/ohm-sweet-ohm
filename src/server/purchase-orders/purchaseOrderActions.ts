@@ -39,6 +39,7 @@ import { getExchangeRateOperation } from "@/server/purchase-orders/purchaseOrder
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
 import { undoReceipt } from "@/server/purchase-orders/purchaseOrderReceipts";
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
+import { undoReturn } from "@/server/purchase-orders/purchaseOrderReturnUndo";
 import { returnItem, type ReturnItemInput } from "@/server/purchase-orders/purchaseOrderReturns";
 import {
   assertDay,
@@ -498,6 +499,26 @@ export async function undoReceiptForWorkspace(input: {
       workspaceId: context.workspace.id,
       orderId: input.orderId,
       receiptId: input.receiptId,
+      undoneByUserId: context.user.id
+    });
+    return { ok: true, submittedAt: Date.now() };
+  } catch (error) {
+    return undoFailure(error);
+  }
+}
+
+/** Undoes a return recorded by mistake, as long as nothing followed it (#748). */
+export async function undoReturnForWorkspace(input: {
+  workspaceSlug: string;
+  orderId: string;
+  returnId: string;
+}): Promise<UndoActionResult> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    await undoReturn({
+      workspaceId: context.workspace.id,
+      orderId: input.orderId,
+      returnId: input.returnId,
       undoneByUserId: context.user.id
     });
     return { ok: true, submittedAt: Date.now() };

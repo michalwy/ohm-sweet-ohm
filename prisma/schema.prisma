@@ -452,8 +452,9 @@ model InventoryEntry {
   /// Set on the issue that takes pieces returned to their supplier out of stock (#423): the return
   /// it belongs to, and through it the order item. Such an issue records what the pieces came in at.
   purchaseOrderReturnId String?
-  /// Set on the issue that takes a receipt's pieces out again when the receipt is undone (#713): the
-  /// receipt movement it undoes. The pair says nothing about stock or costs any more, and stays as
+  /// Set on the issue that takes a receipt's pieces out again when the receipt is undone (#713), and on
+  /// the receipt that brings returned pieces back when the return is undone (#748): the movement it
+  /// undoes. The pair says nothing about stock or costs any more, and stays as
   /// history, also once the order it came from is gone.
   undoesEntryId         String?                    @unique
   createdAt             DateTime                   @default(now())
@@ -777,7 +778,8 @@ model User {
   inventoryEntriesCreated      InventoryEntry[]
   shoppingListsCreated         ShoppingList[]
   purchaseOrdersCreated        PurchaseOrder[]
-  purchaseOrderReturnsCreated  PurchaseOrderReturn[]
+  purchaseOrderReturnsCreated  PurchaseOrderReturn[]   @relation("PurchaseOrderReturnCreatedBy")
+  purchaseOrderReturnsUndone   PurchaseOrderReturn[]   @relation("PurchaseOrderReturnUndoneBy")
   purchaseOrderReceiptsCreated PurchaseOrderReceipt[]  @relation("PurchaseOrderReceiptCreatedBy")
   purchaseOrderReceiptsUndone  PurchaseOrderReceipt[]  @relation("PurchaseOrderReceiptUndoneBy")
   buildsCreated                Build[]
@@ -1563,27 +1565,38 @@ model PurchaseOrderReceiptPart {
 /// order's history. The movement that takes them out of stock names it
 /// (`InventoryEntry.purchaseOrderReturnId`); a free-text item has none.
 model PurchaseOrderReturn {
-  id                  String   @id @default(cuid())
+  id                  String    @id @default(cuid())
   workspaceId         String
   purchaseOrderItemId String
   quantity            Decimal
   /// True when the supplier sends a replacement, false when the money comes back.
-  replacement         Boolean  @default(false)
+  replacement         Boolean   @default(false)
   /// Replacements still to come: they count as on order while the order is `ORDERED`. A receipt moves
   /// them to `replacedQuantity`; closing the order gives them up. Both are 0 for a return for money.
-  awaitedQuantity     Decimal  @default(0)
-  replacedQuantity    Decimal  @default(0)
+  awaitedQuantity     Decimal   @default(0)
+  replacedQuantity    Decimal   @default(0)
   /// How many awaited replacements the order's last closing gave up (#737): undoing a receipt on the
   /// closed order brings back exactly these. 0 once another return opened the order again, which leaves
   /// them given up for good. Null when nothing is recorded: the order is open, or was closed before #737.
   givenUpQuantity     Decimal?
   reason              String?
   createdByUserId     String?
-  createdAt           DateTime @default(now())
+  createdAt           DateTime  @default(now())
+  /// Set when it was undone (#748): the row stays as history and counts for nothing any more,
+  /// with nothing awaited.
+  undoneByUserId      String?
+  undoneAt            DateTime?
+  /// What the part held and cost just before the return (`storeStockState`), from which undoing it works
+  /// the averages out again. Null for a free-text item.
+  stockBefore         Json?
+  /// What the order was just before the return (`OrderBefore`, purchaseOrderReturnUndo.ts). Null on a
+  /// return recorded before #748, which cannot be undone.
+  orderBefore         Json?
 
   workspace         Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   purchaseOrderItem PurchaseOrderItem          @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
-  createdByUser     User?                      @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdByUser     User?                      @relation("PurchaseOrderReturnCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  undoneByUser      User?                      @relation("PurchaseOrderReturnUndoneBy", fields: [undoneByUserId], references: [id], onDelete: SetNull)
   receiptLines      PurchaseOrderReceiptLine[]
   inventoryEntries  InventoryEntry[]
 

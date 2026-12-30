@@ -91,7 +91,7 @@ export const inventoryEntrySchema = z.object({
   )
     .nullable()
     .describe("The build whose assembly or output booked the movement; else null."),
-  undoesEntryId: z.string().nullable().describe("The receipt this movement undid; else null.")
+  undoesEntryId: z.string().nullable().describe("The movement this one undid; else null.")
 });
 
 export const createInventoryEntryOperation = defineOperation({

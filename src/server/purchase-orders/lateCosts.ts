@@ -123,7 +123,7 @@ async function placePieces(
     select: { condition: true, quantity: true, createdAt: true }
   });
   const returned = await tx.inventoryEntry.findMany({
-    where: { workspaceId, purchaseOrderReturn: { purchaseOrderItemId: itemId } },
+    where: { workspaceId, purchaseOrderReturn: { purchaseOrderItemId: itemId }, undoneByEntry: { is: null } },
     select: { condition: true, quantity: true }
   });
 

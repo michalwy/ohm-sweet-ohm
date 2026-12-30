@@ -144,7 +144,7 @@ async function assertItemsUntouchedSince(tx: Prisma.TransactionClient, workspace
   }
 
   const sentBack = await tx.purchaseOrderReturn.findFirst({
-    where: { workspaceId, purchaseOrderItemId: { in: itemIds }, createdAt: later },
+    where: { workspaceId, purchaseOrderItemId: { in: itemIds }, createdAt: later, undoneAt: null },
     select: { purchaseOrderItemId: true }
   });
   if (sentBack) throw new UndoRefusedError("receipt-pieces-used", { item: nameOf(sentBack.purchaseOrderItemId) });
