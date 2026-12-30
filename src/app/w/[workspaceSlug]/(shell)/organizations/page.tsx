@@ -63,6 +63,8 @@ const copy = {
   priceEntryModeNone: "Workspace default ({value})",
   defaultTaxRate: "Default tax rate (%)",
   defaultTaxRatePlaceholder: "Workspace default ({value})",
+  defaultPlatform: "Default platform",
+  defaultPlatformPlaceholder: "e.g. Allegro; empty when bought directly",
   workspaceHasNoTaxRate: "none",
   defaultsHelp: "For new purchase orders. The workspace's defaults are under Settings → Ordering."
 };

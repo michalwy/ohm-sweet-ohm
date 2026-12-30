@@ -679,7 +679,8 @@ export const searchSuppliersOperation = defineOperation({
         name: z.string().describe("Its name."),
         currency: z.string().nullable().describe("Its currency."),
         defaultPriceEntryMode: z.string().nullable().describe("Its default price entry mode, net or gross."),
-        defaultTaxRate: z.string().nullable().describe("Its default tax rate, in percent.")
+        defaultTaxRate: z.string().nullable().describe("Its default tax rate, in percent."),
+        defaultPlatform: z.string().nullable().describe("Its default marketplace.")
       })
     )
   })

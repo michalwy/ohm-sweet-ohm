@@ -96,6 +96,7 @@ export async function createOrganizationAction(input: {
   currency?: string | null;
   defaultPriceEntryMode?: string | null;
   defaultTaxRate?: string | null;
+  defaultPlatform?: string | null;
 }): Promise<OrganizationActionResult<{ id: string }>> {
   try {
     const { workspaceSlug, ...data } = parse(createOrganizationOperation, input);
@@ -120,6 +121,7 @@ export async function updateOrganizationAction(input: {
   currency?: string | null;
   defaultPriceEntryMode?: string | null;
   defaultTaxRate?: string | null;
+  defaultPlatform?: string | null;
 }): Promise<OrganizationActionResult<null>> {
   try {
     const { workspaceSlug, ...data } = parse(updateOrganizationOperation, input);
@@ -128,6 +130,28 @@ export async function updateOrganizationAction(input: {
       userId: context.user.id,
       workspaceId: context.workspace.id,
       ...data
+    });
+    if (!result.ok) throw new Error(result.error);
+    return success(null);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Only the platform new orders from this supplier start with, set from the order's window (#782). */
+export async function setSupplierDefaultPlatformForWorkspace(input: {
+  workspaceSlug: string;
+  id: string;
+  defaultPlatform: string | null;
+}): Promise<OrganizationActionResult<null>> {
+  try {
+    const { workspaceSlug, id, defaultPlatform } = parse(updateOrganizationOperation, input);
+    const context = await getContext(workspaceSlug, updateOrganizationOperation.permission);
+    const result = await updateOrganizationForWorkspace({
+      userId: context.user.id,
+      workspaceId: context.workspace.id,
+      id,
+      defaultPlatform
     });
     if (!result.ok) throw new Error(result.error);
     return success(null);

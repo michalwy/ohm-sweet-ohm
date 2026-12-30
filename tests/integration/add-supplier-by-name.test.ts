@@ -45,7 +45,8 @@ describe("adding a supplier by its name (#775)", () => {
       name: "Corner Shop",
       currency: null,
       defaultPriceEntryMode: null,
-      defaultTaxRate: null
+      defaultTaxRate: null,
+      defaultPlatform: null
     });
 
     const found = await getSupplierOrganizationsForWorkspace({ userId, workspaceId, searchQuery: "corner" });

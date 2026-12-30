@@ -17,6 +17,7 @@ type SupplierOption = {
   currency: string | null;
   defaultPriceEntryMode: string | null;
   defaultTaxRate: string | null;
+  defaultPlatform: string | null;
 };
 
 /** The last entry of the list, for a typed name no supplier has. */

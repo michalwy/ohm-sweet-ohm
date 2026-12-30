@@ -149,7 +149,7 @@ This holds for the order's tax rate, which changes every line and additional cos
 - In **Gross** mode: enter the gross price per item; OSO stores it as you typed it and works out `net = gross / (1 + taxRate / 100)`. A gross unit price, line total or additional cost of 15.00 reads 15.00 afterwards, and the order's gross total is the sum of those amounts. The net amounts are rounded as everywhere (12.20 at 23 %) and are what costs are based on.
 - The typed gross amount stays when you change something else on the line or the cost, such as a note, and when the tax rate changes. It is replaced when a net price is sent through the REST API or MCP. Lines priced before this was introduced keep the gross amounts they had.
 
-**Supplier defaults** — set a default price entry mode, tax rate, and currency per supplier organization (under **Organizations**). When you select a supplier in the create-PO dialog, these fields are pre-filled automatically.
+**Supplier defaults** — set a default price entry mode, tax rate, currency and platform per supplier organization (under **Organizations**). When you select a supplier in the create-PO dialog, these fields are pre-filled automatically.
 
 **Workspace ordering defaults** — what a new order takes where its supplier has no default of its own: the price entry mode and tax rate from **Settings → Ordering**, and the workspace's primary currency. The supplier's form shows them in place of an empty field, for example *Workspace default (PLN)*, so only a supplier that differs needs a value. A later change of a default does not touch existing orders.
 
@@ -210,12 +210,15 @@ supplier is the seller you bought from and **Platform** names the marketplace; l
 purchase made directly. The field suggests the platforms your earlier orders used, so one platform
 keeps one name. In the order list, the **Platform** column (hidden by default, turn it on in the
 column settings) and the **Platform** filter show the orders, and so the sellers, of one platform;
-the search box finds it too. The platform can be changed at any time, also after a receipt.
+the search box finds it too. The platform can be changed at any time, also after a receipt. A supplier you always buy from through one
+marketplace can have a **Default platform** in its form under **Organizations**: choosing the supplier
+fills it in, unless you have typed a platform yourself. Existing orders do not change with it.
 
 **A supplier you do not have yet.** Type its name in the **Supplier** field: when no supplier has
 that name, the last entry of the list is **Create supplier "…"**. It adds the name to
 [Organizations](organizations.md) with the **Supplier** role and chooses it for the order; the other
-fields keep what you typed. If an organization with that name exists but is not a supplier (a manufacturer,
+fields keep what you typed. Type a **Platform** too, and a checkbox under it keeps it as the new supplier's
+default. If an organization with that name exists but is not a supplier (a manufacturer,
 for example), the entry is **Use "…" as a supplier** and gives it the role. Letter case and extra
 spaces do not make a new name. The same works when you edit an order, add a part to a new order from the
 parts list, and add a part's price by hand. It needs the right to change organizations

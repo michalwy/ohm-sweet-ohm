@@ -10,6 +10,7 @@ import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
 import { useDebouncedValue } from "@/app/use-debounced-value";
 import { useListPages } from "@/app/use-list-pages";
+import { PurchaseOrderPlatformInput } from "@/app/purchase-order-platform-input";
 import { CURRENCIES } from "@/app/currencies";
 import {
   createColumnHelper,
@@ -101,6 +102,8 @@ type Copy = {
   priceEntryModeNone: string;
   defaultTaxRate: string;
   defaultTaxRatePlaceholder: string;
+  defaultPlatform: string;
+  defaultPlatformPlaceholder: string;
   defaultsHelp: string;
 };
 
@@ -334,6 +337,7 @@ export function OrganizationsClient({
     const currency = ((fd.get("currency") as string | null) ?? "").trim() || null;
     const defaultPriceEntryMode = ((fd.get("defaultPriceEntryMode") as string | null) ?? "").trim() || null;
     const defaultTaxRate = ((fd.get("defaultTaxRate") as string | null) ?? "").trim() || null;
+    const defaultPlatform = ((fd.get("defaultPlatform") as string | null) ?? "").trim() || null;
 
     if (!name.trim()) {
       setFormErrors({ name: copy.nameRequired });
@@ -346,9 +350,9 @@ export function OrganizationsClient({
 
     setFormErrors({});
     if (dialogMode === "create") {
-      createMutation.mutate({ workspaceSlug, name, roles: [...roles], currency, defaultPriceEntryMode, defaultTaxRate });
+      createMutation.mutate({ workspaceSlug, name, roles: [...roles], currency, defaultPriceEntryMode, defaultTaxRate, defaultPlatform });
     } else if (dialogMode === "edit" && editingOrg) {
-      updateMutation.mutate({ workspaceSlug, id: editingOrg.id, name, roles: [...roles], currency, defaultPriceEntryMode, defaultTaxRate });
+      updateMutation.mutate({ workspaceSlug, id: editingOrg.id, name, roles: [...roles], currency, defaultPriceEntryMode, defaultTaxRate, defaultPlatform });
     }
   }
 
@@ -636,6 +640,15 @@ export function OrganizationsClient({
                 />
                 <p className="text-xs text-[var(--color-text-muted)]">{copy.defaultsHelp}</p>
               </div>
+
+              <PurchaseOrderPlatformInput
+                workspaceSlug={workspaceSlug}
+                id="org-default-platform"
+                name="defaultPlatform"
+                label={copy.defaultPlatform}
+                placeholder={copy.defaultPlatformPlaceholder}
+                defaultValue={editingOrg?.defaultPlatform}
+              />
             </div>
 
             {formErrors.submit ? (

@@ -190,6 +190,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     addSupplierByNameForWorkspace: { tool: "create_organization" },
     createOrganizationAction: { tool: "create_organization" },
     updateOrganizationAction: { tool: "update_organization" },
+    setSupplierDefaultPlatformForWorkspace: { tool: "update_organization" },
     deleteOrganizationAction: { tool: "delete_organization" }
   },
   "src/server/parts/attributeActions.ts": {

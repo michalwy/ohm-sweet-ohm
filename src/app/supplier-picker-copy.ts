@@ -3,5 +3,6 @@ export const supplierPickerCopy = {
   createSupplier: "Create supplier “{name}”",
   useAsSupplier: "Use “{name}” as a supplier",
   useAsSupplierHint: "Already in Organizations, without the Supplier role",
+  rememberPlatform: "Use “{platform}” for every new order from “{name}”",
   addFailed: "The supplier could not be added. Try again."
 };
