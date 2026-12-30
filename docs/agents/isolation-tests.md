@@ -13,7 +13,9 @@ fails CI both when a call crosses workspaces and when a path has no isolation te
 It is a **serial suite**: files named `*.serial.ts` run after all `*.test.ts` files, one at a time
 (a second step of `scripts/test-integration.sh` and of CI's `Integration tests` job). The `*.test.ts`
 files run in parallel, and a suite that creates records of every kind — feedback reports among them
-— made a parallel file that counts across the whole database (feedback needing attention) fail. Give
+— made a parallel file that counts across the whole database (feedback needing attention) fail.
+`registration.serial.ts` is one for the same reason: it closes registration for the whole instance, and a
+parallel file that signs a user up at that moment was refused ("Registration is closed."). Give
 a new suite that suffix only for that reason; to run it alone: `pnpm exec tsx --tsconfig
 tests/integration/tsconfig.json --test tests/integration/workspace-isolation.serial.ts` with this
 worktree's `DATABASE_URL` (`pnpm test:db:up`).
