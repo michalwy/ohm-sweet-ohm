@@ -457,6 +457,9 @@ model InventoryEntry {
   /// undoes. The pair says nothing about stock or costs any more, and stays as
   /// history, also once the order it came from is gone.
   undoesEntryId         String?                    @unique
+  /// When the movement happened, where that is not when it was entered (#788); null: `createdAt`. For
+  /// the history and its order only: stock, costs and undoing go by the order of entry, `createdAt`.
+  occurredAt            DateTime?
   createdAt             DateTime                   @default(now())
 
   workspace           Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -1527,6 +1530,8 @@ model PurchaseOrderReceipt {
   workspaceId     String
   purchaseOrderId String
   createdByUserId String?
+  /// When the delivery arrived, where that is not when it was entered (#788); null: `createdAt`.
+  receivedAt      DateTime?
   createdAt       DateTime  @default(now())
   undoneByUserId  String?
   undoneAt        DateTime?

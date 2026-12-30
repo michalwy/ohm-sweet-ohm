@@ -9,6 +9,7 @@
 //   behind the app's own **Receive** — with exactly the quantity and location shown, and shows each
 //   line's result: received, or failed and why. Quantity, location, over-delivery and every other
 //   rule are the tool's: the view adds none, and nothing is received before the button is pressed.
+// - One received date for the lines chosen (#788); left empty it is now. A past one is judged by the tool.
 // - A part line goes into its part's default location, else the workspace's default location, when
 //   either can take stock; a free-text line books no stock and has no location.
 //
@@ -102,9 +103,10 @@ const isOverDelivery = (row) => isQuantity(row.quantity) && greaterThan(row.quan
 
 /**
  * The `receive_purchase_order_items` call that receives one row, exactly as shown, or why it cannot
- * be sent. `requestId` makes a repeated press receive once.
+ * be sent. `receivedAt` is the date field's text, in the user's own time: empty for now. `requestId`
+ * makes a repeated press receive once.
  */
-const receiveArguments = ({ orderId, row, timeZone, requestId }) => {
+const receiveArguments = ({ orderId, row, timeZone, receivedAt, requestId }) => {
   if (!orderId || !row?.itemId) {
     return { ok: false, error: "The line cannot be identified." };
   }
@@ -119,11 +121,18 @@ const receiveArguments = ({ orderId, row, timeZone, requestId }) => {
     return { ok: false, error: "Choose a location." };
   }
 
+  const arrived = receivedAt ? new Date(receivedAt) : null;
+
+  if (arrived && Number.isNaN(arrived.getTime())) {
+    return { ok: false, error: "Enter the received date, or leave it empty for now." };
+  }
+
   return {
     ok: true,
     arguments: {
       orderId,
       items: [{ itemId: row.itemId, quantity, locationId: row.partId === null ? null : row.locationId }],
+      ...(arrived ? { receivedAt: arrived.toISOString() } : {}),
       ...(timeZone ? { timeZone } : {}),
       ...(requestId ? { requestId } : {})
     }
@@ -162,6 +171,8 @@ const start = async () => {
     /** `list_locations` and `get_workspace`, read once the order is shown. */
     places: { status: "idle", choices: [], defaultLocationId: null, error: null },
     rows: [],
+    /** The date field's text; empty for now. */
+    receivedAt: "",
     /** By item id: `{ status: "receiving" | "received" | "error", message? }`. */
     results: new Map(),
     receiving: false
@@ -262,7 +273,7 @@ const start = async () => {
     render();
 
     for (const row of chosen) {
-      const request = receiveArguments({ orderId: state.order.id, row, timeZone: timeZone(), requestId: newRequestId() });
+      const request = receiveArguments({ orderId: state.order.id, row, timeZone: timeZone(), receivedAt: state.receivedAt, requestId: newRequestId() });
 
       if (!request.ok) {
         state.results.set(row.itemId, { status: "error", message: request.error });
@@ -487,6 +498,17 @@ const start = async () => {
         : el("div", { className: "message" }, receivable || order.status === "RECEIVED" ? "Every line is received." : "No line is open."),
       receivable && state.rows.length > 0
         ? el("div", { className: "toolbar" }, [
+            el("label", {}, [
+              "Received date ",
+              el("input", {
+                type: "datetime-local",
+                value: state.receivedAt,
+                disabled: !editable,
+                onchange: (event) => {
+                  state.receivedAt = event.target.value;
+                }
+              })
+            ]),
             el(
               "button",
               { type: "button", className: "action", disabled: !editable || chosen.length === 0, onclick: () => void receive() },
@@ -494,6 +516,13 @@ const start = async () => {
             ),
             state.places.status === "loading" ? el("span", { className: "status" }, "Loading locations…") : null
           ])
+        : null,
+      receivable && state.rows.length > 0
+        ? el(
+            "p",
+            { className: "status" },
+            "Leave the date empty if they arrived now. A past date changes the average cost from now on: what was already used keeps its cost."
+          )
         : null,
       receivedList()
     );
@@ -514,6 +543,7 @@ const start = async () => {
     state.order = order;
     state.results = new Map();
     state.receiving = false;
+    state.receivedAt = "";
     state.rows = openRows(order, state.places);
   };
 

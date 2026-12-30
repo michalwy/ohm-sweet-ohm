@@ -611,7 +611,8 @@ const SAFE_INTEGER_BOUNDS = { minimum: Number.MIN_SAFE_INTEGER, maximum: Number.
 /**
  * Drops what a JSON Schema repeats without telling a client anything (#437): the regular
  * expression zod writes beside `"format": "date-time"` (the format already says it, and the
- * expression is ~300 characters a field), and the ±(2^53 − 1) bounds it writes on every integer.
+ * expression is ~300 characters a field), the ±(2^53 − 1) bounds it writes on every integer, and
+ * `"minLength": 1` (an id, a name or a text that is sent is not empty, #788; ~5,000 characters).
  * The service still validates every input and result with the full zod schema; only what
  * `tools/list` describes is shorter. Applied after `compactOutputSchema`, whose shape matching
  * reads the full schema.
@@ -629,6 +630,11 @@ export function withoutRedundantKeywords(node: unknown): unknown {
     const record = node as Record<string, unknown>;
 
     if (key === "pattern" && record.format === "date-time") {
+      return false;
+    }
+
+    // As a keyword, a number; a property of that name is an object.
+    if (key === "minLength" && value === 1) {
       return false;
     }
 

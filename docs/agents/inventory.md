@@ -97,6 +97,11 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   (`getMovementCost`, `getChangedConditionCosts`). The movements of one batch have the same
   `createdAt`, so their ids ascend in the order they were booked; `purchase-order-receive-batches.test.ts`
   compares a batch with the same receipts booked one by one and counts the statements.
+- **When a movement happened is not when it was entered** (#788). `InventoryEntry.occurredAt` (and
+  `PurchaseOrderReceipt.receivedAt`) is a past day given by hand, null for "when it was entered". It is
+  for the history (`readMovementPositions`) and the exchange rate alone. Whatever asks what came before
+  or after (averages, undoing, returns, late costs) goes by `createdAt` and id; never set `createdAt`
+  to a past day.
 - **Stock integrity report (#422; a workspace's since #547)** — `getStockIntegrityReport`
   (`src/server/inventory/stockIntegrity.ts`, page `/w/<slug>/settings/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
   only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,

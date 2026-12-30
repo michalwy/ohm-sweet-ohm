@@ -55,6 +55,11 @@ What the owner's decision left open **(reading)**:
   average was. They are not listed on the order.
 - **The permission is that of receiving**, `purchase-orders:write`.
 
+**2026-12-30 (#788): "later" is "entered later".** A delivery can carry the past day on which it arrived.
+Undoing does not look at that day: the rules above, `stockBefore` and the averages worked out again all go
+by the order in which movements were entered. An undone delivery no longer counts for the order's received
+date, which goes back to the latest delivery that stands.
+
 The migration only adds: three tables with their row-level security policies, and one column.
 
 ## Alternatives considered

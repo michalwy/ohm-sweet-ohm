@@ -124,7 +124,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 - The day it is ordered is the calendar day of the order date you give in **Mark as ordered** (now, unless you change it), in your time zone. The order keeps that day: items and additional costs added or repriced later use the same day's rate, even when your day and the UTC day differ. Moving the order date to another day makes that day the order's rate day and converts the order's figures again at its rate. Saving the order without touching the date, or changing only the time within the same day, keeps the rate day and converts nothing. The day is judged in your time zone in the order dialog, and in UTC through the API and MCP.
 - When the order's tax rate changes on a day for which no exchange rate can be found, the primary-currency gross figures are the primary-currency net figures plus the new tax. Where the gross price is the one that stays (see *Changing the tax rate* below), the net figures are the gross ones less the new tax.
 - Every receipt names the order item it received: the part's movement history shows the order in its **Source** column as a link, and the [stock integrity report](inventory.md#stock-integrity) compares each item's received quantity with its receipts.
-- What a receipt costs in the primary currency, and so the **Avg. cost**, uses the rate of the day you **receive** it. The receipt keeps that rate, its day and its source; the part's movement history shows them in the **Exchange rate** column.
+- What a receipt costs in the primary currency, and so the **Avg. cost**, uses the rate of the day you **receive** it: the [received date](#receiving-items) of the delivery. The receipt keeps that rate, its day and its source; the part's movement history shows them in the **Exchange rate** column.
 - In the receive dialog you can type the rate for that receipt (for example the one on your card statement). It is used for that receipt only and shown as *manual*.
 - Rates come from the European Central Bank's reference rates. On a weekend or holiday the last published rate is used. A rate you save yourself (when OSO asks for one) is your workspace's own and wins over the ECB rate for that day; other workspaces do not see it.
 - If no rate can be had (the rate service does not answer), OSO asks you for one instead of receiving without a cost; nothing is received until you give it.
@@ -175,13 +175,13 @@ A purchase order can carry one or more named additional costs — shipping, cust
 - **A line without a price takes no share** of the additional costs; its receipt takes the part's current average cost, as any receipt without a cost does. When an order has additional costs and no priced line at all, the receive dialog says before you post that those costs will not reach the cost of the received stock.
 - The allocation is computed from the order's current items and costs, not from what has been received so far, so the per-unit figure stays the same across multiple partial receive sessions.
 - A unit cost is kept to four decimals, so a received order can book a few cents more or less than its total when its costs do not divide evenly over its pieces.
-- **In another currency.** Choose the currency next to the amount when an invoice is not in the order's. OSO converts it at the rate of the day you enter it and keeps that rate; the list shows the amount as you entered it, the rate and its day, and the totals count it in the order's currency. When no rate is known, OSO asks you for one, also while the order is a draft.
+- **In another currency.** Choose the currency next to the amount when an invoice is not in the order's. OSO converts it at the rate of the day you enter it, or of the day you put in **Exchange rate of**, and keeps that rate; the list shows the amount as you entered it, the rate and its day, and the totals count it in the order's currency. When no rate is known, OSO asks you for one, also while the order is a draft.
 - Once any item on the order has been received, the costs entered until then are locked and can no longer be edited or removed (`additional-costs-locked-after-receive`), and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). Nothing they are spread over can change any more, so every receipt of the order carries the same share: an order received in full books the costs it shows (lines without a price aside, and to within the rounding of unit costs, above). A cost change made at the same moment as a receive runs before or after it, never alongside. A cost that comes later is [added separately](#a-cost-that-comes-after-the-delivery).
 - **An order closed short books its additional costs only for what was received.** Each unit received carries its line's share worked out over the *ordered* quantity, so the share of units never delivered is not booked into any part's cost. Example: 10 × 1.00 plus 20.00 shipping; 4 are received, at 3.00 each (1.00 + 2.00 of shipping), and the order is closed: 12.00 is booked into stock, 24.00 was paid. Stock is not re-valued when the order is closed, because some of it may already have been used.
 
 #### A Cost That Comes After The Delivery
 
-A customs or courier invoice often comes when the parts are already on the shelf. Add it with **Add cost**, as any other, also on an order that is received in full or closed, and in the invoice's currency.
+A customs or courier invoice often comes when the parts are already on the shelf. Add it with **Add cost**, as any other, also on an order that is received in full or closed, and in the invoice's currency. When it has to be converted, you can give the day whose rate applies; left empty it is today.
 
 - It is spread over the lines in the same way, by their value and over the ordered quantity.
 - **The share of the pieces still in stock raises their average cost.** The share of the pieces already used, returned for money or never delivered stays only on the order: what they were used in is not re-valued.
@@ -261,17 +261,23 @@ Until anything on it is received, you can still add, edit, or remove items on an
 
 ### Entering Past Purchases
 
-To enter the invoices of past months or years, give each order the day it was really placed:
+To enter the invoices of past months or years, give each order the day it was really placed and each delivery the day it arrived. **Enter the oldest purchase first**: the average cost counts deliveries in the order you enter them.
 
 1. Create the order and add its items and additional costs as usual. In a foreign currency this works also when there is no exchange rate for today.
 2. Click **Mark as ordered** and set the order date to the day on the invoice.
+3. Click **Receive items** and set the **Received date** to the day the delivery arrived.
 
-The order then stands on that day in the order list and in the part's purchase history, and its amounts in your primary currency are worked out at that day's exchange rate. When there is no rate for that day, OSO asks you for it, naming the day.
+The order then stands on that day in the order list and in the part's purchase history, and its amounts in your primary currency are worked out at that day's exchange rate. When there is no rate for that day, OSO asks you for it, naming the day. The delivery stands on its own day on the order and in the part's movement history, where OSO also says when you entered it, and its cost is converted at the rate of that day.
+
+**What a past delivery does to the average cost.** The average changes from the moment you enter it, and what was already used keeps its cost. Example: 10 pieces came in March at 4.00 and 6 of them went into a build in June. In December you enter an invoice of two years ago, 10 pieces at 1.00. The 14 pieces in stock are now worth 26.00, an average of 1.8571, and the build still costs 24.00: together the 50.00 you paid. Had you entered the old invoice first, the build would have taken pieces at 2.50.
 
 - The date can be any earlier day, but not a later one than today.
 - A generated order number carries the year in which you enter the order. Type another number when you create the order if you want the year of the purchase.
 - An additional cost in **another currency than the order's** still needs a rate for today while the order is a draft, because its amount is shown in the order's currency. Add such a cost after marking the order as ordered.
-- Through the REST API and MCP, send the date as `orderedAt` (`2024-03-05T12:00:00Z`) when marking the order as ordered, with your `timeZone` if the day should be judged there and not in UTC.
+- The received date can be neither in the future nor before the day the order was placed. The order's own **Received** date is the day of its latest delivery, also when you enter the deliveries in another order.
+- A received date cannot be edited afterwards: [undo the receipt](#undoing-a-receipt) and receive again.
+- Returns, builds and stock-takes always take today's date.
+- Through the REST API and MCP, send the dates as `orderedAt` (`2024-03-05T12:00:00Z`) when marking the order as ordered and `receivedAt` when receiving, with your `timeZone` if the day should be judged there and not in UTC.
 
 ### Once Anything Is Received
 
@@ -312,7 +318,8 @@ When parts arrive:
 1. Click **Receive items** in the detail panel.
 2. For each item, enter the quantity received and choose a destination storage location using the tree picker. If the part has a default location set, the picker is pre-filled with that location; a part without one gets the [workspace default location](inventory.md#workspace-default-location), if set. The picker shows your full location hierarchy — click the arrow to expand a node, or type in the search box to filter by name.
 3. The pieces are booked as **New**; choose another [condition](inventory.md#condition-of-stock) for a line that brings used, NOS or salvaged ones.
-4. Save.
+4. The **Received date** is filled in with now. Change it when the delivery arrived on an earlier day ([Entering Past Purchases](#entering-past-purchases)); in a foreign currency the rate of that day applies.
+5. Save.
 
 With Claude connected to OSO, an order can also be received in the conversation, in a form like this dialog ([Receiving a purchase order in the conversation](api-and-mcp.md#receiving-a-purchase-order-in-the-conversation)).
 
@@ -342,7 +349,7 @@ Sometimes a receipt can no longer be undone. OSO then changes nothing and says w
 - **Some of the part left stock since**: it was issued, used in a build, returned to the supplier or adjusted down. OSO does not tell pieces of a part apart, so this counts also when the pieces came from another location. A return recorded by mistake can be [undone](#undoing-a-return) first. Otherwise correct the quantity with an [adjustment](inventory.md#adjustment-reasons) instead.
 - **The pieces are not where the receipt put them**, or are in another [condition](inventory.md#condition-of-stock). Move them back and try again.
 - **A started build has reserved them.**
-- **The same item was received again later.** Undo the later receipt first.
+- **The same item was received again later.** Undo the later receipt first. "Later" always means entered later, whatever date the receipts carry.
 - **An additional cost was added after it.** [Remove that cost](#a-cost-that-comes-after-the-delivery) first.
 
 Receipts saved before this function came to OSO are not listed and cannot be undone.

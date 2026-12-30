@@ -286,6 +286,7 @@ const copy = {
   historyAllMovements: "All movements",
   noHistoryForReason: "No adjustments with this reason.",
   historyColDate: "Date",
+  historyEntered: "entered {date}",
   historyColAuthor: "Author",
   historyColExchangeRate: "Exchange rate",
   historyRateManual: "manual",

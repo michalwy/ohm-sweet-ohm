@@ -57,6 +57,7 @@ export const inventoryEntrySchema = z.object({
   unitCost: z.string().nullable().describe("Net cost per unit, primary currency; null when unknown."),
   costFromAverage: z.boolean().describe("unitCost is the part's average: the movement had no cost."),
   note: z.string().nullable().describe("The note recorded with the movement; null when none."),
+  occurredAt: z.iso.datetime().describe("When it happened (UTC): createdAt, unless recorded with an earlier date."),
   createdAt: z.iso.datetime().describe("When it was recorded (UTC)."),
   authorName: z
     .string()
@@ -141,7 +142,7 @@ export const createInventoryEntryOperation = defineOperation({
 export const listInventoryEntriesOperation = defineOperation({
   name: "list_inventory_entries",
   description:
-    "A part's stock movement history, newest first unless sortDir is \"asc\", one page at a time; adjustmentReason lists only the adjustments made for that reason.",
+    "A part's stock movement history by occurredAt, newest first unless sortDir is \"asc\", one page at a time; adjustmentReason lists only the adjustments made for that reason.",
   permission: "inventory:read",
   input: z.object({
     ...listPageInputShape,

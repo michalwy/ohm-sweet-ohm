@@ -40,6 +40,7 @@ import {
   revertOrderToDraftForWorkspace,
   closeOrderForWorkspace,
   cancelOrderForWorkspace,
+  getExchangeRateForWorkspace,
   saveManualExchangeRateForWorkspace,
   searchSupplierOrganizationsForWorkspace,
   updateAdditionalCostForWorkspace,
@@ -111,7 +112,7 @@ import {
   shownUnitPrice,
   unitPriceFor
 } from "@/lib/purchaseOrderAmounts";
-import { fromOrderDateFieldValue, toOrderDateFieldValue } from "@/lib/orderDateField";
+import { fromOrderDateFieldValue, orderDateFieldDay, toOrderDateFieldValue } from "@/lib/orderDateField";
 
 /** Totals (lines, costs, orders) with 2 decimals; unit prices use formatUnitAmount (2 to 4, #414). */
 function roundDisplay(n: number): string {
@@ -566,6 +567,16 @@ type Copy = PartLifecycleCopy & {
   rateSourceManual: string;
   receiptRateLabel: string;
   receiptRateHelp: string;
+  receivedDate: string;
+  receivedDateHelp: string;
+  receivedDateRequired: string;
+  receivedDateInFuture: string;
+  receivedDateBeforeOrder: string;
+  costRateDay: string;
+  /** What an empty day means: today's rate, or for a cost that has one, the rate it keeps. */
+  costRateDayToday: string;
+  costRateDayKept: string;
+  rateDateInFuture: string;
   receiptRateInvalid: string;
   manualRateSubmit: string;
   multiAdd: MultiAddToPOCopy;
@@ -708,6 +719,8 @@ export function PurchaseOrdersClient({
   const [revertToDraftPending, setRevertToDraftPending] = useState(false);
   const [endOrderMode, setEndOrderMode] = useState<"close" | "cancel" | null>(null);
   const [receiptRate, setReceiptRate] = useState("");
+  /** The receive window's date (#788); as it was filled in, it is the moment of the click. */
+  const [receivedDate, setReceivedDate] = useState({ value: "", prefilled: "" });
   const [itemDialogMode, setItemDialogMode] = useState<"create" | "edit" | null>(null);
   const [editingItem, setEditingItem] = useState<PurchaseOrderItem | null>(null);
   const [itemType, setItemType] = useState<"part" | "other">("part");
@@ -746,6 +759,7 @@ export function PurchaseOrdersClient({
   const [costAmount, setCostAmount] = useState("");
   const [costTaxRate, setCostTaxRate] = useState("");
   const [costCurrency, setCostCurrency] = useState("");
+  const [costRateDay, setCostRateDay] = useState("");
   const [costFormErrors, setCostFormErrors] = useState<Record<string, string>>({});
   const [costPendingRemove, setCostPendingRemove] = useState<PurchaseOrderAdditionalCost | null>(null);
 
@@ -1141,7 +1155,7 @@ export function PurchaseOrdersClient({
     onSuccess: (result, variables) => {
       if (!result.ok) {
         if (result.error === "exchange-rate-unavailable" && result.errorDetails) {
-          // No rate for today: type one (saved as the workspace's manual rate), then receive again.
+          // No rate for that day: type one (saved as the workspace's manual rate), then receive again.
           closeReceiveDialog();
           openRateDialog(result.errorDetails, () => receiveItemsMutation.mutate(variables));
           return;
@@ -1336,6 +1350,8 @@ export function PurchaseOrdersClient({
     }
     setReceiveRows(rows);
     setReceiptRate("");
+    const now = toOrderDateFieldValue(new Date());
+    setReceivedDate({ value: now, prefilled: now });
     setReceiveFormErrors({});
     setReceiveMissingLocationIds(new Set());
     setDialogFormKey((k) => k + 1);
@@ -1358,6 +1374,7 @@ export function PurchaseOrdersClient({
     setCostAmount("");
     setCostTaxRate("");
     setCostCurrency(detail?.currency ?? primaryCurrency);
+    setCostRateDay("");
     setDialogFormKey((k) => k + 1);
     window.requestAnimationFrame(() => openDialog(costDialogRef.current));
   }
@@ -1372,6 +1389,7 @@ export function PurchaseOrdersClient({
     const shown = cost.entered ?? cost;
     setCostAmount(mode === "gross" ? (shown.grossAmount ?? shown.amount) : shown.amount);
     setCostCurrency(cost.entered?.currency ?? detail?.currency ?? primaryCurrency);
+    setCostRateDay("");
     setDialogFormKey((k) => k + 1);
     window.requestAnimationFrame(() => openDialog(costDialogRef.current));
   }
@@ -1401,6 +1419,7 @@ export function PurchaseOrdersClient({
         ...cost.cost,
         taxRate,
         currency: costCurrency,
+        rateDate: costHasOwnRate ? costRateDay || null : null,
         timeZone: browserTimeZone()
       });
     } else if (editingCost && selectedOrderId) {
@@ -1412,6 +1431,7 @@ export function PurchaseOrdersClient({
         ...cost.cost,
         taxRate,
         currency: costCurrency,
+        rateDate: costHasOwnRate ? costRateDay || null : null,
         timeZone: browserTimeZone()
       });
     }
@@ -1556,10 +1576,15 @@ export function PurchaseOrdersClient({
     const exchangeRate = receiptRate.trim();
     if (exchangeRate && !(Number(exchangeRate) > 0)) { setReceiveFormErrors({ submit: copy.receiptRateInvalid }); return; }
 
+    const dateTouched = receivedDate.value !== receivedDate.prefilled;
+    const receivedAt = dateTouched ? fromOrderDateFieldValue(receivedDate.value) : null;
+    if (dateTouched && !receivedAt) { setReceiveFormErrors({ submit: copy.receivedDateRequired }); return; }
+
     receiveItemsMutation.mutate({
       workspaceSlug,
       orderId: selectedOrderId,
       items: itemsToReceive,
+      receivedAt,
       // The receipt's day is the user's calendar day; its rate costs the receipt (#411).
       timeZone: browserTimeZone(),
       exchangeRate: exchangeRate || null
@@ -1573,6 +1598,32 @@ export function PurchaseOrdersClient({
   // --- Derived values ---
 
   const detail = orderDetail as PurchaseOrderDetail | null | undefined;
+  /** The day typed in the receive window that has a rate to show: not today's, and one the server takes. */
+  const receiptRateDay = receivedDate.value === receivedDate.prefilled ? null : orderDateFieldDay(receivedDate.value);
+  const receiptRateQuery = useQuery({
+    queryKey: ["purchase-orders", workspaceSlug, "receipt-rate", detail?.currency, primaryCurrency, receiptRateDay],
+    enabled:
+      receiveDialogOpen &&
+      Boolean(detail?.currency && detail.currency !== primaryCurrency) &&
+      receiptRateDay !== null &&
+      receiptRateDay >= orderDateFieldDay(toOrderDateFieldValue(detail?.orderedAt)) &&
+      receiptRateDay <= orderDateFieldDay(receivedDate.prefilled),
+    queryFn: async () => {
+      const result = await getExchangeRateForWorkspace({
+        workspaceSlug,
+        from: detail?.currency ?? primaryCurrency,
+        to: primaryCurrency,
+        date: receiptRateDay ?? ""
+      });
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
+    }
+  });
+  const shownReceiptRate = receiptRateDay === null ? detail?.estimatedExchangeRate?.rate : receiptRateQuery.data?.rate;
+  /** A cost converted at a rate of its own: in another currency than the order's, or added after a receipt (#714). */
+  const costHasOwnRate =
+    costCurrency !== primaryCurrency &&
+    (costCurrency !== (detail?.currency ?? primaryCurrency) || (costDialogMode === "create" && (detail?.lockedAfterReceipt ?? false)));
   const detailItems = useMemo(() => detail?.items ?? [], [detail]);
   // Once anything is received, items, prices and order details are fixed; only notes change (#407).
   const detailLocked = detail?.lockedAfterReceipt ?? false;
@@ -2942,6 +2993,23 @@ export function PurchaseOrdersClient({
                   </table>
                 </div>
               )}
+              <div className="grid justify-items-start gap-1">
+                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="po-received-at">
+                  {copy.receivedDate}
+                </label>
+                <input
+                  id="po-received-at"
+                  type="datetime-local"
+                  aria-describedby="po-received-at-help"
+                  value={receivedDate.value}
+                  onChange={(e) => {
+                    setReceivedDate({ ...receivedDate, value: e.target.value });
+                    setReceiveFormErrors({});
+                  }}
+                  className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                />
+                <p id="po-received-at-help" className="text-xs text-[var(--color-text-muted)]">{copy.receivedDateHelp}</p>
+              </div>
             </DialogBody>
             {detail?.currency && detail.currency !== primaryCurrency ? (
               <div className="grid gap-1 px-6 pb-2">
@@ -2953,7 +3021,7 @@ export function PurchaseOrdersClient({
                   type="text"
                   inputMode="decimal"
                   value={receiptRate}
-                  placeholder={detail.estimatedExchangeRate?.rate ?? ""}
+                  placeholder={shownReceiptRate ?? ""}
                   onChange={(e) => setReceiptRate(e.target.value)}
                   className="w-40 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
                 />
@@ -3069,6 +3137,24 @@ export function PurchaseOrdersClient({
                   />
                 </div>
               </div>
+              {costHasOwnRate ? (
+                <div className="grid justify-items-start gap-2">
+                  <label htmlFor="po-cost-rate-day" className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.costRateDay}</label>
+                  <input
+                    id="po-cost-rate-day"
+                    type="date"
+                    aria-describedby="po-cost-rate-day-help"
+                    value={costRateDay}
+                    onChange={(e) => setCostRateDay(e.target.value)}
+                    className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                  />
+                  <p id="po-cost-rate-day-help" className="text-xs leading-5 text-[var(--color-text-muted)]">
+                    {editingCost?.exchangeRate && editingCost.entered?.currency === costCurrency
+                      ? copy.costRateDayKept
+                      : copy.costRateDayToday}
+                  </p>
+                </div>
+              ) : null}
               {costDialogMode === "create" && detail?.lockedAfterReceipt ? (
                 <p className="text-xs leading-5 text-[var(--color-text-muted)]">{copy.lateCostHelp}</p>
               ) : null}
@@ -3367,5 +3453,8 @@ function getErrorMsg(copy: Copy, error: string) {
   if (error === "concurrent-change-try-again") return copy.concurrentChangeTryAgain;
   if (error === "order-date-required") return copy.orderDateRequired;
   if (error === "invalid-order-date-in-future") return copy.orderDateInFuture;
+  if (error === "invalid-received-date-in-future") return copy.receivedDateInFuture;
+  if (error === "invalid-received-date-before-order") return copy.receivedDateBeforeOrder;
+  if (error === "invalid-rate-date-in-future") return copy.rateDateInFuture;
   return copy.invalidInput;
 }

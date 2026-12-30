@@ -470,3 +470,30 @@ as ordered always took today, and a foreign-currency draft could not be priced w
   order's currency and always set, and without the order's rate it is not known. Such a cost can be added
   once the order is marked, when the order's day has its rate.
 - **The use counted stays the act of marking** (`order_placed`), whatever the date.
+
+## 2026-12-30: a delivery entered afterwards (#788)
+
+A past purchase is received with the day it arrived. The owner, 2026-12-30 (Q1): **the average cost
+changes from the moment of entry**. What was used before keeps its cost, and nothing booked since is
+worked out again, as for the cost that comes after a delivery (#714).
+
+Rejected: working out everything since that day again, which would change costs already given to finished
+boards and to whatever those went into, and would make such a delivery impossible to undo; and refusing a
+past day once the part moved since, which would shut out nearly every part in use. The price of the choice:
+with uses in between, the result depends on the order in which invoices are entered, so the guide says to
+enter the oldest first.
+
+- **The day is a field of its own**, `InventoryEntry.occurredAt` and `PurchaseOrderReceipt.receivedAt`,
+  null for "when it was entered". The time of entry stays in `createdAt`, and everything that asks what
+  came after goes on asking by it.
+- **It sets the exchange rate** of the delivery, as the day of receiving did (#411), in the caller's time
+  zone. A rate typed for the delivery is kept with it, as manual, for that day.
+- **Not in the future and not before the order's day**; both are judged by the calendar day. A later hour
+  of today is now.
+- **The order's received date is its latest delivery's**, in whatever order they are entered. An order
+  closed short takes the day of its last delivery when that was given by hand, else the day of closing.
+- **An additional cost with a rate of its own takes a day too** (`rateDate`). On a cost that is converted
+  at the order's rate or not at all it is refused (`exchange-rate-not-needed`) rather than ignored. An
+  edited cost keeps its rate unless a day is sent.
+- **The movement history goes by the day a movement happened**, then by entry. Its cursor carries both,
+  and one of the previous release still works.

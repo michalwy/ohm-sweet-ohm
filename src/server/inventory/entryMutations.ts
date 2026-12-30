@@ -1607,6 +1607,8 @@ export type InventoryHistoryItem = {
   /** The cost was taken from the part's average cost: the movement brought none (#412). */
   costFromAverage: boolean;
   note: string | null;
+  /** When it happened (#788): the date given for it, else when it was entered. */
+  occurredAt: string;
   createdAt: string;
   authorName: string | null;
   /** The rate a receipt's foreign-currency cost was converted at (#411); null otherwise. */
@@ -1686,6 +1688,51 @@ function toReceiptExchangeRate(entry: {
   };
 }
 
+type MovementPosition = { at: Date; createdAt: Date; id: string };
+
+/**
+ * One page of a part's movements in the order they happened (#788): by the day given for each, else by
+ * when it was entered; those of one moment in the order entered. Prisma cannot sort by the first of two
+ * columns that is set, so the database is asked for the ids. It sorts one part's movements only, which
+ * an index gives it. `after` is the last one of the page before.
+ */
+async function readMovementPositions(input: {
+  workspaceId: string;
+  partId: string;
+  adjustmentReason?: InventoryAdjustmentReason | null;
+  dir: "asc" | "desc";
+  after?: MovementPosition | null;
+  limit: number;
+}): Promise<MovementPosition[]> {
+  const direction = input.dir === "asc" ? Prisma.sql`ASC` : Prisma.sql`DESC`;
+  const { after } = input;
+  const isAfter = after
+    ? Prisma.sql`AND (at, "createdAt", id) ${input.dir === "asc" ? Prisma.sql`>` : Prisma.sql`<`}
+        (${after.at}::timestamp, ${after.createdAt}::timestamp, ${after.id})`
+    : Prisma.empty;
+  const reason = getAdjustmentReasonFilter(input.adjustmentReason).adjustmentReason
+    ? Prisma.sql`AND "entryType" = 'ADJUSTMENT' AND "adjustmentReason"::text = ${input.adjustmentReason}`
+    : Prisma.empty;
+
+  return workspaceDb(input.workspaceId).$queryRaw<MovementPosition[]>`
+    SELECT at, "createdAt", id
+    FROM (
+      SELECT COALESCE("occurredAt", "createdAt") AS at, "createdAt", id
+      FROM "InventoryEntry"
+      WHERE "workspaceId" = ${input.workspaceId} AND "partId" = ${input.partId} ${reason}
+    ) AS movement
+    WHERE TRUE ${isAfter}
+    ORDER BY at ${direction}, "createdAt" ${direction}, id ${direction}
+    LIMIT ${input.limit}
+  `;
+}
+
+/** The rows of a page of movements, in the page's order. */
+function inPageOrder<Row extends { id: string }>(positions: Array<{ id: string }>, rows: Row[]): Row[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return positions.flatMap(({ id }) => byId.get(id) ?? []);
+}
+
 /**
  * A part's latest 50 movements, newest first — what the movement-history dialog shows. With
  * `adjustmentReason`, only the adjustments made for that reason (#416).
@@ -1695,14 +1742,9 @@ export async function getPartInventoryHistory(input: {
   partId: string;
   adjustmentReason?: InventoryAdjustmentReason | null;
 }): Promise<InventoryHistoryItem[]> {
+  const positions = await readMovementPositions({ ...input, dir: "desc", limit: 50 });
   const entries = await workspaceDb(input.workspaceId).inventoryEntry.findMany({
-    where: {
-      workspaceId: input.workspaceId,
-      partId: input.partId,
-      ...getAdjustmentReasonFilter(input.adjustmentReason)
-    },
-    orderBy: { createdAt: "desc" },
-    take: 50,
+    where: { workspaceId: input.workspaceId, id: { in: positions.map(({ id }) => id) } },
     select: {
       id: true,
       entryType: true,
@@ -1713,6 +1755,7 @@ export async function getPartInventoryHistory(input: {
       unitCost: true,
       unitCostPrimary: true,
       note: true,
+      occurredAt: true,
       createdAt: true,
       costCurrency: true,
       exchangeRate: true,
@@ -1725,7 +1768,7 @@ export async function getPartInventoryHistory(input: {
     }
   });
 
-  return entries.map((entry) => ({
+  return inPageOrder(positions, entries).map((entry) => ({
     id: entry.id,
     entryType: entry.entryType,
     quantity: entry.quantity.toString(),
@@ -1737,6 +1780,7 @@ export async function getPartInventoryHistory(input: {
     unitCost: formatUnitCost(entry.unitCostPrimary),
     costFromAverage: isCostFromAverage(entry),
     note: entry.note,
+    occurredAt: (entry.occurredAt ?? entry.createdAt).toISOString(),
     createdAt: entry.createdAt.toISOString(),
     authorName: entry.createdByUser?.name ?? null,
     exchangeRate: toReceiptExchangeRate(entry),
@@ -1872,6 +1916,8 @@ export type InventoryEntryDetail = {
   unitCost: string | null;
   costFromAverage: boolean;
   note: string | null;
+  /** When it happened (#788): the date given for it, else when it was entered. */
+  occurredAt: string;
   createdAt: string;
   authorName: string | null;
   exchangeRate: ReceiptExchangeRate | null;
@@ -1895,6 +1941,7 @@ const inventoryEntryDetailSelect = {
   unitCost: true,
   unitCostPrimary: true,
   note: true,
+  occurredAt: true,
   createdAt: true,
   costCurrency: true,
   exchangeRate: true,
@@ -1924,6 +1971,7 @@ function toInventoryEntryDetail(
     unitCost: formatUnitCost(entry.unitCostPrimary),
     costFromAverage: isCostFromAverage(entry),
     note: entry.note,
+    occurredAt: (entry.occurredAt ?? entry.createdAt).toISOString(),
     createdAt: entry.createdAt.toISOString(),
     authorName: entry.createdByUser?.name ?? null,
     exchangeRate: toReceiptExchangeRate(entry),
@@ -1945,10 +1993,12 @@ export async function getInventoryEntryDetail(input: { workspaceId: string; entr
   return toInventoryEntryDetail(entry);
 }
 
-type InventoryEntryCursor = { createdAt: string; id: string };
+/** Without `at`, from a page read before movements had a date of their own (#788): the two were one. */
+type InventoryEntryCursor = { at?: string; createdAt: string; id: string };
 
 /**
- * A part's movement history one page at a time (#280), newest first by default — the paged form
+ * A part's movement history one page at a time (#280), by the day of each movement (#788), newest
+ * first by default — the paged form
  * of `getPartInventoryHistory`, which the movement-history dialog reads as its latest 50. With
  * `adjustmentReason`, only the adjustments made for that reason (#416); `totalCount` still counts
  * every movement of the part.
@@ -1973,46 +2023,36 @@ export async function getPartInventoryHistoryPage(input: {
     ...partWhere,
     ...getAdjustmentReasonFilter(input.adjustmentReason)
   };
-  const decoded = parseInventoryEntryCursor(input.cursor);
-  const after = dir === "asc" ? "gt" : "lt";
+  const after = parseInventoryEntryCursor(input.cursor);
 
   const filtered = Boolean(input.adjustmentReason);
-  const [totalCount, filteredCount, rows] = await Promise.all([
+  const [totalCount, filteredCount, positions] = await Promise.all([
     workspaceDb(input.workspaceId).inventoryEntry.count({ where: partWhere }),
     filtered ? workspaceDb(input.workspaceId).inventoryEntry.count({ where: baseWhere }) : null,
-    workspaceDb(input.workspaceId).inventoryEntry.findMany({
-      where: decoded
-        ? {
-            AND: [
-              baseWhere,
-              {
-                OR: [
-                  { createdAt: { [after]: new Date(decoded.createdAt) } },
-                  { createdAt: new Date(decoded.createdAt), id: { [after]: decoded.id } }
-                ]
-              }
-            ]
-          }
-        : baseWhere,
-      orderBy: [{ createdAt: dir }, { id: dir }],
-      take: limit + 1,
-      select: inventoryEntryDetailSelect
-    })
+    readMovementPositions({ ...input, dir, after, limit: limit + 1 })
   ]);
+  const page = positions.slice(0, limit);
+  const rows = await workspaceDb(input.workspaceId).inventoryEntry.findMany({
+    where: { workspaceId: input.workspaceId, id: { in: page.map(({ id }) => id) } },
+    select: inventoryEntryDetailSelect
+  });
+  const items = inPageOrder(page, rows).map(toInventoryEntryDetail);
 
-  const hasMore = rows.length > limit;
-  const items = rows.slice(0, limit).map(toInventoryEntryDetail);
-  const last = items[items.length - 1];
+  const last = page.at(-1);
   const nextCursor =
-    hasMore && last
-      ? encodeListCursor<InventoryEntryCursor>({ createdAt: last.createdAt, id: last.id })
+    positions.length > limit && last
+      ? encodeListCursor<InventoryEntryCursor>({
+          at: last.at.toISOString(),
+          createdAt: last.createdAt.toISOString(),
+          id: last.id
+        })
       : null;
 
   return { items, nextCursor, totalCount, filteredCount: filteredCount ?? totalCount };
 }
 
 /** A cursor this module encoded, or null for none or for one that is not (it restarts the list). */
-function parseInventoryEntryCursor(cursor: string | null | undefined) {
+function parseInventoryEntryCursor(cursor: string | null | undefined): MovementPosition | null {
   const decoded = decodeListCursor<Partial<InventoryEntryCursor>>(cursor);
 
   if (
@@ -2023,5 +2063,7 @@ function parseInventoryEntryCursor(cursor: string | null | undefined) {
     return null;
   }
 
-  return { createdAt: decoded.createdAt, id: decoded.id };
+  const createdAt = new Date(decoded.createdAt);
+  const at = typeof decoded.at === "string" && !Number.isNaN(Date.parse(decoded.at)) ? new Date(decoded.at) : createdAt;
+  return { at, createdAt, id: decoded.id };
 }

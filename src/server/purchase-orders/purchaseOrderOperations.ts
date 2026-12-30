@@ -166,6 +166,7 @@ const purchaseOrderReturnSchema = z.object({
 
 const purchaseOrderReceiptSchema = z.object({
   id: z.string(),
+  receivedAt: z.iso.datetime().describe("When it arrived; createdAt is when it was entered."),
   createdAt: z.iso.datetime(),
   authorName: z.string().nullable(),
   undoneAt: z.iso.datetime().nullable().describe("Null while the receipt stands."),
@@ -241,7 +242,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
     ),
   lockedAfterReceipt: lockedAfterReceiptSchema,
   items: z.array(purchaseOrderItemSchema).describe("The order's items, oldest first."),
-  receipts: z.array(purchaseOrderReceiptSchema).describe("Deliveries received, oldest first; see undo_purchase_order_receipt."),
+  receipts: z.array(purchaseOrderReceiptSchema).describe("Deliveries, in the order entered; see undo_purchase_order_receipt."),
   returns: z.array(purchaseOrderReturnSchema).describe("What went back to the supplier, oldest first.")
 }));
 
@@ -483,7 +484,11 @@ const additionalCostFields = {
     .string()
     .nullable()
     .optional()
-    .describe("Code of the amount's currency, e.g. USD, if not the order's (null); converted at the rate of the day it is entered.")
+    .describe("Code of the amount's currency, e.g. USD, if not the order's (null); converted at the rate of the day it is entered, or of rateDate."),
+  rateDate: z
+    .string()
+    .nullish()
+    .describe("An earlier day (YYYY-MM-DD) whose rate converts it, for a cost in another currency or added after a receipt.")
 };
 
 export const addAdditionalCostOperation = defineOperation({
@@ -510,7 +515,8 @@ export const updateAdditionalCostOperation = defineOperation({
     amount: additionalCostFields.amount,
     grossAmount: additionalCostFields.grossAmount,
     taxRate: additionalCostFields.taxRate,
-    currency: additionalCostFields.currency
+    currency: additionalCostFields.currency,
+    rateDate: additionalCostFields.rateDate
   }),
   output: purchaseOrderSchema
 });
@@ -561,12 +567,18 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
       .min(1)
       .describe("The items received in this delivery."),
     timeZone: timeZoneSchema,
+    receivedAt: z.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe(
+        "When it arrived, if not now, for the history, the order and the exchange rate; not before the order. The average cost changes from now on: what was used keeps its cost, so enter the oldest delivery first."
+      ),
     exchangeRate: z
       .string()
       .regex(DECIMAL_PATTERN)
       .nullish()
       .describe(
-        "A rate for this receipt (1 of the order's currency in the primary one), stored as MANUAL; else today's rate (exchange-rate-unavailable if none)."
+        "A rate for this receipt (1 of the order's currency in the primary one), stored as MANUAL; else its day's rate (exchange-rate-unavailable if none)."
       ),
     requestId: requestIdSchema
   }),

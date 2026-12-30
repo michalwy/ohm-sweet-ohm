@@ -28,13 +28,15 @@ import {
   closeDialog,
   openDialog
 } from "@/app/dialog-shell";
-import { DateDisplay } from "@/app/date-display";
+import { DateDisplay, formatDate } from "@/app/date-display";
+import { useDateFormatPrefs } from "@/app/date-format-context";
 import { BuildLink, PoLink } from "@/app/entity-links";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import {
   INVENTORY_ADJUSTMENT_REASONS,
   type InventoryAdjustmentReason
 } from "@/lib/adjustmentReasons";
+import { isSameLocalDay } from "@/lib/orderDateField";
 
 type Copy = {
   close: string;
@@ -56,6 +58,8 @@ type Copy = {
   noHistoryForReason: string;
   adjustmentReasonLabels: Record<InventoryAdjustmentReason, string>;
   historyColDate: string;
+  /** `{date}` is filled in; said of a movement entered on another day than it happened (#788). */
+  historyEntered: string;
   historyColAuthor: string;
   historyColExchangeRate: string;
   historyRateManual: string;
@@ -85,6 +89,7 @@ export function PartMovementHistoryDialog({
   copy: Copy;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const { dateFormat } = useDateFormatPrefs();
   // Only the adjustments made for this reason (#416); "" shows every movement.
   const [reasonFilter, setReasonFilter] = useState<InventoryAdjustmentReason | "">("");
 
@@ -255,16 +260,26 @@ export function PartMovementHistoryDialog({
             <span className="text-[var(--color-text-placeholder)]">{info.getValue() || null}</span>
           )
         }),
-        columnHelper.accessor("createdAt", {
+        columnHelper.accessor("occurredAt", {
           id: "date",
           header: () => copy.historyColDate,
           enableSorting: true,
           sortingFn: (rowA, rowB) =>
-            new Date(rowA.original.createdAt).getTime() -
-            new Date(rowB.original.createdAt).getTime(),
-          cell: (info) => (
-            <DateDisplay value={info.getValue()} className="whitespace-nowrap text-[var(--color-text-secondary)]" />
-          )
+            new Date(rowA.original.occurredAt).getTime() - new Date(rowB.original.occurredAt).getTime() ||
+            new Date(rowA.original.createdAt).getTime() - new Date(rowB.original.createdAt).getTime(),
+          cell: (info) => {
+            const { createdAt } = info.row.original;
+            return (
+              <span className="text-[var(--color-text-secondary)]">
+                <DateDisplay value={info.getValue()} className="whitespace-nowrap" />
+                {isSameLocalDay(info.getValue(), createdAt) ? null : (
+                  <span className="block text-xs text-[var(--color-text-placeholder)]">
+                    {copy.historyEntered.replace("{date}", formatDate(new Date(createdAt), dateFormat))}
+                  </span>
+                )}
+              </span>
+            );
+          }
         }),
         columnHelper.accessor((row) => row.authorName ?? "", {
           id: "author",
@@ -338,6 +353,8 @@ export function PartMovementHistoryDialog({
         copy.historyCostFromAverage,
         copy.historyColNote,
         copy.historyColDate,
+        copy.historyEntered,
+        dateFormat,
         copy.historyColAuthor,
         copy.historyColExchangeRate,
         copy.historyRateManual,

@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
+import { GET as listMovements } from "../../src/app/api/v1/inventory/entries/route";
 import { POST as addCost } from "../../src/app/api/v1/purchase-orders/[orderId]/additional-costs/route";
 import { PATCH as updateCost } from "../../src/app/api/v1/purchase-orders/[orderId]/additional-costs/[costId]/route";
 import { POST as addItems } from "../../src/app/api/v1/purchase-orders/[orderId]/items/batch/route";
 import { POST as addItem } from "../../src/app/api/v1/purchase-orders/[orderId]/items/route";
 import { PATCH as updateItem } from "../../src/app/api/v1/purchase-orders/[orderId]/items/[itemId]/route";
+import { POST as receive } from "../../src/app/api/v1/purchase-orders/[orderId]/receive/route";
 import { GET as getOrder, PATCH as updateOrder } from "../../src/app/api/v1/purchase-orders/[orderId]/route";
 import { errorStatusForCode } from "../../src/server/api/errorStatus";
 import { bearer } from "./apiFixtures";
@@ -24,6 +26,8 @@ export type Item = {
   lineGrossValue: string | null;
 };
 export type Order = {
+  status: string;
+  receipts: Array<{ id: string; receivedAt: string; createdAt: string }>;
   items: Item[];
   additionalCosts: Array<{ id: string; amount: string; grossAmount: string | null; entered: unknown }>;
   totalNetValue: string | null;
@@ -33,6 +37,10 @@ export type Args = Record<string, unknown>;
 type AddedItems = { addedCount: number; itemIds: string[] };
 
 /** The calls the tests make, through one of the two adapters. A refusal is thrown (`RefusedError`). */
+export type MovementPage = {
+  items: Array<{ id: string; entryType: string; quantity: string; occurredAt: string; createdAt: string; exchangeRate: unknown }>;
+  nextCursor: string | null;
+};
 export type Api = {
   addItem(orderId: string, args: Args): Promise<string>;
   addItems(orderId: string, items: Args[]): Promise<AddedItems>;
@@ -40,6 +48,9 @@ export type Api = {
   addCost(orderId: string, args: Args): Promise<string>;
   updateCost(orderId: string, costId: string, args: Args): Promise<void>;
   updateOrder(orderId: string, args: Args): Promise<void>;
+  receive(orderId: string, args: Args): Promise<void>;
+  /** A page of a part's movements, and the cursor of the next one. */
+  movements(partId: string, args?: Record<string, string>): Promise<MovementPage>;
   read(orderId: string): Promise<Order>;
   close(): Promise<void>;
 };
@@ -82,6 +93,14 @@ export async function restApi(token: string): Promise<Api> {
     addCost: async (orderId, args) => (await send<{ costId: string }>(addCost, "POST", { orderId }, args)).costId,
     updateCost: async (orderId, costId, args) => void (await send(updateCost, "PATCH", { orderId, costId }, args)),
     updateOrder: async (orderId, args) => void (await send(updateOrder, "PATCH", { orderId }, args)),
+    receive: async (orderId, args) => void (await send(receive, "POST", { orderId }, args)),
+    movements: async (partId, args = {}) => {
+      const response = await listMovements(
+        new Request(`http://localhost/api/v1/inventory/entries?${new URLSearchParams({ partId, ...args })}`, { headers: bearer(token) }),
+        { params: Promise.resolve({}) } as never
+      );
+      return (await response.json()) as MovementPage;
+    },
     read: (orderId) => send<Order>(getOrder, "GET", { orderId }),
     close: async () => {}
   };
@@ -112,6 +131,9 @@ export async function mcpApi(token: string): Promise<Api> {
     addCost: async (orderId, args) => (await call<{ costId: string }>("add_purchase_order_cost", { orderId, ...args })).costId,
     updateCost: async (orderId, costId, args) => void (await call("update_purchase_order_cost", { orderId, costId, ...args })),
     updateOrder: async (orderId, args) => void (await call("update_purchase_order", { orderId, ...args })),
+    receive: async (orderId, args) => void (await call("receive_purchase_order_items", { orderId, ...args })),
+    movements: (partId, { pageSize, ...args } = {}) =>
+      call<MovementPage>("list_inventory_entries", { partId, ...args, ...(pageSize ? { pageSize: Number(pageSize) } : {}) }),
     read: (orderId) => call<Order>("get_purchase_order", { orderId }),
     close: () => client.close()
   };

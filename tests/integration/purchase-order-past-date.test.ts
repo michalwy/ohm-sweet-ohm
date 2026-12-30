@@ -9,7 +9,6 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { POST as markOrderedRoute } from "../../src/app/api/v1/purchase-orders/[orderId]/mark-ordered/route";
-import { auth } from "../../src/server/auth/auth";
 import { calendarDay, saveManualExchangeRate } from "../../src/server/currency/exchangeRates";
 import { markOrderedForWorkspace } from "../../src/server/purchase-orders/purchaseOrderActions";
 import {
@@ -26,6 +25,7 @@ import {
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 import { runInRequest } from "./isolation/requestScope";
 import { prisma } from "./ownerPrisma";
+import { signInAsOwner } from "./signedInOwner";
 
 /**
  * Orders entered long after they were placed (#787): marking takes the day, and a foreign-currency
@@ -104,30 +104,15 @@ type Mark = (orderId: string, input: { orderedAt?: string; timeZone?: string }) 
 /** The three ways to mark an order as ordered; each answers with the error code, or null. */
 const CALLERS: Record<string, (f: Fixture) => Promise<{ mark: Mark; close?: () => Promise<void> }>> = {
   "the app's action": async (f) => {
-    const password = "past-order-password";
-    const email = `past-order-${uniqueSuffix()}@example.test`;
-    const previous = process.env.OSO_AUTH_ALLOW_SIGN_UP;
-    process.env.OSO_AUTH_ALLOW_SIGN_UP = "1";
-    try {
-      const { user } = await auth.api.signUpEmail({ body: { name: "Past Order", email, password } });
-      const signedIn = await auth.api.signInEmail({ body: { email, password }, returnHeaders: true });
-      const role = await prisma.role.findFirstOrThrow({ where: { workspaceId: f.workspaceId, name: "owner" } });
-      await prisma.workspaceMember.create({
-        data: { workspaceId: f.workspaceId, userId: user.id, roles: { create: [{ roleId: role.id }] } }
-      });
-      const cookie = (signedIn.headers.get("set-cookie") ?? "").split(";")[0]!;
-      return {
-        mark: async (orderId, input) => {
-          const result = await runInRequest(cookie, () =>
-            markOrderedForWorkspace({ workspaceSlug: f.workspace.slug, orderId, ...input })
-          );
-          return result.ok ? null : result.error;
-        }
-      };
-    } finally {
-      if (previous === undefined) delete process.env.OSO_AUTH_ALLOW_SIGN_UP;
-      else process.env.OSO_AUTH_ALLOW_SIGN_UP = previous;
-    }
+    const cookie = await signInAsOwner(f.workspaceId);
+    return {
+      mark: async (orderId, input) => {
+        const result = await runInRequest(cookie, () =>
+          markOrderedForWorkspace({ workspaceSlug: f.workspace.slug, orderId, ...input })
+        );
+        return result.ok ? null : result.error;
+      }
+    };
   },
   "the REST API": async (f) => {
     const token = await createTestToken(f.owner.id, f.workspaceId, { access: "read-write" });

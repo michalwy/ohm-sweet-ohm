@@ -76,3 +76,20 @@ export async function getOrderReturns(tx: Prisma.TransactionClient, input: { wor
     }
   });
 }
+
+/**
+ * The order's last delivery that stands, by the day it arrived, whatever the order they were entered in
+ * (#788): when it came, and whether that date was given by hand. Null for an order without one.
+ */
+export async function getLastDelivery(
+  tx: Prisma.TransactionClient,
+  input: { workspaceId: string; orderId: string }
+): Promise<{ date: Date; isDateGiven: boolean } | null> {
+  const receipts = await tx.purchaseOrderReceipt.findMany({
+    where: { workspaceId: input.workspaceId, purchaseOrderId: input.orderId, undoneAt: null },
+    select: { receivedAt: true, createdAt: true }
+  });
+  return receipts
+    .map(({ receivedAt, createdAt }) => ({ date: receivedAt ?? createdAt, isDateGiven: receivedAt !== null }))
+    .reduce<{ date: Date; isDateGiven: boolean } | null>((last, next) => (last && last.date >= next.date ? last : next), null);
+}

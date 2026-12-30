@@ -2,14 +2,17 @@
 
 import { useState } from "react";
 
-import { DateDisplay } from "@/app/date-display";
+import { DateDisplay, useDateFormat } from "@/app/date-display";
 import { UndoDialog, type UndoCopy } from "@/app/purchase-order-undo-dialog";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
+import { isSameLocalDay } from "@/lib/orderDateField";
 import { undoReceiptForWorkspace } from "@/server/purchase-orders/purchaseOrderActions";
 import type { PurchaseOrderItem, PurchaseOrderReceiptRecord } from "@/server/purchase-orders/purchaseOrderMutations";
 
 export type PurchaseOrderReceiptsCopy = {
   heading: string;
+  /** `{date}` is filled in; said of a delivery that was entered on another day than it arrived (#788). */
+  entered: string;
   /** `{quantity}` and `{item}` are filled in. */
   line: string;
   /** `{location}` and `{condition}` are filled in. */
@@ -41,6 +44,7 @@ export function PurchaseOrderReceipts({
   workspaceSlug: string;
 }) {
   const [receiptToUndo, setReceiptToUndo] = useState<PurchaseOrderReceiptRecord | null>(null);
+  const formatDate = useDateFormat();
   const describe = (line: PurchaseOrderReceiptRecord["lines"][number]) => {
     const item = items.find((candidate) => candidate.id === line.itemId);
     return copy.line
@@ -67,7 +71,10 @@ export function PurchaseOrderReceipts({
           <li key={receipt.id}>
             <div className="flex items-center justify-between gap-4">
               <span className="text-xs text-[var(--color-text-muted)]">
-                <DateDisplay value={receipt.createdAt} className="whitespace-nowrap" />
+                <DateDisplay value={receipt.receivedAt} className="whitespace-nowrap" />
+                {isSameLocalDay(receipt.receivedAt, receipt.createdAt)
+                  ? ""
+                  : ` · ${copy.entered.replace("{date}", formatDate(receipt.createdAt))}`}
                 {receipt.authorName ? ` · ${receipt.authorName}` : ""}
               </span>
               {canWrite && !receipt.undoneAt ? (

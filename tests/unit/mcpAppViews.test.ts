@@ -479,7 +479,7 @@ type PurchaseOrderReceive = {
     places?: { choices?: ReceiveLocation[]; defaultLocationId?: string | null }
   ) => ReceiveRow[];
   isOverDelivery: (row: ReceiveRow) => boolean;
-  receiveArguments: (input: { orderId: string; row: ReceiveRow; timeZone?: string; requestId?: string }) =>
+  receiveArguments: (input: { orderId: string; row: ReceiveRow; timeZone?: string; receivedAt?: string; requestId?: string }) =>
     | { ok: true; arguments: Record<string, unknown> }
     | { ok: false; error: string };
   isPurchaseOrder: (value: unknown) => boolean;
@@ -609,6 +609,16 @@ describe("MCP App purchase order receiving view (#356)", () => {
     }
 
     assert.deepEqual(plain(view.receiveArguments({ orderId: "order", row })), { ok: false, error: "Choose a location." });
+
+    // The date field's text is the user's own time; left empty, nothing is sent and it is now (#788).
+    const dated = (receivedAt: string) =>
+      plain(view.receiveArguments({ orderId: "order", row: { ...row, locationId: "drawer" }, receivedAt })) as {
+        ok: boolean;
+        arguments?: { receivedAt?: string };
+      };
+    assert.equal(dated("2024-03-05T10:30").arguments?.receivedAt, new Date(2024, 2, 5, 10, 30).toISOString());
+    assert.equal("receivedAt" in (dated("").arguments ?? {}), false);
+    assert.equal(dated("yesterday").ok, false);
   });
 
   test("more than is open is flagged as an over-delivery, which the tool allows", () => {

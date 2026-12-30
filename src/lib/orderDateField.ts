@@ -26,3 +26,13 @@ export function fromOrderDateFieldValue(value: string): string | null {
   if (Number.isNaN(date.getTime())) return null;
   return date.toISOString();
 }
+
+/** The calendar day (YYYY-MM-DD) of a field text; empty when it has none. */
+export function orderDateFieldDay(value: string): string {
+  return /^(\d{4}-\d{2}-\d{2})T/.exec(value.trim())?.[1] ?? "";
+}
+
+/** Whether two stored instants fall on one day of the user's own calendar. */
+export function isSameLocalDay(a: string | Date, b: string | Date): boolean {
+  return orderDateFieldDay(toOrderDateFieldValue(a)) === orderDateFieldDay(toOrderDateFieldValue(b));
+}

@@ -14,6 +14,7 @@ import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { parseDecimalInput } from "@/server/numbers";
 import { parseNumberValue } from "@/lib/quantityParsing";
 import {
+  assertDay,
   calendarDay,
   dayToDate,
   ExchangeRateUnavailableError,
@@ -51,11 +52,12 @@ import {
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
+import { toMovementDate } from "@/server/inventory/movementDate";
 import { lockPartsInIdOrder, lockStillDivisible } from "@/server/inventory/partLocks";
 import { readStockStates, storeStockState } from "@/server/inventory/stockState";
 import { allocateCosts, getAllocationBase, hasOwnRate } from "@/server/purchase-orders/costAllocation";
 import { bookLateCost, splitLateCost, takeBackLateCost, type LateCostSplit } from "@/server/purchase-orders/lateCosts";
-import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
+import { getItemOutstanding, getLastDelivery, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import { getReplacementCosts, type ReturnedCost } from "@/server/purchase-orders/returnedCosts";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
 import { countUse } from "@/server/telemetry/usage";
@@ -131,6 +133,8 @@ export type PurchaseOrderReturnRecord = {
 /** One delivery received on an order (#713). One received before deliveries were kept is not listed. */
 export type PurchaseOrderReceiptRecord = {
   id: string;
+  /** When it arrived: the date given for it (#788), else when it was entered. */
+  receivedAt: string;
   createdAt: string;
   authorName: string | null;
   /** When it was undone; null while it stands. */
@@ -665,6 +669,7 @@ export async function getPurchaseOrderDetail(
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
+          receivedAt: true,
           createdAt: true,
           undoneAt: true,
           createdByUser: { select: { name: true } },
@@ -858,6 +863,7 @@ export async function getPurchaseOrderDetail(
     })),
     receipts: order.receipts.map((receipt) => ({
       id: receipt.id,
+      receivedAt: (receipt.receivedAt ?? receipt.createdAt).toISOString(),
       createdAt: receipt.createdAt.toISOString(),
       authorName: receipt.createdByUser?.name ?? null,
       undoneAt: receipt.undoneAt?.toISOString() ?? null,
@@ -1614,6 +1620,8 @@ type AdditionalCostInput = {
   currency?: string | null;
   /** The user's time zone: its calendar day gives the rate of a cost that needs one of its own. */
   timeZone?: string | null;
+  /** The day (YYYY-MM-DD) whose rate a cost with one of its own gets instead of today's (#788). */
+  rateDate?: string | null;
 };
 
 /**
@@ -1630,15 +1638,17 @@ export async function addAdditionalCost(input: { workspaceId: string; orderId: s
   if (!label) throw new Error("missing-required-fields");
   const given = parseAdditionalCostAmount(input);
   const taxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
+  const rateDate = parseRateDate(input.rateDate);
 
   // Effective tax rate cascade matches PO items: row override → order default → 0.
   // (Supplier/workspace defaults only pre-fill order.taxRate at PO creation time.)
   const effectiveTaxRate = taxRate ?? order.taxRate ?? NO_TAX;
   const rates = await resolveCostRates(workspaceId, order, {
     currency: parseCurrency(input.currency),
-    day: calendarDay(new Date(), input.timeZone),
+    day: rateDate ?? calendarDay(new Date(), input.timeZone),
     needsOwnRate: isLate
   });
+  if (rateDate && !rates.own) throw new Error("exchange-rate-not-needed");
   const data = { label, taxRate, ...additionalCostFigures(given, effectiveTaxRate, rates) };
 
   return workspaceDb(workspaceId).$transaction(async (tx) => {
@@ -1681,15 +1691,17 @@ export async function updateAdditionalCost(
   if (!label) throw new Error("missing-required-fields");
   const sent = input.keepAmount ? null : parseAdditionalCostAmount(input);
   const taxRate = input.taxRate ? parseTaxRate(input.taxRate) : null;
+  const rateDate = parseRateDate(input.rateDate);
 
   const effectiveTaxRate = taxRate ?? order.taxRate ?? NO_TAX;
   const rates = await resolveCostRates(workspaceId, order, {
     currency: input.currency === undefined ? before.enteredCurrency : parseCurrency(input.currency),
-    day: calendarDay(new Date(), input.timeZone),
+    day: rateDate ?? calendarDay(new Date(), input.timeZone),
     needsOwnRate: false,
-    // A cost keeps the rate of the day it was entered on.
-    known: before
+    // A cost keeps the rate it was entered at, unless another day is asked for.
+    known: rateDate ? undefined : before
   });
+  if (rateDate && !rates.own) throw new Error("exchange-rate-not-needed");
 
   await workspaceDb(workspaceId).$transaction(async (tx) => {
     const locked = await lockAdditionalCostsForChange(tx, workspaceId, orderId, order, { costId });
@@ -2089,6 +2101,11 @@ export async function receiveItems(input: {
   items: ReceiveItemInput[];
   /** The receiver's time zone: its calendar day is the receipt's day, whose rate applies (#411). */
   timeZone?: string | null;
+  /**
+   * When the delivery arrived, for one entered afterwards (#788); now when left out. Its day in
+   * `timeZone` is the receipt's day. The average costs change from now on, whatever the date.
+   */
+  receivedAt?: Date | null;
   /** A rate typed by hand for this receipt: 1 of the order's currency in the primary one (#411). */
   exchangeRate?: string | null;
   /**
@@ -2120,7 +2137,14 @@ export async function receiveItems(input: {
   // rate for that day — the receipt's own rate when one is typed, else the workspace's manual rate,
   // else the provider's — is looked up here, before the transaction, which never fetches. A cost
   // that needs a rate nobody could give fails the whole receipt with exchange-rate-unavailable.
-  const receiptDay = calendarDay(new Date(), input.timeZone);
+  const now = new Date();
+  const receivedAt = toMovementDate(input.receivedAt, {
+    now,
+    timeZone: input.timeZone,
+    futureCode: "invalid-received-date-in-future"
+  });
+  const receiptDay = calendarDay(receivedAt ?? now, input.timeZone);
+  if (receivedAt) assertNotBeforeOrder(order, receivedAt, receiptDay);
   const override = input.exchangeRate ? parsePositiveRate(input.exchangeRate) : null;
   const orderCurrency = order.currency ?? primaryCurrency;
   if (override && orderCurrency === primaryCurrency) {
@@ -2154,6 +2178,7 @@ export async function receiveItems(input: {
   const result = await bookOnce(onceKey, async (tx) => {
     const orderPricing = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderReceivable(orderPricing.status);
+    if (receivedAt) assertNotBeforeOrder(orderPricing, receivedAt, receiptDay);
     await lockOrderParts(tx, input.workspaceId, input.orderId);
 
     const additionalCostRows = await tx.purchaseOrderAdditionalCost.findMany({
@@ -2235,6 +2260,7 @@ export async function receiveItems(input: {
     // The delivery itself, with what its parts hold and cost before it, so it can be undone (#713).
     const receiptId = await recordReceipt(tx, {
       ...input,
+      receivedAt,
       partIds: receipts.flatMap(({ orderItem }) => orderItem.partId ?? [])
     });
     bookedReceiptId = receiptId;
@@ -2340,6 +2366,7 @@ export async function receiveItems(input: {
     const entryIds = await receiveQuantitiesWithinTx(tx, {
       workspaceId: input.workspaceId,
       createdByUserId: input.createdByUserId,
+      occurredAt: receivedAt,
       receipts: movements
     });
     const entryIdOf = new Map(movements.map((movement, index) => [movement, entryIds[index]!]));
@@ -2373,9 +2400,10 @@ export async function receiveItems(input: {
 
     if (allReceived) {
       const closedShort = allOrderItems.some((item) => !item.undeliveredQuantity.isZero());
+      const last = await getLastDelivery(tx, input);
       await tx.purchaseOrder.update({
         where: { id: input.orderId },
-        data: { status: closedShort ? "CLOSED" : "RECEIVED", receivedAt: new Date() }
+        data: { status: closedShort ? "CLOSED" : "RECEIVED", receivedAt: last?.date ?? now }
       });
     }
 
@@ -2441,14 +2469,15 @@ async function countReceived(
 /** Writes a delivery down before it is booked (ADR 0052), and answers its id. */
 async function recordReceipt(
   tx: Prisma.TransactionClient,
-  input: { workspaceId: string; orderId: string; createdByUserId: string; partIds: string[] }
+  input: { workspaceId: string; orderId: string; createdByUserId: string; receivedAt: Date | null; partIds: string[] }
 ): Promise<string> {
   const states = await readStockStates(tx, input);
   const receipt = await tx.purchaseOrderReceipt.create({
     data: {
       workspaceId: input.workspaceId,
       purchaseOrderId: input.orderId,
-      createdByUserId: input.createdByUserId
+      createdByUserId: input.createdByUserId,
+      receivedAt: input.receivedAt
     },
     select: { id: true }
   });
@@ -2511,6 +2540,8 @@ function splitReceipt(
  * delivered leaves On order, nothing more can be received, and the order is CLOSED with what it
  * delivered. That includes replacements that never came: their returns stop waiting for them (#423).
  * An order with nothing received is cancelled instead (`cancelOrder`).
+ *
+ * It is received today, or on the day of its last delivery where that was given by hand (#788).
  */
 export async function closeOrder(input: { workspaceId: string; orderId: string }) {
   await workspaceDb(input.workspaceId).$transaction(async (tx) => {
@@ -2545,9 +2576,10 @@ export async function closeOrder(input: { workspaceId: string; orderId: string }
       });
     }
 
+    const last = await getLastDelivery(tx, input);
     await tx.purchaseOrder.update({
       where: { id: input.orderId },
-      data: { status: "CLOSED", receivedAt: new Date() }
+      data: { status: "CLOSED", receivedAt: last?.isDateGiven ? last.date : new Date() }
     });
   });
 }
@@ -3067,8 +3099,8 @@ type CostRates = {
 
 /**
  * A cost in the order's currency is priced at the order's rate, as its items are. One in another
- * currency, or one added after a receipt (`needsOwnRate`), gets the rate of the day it is entered on
- * and keeps it (#714). One in another currency needs the order's rate on a draft too: without it, what
+ * currency, or one added after a receipt (`needsOwnRate`), gets the rate of the day it is entered on,
+ * or of the day given for it (#788), and keeps it (#714). One in another currency needs the order's rate on a draft too: without it, what
  * it is in the order's currency is not known. Never called inside a transaction (`resolvePrimaryRate`).
  */
 async function resolveCostRates(
@@ -3497,6 +3529,24 @@ function assertOrderDate(orderedAt: Date | null): Date {
   if (Number.isNaN(orderedAt.getTime())) throw new Error("invalid-date");
   if (orderedAt.getTime() > Date.now() + 14 * 60 * 60 * 1000) throw new Error("invalid-order-date-in-future");
   return orderedAt;
+}
+
+/** A delivery does not come before its order was placed (#788): neither by the day nor by the moment. */
+function assertNotBeforeOrder(order: { orderedAt: Date | null; rateDay: Date | null }, receivedAt: Date, day: string) {
+  if (order.orderedAt && receivedAt < order.orderedAt && day < orderRateDay(order)) {
+    throw new Error("invalid-received-date-before-order");
+  }
+}
+
+/**
+ * The day whose rate converts an additional cost with a rate of its own (#788). Not in the future; a day
+ * that is today somewhere is accepted, as for an order date.
+ */
+function parseRateDate(rateDate: string | null | undefined): string | null {
+  if (!rateDate) return null;
+  assertDay(rateDate);
+  if (rateDate > calendarDay(new Date(Date.now() + 14 * 60 * 60 * 1000))) throw new Error("invalid-rate-date-in-future");
+  return rateDate;
 }
 
 function parseTaxRate(rawValue: string) {
