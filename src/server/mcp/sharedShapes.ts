@@ -59,8 +59,8 @@ import {
  * the `tools/list` answer. A tool's schema must stand alone: MCP lets a schema `$ref` only its own
  * `$defs`, and forbids a client to fetch a `$ref` that points elsewhere (revision 2026-07-28,
  * "`$ref` Resolution"). So a shape listed here is written in full in the output schema of the
- * tool that names it, `describedBy`; any other tool's output schema has, in its place, an object
- * whose description points to that tool. What a tool returns does not change: the service still
+ * tool that names it, `describedBy`; any other tool's output schema has, in its place, a schema of
+ * the same type whose description points to that tool. What a tool returns does not change: the service still
  * checks its result against the full zod schema (`executeOperation`), and REST's OpenAPI document
  * is untouched.
  *
@@ -69,9 +69,9 @@ import {
  * and keeps. A shape that a tool changes (picks or extends) is a different schema and stays inline.
  *
  * Add a shape here when the size budget test (`tests/unit/mcpToolListBudget.test.ts`) reports it
- * repeated across tools. Only an object can be a shared shape: a reference is an object schema, and
- * MCP clients check a result against the output schema, so an array or a string referred to this
- * way would fail them.
+ * repeated across tools. A reference keeps the shape's `type`, because MCP clients check a result
+ * against the output schema (#773: a list referred to as an object made them refuse the answer);
+ * `tests/unit/mcpToolOutputSchemas.test.ts` checks that for every tool.
  */
 export type SharedShape = {
   /** What the shape is, as the reference's description names it: "A purchase order". */
@@ -302,7 +302,7 @@ export function compactOutputSchema(
       references.push({ pointer, shape });
 
       return {
-        type: "object",
+        type: node.type,
         description: referenceDescription(
           shape,
           typeof node.description === "string" ? node.description : undefined

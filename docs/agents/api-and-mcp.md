@@ -148,6 +148,8 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    `mcpToolListBudget.test.ts` reports it, and a smaller one may be when the list needs the room. Do
    not try `$ref`s instead: MCP allows only a schema's own `$defs`, and those made the list larger.
    What a tool returns is still checked against the full zod schema, and REST's OpenAPI is untouched.
+   A client checks it against the shortened one, so shortening may only leave things out, never say
+   something else (#773, `mcpToolOutputSchemas.test.ts`).
    **Every description is paid for in every conversation**, so write what the schema does not say
    (#691): not the enum's values, the `format`, a numeric bound or a `pattern` again, nor what the
    field's name says (`"From list_attributes."` on `attributeId`, not "The attribute's id, from …").

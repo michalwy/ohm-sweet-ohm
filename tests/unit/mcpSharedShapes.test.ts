@@ -133,7 +133,8 @@ describe("MCP shared output shapes (#347)", async () => {
           shapeKey(getOperationJsonSchemas({ input: shape.schema, output: shape.schema }).output as JsonObject),
           `${operation.name} ${pointer} is ${shape.noun}`
         );
-        assert.equal(reference.type, "object");
+        assert.ok(original.type, `${operation.name} ${pointer} has a type`);
+        assert.equal(reference.type, original.type);
         assert.ok(
           typeof original.description !== "string" ||
             (reference.description as string).startsWith(original.description),
