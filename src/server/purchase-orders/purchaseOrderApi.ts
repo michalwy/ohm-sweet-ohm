@@ -299,7 +299,8 @@ export const addAdditionalCostImplementation = implementOperation(
       grossAmount: input.grossAmount,
       taxRate: input.taxRate,
       currency: input.currency,
-      timeZone: input.timeZone
+      timeZone: input.timeZone,
+      rateDate: input.rateDate
     });
 
     return { costId: cost.id, purchaseOrder: await readPurchaseOrder(actor, input.orderId) };
@@ -327,7 +328,8 @@ export const updateAdditionalCostImplementation = implementOperation(
       grossAmount: input.grossAmount,
       keepAmount: input.amount === undefined && !sentGross,
       taxRate: input.taxRate === undefined ? current.taxRate : input.taxRate,
-      currency: input.currency
+      currency: input.currency,
+      rateDate: input.rateDate
     });
 
     return readPurchaseOrder(actor, input.orderId);
@@ -371,6 +373,7 @@ export const receivePurchaseOrderItemsImplementation = implementOperation(
       createdByUserId: actor.user.id,
       items: input.items,
       timeZone: input.timeZone,
+      receivedAt: input.receivedAt ? new Date(input.receivedAt) : null,
       exchangeRate: input.exchangeRate,
       // Received once per request id (#469).
       once: { requestId, operation: receivePurchaseOrderItemsOperation.name, request }

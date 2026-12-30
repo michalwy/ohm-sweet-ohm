@@ -244,7 +244,10 @@ order receipt or a build's output — sets the average to that cost for all the 
 just the units it brings: 100 on hand without a cost, then 10 bought at 5.00, gives an average of
 5.00 (and a stock value of 550.00), not 0.45. From then on the moving average works as usual.
 
-Issues, transfers and negative adjustments record no cost. The cost is shown in the **Unit cost**
+Issues, transfers and negative adjustments record no cost. Costs go by
+the order in which movements are entered: a delivery received with a [past
+date](purchasing.md#entering-past-purchases) changes the average from now on, and what was used before
+keeps its cost. The cost is shown in the **Unit cost**
 column of the part's [movement history](parts.md), with 2 to 4 decimals as it needs.
 
 Through the API and MCP, an adjustment takes `adjustmentReason` (`LOST`, `DAMAGED`, `FOUND`,

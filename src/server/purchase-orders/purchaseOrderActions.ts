@@ -356,6 +356,7 @@ export async function addAdditionalCostForWorkspace(input: {
   taxRate?: string | null;
   currency?: string | null;
   timeZone?: string | null;
+  rateDate?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
@@ -367,7 +368,8 @@ export async function addAdditionalCostForWorkspace(input: {
       grossAmount: input.grossAmount,
       taxRate: input.taxRate,
       currency: input.currency,
-      timeZone: input.timeZone
+      timeZone: input.timeZone,
+      rateDate: input.rateDate
     });
     return success(null);
   } catch (error) {
@@ -385,6 +387,7 @@ export async function updateAdditionalCostForWorkspace(input: {
   taxRate?: string | null;
   currency?: string | null;
   timeZone?: string | null;
+  rateDate?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
@@ -397,7 +400,8 @@ export async function updateAdditionalCostForWorkspace(input: {
       grossAmount: input.grossAmount,
       taxRate: input.taxRate,
       currency: input.currency,
-      timeZone: input.timeZone
+      timeZone: input.timeZone,
+      rateDate: input.rateDate
     });
     return success(null);
   } catch (error) {
@@ -451,6 +455,8 @@ export async function receiveItemsForWorkspace(input: {
   orderId: string;
   items: ReceiveItemInput[];
   timeZone?: string | null;
+  /** An ISO instant; left out when the window's date was not touched: now (#788). */
+  receivedAt?: string | null;
   exchangeRate?: string | null;
 }): Promise<PurchaseOrderActionResult<{ overDeliveries: OverDelivery[] }>> {
   try {
@@ -462,6 +468,7 @@ export async function receiveItemsForWorkspace(input: {
         createdByUserId: context.user.id,
         items: input.items,
         timeZone: input.timeZone,
+        receivedAt: input.receivedAt ? new Date(input.receivedAt) : null,
         exchangeRate: input.exchangeRate
       })
     );

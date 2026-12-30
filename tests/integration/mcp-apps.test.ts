@@ -911,7 +911,7 @@ type PurchaseOrderReceiveView = {
     order: ReceiveOrder,
     places?: { choices?: ReceiveLocation[]; defaultLocationId?: string | null }
   ) => ReceiveRow[];
-  receiveArguments: (input: { orderId: string; row: ReceiveRow; timeZone?: string; requestId?: string }) =>
+  receiveArguments: (input: { orderId: string; row: ReceiveRow; timeZone?: string; receivedAt?: string; requestId?: string }) =>
     | { ok: true; arguments: Record<string, unknown> }
     | { ok: false; error: string };
 };

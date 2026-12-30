@@ -379,6 +379,7 @@ type Copy = {
   historyAllMovements: string;
   noHistoryForReason: string;
   historyColDate: string;
+  historyEntered: string;
   historyColAuthor: string;
   historyColExchangeRate: string;
   historyRateManual: string;

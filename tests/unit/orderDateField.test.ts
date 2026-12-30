@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
 
-import { fromOrderDateFieldValue, toOrderDateFieldValue } from "../../src/lib/orderDateField";
+import { fromOrderDateFieldValue, isSameLocalDay, orderDateFieldDay, toOrderDateFieldValue } from "../../src/lib/orderDateField";
 
 const originalTimeZone = process.env.TZ;
 
@@ -55,5 +55,13 @@ describe("the order date field (#520)", () => {
       // Filled again from what it stands for, the field reads the same: the dialog sees no change.
       assert.equal(toOrderDateFieldValue(fromOrderDateFieldValue(field)), field, timeZone);
     }
+  });
+
+  test("two moments are on one day by the user's own calendar", () => {
+    setTimeZone("Europe/Warsaw");
+    assert.equal(isSameLocalDay("2026-12-17T22:59:00.000Z", "2026-12-17T01:00:00.000Z"), true);
+    assert.equal(isSameLocalDay("2026-12-17T23:00:00.000Z", "2026-12-17T01:00:00.000Z"), false);
+    assert.equal(orderDateFieldDay("2026-12-17T12:39"), "2026-12-17");
+    assert.equal(orderDateFieldDay(""), "");
   });
 });

@@ -20,6 +20,10 @@ received item becomes a **Receipt** stock movement at a storage location, carryi
    the order date (send `orderedAt` for an earlier one). Do that only when the user confirms.
 4. Ask what arrived, unless the user already said: everything, or which items and how many.
    Partial deliveries are fine; the rest can be received later.
+   When the delivery came on an earlier day, take that day too: send it as `receivedAt`, with the
+   user's `timeZone`. It cannot be in the future or before the order date. It sets the exchange rate
+   and the date in the history; the average cost changes from now on, and what was already used keeps
+   its cost, so enter the oldest delivery first.
 5. Choose a destination location for each part item: the part's default location
    (`partDefaultLocationId` on the item), else the workspace's default location (`get_workspace`),
    else ask the user. `list_locations` gives every location with its full path. The location must

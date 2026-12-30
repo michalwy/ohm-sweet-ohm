@@ -32,6 +32,7 @@ export type QuantityReceipt = Pick<
  * Each receipt is its own movement with its own cost. A part's receipts go into its averages one after
  * the other in the order given, so each starts from what the one before it left, and the averages come
  * out as if the receipts had been booked one by one. Answers the movements' ids, in the same order.
+ * `occurredAt` is when they happened, where that is not now (`movementDate.ts`).
  *
  * The parts are locked (in id order) before anything is read. The whole batch is refused, with the
  * codes a single receipt has, when a part or a location is not usable, a quantity is not above zero or
@@ -39,7 +40,7 @@ export type QuantityReceipt = Pick<
  */
 export async function receiveQuantitiesWithinTx(
   tx: Prisma.TransactionClient,
-  input: { workspaceId: string; createdByUserId: string | null; receipts: QuantityReceipt[] }
+  input: { workspaceId: string; createdByUserId: string | null; occurredAt?: Date | null; receipts: QuantityReceipt[] }
 ): Promise<string[]> {
   const { workspaceId, receipts } = input;
   if (receipts.length === 0) return [];
@@ -90,6 +91,7 @@ export async function receiveQuantitiesWithinTx(
       exchangeRateSource: receipt.exchangeRate?.source ?? null,
       exchangeRateDate: receipt.exchangeRate?.date ?? null,
       purchaseOrderItemId: receipt.purchaseOrderItemId ?? null,
+      occurredAt: input.occurredAt ?? null,
       createdAt
     });
     states.set(

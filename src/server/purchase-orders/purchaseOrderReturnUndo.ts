@@ -5,12 +5,7 @@ import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
 import { createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
 import { loadStockState, takesPiecesOut } from "@/server/inventory/stockState";
 import { getPartEvents, restorePartAverages } from "@/server/purchase-orders/averageReplay";
-import {
-  getItemOutstanding,
-  getOrderReturns,
-  getUndelivered,
-  sumReplacements
-} from "@/server/purchase-orders/orderProgress";
+import { getItemOutstanding, getLastDelivery, getOrderReturns, getUndelivered, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import { lockOrderParts, lockPurchaseOrder } from "@/server/purchase-orders/purchaseOrderMutations";
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 
@@ -186,15 +181,11 @@ async function putOrderBack(tx: Prisma.TransactionClient, order: OrderRef, statu
   if (hasMore) return;
 
   if (!opened || nextOpening) {
-    const last = await tx.purchaseOrderReceipt.findFirst({
-      where: { workspaceId: order.workspaceId, purchaseOrderId: order.orderId, undoneAt: null },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true }
-    });
+    const last = await getLastDelivery(tx, order);
     const closedShort = items.some((item) => !item.undeliveredQuantity.isZero());
     await tx.purchaseOrder.update({
       where: { id: order.orderId },
-      data: { status: closedShort ? "CLOSED" : "RECEIVED", receivedAt: last?.createdAt ?? new Date() }
+      data: { status: closedShort ? "CLOSED" : "RECEIVED", receivedAt: last?.date ?? new Date() }
     });
     return;
   }
