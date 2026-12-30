@@ -618,6 +618,8 @@ describe("supplier price list (#421)", () => {
     });
     const client = new Client({ name: "oso-prices-test", version: "1.0.0" });
     await client.connect(transport);
+    // A client that has the tool list checks each result against the tool's output schema (#773).
+    await client.listTools();
 
     try {
       const set = await client.callTool({
@@ -637,6 +639,7 @@ describe("supplier price list (#421)", () => {
 
       const refreshed = await client.callTool({ name: "refresh_part_prices", arguments: { id: ws.part.id } });
       assert.equal((refreshed.structuredContent as Prices).asked, false, "no DigiKey set up");
+      assert.deepEqual((refreshed.structuredContent as Prices).prices, body.prices);
     } finally {
       await client.close();
     }

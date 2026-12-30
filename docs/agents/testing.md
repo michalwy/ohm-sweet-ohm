@@ -87,7 +87,9 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   record and fails when the whole list (member and administrator tools) passes its budget, or when
   a schema of 1,000 characters or more is written out by two tools. The fix is to describe the
   shape once, in `src/server/mcp/sharedShapes.ts` (`mcpSharedShapes.test.ts` checks that a
-  reference changes nothing else), not to raise the budget. `mcp-result-size.test.ts` checks that
+  reference changes nothing else), not to raise the budget. `mcpToolOutputSchemas.test.ts` (#773)
+  checks on the same record that no shortened output schema is stricter than the operation's own, so
+  that a client never refuses a result the app considers valid. `mcp-result-size.test.ts` checks that
   the page `list_parts` gives an MCP call by default fits Claude's tool result limits.
 - **Performance is asserted by counting queries, never by timing** (#380). A test file that imports
   `tests/integration/queryCounter.ts` **first** runs the app's Prisma client with query events and
