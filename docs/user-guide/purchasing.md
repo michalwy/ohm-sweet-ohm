@@ -140,7 +140,7 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 
 - On an order in **Net** mode the net amounts stay and the gross ones follow.
 - On an order in **Gross** mode the gross amounts stay, because they are what you paid, and the net ones follow. Example: 10 pieces at 12.30 gross on an order without a tax rate are 123.00 net and gross. Set the rate to 23 %: the gross total stays 123.00, the net one becomes 100.00, and the pieces are received at 10.00 each.
-- A line of a Gross order that got a **net** price keeps the net one: a price sent through the REST API or MCP, or carried over from a [shopping list](#estimated-prices-on-the-order) and not typed over since. So does a line that shows a gross price worked out before OSO kept typed ones. Additional costs of a Gross order always keep the gross amount.
+- A line of a Gross order that got a **net** price keeps the net one: a price sent net through the REST API or MCP, or carried over from a [shopping list](#estimated-prices-on-the-order) and not typed over since. So does a line that shows a gross price worked out before OSO kept typed ones. Additional costs of a Gross order always keep the gross amount.
 
 This holds for the order's tax rate, which changes every line and additional cost that takes its rate from the order, and for the rate of a single line or cost, in the app, the REST API and MCP. Lines and costs with a rate of their own are not touched by a change of the order's rate. The order totals follow, in the order currency and in the primary currency. Once anything on the order is received, neither rate can change, so what was received keeps its cost.
 
@@ -149,6 +149,7 @@ This holds for the order's tax rate, which changes every line and additional cos
 - In **Net** mode: enter net price per item; the dialog shows gross as a read-only computed value.
 - In **Gross** mode: enter the gross price per item; OSO stores it as you typed it and works out `net = gross / (1 + taxRate / 100)`. A gross unit price, line total or additional cost of 15.00 reads 15.00 afterwards, and the order's gross total is the sum of those amounts. The net amounts are rounded as everywhere (12.20 at 23 %) and are what costs are based on.
 - The typed gross amount stays when you change something else on the line or the cost, such as a note, and when the tax rate changes. It is replaced when a net price is sent through the REST API or MCP. Lines priced before this was introduced keep the gross amounts they had.
+- The REST API and MCP take gross prices, line totals and additional costs on such an order too, and store them as sent, so an invoice with gross amounts entered by an assistant reads exactly as the invoice does. See [API and MCP](api-and-mcp.md).
 
 **Supplier defaults** — set a default price entry mode, tax rate, currency and platform per supplier organization (under **Organizations**). When you select a supplier in the create-PO dialog, these fields are pre-filled automatically.
 

@@ -78,7 +78,37 @@ async function readPurchaseOrder(actor: WorkspaceActor, orderId: string) {
     throw new Error("purchase-order-not-found");
   }
 
-  return order;
+  return {
+    ...order,
+    // A gross price only where one was given: the app also shows the gross of a net price (#794).
+    items: order.items.map((item) => ({ ...item, unitGrossPrice: item.isPricedGross ? item.unitGrossPrice : null }))
+  };
+}
+
+/**
+ * Whether the amounts sent for an item or a cost are gross. A gross order takes net or gross ones, never
+ * both at once: neither would silently win (#492). A net order takes net ones only, as in the app (#794).
+ */
+function isSentGross(
+  order: { priceEntryMode: "net" | "gross" },
+  net: Array<string | null | undefined>,
+  gross: Array<string | null | undefined>
+): boolean {
+  const isAmount = (value: string | null | undefined) => value !== null && value !== undefined;
+
+  if (!gross.some(isAmount)) {
+    return false;
+  }
+
+  if (order.priceEntryMode !== "gross") {
+    throw new Error("invalid-gross-amount-on-net-order");
+  }
+
+  if (net.some(isAmount)) {
+    throw new Error("invalid-net-and-gross-amounts");
+  }
+
+  return true;
 }
 
 async function readPurchaseOrderItem(actor: WorkspaceActor, orderId: string, itemId: string) {
@@ -89,7 +119,7 @@ async function readPurchaseOrderItem(actor: WorkspaceActor, orderId: string, ite
     throw new Error("purchase-order-item-not-found");
   }
 
-  return item;
+  return { order, item };
 }
 
 /** The net unit price of a line total, as the UI derives it when you type a line total. */
@@ -199,6 +229,7 @@ export const addPurchaseOrderItemImplementation = implementOperation(
   async (actor, input) => {
     // Priced in the order's currency, as the UI's item dialog does.
     const order = await readPurchaseOrder(actor, input.orderId);
+    isSentGross(order, [input.unitPrice, input.lineNetTotal], [input.unitGrossPrice, input.lineGrossTotal]);
     const unitPrice =
       input.unitPrice !== undefined
         ? input.unitPrice
@@ -214,6 +245,8 @@ export const addPurchaseOrderItemImplementation = implementOperation(
       supplierSku: input.supplierSku,
       unitPrice,
       lineNetTotal: input.lineNetTotal,
+      unitGrossPrice: input.unitGrossPrice,
+      lineGrossTotal: input.lineGrossTotal,
       currency: order.currency,
       taxRate: input.taxRate,
       notes: input.notes
@@ -241,15 +274,22 @@ export const addPurchaseOrderItemsImplementation = implementOperation(
 export const updatePurchaseOrderItemImplementation = implementOperation(
   updatePurchaseOrderItemOperation,
   async (actor, input) => {
-    const current = await readPurchaseOrderItem(actor, input.orderId, input.itemId);
+    const { order, item: current } = await readPurchaseOrderItem(actor, input.orderId, input.itemId);
     const quantity = input.quantity ?? current.quantity;
-    // Without a price the item keeps its own, whichever of net and gross it was typed as (#746).
-    const keepPrice =
-      input.unitPrice !== undefined || input.lineNetTotal
-        ? undefined
-        : input.quantity === undefined && input.lineNetTotal === undefined
-          ? "line"
-          : "unit";
+    const sentGross = isSentGross(
+      order,
+      [input.unitPrice, input.lineNetTotal],
+      [input.unitGrossPrice, input.lineGrossTotal]
+    );
+    // Without a price the item keeps its own, whichever of net and gross it was typed as (#746). A null
+    // unit price, net or gross, clears it.
+    const isPriceSent =
+      sentGross || input.unitPrice !== undefined || input.unitGrossPrice !== undefined || Boolean(input.lineNetTotal);
+    const keepPrice = isPriceSent
+      ? undefined
+      : input.quantity === undefined && input.lineNetTotal === undefined && input.lineGrossTotal === undefined
+        ? "line"
+        : "unit";
     const unitPrice =
       input.unitPrice === undefined && input.lineNetTotal
         ? unitPriceFromLineTotal(input.lineNetTotal, quantity)
@@ -264,6 +304,8 @@ export const updatePurchaseOrderItemImplementation = implementOperation(
       supplierSku: input.supplierSku,
       unitPrice,
       lineNetTotal: input.lineNetTotal,
+      unitGrossPrice: input.unitGrossPrice,
+      lineGrossTotal: input.lineGrossTotal,
       keepPrice,
       currency: current.currency,
       taxRate: input.taxRate,
@@ -290,11 +332,13 @@ export const removePurchaseOrderItemImplementation = implementOperation(
 export const addAdditionalCostImplementation = implementOperation(
   addAdditionalCostOperation,
   async (actor, input) => {
+    isSentGross(await readPurchaseOrder(actor, input.orderId), [input.amount], [input.grossAmount]);
     const cost = await addAdditionalCost({
       workspaceId: actor.workspace.id,
       orderId: input.orderId,
       label: input.label,
       amount: input.amount,
+      grossAmount: input.grossAmount,
       taxRate: input.taxRate,
       currency: input.currency,
       timeZone: input.timeZone
@@ -314,13 +358,16 @@ export const updateAdditionalCostImplementation = implementOperation(
       throw new Error("additional-cost-not-found");
     }
 
+    const sentGross = isSentGross(order, [input.amount], [input.grossAmount]);
+
     await updateAdditionalCost({
       workspaceId: actor.workspace.id,
       orderId: input.orderId,
       costId: input.costId,
       label: input.label ?? current.label,
       amount: input.amount,
-      keepAmount: input.amount === undefined,
+      grossAmount: input.grossAmount,
+      keepAmount: input.amount === undefined && !sentGross,
       taxRate: input.taxRate === undefined ? current.taxRate : input.taxRate,
       currency: input.currency
     });

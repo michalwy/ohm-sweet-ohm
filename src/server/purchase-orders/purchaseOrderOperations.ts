@@ -13,10 +13,10 @@ import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
  * (`purchaseOrderMutations.ts`, `exchangeRates.ts`) as the server actions in
  * `purchaseOrderActions.ts`.
  *
- * Money and quantities are decimal strings, so no precision is lost. Prices sent are net, on an order in
- * gross price entry mode too: the mode says how the UI shows and takes prices, and which of the two
- * stays when a tax rate changes (#746). As in the UI, an order's currency is fixed once it exists, and
- * its items are priced in it.
+ * Money and quantities are decimal strings, so no precision is lost. Prices are sent net, or gross on an
+ * order in gross price entry mode, whose gross prices are stored as sent (#607, #794); the mode also
+ * says which of the two stays when a tax rate changes (#746). As in the UI, an order's currency is fixed
+ * once it exists, and its items are priced in it.
  */
 
 const DECIMAL_PATTERN = /^\s*\d+(\.\d+)?\s*$/;
@@ -59,12 +59,12 @@ const quantitySchema = z
 const priceSchema = z
   .string()
   .regex(DECIMAL_PATTERN)
-  .describe("A net amount, e.g. \"0.125\".");
+  .describe("E.g. \"0.125\".");
 
 const taxRateSchema = z
   .string()
   .regex(DECIMAL_PATTERN)
-  .describe("Tax rate in percent, 0 to below 100.");
+  .describe("In percent, 0 to below 100.");
 
 const currencySchema = z
   .string()
@@ -130,6 +130,7 @@ export const purchaseOrderItemSchema = z.object({
   outstandingQuantity: z.string().describe("How many are still to come, replacements included."),
   supplierSku: z.string().nullable().describe("The supplier's catalog number for it."),
   unitPrice: z.string().nullable().describe("Net unit price; null when not priced."),
+  unitGrossPrice: z.string().nullable().describe("Gross unit price as entered; null for a price entered net."),
   priceEstimated: z.boolean().describe("The price is a shopping list's estimate, still to be checked."),
   lineNetValue: z.string().nullable().describe("Net line total."),
   lineGrossValue: z.string().nullable().describe("Gross line total."),
@@ -253,6 +254,13 @@ const itemPriceFields = {
     .describe(
       "Net line total, kept exactly instead of unit price × quantity. Sent without unitPrice, the unit price is derived from it."
     ),
+  unitGrossPrice: priceSchema
+    .nullable()
+    .optional()
+    .describe(
+      "Gross unit price, kept exactly, on a gross order only (invalid-gross-amount-on-net-order) and in place of net ones (invalid-net-and-gross-amounts)."
+    ),
+  lineGrossTotal: priceSchema.nullable().optional().describe("Gross line total, as unitGrossPrice."),
   taxRate: taxRateSchema.nullable().optional().describe("The item's own tax rate; null means the order's."),
   notes: optionalText().optional()
 };
@@ -336,7 +344,7 @@ export const createPurchaseOrderOperation = defineOperation({
       .nullable()
       .optional()
       .describe("The order's currency; it cannot change once the order exists. Items are priced in it."),
-    taxRate: taxRateSchema.nullable().optional().describe("The order's default tax rate, in percent."),
+    taxRate: taxRateSchema.nullable().optional().describe("The order's default tax rate."),
     priceEntryMode: z
       .enum(["net", "gross"])
       .nullable()
@@ -361,7 +369,7 @@ export const updatePurchaseOrderOperation = defineOperation({
     ).optional(),
     supplierOrderNumber: optionalText("The supplier's number for this order.").optional(),
     platform: optionalText("Marketplace it is bought through.").optional(),
-    taxRate: taxRateSchema.nullable().optional().describe("The order's default tax rate, in percent. A change keeps net prices and works gross ones out again; on a gross order it keeps prices typed gross, and the net ones follow."),
+    taxRate: taxRateSchema.nullable().optional().describe("The order's default tax rate. A change keeps net prices and works gross ones out again; on a gross order it keeps prices typed gross, and the net ones follow."),
     orderedAt: z.iso
       .datetime()
       .nullable()
@@ -447,7 +455,10 @@ export const removePurchaseOrderItemOperation = defineOperation({
 
 const additionalCostFields = {
   label: z.string().describe("What it is, e.g. Shipping; must not be empty."),
-  amount: priceSchema.describe("Net amount, more than 0."),
+  amount: priceSchema.optional().describe("Net amount, more than 0."),
+  grossAmount: priceSchema
+    .optional()
+    .describe("Gross amount in place of the net one, kept exactly, on a gross order only (invalid-gross-amount-on-net-order)."),
   taxRate: taxRateSchema.nullable().optional().describe("Its own tax rate; null means the order's."),
   currency: z
     .string()
@@ -477,7 +488,8 @@ export const updateAdditionalCostOperation = defineOperation({
     orderId: orderIdSchema,
     costId: costIdSchema,
     label: additionalCostFields.label.optional(),
-    amount: additionalCostFields.amount.optional(),
+    amount: additionalCostFields.amount,
+    grossAmount: additionalCostFields.grossAmount,
     taxRate: additionalCostFields.taxRate,
     currency: additionalCostFields.currency
   }),

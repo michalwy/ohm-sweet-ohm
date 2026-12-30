@@ -83,6 +83,8 @@ export type PurchaseOrderItem = {
   unitPrice: string | null;
   /** The gross unit price: as typed on a gross order, else worked out from the net one (#607). */
   unitGrossPrice: string | null;
+  /** Whether that gross price was given, and is not worked out (#794). */
+  isPricedGross: boolean;
   /** The price came from a shopping list's estimate and is still to be checked (#712). */
   priceEstimated: boolean;
   lineNetValue: string | null;
@@ -835,6 +837,7 @@ export async function getPurchaseOrderDetail(
       supplierSku: item.supplierSku,
       unitPrice: item.unitPrice?.toString() ?? null,
       unitGrossPrice: formatOptionalUnit(grossUnitPrice(item, item.taxRate ?? order.taxRate ?? NO_TAX)),
+      isPricedGross: typedGrossUnitPrice(item, item.taxRate ?? order.taxRate ?? NO_TAX) !== null,
       priceEstimated: item.priceEstimated,
       lineNetValue: item.lineNetValue?.toFixed(2) ?? null,
       lineGrossValue: item.lineGrossValue?.toFixed(2) ?? null,
