@@ -194,10 +194,8 @@ export default async function ShoppingListsPage({
     notFound();
   }
 
-  const emptyPage = { items: [], nextCursor: null, totalCount: 0, filteredCount: 0 };
-
   const [initialPage, canWrite] = await Promise.all([
-    getShoppingLists(context.workspace.id).catch(() => emptyPage),
+    getShoppingLists(context.workspace.id).catch(() => undefined),
     actorHasPermission(context, "shopping-lists:write")
   ]);
   // Converting items creates or extends a purchase order.

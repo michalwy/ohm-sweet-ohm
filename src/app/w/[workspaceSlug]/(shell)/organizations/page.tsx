@@ -83,13 +83,11 @@ export default async function OrganizationsPage({ params }: OrganizationsPagePro
     notFound();
   }
 
-  const emptyPage = { items: [], nextCursor: null, totalCount: 0, filteredCount: 0 };
-
   const [initialPage, canWrite] = await Promise.all([
     getOrganizationsForWorkspace({
       userId: context.user.id,
       workspaceId: context.workspace.id
-    }).catch(() => emptyPage),
+    }).catch(() => undefined),
     actorHasPermission(context, "organizations:write")
   ]);
 

@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import type { SortingState } from "@tanstack/react-table";
 
+import { useListPages } from "@/app/use-list-pages";
 import { getPartsListPageForWorkspace } from "@/server/parts/listActions";
 import type { PartsListItem } from "@/server/parts/getParts";
 import type { ListPage } from "@/server/pagination";
@@ -16,7 +16,7 @@ export type PartsListQueryOpts = {
   workspaceSlug: string;
   sorting: SortingState;
   filterValues: FilterValues;
-  /** SSR initial page — used as initialData when no filters/sort are active. */
+  /** The first page of the plain list, read by the server. Missing when it could not be read. */
   initialPage?: ListPage<PartsListItem>;
   /** When false the query is disabled (e.g. database unavailable). Defaults to true. */
   enabled?: boolean;
@@ -75,16 +75,28 @@ export function usePartsListQuery({
       sorting,
       pinnedId
     }
-  ] as const;
+  ];
 
-  const partsQuery = useInfiniteQuery({
+  const partsQuery = useListPages({
     queryKey: partsQueryKey,
     enabled,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
+    serverPage: initialPage,
+    isPlainList:
+      !debouncedSearchQuery &&
+      !categoryFilterId &&
+      !debouncedManufacturerFilter &&
+      !locationFilterId &&
+      !stockQuantityFilter &&
+      !lowStockFilter &&
+      !lifecycleFilter &&
+      archivedFilter === "active" &&
+      Object.keys(attributeFilters).length === 0 &&
+      !pinnedId &&
+      sorting.length === 0,
+    readPage: async (cursor) => {
       const result = await getPartsListPageForWorkspace({
         workspaceSlug,
-        cursor: pageParam,
+        cursor,
         searchQuery: debouncedSearchQuery,
         categoryFilterId,
         manufacturerFilter: debouncedManufacturerFilter,
@@ -104,27 +116,7 @@ export function usePartsListQuery({
       }
 
       return result.page;
-    },
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    placeholderData: keepPreviousData,
-    initialData:
-      initialPage &&
-      !debouncedSearchQuery &&
-      !categoryFilterId &&
-      !debouncedManufacturerFilter &&
-      !locationFilterId &&
-      !stockQuantityFilter &&
-      !lowStockFilter &&
-      !lifecycleFilter &&
-      archivedFilter === "active" &&
-      Object.keys(attributeFilters).length === 0 &&
-      !pinnedId &&
-      sorting.length === 0
-        ? {
-            pages: [initialPage],
-            pageParams: [null]
-          }
-        : undefined
+    }
   });
 
   const currentParts = useMemo(

@@ -147,14 +147,11 @@ export default async function BuildsPage({ params, searchParams }: BuildsPagePro
     notFound();
   }
 
-  const emptyPage = { items: [], nextCursor: null, totalCount: 0, filteredCount: 0 };
-
   const [initialPage, canWrite, canWriteShoppingLists] = await Promise.all([
     getBuildsForWorkspace({
       userId: context.user.id,
-      workspaceId: context.workspace.id,
-      pinnedId: resolvedSearchParams?.pinnedId
-    }).catch(() => emptyPage),
+      workspaceId: context.workspace.id
+    }).catch(() => undefined),
     actorHasPermission(context, "builds:write"),
     actorHasPermission(context, "shopping-lists:write")
   ]);

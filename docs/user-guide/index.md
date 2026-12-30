@@ -73,6 +73,10 @@ If you are setting up a new workspace, this sequence usually works best:
   short preview without leaving the page — manufacturer, catalog number and description for a part;
   supplier, status and number of items for a purchase order; name, description and number of items
   for a shopping list. Click the icon to open that record.
+- **What you changed is in every list you open next**: an order made from a shopping list is in the
+  purchase orders at once. A change made elsewhere, by Claude, over the API or by another person, shows
+  when you open the list, or after a moment away when you come back to the window; a list you are looking at
+  does not change by itself.
 
 ## When OSO Is Updated While You Work
 

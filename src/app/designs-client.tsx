@@ -149,7 +149,7 @@ type DesignsClientProps = {
   canWrite: boolean;
   canWriteShoppingLists: boolean;
   copy: Copy;
-  initialPage: ListPage<DesignSummary>;
+  initialPage?: ListPage<DesignSummary>;
   workspaceSlug: string;
 };
 
@@ -324,6 +324,8 @@ export function DesignsClient({
     void queryClient.invalidateQueries({
       queryKey: ["bom-line-items", workspaceSlug, selectedRevisionId]
     });
+    // The shortage analysis beside the lines is made from them.
+    void queryClient.invalidateQueries({ queryKey: ["shortage", workspaceSlug] });
   }
 
   const createLineItemMutation = useMutation({

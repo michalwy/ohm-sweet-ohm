@@ -183,7 +183,7 @@ type BuildsClientProps = {
   canWrite: boolean;
   canWriteShoppingLists: boolean;
   copy: BuildsCopy;
-  initialPage: ListPage<BuildSummary>;
+  initialPage?: ListPage<BuildSummary>;
   workspaceSlug: string;
   initialSelectedBuildId?: string;
   initialPinnedBuildId?: string;

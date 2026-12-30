@@ -2,9 +2,9 @@
 
 import { useMemo } from "react";
 
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import type { SortingState } from "@tanstack/react-table";
 
+import { useListPages } from "@/app/use-list-pages";
 import { getBuildsPageForWorkspace } from "@/server/builds/buildActions";
 import type { BuildSortBy, BuildState, BuildSummary } from "@/server/builds/builds";
 import type { ListPage } from "@/server/pagination";
@@ -27,13 +27,14 @@ export function useBuildsQuery({ workspaceSlug, initialPage, pinnedId, sorting, 
   const sortBy = sorting?.[0]?.id as BuildSortBy | undefined;
   const sortDir = sorting?.[0] ? (sorting[0].desc ? "desc" : "asc") : undefined;
 
-  const query = useInfiniteQuery({
-    queryKey: ["builds", workspaceSlug, { pinnedId, sortBy, sortDir, search: searchQuery, state: stateFilter, createdAt: createdAtFilter, design: designIdFilter }] as const,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
+  const query = useListPages({
+    queryKey: ["builds", workspaceSlug, { pinnedId, sortBy, sortDir, search: searchQuery, state: stateFilter, createdAt: createdAtFilter, design: designIdFilter }],
+    serverPage: initialPage,
+    isPlainList: !pinnedId && !sortBy && !searchQuery && !stateFilter && !createdAtFilter && !designIdFilter,
+    readPage: async (cursor) => {
       const result = await getBuildsPageForWorkspace({
         workspaceSlug,
-        cursor: pageParam,
+        cursor,
         pinnedId,
         sortBy,
         sortDir,
@@ -44,13 +45,7 @@ export function useBuildsQuery({ workspaceSlug, initialPage, pinnedId, sorting, 
       });
       if (!result.ok) throw new Error(result.error);
       return result.data;
-    },
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    placeholderData: keepPreviousData,
-    initialData:
-      initialPage && !pinnedId && !sortBy && !searchQuery && !stateFilter && !createdAtFilter && !designIdFilter
-        ? { pages: [initialPage], pageParams: [null] }
-        : undefined
+    }
   });
 
   const currentBuilds = useMemo(

@@ -124,6 +124,7 @@ import type { PartBuildAllocationItem, PartProductionBuildItem } from "@/server/
 import { BUILD_STATE_BADGE_CLASS } from "@/app/builds-client";
 import { BuildLink, PartLink, PoLink, SlLink } from "@/app/entity-links";
 import { PartPickerCombobox } from "@/app/part-picker-combobox";
+import { SUPPLIER_ANSWER } from "@/app/list-copies";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { DateDisplay } from "@/app/date-display";
 import { BooleanIndicator } from "@/app/boolean-indicator";
@@ -875,7 +876,7 @@ export function PartsListClient({
     workspaceSlug,
     sorting,
     filterValues,
-    initialPage,
+    initialPage: isDatabaseAvailable ? initialPage : undefined,
     enabled: isDatabaseAvailable && isListConfigurationLoaded,
     initialPinnedId: initialPinnedId
   });
@@ -3129,6 +3130,9 @@ export function PartsListClient({
         onSuccess={(msg) => {
           addToastMessage({ id: getNextToastId(nextToastIdRef), message: msg });
           setPartForPODialog(null);
+          // The order counts in the part's planned quantity.
+          queryClient.invalidateQueries({ queryKey: ["parts-list", workspaceSlug] });
+          queryClient.invalidateQueries({ queryKey: ["part-detail", workspaceSlug] });
           queryClient.invalidateQueries({ queryKey: ["part-po-history", workspaceSlug] });
           queryClient.invalidateQueries({ queryKey: ["draft-pos", workspaceSlug] });
         }}
@@ -3875,6 +3879,7 @@ function PartDetailsFields({
     normalizedCatalogQuery.length >= minSupplierQueryLength;
   const digiKeyResultsQuery = useInfiniteQuery({
     queryKey: ["digikey-search", workspaceSlug, normalizedCatalogQuery],
+    meta: SUPPLIER_ANSWER,
     enabled: shouldSearchDigiKey,
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>

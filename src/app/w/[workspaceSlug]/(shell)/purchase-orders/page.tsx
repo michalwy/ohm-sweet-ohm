@@ -400,10 +400,8 @@ export default async function PurchaseOrdersPage({ params, searchParams }: Purch
     notFound();
   }
 
-  const emptyPage = { items: [], nextCursor: null, totalCount: 0, filteredCount: 0 };
-
   const [initialPage, locations, canWrite] = await Promise.all([
-    getPurchaseOrders(context.workspace.id).catch(() => emptyPage),
+    getPurchaseOrders(context.workspace.id).catch(() => undefined),
     getStorageLocations(context.workspace.id).catch(() => []),
     actorHasPermission(context, "purchase-orders:write")
   ]);

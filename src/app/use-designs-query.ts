@@ -2,9 +2,9 @@
 
 import { useMemo } from "react";
 
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import type { SortingState } from "@tanstack/react-table";
 
+import { useListPages } from "@/app/use-list-pages";
 import { getDesignsPageForWorkspace } from "@/server/designs/designActions";
 import type { DesignSortBy, DesignSummary } from "@/server/designs/designs";
 import type { ListPage } from "@/server/pagination";
@@ -32,13 +32,14 @@ export function useDesignsQuery({ workspaceSlug, initialPage, sorting, searchQue
     : "name";
   const sortDir = activeSort?.desc ? "desc" : "asc";
 
-  const query = useInfiniteQuery({
-    queryKey: ["designs", workspaceSlug, { sorting, search: searchQuery, createdAt: createdAtFilter }] as const,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
+  const query = useListPages({
+    queryKey: ["designs", workspaceSlug, { sorting, search: searchQuery, createdAt: createdAtFilter }],
+    serverPage: initialPage,
+    isPlainList: sorting.length === 0 && !searchQuery && !createdAtFilter,
+    readPage: async (cursor) => {
       const result = await getDesignsPageForWorkspace({
         workspaceSlug,
-        cursor: pageParam,
+        cursor,
         sortBy,
         sortDir,
         searchQuery,
@@ -46,13 +47,7 @@ export function useDesignsQuery({ workspaceSlug, initialPage, sorting, searchQue
       });
       if (!result.ok) throw new Error(result.error);
       return result.data;
-    },
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    placeholderData: keepPreviousData,
-    initialData:
-      sorting.length === 0 && !searchQuery && !createdAtFilter && initialPage
-        ? { pages: [initialPage], pageParams: [null] }
-        : undefined
+    }
   });
 
   const currentDesigns = useMemo(
