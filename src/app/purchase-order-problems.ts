@@ -85,7 +85,7 @@ export function describeOrderProblem(
 function describeChange(form: OrderForm, line: string | null, field: string): string {
   const { stored } = storedText(form, line, field);
   const value =
-    field === "supplierId" ? form.stored.supplierName : field === "orderedAt" ? stored.replace("T", " ") : stored;
+    field === "supplierId" ? (form.stored?.supplierName ?? stored) : field === "orderedAt" ? stored.replace("T", " ") : stored;
   return recordEditCopy.changedMeanwhile.replace("{value}", () => value || recordEditCopy.emptyValue);
 }
 

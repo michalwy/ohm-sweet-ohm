@@ -107,7 +107,6 @@ const copy = {
   taxRate: "Tax rate (%)",
   taxRateShort: "Tax %",
   taxRatePlaceholder: "0",
-  taxRateHelp: "Applied to all items unless overridden per item",
   grossUnitPrice: "Gross unit price",
   grossLineTotal: "Gross line total",
   addMultipleItems: "Add multiple items",

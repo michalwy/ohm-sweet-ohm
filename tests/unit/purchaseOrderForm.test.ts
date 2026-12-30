@@ -5,6 +5,9 @@ import {
   addCost,
   addItem,
   addParts,
+  fillDefaults,
+  fillSupplierDefaults,
+  newOrderForm,
   openOrderForm,
   orderFormTotals,
   placeRefusals,
@@ -13,11 +16,13 @@ import {
   setCostField,
   setItemField,
   setOrderField,
+  setOrderSupplier,
   shownItemTexts,
   storedText,
   type CostField,
   type ItemField,
-  type OrderForm
+  type OrderForm,
+  type SupplierDefaults
 } from "@/lib/purchaseOrderForm";
 import { keepLine, removeLine, withoutProblemsAt } from "@/lib/recordEdit";
 
@@ -38,6 +43,10 @@ const item = (form: OrderForm, key = "item-1") => {
   const line = form.items.find((candidate) => candidate.key === key);
   assert.ok(line, key);
   return line;
+};
+const changeOf = ({ order }: ReturnType<typeof readOrderForm>["input"]) => {
+  assert.ok("id" in order);
+  return order.change;
 };
 const newPart = { id: "part-9", catalogNumber: "LM358", manufacturerName: "TI", description: "Op-amp" };
 
@@ -87,8 +96,8 @@ describe("what a save sends", () => {
     form = typeCost(form, "cost-1", { label: "Courier" });
     const { input } = readOrderForm(form);
 
-    assert.deepEqual(input.order.change?.set, { supplierOrderNumber: null, taxRate: "8" });
-    assert.equal(input.order.change?.seen.supplierOrderNumber, "ZS/88123");
+    assert.deepEqual(changeOf(input)?.set, { supplierOrderNumber: null, taxRate: "8" });
+    assert.equal(changeOf(input)?.seen.supplierOrderNumber, "ZS/88123");
     assert.deepEqual(input.items.changed?.map(({ id, set }) => [id, set]), [["item-1", { supplierSku: "SKU-9" }]]);
     assert.equal(input.items.changed?.[0]?.seen.unitGrossPrice, "1.35");
     assert.deepEqual(input.costs.changed?.map(({ id, set }) => [id, set]), [["cost-1", { label: "Courier" }]]);
@@ -167,7 +176,7 @@ describe("what a save sends", () => {
   test("an ordered order needs its date", () => {
     const ordered = open({ ...draft, status: "ORDERED", orderedAt: "2026-12-02T10:00:00.000Z" });
     const moved = readOrderForm(setOrderField(ordered, "orderedAt", "2026-12-03T10:00"));
-    assert.equal(moved.input.order.change?.set.orderedAt, new Date(2026, 11, 3, 10).toISOString());
+    assert.equal(changeOf(moved.input)?.set.orderedAt, new Date(2026, 11, 3, 10).toISOString());
     assert.deepEqual(readOrderForm(setOrderField(ordered, "orderedAt", "")).problems, [
       { line: null, fields: ["orderedAt"], code: "order-date-required" }
     ]);
@@ -290,7 +299,7 @@ describe("a refused save", () => {
     assert.deepEqual(storedText(rebased, "item-1", "quantity"), { isChanged: true, stored: "30" });
     assert.deepEqual(storedText(rebased, null, "platform"), { isChanged: false, stored: "eBay" });
     const { input } = readOrderForm(rebased);
-    assert.equal(input.order.change?.seen.notes, "Theirs.");
+    assert.equal(changeOf(input)?.seen.notes, "Theirs.");
     assert.equal(input.items.changed?.[0]?.seen.quantity, "30");
   });
 
@@ -301,5 +310,85 @@ describe("a refused save", () => {
     assert.equal(count, 1);
     assert.equal(input.items.added?.[0]?.supplierSku, "SKU-9");
     assert.equal(input.items.added?.[0]?.partId, "part-1");
+  });
+});
+
+describe("a new order", () => {
+  const workspace = { primaryCurrency: "PLN", priceEntryMode: "net", taxRate: "23" } as const;
+  const silent = { currency: null, defaultPriceEntryMode: null, defaultTaxRate: null, defaultPlatform: null };
+  const tme = { currency: "EUR", defaultPriceEntryMode: "gross", defaultTaxRate: "8", defaultPlatform: "Allegro" };
+  const choose = (form: OrderForm, supplier: SupplierDefaults, isAdded = false) =>
+    fillSupplierDefaults(setOrderSupplier(form, { id: "supplier-1", name: "TME" }), supplier, workspace, isAdded);
+  const defaultsOf = ({ text }: OrderForm) => [text.currency, text.priceEntryMode, text.taxRate, text.platform];
+
+  test("opens empty with the workspace's defaults, which are no change, and needs a supplier", () => {
+    const form = fillDefaults(newOrderForm(workspace), { orderNumber: "PO-2026-007" });
+    assert.deepEqual(defaultsOf(form), ["PLN", "net", "23", ""]);
+    const { count, problems } = readOrderForm(form);
+    assert.equal(count, 0);
+    assert.deepEqual(problems, [{ line: null, fields: ["supplierId"], code: "supplier-required" }]);
+    // The supplier is the one thing that was typed; its defaults come with it.
+    assert.equal(readOrderForm(choose(form, tme)).count, 1);
+  });
+
+  test("a supplier fills in its defaults, or the workspace's again, also with items typed already", () => {
+    const added = addItem(newOrderForm(workspace), newPart);
+    const typed = typeItem(added.form, added.key, { quantity: "4", unitPrice: "2.50" });
+    const form = choose(typed, tme);
+    assert.deepEqual(defaultsOf(form), ["EUR", "gross", "8", "Allegro"]);
+    assert.deepEqual(item(form, added.key).text, item(typed, added.key).text);
+    assert.deepEqual(orderFormTotals(form), { net: "9.26", gross: "10.00", costsLeftOut: 0 });
+    assert.deepEqual(defaultsOf(choose(form, silent)), ["PLN", "net", "23", ""]);
+  });
+
+  test("what was typed by hand stays, also when it is the same as a default was", () => {
+    let form = choose(newOrderForm(workspace), tme);
+    for (const [field, value] of [["currency", "USD"], ["priceEntryMode", "net"], ["taxRate", "8"], ["platform", "eBay"]] as const) {
+      form = setOrderField(form, field, value);
+    }
+    assert.deepEqual(defaultsOf(choose(form, tme)), ["USD", "net", "8", "eBay"]);
+    assert.deepEqual(defaultsOf(choose(form, silent)), ["USD", "net", "8", "eBay"]);
+    // Emptied, it is typed no more.
+    assert.equal(choose(setOrderField(form, "platform", ""), tme).text.platform, "Allegro");
+    assert.equal(fillDefaults(setOrderField(form, "orderNumber", "A-1"), { orderNumber: "PO-2026-007" }).text.orderNumber, "A-1");
+  });
+
+  test("a supplier added just now changes only what it has a default for", () => {
+    const before = choose(newOrderForm(workspace), tme);
+    assert.deepEqual(defaultsOf(choose(before, silent, true)), ["EUR", "gross", "8", ""]);
+    assert.deepEqual(defaultsOf(choose(before, { ...silent, currency: "USD" }, true)), ["USD", "gross", "8", ""]);
+  });
+
+  test("a cost in the order's currency stays in it, one in another keeps its own", () => {
+    const one = addCost(newOrderForm(workspace));
+    const two = addCost(one.form);
+    const form = choose(typeCost(two.form, two.key, { currency: "USD", rateDate: "2026-12-20" }), tme);
+    assert.deepEqual(form.costs.map(({ text }) => [text.currency, text.rateDate]), [["EUR", ""], ["USD", "2026-12-20"]]);
+    assert.deepEqual(setOrderField(form, "currency", "USD").costs.map(({ text }) => [text.currency, text.rateDate]), [["USD", ""], ["USD", ""]]);
+  });
+
+  test("is sent whole, and the number it was shown is left to the save", () => {
+    let form = fillDefaults(choose(newOrderForm(workspace), tme), { orderNumber: "PO-2026-007" });
+    form = setOrderField(setOrderField(form, "supplierOrderNumber", " S-9 "), "currency", "");
+    const added = addItem(form, newPart);
+    const { input, problems, places } = readOrderForm(typeItem(added.form, added.key, { unitPrice: "2" }));
+    assert.deepEqual(problems, []);
+    assert.deepEqual(input.order, {
+      create: {
+        supplierId: "supplier-1",
+        orderNumber: null,
+        supplierOrderNumber: "S-9",
+        platform: "Allegro",
+        currency: null,
+        taxRate: "8",
+        priceEntryMode: "gross",
+        notes: null
+      }
+    });
+    assert.deepEqual(input.items.added?.[0]?.unitGrossPrice, "2");
+    assert.deepEqual(places.item.added, [added.key]);
+
+    const numbered = readOrderForm(setOrderField(form, "orderNumber", "A-1")).input.order;
+    assert.ok("create" in numbered && numbered.create.orderNumber === "A-1");
   });
 });

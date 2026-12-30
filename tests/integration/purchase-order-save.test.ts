@@ -7,7 +7,26 @@ import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 
 import { calendarDay, saveManualExchangeRate } from "../../src/server/currency/exchangeRates";
-import { savePurchaseOrderForWorkspace } from "../../src/server/purchase-orders/purchaseOrderActions";
+import {
+  addCost,
+  addItem,
+  fillDefaults,
+  fillSupplierDefaults,
+  newOrderForm,
+  orderFormTotals,
+  placeRefusals,
+  readOrderForm,
+  setCostField,
+  setItemField,
+  setOrderField,
+  setOrderSupplier,
+  type OrderForm
+} from "../../src/lib/purchaseOrderForm";
+import {
+  getNextOrderNumberForWorkspace,
+  savePurchaseOrderForWorkspace,
+  searchSupplierOrganizationsForWorkspace
+} from "../../src/server/purchase-orders/purchaseOrderActions";
 import {
   addAdditionalCost,
   addOrderItem,
@@ -309,6 +328,72 @@ describe("saving a whole purchase order (#804)", () => {
     const both = await Promise.all([1, 2].map(() => save(f, { order: { create: { supplierId: f.supplierId } }, items })));
     const numbers = await Promise.all(both.map(async (one) => (await read(f, one.orderId)).orderNumber));
     assert.equal(new Set(numbers).size, 2);
+  });
+
+  test("the dialog's new order: a refused save creates nothing and keeps everything typed (#806)", async () => {
+    const f = await setup();
+    await prisma.organization.update({
+      where: { id: f.supplierId },
+      data: { currency: "PLN", defaultPriceEntryMode: "gross", defaultTaxRate: "23", defaultPlatform: "Allegro", roles: { create: { role: "supplier" } } }
+    });
+    const cookie = await signInAsOwner(f.workspaceId);
+    const act = (form: OrderForm) => {
+      const { input, places, problems } = readOrderForm(form);
+      assert.deepEqual(problems, []);
+      return runInRequest(cookie, async () => ({
+        result: await savePurchaseOrderForWorkspace({ workspaceSlug: f.workspace.slug, ...input }),
+        places
+      }));
+    };
+    const { supplier, suggested } = await runInRequest(cookie, async () => {
+      const found = await searchSupplierOrganizationsForWorkspace({ workspaceSlug: f.workspace.slug });
+      const number = await getNextOrderNumberForWorkspace({ workspaceSlug: f.workspace.slug });
+      assert.ok(found.ok && number.ok);
+      return { supplier: found.data.find(({ id }) => id === f.supplierId)!, suggested: number.data.orderNumber };
+    });
+    const part = { id: f.parts[0]!, catalogNumber: "A", manufacturerName: null, description: null };
+
+    // The items come first, the supplier after them.
+    const workspace = { primaryCurrency: "PLN", priceEntryMode: "net", taxRate: null } as const;
+    const added = addItem(fillDefaults(newOrderForm(workspace), { orderNumber: suggested }), part, "0.5");
+    const other = addItem(setItemField(added.form, added.key, "unitPrice", "6.15"), null);
+    const charge = addCost(setItemField(other.form, other.key, "description", "Cable"));
+    let form = setCostField(setCostField(charge.form, charge.key, "label", "Shipping"), charge.key, "amount", "12.30");
+    form = fillSupplierDefaults(setOrderSupplier(form, supplier), supplier, workspace, false);
+    form = setOrderField(form, "notes", "Typed by hand.");
+    const typed = structuredClone(form);
+
+    const refused = await act(form);
+    assert.ok(!refused.result.ok);
+    assert.deepEqual(placeRefusals(refused.result.refusals, refused.places), [
+      { line: added.key, fields: ["quantity"], code: "fractional-quantity-not-allowed" }
+    ]);
+    assert.equal(await prisma.purchaseOrder.count({ where: { workspaceId: f.workspaceId } }), 0);
+    assert.equal((await quantities(f))[0], "0/0");
+    assert.deepEqual(form, typed);
+
+    // The number it was shown is taken meanwhile: the order gets the next one.
+    await createPurchaseOrder({ workspaceId: f.workspaceId, supplierId: f.otherSupplierId, orderNumber: suggested });
+    const created = await act(setItemField(form, added.key, "quantity", "2"));
+    assert.ok(created.result.ok, JSON.stringify(created.result));
+    const order = await read(f, created.result.data.orderId);
+    assert.deepEqual(
+      [order.status, order.supplierId, order.currency, order.priceEntryMode, order.taxRate, order.platform, order.notes],
+      ["DRAFT", f.supplierId, "PLN", "gross", "23", "Allegro", "Typed by hand."]
+    );
+    assert.match(order.orderNumber ?? "", /^PO-\d{4}-\d{3}$/);
+    assert.notEqual(order.orderNumber, suggested);
+    assert.deepEqual(
+      order.items.map((item) => [item.partId, item.description, item.quantity, item.lineGrossValue]),
+      [
+        [f.parts[0], null, "2", "12.30"],
+        [null, "Cable", "1", null]
+      ]
+    );
+    assert.deepEqual(order.additionalCosts.map((cost) => [cost.label, cost.grossAmount]), [["Shipping", "12.30"]]);
+    const figures = orderFormTotals(setItemField(form, added.key, "quantity", "2"));
+    assert.deepEqual([order.totalNetValue, order.totalGrossValue], [figures.net, figures.gross]);
+    assert.equal((await quantities(f))[0], "2/0");
   });
 
   test("one bad item among many changes nothing, and every refused place is named", async () => {
