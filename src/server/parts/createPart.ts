@@ -7,11 +7,10 @@ import { workspaceDb } from "@/server/db/prisma";
 import { getPartCategories } from "@/server/parts/categories";
 import {
   getPartReplacements,
-  type PartAttributeValueListItem,
   type PartsListItem
 } from "@/server/parts/getParts";
 import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
-import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
+import { readShownAttributeValues } from "@/server/parts/shownAttributeValues";
 import {
   createPartForActor,
   deletePartForActor,
@@ -253,14 +252,17 @@ function getOptionalFormValue(formData: FormData, name: string) {
 }
 
 function getSubmittedAttributeValues(formData: FormData) {
-  const submittedValues = new Map<string, string>();
+  const submittedValues = new Map<string, string[]>();
 
   for (const [name, value] of formData.entries()) {
     if (!name.startsWith("attributeValue:") || typeof value !== "string") {
       continue;
     }
 
-    submittedValues.set(name.slice("attributeValue:".length), value.trim());
+    const attributeId = name.slice("attributeValue:".length);
+
+    // A field for each option of an attribute that allows several (#762), an empty one for none.
+    submittedValues.set(attributeId, [...(submittedValues.get(attributeId) ?? []), value.trim()]);
   }
 
   return submittedValues;
@@ -367,7 +369,7 @@ async function getPartListItem({
   id: string;
   workspaceId: string;
 }) {
-  const [part, categories] = await Promise.all([
+  const [part, categories, valuesByPartId] = await Promise.all([
     workspaceDb(workspaceId).part.findFirst({
       where: {
         id,
@@ -405,17 +407,11 @@ async function getPartListItem({
             id: true,
             name: true
           }
-        },
-        attributeValues: {
-          orderBy: [{ attribute: { name: "asc" } }, { id: "asc" }],
-          select: {
-            attributeId: true,
-            ...shownValueSelect
-          }
         }
       }
     }),
-    getPartCategories(workspaceId)
+    getPartCategories(workspaceId),
+    readShownAttributeValues(workspaceDb(workspaceId), [id])
   ]);
 
   if (!part) {
@@ -435,12 +431,7 @@ async function getPartListItem({
       ).find((effectiveAttribute) => effectiveAttribute.isValue)?.attribute.id ??
       null
     : null;
-  const attributeValues = part.attributeValues
-    .map((attributeValue) => ({
-      attributeId: attributeValue.attributeId,
-      displayValue: getShownValue(attributeValue)
-    }))
-    .filter((attributeValue): attributeValue is PartAttributeValueListItem => attributeValue.displayValue !== null);
+  const attributeValues = valuesByPartId.get(part.id) ?? [];
 
   return {
     id: part.id,

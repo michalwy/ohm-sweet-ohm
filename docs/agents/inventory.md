@@ -17,7 +17,10 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   attribute becomes effective for that part again, reuse the saved value.
 - **Never show, search or sort a stored value by `displayValue` alone** (#764): a choice's label comes from its
   option, because the stored text keeps the old name after a rename. Select `shownValueSelect` and read
-  `getShownValue` (`attributeValues.ts`); SQL joins `AttributeChoiceOption`.
+  `getShownValue` (`attributeValues.ts`); SQL joins `AttributeChoiceOption`. That is for defaults and
+  matchers, which hold one option. **A part's value can hold several** (#762): read it with
+  `readShownAttributeValues` or `shownValueSql`, and ask for one option with `hasOptionWhere`
+  (`shownAttributeValues.ts`), never by `choiceOptionId` alone, which is only the first of them.
 - When a local category attribute attachment overrides an inherited one, detaching the local
   attachment reveals the inherited effective attribute instead of removing that attribute from the
   category.

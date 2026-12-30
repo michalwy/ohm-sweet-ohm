@@ -36,6 +36,8 @@ export type StoredAttributeValue = {
   quantityBaseValue?: string | number | null;
   booleanValue?: boolean | null;
   choiceOptionId?: string | null;
+  /** The options a part's value has beside `choiceOptionId` (#762); a matcher names one option only. */
+  furtherOptionIds?: readonly string[];
 };
 
 function compareNumbers(partValue: number, matcherValue: number, operator: MatcherOperator) {
@@ -68,6 +70,9 @@ function toNumber(value: string | number | null | undefined): number | null {
  *
  * A part with no value for the attribute satisfies only `NEQ` (it is, trivially, "not
  * equal" to the required value); every other operator fails.
+ *
+ * For a part with several options of a choice attribute, `EQ` means that the option is one of them and
+ * `NEQ` that it is not (the owner, 2026-12-30, #762).
  */
 export function evaluateMatcher({
   type,
@@ -103,7 +108,10 @@ export function evaluateMatcher({
       return operator === "NEQ" ? partText !== matcherText : partText === matcherText;
     }
     case "CHOICE": {
-      const equal = (partValue.choiceOptionId ?? null) === (matcherValue.choiceOptionId ?? null);
+      const required = matcherValue.choiceOptionId ?? null;
+      const equal =
+        (partValue.choiceOptionId ?? null) === required ||
+        (required !== null && (partValue.furtherOptionIds ?? []).includes(required));
       return operator === "NEQ" ? !equal : equal;
     }
     case "BOOLEAN": {

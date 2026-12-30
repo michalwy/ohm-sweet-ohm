@@ -568,9 +568,7 @@ export function PartsListClient({
   const [dialogActiveTab, setDialogActiveTab] = useState<PartDialogTab>("details");
   const [dialogDetailsContentHeight, setDialogDetailsContentHeight] =
     useState<number | null>(null);
-  const [dialogAttributeValues, setDialogAttributeValues] = useState<
-    Record<string, string>
-  >({});
+  const [dialogAttributeValues, setDialogAttributeValues] = useState<PartFormAttributeValues>({});
   const [dialogFieldErrors, setDialogFieldErrors] = useState<PartFormErrors>({});
   const [dialogFormResetKey, setDialogFormResetKey] = useState(0);
 
@@ -3686,11 +3684,15 @@ function PartReferenceLinks({ label, parts }: { label: string; parts: PartRefere
   );
 }
 
-function getPartAttributeValueState(part: PartsListItem) {
+/** What the part form holds for an attribute: a list for one that allows several options (#762). */
+type PartFormAttributeValue = string | string[];
+type PartFormAttributeValues = Record<string, PartFormAttributeValue>;
+
+function getPartAttributeValueState(part: PartsListItem): PartFormAttributeValues {
   return Object.fromEntries(
     part.attributeValues.map((attributeValue) => [
       attributeValue.attributeId,
-      attributeValue.displayValue
+      attributeValue.options ?? attributeValue.displayValue
     ])
   );
 }
@@ -4400,13 +4402,13 @@ function PartAttributeSections({
   categoryAttributesByCategoryId: Record<string, EffectiveCategoryAttribute[]>;
   copy: Copy;
   disabled: boolean;
-  values: Record<string, string>;
+  values: PartFormAttributeValues;
   part: PartsListItem | null;
   partCategories: PartCategoryListItem[];
   selectedPrimaryCategoryId: string;
   selectedSecondaryCategoryId: string;
   tab: PartDialogTab;
-  onValueChange: (attributeId: string, value: string) => void;
+  onValueChange: (attributeId: string, value: PartFormAttributeValue) => void;
 }) {
   const groups = getPartAttributeGroups({
     categoryAttributesByCategoryId,
@@ -4416,12 +4418,7 @@ function PartAttributeSections({
     selectedSecondaryCategoryId
   });
   const sections = tab === "details" ? groups.details : groups.attributes;
-  const existingValuesByAttributeId = new Map(
-    (part?.attributeValues ?? []).map((attributeValue) => [
-      attributeValue.attributeId,
-      attributeValue.displayValue
-    ])
-  );
+  const existingValues = part ? getPartAttributeValueState(part) : {};
 
   if (sections.length === 0) {
     return null;
@@ -4443,7 +4440,7 @@ function PartAttributeSections({
                 effectiveAttribute={effectiveAttribute}
                 value={getAttributeInputValue({
                   effectiveAttribute,
-                  existingValuesByAttributeId,
+                  existingValues,
                   values
                 })}
                 onValueChange={onValueChange}
@@ -4464,7 +4461,7 @@ function PartAttributeHiddenInputs({
   selectedPrimaryCategoryId,
   selectedSecondaryCategoryId
 }: {
-  attributeValues: Record<string, string>;
+  attributeValues: PartFormAttributeValues;
   categoryAttributesByCategoryId: Record<string, EffectiveCategoryAttribute[]>;
   part: PartsListItem | null;
   partCategories: PartCategoryListItem[];
@@ -4478,12 +4475,7 @@ function PartAttributeHiddenInputs({
     selectedPrimaryCategoryId,
     selectedSecondaryCategoryId
   });
-  const existingValuesByAttributeId = new Map(
-    (part?.attributeValues ?? []).map((attributeValue) => [
-      attributeValue.attributeId,
-      attributeValue.displayValue
-    ])
-  );
+  const existingValues = part ? getPartAttributeValueState(part) : {};
   const effectiveAttributesById = new Map<string, EffectiveCategoryAttribute>();
 
   for (const section of [...groups.details, ...groups.attributes]) {
@@ -4497,36 +4489,42 @@ function PartAttributeHiddenInputs({
 
   return (
     <>
-      {[...effectiveAttributesById.values()].map((effectiveAttribute) => (
-        <input
-          key={effectiveAttribute.attribute.id}
-          name={`attributeValue:${effectiveAttribute.attribute.id}`}
-          type="hidden"
-          value={getAttributeInputValue({
-            effectiveAttribute,
-            existingValuesByAttributeId,
-            values: attributeValues
-          })}
-        />
-      ))}
+      {[...effectiveAttributesById.values()].flatMap((effectiveAttribute) => {
+        const value = getAttributeInputValue({
+          effectiveAttribute,
+          existingValues,
+          values: attributeValues
+        });
+        // One field for each option; none picked is one empty field, which clears the value.
+        const entries = Array.isArray(value) && value.length > 0 ? value : [String(value)];
+
+        return entries.map((entry, index) => (
+          <input
+            key={`${effectiveAttribute.attribute.id}:${index}`}
+            name={`attributeValue:${effectiveAttribute.attribute.id}`}
+            type="hidden"
+            value={entry}
+          />
+        ));
+      })}
     </>
   );
 }
 
 function getAttributeInputValue({
   effectiveAttribute,
-  existingValuesByAttributeId,
+  existingValues,
   values
 }: {
   effectiveAttribute: EffectiveCategoryAttribute;
-  existingValuesByAttributeId: Map<string, string>;
-  values: Record<string, string>;
-}) {
+  existingValues: PartFormAttributeValues;
+  values: PartFormAttributeValues;
+}): PartFormAttributeValue {
   const attributeId = effectiveAttribute.attribute.id;
 
   return (
     values[attributeId] ??
-    existingValuesByAttributeId.get(attributeId) ??
+    existingValues[attributeId] ??
     effectiveAttribute.defaultValue?.displayValue ??
     ""
   );
@@ -4642,17 +4640,22 @@ function PartAttributeField({
   compact?: boolean;
   disabled: boolean;
   effectiveAttribute: EffectiveCategoryAttribute;
-  value: string;
-  onValueChange: (attributeId: string, value: string) => void;
+  value: PartFormAttributeValue;
+  onValueChange: (attributeId: string, value: PartFormAttributeValue) => void;
 }) {
   const attribute = effectiveAttribute.attribute;
+  const picksSeveral =
+    attribute.type === "CHOICE" && (attribute.allowsSeveralOptions || Array.isArray(value));
+  // A group of checkboxes has a label for each option, so its row cannot be a label itself.
+  const Row = picksSeveral ? "div" : "label";
+  const nameId = `${attribute.id}-name`;
   const descriptionId = `${attribute.id}-description`;
   const commonClassName = compact
     ? "min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
     : "min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]";
 
   return (
-    <label
+    <Row
       className={
         compact
           ? "grid grid-cols-[minmax(10rem,16rem)_minmax(12rem,1fr)] items-center gap-3 px-3 py-2 text-sm font-medium text-[var(--color-text-secondary)]"
@@ -4660,7 +4663,9 @@ function PartAttributeField({
       }
     >
       <span className="min-w-0">
-        <span className="block truncate">{attribute.name}</span>
+        <span className="block truncate" id={nameId}>
+          {attribute.name}
+        </span>
         {compact && attribute.description ? (
           <span
             id={descriptionId}
@@ -4670,12 +4675,21 @@ function PartAttributeField({
           </span>
         ) : null}
       </span>
-      {attribute.type === "BOOLEAN" ? (
+      {picksSeveral ? (
+        <ChoiceOptionsPicker
+          describedBy={attribute.description ? descriptionId : undefined}
+          disabled={disabled}
+          labelledBy={nameId}
+          options={attribute.choiceOptions}
+          picked={[value].flat().filter(Boolean)}
+          onChange={(picked) => onValueChange(attribute.id, picked)}
+        />
+      ) : attribute.type === "BOOLEAN" ? (
         <select
           aria-describedby={attribute.description ? descriptionId : undefined}
           className={commonClassName}
           disabled={disabled}
-          value={value}
+          value={String(value)}
           onChange={(event) =>
             onValueChange(attribute.id, event.currentTarget.value)
           }
@@ -4689,7 +4703,7 @@ function PartAttributeField({
           aria-describedby={attribute.description ? descriptionId : undefined}
           className={commonClassName}
           disabled={disabled}
-          value={value}
+          value={String(value)}
           onChange={(event) =>
             onValueChange(attribute.id, event.currentTarget.value)
           }
@@ -4707,7 +4721,7 @@ function PartAttributeField({
           className={commonClassName}
           disabled={disabled}
           type={attribute.type === "NUMBER" ? "number" : "text"}
-          value={value}
+          value={String(value)}
           onChange={(event) =>
             onValueChange(attribute.id, event.currentTarget.value)
           }
@@ -4721,7 +4735,64 @@ function PartAttributeField({
           {attribute.description}
         </span>
       ) : null}
-    </label>
+    </Row>
+  );
+}
+
+/** Any number of an attribute's options, or none (#762). Labels, in the attribute's option order. */
+function ChoiceOptionsPicker({
+  describedBy,
+  disabled,
+  labelledBy,
+  options,
+  picked,
+  onChange
+}: {
+  describedBy: string | undefined;
+  disabled: boolean;
+  labelledBy: string;
+  options: Array<{ id: string; label: string }>;
+  picked: string[];
+  onChange: (picked: string[]) => void;
+}) {
+  // A label this page does not know (the option was renamed meanwhile) stays: the server then refuses
+  // the value and names it, where leaving it out would take it from the part without a word.
+  const unknown = picked.filter((label) => options.every((option) => option.label !== label));
+
+  return (
+    <div
+      aria-describedby={describedBy}
+      aria-labelledby={labelledBy}
+      className="flex max-h-40 flex-wrap gap-x-4 gap-y-1 overflow-y-auto py-1"
+      role="group"
+    >
+      {options.map((option) => (
+        <label
+          key={option.id}
+          className="inline-flex items-center gap-1.5 text-sm font-normal text-[var(--color-text-primary)]"
+        >
+          <input
+            checked={picked.includes(option.label)}
+            className="accent-[var(--color-accent)]"
+            disabled={disabled}
+            type="checkbox"
+            onChange={(event) => {
+              const isPicked = event.currentTarget.checked;
+
+              onChange([
+                ...options
+                  .map(({ label }) => label)
+                  .filter((label) =>
+                    label === option.label ? isPicked : picked.includes(label)
+                  ),
+                ...unknown
+              ]);
+            }}
+          />
+          {option.label}
+        </label>
+      ))}
+    </div>
   );
 }
 

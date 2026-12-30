@@ -238,7 +238,8 @@ async function withAttributeNames(actor: WorkspaceActor, items: PartsListItem[])
       .map((value) => ({
         attributeId: value.attributeId,
         attributeName: namesById.get(value.attributeId) ?? "",
-        displayValue: value.displayValue
+        displayValue: value.displayValue,
+        options: value.options
       }))
       .sort((a, b) => a.attributeName.localeCompare(b.attributeName, "en"))
   }));
@@ -257,7 +258,7 @@ function toAttributeFilterRecord(filters: string[] | undefined) {
   );
 }
 
-function toAttributeValueMap(values: Record<string, string | null> | undefined) {
+function toAttributeValueMap(values: Record<string, string | string[] | null> | undefined) {
   return new Map(Object.entries(values ?? {}).map(([id, value]) => [id, value ?? ""]));
 }
 

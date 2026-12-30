@@ -42,6 +42,11 @@ const copy = {
   displayUnitHint:
     "Values are always shown in this unit, e.g. V/µs for the base unit V/s. Empty: the prefix is chosen for each value (10 kΩ, 47 nF).",
   invalidDisplayUnit: "Values of this base unit cannot be written in this unit.",
+  allowsSeveralOptions: "A part can have several options",
+  allowsSeveralOptionsHint:
+    "E.g. a display that speaks both I2C and SPI. A filter or a BOM line that names one option finds every part that has it.",
+  severalOptionsInUse:
+    "Parts with several options of this attribute: {parts}. Leave each of them at most one option first.",
   options: "Options",
   noOptions: "No options",
   noAttributes: "No attributes yet",

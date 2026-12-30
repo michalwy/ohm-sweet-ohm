@@ -88,7 +88,9 @@ matcher compares one workspace attribute against a value using an operator:
 
 - Numeric attributes (number and quantity types) support `=`, `≠`, `<`, `≤`, `>`, `≥`
   (for example `power rating ≥ 0.25 W`).
-- Text, choice, and yes/no attributes support `=` and `≠` only.
+- Text, choice, and yes/no attributes support `=` and `≠` only. When a choice attribute
+  [allows several options](parts.md#several-options-of-a-choice-attribute), `= SPI` takes every part that has
+  SPI, also among other options, and `≠ SPI` every part that does not have it, parts without a value included.
 
 Quantity values are entered with units and SI prefixes (for example `1k`, `0.25 W`) and
 are normalized just like part attribute values, so a matcher and a part value are compared

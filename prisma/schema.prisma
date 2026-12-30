@@ -540,17 +540,19 @@ enum AttributeType {
 }
 
 model Attribute {
-  id                String        @id @default(cuid())
-  workspaceId       String
-  name              String
-  normalizedName    String
-  description       String?
-  type              AttributeType
-  baseUnitSymbol    String?
+  id                   String        @id @default(cuid())
+  workspaceId          String
+  name                 String
+  normalizedName       String
+  description          String?
+  type                 AttributeType
+  baseUnitSymbol       String?
   /// The unit values are always shown in, e.g. "V/µs" for "V/s"; null keeps the automatic prefix (#625).
-  displayUnitSymbol String?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  displayUnitSymbol    String?
+  /// Whether a part can have several of a CHOICE attribute's options (#762).
+  allowsSeveralOptions Boolean       @default(false)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   workspace                     Workspace                      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   choiceOptions                 AttributeChoiceOption[]
@@ -575,11 +577,12 @@ model AttributeChoiceOption {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  attribute                       Attribute                  @relation(fields: [attributeId], references: [id], onDelete: Cascade)
-  categoryAttributeDefaultValues  CategoryAttribute[]        @relation("CategoryAttributeDefaultChoiceOption")
-  workspaceAttributeDefaultValues WorkspaceAttribute[]       @relation("WorkspaceAttributeDefaultChoiceOption")
-  partAttributeValues             PartAttributeValue[]       @relation("PartAttributeValueChoiceOption")
-  bomMatchers                     BomMatcher[]               @relation("BomMatcherChoiceOption")
+  attribute                       Attribute                    @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+  categoryAttributeDefaultValues  CategoryAttribute[]          @relation("CategoryAttributeDefaultChoiceOption")
+  workspaceAttributeDefaultValues WorkspaceAttribute[]         @relation("WorkspaceAttributeDefaultChoiceOption")
+  partAttributeValues             PartAttributeValue[]         @relation("PartAttributeValueChoiceOption")
+  furtherPartValues               PartAttributeFurtherOption[]
+  bomMatchers                     BomMatcher[]                 @relation("BomMatcherChoiceOption")
   supplierValueMappingStats       SupplierValueMappingStat[]
 
   @@unique([attributeId, normalizedLabel])
@@ -716,10 +719,11 @@ model PartAttributeValue {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  workspace    Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  part         Part                   @relation(fields: [partId], references: [id], onDelete: Cascade)
-  attribute    Attribute              @relation(fields: [attributeId], references: [id], onDelete: Restrict)
-  choiceOption AttributeChoiceOption? @relation("PartAttributeValueChoiceOption", fields: [choiceOptionId], references: [id], onDelete: Restrict)
+  workspace      Workspace                    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  part           Part                         @relation(fields: [partId], references: [id], onDelete: Cascade)
+  attribute      Attribute                    @relation(fields: [attributeId], references: [id], onDelete: Restrict)
+  choiceOption   AttributeChoiceOption?       @relation("PartAttributeValueChoiceOption", fields: [choiceOptionId], references: [id], onDelete: Restrict)
+  furtherOptions PartAttributeFurtherOption[]
 
   @@unique([partId, attributeId])
   @@index([workspaceId, partId])
@@ -729,6 +733,22 @@ model PartAttributeValue {
   @@index([attributeId, quantityBaseValue])
   @@index([attributeId, numberValue])
   @@index([attributeId, displayValue])
+}
+
+/// The options of a choice value beside its first one, which stays in `PartAttributeValue.choiceOptionId`
+/// (#762, ADR 0011). Only a value of an attribute with `allowsSeveralOptions` has any.
+model PartAttributeFurtherOption {
+  workspaceId          String
+  partAttributeValueId String
+  choiceOptionId       String
+
+  workspace          Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  partAttributeValue PartAttributeValue    @relation(fields: [partAttributeValueId], references: [id], onDelete: Cascade)
+  choiceOption       AttributeChoiceOption @relation(fields: [choiceOptionId], references: [id], onDelete: Restrict)
+
+  @@id([partAttributeValueId, choiceOptionId])
+  @@index([workspaceId])
+  @@index([choiceOptionId])
 }
 
 model PartCategoryClosure {
@@ -953,6 +973,7 @@ model Workspace {
   categoryAttributes               CategoryAttribute[]
   workspaceAttributes              WorkspaceAttribute[]
   partAttributeValues              PartAttributeValue[]
+  partAttributeFurtherOptions      PartAttributeFurtherOption[]
   roles                            Role[]
   digiKeyIntegration               WorkspaceDigiKeyIntegration?
   tmeIntegration                   WorkspaceTmeIntegration?

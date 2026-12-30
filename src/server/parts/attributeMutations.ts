@@ -15,6 +15,7 @@ import {
   assertCanDeleteChoiceOption,
   assertCanDeleteAttribute,
   assertCanDetachCategoryAttribute,
+  assertNoPartHasSeveralOptions,
   getEffectiveWorkspaceAttributes,
   assertValueAttributeIsEffectiveForCategory,
   getEffectivePartCategoryAttributes
@@ -37,6 +38,7 @@ export type AttributeListItem = {
   type: AttributeValueType;
   baseUnitSymbol: string | null;
   displayUnitSymbol: string | null;
+  allowsSeveralOptions: boolean;
   choiceOptions: Array<{
     id: string;
     label: string;
@@ -145,6 +147,7 @@ export async function createAttribute({
   type,
   baseUnitSymbol,
   displayUnitSymbol,
+  allowsSeveralOptions = false,
   choiceOptions = []
 }: {
   workspaceId: string;
@@ -153,6 +156,8 @@ export async function createAttribute({
   type: AttributeValueType;
   baseUnitSymbol?: string | null;
   displayUnitSymbol?: string | null;
+  /** Whether a part can have several of a CHOICE attribute's options (#762); ignored for other types. */
+  allowsSeveralOptions?: boolean;
   choiceOptions?: AttributeChoiceOptionInput[];
 }) {
   const normalizedName = normalizeAttributeNameInput(name);
@@ -173,7 +178,8 @@ export async function createAttribute({
         description: normalizeOptionalText(description ?? null),
         type,
         baseUnitSymbol: normalizedBaseUnitSymbol,
-        displayUnitSymbol: normalizedDisplayUnitSymbol
+        displayUnitSymbol: normalizedDisplayUnitSymbol,
+        allowsSeveralOptions: type === "CHOICE" && allowsSeveralOptions
       },
       select: {
         id: true
@@ -208,6 +214,7 @@ export async function updateAttribute({
   type,
   baseUnitSymbol,
   displayUnitSymbol,
+  allowsSeveralOptions,
   choiceOptions
 }: {
   workspaceId: string;
@@ -218,6 +225,8 @@ export async function updateAttribute({
   baseUnitSymbol?: string | null;
   /** Left out, it stays as it is; null or empty clears it. */
   displayUnitSymbol?: string | null;
+  /** Left out, it stays as it is. Refused off while parts have several options (#762). */
+  allowsSeveralOptions?: boolean;
   choiceOptions?: AttributeChoiceOptionUpdateInput[];
 }) {
   const existingAttribute = await workspaceDb(workspaceId).attribute.findFirst({
@@ -251,6 +260,8 @@ export async function updateAttribute({
     await assertCanChangeAttributeShape({ workspaceId, attributeId });
   }
 
+  const nextAllowsSeveralOptions = type === "CHOICE" ? allowsSeveralOptions : false;
+
   return workspaceDb(workspaceId).$transaction(async (tx) => {
     await tx.attribute.update({
       where: {
@@ -262,9 +273,15 @@ export async function updateAttribute({
         description: normalizeOptionalText(description ?? null),
         type,
         baseUnitSymbol: normalizedBaseUnitSymbol,
-        displayUnitSymbol: normalizedDisplayUnitSymbol
+        displayUnitSymbol: normalizedDisplayUnitSymbol,
+        allowsSeveralOptions: nextAllowsSeveralOptions
       }
     });
+
+    // Behind the update, whose lock keeps a part from getting several options meanwhile.
+    if (nextAllowsSeveralOptions === false) {
+      await assertNoPartHasSeveralOptions({ tx, workspaceId, attributeId });
+    }
 
     if (
       normalizedBaseUnitSymbol &&
@@ -1068,6 +1085,7 @@ const attributeListSelect = {
   type: true,
   baseUnitSymbol: true,
   displayUnitSymbol: true,
+  allowsSeveralOptions: true,
   choiceOptions: {
     orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }],
     select: choiceOptionSelect

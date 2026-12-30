@@ -206,7 +206,7 @@ export const getLocationStockOperation = defineOperation({
           partId: z.string(),
           catalogNumber: z.string(),
           manufacturerName: z.string(),
-          description: z.string().nullable().describe("The part's description; null when none."),
+          description: z.string().nullable().describe("Null when none."),
           ...stockBalanceShape,
           locationPath: z
             .string()
@@ -221,7 +221,7 @@ const stockValuePartSchema = z.object({
   partId: z.string(),
   catalogNumber: z.string(),
   manufacturerName: z.string(),
-  description: z.string().nullable().describe("The part's description; null when none."),
+  description: z.string().nullable().describe("Null when none."),
   condition: conditionSchema,
   quantity: z.string().describe("On-hand quantity in this group."),
   unitCost: z.string().describe("Average net unit cost, primary currency."),
@@ -288,7 +288,7 @@ export const getStockValueReportOperation = defineOperation({
           partId: z.string(),
           catalogNumber: z.string(),
           manufacturerName: z.string(),
-          description: z.string().nullable().describe("The part's description; null when none."),
+          description: z.string().nullable().describe("Null when none."),
           condition: conditionSchema,
           quantity: z.string().describe("The part's on-hand quantity, a decimal string.")
         })

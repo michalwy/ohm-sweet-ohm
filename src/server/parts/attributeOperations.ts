@@ -24,7 +24,7 @@ export const attributeSchema = z.object({
   type: z
     .enum(attributeValueTypes)
     .describe(
-      "What values hold: TEXT, NUMBER, QUANTITY (a number with a unit, e.g. 4.7 kΩ), BOOLEAN or CHOICE (one of the options)."
+      "What values hold: TEXT, NUMBER, QUANTITY (a number with a unit, e.g. 4.7 kΩ), BOOLEAN or CHOICE (of the options)."
     ),
   baseUnitSymbol: z
     .string()
@@ -34,6 +34,7 @@ export const attributeSchema = z.object({
     .string()
     .nullable()
     .describe("The unit values are always shown in; null: automatic prefix."),
+  allowsSeveralOptions: z.boolean().describe("CHOICE: a part can have several options, not only one."),
   choiceOptions: z
     .array(choiceOptionSchema)
     .describe("A CHOICE attribute's, sorted; empty for other types.")
@@ -144,6 +145,7 @@ export const createAttributeOperation = defineOperation({
       .optional()
       .describe("Required for a QUANTITY attribute: its base unit, e.g. \"Ω\", \"F\", \"V\". Ignored for other types."),
     displayUnitSymbol: attributeSchema.shape.displayUnitSymbol.optional(),
+    allowsSeveralOptions: attributeSchema.shape.allowsSeveralOptions.optional(),
     choiceOptions: z
       .array(
         z.object({
@@ -160,7 +162,7 @@ export const createAttributeOperation = defineOperation({
 export const updateAttributeOperation = defineOperation({
   name: "update_attribute",
   description:
-    "Change an attribute. Fields left out keep their value. Its type or base unit cannot change while parts or defaults hold values of it (attribute-shape-in-use). choiceOptions replaces a CHOICE attribute's whole list: options with an id are updated, those without one added, those left out deleted (not one a part uses: choice-option-in-use).",
+    "Change an attribute. Fields left out keep their value. Its type or base unit cannot change while parts or defaults hold values of it (attribute-shape-in-use). choiceOptions replaces a CHOICE attribute's whole list: options with an id are updated, those without one added, those left out deleted (not one a part uses: choice-option-in-use). allowsSeveralOptions cannot be turned off while a part has several (attribute-several-options-in-use).",
   permission: "attributes:write",
   input: z.object({
     attributeId: attributeIdInput,
@@ -173,6 +175,7 @@ export const updateAttributeOperation = defineOperation({
       .optional()
       .describe("The base unit of a QUANTITY attribute."),
     displayUnitSymbol: attributeSchema.shape.displayUnitSymbol.optional(),
+    allowsSeveralOptions: attributeSchema.shape.allowsSeveralOptions.optional(),
     choiceOptions: z
       .array(
         z.object({

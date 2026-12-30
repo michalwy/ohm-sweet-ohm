@@ -150,6 +150,7 @@ export const updateAttributeImplementation = implementOperation(
         baseUnitSymbol:
           changes.baseUnitSymbol === undefined ? current.baseUnitSymbol : changes.baseUnitSymbol,
         displayUnitSymbol: changes.displayUnitSymbol,
+        allowsSeveralOptions: changes.allowsSeveralOptions,
         choiceOptions: changes.choiceOptions
       });
     }, attributeErrors)

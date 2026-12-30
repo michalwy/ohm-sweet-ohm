@@ -69,6 +69,9 @@ type Copy = {
   displayUnit: string;
   displayUnitHint: string;
   invalidDisplayUnit: string;
+  allowsSeveralOptions: string;
+  allowsSeveralOptionsHint: string;
+  severalOptionsInUse: string;
   options: string;
   noOptions: string;
   noAttributes: string;
@@ -116,7 +119,13 @@ type ChoiceOptionDraft = {
 };
 
 type AttributeDialogMode = "create" | "edit";
-type AttributeFormField = "name" | "baseUnitSymbol" | "displayUnitSymbol" | "submit" | "delete";
+type AttributeFormField =
+  | "name"
+  | "baseUnitSymbol"
+  | "displayUnitSymbol"
+  | "allowsSeveralOptions"
+  | "submit"
+  | "delete";
 type AttributeFormErrors = Partial<Record<AttributeFormField, string>>;
 
 export function AttributesClient({
@@ -238,7 +247,7 @@ export function AttributesClient({
     mutationFn: updateAttributeForWorkspace,
     onSuccess: async (result) => {
       if (!result.ok) {
-        setAttributeFieldErrors(getAttributeFormErrors(copy, result.error));
+        setAttributeFieldErrors(getAttributeFormErrors(copy, result.error, result.details));
         return;
       }
 
@@ -309,6 +318,7 @@ export function AttributesClient({
       type: getFormString(formData, "type") as AttributeValueType,
       baseUnitSymbol: getFormString(formData, "baseUnitSymbol"),
       displayUnitSymbol: getFormString(formData, "displayUnitSymbol"),
+      allowsSeveralOptions: formData.has("allowsSeveralOptions"),
       choiceOptions: getChoiceOptionsFromFormData(formData)
     });
   }
@@ -334,6 +344,7 @@ export function AttributesClient({
       type: getFormString(formData, "type") as AttributeValueType,
       baseUnitSymbol: getFormString(formData, "baseUnitSymbol"),
       displayUnitSymbol: getFormString(formData, "displayUnitSymbol"),
+      allowsSeveralOptions: formData.has("allowsSeveralOptions"),
       choiceOptions: getChoiceOptionUpdatesFromFormData(formData)
     });
   }
@@ -780,6 +791,31 @@ function AttributeDialogContent({
               </label>
             ) : null}
             {shouldShowOptions ? (
+              <div className="grid gap-1">
+                <label className="inline-flex items-center gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
+                  <input
+                    aria-describedby="attribute-several-options-hint"
+                    aria-invalid={errors.allowsSeveralOptions ? true : undefined}
+                    className="accent-[var(--color-accent)]"
+                    defaultChecked={attribute?.allowsSeveralOptions ?? false}
+                    disabled={!isDatabaseAvailable}
+                    name="allowsSeveralOptions"
+                    type="checkbox"
+                    value="true"
+                  />
+                  <LabelWithError error={errors.allowsSeveralOptions}>
+                    {copy.allowsSeveralOptions}
+                  </LabelWithError>
+                </label>
+                <span
+                  className="text-xs text-[var(--color-text-muted)]"
+                  id="attribute-several-options-hint"
+                >
+                  {copy.allowsSeveralOptionsHint}
+                </span>
+              </div>
+            ) : null}
+            {shouldShowOptions ? (
               <ChoiceOptionsEditor
                 copy={copy}
                 formId={formId}
@@ -1007,7 +1043,17 @@ function validateAttributeForm(
   return errors;
 }
 
-function getAttributeFormErrors(copy: Copy, error: string): AttributeFormErrors {
+function getAttributeFormErrors(
+  copy: Copy,
+  error: string,
+  details?: Record<string, string>
+): AttributeFormErrors {
+  if (error === "attribute-several-options-in-use") {
+    return {
+      allowsSeveralOptions: copy.severalOptionsInUse.replace("{parts}", details?.parts ?? "")
+    };
+  }
+
   if (error === "attribute-name-required") {
     return { name: copy.invalidInput };
   }

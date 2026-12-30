@@ -116,6 +116,26 @@ describe("evaluateMatcher", () => {
     );
   });
 
+  test("CHOICE with several options: EQ is having the option, NEQ is not having it (#762)", () => {
+    const parts = {
+      none: null,
+      one: { choiceOptionId: "opt-spi" },
+      other: { choiceOptionId: "opt-i2c", furtherOptionIds: [] },
+      first: { choiceOptionId: "opt-spi", furtherOptionIds: ["opt-uart"] },
+      further: { choiceOptionId: "opt-i2c", furtherOptionIds: ["opt-uart", "opt-spi"] },
+      without: { choiceOptionId: "opt-i2c", furtherOptionIds: ["opt-uart"] }
+    };
+    const accepted = (operator: "EQ" | "NEQ") =>
+      Object.entries(parts)
+        .filter(([, partValue]) =>
+          evaluateMatcher({ type: "CHOICE", operator, matcherValue: { choiceOptionId: "opt-spi" }, partValue })
+        )
+        .map(([name]) => name);
+
+    assert.deepEqual(accepted("EQ"), ["one", "first", "further"]);
+    assert.deepEqual(accepted("NEQ"), ["none", "other", "without"]);
+  });
+
   test("BOOLEAN compares the boolean value", () => {
     assert.equal(
       evaluateMatcher({

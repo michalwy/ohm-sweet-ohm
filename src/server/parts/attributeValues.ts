@@ -164,6 +164,21 @@ function parseChoiceValue({
   };
 }
 
+/**
+ * What a choice attribute that allows several options takes (#762): its options that `labels` name,
+ * each once and in the order of `choiceOptions`, and the labels that name none. A label is compared
+ * whole, never divided at a comma: an option's own label may contain one.
+ */
+export function findChoiceOptions<TOption extends ChoiceOptionInput>(
+  labels: readonly string[],
+  choiceOptions: readonly TOption[]
+): { options: TOption[]; unknown: string[] } {
+  const named = new Map(labels.map((label) => [normalizeDictionaryName(label), label]));
+  const options = choiceOptions.filter((option) => named.delete(normalizeDictionaryName(option.label)));
+
+  return { options, unknown: [...named.values()] };
+}
+
 /** What `getShownValue` needs of a stored value: select it wherever a stored value is shown. */
 export const shownValueSelect = {
   displayValue: true,
@@ -174,6 +189,9 @@ export const shownValueSelect = {
  * A stored value as it is shown. A choice is stored by its option's id and shown with the option's
  * label as it is now (ADR 0011); the text stored beside it is the label it was saved with, so it is
  * out of date once the option is renamed (#764).
+ *
+ * For a default and a BOM line's value, which hold one option at most. A part's value can hold several
+ * (#762): read it with `readShownAttributeValues` (`shownAttributeValues.ts`).
  */
 export function getShownValue(stored: {
   displayValue: string | null;

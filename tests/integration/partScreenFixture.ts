@@ -15,6 +15,9 @@ import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from ".
 import { runInRequest } from "./isolation/requestScope";
 import { prisma } from "./ownerPrisma";
 
+/** The fields of the part dialog; a list is a field sent once for each of its values. */
+type DialogFields = Record<string, string | string[]>;
+
 /**
  * A workspace whose owner uses the parts screen (its server actions, with a session), the REST API
  * and MCP: for a part field that all three must treat alike (#628). A test file that uses it imports
@@ -32,12 +35,14 @@ export async function createPartScreenFixture(label: string) {
   const { value: token } = await createTestToken(placeholder.id, workspace.id, { access: "read-write" });
 
   /** The part dialog's submit, for a new part or a changed one; it always sends these fields. */
-  function dialogForm(catalogNumber: string, fields: Record<string, string>) {
+  function dialogForm(catalogNumber: string, fields: DialogFields) {
     const data = new FormData();
-    const values = { workspaceSlug: workspace.slug, catalogNumber, manufacturerName: "Acme", unitId: unitId!, ...fields };
+    const values: DialogFields = { workspaceSlug: workspace.slug, catalogNumber, manufacturerName: "Acme", unitId: unitId!, ...fields };
 
     for (const [name, value] of Object.entries(values)) {
-      data.set(name, value);
+      for (const entry of [value].flat()) {
+        data.append(name, entry);
+      }
     }
 
     return data;
@@ -48,10 +53,10 @@ export async function createPartScreenFixture(label: string) {
     token,
     unitId,
     /** Saves the part dialog for a new part. */
-    screenCreate: (catalogNumber: string, fields: Record<string, string> = {}) =>
+    screenCreate: (catalogNumber: string, fields: DialogFields = {}) =>
       runInRequest(cookie, () => createPart(dialogForm(catalogNumber, fields))),
     /** Saves the part dialog for an existing part. */
-    screenUpdate: (part: { id: string; catalogNumber: string }, fields: Record<string, string>) =>
+    screenUpdate: (part: { id: string; catalogNumber: string }, fields: DialogFields) =>
       runInRequest(cookie, () => updatePart(dialogForm(part.catalogNumber, { id: part.id, ...fields }))),
     /** Confirms the parts list's Delete. */
     screenDelete(part: { id: string }) {

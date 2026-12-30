@@ -95,7 +95,9 @@ allowed. `quantity` is the count of unique expanded designators.
 
 `evaluateMatcher()` (`src/server/designs/bomMatcherEvaluation.ts`, pure) compares a part's
 value against a matcher as `partValue <operator> matcherValue`. A part with **no value**
-for the attribute satisfies only `≠`. `findMatchingParts()` (`matching.ts`) returns a
+for the attribute satisfies only `≠`. When a choice attribute lets a part have several options
+([0011](0011-category-attributes.md), #762), a matcher still names one: `=` means that the part has the
+option, also among others, and `≠` that it does not (the owner, 2026-12-30). `findMatchingParts()` (`matching.ts`) returns a
 pinned part directly, or every part in the (optionally category-narrowed) candidate set
 that satisfies **all** matchers.
 

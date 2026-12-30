@@ -26,7 +26,7 @@ import {
   type AttributeListItem,
   type AttributeListSortField
 } from "@/server/parts/attributeMutations";
-import type { EffectiveCategoryAttribute } from "@/server/parts/attributes";
+import { SeveralOptionsInUseError, type EffectiveCategoryAttribute } from "@/server/parts/attributes";
 import type { AttributeValueType } from "@/server/parts/attributeValues";
 import type { ListPage } from "@/server/pagination";
 
@@ -39,6 +39,8 @@ export type AttributeActionResult<T> =
   | {
       ok: false;
       error: string;
+      /** The facts behind the error, such as how many parts have several options (#762). */
+      details?: Record<string, string>;
       submittedAt: number;
     };
 
@@ -91,6 +93,7 @@ export async function createAttributeForWorkspace(input: {
   type: AttributeValueType;
   baseUnitSymbol?: string | null;
   displayUnitSymbol?: string | null;
+  allowsSeveralOptions?: boolean;
   choiceOptions?: AttributeChoiceOptionInput[];
 }): Promise<AttributeActionResult<AttributeListItem>> {
   try {
@@ -105,6 +108,7 @@ export async function createAttributeForWorkspace(input: {
       type: input.type,
       baseUnitSymbol: input.baseUnitSymbol,
       displayUnitSymbol: input.displayUnitSymbol,
+      allowsSeveralOptions: input.allowsSeveralOptions,
       choiceOptions: input.choiceOptions
     });
 
@@ -122,6 +126,7 @@ export async function updateAttributeForWorkspace(input: {
   type: AttributeValueType;
   baseUnitSymbol?: string | null;
   displayUnitSymbol?: string | null;
+  allowsSeveralOptions?: boolean;
   choiceOptions?: AttributeChoiceOptionUpdateInput[];
 }): Promise<AttributeActionResult<AttributeListItem>> {
   try {
@@ -137,12 +142,16 @@ export async function updateAttributeForWorkspace(input: {
       type: input.type,
       baseUnitSymbol: input.baseUnitSymbol,
       displayUnitSymbol: input.displayUnitSymbol,
+      allowsSeveralOptions: input.allowsSeveralOptions,
       choiceOptions: input.choiceOptions
     });
 
     return getSuccessState(attribute);
   } catch (error) {
-    return getErrorState(getAttributeActionError(error));
+    return getErrorState(
+      getAttributeActionError(error),
+      error instanceof SeveralOptionsInUseError ? error.details : undefined
+    );
   }
 }
 
@@ -410,10 +419,11 @@ function getSuccessState<T>(data: T): AttributeActionResult<T> {
   };
 }
 
-function getErrorState(error: string): AttributeActionResult<never> {
+function getErrorState(error: string, details?: Record<string, string>): AttributeActionResult<never> {
   return {
     ok: false,
     error,
+    ...(details ? { details } : {}),
     submittedAt: Date.now()
   };
 }

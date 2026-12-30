@@ -182,7 +182,7 @@ export const sharedShapes: readonly SharedShape[] = [
   },
   { noun: "Your feedback report", describedBy: "get_my_feedback", schema: myFeedbackSchema },
   { noun: "An account", describedBy: "admin_get_user", schema: adminUserSchema },
-  { noun: "A workspace, as the administrator sees it", describedBy: "admin_get_workspace", schema: adminWorkspaceSchema },
+  { noun: "A workspace", describedBy: "admin_get_workspace", schema: adminWorkspaceSchema },
   {
     noun: "The registration state",
     describedBy: "admin_get_registration",

@@ -304,6 +304,7 @@ export async function getBomCategoryAttributes({
     type: entry.attribute.type,
     baseUnitSymbol: entry.attribute.baseUnitSymbol,
     displayUnitSymbol: entry.attribute.displayUnitSymbol,
+    allowsSeveralOptions: entry.attribute.allowsSeveralOptions,
     choiceOptions: entry.attribute.choiceOptions
   }));
 }

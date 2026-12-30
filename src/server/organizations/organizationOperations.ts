@@ -53,7 +53,7 @@ const taxRateSchema = z
   .regex(TAX_RATE_PATTERN)
   .nullable()
   .describe(
-    "For its purchase orders, in percent, from 0 to below 100 (e.g. \"23\" or \"8.5\"); null for the workspace's default."
+    "For its purchase orders, in percent, 0 to below 100; null for the workspace's default."
   );
 
 const organizationIdSchema = z.string().min(1).describe("The organization's id.");
