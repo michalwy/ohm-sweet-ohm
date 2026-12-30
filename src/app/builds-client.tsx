@@ -2131,9 +2131,10 @@ function AllocationEditor({
     onEntriesChange(entries.map((entry, i) => (i === index ? { ...entry, ...patch } : entry)));
   }
 
-  // Greedily suggest the next entry the way the build does on creation: cover the remaining
-  // requirement from the best-stocked matching part/location that still has spare capacity, net of
-  // what the current entries already use. Falls back to a blank row when nothing is left to draw.
+  // Greedily suggest this line's next entry: cover the remaining requirement from the first matching
+  // part that still has spare capacity, at its best-stocked location, net of what the current entries
+  // already use. Unlike the pre-fill on creation it changes no other line (#735). Falls back to a
+  // blank row when nothing is left to draw.
   function suggestNextEntry(current: AllocationDraft[]): AllocationDraft {
     const blank: AllocationDraft = { partId: "", sourceLocationId: null, quantity: "0" };
     const used = current.reduce((sum, e) => sum + draftQty(e.quantity), 0);

@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission, hasWorkspacePermission } from "@/server/access-control/authorize";
 import { workspaceDb } from "@/server/db/prisma";
+import { createStockMatching, fromStockAmount, toStockAmount, type StockTake } from "@/lib/stockMatching";
 
 import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
 
@@ -25,7 +26,10 @@ import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
  *   plus incoming). Procurement and sub-assembly explosion use the shortage after delivery,
  *   so stock already on order is not bought again.
  * - Stock is a single shared pool consumed as the tree is walked, so a part used by several
- *   lines (or sub-designs) competes for one pool ("net once").
+ *   lines (or sub-designs) competes for one pool ("net once"). A line several parts fit leaves the
+ *   part another line needs to that line (#735, `src/lib/stockMatching.ts`, shared with the
+ *   pre-fill of a new build), so a line is short only when the matching parts together cannot
+ *   cover it. A design's own lines are served before the lines of the sub-assemblies it still needs.
  * - When a matched part is itself the output part of another Design, its own stock is netted
  *   first and the still-unmet remainder explodes into that Design's LATEST revision.
  * - Cycles (a design that transitively requires itself) are reported, never looped.
@@ -255,17 +259,18 @@ export async function analyzeShortage({
     });
   }
 
-  // Shared pools, lazily seeded per part: `onHandPool` is what is available — on hand minus what
-  // other builds hold of it (#420) — and `incomingPool` is on order plus in production, minus other
+  // One shared pool, lazily seeded per part: on hand is what is available — on hand minus what
+  // other builds hold of it (#420) — and incoming is on order plus in production, minus other
   // builds' allocations against incoming stock and whatever they hold beyond what is on hand.
-  const onHandPool = new Map<string, Prisma.Decimal>();
-  const incomingPool = new Map<string, Prisma.Decimal>();
+  const pool = createStockMatching();
+  const pooledPartIds = new Set<string>();
   // Per part, per other build: how much that build holds (#420), for naming the holders.
   const heldByPart = new Map<string, Map<string, Prisma.Decimal>>();
   const buildMeta = new Map<string, BuildMeta>();
   async function ensurePool(partIds: string[]): Promise<void> {
-    const missing = [...new Set(partIds)].filter((id) => !onHandPool.has(id));
+    const missing = [...new Set(partIds)].filter((id) => !pooledPartIds.has(id));
     if (missing.length === 0) return;
+    missing.forEach((id) => pooledPartIds.add(id));
     const [parts, holdings] = await Promise.all([
       workspaceDb(workspaceId).part.findMany({
         where: { workspaceId, id: { in: missing } },
@@ -273,7 +278,7 @@ export async function analyzeShortage({
       }),
       loadBuildHoldings(missing)
     ]);
-    const found = new Set<string>();
+    // A pinned part that no longer exists gets no stock, so it counts as zero available.
     for (const part of parts) {
       const own = buildId ? holdings.get(part.id)?.get(buildId) : undefined;
       let otherAllocatedOnHand = ZERO;
@@ -298,15 +303,16 @@ export async function analyzeShortage({
         .plus(part.onOrderQty)
         .minus(otherAllocatedIncoming)
         .plus(Prisma.Decimal.min(onHand, 0));
-      onHandPool.set(part.id, Prisma.Decimal.max(onHand, 0));
-      incomingPool.set(part.id, Prisma.Decimal.max(incoming, 0));
-      found.add(part.id);
-    }
-    // A pinned part that no longer exists still counts as zero available.
-    for (const id of missing) {
-      if (!found.has(id)) {
-        onHandPool.set(id, ZERO);
-        incomingPool.set(id, ZERO);
+      for (const [amount, isIncoming] of [
+        [onHand, false],
+        [incoming, true]
+      ] as const) {
+        pool.addSource({
+          partId: part.id,
+          sourceLocationId: null,
+          incoming: isIncoming,
+          amount: toStockAmount(amount.toFixed())
+        });
       }
     }
   }
@@ -415,7 +421,14 @@ export async function analyzeShortage({
       );
   }
 
-  let incomingConsumed = ZERO;
+  /** What every line of the whole tree holds, read at the end: did any of it rely on incoming stock? */
+  const served: (() => StockTake[])[] = [];
+
+  function sumTakes(takes: StockTake[], incoming: boolean): Prisma.Decimal {
+    return takes
+      .filter((take) => take.incoming === incoming)
+      .reduce((total, take) => total.plus(fromStockAmount(take.amount)), ZERO);
+  }
 
   const lines: LineShortage[] = [];
   // Shortage quantities are summed as decimals and returned as numbers at the end.
@@ -470,31 +483,27 @@ export async function analyzeShortage({
     });
     await ensurePool(candidatesByRow.flat().map((candidate) => candidate.id));
 
-    for (const [rowIndex, row] of rows.entries()) {
+    // Every line takes from all its matching parts, a sub-design's output part among them, in the
+    // order findMatchingParts returns (catalog number): first what is on hand, then what is
+    // incoming. All lines of the revision come before the sub-assemblies they are short of.
+    const servedRows = rows.map((row, rowIndex) => {
       const required = row.quantityPerDesignator.mul(row.quantity).mul(multiplier);
       const candidates = candidatesByRow[rowIndex] ?? [];
+      const takes = pool.serve({
+        required: toStockAmount(required.toFixed()),
+        partIds: candidates.map((candidate) => candidate.id)
+      });
+      served.push(takes);
+      return { row, required, candidates, takes };
+    });
+    // Read before any sub-assembly takes stock, so a line shows what a build of this revision gets.
+    const coveredRows = servedRows.map(({ takes, ...rest }) => ({
+      ...rest,
+      fromOnHand: sumTakes(takes(), false),
+      fromIncoming: sumTakes(takes(), true)
+    }));
 
-      // Consume shared stock across all matching parts in a deterministic order
-      // (findMatchingParts returns candidates by catalogNumber asc), netting each part's
-      // own stock — including a sub-design output part's stock — before any sourcing:
-      // first what is on hand, then what is incoming, so incoming stock is used only for
-      // what on-hand stock of every matching part cannot cover.
-      function consume(from: Map<string, Prisma.Decimal>, wanted: Prisma.Decimal): Prisma.Decimal {
-        let left = wanted;
-        for (const candidate of candidates) {
-          if (left.lessThanOrEqualTo(0)) break;
-          const stock = from.get(candidate.id) ?? ZERO;
-          const take = Prisma.Decimal.min(stock, left);
-          if (take.greaterThan(0)) {
-            from.set(candidate.id, stock.minus(take));
-            left = left.minus(take);
-          }
-        }
-        return wanted.minus(left);
-      }
-      const fromOnHand = consume(onHandPool, required);
-      const fromIncoming = consume(incomingPool, required.minus(fromOnHand));
-      incomingConsumed = incomingConsumed.plus(fromIncoming);
+    for (const { row, required, candidates, fromOnHand, fromIncoming } of coveredRows) {
       const remaining = required.minus(fromOnHand).minus(fromIncoming);
 
       if (isRoot) {
@@ -607,6 +616,6 @@ export async function analyzeShortage({
       }))
       .sort((a, b) => a.catalogNumber.localeCompare(b.catalogNumber)),
     cycles,
-    requiresIncoming: incomingConsumed.greaterThan(0)
+    requiresIncoming: served.some((takes) => takes().some((take) => take.incoming))
   };
 }

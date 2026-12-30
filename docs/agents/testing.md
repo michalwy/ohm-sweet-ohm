@@ -15,6 +15,11 @@ the PR body — says which suites ran, which did not, and why.
 CI runs the same suites as `Static checks`, `Unit tests` and `Integration tests` on every pull
 request, and on `main` when the tree there has not been tested yet.
 
+**No job holds a machine only to wait for another job or run.** What comes next is a job of its own
+with `needs`, which GitHub starts when the one before has ended. Short retries are fine when the job
+itself ends them after about a minute, for each thing it asks for. Waiting for what the job itself
+starts, tests or publishes, such as a container or a database, is work and not meant.
+
 ### One test per tree
 
 **A tree that a green run has tested is not tested again** (#606,

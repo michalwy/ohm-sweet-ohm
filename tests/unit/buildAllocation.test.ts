@@ -3,11 +3,31 @@ import { describe, test } from "node:test";
 
 import {
   distributeAllocations,
-  suggestAllocation,
   sumEntries,
   validateAllocation,
   type AllocationEntry
 } from "../../src/lib/buildAllocation";
+import { createStockMatching } from "../../src/lib/stockMatching";
+
+/** One line's suggestion, through the function that suggests for all lines of a build (#735). */
+function suggestAllocation(
+  required: number,
+  candidates: { partId: string; sourceLocationId: string | null; available: number }[]
+): AllocationEntry[] {
+  const pool = createStockMatching();
+  for (const { partId, sourceLocationId, available } of candidates) {
+    pool.addSource({ partId, sourceLocationId, incoming: false, amount: BigInt(available) });
+  }
+  const takes = pool.serve({
+    required: BigInt(required),
+    partIds: candidates.map((candidate) => candidate.partId)
+  });
+  return takes().map(({ partId, sourceLocationId, amount }) => ({
+    partId,
+    sourceLocationId,
+    quantity: Number(amount)
+  }));
+}
 
 describe("build split allocation", () => {
   describe("validateAllocation", () => {

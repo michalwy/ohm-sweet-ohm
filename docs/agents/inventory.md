@@ -41,6 +41,9 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
 - An additional cost added after a receipt (ADR 0015, #714) is the only thing that changes an average
   without a movement (`lateCosts.ts`): it takes the locks of the order and its parts, and writes the
   part's state before it so that it can be taken back.
+- Which stock covers which BOM line (#735, ADR 0024) is decided in one place,
+  `src/lib/stockMatching.ts`, for the shortage analysis and the pre-fill of a new build. Neither
+  serves lines from stock on its own: a second way would make the two disagree.
 - Archived parts (#410): a part with stock or any `InventoryEntry` is never deleted, only archived
   (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). The
   same goes for a part that an order, shopping list, design or build refers to; a pinned BOM line (#696)

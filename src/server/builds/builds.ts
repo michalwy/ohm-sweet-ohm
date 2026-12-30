@@ -9,12 +9,8 @@ import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { parseDesignatorRange } from "@/lib/designators";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
-import {
-  distributeAllocations,
-  suggestAllocation,
-  type AllocationCandidate,
-  type AllocationEntry
-} from "@/lib/buildAllocation";
+import { distributeAllocations } from "@/lib/buildAllocation";
+import { createStockMatching, fromStockAmount, toStockAmount } from "@/lib/stockMatching";
 import {
   decodeListCursor,
   encodeListCursor,
@@ -1477,17 +1473,8 @@ async function getMatchCandidatesForLines(
   return result;
 }
 
-/**
- * Running tally of stock a build's pre-fill has already claimed, so later lines don't double-book.
- * In the parts' units (#418).
- */
-type SuggestionUsage = { byLocation: Map<string, Prisma.Decimal> };
-
 /** A pre-filled allocation entry, in the part's unit (#418). */
 type SuggestedEntry = { partId: string; sourceLocationId: string | null; quantity: Prisma.Decimal };
-
-/** Sentinel "location" key for incoming stock (onOrderQty/inProductionQty, #185) in `SuggestionUsage`. */
-const INCOMING_USAGE_KEY = "__incoming__";
 
 /** Stock every line's pre-fill may draw from, loaded once for the whole build (#380). */
 type SuggestionStock = {
@@ -1550,68 +1537,49 @@ async function loadSuggestionStock(
 }
 
 /**
- * Greedily pre-fill a line's allocation from stock, **net of what the build's earlier lines already
- * claimed** (`used`). A pinned line draws only from its pinned part; an unpinned line draws from its
- * matching parts, in order. Either way, physically on-hand locations are tried first (best-stocked
- * first, split across several locations/parts as needed via {@link suggestAllocation}, which caps
- * each entry to that location's actual remaining balance); if the requirement is still short after
- * on-hand stock runs out, the remainder falls back to a location-less entry against incoming stock
- * (onOrderQty + inProductionQty, #185) for the pinned part (or the first match), leaving a partial
- * suggestion only if even that isn't enough. The returned entries are folded back into `used` by the
- * caller.
+ * Pre-fill the allocation of a new build's lines from stock, one suggestion per line. A pinned line
+ * draws only from its pinned part, an unpinned one from its matching parts in order; on-hand stock
+ * comes first, the best-stocked location before the others, split across locations and parts as
+ * needed, and what is still short becomes a location-less entry against incoming stock (#185). A
+ * line several parts fit leaves the part another line needs to that line (#735): the lines are
+ * matched to the stock by the same function as in the shortage analysis
+ * (`src/lib/stockMatching.ts`), so the two agree. Every entry covers whole designators, each the
+ * line's quantity per designator (#418). When stock is short the suggestion is partial, and the
+ * earlier line keeps what it has.
  */
-function suggestLineAllocations(
-  requiredRows: number,
-  quantityPerDesignator: Prisma.Decimal,
-  matchIds: string[],
-  stock: SuggestionStock,
-  used: SuggestionUsage
-): SuggestedEntry[] {
-  if (requiredRows <= 0) return [];
-
-  // The suggestion is made in designator rows, each the line's quantity per designator, so every
-  // entry covers whole rows (#418); a row is offered only where its whole amount is left.
-  const rowsIn = (amount: Prisma.Decimal) =>
-    amount.lessThanOrEqualTo(0) ? 0 : amount.div(quantityPerDesignator).floor().toNumber();
-  const remainingAt = (partId: string, locationId: string, balance: Prisma.Decimal) =>
-    rowsIn(balance.minus(used.byLocation.get(partLocationKey(partId, locationId)) ?? 0));
-
-  const candidates: AllocationCandidate[] = [];
-  for (const partId of matchIds) {
-    const balances = stock.availableByPart.get(partId) ?? new Map<string, Prisma.Decimal>();
-    const locations = [...balances.entries()]
-      .map(([locationId, balance]) => ({ locationId, remaining: remainingAt(partId, locationId, balance) }))
-      .filter((l) => l.remaining > 0)
-      .sort((a, b) => b.remaining - a.remaining);
-    for (const location of locations) {
-      candidates.push({ partId, sourceLocationId: location.locationId, available: location.remaining });
-    }
-  }
-
-  const suggestion: AllocationEntry[] = suggestAllocation(requiredRows, candidates);
-
-  const stillNeeded = requiredRows - suggestion.reduce((total, entry) => total + entry.quantity, 0);
-  const incomingPartId = matchIds[0];
-  if (stillNeeded > 0 && incomingPartId) {
-    const incoming = stock.incomingByPart.get(incomingPartId);
-    const incomingKey = partLocationKey(incomingPartId, INCOMING_USAGE_KEY);
-    const incomingAvailable = incoming
-      ? rowsIn(incoming.minus(used.byLocation.get(incomingKey) ?? 0))
-      : 0;
-    if (incomingAvailable > 0) {
-      suggestion.push({
-        partId: incomingPartId,
-        sourceLocationId: null,
-        quantity: Math.min(stillNeeded, incomingAvailable)
+function suggestAllocations(
+  lines: { requiredRows: number; quantityPerDesignator: Prisma.Decimal; matchIds: string[] }[],
+  stock: SuggestionStock
+): SuggestedEntry[][] {
+  const pool = createStockMatching();
+  for (const [partId, balances] of stock.availableByPart) {
+    for (const [locationId, balance] of balances) {
+      pool.addSource({
+        partId,
+        sourceLocationId: locationId,
+        incoming: false,
+        amount: toStockAmount(balance.toFixed())
       });
     }
   }
+  for (const [partId, incoming] of stock.incomingByPart) {
+    pool.addSource({ partId, sourceLocationId: null, incoming: true, amount: toStockAmount(incoming.toFixed()) });
+  }
 
-  return suggestion.map((entry) => ({
-    partId: entry.partId,
-    sourceLocationId: entry.sourceLocationId,
-    quantity: quantityPerDesignator.mul(entry.quantity)
-  }));
+  const served = lines.map(({ requiredRows, quantityPerDesignator, matchIds }) =>
+    pool.serve({
+      required: toStockAmount(quantityPerDesignator.mul(requiredRows).toFixed()),
+      step: toStockAmount(quantityPerDesignator.toFixed()),
+      partIds: matchIds
+    })
+  );
+  return served.map((takes) =>
+    takes().map(({ partId, sourceLocationId, amount }) => ({
+      partId,
+      sourceLocationId,
+      quantity: new Prisma.Decimal(fromStockAmount(amount))
+    }))
+  );
 }
 
 // --- Create-dialog options ---
@@ -1751,35 +1719,27 @@ export async function createBuild({
     // allocated and leaves it out (#420, #596).
     await lockBuildCreation(tx, workspaceId);
 
-    // A greedy allocation suggestion per line, threading a running usage tally so lines that share
-    // a part/location don't each claim the same stock.
+    // An allocation suggestion per line, made for all lines together: they share the stock.
     const stock = await loadSuggestionStock(tx, workspaceId, [
       ...new Set([...matchIdsByLine.values()].flat())
     ]);
-    const usage: SuggestionUsage = { byLocation: new Map() };
-    const plan = [] as {
-      line: (typeof revision.lineItems)[number];
-      designatorCount: number;
-      suggestion: SuggestedEntry[];
-    }[];
-    for (const line of revision.lineItems) {
-      const parsed = parseDesignatorRange(line.designators);
-      const requiredRows = parsed.quantity * targetQuantity;
-      const matchIds = matchIdsByLine.get(line.id);
-      const suggestion = matchIds
-        ? suggestLineAllocations(requiredRows, line.quantityPerDesignator, matchIds, stock, usage)
-        : [];
-      for (const entry of suggestion) {
-        const key = entry.sourceLocationId
-          ? partLocationKey(entry.partId, entry.sourceLocationId)
-          : partLocationKey(entry.partId, INCOMING_USAGE_KEY);
-        addAmount(usage.byLocation, key, entry.quantity);
-      }
-      plan.push({ line, designatorCount: parsed.quantity, suggestion });
-    }
+    const designatorCounts = revision.lineItems.map((line) => parseDesignatorRange(line.designators).quantity);
+    const suggestions = suggestAllocations(
+      revision.lineItems.map((line, index) => ({
+        requiredRows: designatorCounts[index]! * targetQuantity,
+        quantityPerDesignator: line.quantityPerDesignator,
+        matchIds: matchIdsByLine.get(line.id) ?? []
+      })),
+      stock
+    );
+    const plan = revision.lineItems.map((line, index) => ({
+      line,
+      designatorCount: designatorCounts[index]!,
+      suggestion: suggestions[index]!
+    }));
 
     // The build is live from creation: the design's output part immediately counts the run toward
-    // `plannedQty`, and any greedily pre-filled entries immediately count toward `Part.allocatedQty`
+    // `plannedQty`, and any pre-filled entries immediately count toward `Part.allocatedQty`
     // (ADR 0025) — there is no separate "allocate" step to defer this to anymore.
     const allocatedByPart = new Map<string, Prisma.Decimal>();
     for (const { suggestion } of plan) {
