@@ -92,7 +92,17 @@ export const shoppingListSchema = linkedRecord("shopping-list", z.object({
   items: z.array(shoppingListItemSchema).describe("The list's items, oldest first."),
   primaryCurrency: z.string().describe("The currency of the estimates."),
   estimatedTotal: z.string().describe("Sum of the lines' estimated costs."),
-  linesWithoutPrice: z.number().int().describe("Open lines left out of the total: no price or no rate.")
+  linesWithoutPrice: z.number().int().describe("Open lines left out of the total: no price or no rate."),
+  oldExchangeRates: z
+    .array(
+      z.object({
+        currency: z.string(),
+        rate: z.string().describe("1 unit of it in the primary currency."),
+        source: z.enum(["PROVIDER", "MANUAL"]),
+        date: z.string().describe("The day the rate is for.")
+      })
+    )
+    .describe("Rates over 7 days old that the estimates had to use, no newer one being available.")
 }));
 
 export const listShoppingListsOperation = defineOperation({

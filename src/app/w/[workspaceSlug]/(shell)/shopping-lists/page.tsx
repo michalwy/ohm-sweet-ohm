@@ -56,6 +56,7 @@ const copy = {
   estimate: "Estimate",
   estimatedTotal: "Estimated total",
   linesWithoutPrice: "without a price (not in the total)",
+  oldExchangeRate: "Old exchange rate, no newer one available: 1 {from} = {rate} {to} ({date})",
   cheaperAt: "Cheaper at",
   priceFrom: "Price from",
   convertToOrder: "Convert to order",

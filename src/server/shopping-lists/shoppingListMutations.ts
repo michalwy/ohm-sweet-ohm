@@ -349,7 +349,8 @@ export async function getShoppingListDetail(
     })),
     primaryCurrency: estimate?.list.primaryCurrency ?? "",
     estimatedTotal: estimate?.list.estimatedTotal ?? "0.00",
-    linesWithoutPrice: estimate?.list.linesWithoutPrice ?? 0
+    linesWithoutPrice: estimate?.list.linesWithoutPrice ?? 0,
+    oldExchangeRates: estimate?.list.oldExchangeRates ?? []
   };
 }
 

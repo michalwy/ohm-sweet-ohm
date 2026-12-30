@@ -321,7 +321,8 @@ proposal, marked as to be checked, so only the prices that differ are typed.
   when the part has one, else the one the list shows as its estimate. `readOrderPriceProposals` reads
   prices and rates before the transaction; the line is priced inside it, from the quantity it has under
   its lock.
-- **Currency**: another currency is converted through the primary one at the latest known rates. No rate,
+- **Currency**: another currency is converted through the primary one at the latest known rates (since #751 not
+  more than 7 days old when a newer one can be had, see below). No rate,
   no price: a conversion never fails over a price. The primary-currency figures of a draft are filled
   only when today's rate can be had; marking the order as ordered works them out again.
 - **Net**: supplier prices are net and stored as net (`unitGrossPrice` null), on a gross order too.
@@ -403,3 +404,19 @@ gross orders, the rule of #374 and #607. Net orders keep the net amounts, as bef
   price read before a tax change is no longer the item's, and sending it back would bring the fault back.
 - **An item's price that is sent wins**: a net price sent with a new tax rate is taken as net.
 - Nothing received is worked out again: neither rate can change once anything is received.
+
+## 2026-12-30: estimates do not use an old exchange rate silently (#751)
+
+The owner, 2026-12-30: when the stored rate is more than 7 days old, a shopping list's estimate asks the
+rate provider for a new one; without an answer it uses the old one and shows its date. This narrows "the
+latest known rate" of #712, for the list and for the prices it takes to an order alike
+(`resolveExchangeRateForEstimate`). Receipts are not affected: each keeps the rate of its own day.
+
+- **A rate's age is counted from the day its figure is for**, not from when it was fetched; a manual rate
+  counts by its day like the provider's. Weekends and holidays, when the provider publishes nothing, are
+  shorter than 7 days, so they do not make a rate old.
+- **The later day wins.** An old manual rate gives way to a newer figure of the provider, and stays when the
+  provider's last figure is older still (a currency it no longer quotes).
+- **At most one request a day per currency pair** (#500) holds, whatever the answer.
+- **The list names the old rates it had to use** (`oldExchangeRates`). The order made from it does not: its
+  prices are marked as estimates to be checked, and storing a rate's day on the line was not worth a column.

@@ -259,6 +259,36 @@ export async function resolveExchangeRateForReading(
   return resolveExchangeRate(workspaceId, from, to, day);
 }
 
+/** An estimate asks for a newer rate when the stored one is older than this (#751, the owner, 2026-12-30). */
+const ESTIMATE_RATE_MAX_AGE_DAYS = 7;
+
+/** Whether a rate of `rateDay` is too old to estimate with on `day` without asking for a newer one. */
+export function isOldForEstimate(rateDay: string, day: string): boolean {
+  const ageDays = (dayToDate(day).getTime() - dayToDate(rateDay).getTime()) / (24 * 60 * 60 * 1000);
+  return ageDays > ESTIMATE_RATE_MAX_AGE_DAYS;
+}
+
+/**
+ * The rate a shopping list's estimate is worked out at (#751): the latest stored one, manual or the
+ * provider's, while it is at most 7 days old; past that the provider is asked, within the daily
+ * limit of `resolveExchangeRateForReading`, and the figure for the later day is used. So an old rate
+ * comes back only when there is no newer one: its `date` says how old it is (`isOldForEstimate`).
+ * Null when there is none at all. Never call it inside a database transaction.
+ */
+export async function resolveExchangeRateForEstimate(
+  workspaceId: string,
+  from: string,
+  to: string,
+  day: string
+): Promise<ResolvedExchangeRate | null> {
+  const stored = await findLatestStoredExchangeRate(workspaceId, from, to, day);
+  if (stored && !isOldForEstimate(stored.date, day)) return stored;
+
+  const asked = await resolveExchangeRateForReading(workspaceId, from, to, day);
+  // The provider's last figure can be older than the stored rate: a currency it no longer quotes.
+  return asked && (!stored || asked.date > stored.date) ? asked : stored;
+}
+
 /** As `resolveExchangeRate`, but failing with `exchange-rate-unavailable` instead of null. */
 export async function resolveExchangeRateOrThrow(
   workspaceId: string,
