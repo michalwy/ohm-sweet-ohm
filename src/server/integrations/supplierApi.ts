@@ -115,6 +115,7 @@ export const saveSupplierMatchingImplementation = implementOperation(
       provider: input.provider,
       sourceCategoryKey: input.sourceCategoryKey,
       targetCategoryId: input.targetCategoryId,
+      addCategory: input.addCategory,
       attributeMappings: input.attributeMappings,
       valueMappings: input.valueMappings,
       sourceManufacturerKey: input.sourceManufacturerKey,

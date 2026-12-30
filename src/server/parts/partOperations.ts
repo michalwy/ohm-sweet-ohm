@@ -306,7 +306,7 @@ export const createPartFromSupplierOperation = defineOperation({
     unitId: partWriteFields.unitId,
     primaryCategoryId: partWriteFields.primaryCategoryId
       .optional()
-      .describe("Instead of the matching's; null for none."),
+      .describe("Instead of the matching's; null for none. Needed on ambiguous-category, whose details list the candidates."),
     secondaryCategoryId: partWriteFields.secondaryCategoryId.optional(),
     description: partWriteFields.description.optional().describe("Instead of the supplier's."),
     defaultLocationId: partWriteFields.defaultLocationId.optional(),

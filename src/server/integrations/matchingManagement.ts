@@ -218,8 +218,9 @@ async function readAllMatchings(workspaceId: string): Promise<SupplierMatchingRo
 /**
  * Saves a matching for a supplier category without creating a part (#509). An explicit save is
  * the matching from now on: for the supplier category it replaces the other workspace categories,
- * and for each supplier attribute it names, the other workspace attributes (or "ignore") in the
- * same scope. A mapping already stored keeps its count of acceptances; a new one starts at 0.
+ * unless `addCategory` keeps them beside the new one (#765), and for each supplier attribute it
+ * names, the other workspace attributes (or "ignore") in the same scope. A mapping already stored
+ * keeps its count of acceptances; a new one starts at 0.
  * In `replace` mode, the scope's mappings of supplier attributes it does not name are removed too.
  * A value mapping (#695) replaces the other options of the same attribute for that value; it belongs to
  * no category, so `replace` leaves the values it does not name. Throws `category-not-found`,
@@ -231,6 +232,7 @@ export async function saveSupplierMatching(
     provider: SupplierProviderKey;
     sourceCategoryKey: string;
     targetCategoryId: string | null;
+    addCategory?: boolean;
     attributeMappings: Array<{ sourceAttributeKey: string; targetAttributeId: string }>;
     valueMappings?: SupplierValueMapping[];
     sourceManufacturerKey?: string | null;
@@ -274,11 +276,14 @@ export async function saveSupplierMatching(
     const scopeWhere = { workspaceId, provider, sourceCategoryKey, targetCategoryScopeKey };
 
     if (targetCategoryId) {
-      removed += (
-        await tx.supplierCategoryMappingStat.deleteMany({
-          where: { workspaceId, provider, sourceCategoryKey, targetCategoryId: { not: targetCategoryId } }
-        })
-      ).count;
+      if (!input.addCategory) {
+        removed += (
+          await tx.supplierCategoryMappingStat.deleteMany({
+            where: { workspaceId, provider, sourceCategoryKey, targetCategoryId: { not: targetCategoryId } }
+          })
+        ).count;
+      }
+
       await tx.supplierCategoryMappingStat.upsert({
         where: {
           workspaceId_provider_sourceCategoryKey_targetCategoryId: {
@@ -412,9 +417,9 @@ export async function saveSupplierMatching(
 
 /**
  * Deletes stored matchings (#509), as the matching dialog's "Forget" and `delete_supplier_matchings`
- * do: `category` the supplier category's workspace categories; `attribute` its attribute mappings
- * and "ignore"s — only `sourceAttributeKey`'s when given, only in `scopeCategoryId`'s scope when
- * given (`null` for the scope without a category); `all` both; `value` the options remembered for a
+ * do: `category` the supplier category's workspace categories — only `scopeCategoryId` when given
+ * (#765); `attribute` its attribute mappings and "ignore"s — only `sourceAttributeKey`'s when given,
+ * only in `scopeCategoryId`'s scope when given (`null` for the scope without a category); `all` both; `value` the options remembered for a
  * supplier attribute's values (`sourceKey` is then the attribute's key), only `sourceValue`'s when
  * given and only the options of `targetAttributeId` when given; `manufacturer` the supplier
  * manufacturer's (`sourceKey` is then the manufacturer's key). Returns how many were deleted.
@@ -475,7 +480,15 @@ export async function deleteSupplierMatchings(
     if (input.kind === "category" || input.kind === "all") {
       deleted += (
         await tx.supplierCategoryMappingStat.deleteMany({
-          where: { workspaceId, provider, sourceCategoryKey }
+          where: {
+            workspaceId,
+            provider,
+            sourceCategoryKey,
+            // No category is stored under the scope without one, so `null` deletes none.
+            ...(input.scopeCategoryId !== undefined
+              ? { targetCategoryId: getTargetCategoryScopeKey(input.scopeCategoryId) }
+              : {})
+          }
         })
       ).count;
     }

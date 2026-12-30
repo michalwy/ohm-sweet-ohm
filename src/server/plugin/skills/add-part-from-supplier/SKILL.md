@@ -24,7 +24,9 @@ the workspace by its manufacturer and catalog number.
    `get_supplier_matching_suggestions`: the category, the manufacturer and, per supplier
    attribute, the workspace attribute. Use `get_part_category_tree`, `list_organizations`,
    `list_units` and `get_category_attributes` to fill in what the suggestions leave open, and ask
-   the user where the choice is not obvious.
+   the user where the choice is not obvious. When `categoryCandidates` has more than one category,
+   show them to the user and ask which one this part belongs in, then call it again with that
+   category as `targetCategoryId`, because each category has its own attribute mappings.
 6. Show the user the part you are about to create (manufacturer, catalog number, description,
    unit, category, attribute values, and a default location if they want one) and, once
    confirmed, call `create_part`. Pass the matches the user accepted as `supplierMatching`, with

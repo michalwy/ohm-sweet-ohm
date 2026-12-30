@@ -125,6 +125,7 @@ const copy = {
   targetManufacturerLabel: "Target manufacturer",
   sourceCategoryLabel: "Source category",
   targetCategoryLabel: "Target category",
+  severalCategories: "Parts from this source category are in several of your categories. Pick the right one:",
   sourceAttributeLabel: "Source attribute",
   sourceValueLabel: "Source value",
   targetAttributeLabel: "Target attribute",

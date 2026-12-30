@@ -2,14 +2,14 @@ import "server-only";
 
 import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 import { requireActorPermission, type WorkspaceActor } from "@/server/access-control/actor";
-import { workspaceDb } from "@/server/db/prisma";
 import { normalizeSourceManufacturerKey } from "@/server/integrations/matchingKeys";
 import type { SupplierValueMapping } from "@/server/integrations/matchingLearning";
 import {
   getSupplierMatchingSuggestions,
   getSupplierPartAttributes,
   searchSupplierParts,
-  type SupplierAttributeDraft
+  type SupplierAttributeDraft,
+  type SupplierCategoryCandidate
 } from "@/server/integrations/supplierLookup";
 import { SUPPLIER_SEARCH_PAGE_SIZE } from "@/server/integrations/supplierOperations";
 import { TME_MIN_SEARCH_LENGTH } from "@/server/integrations/tme";
@@ -37,6 +37,10 @@ import {
  * An option remembered for a value of a choice attribute is used where none has its text (#695). The
  * accepted matching is recorded as the dialog records it, unless the caller turns that off (on by
  * default, the owner, 2026-12-17, #510). A dry run refuses whatever the creation would (#624).
+ *
+ * A supplier category with several workspace categories is not guessed: without `primaryCategoryId`
+ * nothing is created and the answer is `ambiguous-category` with the candidates (the owner,
+ * 2026-12-30, #765). It comes after the same requests as any other call.
  *
  * The part's catalog number is the manufacturer's part number when the supplier gives it (of the
  * several TME may list, the one asked for, else the first, #626), else the supplier's number;
@@ -146,6 +150,21 @@ export class AmbiguousSupplierPartError extends Error {
   }
 }
 
+/** The supplier category has several workspace categories (#765): `primaryCategoryId` picks one. */
+export class AmbiguousCategoryError extends Error {
+  readonly details: Record<string, string>;
+
+  constructor(sourceCategory: string, candidates: SupplierCategoryCandidate[]) {
+    super("ambiguous-category");
+    this.details = {
+      sourceCategory,
+      categories: candidates.map(({ id, path }) => `${path} (${id})`).join("; "),
+      suggestion:
+        "Parts of this supplier category are kept in these categories, the last used first. Name the right one's id in primaryCategoryId."
+    };
+  }
+}
+
 export async function createPartFromSupplierForActor(
   actor: WorkspaceActor,
   input: CreatePartFromSupplierInput
@@ -191,17 +210,19 @@ export async function createPartFromSupplierForActor(
 
   if (input.primaryCategoryId !== undefined) {
     primaryCategoryId = input.primaryCategoryId || null;
-  } else if (unscoped.suggestedTargetCategoryId) {
-    primaryCategoryId = (await isAssignableCategory(workspaceId, unscoped.suggestedTargetCategoryId))
-      ? unscoped.suggestedTargetCategoryId
-      : null;
+  } else if (unscoped.categoryCandidates.length > 1) {
+    throw new AmbiguousCategoryError(sourceCategoryLabel, unscoped.categoryCandidates);
+  } else {
+    primaryCategoryId = unscoped.suggestedTargetCategoryId;
 
     if (!primaryCategoryId) {
-      warnings.push({ reason: "category-unavailable", source: sourceCategoryLabel, value: null, attributeId: null });
+      warnings.push({
+        reason: unscoped.categoryUnavailable ? "category-unavailable" : "unmapped-category",
+        source: sourceCategoryLabel,
+        value: null,
+        attributeId: null
+      });
     }
-  } else {
-    primaryCategoryId = null;
-    warnings.push({ reason: "unmapped-category", source: sourceCategoryLabel, value: null, attributeId: null });
   }
 
   const secondaryCategoryId = input.secondaryCategoryId || null;
@@ -492,15 +513,6 @@ function acceptSuggestions(rows: SupplierAttributeDraft[], offered: Set<string>)
 
     return { row, target: suggested };
   });
-}
-
-async function isAssignableCategory(workspaceId: string, categoryId: string) {
-  const category = await workspaceDb(workspaceId).partCategory.findFirst({
-    where: { id: categoryId, workspaceId, isAssignable: true },
-    select: { id: true }
-  });
-
-  return category !== null;
 }
 
 function sameText(value: string) {
