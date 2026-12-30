@@ -298,6 +298,8 @@ export async function updateOrderItemForWorkspace(input: {
   lineNetTotal?: string | null;
   unitGrossPrice?: string | null;
   lineGrossTotal?: string | null;
+  /** The dialog's price fields were not touched: the item keeps its own prices (#746). */
+  keepPrice?: "line";
   currency?: string | null;
   taxRate?: string | null;
   notes?: string | null;
@@ -315,6 +317,7 @@ export async function updateOrderItemForWorkspace(input: {
       lineNetTotal: input.lineNetTotal,
       unitGrossPrice: input.unitGrossPrice,
       lineGrossTotal: input.lineGrossTotal,
+      keepPrice: input.keepPrice,
       currency: input.currency,
       taxRate: input.taxRate,
       notes: input.notes

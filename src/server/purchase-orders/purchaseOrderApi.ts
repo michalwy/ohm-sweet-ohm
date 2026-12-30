@@ -243,15 +243,17 @@ export const updatePurchaseOrderItemImplementation = implementOperation(
   async (actor, input) => {
     const current = await readPurchaseOrderItem(actor, input.orderId, input.itemId);
     const quantity = input.quantity ?? current.quantity;
-    const priceUnchanged =
-      input.quantity === undefined && input.unitPrice === undefined && input.lineNetTotal === undefined;
+    // Without a price the item keeps its own, whichever of net and gross it was typed as (#746).
+    const keepPrice =
+      input.unitPrice !== undefined || input.lineNetTotal
+        ? undefined
+        : input.quantity === undefined && input.lineNetTotal === undefined
+          ? "line"
+          : "unit";
     const unitPrice =
-      input.unitPrice !== undefined
-        ? input.unitPrice
-        : input.lineNetTotal
-          ? unitPriceFromLineTotal(input.lineNetTotal, quantity)
-          : current.unitPrice;
-    const lineNetTotal = priceUnchanged ? current.lineNetValue : input.lineNetTotal;
+      input.unitPrice === undefined && input.lineNetTotal
+        ? unitPriceFromLineTotal(input.lineNetTotal, quantity)
+        : input.unitPrice;
 
     await updateOrderItem({
       workspaceId: actor.workspace.id,
@@ -261,7 +263,8 @@ export const updatePurchaseOrderItemImplementation = implementOperation(
       description: input.description,
       supplierSku: input.supplierSku,
       unitPrice,
-      lineNetTotal,
+      lineNetTotal: input.lineNetTotal,
+      keepPrice,
       currency: current.currency,
       taxRate: input.taxRate,
       notes: input.notes === undefined ? current.notes : input.notes
@@ -316,7 +319,8 @@ export const updateAdditionalCostImplementation = implementOperation(
       orderId: input.orderId,
       costId: input.costId,
       label: input.label ?? current.label,
-      amount: input.amount ?? current.entered?.amount ?? current.amount,
+      amount: input.amount,
+      keepAmount: input.amount === undefined,
       taxRate: input.taxRate === undefined ? current.taxRate : input.taxRate,
       currency: input.currency
     });

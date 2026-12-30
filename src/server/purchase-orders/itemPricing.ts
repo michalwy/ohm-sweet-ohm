@@ -49,6 +49,40 @@ export function amountFigures(basis: "net" | "gross", given: Decimal, taxRate: D
   };
 }
 
+type StoredAmounts = { net: Decimal; gross: Decimal | null; netPrimary: Decimal | null; grossPrimary: Decimal | null };
+
+/**
+ * Stored amounts at a new tax rate: the one that is kept stays and the other follows (#374, #746). In
+ * the primary currency the one that follows is converted at the rate when it is known, else worked out
+ * from its stored twin, so it never stays at the old tax (#501); without a stored figure there is none.
+ */
+export function retaxedAmounts(
+  kept: "net" | "gross",
+  stored: StoredAmounts,
+  taxRate: Decimal,
+  primaryRate: Decimal | null
+): StoredAmounts {
+  const factor = taxFactor(taxRate);
+  if (kept === "gross" && stored.gross) {
+    const { net, gross, netPrimary, grossPrimary } = amountFigures("gross", stored.gross, taxRate, primaryRate);
+    if (!stored.netPrimary || !stored.grossPrimary) return { ...stored, net, gross };
+    return {
+      net,
+      gross,
+      netPrimary: netPrimary ?? stored.grossPrimary.div(factor).toDecimalPlaces(2),
+      grossPrimary: grossPrimary ?? stored.grossPrimary
+    };
+  }
+  const { gross, grossPrimary } = amountFigures("net", stored.net, taxRate, primaryRate);
+  return {
+    ...stored,
+    gross,
+    grossPrimary: stored.netPrimary
+      ? (grossPrimary ?? stored.netPrimary.mul(factor).toDecimalPlaces(2))
+      : stored.grossPrimary
+  };
+}
+
 /**
  * A line's figures. A given line total is kept as it is: a total of 10 for 3 pieces stays 10, where
  * the unit price times the quantity would give 3.33 × 3 = 9.99. A net line total without a unit price
@@ -121,6 +155,26 @@ export function pricesForEdit(
   return !prices.lineTotal && sameAmount(prices.unit, stored.unitPrice)
     ? { basis: "gross", unit: typed, lineTotal: null }
     : prices;
+}
+
+/**
+ * The prices of an item whose edit leaves its price alone (#746): its unit price, and with `line` its
+ * line total too while the quantity is the same. A price typed gross is the source at the same tax
+ * rate and, on a gross order, at a new one too; otherwise the net one is.
+ */
+export function keptPrices(
+  keep: "unit" | "line",
+  quantity: Decimal,
+  stored: StoredLine,
+  storedTaxRate: Decimal,
+  taxRate: Decimal,
+  isGrossOrder: boolean
+): ItemPrices {
+  const typed = isGrossOrder || taxRate.equals(storedTaxRate) ? typedGrossUnitPrice(stored, storedTaxRate) : null;
+  const keepsLine = keep === "line" && quantity.equals(stored.quantity);
+  return typed
+    ? { basis: "gross", unit: typed, lineTotal: keepsLine ? stored.lineGrossValue : null }
+    : { basis: "net", unit: stored.unitPrice, lineTotal: keepsLine ? stored.lineNetValue : null };
 }
 
 /** Whether two amounts are equal; two missing ones are. */

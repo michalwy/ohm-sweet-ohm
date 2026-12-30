@@ -126,7 +126,7 @@ describe("saving something else keeps the typed gross amount (#607)", () => {
     const item = await s.add("3", "1.2345", "3.70");
     await updatePurchaseOrder({ workspaceId: s.workspaceId, orderId: s.orderId, taxRate: "8" });
     const before = await s.line();
-    assert.deepEqual(before, ["1.0037", "1.084", "3.01", "3.25"]);
+    assert.deepEqual(before, ["1.1431", "1.2345", "3.43", "3.70"]);
     const saved = await executeOperation(await s.api(), updatePurchaseOrderItemImplementation, {
       orderId: s.orderId, itemId: item.id, notes: "b"
     });
@@ -146,9 +146,9 @@ describe("saving something else keeps the typed gross amount (#607)", () => {
     assert.equal((await executeOperation(actor, updateAdditionalCostImplementation, { ...input, label: "Courier" })).ok, true);
     assert.deepEqual(await amounts(), ["Courier", "12.20", "15.00"]);
     assert.equal((await executeOperation(actor, updateAdditionalCostImplementation, { ...input, taxRate: "8" })).ok, true);
-    assert.deepEqual(await amounts(), ["Courier", "12.20", "13.18"]);
-    await updateAdditionalCost({ workspaceId: s.workspaceId, ...input, label: "Courier", grossAmount: "15.00", taxRate: "8" });
     assert.deepEqual(await amounts(), ["Courier", "13.89", "15.00"]);
+    await updateAdditionalCost({ workspaceId: s.workspaceId, ...input, label: "Courier", grossAmount: "16.00", taxRate: "8" });
+    assert.deepEqual(await amounts(), ["Courier", "14.81", "16.00"]);
     assert.equal((await executeOperation(actor, updateAdditionalCostImplementation, { ...input, amount: "10" })).ok, true);
     assert.deepEqual(await amounts(), ["Courier", "10.00", "10.80"]);
   });
@@ -179,12 +179,12 @@ describe("what follows a typed gross price (#607)", () => {
     assert.equal((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: item.id } })).unitGrossPrice, null);
   });
 
-  test("a change of the order's tax rate keeps the net amounts and works the gross ones out again", async () => {
+  test("a change of the order's tax rate keeps it and works the net amounts out again (#746)", async () => {
     const s = await setup();
     const item = await s.add("10", "1.50", "15.00");
     await updatePurchaseOrder({ workspaceId: s.workspaceId, orderId: s.orderId, taxRate: "8" });
-    assert.deepEqual(await s.line(), ["1.2195", "1.3171", "12.20", "13.18"]);
-    assert.equal((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: item.id } })).unitGrossPrice, null);
+    assert.deepEqual(await s.line(), ["1.3889", "1.50", "13.89", "15.00"]);
+    assert.equal((await prisma.purchaseOrderItem.findUniqueOrThrow({ where: { id: item.id } })).unitGrossPrice?.toString(), "1.5");
   });
 
   test("a net price changed by a release without the column is not shown with the old gross one", async () => {

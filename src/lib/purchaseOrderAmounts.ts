@@ -57,7 +57,7 @@ export function shownLineTotal(item: PricedItem, { grossMode }: EntryMode): stri
  * gross one as it is and works the net one out (#607).
  */
 export type SentItemPrices =
-  | { unitPrice: string | null; lineNetTotal?: string | null }
+  | { unitPrice: string | null; lineNetTotal?: string | null; keepPrice?: "line" }
   | { unitGrossPrice?: string | null; lineGrossTotal?: string | null };
 
 /**
@@ -103,8 +103,10 @@ export function itemPriceFields(item: PricedItem, order: EntryMode): ItemPriceFi
 
 /**
  * The unit price and line total the item dialog sends, or the field that cannot be read. An edited
- * item whose quantity, prices and tax rate were not touched sends what is stored, so saving another
- * field never moves its amounts (#590).
+ * item whose quantity, prices and tax rate were not touched keeps its prices, so saving another field
+ * never moves its amounts (#590), nor brings back a net price that a change of the order's tax rate
+ * replaced since the dialog opened (#746). The stored ones go along for a server that does not know
+ * `keepPrice` yet.
  */
 export function itemPricesToSave(
   fields: ItemPriceFields,
@@ -114,7 +116,7 @@ export function itemPricesToSave(
   if (edited) {
     const opened = itemPriceFields(edited, order);
     if ((Object.keys(opened) as Array<keyof ItemPriceFields>).every((key) => fields[key].trim() === opened[key])) {
-      return { ok: true, prices: { unitPrice: edited.unitPrice, lineNetTotal: edited.lineNetValue } };
+      return { ok: true, prices: { unitPrice: edited.unitPrice, lineNetTotal: edited.lineNetValue, keepPrice: "line" } };
     }
   }
 
