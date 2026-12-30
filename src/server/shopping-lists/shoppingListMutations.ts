@@ -750,7 +750,7 @@ async function convertListItems(input: ConvertShoppingListInput) {
   if (!supplier) throw new Error("supplier-not-found");
 
   // A new order gets what an order made in the New order dialog or by create_purchase_order gets:
-  // the supplier's, else the workspace's, currency, tax rate and price entry mode, a generated
+  // the supplier's, else the workspace's, currency, tax rate and price entry mode, the supplier's platform, a generated
   // order number and its creator (#373).
   const defaults = await getPurchaseOrderCreateDefaults(input.workspaceId, input.supplierId!);
   const taxRate = defaults.taxRate ? new Prisma.Decimal(defaults.taxRate) : null;
@@ -773,6 +773,7 @@ async function convertListItems(input: ConvertShoppingListInput) {
           currency: defaults.currency,
           taxRate,
           priceEntryMode: defaults.priceEntryMode,
+          platform: defaults.platform,
           sourceShoppingListId: input.listId,
           items: { create: newItems }
         }

@@ -38,7 +38,7 @@ const currencySchema = z
   .enum(ORGANIZATION_CURRENCIES)
   .nullable()
   .describe(
-    "ISO 4217 code of the currency it sells in, the default for its purchase orders; null for none."
+    "ISO 4217 code: the default for its purchase orders; null for none."
   );
 
 const priceEntryModeSchema = z
@@ -56,14 +56,19 @@ const taxRateSchema = z
     "For its purchase orders, in percent, 0 to below 100; null for the workspace's default."
   );
 
+const platformSchema = z
+  .string()
+  .nullable()
+  .describe("Marketplace its new orders start with; null for none.");
+
 const organizationIdSchema = z.string().min(1).describe("The organization's id.");
 
 export const organizationSchema = z.object({
   id: z.string().describe("The organization's id."),
-  name: z.string().describe("The organization's name, unique in the workspace (case-insensitive)."),
+  name: z.string().describe("Unique in the workspace, ignoring case."),
   roles: z
     .array(z.string())
-    .describe("The organization's roles: \"manufacturer\", \"supplier\", or both."),
+    .describe("\"manufacturer\", \"supplier\", or both."),
   currency: z
     .string()
     .nullable()
@@ -71,18 +76,19 @@ export const organizationSchema = z.object({
   defaultPriceEntryMode: z
     .string()
     .nullable()
-    .describe("\"net\" or \"gross\": how its purchase-order prices are entered; null when unset."),
+    .describe("\"net\" or \"gross\"; null when unset."),
   defaultTaxRate: z
     .string()
     .nullable()
-    .describe("Default tax rate in percent, as a decimal string; null when unset."),
+    .describe("In percent; null when unset."),
+  defaultPlatform: z.string().nullable().describe("Marketplace its new orders start with."),
   createdAt: z.iso.datetime().describe("In UTC.")
 });
 
 export const listOrganizationsOperation = defineOperation({
   name: "list_organizations",
   description:
-    "List the workspace's organizations (manufacturers and suppliers) by name, one page at a time, optionally filtered by a name search and a role.",
+    "List the workspace's organizations (manufacturers and suppliers) by name, one page at a time.",
   permission: "organizations:read",
   input: z.object({
     ...listPageInputShape,
@@ -114,11 +120,12 @@ export const createOrganizationOperation = defineOperation({
   input: z.object({
     name: z
       .string()
-      .describe("The organization's name; surrounding and repeated spaces are collapsed."),
+      .describe("Surrounding and repeated spaces are collapsed."),
     roles: organizationRolesSchema,
     currency: currencySchema.optional(),
     defaultPriceEntryMode: priceEntryModeSchema.optional(),
-    defaultTaxRate: taxRateSchema.optional()
+    defaultTaxRate: taxRateSchema.optional(),
+    defaultPlatform: platformSchema.optional()
   }),
   output: organizationSchema
 });
@@ -126,7 +133,7 @@ export const createOrganizationOperation = defineOperation({
 export const updateOrganizationOperation = defineOperation({
   name: "update_organization",
   description:
-    "Change an organization. Only the fields sent change; send null to clear currency, defaultPriceEntryMode or defaultTaxRate. roles replaces the whole set.",
+    "Change an organization. Only the fields sent change; null clears a default. roles replaces the whole set.",
   permission: "organizations:write",
   input: z.object({
     id: organizationIdSchema,
@@ -137,7 +144,8 @@ export const updateOrganizationOperation = defineOperation({
     roles: organizationRolesSchema.optional(),
     currency: currencySchema.optional(),
     defaultPriceEntryMode: priceEntryModeSchema.optional(),
-    defaultTaxRate: taxRateSchema.optional()
+    defaultTaxRate: taxRateSchema.optional(),
+    defaultPlatform: platformSchema.optional()
   }),
   output: organizationSchema
 });

@@ -21,7 +21,8 @@ A supplier can also be created while you order from it, from the **Supplier** fi
 
 **Defaults for orders.** Currency, price entry mode and tax rate are for new purchase orders from this
 supplier. Leave one empty and the workspace's own is used; the form names it, for example *Workspace
-default (Gross)*. See [supplier and workspace defaults](purchasing.md).
+default (Gross)*. See [supplier and workspace defaults](purchasing.md). The **Default platform** is the
+marketplace you buy from this supplier through, such as Allegro; the workspace has none of its own.
 
 ## Editing An Organization
 

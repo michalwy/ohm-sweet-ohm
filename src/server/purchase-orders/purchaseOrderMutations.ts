@@ -1912,7 +1912,7 @@ export async function addOrderItems(input: {
 /**
  * What the create-purchase-order dialog pre-fills once a supplier is picked: the supplier's
  * currency, else the workspace's primary currency; the supplier's default tax rate and price entry
- * mode, else the workspace's. The API applies them to fields its caller leaves out (#282).
+ * mode, else the workspace's; the supplier's default platform. The API applies them to fields its caller leaves out (#282).
  */
 export async function getPurchaseOrderCreateDefaults(workspaceId: string, supplierId: string) {
   await assertSupplierBelongsToWorkspace(workspaceId, supplierId);
@@ -1920,7 +1920,7 @@ export async function getPurchaseOrderCreateDefaults(workspaceId: string, suppli
   const [supplier, workspace] = await Promise.all([
     workspaceDb(workspaceId).organization.findUniqueOrThrow({
       where: { id: supplierId },
-      select: { currency: true, defaultTaxRate: true, defaultPriceEntryMode: true }
+      select: { currency: true, defaultTaxRate: true, defaultPriceEntryMode: true, defaultPlatform: true }
     }),
     workspaceDb(workspaceId).workspace.findUniqueOrThrow({
       where: { id: workspaceId },
@@ -1937,7 +1937,8 @@ export async function getPurchaseOrderCreateDefaults(workspaceId: string, suppli
     taxRate: (supplier.defaultTaxRate ?? workspace.defaultTaxRate)?.toString() ?? null,
     priceEntryMode: (supplierMode ?? (workspace.defaultPriceEntryMode === "gross" ? "gross" : "net")) as
       | "net"
-      | "gross"
+      | "gross",
+    platform: supplier.defaultPlatform
   };
 }
 
@@ -1949,7 +1950,8 @@ export async function createPurchaseOrderWithDefaults(input: Parameters<typeof c
     ...input,
     currency: input.currency === undefined ? defaults.currency : input.currency,
     taxRate: input.taxRate === undefined ? defaults.taxRate : input.taxRate,
-    priceEntryMode: input.priceEntryMode === undefined ? defaults.priceEntryMode : input.priceEntryMode
+    priceEntryMode: input.priceEntryMode === undefined ? defaults.priceEntryMode : input.priceEntryMode,
+    platform: input.platform === undefined ? defaults.platform : input.platform
   });
 }
 

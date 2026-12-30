@@ -30,6 +30,7 @@ export type OrganizationSummary = {
   currency: string | null;
   defaultPriceEntryMode: string | null;
   defaultTaxRate: string | null;
+  defaultPlatform: string | null;
   createdAt: Date;
 };
 
@@ -41,6 +42,7 @@ const organizationSummarySelect = {
   currency: true,
   defaultPriceEntryMode: true,
   defaultTaxRate: true,
+  defaultPlatform: true,
   createdAt: true,
   roles: { select: { role: true } }
 } satisfies Prisma.OrganizationSelect;
@@ -54,6 +56,7 @@ function toOrganizationSummary(
     currency: row.currency,
     defaultPriceEntryMode: row.defaultPriceEntryMode,
     defaultTaxRate: row.defaultTaxRate?.toString() ?? null,
+    defaultPlatform: row.defaultPlatform,
     createdAt: row.createdAt,
     roles: row.roles.map((role) => role.role)
   };
@@ -242,7 +245,8 @@ export async function createOrganizationForWorkspace({
   roles,
   currency,
   defaultPriceEntryMode,
-  defaultTaxRate
+  defaultTaxRate,
+  defaultPlatform
 }: {
   userId: string;
   workspaceId: string;
@@ -251,6 +255,7 @@ export async function createOrganizationForWorkspace({
   currency?: string | null;
   defaultPriceEntryMode?: string | null;
   defaultTaxRate?: string | null;
+  defaultPlatform?: string | null;
 }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   await authorizeWorkspacePermission({
     userId,
@@ -289,6 +294,7 @@ export async function createOrganizationForWorkspace({
       currency: currency || null,
       defaultPriceEntryMode: defaultPriceEntryMode || null,
       defaultTaxRate: parsedDefaultTaxRate,
+      defaultPlatform: defaultPlatform?.trim() || null,
       roles: {
         create: roles.map((role) => ({ role }))
       }
@@ -301,7 +307,7 @@ export async function createOrganizationForWorkspace({
 
 /**
  * Changes an organization. A field left undefined keeps its value, so the API can change one field
- * (#279); the form sends every field. `null` clears currency, price entry mode and tax rate.
+ * (#279); the form sends every field. `null` clears a default.
  */
 export async function updateOrganizationForWorkspace({
   userId,
@@ -311,7 +317,8 @@ export async function updateOrganizationForWorkspace({
   roles,
   currency,
   defaultPriceEntryMode,
-  defaultTaxRate
+  defaultTaxRate,
+  defaultPlatform
 }: {
   userId: string;
   workspaceId: string;
@@ -321,6 +328,7 @@ export async function updateOrganizationForWorkspace({
   currency?: string | null;
   defaultPriceEntryMode?: string | null;
   defaultTaxRate?: string | null;
+  defaultPlatform?: string | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   await authorizeWorkspacePermission({
     userId,
@@ -373,7 +381,8 @@ export async function updateOrganizationForWorkspace({
         currency: currency === undefined ? undefined : currency || null,
         defaultPriceEntryMode:
           defaultPriceEntryMode === undefined ? undefined : defaultPriceEntryMode || null,
-        defaultTaxRate: parsedUpdateTaxRate
+        defaultTaxRate: parsedUpdateTaxRate,
+        defaultPlatform: defaultPlatform === undefined ? undefined : defaultPlatform?.trim() || null
       }
     });
 
@@ -432,6 +441,7 @@ export type SupplierSummary = {
   currency: string | null;
   defaultPriceEntryMode: string | null;
   defaultTaxRate: string | null;
+  defaultPlatform: string | null;
 };
 
 const supplierSummarySelect = {
@@ -439,7 +449,8 @@ const supplierSummarySelect = {
   name: true,
   currency: true,
   defaultPriceEntryMode: true,
-  defaultTaxRate: true
+  defaultTaxRate: true,
+  defaultPlatform: true
 } satisfies Prisma.OrganizationSelect;
 
 function toSupplierSummary(

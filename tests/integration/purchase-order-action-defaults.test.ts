@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { auth } from "../../src/server/auth/auth";
+import { setSupplierDefaultPlatformForWorkspace } from "../../src/server/organizations/organizationActions";
 import { createPurchaseOrderForWorkspace } from "../../src/server/purchase-orders/purchaseOrderActions";
+import { convertShoppingListToOrder } from "../../src/server/shopping-lists/shoppingListMutations";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
 import { runInRequest } from "./isolation/requestScope";
 import { prisma } from "./ownerPrisma";
@@ -67,5 +69,69 @@ describe("the defaults of an order made in the app (#781)", () => {
     assert.deepEqual(await orderWith({ supplierId: plain.id }), ["PLN", "23", "gross"]);
     assert.deepEqual(await orderWith({ supplierId: own.id }), ["USD", "0", "net"]);
     assert.deepEqual(await orderWith({ supplierId: plain.id, currency: null, taxRate: null }), [null, null, "gross"]);
+  });
+
+  test("the supplier's default platform is for new orders only, and never in place of a sent one (#782)", async () => {
+    const { workspace, cookie } = await setup();
+    const supplier = await prisma.organization.create({
+      data: {
+        workspaceId: workspace.id,
+        name: "Seller",
+        normalizedName: "seller",
+        currency: "USD",
+        roles: { create: [{ role: "supplier" }] }
+      }
+    });
+
+    async function platformOf(input: { platform?: string | null }) {
+      const result = await runInRequest(cookie, () =>
+        createPurchaseOrderForWorkspace({ workspaceSlug: workspace.slug, supplierId: supplier.id, ...input })
+      );
+      assert.ok(result.ok, JSON.stringify(result));
+      return { id: result.data.orderId, platform: await readPlatform(result.data.orderId) };
+    }
+    const readPlatform = async (id: string) =>
+      (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id } })).platform;
+
+    const before = await platformOf({});
+    assert.equal(before.platform, null);
+
+    const saved = await runInRequest(cookie, () =>
+      setSupplierDefaultPlatformForWorkspace({
+        workspaceSlug: workspace.slug,
+        id: supplier.id,
+        defaultPlatform: " Allegro "
+      })
+    );
+    assert.ok(saved.ok, JSON.stringify(saved));
+
+    const after = await prisma.organization.findUniqueOrThrow({
+      where: { id: supplier.id },
+      include: { roles: true }
+    });
+    assert.deepEqual([after.defaultPlatform, after.currency, after.roles.length], ["Allegro", "USD", 1]);
+
+    assert.equal(await readPlatform(before.id), null, "an existing order does not change");
+    assert.equal((await platformOf({})).platform, "Allegro");
+    assert.equal((await platformOf({ platform: "eBay" })).platform, "eBay");
+    assert.equal((await platformOf({ platform: null })).platform, null, "an emptied field stays empty");
+
+    const unit = await prisma.unit.create({
+      data: { workspaceId: workspace.id, name: "pcs", normalizedName: "pcs", symbol: "pcs", allowsFraction: false }
+    });
+    const part = await prisma.part.create({
+      data: { workspaceId: workspace.id, unitId: unit.id, manufacturerId: supplier.id, catalogNumber: "P-1" }
+    });
+    const list = await prisma.shoppingList.create({
+      data: { workspaceId: workspace.id, name: "List", items: { create: [{ partId: part.id, quantity: "1" }] } },
+      include: { items: true }
+    });
+    const converted = await convertShoppingListToOrder({
+      workspaceId: workspace.id,
+      listId: list.id,
+      supplierId: supplier.id,
+      selectedItemIds: list.items.map(({ id }) => id)
+    });
+    assert.equal(converted.platform, "Allegro");
   });
 });

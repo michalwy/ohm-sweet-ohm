@@ -29,6 +29,7 @@ type Organization = {
   currency: string | null;
   defaultPriceEntryMode: string | null;
   defaultTaxRate: string | null;
+  defaultPlatform: string | null;
   createdAt: string;
 };
 
@@ -92,7 +93,8 @@ describe("REST /api/v1/organizations", () => {
         roles: ["supplier"],
         currency: "EUR",
         defaultPriceEntryMode: "net",
-        defaultTaxRate: "23"
+        defaultTaxRate: "23",
+        defaultPlatform: "  Allegro "
       })
     );
 
@@ -100,6 +102,7 @@ describe("REST /api/v1/organizations", () => {
 
     const organization = (await created.json()) as Organization;
 
+    assert.equal(organization.defaultPlatform, "Allegro");
     assert.equal(organization.name, name);
     assert.deepEqual(organization.roles, ["supplier"]);
     assert.equal(organization.currency, "EUR");
@@ -166,6 +169,7 @@ describe("REST /api/v1/organizations", () => {
     assert.deepEqual([...afterUpdate.roles].sort(), ["manufacturer", "supplier"]);
     assert.equal(afterUpdate.name, name, "a field not sent keeps its value");
     assert.equal(afterUpdate.currency, "EUR", "a field not sent keeps its value");
+    assert.equal(afterUpdate.defaultPlatform, "Allegro", "a field not sent keeps its value");
     assert.equal(afterUpdate.defaultTaxRate, null, "null clears the field");
 
     const deleted = await deleteOrganization(

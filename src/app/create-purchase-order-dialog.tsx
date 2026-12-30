@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   createPurchaseOrderForWorkspace,
@@ -15,6 +15,8 @@ import {
   LabelWithError,
   submitForm
 } from "@/app/dialog-shell";
+import { setSupplierDefaultPlatformForWorkspace } from "@/server/organizations/organizationActions";
+import { supplierPickerCopy } from "@/app/supplier-picker-copy";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { CURRENCIES } from "@/app/currencies";
 import { PurchaseOrderPlatformInput } from "@/app/purchase-order-platform-input";
@@ -90,9 +92,19 @@ export function CreatePurchaseOrderDialog({
   const [priceEntryMode, setPriceEntryMode] = useState<"net" | "gross">(workspaceDefaultPriceEntryMode);
   const [taxRate, setTaxRate] = useState(workspaceDefaultTaxRate ?? "");
 
+  const [platform, setPlatform] = useState("");
+  // Typed by hand, so no supplier's default replaces it.
+  const [platformTyped, setPlatformTyped] = useState(false);
+  const [addedSupplier, setAddedSupplier] = useState<{ id: string; name: string } | null>(null);
+  const [rememberPlatform, setRememberPlatform] = useState(false);
+  const queryClient = useQueryClient();
+
   const handleSupplierSelect = useCallback(
-    (supplier: { id: string; name: string; currency: string | null; defaultPriceEntryMode: string | null; defaultTaxRate: string | null }, added: boolean) => {
+    (supplier: { id: string; name: string; currency: string | null; defaultPriceEntryMode: string | null; defaultTaxRate: string | null; defaultPlatform: string | null }, added: boolean) => {
       setFormErrors({});
+      if (!platformTyped) setPlatform(supplier.defaultPlatform ?? "");
+      setAddedSupplier(added && !supplier.defaultPlatform ? { id: supplier.id, name: supplier.name } : null);
+      setRememberPlatform(false);
       if (added) {
         // A supplier added from here says only what it has a default for; the rest stays as typed.
         if (supplier.currency) setCurrency(supplier.currency);
@@ -109,7 +121,7 @@ export function CreatePurchaseOrderDialog({
       );
       setTaxRate(supplier.defaultTaxRate ?? workspaceDefaultTaxRate ?? "");
     },
-    [primaryCurrency, workspaceDefaultPriceEntryMode, workspaceDefaultTaxRate]
+    [platformTyped, primaryCurrency, workspaceDefaultPriceEntryMode, workspaceDefaultTaxRate]
   );
 
   const orderNumberQuery = useQuery({
@@ -123,7 +135,24 @@ export function CreatePurchaseOrderDialog({
   });
 
   const createMutation = useMutation({
-    mutationFn: createPurchaseOrderForWorkspace,
+    mutationFn: async ({
+      platformToRemember,
+      ...order
+    }: Parameters<typeof createPurchaseOrderForWorkspace>[0] & { platformToRemember: string | null }) => {
+      // Before the order: refused, it leaves no order behind, and saving again repeats it safely.
+      if (platformToRemember) {
+        const { workspaceSlug, supplierId: id } = order;
+        const saved = await setSupplierDefaultPlatformForWorkspace({
+          workspaceSlug,
+          id,
+          defaultPlatform: platformToRemember
+        });
+        if (!saved.ok) return saved;
+        void queryClient.invalidateQueries({ queryKey: ["supplier-search", workspaceSlug] });
+        void queryClient.invalidateQueries({ queryKey: ["organizations", workspaceSlug] });
+      }
+      return createPurchaseOrderForWorkspace(order);
+    },
     onSuccess: (result) => {
       if (!result.ok) {
         setFormErrors({ submit: getErrorMsg(copy, result.error) });
@@ -141,6 +170,10 @@ export function CreatePurchaseOrderDialog({
     setCurrency(primaryCurrency);
     setPriceEntryMode(workspaceDefaultPriceEntryMode);
     setTaxRate(workspaceDefaultTaxRate ?? "");
+    setPlatform("");
+    setPlatformTyped(false);
+    setAddedSupplier(null);
+    setRememberPlatform(false);
     onClose();
   }
 
@@ -157,7 +190,8 @@ export function CreatePurchaseOrderDialog({
       currency: getString(formData, "currency") || null,
       taxRate: taxRate || null,
       priceEntryMode,
-      platform: getString(formData, "platform") || null,
+      platform: platform.trim() || null,
+      platformToRemember: rememberPlatform && supplierId === addedSupplier?.id ? platform.trim() || null : null,
       notes: getString(formData, "notes") || null,
     });
   }
@@ -276,7 +310,25 @@ export function CreatePurchaseOrderDialog({
               id="create-po-platform"
               label={copy.platform}
               placeholder={copy.platformPlaceholder}
+              value={platform}
+              onValueChange={(value) => {
+                setPlatform(value);
+                setPlatformTyped(value.trim() !== "");
+              }}
             />
+            {addedSupplier && platform.trim() ? (
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={rememberPlatform}
+                  onChange={(event) => setRememberPlatform(event.target.checked)}
+                  className="h-4 w-4 accent-[var(--color-accent)]"
+                />
+                {supplierPickerCopy.rememberPlatform
+                  .replace("{platform}", () => platform.trim())
+                  .replace("{name}", () => addedSupplier.name)}
+              </label>
+            ) : null}
             <div className="grid gap-2">
               <label
                 className="text-sm font-medium text-[var(--color-text-secondary)]"

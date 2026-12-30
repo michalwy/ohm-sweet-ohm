@@ -53,7 +53,7 @@ Default `priceEntryMode` and `defaultTaxRate` can be configured at two levels:
 1. **Supplier (Organization)**: per-supplier defaults applied when creating a new PO for that supplier.
 2. **Workspace ordering defaults**: fallback when the supplier has no defaults. Managed via Settings → Ordering.
 
-When a supplier is selected in the create-PO dialog, `priceEntryMode` and `taxRate` are auto-filled from the supplier's defaults, falling back to workspace defaults.
+When a supplier is selected in the create-PO dialog, `priceEntryMode` and `taxRate` are auto-filled from the supplier's defaults, falling back to workspace defaults. A supplier can also have a default platform (#782), which has no workspace fallback.
 
 ### PO Currency
 

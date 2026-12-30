@@ -606,6 +606,12 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
         }
       ]
     ),
+    setSupplierDefaultPlatformForWorkspace: probe(
+      organizationActions.setSupplierDefaultPlatformForWorkspace,
+      ({ id, fresh }, workspaceSlug) => [
+        { workspaceSlug, id: id("supplierId"), defaultPlatform: fresh("Platform") }
+      ]
+    ),
     deleteOrganizationAction: probe(organizationActions.deleteOrganizationAction, ({ id }, workspaceSlug) => [
       { workspaceSlug, id: id("manufacturerId") }
     ])
