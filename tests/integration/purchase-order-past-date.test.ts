@@ -2,7 +2,6 @@
 import "./isolation/nextRuntime";
 
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, test } from "node:test";
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -26,6 +25,7 @@ import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from ".
 import { runInRequest } from "./isolation/requestScope";
 import { prisma } from "./ownerPrisma";
 import { signInAsOwner } from "./signedInOwner";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * Orders entered long after they were placed (#787): marking takes the day, and a foreign-currency
@@ -58,7 +58,7 @@ async function setup() {
   const part = await prisma.part.create({
     data: { workspaceId, unitId: unit.id, manufacturerId: maker.id, catalogNumber: `PAST-${suffix}` }
   });
-  const currency = Array.from(randomBytes(3), (byte) => String.fromCharCode(65 + (byte % 26))).join("");
+  const currency = await uniqueCurrency();
   const saveRate = (day: string, rate: string) =>
     saveManualExchangeRate({ workspaceId, userId: owner.id, from: currency, to: "PLN", day, rate });
 

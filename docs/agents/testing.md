@@ -53,6 +53,8 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   the migration step (`pnpm migrate`: pending migrations, the job queue's tables, the app's
   restricted database role, the stored supplier credentials), and runs the tests. It does **not** reset or re-seed the database; the
   next run from the same worktree reuses the container (data on tmpfs).
+- **Made-up currency codes come from `uniqueCurrency()`** (`tests/integration/currencyCodes.ts`, #821), never
+  from random letters: provider rates are cached for every workspace and stay in a reused database.
 - **Two database clients** (#554, ADR 0047). The code under test connects as an installation's app
   does: with the restricted role, through the scoped handles of `src/server/db/prisma.ts`, so the
   database's policies bind every call a test makes into the app. A test's own reads and writes

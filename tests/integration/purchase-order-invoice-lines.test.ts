@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 
 import { addOrderItems, createPurchaseOrder, markOrdered } from "../../src/server/purchase-orders/purchaseOrderMutations";
@@ -8,6 +7,7 @@ import { createTestToken, uniqueSuffix } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
 import { ADAPTERS, RefusedError, type Api, type Args } from "./purchaseOrderAdapters";
 import { setup } from "./receiptFixtures";
+import { uniqueCurrency } from "./currencyCodes";
 
 /** The lines of an invoice, with prices, on an order in one call, through REST and MCP (#795). */
 
@@ -110,7 +110,7 @@ for (const [adapter, connect] of ADAPTERS) {
     test("a foreign-currency draft takes them without a rate for today, at its own day's one when ordered", async () => {
       const { api, parts, order, scope } = await start("invoice-foreign", connect);
       const { workspaceId, userId } = scope;
-      const currency = Array.from(randomBytes(3), (byte) => String.fromCharCode(65 + (byte % 26))).join("");
+      const currency = await uniqueCurrency();
       const [atOnce, oneByOne] = [await order({ currency }), await order({ currency })];
       const lines = invoice(parts, "net");
       await api.addItems(atOnce, lines);

@@ -19,6 +19,7 @@ import {
   receiveItems,
   updateOrderItem
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * Exchange rates (#411; the owner, 2026-12-16, audit question Q10): the receipt's day governs the
@@ -38,11 +39,6 @@ afterEach(() => {
 // UTC+14 and UTC−11: their calendar days always differ by one.
 const EARLY_ZONE = "Pacific/Kiritimati";
 const LATE_ZONE = "Pacific/Pago_Pago";
-
-function randomCurrency() {
-  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  return Array.from(randomBytes(3), (byte) => letters[byte % 26]).join("");
-}
 
 type ProviderCall = { from: string; to: string; date: string };
 
@@ -129,7 +125,7 @@ function receive(f: Fixture, orderId: string, itemId: string, extra: { timeZone?
 describe("receipts in a foreign currency (#411)", () => {
   test("are costed at the receipt day's rate, which the receipt keeps with its source and day", async () => {
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const orderDay = calendarDay(new Date(), EARLY_ZONE);
     const receiptDay = calendarDay(new Date(), LATE_ZONE);
     assert.notEqual(orderDay, receiptDay);
@@ -153,7 +149,7 @@ describe("receipts in a foreign currency (#411)", () => {
 
   test("a rate typed for the receipt is kept as manual and is not saved as the workspace's rate", async () => {
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const calls = stubProvider(() => 4);
     const { orderId, itemId } = await orderIn(f, currency);
     const before = calls.length;
@@ -181,7 +177,7 @@ describe("receipts in a foreign currency (#411)", () => {
     });
 
     stubProvider(() => 4);
-    const foreign = await orderIn(f, randomCurrency());
+    const foreign = await orderIn(f, await uniqueCurrency());
     await assert.rejects(receive(f, foreign.orderId, foreign.itemId, { exchangeRate: "0" }), {
       message: "invalid-exchange-rate"
     });
@@ -190,7 +186,7 @@ describe("receipts in a foreign currency (#411)", () => {
 
   test("a provider that does not answer fails the whole receipt, which receives nothing", async () => {
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     // The order day's rate is the workspace's own; the receipt day has none.
     const orderDay = calendarDay(new Date(), EARLY_ZONE);
     await saveManualExchangeRate({ workspaceId: f.workspaceId, userId: f.userId, from: currency, to: "PLN", day: orderDay, rate: "4" });
@@ -225,7 +221,7 @@ describe("exchange rate sources (#411)", () => {
   test("a manual rate applies to its own workspace only", async () => {
     const a = await createFixture();
     const b = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const today = calendarDay(new Date());
     stubProvider(() => 4);
 
@@ -245,7 +241,7 @@ describe("exchange rate sources (#411)", () => {
 
   test("an order shows the latest stored rate as its estimate", async () => {
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const today = calendarDay(new Date());
     await saveManualExchangeRate({ workspaceId: f.workspaceId, userId: f.userId, from: currency, to: "PLN", day: today, rate: "4.25" });
 
@@ -259,7 +255,7 @@ describe("exchange rate sources (#411)", () => {
 
   test("an earlier day's figure is cached under a day only once that day is over", async () => {
     const f = await createFixture();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     const today = calendarDay(new Date());
     const yesterday = calendarDay(new Date(Date.now() - 24 * 60 * 60 * 1000));
     // Today's rate is not published yet: the provider answers with yesterday's.

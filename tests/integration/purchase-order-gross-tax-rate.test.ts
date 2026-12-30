@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { afterEach, describe, test } from "node:test";
 
 import { itemPriceFields, itemPricesToSave } from "../../src/lib/purchaseOrderAmounts";
@@ -23,6 +22,7 @@ import {
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
 import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * On a gross order a change of the tax rate, of the order or of one item, keeps the typed gross price
@@ -39,10 +39,6 @@ function providerFails() {
   globalThis.fetch = (async () => {
     throw new Error("provider unavailable");
   }) as typeof fetch;
-}
-
-function randomCurrency() {
-  return Array.from(randomBytes(3), (byte) => String.fromCharCode(65 + (byte % 26))).join("");
 }
 
 type OrderOptions = { taxRate?: string | null; mode?: "net" | "gross"; currency?: string };
@@ -166,7 +162,7 @@ describe("the tax rate of a gross order (#746)", () => {
 
 describe("in the primary currency (#746)", () => {
   test("the net figures follow at the order's rate", async () => {
-    const s = await setup({ currency: randomCurrency() });
+    const s = await setup({ currency: await uniqueCurrency() });
     await s.add("10", "12.30", { lineGrossTotal: "123.00" });
     await addAdditionalCost({ ...s.ref, label: "Shipping", grossAmount: "24.60" });
     await s.setTax("23");
@@ -174,7 +170,7 @@ describe("in the primary currency (#746)", () => {
   });
 
   test("and without a rate from the gross ones", async () => {
-    const s = await setup({ currency: randomCurrency() });
+    const s = await setup({ currency: await uniqueCurrency() });
     await s.add("10", "12.30", { lineGrossTotal: "123.00" });
     await addAdditionalCost({ ...s.ref, label: "Shipping", grossAmount: "24.60" });
     await markOrdered(s.ref);
@@ -186,7 +182,7 @@ describe("in the primary currency (#746)", () => {
   test("a cost in another currency keeps its gross amount and its own rate", async () => {
     const s = await setup();
     providerFails();
-    const currency = randomCurrency();
+    const currency = await uniqueCurrency();
     await s.setRate(currency, "4");
     await addAdditionalCost({ ...s.ref, label: "Customs", grossAmount: "24.60", currency });
     await s.setTax("23");

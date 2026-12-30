@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { afterEach, describe, test } from "node:test";
 
 import { GET as getList } from "../../src/app/api/v1/shopping-lists/[listId]/route";
@@ -16,6 +15,7 @@ import {
 } from "../../src/server/shopping-lists/shoppingListMutations";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
+import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * How old an exchange rate a shopping list's estimate may use (#751): up to 7 days without asking;
@@ -30,10 +30,6 @@ afterEach(() => {
 });
 
 const daysAgo = (days: number) => calendarDay(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
-
-function randomCurrency() {
-  return Array.from(randomBytes(3), (byte) => String.fromCharCode(65 + (byte % 26))).join("");
-}
 
 /** The provider answers with `answer`, or with an error when it is null. Returns the pairs asked. */
 function stubProvider(answer: { rate: number; date: string } | null) {
@@ -52,7 +48,7 @@ function stubProvider(answer: { rate: number; date: string } | null) {
 /** A PLN workspace whose list has 10 pieces of a part priced at 2 in `currency` by its supplier. */
 async function fixture(label: string) {
   const suffix = uniqueSuffix();
-  const currency = randomCurrency();
+  const currency = await uniqueCurrency();
   const { owner, workspace } = await createApiTestWorkspace(label);
   const workspaceId = workspace.id;
   await prisma.workspace.update({ where: { id: workspaceId }, data: { primaryCurrency: "PLN" } });
@@ -189,7 +185,7 @@ describe("the age of the exchange rate a shopping list is estimated at (#751)", 
 
   test("the order's own currency is refreshed as well", async () => {
     const f = await fixture("rate-age-order-currency");
-    const orderCurrency = randomCurrency();
+    const orderCurrency = await uniqueCurrency();
     await f.provider(daysAgo(1), 3);
     await f.provider(daysAgo(300), 1, orderCurrency);
     stubProvider({ rate: 2, date: daysAgo(1) });
