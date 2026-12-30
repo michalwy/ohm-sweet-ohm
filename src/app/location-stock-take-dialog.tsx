@@ -303,7 +303,7 @@ export function LocationStockTakeDialog({
           </p>
         ) : (
           <>
-            <table className="w-full text-left text-sm">
+            <table className="flush-table w-full text-left text-sm">
               <thead className="text-[var(--color-text-secondary)]">
                 <tr>
                   <th className="py-1 pr-2 font-semibold">{copy.stockTakePart}</th>

@@ -31,6 +31,7 @@
   --color-bg-subtle: #f8fafc;
   --color-bg-muted: #f1f5f9;
   --color-bg-strong: #e2e8f0;
+  --color-bg-table-header: #e2e8f0;
   /* Text tokens */
   --color-text-primary: #020617;
   --color-text-secondary: #334155;
@@ -70,6 +71,7 @@ html.theme-light {
   --color-bg-subtle: #f8fafc;
   --color-bg-muted: #f1f5f9;
   --color-bg-strong: #e2e8f0;
+  --color-bg-table-header: #e2e8f0;
   --color-text-primary: #020617;
   --color-text-secondary: #334155;
   --color-text-muted: #64748b;
@@ -105,6 +107,7 @@ html.theme-dark {
   --color-bg-subtle: #1e293b;
   --color-bg-muted: #334155;
   --color-bg-strong: #475569;
+  --color-bg-table-header: #334155;
   --color-text-primary: #f8fafc;
   --color-text-secondary: #cbd5e1;
   --color-text-muted: #94a3b8;
@@ -128,6 +131,30 @@ body {
 body {
   margin: 0;
   background: var(--color-bg-page);
+}
+
+/*
+ * Table header rows (#767): a band of their own, so they do not read as data. Unlayered on purpose,
+ * so it wins over a table's own utilities and covers a new table by itself. A small table that sits
+ * inside a cell or a form opts out with `data-plain-header` on its <thead>. `flush-table` is for a
+ * table without side padding, whose outer text would otherwise touch the edge of the band. Screen
+ * only: browsers leave backgrounds off paper.
+ */
+@media screen {
+  thead:not([data-plain-header]) th,
+  .table-header-row {
+    background-color: var(--color-bg-table-header);
+    color: var(--color-text-secondary);
+    font-weight: 600;
+  }
+
+  .flush-table :is(th, td):first-child {
+    padding-inline-start: 0.5rem;
+  }
+
+  .flush-table :is(th, td):last-child {
+    padding-inline-end: 0.5rem;
+  }
 }
 
 @keyframes toast-notice {

@@ -89,7 +89,7 @@ export default async function BuildAssemblyListPage({ params }: AssemblyListPage
               <h2 className="mb-2 text-sm font-semibold text-[var(--color-text-primary)]">
                 Unit {unit.unitIndex}
               </h2>
-              <table className="w-full border-collapse text-sm">
+              <table className="flush-table w-full border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-[var(--color-border-strong)] text-left text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
                     <th className="w-8 py-1 pr-2"></th>

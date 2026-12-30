@@ -265,7 +265,7 @@ function PriceDialog({
             </label>
           </div>
           <table className="w-full text-sm">
-            <thead>
+            <thead data-plain-header>
               <tr className="text-left text-[var(--color-text-secondary)]">
                 <th className="pb-1 pr-2 font-medium">{copy.fromQuantity}</th>
                 <th className="pb-1 pr-2 font-medium">{copy.unitPrice}</th>

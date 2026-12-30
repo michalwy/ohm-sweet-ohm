@@ -65,6 +65,10 @@
   `partValueColumnFlags()` / `attributeColumnFlags()` from `src/app/list-column-align.ts`; `ListTable`
   centers the cells of any column marked `measuredQuantity`, so a new list needs nothing more. A table
   not built on `ListTable` uses `MEASURED_QUANTITY_CELL_CLASS` on that column's header and cells.
+- **Table header rows** are styled once, in `src/app/globals.css`: every `<thead>` gets the
+  `--color-bg-table-header` band, so a table adds no header fill or text colour of its own. A small
+  table inside a cell or a form opts out with `data-plain-header`; a table without side padding takes
+  `flush-table`; a column heading row that is not a `<thead>` takes `table-header-row`.
 - Use the semantic color tokens in `src/app/globals.css` for accent, success, error, warning and
   primary actions instead of hard-coding black action buttons.
 - User-facing copy is English, structured so it can be localized later.
