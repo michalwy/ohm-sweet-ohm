@@ -59,6 +59,24 @@ netted once*. A line's `availableQty` and `incomingQty` are what it gets in that
 before any sub-assembly takes stock, so they show what a build of this revision would be pre-filled
 with.
 
+**Amended 2026-12-30 (#749, the owner's decisions).** What a build still `ALLOCATING` will produce
+is incoming, with its whole target. #420 took its parts off what is available without counting its
+output, so a design needing it was told to buy the same parts again until the build started.
+
+- Production is read from the builds (target less units received; the whole target while
+  allocating), in one query, not from `Part.inProductionQty`: a build that starts meanwhile is
+  counted once. The build named by `buildId` is left out, so it never counts its own output.
+- What such a build is **itself short of** is procured too, when a line counts on its output: its
+  lines less their allocations, plus allocations that nothing backs because several builds hold the
+  same stock, served from what is left in the pool after the design's own tree. It is always the
+  whole build's shortage, since a build starts with all its parts or not at all. A build it counts on
+  in turn is treated the same way, each build once.
+- These builds come last (`StockSource.tier`): a line takes on-hand stock, then incoming stock, then
+  builds with all parts allocated, and only then builds that miss some.
+- The pre-fill of a new build and the rules for allocations do not change: an allocation without a
+  location still needs stock on order or in production. So a line can be covered in the analysis by
+  units it cannot be allocated yet.
+
 ### Aggregate across matches
 
 A line's available quantity is the summed available stock of **all** parts matching its
@@ -95,7 +113,8 @@ not settle two unpinned lines whose parts only overlap.
 When a matched part is the output part of another Design, its own available stock is netted
 first, then the still-unmet remainder explodes into that Design's **latest** revision
 (multiplied by the remaining unit count). Only leaf (non-Design-output) parts land in the
-procurement list; intermediate sub-assemblies never appear there.
+procurement list; intermediate sub-assemblies never appear there. A part has one entry per set of
+substitutes (ADR 0025, amended by #750).
 
 ### Sourcing choice and cycle detection
 

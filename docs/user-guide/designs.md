@@ -140,8 +140,11 @@ analysis reports what cannot be fulfilled from current stock.
   allocations of builds still being allocated. Two planned builds that need the same parts
   therefore no longer both look fully covered: the second one sees the shortage. When the analysis
   is opened from a build, that build's own allocations and reservations stay available to it.
-- **Incoming** is stock on its way: on order from a supplier, or being produced by another
-  active build. It is shown separately and never counts as available, so you do not start a
+- **Incoming** is stock on its way: on order from a supplier, or made by another build that is not
+  finished yet. A build still being **allocated** counts too, with all the units it is for: its
+  parts are already held for it, so without it you would be told to buy them a second time. If you
+  cancel such a build, the shortage appears again. A build's own output never counts for itself.
+  Incoming stock is shown separately and never counts as available, so you do not start a
   build on parts that have not arrived. Other builds' allocations against incoming stock reduce it.
 - **Held by other builds** appears under a line when other builds hold stock of its matching
   parts: each build is named with its design and revision, and how many it holds (allocated or
@@ -164,7 +167,13 @@ analysis reports what cannot be fulfilled from current stock.
   part's detail.
 - **To acquire** is the exploded list of purchasable parts you need to obtain, with the
   total shortage quantity for each. It is based on the shortage **after delivery**, so parts
-  already on order are not bought a second time.
+  already on order are not bought a second time. When the analysis counts on a build that is still
+  being allocated, the parts **that build itself is missing** are in the list too, because it cannot
+  start without them. For example, a sub-assembly's build needs 10 resistors and only 4 are in
+  stock: the sub-assembly shows as incoming, and 6 resistors are to be acquired. The build's own
+  analysis lists the same 6, so add them to a shopping list from one of the two only.
+  A part is listed **more than once** when other parts can substitute for only some of its
+  quantity; under each such row you see which parts fit it.
 
 When every line is covered only once incoming stock arrives, the analysis says so in a warning
 and still lists the lines that are short now.
@@ -178,8 +187,9 @@ there too. If Designs reference each other in a loop, the
 cycle is reported instead of analyzed.
 
 Next to **To acquire**, click **Create shopping list** to add these items to a new or
-existing shopping list. If a line's shortage could be filled by more than one matching
-part, choose which part to add from a dropdown; only genuinely purchasable parts are
+existing shopping list. If a shortage could be filled by more than one matching
+part, choose which part to add from a dropdown. Every part offered fits the whole quantity of its
+row: a part of which only some can be substituted has a row for each quantity. Only genuinely purchasable parts are
 offered, not sub-assemblies the analysis would otherwise build. Quantities default to the
 computed shortage and can be edited before adding, and remain editable afterward like any
 shopping list item. This action requires permission to write shopping lists.

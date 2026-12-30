@@ -97,6 +97,36 @@ describe("matching BOM lines to stock (#735)", () => {
     );
   });
 
+  test("a less certain tier is taken only for what the lower ones cannot give, of any part (#749)", () => {
+    const pool = createStockMatching();
+    const add = (partId: string, amount: number, source: { incoming: boolean; tier?: number; buildId?: string }) =>
+      pool.addSource({ partId, sourceLocationId: null, amount: BigInt(amount), ...source });
+    add("A", 9, { incoming: true, tier: 3, buildId: "short" });
+    add("A", 2, { incoming: true, tier: 2, buildId: "complete" });
+    add("B", 3, { incoming: true });
+    add("B", 1, { incoming: false });
+    const read = (takes: () => StockTake[]) =>
+      takes().map((take) => [take.partId, take.buildId ?? (take.incoming ? "incoming" : "on hand"), Number(take.amount)]);
+
+    const either = pool.serve({ required: 6n, partIds: ["A", "B"] });
+    assert.deepEqual(read(either), [
+      ["B", "on hand", 1],
+      ["A", "complete", 2],
+      ["B", "incoming", 3]
+    ]);
+
+    // A line only B fits makes the first one move up to the last tier, which covers both.
+    const pinned = pool.serve({ required: 4n, partIds: ["B"] });
+    assert.deepEqual(read(pinned), [
+      ["B", "on hand", 1],
+      ["B", "incoming", 3]
+    ]);
+    assert.deepEqual(read(either).map(([, from, amount]) => [from, amount]).sort(), [
+      ["complete", 2],
+      ["short", 4]
+    ]);
+  });
+
   test("whole designators: a source gives and gets multiples of the line's own quantity", () => {
     // 5 of A and 5 of B hold two designators of 2 each, not five.
     assert.deepEqual(match({ A: 5, B: 5 }, [{ required: 10, step: 2, partIds: ["A", "B"] }]), [{ A: 4, B: 4 }]);

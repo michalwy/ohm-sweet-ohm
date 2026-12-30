@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission, hasWorkspacePermission } from "@/server/access-control/authorize";
 import { workspaceDb } from "@/server/db/prisma";
@@ -19,6 +21,11 @@ import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
  *   production) is reported separately and never counts as available (the owner, 2026-12-16,
  *   #364); other builds' allocations against incoming stock (no source location) reduce it, and
  *   so does whatever other builds hold beyond what is on hand.
+ * - A build still being allocated counts as producing already (the owner, 2026-12-30, #749): its
+ *   parts are held for it, so without its output they would be bought twice. A line counts on it
+ *   only for what on-hand and other incoming stock cannot cover, and what a build counted on is
+ *   itself short of is bought too: it cannot start, so produces nothing, until it has all its parts.
+ *   A build never counts its own output for itself.
  * - Each top-level line names the other builds holding stock of its matching parts, and how much
  *   each holds (only for a caller that may read builds).
  * - A BOM line's available quantity aggregates the available stock of ALL parts matching
@@ -32,6 +39,9 @@ import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
  *   cover it. A design's own lines are served before the lines of the sub-assemblies it still needs.
  * - When a matched part is itself the output part of another Design, its own stock is netted
  *   first and the still-unmet remainder explodes into that Design's LATEST revision.
+ * - What to buy is added up per part only where the same parts can substitute for all of it (the
+ *   owner, 2026-12-30, #750), so every candidate of a procurement item fits its whole quantity and
+ *   a part can be listed more than once.
  * - Cycles (a design that transitively requires itself) are reported, never looped.
  * - Archived parts never match a line (#431), so their stock is not counted and they are never
  *   procurement candidates; a line pinned to one is flagged `pinnedPartArchived`.
@@ -73,7 +83,7 @@ export type LineShortage = {
   requiredQty: number;
   /** How many of the required parts on-hand stock covers. */
   availableQty: number;
-  /** How many more incoming stock (on order or in production) covers once it arrives. */
+  /** How many more incoming stock (on order or from another build, #749) covers once it arrives. */
   incomingQty: number;
   /** Shortage now: required − available (on hand only). */
   gapQty: number;
@@ -108,16 +118,20 @@ export type ProcurementCandidate = {
 };
 
 export type ProcurementItem = {
+  /**
+   * Identifies the item within the analysis: one part has an item per set of candidates (#750).
+   * Derived from the candidates, so the same item keeps its id when the analysis runs again.
+   */
+  id: string;
   partId: string;
   catalogNumber: string;
   manufacturerName: string;
   shortageQty: number;
   /**
-   * Other leaf (purchasable) parts that also matched the spec(s) sourcing this shortage,
-   * unioned across every BOM line/recursion that contributed to it. Sub-assembly output
-   * parts are excluded — substitution is offered only among parts that can actually be
-   * bought, not built. Always includes `partId` itself. Used only for shopping-list
-   * substitution at read time; never affects `partId`/`shortageQty` above.
+   * The leaf (purchasable) parts that fit every BOM line behind this shortage, sub-assemblies'
+   * lines included, so each of them can stand in for the whole `shortageQty` (#750). Sub-assembly
+   * output parts are excluded — substitution is offered only among parts that can actually be
+   * bought, not built. Always includes `partId` itself.
    */
   candidates: ProcurementCandidate[];
 };
@@ -131,7 +145,7 @@ export type ShortageAnalysis = {
   lines: LineShortage[];
   procurement: ProcurementItem[];
   cycles: CycleReport[];
-  /** True when all lines are covered but at least one relies on incoming stock (on order or in production, not yet on hand). */
+  /** True when all lines are covered but at least one relies on incoming stock (on order or from another build, not yet on hand). */
   requiresIncoming: boolean;
 };
 
@@ -176,6 +190,11 @@ function toMatchSpec(row: {
   };
 }
 
+function procurementItemId(partId: string, candidates: ProcurementCandidate[]): string {
+  const candidateIds = candidates.map((candidate) => candidate.partId).sort();
+  return createHash("sha256").update([partId, ...candidateIds].join(" ")).digest("hex").slice(0, 16);
+}
+
 type BuildHolding = {
   /** Allocated from a source location: on-hand stock. */
   allocatedOnHand: Prisma.Decimal;
@@ -185,11 +204,67 @@ type BuildHolding = {
   reserved: Prisma.Decimal;
 };
 
+/** A build still being allocated and what its lines need, less what is allocated to them (#749). */
+type PlannedBuild = {
+  buildId: string;
+  designId: string;
+  designName: string;
+  partId: string;
+  targetQuantity: number;
+  lines: {
+    sourceBomLineItemId: string | null;
+    unallocated: Prisma.Decimal;
+    allocations: { partId: string; quantity: Prisma.Decimal }[];
+  }[];
+};
+
+/** Where a line takes its stock from first (`StockSource.tier`): on hand, then incoming, then these. */
+const TIER_PLANNED = 2;
+const TIER_PLANNED_SHORT = 3;
+
+const isShortOfParts = (build: PlannedBuild) => build.lines.some((line) => line.unallocated.greaterThan(0));
+
 const ZERO = new Prisma.Decimal(0);
 
 type BuildMeta = { designName: string; revisionNumber: number; state: BuildState };
 
-const holdingStates: BuildState[] = ["ALLOCATING", "STARTED", "IN_PROGRESS"];
+/** Builds under way: they hold parts (#420) and will produce their output (#749). */
+const activeStates: BuildState[] = ["ALLOCATING", "STARTED", "IN_PROGRESS"];
+
+const bomLineSelect = {
+  id: true,
+  designators: true,
+  quantity: true,
+  quantityPerDesignator: true,
+  pinnedPartId: true,
+  pinnedPart: { select: { isArchived: true } },
+  category: { select: { id: true, name: true } },
+  matchers: {
+    select: {
+      attributeId: true,
+      operator: true,
+      textValue: true,
+      numberValue: true,
+      quantityBaseValue: true,
+      booleanValue: true,
+      choiceOptionId: true,
+      displayValue: true,
+      attribute: { select: { type: true } }
+    }
+  }
+} satisfies Prisma.BomLineItemSelect;
+
+type BomLineRow = Prisma.BomLineItemGetPayload<{ select: typeof bomLineSelect }>;
+
+/** A line and what the pool gave it. */
+type ServedLine = {
+  row: BomLineRow;
+  required: Prisma.Decimal;
+  candidates: Awaited<ReturnType<typeof findMatchingPartsForSpecs>>[number];
+  fromOnHand: Prisma.Decimal;
+  fromIncoming: Prisma.Decimal;
+  remaining: Prisma.Decimal;
+};
 
 export async function analyzeShortage({
   userId,
@@ -260,23 +335,28 @@ export async function analyzeShortage({
   }
 
   // One shared pool, lazily seeded per part: on hand is what is available — on hand minus what
-  // other builds hold of it (#420) — and incoming is on order plus in production, minus other
-  // builds' allocations against incoming stock and whatever they hold beyond what is on hand.
+  // other builds hold of it (#420) — and incoming is on order plus what other builds will still
+  // produce (#749), minus other builds' allocations against incoming stock and whatever they hold
+  // beyond what is on hand.
   const pool = createStockMatching();
   const pooledPartIds = new Set<string>();
   // Per part, per other build: how much that build holds (#420), for naming the holders.
   const heldByPart = new Map<string, Map<string, Prisma.Decimal>>();
   const buildMeta = new Map<string, BuildMeta>();
+  const plannedBuilds = new Map<string, PlannedBuild>();
+  // Per part, what other builds hold beyond everything on hand and incoming: held on paper only.
+  const heldBeyondStock = new Map<string, Prisma.Decimal>();
   async function ensurePool(partIds: string[]): Promise<void> {
     const missing = [...new Set(partIds)].filter((id) => !pooledPartIds.has(id));
     if (missing.length === 0) return;
     missing.forEach((id) => pooledPartIds.add(id));
-    const [parts, holdings] = await Promise.all([
+    const [parts, holdings, outputs] = await Promise.all([
       workspaceDb(workspaceId).part.findMany({
         where: { workspaceId, id: { in: missing } },
-        select: { id: true, currentStock: true, reservedQty: true, inProductionQty: true, onOrderQty: true }
+        select: { id: true, currentStock: true, reservedQty: true, onOrderQty: true }
       }),
-      loadBuildHoldings(missing)
+      loadBuildHoldings(missing),
+      loadBuildOutputs(missing)
     ]);
     // A pinned part that no longer exists gets no stock, so it counts as zero available.
     for (const part of parts) {
@@ -299,22 +379,106 @@ export async function analyzeShortage({
         .minus(part.reservedQty)
         .plus(own?.reserved ?? ZERO)
         .minus(otherAllocatedOnHand);
-      const incoming = part.inProductionQty
-        .plus(part.onOrderQty)
+      const incoming = part.onOrderQty
+        .plus(outputs.inProduction.get(part.id) ?? 0)
         .minus(otherAllocatedIncoming)
         .plus(Prisma.Decimal.min(onHand, 0));
-      for (const [amount, isIncoming] of [
-        [onHand, false],
-        [incoming, true]
+      const source = { partId: part.id, sourceLocationId: null };
+      pool.addSource({ ...source, incoming: false, amount: toStockAmount(onHand.toFixed()) });
+      pool.addSource({ ...source, incoming: true, amount: toStockAmount(incoming.toFixed()) });
+
+      // What the others hold beyond that comes off what is planned; the rest does not exist at all.
+      let beyond = Prisma.Decimal.max(incoming.negated(), 0);
+      const planned = outputs.planned.filter((build) => build.partId === part.id);
+      for (const [tier, builds] of [
+        [TIER_PLANNED, planned.filter((build) => !isShortOfParts(build))],
+        [TIER_PLANNED_SHORT, planned.filter(isShortOfParts)]
       ] as const) {
-        pool.addSource({
-          partId: part.id,
-          sourceLocationId: null,
-          incoming: isIncoming,
-          amount: toStockAmount(amount.toFixed())
-        });
+        for (const build of builds) {
+          const claimed = Prisma.Decimal.min(beyond, build.targetQuantity);
+          beyond = beyond.minus(claimed);
+          plannedBuilds.set(build.buildId, build);
+          pool.addSource({
+            ...source,
+            incoming: true,
+            tier,
+            buildId: build.buildId,
+            amount: toStockAmount(claimed.negated().plus(build.targetQuantity).toFixed())
+          });
+        }
       }
+      heldBeyondStock.set(part.id, beyond);
     }
+  }
+
+  /**
+   * What the other builds will still produce of each part: the units not received yet of started ones
+   * (`Part.inProductionQty`), and each build being allocated with its whole target (#749). Both come
+   * from one read of the builds, so a build that starts meanwhile is counted once.
+   */
+  async function loadBuildOutputs(
+    ids: string[]
+  ): Promise<{ inProduction: Map<string, number>; planned: PlannedBuild[] }> {
+    const builds = await workspaceDb(workspaceId).build.findMany({
+      where: {
+        workspaceId,
+        ...(buildId ? { id: { not: buildId } } : {}),
+        state: { in: activeStates },
+        designRevision: { design: { outputPartId: { in: ids } } }
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        state: true,
+        targetQuantity: true,
+        _count: { select: { unitReceipts: true } },
+        designRevision: { select: { design: { select: { id: true, name: true, outputPartId: true } } } }
+      }
+    });
+    const allocating = builds.filter((build) => build.state === "ALLOCATING");
+    const lineItems =
+      allocating.length === 0
+        ? []
+        : await workspaceDb(workspaceId).buildLineItem.findMany({
+            where: { workspaceId, buildId: { in: allocating.map((build) => build.id) } },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              buildId: true,
+              sourceBomLineItemId: true,
+              designatorCount: true,
+              quantityPerDesignator: true,
+              allocations: { select: { partId: true, quantity: true } }
+            }
+          });
+
+    const inProduction = new Map<string, number>();
+    for (const build of builds) {
+      if (build.state === "ALLOCATING") continue;
+      const partId = build.designRevision.design.outputPartId;
+      const open = build.targetQuantity - build._count.unitReceipts;
+      inProduction.set(partId, (inProduction.get(partId) ?? 0) + open);
+    }
+    const planned = allocating.map((build) => ({
+      buildId: build.id,
+      designId: build.designRevision.design.id,
+      designName: build.designRevision.design.name,
+      partId: build.designRevision.design.outputPartId,
+      targetQuantity: build.targetQuantity,
+      lines: lineItems
+        .filter((line) => line.buildId === build.id)
+        .map((line) => ({
+          sourceBomLineItemId: line.sourceBomLineItemId,
+          allocations: line.allocations,
+          unallocated: Prisma.Decimal.max(
+            line.allocations.reduce(
+              (missing, allocation) => missing.minus(allocation.quantity),
+              line.quantityPerDesignator.mul(line.designatorCount).mul(build.targetQuantity)
+            ),
+            0
+          )
+        }))
+    }));
+    return { inProduction, planned };
   }
 
   /**
@@ -347,7 +511,7 @@ export async function analyzeShortage({
       lineItemIds.length === 0
         ? []
         : await workspaceDb(workspaceId).buildLineItem.findMany({
-            where: { workspaceId, id: { in: lineItemIds }, build: { state: { in: holdingStates } } },
+            where: { workspaceId, id: { in: lineItemIds }, build: { state: { in: activeStates } } },
             select: {
               id: true,
               build: {
@@ -431,48 +595,20 @@ export async function analyzeShortage({
   }
 
   const lines: LineShortage[] = [];
-  // Shortage quantities are summed as decimals and returned as numbers at the end.
+  // By part and its candidates (`ProcurementItem.id`). Shortage quantities are summed as decimals and returned as numbers at the end.
   const procurement = new Map<string, Omit<ProcurementItem, "shortageQty"> & { shortageQty: Prisma.Decimal }>();
   const cycles: CycleReport[] = [];
 
-  async function explode(
-    currentRevisionId: string,
-    multiplier: Prisma.Decimal,
-    isRoot: boolean,
-    visited: Set<string>,
-    visitedPath: string[]
-  ): Promise<void> {
-    const rows = await workspaceDb(workspaceId).bomLineItem.findMany({
-      where: { revisionId: currentRevisionId, workspaceId },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-      select: {
-        id: true,
-        designators: true,
-        quantity: true,
-        quantityPerDesignator: true,
-        pinnedPartId: true,
-        pinnedPart: { select: { isArchived: true } },
-        category: { select: { id: true, name: true } },
-        matchers: {
-          select: {
-            attributeId: true,
-            operator: true,
-            textValue: true,
-            numberValue: true,
-            quantityBaseValue: true,
-            booleanValue: true,
-            choiceOptionId: true,
-            displayValue: true,
-            attribute: { select: { type: true } }
-          }
-        }
-      }
-    });
-
-    // Every line's candidates and their stock, in a fixed number of queries per revision (#380).
+  /**
+   * Serves one design's lines from the pool. Every line takes from all its matching parts, a
+   * sub-design's output part among them, in the order findMatchingParts returns (catalog number):
+   * first what is on hand, then what is incoming.
+   */
+  async function serveLines(rows: { row: BomLineRow; required: Prisma.Decimal }[]): Promise<ServedLine[]> {
+    // Every line's candidates and their stock, in a fixed number of queries per design (#380).
     const candidatesByRow = await findMatchingPartsForSpecs({
       workspaceId,
-      specs: rows.map((row) =>
+      specs: rows.map(({ row }) =>
         toMatchSpec({
           pinnedPartId: row.pinnedPartId,
           categoryId: row.category?.id ?? null,
@@ -483,11 +619,7 @@ export async function analyzeShortage({
     });
     await ensurePool(candidatesByRow.flat().map((candidate) => candidate.id));
 
-    // Every line takes from all its matching parts, a sub-design's output part among them, in the
-    // order findMatchingParts returns (catalog number): first what is on hand, then what is
-    // incoming. All lines of the revision come before the sub-assemblies they are short of.
-    const servedRows = rows.map((row, rowIndex) => {
-      const required = row.quantityPerDesignator.mul(row.quantity).mul(multiplier);
+    const servedRows = rows.map(({ row, required }, rowIndex) => {
       const candidates = candidatesByRow[rowIndex] ?? [];
       const takes = pool.serve({
         required: toStockAmount(required.toFixed()),
@@ -497,16 +629,32 @@ export async function analyzeShortage({
       return { row, required, candidates, takes };
     });
     // Read before any sub-assembly takes stock, so a line shows what a build of this revision gets.
-    const coveredRows = servedRows.map(({ takes, ...rest }) => ({
-      ...rest,
-      fromOnHand: sumTakes(takes(), false),
-      fromIncoming: sumTakes(takes(), true)
-    }));
+    return servedRows.map(({ takes, ...line }) => {
+      const fromOnHand = sumTakes(takes(), false);
+      const fromIncoming = sumTakes(takes(), true);
+      return { ...line, fromOnHand, fromIncoming, remaining: line.required.minus(fromOnHand).minus(fromIncoming) };
+    });
+  }
 
-    for (const { row, required, candidates, fromOnHand, fromIncoming } of coveredRows) {
-      const remaining = required.minus(fromOnHand).minus(fromIncoming);
+  /** Explodes a revision for `multiplier` units: its own lines first, then what they are short of. */
+  async function explode(
+    currentRevisionId: string,
+    multiplier: Prisma.Decimal,
+    isRoot: boolean,
+    visited: Set<string>,
+    visitedPath: string[]
+  ): Promise<void> {
+    const rows = await workspaceDb(workspaceId).bomLineItem.findMany({
+      where: { revisionId: currentRevisionId, workspaceId },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: bomLineSelect
+    });
+    const servedLines = await serveLines(
+      rows.map((row) => ({ row, required: row.quantityPerDesignator.mul(row.quantity).mul(multiplier) }))
+    );
 
-      if (isRoot) {
+    if (isRoot) {
+      for (const { row, required, candidates, fromOnHand, fromIncoming, remaining } of servedLines) {
         // Determine sourcing design for the badge before pushing line data.
         const firstCandidate = candidates[0];
         const sourcingDesign =
@@ -541,7 +689,53 @@ export async function analyzeShortage({
           heldByOtherBuilds: holdersOf(candidates.map((candidate) => candidate.id))
         });
       }
+    }
 
+    await sourceRemainders(servedLines, visited, visitedPath);
+  }
+
+  /**
+   * What a build still being allocated is itself short of (#749, the owner, 2026-12-30): its lines,
+   * less what is allocated to them, served from what is left in the pool.
+   */
+  async function completePlannedBuild(build: PlannedBuild): Promise<void> {
+    await ensurePool(build.lines.flatMap((line) => line.allocations.map((allocation) => allocation.partId)));
+    const missingByLine = new Map<string, Prisma.Decimal>();
+    for (const line of build.lines) {
+      let missing = line.unallocated;
+      // An allocation of stock that several builds hold and that is not there covers nothing.
+      for (const { partId, quantity } of line.allocations) {
+        const beyond = heldBeyondStock.get(partId) ?? ZERO;
+        const uncovered = Prisma.Decimal.min(beyond, quantity);
+        heldBeyondStock.set(partId, beyond.minus(uncovered));
+        missing = missing.plus(uncovered);
+      }
+      // A line whose BOM line was deleted has no spec left, so nothing can be suggested for it.
+      if (missing.greaterThan(0) && line.sourceBomLineItemId) {
+        missingByLine.set(line.sourceBomLineItemId, missing);
+      }
+    }
+    if (missingByLine.size === 0) return;
+
+    const rows = await workspaceDb(workspaceId).bomLineItem.findMany({
+      where: { id: { in: [...missingByLine.keys()] }, workspaceId },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      select: bomLineSelect
+    });
+    await sourceRemainders(
+      await serveLines(rows.map((row) => ({ row, required: missingByLine.get(row.id)! }))),
+      new Set([revision!.design.id, build.designId]),
+      [revision!.design.name, build.designName]
+    );
+  }
+
+  /** What the lines are still short of: explodes the sub-assemblies, and lists the rest as to buy. */
+  async function sourceRemainders(
+    servedLines: ServedLine[],
+    visited: Set<string>,
+    visitedPath: string[]
+  ): Promise<void> {
+    for (const { candidates, remaining } of servedLines) {
       if (remaining.lessThanOrEqualTo(0) || candidates.length === 0) continue;
 
       // Source the still-unmet remainder from the first candidate deterministically: build it
@@ -576,16 +770,13 @@ export async function analyzeShortage({
           manufacturerName: candidate.manufacturerName
         }));
 
-      const existing = procurement.get(sourcing.id);
+      const id = procurementItemId(sourcing.id, leafCandidates);
+      const existing = procurement.get(id);
       if (existing) {
         existing.shortageQty = existing.shortageQty.plus(remaining);
-        for (const candidate of leafCandidates) {
-          if (!existing.candidates.some((c) => c.partId === candidate.partId)) {
-            existing.candidates.push(candidate);
-          }
-        }
       } else {
-        procurement.set(sourcing.id, {
+        procurement.set(id, {
+          id,
           partId: sourcing.id,
           catalogNumber: sourcing.catalogNumber,
           manufacturerName: sourcing.manufacturerName,
@@ -604,6 +795,18 @@ export async function analyzeShortage({
     [revision.design.name]
   );
 
+  // Builds still being allocated whose output a line counts on, each once. Completing one can make
+  // lines count on another, so this goes on until no new one turns up.
+  const completed = new Set<string>();
+  for (;;) {
+    const next = served
+      .flatMap((takes) => takes())
+      .find((take) => take.buildId !== undefined && !completed.has(take.buildId))?.buildId;
+    if (next === undefined) break;
+    completed.add(next);
+    await completePlannedBuild(plannedBuilds.get(next)!);
+  }
+
   return {
     lines,
     procurement: [...procurement.values()]
@@ -614,7 +817,14 @@ export async function analyzeShortage({
           a.catalogNumber.localeCompare(b.catalogNumber)
         )
       }))
-      .sort((a, b) => a.catalogNumber.localeCompare(b.catalogNumber)),
+      // The items of one part stay together, the one with the fewest substitutes first.
+      .sort(
+        (a, b) =>
+          a.catalogNumber.localeCompare(b.catalogNumber) ||
+          a.partId.localeCompare(b.partId) ||
+          a.candidates.length - b.candidates.length ||
+          a.id.localeCompare(b.id)
+      ),
     cycles,
     requiresIncoming: served.some((takes) => takes().some((take) => take.incoming))
   };

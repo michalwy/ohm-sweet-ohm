@@ -19,8 +19,10 @@ treatment: a numeric fraction and a progress bar. Columns can be shown, hidden, 
 
 - **On hand** — the stock you physically have (the Stock column on the parts list).
 - **Incoming** — stock that isn't on hand yet but is on its way: on order from a supplier, or being
-  produced by another active build. A build can plan against incoming stock, but cannot **start**
-  until it actually arrives as on-hand stock.
+  produced by another started build. A build can plan against incoming stock, but cannot **start**
+  until it actually arrives as on-hand stock. The [shortage analysis](designs.md#shortage-analysis)
+  also counts what a build still being allocated will produce; you can allocate those units once
+  that build has started.
 - **Allocated** — a soft, informational reservation ("I plan to use these"), covering both on-hand
   and incoming stock. It does **not** reduce what is available, and over-allocation is allowed.
 - **Reserved** — a hard reservation. It reduces **Available** stock, so reserved parts cannot be
@@ -54,14 +56,15 @@ panel. There the build's own allocations count as available to it, while what ot
 the sub-design name in the shortage modal. Clicking it closes the modal and opens the build
 creation dialog pre-filled with the sub-design's latest revision and the unmet quantity as the
 target quantity; the output location is pre-filled as above, otherwise you still need to choose
-one before creating. The resulting
+one before creating. From then on the analysis shows those units as incoming, and lists under
+**To acquire** what the new build is itself missing. The resulting
 sub-build is independent — no parent/child link is stored.
 
 When the build is created, the chosen revision's bill of materials is **frozen** into the build:
 each BOM line becomes a build line. Each designator needs `target quantity` parts, so a line with
 designators `R1, R2, R3` and a target quantity of 2 requires 6 parts in total. The build also
 pre-fills a suggested allocation for each line from stock that is currently available, which you
-can adjust. The suggestion looks at all lines together, the way the shortage preview does: a line
+can adjust. The suggestion looks at all lines together, the way the shortage preview does (without the output of builds still being allocated): a line
 that several parts fit leaves the part another line needs to that line, and a line that on-hand
 stock cannot cover is planned against incoming stock of any part that fits it. Stock that other builds have already allocated or reserved is left out of the
 suggestion, so a second build planned on the same parts starts without them.
@@ -108,7 +111,7 @@ before its part stopped matching (the part was archived, or the BOM line changed
 until you change the allocation: then remove that entry or choose a matching part.
 
 An entry can also be left **without a source location**, which plans against **incoming** stock
-(on order from a supplier, or being produced by another active build) instead of on-hand stock —
+(on order from a supplier, or being produced by another started build) instead of on-hand stock —
 labeled **Incoming** rather than **On hand**. This lets you prepare a build ahead of parts arriving.
 Each line's progress bar shows both shares side by side (dark green for on-hand, light green for
 incoming). An incoming-backed entry always keeps its line — and so the build — from being ready to

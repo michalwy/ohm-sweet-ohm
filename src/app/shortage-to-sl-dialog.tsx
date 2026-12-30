@@ -50,6 +50,7 @@ export const DEFAULT_SHORTAGE_TO_SL_COPY: ShortageToSLCopy = {
   loadingLabel: "Loading…"
 };
 
+/** By procurement item: one part can have several, each with its own substitutes (#750). */
 type RowState = {
   selectedPartId: string;
   quantity: string;
@@ -81,7 +82,7 @@ export function ShortageToShoppingListDialog({
     setRows(
       new Map(
         procurement.map((item) => [
-          item.partId,
+          item.id,
           { selectedPartId: item.partId, quantity: String(item.shortageQty) }
         ])
       )
@@ -97,7 +98,7 @@ export function ShortageToShoppingListDialog({
   }, [open]);
 
   const candidatesByItem = useMemo(
-    () => new Map(procurement.map((item) => [item.partId, item.candidates])),
+    () => new Map(procurement.map((item) => [item.id, item.candidates])),
     [procurement]
   );
 
@@ -105,7 +106,7 @@ export function ShortageToShoppingListDialog({
     mutationFn: async () => {
       const merged = mergeShoppingListRows(
         procurement.map((item) => {
-          const row = rows.get(item.partId);
+          const row = rows.get(item.id);
           return { partId: row?.selectedPartId ?? item.partId, quantity: row?.quantity ?? "" };
         })
       );
@@ -137,12 +138,12 @@ export function ShortageToShoppingListDialog({
     }
   });
 
-  function updateRow(partId: string, patch: Partial<RowState>) {
+  function updateRow(itemId: string, patch: Partial<RowState>) {
     setRows((prev) => {
       const next = new Map(prev);
-      const current = next.get(partId);
+      const current = next.get(itemId);
       if (!current) return prev;
-      next.set(partId, { ...current, ...patch });
+      next.set(itemId, { ...current, ...patch });
       return next;
     });
   }
@@ -181,8 +182,8 @@ export function ShortageToShoppingListDialog({
             </thead>
             <tbody>
               {procurement.map((item) => {
-                const row = rows.get(item.partId);
-                const candidates = candidatesByItem.get(item.partId) ?? [];
+                const row = rows.get(item.id);
+                const candidates = candidatesByItem.get(item.id) ?? [];
                 const selected =
                   candidates.find((c) => c.partId === row?.selectedPartId) ?? {
                     partId: item.partId,
@@ -190,14 +191,14 @@ export function ShortageToShoppingListDialog({
                     manufacturerName: item.manufacturerName
                   };
                 return (
-                  <tr key={item.partId} className="border-b border-[var(--color-border)]">
+                  <tr key={item.id} className="border-b border-[var(--color-border)]">
                     <td className="px-3 py-2 font-medium text-[var(--color-text-primary)]">
                       {candidates.length > 1 ? (
                         <select
                           aria-label={copy.substitutePart}
                           className="min-h-8 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none"
                           value={row?.selectedPartId ?? item.partId}
-                          onChange={(e) => updateRow(item.partId, { selectedPartId: e.target.value })}
+                          onChange={(e) => updateRow(item.id, { selectedPartId: e.target.value })}
                         >
                           {candidates.map((candidate) => (
                             <option key={candidate.partId} value={candidate.partId}>
@@ -219,7 +220,7 @@ export function ShortageToShoppingListDialog({
                         min="0"
                         step="any"
                         value={row?.quantity ?? ""}
-                        onChange={(e) => updateRow(item.partId, { quantity: e.target.value })}
+                        onChange={(e) => updateRow(item.id, { quantity: e.target.value })}
                       />
                     </td>
                   </tr>

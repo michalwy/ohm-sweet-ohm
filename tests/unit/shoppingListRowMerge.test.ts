@@ -14,6 +14,16 @@ describe("shopping list row merge", () => {
     );
   });
 
+  test("a sum of fractions is the decimal sum", () => {
+    assert.deepEqual(
+      mergeShoppingListRows([
+        { partId: "p1", quantity: "0.1" },
+        { partId: "p1", quantity: "0.2" }
+      ]),
+      [{ partId: "p1", quantity: "0.3" }]
+    );
+  });
+
   test("drops zero, negative, and blank quantity rows", () => {
     assert.deepEqual(
       mergeShoppingListRows([

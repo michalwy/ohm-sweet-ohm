@@ -178,7 +178,7 @@ export const shortageAnalysisSchema = z.object({
         availableQty: z.number().describe("How many of them stock on hand covers."),
         incomingQty: z
           .number()
-          .describe("How many more incoming stock covers once it arrives."),
+          .describe("How many more incoming stock covers once it arrives: on order, or the output of another build, also one still being allocated."),
         gapQty: z.number().describe("Shortage now: required − available."),
         gapAfterIncomingQty: z
           .number()
@@ -229,24 +229,25 @@ export const shortageAnalysisSchema = z.object({
   procurement: z
     .array(
       z.object({
+        id: z.string().describe("The item's id: itemId in add_shortage_to_shopping_list."),
         partId: z.string().describe("The part to buy (the first matching part, by catalog number)."),
         catalogNumber: z.string(),
         manufacturerName: z.string(),
         shortageQty: z
           .number()
-          .describe("How many to buy, summed over every line and sub-assembly needing it: the shortage after delivery, so stock already on order is not bought again."),
+          .describe("How many to buy, summed over every line and sub-assembly the same candidates fit: the shortage after delivery, so stock already on order is not bought again."),
         candidates: z
           .array(procurementCandidateSchema)
-          .describe("Purchasable parts that also satisfy the lines behind this shortage (including partId itself): the substitutes add_shortage_to_shopping_list accepts.")
+          .describe("Purchasable parts that fit this item's whole quantity (including partId itself): the substitutes add_shortage_to_shopping_list accepts.")
       })
     )
-    .describe("What to buy, sub-assemblies exploded into their own BOMs, by catalog number."),
+    .describe("What to buy, sub-assemblies exploded into their own BOMs, by catalog number. A part has several items when its substitutes fit only some of the quantity."),
   cycles: z
     .array(z.object({ path: z.array(z.string()).describe("Design names forming the cycle, ending with the repeated one.") }))
     .describe("Designs that transitively require themselves; reported, not followed."),
   requiresIncoming: z
     .boolean()
-    .describe("True when every line is covered after delivery but some only by incoming stock (on order or in production), not on hand.")
+    .describe("True when every line is covered after delivery but some only by incoming stock, not on hand.")
 });
 
 export const listDesignsOperation = defineOperation({
@@ -388,7 +389,7 @@ export const previewBomLineItemMatchesOperation = defineOperation({
 export const analyzeShortageOperation = defineOperation({
   name: "analyze_shortage",
   description:
-    "What is missing to build a design revision a number of times: per BOM line, required, available, incoming (on order or in production) and missing, now and after delivery, with the other builds holding the line's parts; and what to buy after delivery. Available is on hand minus what other builds hold. Stock is pooled over the parts matching a line and shared between lines; a matching part that is another design's output is netted from stock and the rest exploded into that design's newest revision.",
+    "What is missing to build a design revision a number of times: per BOM line, required, available, incoming (on order or from another build) and missing, now and after delivery, with the other builds holding the line's parts; and what to buy after delivery. Available is on hand minus what other builds hold. A build still being allocated counts as incoming, and what it is itself short of is to buy too. Stock is pooled over the parts matching a line and shared between lines; a matching part that is another design's output is netted from stock and the rest exploded into that design's newest revision.",
   permission: "designs:read",
   input: z.object({
     revisionId: revisionIdSchema,
@@ -412,6 +413,11 @@ export const addShortageToShoppingListOperation = defineOperation({
       .array(
         z.object({
           partId: z.string().min(1).describe("A procurement item's partId."),
+          itemId: z
+            .string()
+            .min(1)
+            .optional()
+            .describe("That item's id; needed when several items have this partId (shortage-item-ambiguous)."),
           substitutePartId: z
             .string()
             .min(1)

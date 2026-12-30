@@ -8,7 +8,8 @@
  *
  * - a line is short only when no assignment of the stock covers it and the lines before it,
  * - an earlier line never gives up anything for a later one, only changes parts,
- * - stock on hand is used before incoming stock, and nothing moves unless a line would be short.
+ * - stock on hand is used before incoming stock, incoming stock before what is less certain than
+ *   that (`tier`), and nothing moves unless a line would be short.
  *
  * This is a maximum flow found with augmenting paths. It is exact when every line takes the same
  * amount per step, which is so for the analysis (any amount) and for builds of one part per
@@ -40,6 +41,14 @@ export type StockSource = {
   partId: string;
   sourceLocationId: string | null;
   incoming: boolean;
+  /**
+   * A line takes from a tier only what the lower ones cannot give, whichever of its parts they hold.
+   * Left out: 0 on hand, 1 incoming. The shortage analysis puts the output of builds still being
+   * allocated above that (#749).
+   */
+  tier?: number;
+  /** The build whose output this is, where the caller has to know who relies on it. */
+  buildId?: string;
   amount: bigint;
 };
 
@@ -51,14 +60,9 @@ export type StockDemand = {
   partIds: string[];
 };
 
-export type StockTake = {
-  partId: string;
-  sourceLocationId: string | null;
-  incoming: boolean;
-  amount: bigint;
-};
+export type StockTake = Omit<StockSource, "tier">;
 
-type Source = Omit<StockSource, "amount"> & { free: bigint; holders: Set<Line> };
+type Source = Omit<StockSource, "amount" | "tier"> & { tier: number; free: bigint; holders: Set<Line> };
 type Line = { step: bigint; partIds: string[]; held: Map<Source, bigint> };
 type Move = { line: Line; from: Source; to: Source; amount: bigint };
 
@@ -68,7 +72,8 @@ export function createStockMatching() {
   const steps = new Set<bigint>();
   // Per step, the sources a line taking that step could get nothing from by any move, so that later
   // lines need not search them again. It stays true for good while all lines take the same step.
-  const exhausted = { onHand: new Map<bigint, Set<Source>>(), all: new Map<bigint, Set<Source>>() };
+  const exhausted = new Map<number, Map<bigint, Set<Source>>>();
+  const tiers = new Set<number>();
 
   function hold(line: Line, source: Source, change: bigint): void {
     source.free -= change;
@@ -82,15 +87,17 @@ export function createStockMatching() {
     }
   }
 
-  /** The line's sources in order: on hand before incoming, its parts in order, the fullest location first. */
-  function sourcesOf(line: Line, withIncoming: boolean): Source[] {
-    const inOrder = (incoming: boolean) =>
+  const tiersUpTo = (maxTier: number) => [...tiers].filter((tier) => tier <= maxTier).sort((a, b) => a - b);
+
+  /** The line's sources in order: tier by tier, its parts in order, the fullest location first. */
+  function sourcesOf(line: Line, maxTier: number): Source[] {
+    return tiersUpTo(maxTier).flatMap((tier) =>
       line.partIds.flatMap((partId) =>
         (sourcesByPart.get(partId) ?? [])
-          .filter((source) => source.incoming === incoming)
+          .filter((source) => source.tier === tier)
           .sort((a, b) => (a.free === b.free ? 0 : a.free > b.free ? -1 : 1))
-      );
-    return withIncoming ? [...inOrder(false), ...inOrder(true)] : inOrder(false);
+      )
+    );
   }
 
   /** Takes as much of `wanted` as is free, source by source, in whole steps; answers how much. */
@@ -112,7 +119,7 @@ export function createStockMatching() {
   function makeRoom(
     source: Source,
     needed: bigint,
-    withIncoming: boolean,
+    maxTier: number,
     search: { visited: Set<Source>; stuck: Set<Line>; moves: Move[] }
   ): void {
     search.visited.add(source);
@@ -131,12 +138,12 @@ export function createStockMatching() {
         hold(line, to, amount);
         search.moves.push({ line, from: source, to, amount });
       };
-      const others = sourcesOf(line, withIncoming).filter((other) => !search.visited.has(other));
+      const others = sourcesOf(line, maxTier).filter((other) => !search.visited.has(other));
       others.forEach(move);
       for (const other of others) {
         if (wanted() === 0n) break;
         if (search.visited.has(other)) continue;
-        makeRoom(other, wanted(), withIncoming, search);
+        makeRoom(other, wanted(), maxTier, search);
         move(other);
       }
       if (wanted() > 0n) search.stuck.add(line);
@@ -144,8 +151,9 @@ export function createStockMatching() {
   }
 
   /** Takes `wanted` by making earlier lines change parts; answers how much that gave. */
-  function takeByMoving(line: Line, wanted: bigint, withIncoming: boolean): bigint {
-    const knownByStep = withIncoming ? exhausted.all : exhausted.onHand;
+  function takeByMoving(line: Line, wanted: bigint, maxTier: number): bigint {
+    const knownByStep = exhausted.get(maxTier) ?? new Map<bigint, Set<Source>>();
+    exhausted.set(maxTier, knownByStep);
     const known = knownByStep.get(line.step) ?? new Set<Source>();
     knownByStep.set(line.step, known);
     const oneStep = steps.size === 1;
@@ -154,11 +162,11 @@ export function createStockMatching() {
       const visited = new Set(oneStep ? known : []);
       const search = { visited, stuck: new Set<Line>(), moves: [] as Move[] };
       let gained = 0n;
-      for (const source of sourcesOf(line, withIncoming)) {
+      for (const source of sourcesOf(line, maxTier)) {
         const missing = wanted - taken - gained;
         if (missing === 0n) break;
         if (search.visited.has(source) || known.has(source)) continue;
-        makeRoom(source, missing, withIncoming, search);
+        makeRoom(source, missing, maxTier, search);
         gained += takeFree(line, [source], missing);
       }
       if (gained === 0n) {
@@ -167,7 +175,7 @@ export function createStockMatching() {
           hold(moved, to, -amount);
           hold(moved, from, amount);
         }
-        (oneStep ? [...search.visited] : sourcesOf(line, withIncoming)).forEach((source) => known.add(source));
+        (oneStep ? [...search.visited] : sourcesOf(line, maxTier)).forEach((source) => known.add(source));
         break;
       }
       taken += gained;
@@ -176,7 +184,9 @@ export function createStockMatching() {
   }
 
   return {
-    addSource({ amount, ...source }: StockSource): void {
+    addSource({ amount, ...added }: StockSource): void {
+      const source = { ...added, tier: added.tier ?? (added.incoming ? 1 : 0) };
+      tiers.add(source.tier);
       const sources = sourcesByPart.get(source.partId) ?? [];
       sources.push({ ...source, free: amount, holders: new Set() });
       sourcesByPart.set(source.partId, sources);
@@ -190,17 +200,18 @@ export function createStockMatching() {
       const line: Line = { step, partIds, held: new Map() };
       steps.add(step);
       let missing = required;
-      for (const withIncoming of [false, true]) {
-        missing -= takeFree(line, sourcesOf(line, withIncoming), missing);
-        if (missing > 0n) missing -= takeByMoving(line, missing, withIncoming);
+      for (const maxTier of tiersUpTo(Infinity)) {
+        missing -= takeFree(line, sourcesOf(line, maxTier), missing);
+        if (missing > 0n) missing -= takeByMoving(line, missing, maxTier);
       }
       return () => {
         const partOrder = new Map(partIds.map((partId, index) => [partId, index]));
         return [...line.held]
-          .map(([{ partId, sourceLocationId, incoming }, amount]) => ({
+          .map(([{ partId, sourceLocationId, incoming, buildId }, amount]) => ({
             partId,
             sourceLocationId,
             incoming,
+            ...(buildId === undefined ? {} : { buildId }),
             amount
           }))
           .sort(

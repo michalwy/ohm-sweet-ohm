@@ -17,13 +17,15 @@ purchase order for a supplier.
    user names, else ask which one; agree on the target quantity (how many units).
 3. Call `analyze_shortage`. Show the user the short lines (required, available on hand, incoming,
    missing now and missing after delivery) and the list of parts to acquire. Available means only
-   what is physically on hand; stock on order or in production is incoming. The parts to acquire
-   are what is still missing after delivery, so stock already on order is not bought again. Do not work the numbers out yourself: the analysis already pools
+   what is physically on hand; stock on order, and what other builds will produce, is incoming. The parts to acquire
+   are what is still missing after delivery, so stock already on order is not bought again. They include what a sub-assembly's build, still
+   being allocated, is itself missing. Do not work the numbers out yourself: the analysis already pools
    every part that matches a line and explodes sub-assemblies into their own designs.
 4. Choose a shopping list: an existing one (`list_shopping_lists`) or a new one
    (`create_shopping_list`). Call `add_shortage_to_shopping_list`. Where a line could be filled
    by more than one matching part, or the user wants another quantity, pass that choice per item;
-   otherwise each item is added at its shortage quantity. A part already on the list gets the
+   otherwise each item is added at its shortage quantity. A part can have several items, each with
+   its own substitutes: name the one you mean by its `id` (`itemId`). A part already on the list gets the
    quantity added.
 5. If the user wants to order now, put the items on a purchase order with
    `convert_shopping_list_to_purchase_order`: either a new draft order for a supplier
