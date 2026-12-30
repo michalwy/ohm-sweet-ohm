@@ -81,10 +81,12 @@ export type PartFields = {
 /**
  * Submitted attribute values, by attribute id; an empty string clears the value.
  *
- * - `"form"` (the parts dialog): the values of every effective attribute are submitted, so an
- *   effective attribute missing from the map is cleared; ids that are not effective are ignored.
- * - `"patch"` (the API): only the attributes in the map change, the others keep their values; an id
- *   that is not effective for the part's categories is refused with `invalid-attribute`.
+ * Only the attributes in the map change, the others keep their values. An id that is not effective for
+ * the part's categories is:
+ *
+ * - ignored in `"form"` (the parts dialog). The dialog sends every attribute it shows, an emptied one
+ *   as an empty string; one it does not send was created after its page was opened (#768);
+ * - refused with `invalid-attribute` in `"patch"` (the API).
  */
 export type PartAttributeValuesInput = {
   values: Map<string, string>;
@@ -971,7 +973,7 @@ async function getAttributeValueWrites({
 }): Promise<AttributeValueWrite[]> {
   const { values, mode } = attributeValues;
 
-  if (mode === "patch" && values.size === 0) {
+  if (values.size === 0) {
     return [];
   }
 
@@ -989,10 +991,7 @@ async function getAttributeValueWrites({
     }
   }
 
-  const targets =
-    mode === "form"
-      ? effectiveAttributes
-      : effectiveAttributes.filter((attribute) => values.has(attribute.attribute.id));
+  const targets = effectiveAttributes.filter((attribute) => values.has(attribute.attribute.id));
 
   const writes: AttributeValueWrite[] = [];
   const refused: ConstructorParameters<typeof InvalidAttributeValueError>[0] = [];

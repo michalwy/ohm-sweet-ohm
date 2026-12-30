@@ -329,7 +329,7 @@ To clear the default location, click the **×** button next to the location pick
 
 Click any row in the parts list to open the detail panel on the right. The panel shows:
 
-- **Attributes** — all attribute values recorded for the part.
+- **Attributes** — all attribute values recorded for the part. A value of an attribute that was created while the page was open is listed too, for a moment under the name **New attribute**.
 - **Locations and stock** — current stock quantity per storage location, plus a button to record a new movement. Only locations with a non-zero quantity are listed; if the part has no stock anywhere, an empty-state message is shown instead. Requires Inventory read access.
 - **Supplier prices** — the part's price list: per supplier, its quantity breaks, currency and the date they were recorded. See [Supplier Prices](#supplier-prices).
 - **Purchase Orders** — all purchase order lines that reference this part, ordered by date descending (most recent first), up to 50 rows. Shows order reference, supplier, status (Draft / Ordered / Received / Closed / Cancelled), order date, quantity, and unit price with currency. An **Add to PO** button below the table opens a quick-add dialog. Requires Purchase Orders read access; the button additionally requires Purchase Orders write access.

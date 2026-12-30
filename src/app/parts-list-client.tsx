@@ -79,6 +79,8 @@ import { QuickAddToPODialog } from "@/app/part-quick-add-po-dialog";
 import { QuickAddToSLDialog } from "@/app/part-quick-add-sl-dialog";
 import { useDebouncedValue } from "@/app/use-debounced-value";
 import { usePartsListQuery } from "@/app/use-parts-list-query";
+import { getNewAttributeIds } from "@/app/new-attributes";
+import { usePageRenewal } from "@/app/page-renewal-provider";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import type { FilterDefinition } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
@@ -358,6 +360,8 @@ type Copy = {
   deleteError: string;
   locationsAndStock: string;
   noAttributes: string;
+  /** In place of the name of an attribute created after the page was opened, until the page knows it. */
+  newAttribute: string;
   movementHistory: string;
   viewMovementHistory: string;
   noHistory: string;
@@ -530,6 +534,7 @@ export function PartsListClient({
   initialPinnedId
 }: PartsListClientProps) {
   const queryClient = useQueryClient();
+  const pageRenewal = usePageRenewal();
   const filterBarRef = useRef<FilterBarHandle>(null);
   const partDialogRef = useRef<HTMLDialogElement>(null);
   const matchingDialogRef = useRef<HTMLDialogElement>(null);
@@ -914,6 +919,19 @@ export function PartsListClient({
       selectedPartFallbackQuery.data ??
       null
     : null;
+  // The parts are read again as the page is used, its list of attributes only with the page itself. A
+  // value of an attribute the page does not know has the page read again, once for the same such attributes.
+  const newAttributeIds = getNewAttributeIds(
+    selectedPart ? [...currentParts, selectedPart] : currentParts,
+    workspaceAttributes
+  ).join(" ");
+  const askedForNewAttributeIdsRef = useRef("");
+  useEffect(() => {
+    if (newAttributeIds && newAttributeIds !== askedForNewAttributeIdsRef.current) {
+      askedForNewAttributeIdsRef.current = newAttributeIds;
+      void pageRenewal.foundNewerData();
+    }
+  }, [newAttributeIds, pageRenewal]);
   async function refreshPartsLists() {
     await queryClient.invalidateQueries({
       queryKey: ["parts-list", workspaceSlug]
@@ -2185,7 +2203,7 @@ export function PartsListClient({
                               attribute.id === attributeValue.attributeId
                           );
                           const attributeName =
-                            workspaceAttribute?.name ?? attributeValue.attributeId;
+                            workspaceAttribute?.name ?? copy.newAttribute;
 
                           return (
                             <tr
