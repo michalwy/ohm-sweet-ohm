@@ -5,6 +5,7 @@ import { actorHasPermission, type WorkspaceActor } from "@/server/access-control
 import { workspaceDb } from "@/server/db/prisma";
 import type { SupplierPartSearchItem } from "@/server/integrations/types";
 import { getSupplierProductFinder } from "@/server/parts/supplierProductMatch";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * Fills in the lifecycle status of the workspace's parts among a DigiKey answer's products (#630),
@@ -76,6 +77,7 @@ export async function fillLifecycleStatusFromDigiKey(
     return filled;
   } catch (error) {
     console.error("[digikeyLifecycleFill] Saving a DigiKey answer's lifecycle statuses failed:", error);
+    reportError(error);
     return [];
   }
 }

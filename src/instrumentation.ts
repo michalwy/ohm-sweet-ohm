@@ -1,3 +1,7 @@
+import type { Instrumentation } from "next";
+
+import { routePattern } from "@/lib/pageRoutes";
+
 /**
  * Runs once when the server process starts. A wrong identity configuration (ADR 0045 § 1) stops the
  * process here, with a message that names the setting, instead of at the first sign-in: falling back
@@ -24,4 +28,17 @@ export async function register() {
 
     throw error;
   }
+
+  const { startTelemetry } = await import("@/server/telemetry/telemetry");
+  startTelemetry("app");
 }
+
+/** What a page, a route handler or a server action threw and nothing caught (#657); Next.js logs it. */
+export const onRequestError: Instrumentation.onRequestError = async (error, _request, context) => {
+  if (process.env.NEXT_RUNTIME !== "nodejs") {
+    return;
+  }
+
+  const { reportError } = await import("@/server/telemetry/telemetry");
+  reportError(error, { route: routePattern(context.routePath) });
+};

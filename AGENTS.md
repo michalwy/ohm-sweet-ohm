@@ -111,6 +111,7 @@ All in [`docs/agents/`](docs/agents/).
 | … API tokens, connected apps (OAuth), the Claude plugin and skills, MCP App views | [`connected-apps.md`](docs/agents/connected-apps.md) |
 | … parts, categories, locations, stock, builds | [`inventory.md`](docs/agents/inventory.md) |
 | DigiKey and TME | [`integrations.md`](docs/agents/integrations.md) |
+| Logging an unexpected error, a background job, a new page (telemetry) | [`telemetry.md`](docs/agents/telemetry.md) |
 | UI, dialogs, lists | [`ui.md`](docs/agents/ui.md) |
 | Test suites, migrations | [`testing.md`](docs/agents/testing.md) |
 | … a new tool, action, route or table with a workspace's data | [`isolation-tests.md`](docs/agents/isolation-tests.md) |

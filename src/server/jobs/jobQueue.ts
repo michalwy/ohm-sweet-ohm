@@ -1,4 +1,4 @@
-import type { PgBoss } from "pg-boss";
+import type { Job, PgBoss } from "pg-boss";
 
 import {
   DEFAULT_JOB_CLASS,
@@ -8,6 +8,7 @@ import {
   type JobClass,
   type JobKind
 } from "@/server/jobs/jobClasses";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * Queuing background jobs with their class (#617). The app queues and schedules through here, never
@@ -27,6 +28,25 @@ export async function sendJob(
 /** Schedules a kind; each run is queued in its default class. */
 export async function scheduleJob(boss: PgBoss, kind: JobKind, cron: string): Promise<void> {
   await boss.schedule(kind, cron, {}, { priority: jobPriority(DEFAULT_JOB_CLASS[kind]) });
+}
+
+/**
+ * Serves a kind. What its handler throws is reported (#657) and still fails the job, which the queue
+ * keeps and retries without a line in the log.
+ */
+export async function workJobs<T extends object>(
+  boss: PgBoss,
+  kind: JobKind,
+  handler: (jobs: Job<T>[]) => Promise<void>
+): Promise<void> {
+  await boss.work<T>(kind, async (jobs) => {
+    try {
+      await handler(jobs);
+    } catch (error) {
+      reportError(error, { route: `job:${kind}` });
+      throw error;
+    }
+  });
 }
 
 /**

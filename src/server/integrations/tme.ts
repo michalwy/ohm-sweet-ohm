@@ -12,6 +12,7 @@ import type {
   SupplierPartSearchProvider,
   SupplierPartSearchResult
 } from "@/server/integrations/types";
+import { reportError } from "@/server/telemetry/telemetry";
 
 const TME_TOKEN_ENDPOINT = "https://api.tme.eu/auth/token";
 const TME_SEARCH_ENDPOINT = "https://api.tme.eu/products/search";
@@ -306,6 +307,7 @@ export async function fetchTmeProductPrices(input: {
     }
   } catch (error) {
     console.error("[tme] Asking TME for prices failed:", error);
+    reportError(error);
   }
 
   return prices;

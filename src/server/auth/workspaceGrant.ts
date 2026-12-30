@@ -20,6 +20,7 @@ import {
   type WorkspaceGrantError
 } from "@/server/auth/workspaceGrantPolicy";
 import { instanceTaskDb, prisma } from "@/server/db/prisma";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * Verifying the provider's workspace creation grant (ADR 0045 § 6) and checking it against this
@@ -65,6 +66,7 @@ async function verifyWithConfig(config: ExternalIdentityConfig, token: string, n
     if (!(error instanceof errors.JOSEError)) {
       // The provider could not be asked for its keys: a grant that cannot be checked admits nobody.
       console.error("A workspace grant could not be verified", error instanceof Error ? error.message : error);
+      reportError(error);
     }
 
     return { ok: false, error: "workspace-grant-invalid" };

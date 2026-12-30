@@ -16,6 +16,7 @@ import {
 import { FEEDBACK_RATE_LIMIT } from "./feedbackPolicy";
 import { submitFeedback, type FeedbackAttachmentUpload, type SubmitFeedbackError } from "./feedbackReports";
 import { FEEDBACK_DISABLED, isFeedbackEnabled } from "./feedbackSetting";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /** Room for the form's own text and the multipart boundaries around 20 MB of files. */
 const MAX_REQUEST_BYTES = FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES + 1024 * 1024;
@@ -87,6 +88,7 @@ export async function submitFeedbackUpload(request: Request): Promise<FeedbackUp
     allowed = await allowUpload(`user:${userId}`);
   } catch (error) {
     console.error("Feedback could not be saved", error);
+    reportError(error, { route: "/api/feedback" });
     return { status: 500, body: { ok: false, error: "unavailable" } };
   }
 
@@ -171,6 +173,7 @@ async function readAndSubmit(request: Request, userId: string): Promise<Feedback
     }
 
     console.error("Feedback could not be saved", error);
+    reportError(error, { route: "/api/feedback" });
     return { status: 500, body: { ok: false, error: "unavailable" } };
   }
 }

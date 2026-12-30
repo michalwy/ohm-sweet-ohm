@@ -1,5 +1,6 @@
 import { retryableErrorCode } from "./db/retryableErrors";
 import { stockRuleErrorCode } from "./db/stockRules";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * The error code an action hands back for something it threw (#379). Domain code throws
@@ -23,6 +24,7 @@ export function toActionErrorCode(error: unknown, fallback: string): string {
   }
 
   console.error("Unexpected error in an action", error);
+  reportError(error);
   return fallback;
 }
 

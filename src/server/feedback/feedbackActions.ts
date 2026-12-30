@@ -9,6 +9,7 @@ import { getCurrentSession } from "@/server/auth/currentContext";
 import { feedbackClientKey } from "./feedbackAttachmentPolicy";
 import { submitFeedback, type SubmitFeedbackError } from "./feedbackReports";
 import { FEEDBACK_DISABLED } from "./feedbackSetting";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * "Send feedback" (#325), for anyone: signed in, or anonymous on the sign-in and sign-up pages. The
@@ -42,6 +43,7 @@ export async function submitFeedbackAction(submission: unknown): Promise<SubmitF
     }
 
     console.error("Feedback could not be saved", error);
+    reportError(error);
     return { ok: false, error: "unavailable" };
   }
 }
