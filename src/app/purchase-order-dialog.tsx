@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { CURRENCIES } from "@/app/currencies";
 import { tableBarButtonClassName } from "@/app/detail-tab-content";
@@ -21,15 +21,25 @@ import { PartPickerCombobox } from "@/app/part-picker-combobox";
 import { PurchaseOrderPlatformInput } from "@/app/purchase-order-platform-input";
 import { recordEditCopy } from "@/app/record-edit-copy";
 import { describeOrderProblem, problemsLeft, type PurchaseOrderProblemCopy } from "@/app/purchase-order-problems";
-import { RecordEditDialog, RecordFixedField, RecordNotesField, RecordTextField } from "@/app/record-edit-dialog";
+import {
+  RecordEditDialog,
+  RecordFixedField,
+  RecordNotesField,
+  RecordSelectField,
+  RecordTextField
+} from "@/app/record-edit-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
+import { supplierPickerCopy } from "@/app/supplier-picker-copy";
 import {
   addCost,
   addItem,
   addParts,
+  fillDefaults,
+  fillSupplierDefaults,
   hasOwnRate,
   isGrossOrder,
   isOrderOpen,
+  newOrderForm,
   openOrderForm,
   orderCurrency,
   orderFormTotals,
@@ -46,11 +56,14 @@ import {
   type CostLine,
   type ItemField,
   type ItemLine,
+  type NewOrderDefaults,
   type OrderField,
   type OrderForm
 } from "@/lib/purchaseOrderForm";
 import { keepLine, removeLine, withoutProblemsAt, type EditProblem } from "@/lib/recordEdit";
+import { setSupplierDefaultPlatformForWorkspace } from "@/server/organizations/organizationActions";
 import {
+  getNextOrderNumberForWorkspace,
   getPurchaseOrderDetailForWorkspace,
   savePurchaseOrderForWorkspace
 } from "@/server/purchase-orders/purchaseOrderActions";
@@ -59,6 +72,8 @@ import type { PurchaseOrderDetail } from "@/server/purchase-orders/purchaseOrder
 export type PurchaseOrderDialogCopy = PurchaseOrderProblemCopy & {
   editOrder: string;
   saveOrder: string;
+  newOrderTitle: string;
+  createOrder: string;
   close: string;
   loadError: string;
   supplier: string;
@@ -72,6 +87,7 @@ export type PurchaseOrderDialogCopy = PurchaseOrderProblemCopy & {
   platform: string;
   platformPlaceholder: string;
   currency: string;
+  chooseCurrency: string;
   priceEntryMode: string;
   priceEntryModeNet: string;
   priceEntryModeGross: string;
@@ -127,11 +143,12 @@ export type PurchaseOrderDialogCopy = PurchaseOrderProblemCopy & {
 
 type PurchaseOrderDialogProps = {
   copy: PurchaseOrderDialogCopy;
-  /** What the list or the preview knows of the order already, shown until it is read. */
-  order: Pick<PurchaseOrderDetail, "id" | "orderNumber" | "supplierName">;
-  primaryCurrency: string;
+  /** What the list or the preview knows of the order already, shown until it is read; null for a new one. */
+  order: Pick<PurchaseOrderDetail, "id" | "orderNumber" | "supplierName"> | null;
+  /** What the workspace starts a new order with. */
+  defaults: NewOrderDefaults;
   /** The order's state, as the page shows it. */
-  state: ReactNode;
+  state?: ReactNode;
   workspaceSlug: string;
   /** The page's words for an error that is not about one of the fields here. */
   getErrorMessage: (error: string) => string;
@@ -148,13 +165,14 @@ const CHANGED_CODES = ["changed-meanwhile", "purchase-order-item-not-found", "ad
 
 /**
  * Edits a whole purchase order: its fields, its items and its additional costs, with one save (#805).
+ * A new order is the same dialog, empty, and is created with them or not at all (#806).
  * Mount it while it is open. What is typed is kept in one `OrderForm`; the rules are in
  * `src/lib/purchaseOrderForm.ts`.
  */
 export function PurchaseOrderDialog({
   copy,
   order,
-  primaryCurrency,
+  defaults,
   state,
   workspaceSlug,
   getErrorMessage,
@@ -162,7 +180,7 @@ export function PurchaseOrderDialog({
   onRateRequired,
   onSaved
 }: PurchaseOrderDialogProps) {
-  const [form, setForm] = useState<OrderForm | null>(null);
+  const [form, setForm] = useState<OrderForm | null>(() => (order ? null : newOrderForm(defaults)));
   const [problems, setProblems] = useState<EditProblem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refusedSaves, setRefusedSaves] = useState(0);
@@ -171,20 +189,40 @@ export function PurchaseOrderDialog({
   // What the supplier field starts with; it keeps the text that is typed in it to itself.
   const [startSupplier, setStartSupplier] = useState<{ id: string; name: string } | null>(null);
 
-  async function readOrder() {
-    const result = await getPurchaseOrderDetailForWorkspace({ workspaceSlug, orderId: order.id });
+  // Of a supplier added from here for a new order: whether its orders start with the platform (#782).
+  const [addedSupplier, setAddedSupplier] = useState<{ id: string; name: string } | null>(null);
+  const [remembersPlatform, setRemembersPlatform] = useState(false);
+  const queryClient = useQueryClient();
+
+  async function readOrder(orderId: string) {
+    const result = await getPurchaseOrderDetailForWorkspace({ workspaceSlug, orderId });
     if (!result.ok) throw new Error(result.error);
     return result.data;
   }
 
   // Read when it opens, not taken from the preview: what is typed is judged against what was seen.
   const orderQuery = useQuery({
-    queryKey: ["purchase-order-detail", workspaceSlug, order.id, "edit"],
-    queryFn: readOrder,
+    queryKey: ["purchase-order-detail", workspaceSlug, order?.id, "edit"],
+    queryFn: () => readOrder(order!.id),
+    enabled: order !== null,
     gcTime: 0,
     staleTime: Infinity
   });
-  if (orderQuery.data && !form) show(openOrderForm(orderQuery.data, primaryCurrency));
+  if (orderQuery.data && !form) show(openOrderForm(orderQuery.data, defaults.primaryCurrency));
+
+  const { data: nextNumber, isFetching: isNumbering } = useQuery({
+    queryKey: ["next-order-number", workspaceSlug],
+    queryFn: async () => {
+      const result = await getNextOrderNumberForWorkspace({ workspaceSlug });
+      return result.ok ? (result.data.orderNumber ?? "") : "";
+    },
+    enabled: order === null,
+    gcTime: 0,
+    staleTime: Infinity
+  });
+  if (nextNumber && form && !form.stored && form.opened.orderNumber !== nextNumber) {
+    setForm(fillDefaults(form, { orderNumber: nextNumber }));
+  }
 
   const read = form && readOrderForm(form);
 
@@ -200,10 +238,17 @@ export function PurchaseOrderDialog({
   }
 
   const saveMutation = useMutation({
-    mutationFn: async ({ input }: { input: SaveOrderInput; found: (refusals: Refusals) => EditProblem[] }) => {
+    mutationFn: async ({ input, supplierPlatform }: Sent) => {
+      // Before the order: refused, it leaves no order behind, and saving again repeats it safely.
+      if (supplierPlatform) {
+        const remembered = await setSupplierDefaultPlatformForWorkspace({ workspaceSlug, ...supplierPlatform });
+        if (!remembered.ok) return { result: { ok: false as const, error: remembered.error, refusals: [] }, now: null };
+        void queryClient.invalidateQueries({ queryKey: ["supplier-search", workspaceSlug] });
+        void queryClient.invalidateQueries({ queryKey: ["organizations", workspaceSlug] });
+      }
       const result = await savePurchaseOrderForWorkspace(input);
       const isChanged = !result.ok && result.refusals.some(({ code }) => CHANGED_CODES.includes(code));
-      return { result, now: isChanged ? await readOrder().catch(() => null) : null };
+      return { result, now: isChanged && order ? await readOrder(order.id).catch(() => null) : null };
     },
     onSuccess: ({ result, now }, sent) => {
       if (result.ok) {
@@ -236,7 +281,10 @@ export function PurchaseOrderDialog({
     setProblems([]);
     setError(null);
     const { input, places } = read;
+    const platform = form?.text.platform.trim();
     saveMutation.mutate({
+      supplierPlatform:
+        remembersPlatform && platform && addedSupplier ? { id: addedSupplier.id, defaultPlatform: platform } : null,
       input: { workspaceSlug, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...input },
       found: (refusals) => placeRefusals(refusals, places)
     });
@@ -251,12 +299,12 @@ export function PurchaseOrderDialog({
   const describe = (problem: EditProblem, current: OrderForm | null = form, isCost = false) =>
     describeOrderProblem(problem, { copy, form: current, isCost, getErrorMessage });
 
-  const title = [copy.editOrder, order.orderNumber ?? order.supplierName].join(" ");
+  const title = order ? [copy.editOrder, order.orderNumber ?? order.supplierName].join(" ") : copy.newOrderTitle;
 
   return (
     <>
       <RecordEditDialog
-        canSave={read !== null && read.count > 0}
+        canSave={read !== null && (order === null || read.count > 0)}
         changeCount={read?.count ?? 0}
         closeLabel={copy.close}
         error={error}
@@ -265,7 +313,7 @@ export function PurchaseOrderDialog({
         isSaving={saveMutation.isPending}
         placeholder={form ? undefined : orderQuery.isError ? copy.loadError : recordEditCopy.loading}
         refusedSaves={refusedSaves}
-        saveLabel={copy.saveOrder}
+        saveLabel={order ? copy.saveOrder : copy.createOrder}
         state={state}
         title={title}
         titleId="purchase-order-dialog-title"
@@ -348,7 +396,18 @@ export function PurchaseOrderDialog({
               placeholder={copy.chooseSupplier}
               workspaceSlug={workspaceSlug}
               onSupplierClear={() => change(setOrderSupplier(current, null), null, ["supplierId"])}
-              onSupplierSelect={(supplier) => change(setOrderSupplier(current, supplier), null, ["supplierId"])}
+              onSupplierSelect={(supplier, added) => {
+                // Adding one takes a moment, in which other fields may be typed in: not on `current`.
+                setForm((now) => {
+                  if (!now) return now;
+                  const chosen = setOrderSupplier(now, supplier);
+                  return now.stored ? chosen : fillSupplierDefaults(chosen, supplier, defaults, added);
+                });
+                setProblems((found) => withoutProblemsAt(found, null, ["supplierId", "currency", "taxRate"]));
+                setError(null);
+                setAddedSupplier(added && !current.stored && !supplier.defaultPlatform ? supplier : null);
+                setRemembersPlatform(false);
+              }}
             />
           </div>
           <RecordTextField
@@ -356,7 +415,7 @@ export function PurchaseOrderDialog({
             disabled={!isOpen}
             id="po-edit-number"
             label={copy.orderNumber}
-            placeholder={copy.orderNumberPlaceholder}
+            placeholder={isNumbering ? "…" : copy.orderNumberPlaceholder}
           />
           <RecordTextField
             {...field("supplierOrderNumber")}
@@ -364,20 +423,63 @@ export function PurchaseOrderDialog({
             label={copy.supplierOrderNumber}
             placeholder={copy.supplierOrderNumberPlaceholder}
           />
-          <PurchaseOrderPlatformInput
-            {...field("platform")}
-            id="po-edit-platform"
-            label={copy.platform}
-            placeholder={copy.platformPlaceholder}
-            workspaceSlug={workspaceSlug}
-          />
+          <div className="grid content-start gap-1.5">
+            <PurchaseOrderPlatformInput
+              {...field("platform")}
+              id="po-edit-platform"
+              label={copy.platform}
+              placeholder={copy.platformPlaceholder}
+              workspaceSlug={workspaceSlug}
+            />
+            {addedSupplier && current.text.platform.trim() ? (
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+                <input
+                  checked={remembersPlatform}
+                  className="h-4 w-4 shrink-0 accent-[var(--color-accent)]"
+                  type="checkbox"
+                  onChange={(event) => setRemembersPlatform(event.target.checked)}
+                />
+                {supplierPickerCopy.rememberPlatform
+                  .replace("{platform}", () => current.text.platform.trim())
+                  .replace("{name}", () => addedSupplier.name)}
+              </label>
+            ) : null}
+          </div>
           <div className="row-span-2">
             <RecordNotesField {...field("notes")} id="po-edit-notes" label={copy.notes} placeholder={copy.notesPlaceholder} />
           </div>
-          <RecordFixedField label={copy.currency}>{current.stored.currency ?? copy.noAttribute}</RecordFixedField>
-          <RecordFixedField label={copy.priceEntryMode}>
-            {isGrossOrder(current) ? copy.priceEntryModeGross : copy.priceEntryModeNet}
-          </RecordFixedField>
+          {current.stored ? (
+            <>
+              <RecordFixedField label={copy.currency}>{current.stored.currency ?? copy.noAttribute}</RecordFixedField>
+              <RecordFixedField label={copy.priceEntryMode}>
+                {isGrossOrder(current) ? copy.priceEntryModeGross : copy.priceEntryModeNet}
+              </RecordFixedField>
+            </>
+          ) : (
+            <>
+              <RecordSelectField
+                {...field("currency")}
+                id="po-edit-currency"
+                label={copy.currency}
+                options={[
+                  { value: "", label: copy.chooseCurrency },
+                  // A supplier's or the workspace's own may be a code the list does not have.
+                  ...[...new Set([current.text.currency, ...CURRENCIES.map(({ code }) => code)])]
+                    .filter(Boolean)
+                    .map((code) => ({ value: code, label: code }))
+                ]}
+              />
+              <RecordSelectField
+                {...field("priceEntryMode")}
+                id="po-edit-price-entry-mode"
+                label={copy.priceEntryMode}
+                options={[
+                  { value: "net", label: copy.priceEntryModeNet },
+                  { value: "gross", label: copy.priceEntryModeGross }
+                ]}
+              />
+            </>
+          )}
           <RecordTextField
             {...field("taxRate")}
             disabled={!isOpen}
@@ -386,7 +488,7 @@ export function PurchaseOrderDialog({
             label={copy.taxRate}
             placeholder={copy.taxRatePlaceholder}
           />
-          {current.stored.status === "ORDERED" ? (
+          {current.stored?.status === "ORDERED" ? (
             <RecordTextField
               {...field("orderedAt")}
               disabled={!isOpen}
@@ -401,6 +503,12 @@ export function PurchaseOrderDialog({
   }
 }
 
+/** One save, as it is sent and, once a missing rate was given, sent again. */
+type Sent = {
+  input: SaveOrderInput;
+  found: (refusals: Refusals) => EditProblem[];
+  supplierPlatform: { id: string; defaultPlatform: string } | null;
+};
 type Refusals = Extract<Awaited<ReturnType<typeof savePurchaseOrderForWorkspace>>, { ok: false }>["refusals"];
 
 function itemFieldLabels(copy: PurchaseOrderDialogCopy, form: OrderForm): Record<ItemField, string> {
@@ -698,7 +806,7 @@ function CostRow({
 /** The order's totals as they are typed. */
 function OrderFigures({ copy, form }: { copy: PurchaseOrderDialogCopy; form: OrderForm }) {
   const { net, gross, costsLeftOut } = orderFormTotals(form);
-  const amount = (value: string | null) => (value === null ? copy.noAttribute : [value, form.stored.currency].filter(Boolean).join(" "));
+  const amount = (value: string | null) => (value === null ? copy.noAttribute : [value, form.text.currency].filter(Boolean).join(" "));
 
   return (
     <>

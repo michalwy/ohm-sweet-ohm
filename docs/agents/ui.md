@@ -147,6 +147,9 @@ its rules, never a frame of its own**: extend the shared files when one is missi
 - **`src/lib/recordEdit.ts`**: what a line and a problem are, and how what was typed is put on the record as it
   is now after somebody else changed it (`rebaseLines`).
 
+**A new record is the same dialog, empty** (#806), created with its lines in one save. The defaults it starts
+with are no unsaved changes, and one that comes later (a chosen supplier's) fills only what nobody typed in.
+
 The record's own part, for orders:
 
 - **`src/lib/purchaseOrderForm.ts`** holds everything typed in one object and answers from it what is changed,

@@ -18,10 +18,11 @@ const copy = keysAsCopy<PurchaseOrderDialogCopy>(["multiAdd"]);
 const nothing = () => {};
 type LineEditRowProps = ComponentProps<typeof LineEditRow>;
 
-/** The dialog with the order it read; without one, as it is before that. */
-function dialogHtml(order: Order, isRead = true) {
+/** The dialog with the order it read; without one, as it is before that. Null: a new order. */
+function dialogHtml(order: Order | null, isRead = true) {
   const client = new QueryClient();
-  if (isRead) client.setQueryData(["purchase-order-detail", "bench", order.id, "edit"], order);
+  if (order === null) client.setQueryData(["next-order-number", "bench"], "PO-2026-007");
+  else if (isRead) client.setQueryData(["purchase-order-detail", "bench", order.id, "edit"], order);
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
@@ -29,8 +30,8 @@ function dialogHtml(order: Order, isRead = true) {
       createElement(PurchaseOrderDialog, {
         copy,
         order,
-        primaryCurrency: "PLN",
-        state: order.status,
+        defaults: { primaryCurrency: "PLN", priceEntryMode: "net", taxRate: "23" },
+        state: order?.status,
         workspaceSlug: "bench",
         getErrorMessage: (error) => error,
         onClose: nothing,
@@ -108,6 +109,33 @@ describe("PurchaseOrderDialog", () => {
     const html = dialogHtml(draft, false);
     assert.match(html, /Loading\.\.\./);
     assert.deepEqual(openFields(html), []);
+  });
+});
+
+describe("a new order", () => {
+  test("the same dialog, empty, with the workspace's defaults and the next number", () => {
+    const html = dialogHtml(null);
+    assert.deepEqual(openFields(html), [
+      ...ORDER_FIELDS.slice(0, 5),
+      "po-edit-currency",
+      "po-edit-price-entry-mode",
+      "po-edit-tax-rate"
+    ]);
+    assert.match(html, /newOrderTitle/);
+    assert.match(html, /value="PO-2026-007"/);
+    assert.match(html, /<option value="PLN" selected="">/);
+    assert.match(html, /<option value="net" selected="">/);
+    assert.match(html, /id="po-edit-tax-rate"[^>]*value="23"/);
+    assert.match(html, /noItemsToEdit.*additionalCostsEmpty/);
+    for (const control of ["addPartPlaceholder", "addOtherItem", "addMultipleItems", "addAdditionalCost"]) {
+      assert.ok(html.includes(control), control);
+    }
+  });
+
+  test("can be created at once, and closing it loses nothing", () => {
+    const html = dialogHtml(null);
+    assert.match(html, /<button(?![^>]*disabled="")[^>]*>createOrder<\/button>/);
+    assert.doesNotMatch(html, /changes? not saved/);
   });
 });
 

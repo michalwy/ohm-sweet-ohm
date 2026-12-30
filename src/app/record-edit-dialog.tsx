@@ -218,6 +218,44 @@ export function RecordTextField({
   );
 }
 
+/** One field of the record that is chosen from a short list. */
+export function RecordSelectField({
+  id,
+  label,
+  error,
+  options,
+  value,
+  onValueChange
+}: {
+  id: string;
+  label: string;
+  error?: string;
+  options: Array<{ value: string; label: string }>;
+  value: string;
+  onValueChange: (value: string) => void;
+}) {
+  return (
+    <div className="grid content-start gap-2">
+      <LabelWithError error={error} htmlFor={id}>
+        {label}
+      </LabelWithError>
+      <select
+        aria-invalid={error ? true : undefined}
+        className={getFieldInputClassName(fieldClassName, Boolean(error))}
+        id={id}
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 /** The record's long text; it takes the height that its place in the grid gives it. */
 export function RecordNotesField({
   id,

@@ -39,7 +39,6 @@ import {
   updateOrderItemForWorkspace,
   updatePurchaseOrderForWorkspace
 } from "@/server/purchase-orders/purchaseOrderActions";
-import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
 import { CURRENCIES } from "@/app/currencies";
 import {
   formatOrderAmount,
@@ -157,7 +156,6 @@ type Copy = PurchaseOrderDetailTabsCopy & PurchaseOrderDialogCopy & {
   collapseLocation: string;
   chooseCurrency: string;
   taxRatePlaceholder: string;
-  taxRateHelp: string;
   searchParts: string;
   revertToDraft: string;
   revertToDraftConfirmTitle: string;
@@ -380,8 +378,8 @@ export function PurchaseOrdersClient({
   const [pinnedOrderId, setPinnedOrderId] = useState<string | null>(
     initialPinnedOrderId ?? null
   );
-  const [createOrderDialogOpen, setCreateOrderDialogOpen] = useState(false);
-  const [editingOrder, setEditingOrder] = useState<ShownOrder | null>(null);
+  /** The order in the large dialog. */
+  const [editingOrder, setEditingOrder] = useState<ShownOrder | "new" | null>(null);
   const [orderPendingDelete, setOrderPendingDelete] = useState<ShownOrder | null>(null);
   // The "Mark as ordered" window while it is open: its order date, and the text it was filled in with.
   const [markOrderedForm, setMarkOrderedForm] = useState<{ prefilled: string; orderedAt: string; error: string } | null>(null);
@@ -399,7 +397,6 @@ export function PurchaseOrdersClient({
   const [toastMessages, setToastMessages] = useState<ToastMessage[]>([]);
   const filterBarRef = useRef<FilterBarHandle>(null);
   const nextToastIdRef = useRef(0);
-  const createOrderDialogRef = useRef<HTMLDialogElement>(null);
   const receiveDialogRef = useRef<HTMLDialogElement>(null);
   const markOrderedDialogRef = useRef<HTMLDialogElement>(null);
   const revertToDraftDialogRef = useRef<HTMLDialogElement>(null);
@@ -814,16 +811,6 @@ export function PurchaseOrdersClient({
     : null;
 
   // --- Dialog helpers ---
-
-  function openCreateOrderDialog() {
-    setCreateOrderDialogOpen(true);
-    window.requestAnimationFrame(() => openDialog(createOrderDialogRef.current));
-  }
-
-  function closeCreateOrderDialog() {
-    closeDialog(createOrderDialogRef.current);
-    setCreateOrderDialogOpen(false);
-  }
 
   function openReceiveDialog() {
     const detail = orderDetail as PurchaseOrderDetail | null | undefined;
@@ -1396,7 +1383,7 @@ export function PurchaseOrdersClient({
                 className="inline-flex min-h-9 items-center rounded-md bg-[var(--color-accent)] px-4 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={!canWrite}
                 type="button"
-                onClick={openCreateOrderDialog}
+                onClick={() => setEditingOrder("new")}
               >
                 {copy.newOrder}
               </button>
@@ -1493,73 +1480,38 @@ export function PurchaseOrdersClient({
 
       {editingOrder ? (
         <PurchaseOrderDialog
-          key={editingOrder.id}
+          key={editingOrder === "new" ? "new" : editingOrder.id}
           copy={copy}
+          defaults={{
+            primaryCurrency,
+            priceEntryMode: workspaceDefaultPriceEntryMode,
+            taxRate: workspaceDefaultTaxRate
+          }}
           getErrorMessage={(error) => getErrorMsg(copy, error)}
-          order={editingOrder}
-          primaryCurrency={primaryCurrency}
+          order={editingOrder === "new" ? null : editingOrder}
           state={
-            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusBadgeClass(editingOrder.status)}`}>
-              {statusLabel(editingOrder.status)}
-            </span>
+            editingOrder === "new" ? undefined : (
+              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusBadgeClass(editingOrder.status)}`}>
+                {statusLabel(editingOrder.status)}
+              </span>
+            )
           }
           workspaceSlug={workspaceSlug}
           onClose={() => setEditingOrder(null)}
           onRateRequired={openRateDialog}
           onSaved={(orderId) => {
             setEditingOrder(null);
-            addToast(copy.updatedToast);
-            refreshDetail(orderId);
             reloadOrders();
+            if (editingOrder === "new") {
+              addToast(copy.createdToast);
+              openOrderDetails(orderId);
+            } else {
+              addToast(copy.updatedToast);
+              refreshDetail(orderId);
+            }
           }}
         />
       ) : null}
-
-      {/* Create order dialog (shared component) */}
-      <CreatePurchaseOrderDialog
-        dialogRef={createOrderDialogRef}
-        isOpen={createOrderDialogOpen}
-        workspaceSlug={workspaceSlug}
-        primaryCurrency={primaryCurrency}
-        workspaceDefaultPriceEntryMode={workspaceDefaultPriceEntryMode}
-        workspaceDefaultTaxRate={workspaceDefaultTaxRate}
-        copy={{
-          title: copy.newOrderTitle,
-          supplier: copy.supplier,
-          chooseSupplier: copy.chooseSupplier,
-          noSuppliers: copy.noSuppliers,
-          loadingSuppliers: copy.loadingSuppliers,
-          orderNumber: copy.orderNumber,
-          orderNumberPlaceholder: copy.orderNumberPlaceholder,
-          currency: copy.currency,
-          chooseCurrency: copy.chooseCurrency,
-          taxRate: copy.taxRate,
-          taxRatePlaceholder: copy.taxRatePlaceholder,
-          taxRateHelp: copy.taxRateHelp,
-          priceEntryMode: copy.priceEntryMode,
-          priceEntryModeNet: copy.priceEntryModeNet,
-          priceEntryModeGross: copy.priceEntryModeGross,
-          platform: copy.platform,
-          platformPlaceholder: copy.platformPlaceholder,
-          notes: copy.notes,
-          notesPlaceholder: copy.notesPlaceholder,
-          createOrder: copy.createOrder,
-          cancel: copy.cancel,
-          close: copy.close,
-          supplierRequired: copy.nameRequired,
-          permissionDenied: copy.permissionDenied,
-          requestFailed: copy.requestFailed,
-          invalidInput: copy.invalidInput,
-          orderNumberTaken: copy.orderNumberTaken,
-        }}
-        onClose={closeCreateOrderDialog}
-        onSuccess={(orderId) => {
-          closeCreateOrderDialog();
-          reloadOrders();
-          openOrderDetails(orderId);
-          addToast(copy.createdToast);
-        }}
-      />
 
       {/* Receive items dialog */}
       <DialogShell

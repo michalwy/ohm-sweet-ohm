@@ -1,4 +1,4 @@
-// Isomorphic: what the large purchase order dialog (#805) holds, what it counts as changed, what it sends to
+// Isomorphic: what the large purchase order dialog (#805, a new order #806) holds, what it counts as changed, what it sends to
 // the save of a whole order (#804), and the totals of what is typed. No React and no server code here.
 
 import {
@@ -29,13 +29,15 @@ const ORDER_FIELDS = [
   "orderedAt",
   "notes"
 ] as const;
+/** Chosen once, for a new order. */
+const NEW_ORDER_FIELDS = [...ORDER_FIELDS, "currency", "priceEntryMode"] as const;
 const ITEM_FIELDS = ["description", "supplierSku", "quantity", "unitPrice", "taxRate", "lineTotal", "notes"] as const;
 const COST_FIELDS = ["label", "taxRate", "currency", "rateDate", "amount"] as const;
 /** Prices are typed for a quantity, so the three are one value; so are a cost's amount and its currency. */
 const PRICE_FIELDS = ["quantity", "unitPrice", "lineTotal"] as const;
 const AMOUNT_FIELDS = ["amount", "currency"] as const;
 
-export type OrderField = (typeof ORDER_FIELDS)[number];
+export type OrderField = (typeof NEW_ORDER_FIELDS)[number];
 export type ItemField = (typeof ITEM_FIELDS)[number];
 export type CostField = (typeof COST_FIELDS)[number];
 
@@ -53,10 +55,14 @@ export type ItemLine = EditedLine<PurchaseOrderItem> & {
 export type CostLine = EditedLine<PurchaseOrderAdditionalCost> & { text: CostTexts };
 
 export type OrderForm = {
-  /** The order as it was read; what was typed is told apart from it. */
-  stored: PurchaseOrderDetail;
+  /** The order as it was read; null for a new one. */
+  stored: PurchaseOrderDetail | null;
   primaryCurrency: string;
   text: OrderTexts;
+  /** What the fields say without anything typed: the stored order, or the defaults of a new one. */
+  opened: OrderTexts;
+  /** The fields that say what somebody typed; no default replaces them (#782). */
+  typed: OrderField[];
   supplierName: string;
   items: ItemLine[];
   costs: CostLine[];
@@ -64,8 +70,9 @@ export type OrderForm = {
   newLines: number;
 };
 
+type NewOrder = Extract<SavePurchaseOrderInput["order"], { create: unknown }>;
 type SaveInput = {
-  order: { id: string; change?: { seen: SeenOrderSent; set: OrderSet } };
+  order: { id: string; change?: { seen: SeenOrderSent; set: OrderSet } } | NewOrder;
   items: NonNullable<SavePurchaseOrderInput["items"]>;
   costs: NonNullable<SavePurchaseOrderInput["costs"]>;
 };
@@ -74,12 +81,16 @@ type SeenOrderSent = OrderChange["seen"];
 /** As the action takes it: the order date is an ISO instant. */
 type OrderSet = Omit<OrderChange["set"], "orderedAt"> & { orderedAt?: string | null };
 
-export const isGrossOrder = (form: OrderForm) => form.stored.priceEntryMode === "gross";
+export const isGrossOrder = (form: OrderForm) => form.text.priceEntryMode === "gross";
 
-export const orderCurrency = (form: OrderForm) => form.stored.currency ?? form.primaryCurrency;
+export const orderCurrency = (form: OrderForm) => form.text.currency || form.primaryCurrency;
 
-/** Items, costs, and everything but notes, supplier order number and platform: fixed once anything arrived. */
-export function isOrderOpen(order: Pick<PurchaseOrderDetail, "status" | "lockedAfterReceipt">): boolean {
+/**
+ * Items, costs, and everything but notes, supplier order number and platform: fixed once anything arrived.
+ * A new order (null) is open.
+ */
+export function isOrderOpen(order: Pick<PurchaseOrderDetail, "status" | "lockedAfterReceipt"> | null): boolean {
+  if (!order) return true;
   return (order.status === "DRAFT" || order.status === "ORDERED") && !order.lockedAfterReceipt;
 }
 
@@ -98,7 +109,9 @@ function orderTexts(order: PurchaseOrderDetail): OrderTexts {
     platform: order.platform ?? "",
     taxRate: order.taxRate ?? "",
     orderedAt: toOrderDateFieldValue(order.orderedAt),
-    notes: order.notes ?? ""
+    notes: order.notes ?? "",
+    currency: order.currency ?? "",
+    priceEntryMode: order.priceEntryMode
   };
 }
 
@@ -129,6 +142,8 @@ export function openOrderForm(order: PurchaseOrderDetail, primaryCurrency: strin
     stored: order,
     primaryCurrency,
     text: orderTexts(order),
+    opened: orderTexts(order),
+    typed: [],
     supplierName: order.supplierName,
     items: [],
     costs: [],
@@ -160,10 +175,80 @@ export function openOrderForm(order: PurchaseOrderDetail, primaryCurrency: strin
   };
 }
 
+/** What the workspace starts a new order with. */
+export type NewOrderDefaults = { primaryCurrency: string; priceEntryMode: "net" | "gross"; taxRate: string | null };
+
+export function newOrderForm({ primaryCurrency, priceEntryMode, taxRate }: NewOrderDefaults): OrderForm {
+  const opened: OrderTexts = {
+    supplierId: "",
+    orderNumber: "",
+    supplierOrderNumber: "",
+    platform: "",
+    taxRate: taxRate ?? "",
+    orderedAt: "",
+    notes: "",
+    currency: primaryCurrency,
+    priceEntryMode
+  };
+  return { stored: null, primaryCurrency, text: opened, opened, typed: [], supplierName: "", items: [], costs: [], newLines: 0 };
+}
+
+/** Defaults of a new order that became known: they fill every field nobody typed in. */
+export function fillDefaults(form: OrderForm, defaults: Partial<OrderTexts>): OrderForm {
+  const untyped = (Object.keys(defaults) as OrderField[]).filter((field) => !form.typed.includes(field));
+  return withOrderTexts({ ...form, opened: { ...form.opened, ...defaults } }, pick(defaults, untyped));
+}
+
+/** What a supplier's orders start with; null where the supplier does not say. */
+export type SupplierDefaults = {
+  currency: string | null;
+  defaultPriceEntryMode: string | null;
+  defaultTaxRate: string | null;
+  defaultPlatform: string | null;
+};
+
+/**
+ * The defaults of a chosen supplier, and the workspace's where the supplier has none. A supplier added
+ * from the field just now (`isAdded`) changes only what it has a default for (#775).
+ */
+export function fillSupplierDefaults(
+  form: OrderForm,
+  supplier: SupplierDefaults,
+  workspace: NewOrderDefaults,
+  isAdded: boolean
+): OrderForm {
+  const mode = supplier.defaultPriceEntryMode;
+  const own: Partial<OrderTexts> = {
+    ...(supplier.currency && { currency: supplier.currency }),
+    ...((mode === "net" || mode === "gross") && { priceEntryMode: mode }),
+    ...(supplier.defaultTaxRate && { taxRate: supplier.defaultTaxRate }),
+    ...(supplier.defaultPlatform && { platform: supplier.defaultPlatform })
+  };
+  const { currency, priceEntryMode, taxRate, platform } = newOrderForm(workspace).opened;
+  // A platform goes with its seller, so an added supplier leaves none of the one before.
+  return fillDefaults(form, isAdded ? { platform, ...own } : { currency, priceEntryMode, taxRate, platform, ...own });
+}
+
 // --- Typing ---
 
+/** A field that is emptied counts as not typed in, so the next default fills it. */
 export function setOrderField(form: OrderForm, field: OrderField, value: string): OrderForm {
-  return { ...form, text: { ...form.text, [field]: value } };
+  const others = form.typed.filter((typed) => typed !== field);
+  return withOrderTexts({ ...form, typed: value.trim() ? [...others, field] : others }, { [field]: value });
+}
+
+function withOrderTexts(form: OrderForm, texts: Partial<OrderTexts>): OrderForm {
+  const next = { ...form, text: { ...form.text, ...texts } };
+  const [before, now] = [orderCurrency(form), orderCurrency(next)];
+  if (before === now) return next;
+  // A cost that is in the order's currency stays in it.
+  return {
+    ...next,
+    costs: form.costs.map((line) => {
+      const currency = line.text.currency === before ? now : line.text.currency;
+      return { ...line, text: { ...line.text, currency, rateDate: hasOwnRate(next, currency) ? line.text.rateDate : "" } };
+    })
+  };
 }
 
 /** Null while the typed text is no supplier. */
@@ -275,7 +360,7 @@ function withTax(cents: bigint, basis: "net" | "gross", taxRate: string): { net:
 
 const isSameRate = (a: string | null, b: string | null) => a !== null && b !== null && Number(a) === Number(b);
 
-const storedRate = (form: OrderForm, ownTaxRate: string | null) => ownTaxRate ?? form.stored.taxRate ?? "0";
+const storedRate = (form: OrderForm, ownTaxRate: string | null) => ownTaxRate ?? form.stored?.taxRate ?? "0";
 
 function arePricesTouched(form: OrderForm, line: ItemLine): boolean {
   return !line.stored || changedFields(PRICE_FIELDS, line.text, openedItem(form, line.stored)).length > 0;
@@ -351,7 +436,7 @@ export type OrderFormTotals = {
 export function orderFormTotals(form: OrderForm): OrderFormTotals {
   const items = form.items
     // An item priced in another currency than its order's, from before #502, is in no total.
-    .filter((line) => !line.isRemoved && (line.stored?.currency ?? form.stored.currency) === form.stored.currency)
+    .filter((line) => !line.isRemoved && (line.stored?.currency || form.text.currency) === form.text.currency)
     .map((line) => itemFigures(form, line));
   const costs = form.costs.filter((line) => !line.isRemoved).map((line) => costFigures(form, line));
   const priced = [...items, ...costs].flatMap((figures) => (figures && figures !== "later" ? [figures] : []));
@@ -383,18 +468,14 @@ export function readOrderForm(form: OrderForm): ReadOrderForm {
     item: { added: [], changed: [], removed: [] },
     cost: { added: [], changed: [], removed: [] }
   };
+  const orderChanged = changedFields(NEW_ORDER_FIELDS, form.text, form.opened);
+  const { order, refused } = form.stored ? readOrderChange(form, form.stored) : readNewOrder(form);
+  problems.push(...refused);
   const input: SaveInput = {
-    order: { id: form.stored.id },
+    order,
     items: { added: [], changed: [], removed: [] },
     costs: { added: [], changed: [], removed: [] }
   };
-
-  const orderChanged = changedFields(ORDER_FIELDS, form.text, orderTexts(form.stored));
-  if (orderChanged.length > 0) {
-    const { set, refused } = readOrderFields(form, orderChanged);
-    problems.push(...refused);
-    input.order.change = { seen: seenOrder(form.stored), set };
-  }
 
   for (const line of form.items) {
     const { stored, key } = line;
@@ -440,7 +521,34 @@ export function readOrderForm(form: OrderForm): ReadOrderForm {
   return { count: lines.reduce((sum, keys) => sum + keys.length, orderChanged.length), input, places, problems };
 }
 
-function readOrderFields(form: OrderForm, changed: OrderField[]): { set: OrderSet; refused: EditProblem[] } {
+type ReadOrder = { order: SaveInput["order"]; refused: EditProblem[] };
+
+function readNewOrder({ text, opened }: OrderForm): ReadOrder {
+  const refused: EditProblem[] = [];
+  if (!text.supplierId) refused.push({ line: null, fields: ["supplierId"], code: "supplier-required" });
+  if (effectiveTaxRate(text.taxRate, null) === null) refused.push({ line: null, fields: ["taxRate"], code: "invalid-tax-rate" });
+  const create: NewOrder["create"] = {
+    supplierId: text.supplierId,
+    // The next free number as it was shown is given again by the save: another order may have it by then.
+    orderNumber: text.orderNumber.trim() === opened.orderNumber ? null : orNull(text.orderNumber),
+    supplierOrderNumber: orNull(text.supplierOrderNumber),
+    platform: orNull(text.platform),
+    currency: orNull(text.currency),
+    taxRate: orNull(text.taxRate),
+    priceEntryMode: text.priceEntryMode === "gross" ? "gross" : "net",
+    notes: orNull(text.notes)
+  };
+  return { order: { create }, refused };
+}
+
+function readOrderChange(form: OrderForm, stored: PurchaseOrderDetail): ReadOrder {
+  const changed = changedFields(ORDER_FIELDS, form.text, form.opened);
+  if (changed.length === 0) return { order: { id: stored.id }, refused: [] };
+  const { set, refused } = readOrderFields(form, changed);
+  return { order: { id: stored.id, change: { seen: seenOrder(stored), set } }, refused };
+}
+
+function readOrderFields(form: OrderForm, changed: Array<(typeof ORDER_FIELDS)[number]>): { set: OrderSet; refused: EditProblem[] } {
   const { text } = form;
   const set: OrderSet = {};
   const refused: EditProblem[] = [];
@@ -558,7 +666,7 @@ export function placeRefusals(refusals: OrderSaveRefusal[], places: SentPlaces):
  */
 export function rebaseOrderForm(form: OrderForm, order: PurchaseOrderDetail): OrderForm {
   const now = openOrderForm(order, form.primaryCurrency);
-  const orderChanged = changedFields(ORDER_FIELDS, form.text, orderTexts(form.stored));
+  const orderChanged = changedFields(ORDER_FIELDS, form.text, form.opened);
   const itemChanged = (line: ItemLine) =>
     line.stored ? changedFields(ITEM_FIELDS, line.text, openedItem(form, line.stored)) : ITEM_FIELDS;
   const costChanged = (line: CostLine) =>
@@ -594,13 +702,13 @@ export function storedText(form: OrderForm, line: string | null, field: string):
     isChanged: (typed[field] ?? "").trim() !== (stored[field] ?? "").trim(),
     stored: stored[field] ?? ""
   });
-  if (line === null) return read(form.text, orderTexts(form.stored));
+  if (line === null) return read(form.text, form.opened);
   const item = form.items.find(({ key }) => key === line);
   if (item) return item.stored ? read(item.text, openedItem(form, item.stored)) : { isChanged: true, stored: "" };
   const cost = form.costs.find(({ key }) => key === line);
   return cost?.stored ? read(cost.text, costTexts(form, cost.stored)) : { isChanged: true, stored: "" };
 }
 
-function pick<Field extends string>(texts: Record<Field, string>, fields: readonly Field[]): Partial<Record<Field, string>> {
+function pick<Field extends string>(texts: Partial<Record<Field, string>>, fields: readonly Field[]): Partial<Record<Field, string>> {
   return Object.fromEntries(fields.map((field) => [field, texts[field]])) as Partial<Record<Field, string>>;
 }

@@ -151,7 +151,7 @@ costs under them, and the totals at the bottom. Only the tables scroll.
   window takes over what they changed, keeps what you typed, and marks the fields you both changed, with the
   value each has now. Saving again puts yours in its place.
 
-The currency and the [price entry mode](#pricing-and-currencies) are shown and cannot be changed. What else can
+The currency and the [price entry mode](#pricing-and-currencies) are chosen when the order is created; after that they are shown and cannot be changed. What else can
 no longer change depends on the order's state, see
 [Once anything is received](#once-anything-is-received).
 
@@ -242,15 +242,23 @@ Such a cost is not edited; remove it and add it again. It can be removed, and th
 ### Creating An Order
 
 1. Open **Purchase Orders** from the sidebar.
-2. Click **New order**, choose a supplier. Currency, tax rate, and price entry mode are pre-filled from the supplier's defaults (falling back to workspace ordering defaults).
-3. Adjust any fields as needed and save.
-4. The order starts in **Draft** status.
+2. Click **New order**. The [window that edits an order](#editing-an-order) opens empty.
+3. Choose a supplier. Its currency, tax rate, price entry mode and platform are filled in, and the workspace's ordering defaults where the supplier has none.
+4. Type the items and the additional costs, or leave them for later.
+5. Click **Create order**. The order, its items and its costs are created together; when something cannot be saved, no order is created and everything you typed stays.
+
+The order starts in **Draft** status and opens in the details panel.
+
+You can type the items first and choose the supplier after them: its defaults are filled in then, and what
+you typed stays, a field of the order as well as a price. A price you typed is net or gross as the **Price
+entry mode** says when you save, so look at that field after you choose the supplier.
 
 **Order numbers.** The order number is pre-filled with the next free `PO-<year>-<nnn>`: one above
 the highest number of that form used this year, so deleting an order never makes a new one repeat a
 number that is still in use. An order number is unique within the workspace: creating or renaming
 an order to a number another order already has is refused with *This order number is already used
-by another order.* An order may also have no number at all.
+by another order.* When you leave the pre-filled number and somebody takes it before you save, the order gets
+the next one. An order may also have no number at all.
 
 **Platform.** When a purchase goes through a marketplace such as Allegro, AliExpress or eBay, the
 supplier is the seller you bought from and **Platform** names the marketplace; leave it empty for a
