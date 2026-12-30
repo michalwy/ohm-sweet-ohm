@@ -151,6 +151,16 @@ OSO currently supports four movement types:
 
 For each movement, you enter quantity and optional note, and select source/destination locations when relevant.  
 The system then updates current stock based on recorded movement history.
+
+**Date** is optional. Fill it in when you write down something that happened earlier; it cannot be in the
+future. The movement then stands on that day in the part's [movement history](parts.md), which also says when
+it was entered. The date is for the history only: the movement takes from the stock that is there now, and
+changes the stock and the average cost as if it were entered without a date. So dating an issue before a
+purchase does not take its pieces out of that purchase's average; to enter pieces of an old purchase that
+are gone, use [No longer in stock](purchasing.md#entering-past-purchases). A stock-take is always a count of
+now. Through the REST API and MCP the date is `occurredAt`; one in the future is refused with
+`invalid-occurred-date-in-future`.
+
 When multiple stock updates for the same part happen at nearly the same time, OSO applies them in a transaction-safe order so overlapping movements cannot take a location below zero by race conditions.
 
 A quantity can be fractional only for a **divisible** part (see Parts); any other part takes whole

@@ -134,6 +134,10 @@ export const createInventoryEntryOperation = defineOperation({
         "Why an ADJUSTMENT changes the stock: LOST or DAMAGED (negative only), FOUND (positive only), STOCK_TAKE or OTHER; OTHER when omitted (invalid-adjustment-reason-sign, invalid-adjustment-reason)."
       ),
     note: z.string().nullish().describe("An optional note recorded with the movement, for any reason."),
+    occurredAt: z.iso
+      .datetime({ offset: true })
+      .nullish()
+      .describe("When it happened, if earlier than now: for the history only. Stock checks and costs are those of now."),
     requestId: requestIdSchema
   }),
   output: inventoryEntrySchema

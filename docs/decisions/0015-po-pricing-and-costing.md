@@ -516,3 +516,10 @@ pieces change neither the stock nor the average cost.
 - When a line covers ordered pieces and replacements, the gone ones are taken from the ordered pieces first,
   then from the replacements, oldest first.
 - Pieces counted in by hand without a cost need no rule: the first known cost prices them (#457).
+
+## 2026-12-30: a movement recorded by hand afterwards (#790)
+
+The owner, 2026-12-30 (Q3): a movement recorded by hand can carry a past date, **for the history only**. It
+follows from his answer in #788: costs go by the order of entry. The stock is checked and valued as it is
+now, so an issue dated before a purchase does not take its pieces out of that purchase's average. A
+stock-take is a count of now and takes no date.

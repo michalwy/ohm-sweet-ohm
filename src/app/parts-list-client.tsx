@@ -300,6 +300,9 @@ type Copy = {
   noBalances: string;
   currentStock: string;
   stockSaved: string;
+  occurredAt: string;
+  occurredAtHelp: string;
+  occurredAtInFuture: string;
   stockActionInvalid: string;
   stockInsufficientStock: string;
   stockReservedByBuild: string;

@@ -98,7 +98,8 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   `createdAt`, so their ids ascend in the order they were booked; `purchase-order-receive-batches.test.ts`
   compares a batch with the same receipts booked one by one and counts the statements.
 - **When a movement happened is not when it was entered** (#788). `InventoryEntry.occurredAt` (and
-  `PurchaseOrderReceipt.receivedAt`) is a past day given by hand, null for "when it was entered". It is
+  `PurchaseOrderReceipt.receivedAt`) is a past day given by hand, on a delivery or on a movement recorded
+  by hand (#790), null for "when it was entered". It is
   for the history (`readMovementPositions`) and the exchange rate alone. Whatever asks what came before
   or after (averages, undoing, returns, late costs) goes by `createdAt` and id; never set `createdAt`
   to a past day.
