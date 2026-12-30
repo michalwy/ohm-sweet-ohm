@@ -16,6 +16,9 @@ One organization can have both roles at the same time.
 3. Enter a name and check at least one role.
 4. Save.
 
+A supplier can also be created while you order from it, from the **Supplier** field of a new order. See
+[Creating An Order](purchasing.md#creating-an-order).
+
 ## Editing An Organization
 
 Use the pencil icon on any row to open the edit dialog. You can rename the organization or add/remove roles.

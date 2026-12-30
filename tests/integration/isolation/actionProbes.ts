@@ -587,6 +587,14 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
       organizationActions.createOrganizationAction,
       ({ fresh }, workspaceSlug) => [{ workspaceSlug, name: fresh("Organization"), roles: ["manufacturer"] }]
     ),
+    findSupplierToAddForWorkspace: probe(
+      organizationActions.findSupplierToAddForWorkspace,
+      ({ fresh }, workspaceSlug) => [{ workspaceSlug, name: fresh("Supplier") }]
+    ),
+    addSupplierByNameForWorkspace: probe(
+      organizationActions.addSupplierByNameForWorkspace,
+      ({ fresh }, workspaceSlug) => [{ workspaceSlug, name: fresh("Supplier") }]
+    ),
     updateOrganizationAction: probe(
       organizationActions.updateOrganizationAction,
       ({ id, fresh }, workspaceSlug) => [

@@ -434,6 +434,20 @@ export type SupplierSummary = {
   defaultTaxRate: string | null;
 };
 
+const supplierSummarySelect = {
+  id: true,
+  name: true,
+  currency: true,
+  defaultPriceEntryMode: true,
+  defaultTaxRate: true
+} satisfies Prisma.OrganizationSelect;
+
+function toSupplierSummary(
+  row: Prisma.OrganizationGetPayload<{ select: typeof supplierSummarySelect }>
+): SupplierSummary {
+  return { ...row, defaultTaxRate: row.defaultTaxRate?.toString() ?? null };
+}
+
 export async function getSupplierOrganizationsForWorkspace({
   userId,
   workspaceId,
@@ -457,16 +471,67 @@ export async function getSupplierOrganizationsForWorkspace({
     },
     orderBy: { name: "asc" },
     take: searchQuery ? 20 : undefined,
-    select: { id: true, name: true, currency: true, defaultPriceEntryMode: true, defaultTaxRate: true }
+    select: supplierSummarySelect
   });
 
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    currency: r.currency,
-    defaultPriceEntryMode: r.defaultPriceEntryMode,
-    defaultTaxRate: r.defaultTaxRate?.toString() ?? null
-  }));
+  return rows.map(toSupplierSummary);
+}
+
+/**
+ * What a supplier field may offer for a typed name no supplier has (#775): a new organization, or
+ * the one that already has the name in another role. Null when there is nothing to offer: no name, a
+ * supplier of that name, or the workspace's internal organization.
+ */
+export type SupplierToAdd = { name: string; organizationExists: boolean };
+
+export async function findSupplierToAdd(input: {
+  userId: string;
+  workspaceId: string;
+  name: string;
+}): Promise<SupplierToAdd | null> {
+  await authorizeWorkspacePermission({ ...input, permission: "organizations:write" });
+
+  const name = input.name.trim().replace(/\s+/g, " ");
+  if (!name) return null;
+
+  const existing = await findOrganizationByName(input.workspaceId, name);
+  if (!existing) return { name, organizationExists: false };
+  if (existing.isInternal || existing.roles.some(({ role }) => role === ORGANIZATION_ROLE_SUPPLIER)) {
+    return null;
+  }
+  return { name: existing.name, organizationExists: true };
+}
+
+/**
+ * Makes the organization of this name a supplier, creating it when there is none (#775). An existing
+ * one keeps its roles and defaults, so two people adding the same supplier at once share it.
+ */
+export async function addSupplierByName(input: {
+  userId: string;
+  workspaceId: string;
+  name: string;
+}): Promise<{ ok: true; supplier: SupplierSummary } | { ok: false; error: string }> {
+  const { workspaceId, name } = input;
+  await authorizeWorkspacePermission({ ...input, permission: "organizations:write" });
+
+  if (!name.trim()) return { ok: false, error: "name_required" };
+  if ((await findOrganizationByName(workspaceId, name))?.isInternal) {
+    return { ok: false, error: "name_taken" };
+  }
+
+  const { id } = await ensureOrganizationWithRole({ workspaceId, name, role: ORGANIZATION_ROLE_SUPPLIER });
+  const row = await workspaceDb(workspaceId).organization.findUniqueOrThrow({
+    where: { id },
+    select: supplierSummarySelect
+  });
+  return { ok: true, supplier: toSupplierSummary(row) };
+}
+
+function findOrganizationByName(workspaceId: string, name: string) {
+  return workspaceDb(workspaceId).organization.findUnique({
+    where: { workspaceId_normalizedName: { workspaceId, normalizedName: normalizeOrganizationName(name) } },
+    select: { name: true, isInternal: true, roles: { select: { role: true } } }
+  });
 }
 
 export async function getManufacturerSuggestionsForPartForm({

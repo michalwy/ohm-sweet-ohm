@@ -212,7 +212,14 @@ keeps one name. In the order list, the **Platform** column (hidden by default, t
 column settings) and the **Platform** filter show the orders, and so the sellers, of one platform;
 the search box finds it too. The platform can be changed at any time, also after a receipt.
 
-> **Note:** The supplier dropdown only shows organizations with the **Supplier** role. If the list is empty, open **Organizations** from the sidebar and assign the Supplier role to the relevant organization.
+**A supplier you do not have yet.** Type its name in the **Supplier** field: when no supplier has
+that name, the last entry of the list is **Create supplier "…"**. It adds the name to
+[Organizations](organizations.md) with the **Supplier** role and chooses it for the order; the other
+fields keep what you typed. If an organization with that name exists but is not a supplier (a manufacturer,
+for example), the entry is **Use "…" as a supplier** and gives it the role. Letter case and extra
+spaces do not make a new name. The same works when you edit an order, add a part to a new order from the
+parts list, and add a part's price by hand. It needs the right to change organizations
+(**organizations:write**); without it the list shows only the suppliers there are.
 
 ### Adding Items
 

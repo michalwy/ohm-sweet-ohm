@@ -2399,7 +2399,15 @@ export function PurchaseOrdersClient({
         onClose={closeOrderDialog}
       >
         {orderDialogMode ? (
-          <form key={dialogFormKey} action={handleOrderSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <form
+            key={dialogFormKey}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
+            // Not `action`: React empties a form after its action, also when the save was refused.
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleOrderSubmit(new FormData(event.currentTarget));
+            }}
+          >
             <DialogBody className="grid gap-4">
               {editingLocked ? (
                 <p className="text-sm text-[var(--color-text-secondary)]">{copy.orderLockedFieldsNotice}</p>
@@ -2416,6 +2424,7 @@ export function PurchaseOrdersClient({
                   loadingLabel={copy.loadingSuppliers}
                   initialValue={editingOrder ? { id: editingOrder.supplierId, name: editingOrder.supplierName } : null}
                   disabled={editingLocked}
+                  offersNew
                 />
               </div>
               <div className="grid gap-2">

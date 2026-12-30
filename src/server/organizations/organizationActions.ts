@@ -8,11 +8,16 @@ import { parseOperationInput, type Operation } from "@/server/api/operations";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import type { ListPage } from "@/server/pagination";
 import {
+  addSupplierByName,
   createOrganizationForWorkspace,
   deleteOrganizationForWorkspace,
+  findSupplierToAdd,
   getOrganizationsForWorkspace,
   updateOrganizationForWorkspace,
-  type OrganizationSummary
+  ORGANIZATION_ROLE_SUPPLIER,
+  type OrganizationSummary,
+  type SupplierSummary,
+  type SupplierToAdd
 } from "@/server/organizations/organizations";
 import {
   createOrganizationOperation,
@@ -49,7 +54,40 @@ export async function getOrganizationsPageForWorkspace(input: {
   }
 }
 
+/** What a supplier field offers for a name no supplier has (#775); refused without organizations:write. */
+export async function findSupplierToAddForWorkspace(input: {
+  workspaceSlug: string;
+  name: string;
+}): Promise<OrganizationActionResult<SupplierToAdd | null>> {
+  try {
+    const { context, name } = await getSupplierNameContext(input);
+    return success(
+      await findSupplierToAdd({ userId: context.user.id, workspaceId: context.workspace.id, name })
+    );
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 // --- Mutations ---
+
+export async function addSupplierByNameForWorkspace(input: {
+  workspaceSlug: string;
+  name: string;
+}): Promise<OrganizationActionResult<SupplierSummary>> {
+  try {
+    const { context, name } = await getSupplierNameContext(input);
+    const result = await addSupplierByName({
+      userId: context.user.id,
+      workspaceId: context.workspace.id,
+      name
+    });
+    if (!result.ok) throw new Error(result.error);
+    return success(result.supplier);
+  } catch (error) {
+    return failure(error);
+  }
+}
 
 export async function createOrganizationAction(input: {
   workspaceSlug: string;
@@ -118,6 +156,12 @@ export async function deleteOrganizationAction(input: {
 }
 
 // --- Helpers ---
+
+async function getSupplierNameContext(input: { workspaceSlug: string; name: string }) {
+  const supplier = { ...input, roles: [ORGANIZATION_ROLE_SUPPLIER] };
+  const { workspaceSlug, name } = parse(createOrganizationOperation, supplier);
+  return { name, context: await getContext(workspaceSlug, createOrganizationOperation.permission) };
+}
 
 /**
  * Validates an action's input through its operation's schema (#279), so the form, REST and MCP

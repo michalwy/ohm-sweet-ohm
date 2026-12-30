@@ -242,6 +242,7 @@ function PriceDialog({
               noItemsLabel={copy.noSuppliers}
               placeholder={copy.supplierPlaceholder}
               workspaceSlug={workspaceSlug}
+              offersNew
               onSupplierSelect={(option) => {
                 setSupplier({ id: option.id, name: option.name });
                 if (option.currency) setCurrency(option.currency);
