@@ -94,8 +94,8 @@ have room for their columns.
   the list also show the record they move to. While it is closed they only move.
 - **Its first line** names the record and its state. On the right are the buttons used most, the one that
   matters most now last and in colour; the rest is in the **⋯** menu, with **Archive** and **Delete**.
-- **Tabs** divide what is in a record with a lot to show, today a part; a number beside a name says how many
-  entries the tab has. Your browser remembers for each list the tab you chose last, so the next record opens
+- **Tabs** divide what is in a part, a shopping list, a design or a build; a number beside a name says how many
+  entries the tab has. A storage location holds one thing, its stock, so it has no tabs. Your browser remembers for each list the tab you chose last, so the next record opens
   on the same one. With the keyboard, **←**, **→**, **Home** and **End** go from tab to tab. A tab you have no
   permission for is not there.
 - **Change its height** by dragging its upper edge. The list always keeps a few rows and the panel its

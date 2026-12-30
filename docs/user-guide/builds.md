@@ -15,8 +15,15 @@ progress (how many designator-units have been marked assembled). Both columns fo
 treatment: a numeric fraction and a progress bar. Columns can be shown, hidden, and reordered from
 *Configure list*.
 
-Click a build to open its [details panel](index.md#the-details-panel) under the list: its state, output,
-progress, BOM lines and units. The buttons that move it on are at the right of the panel's first line: **Apply**
+Click a build to open its [details panel](index.md#the-details-panel) under the list. Its output part,
+output location, target quantity and progress stay in sight over its two tabs:
+
+- **Units** — every unit with its designators, where you [assemble](#assembling-and-completing) them. A build that
+  is still allocating has no units yet, so the tab comes with **Start**.
+- **Allocations** — the BOM lines with the parts and locations each one takes, where you
+  [allocate](#allocating-parts) them. What you typed and did not apply yet stays while you look at the other tab.
+
+The buttons that move it on are at the right of the panel's first line: **Apply**
 and **Start** while it is allocating, **Receive finished units** once it is started; the rest is in the
 **⋯** menu beside them: the printouts, **Close build**, **Cancel build** and **Delete**.
 
@@ -55,8 +62,8 @@ BOM lines cannot be fulfilled from available stock and which parts you would nee
 sub-build. This is informational and does not block creating the build. See
 [Shortage Analysis](designs.md#shortage-analysis) for how it is calculated.
 
-While a build is **Allocating**, the shortage analysis is also accessible from the build detail
-panel. There the build's own allocations count as available to it, while what other builds hold
+While a build is **Allocating**, the shortage analysis is also accessible from the **Allocations** tab of
+its details panel. There the build's own allocations count as available to it, while what other builds hold
 (allocated or reserved) does not, and the analysis names those builds. For any shortage line sourced by a sub-assembly, a **Create build** button appears next to
 the sub-design name in the shortage modal. Clicking it closes the modal and opens the build
 creation dialog pre-filled with the sub-design's latest revision and the unmet quantity as the

@@ -96,7 +96,13 @@
     is never blank: it says that it loads, that it failed or that there is nothing (`DetailMessage`). The tab
     chosen last is kept in localStorage for each list (`oso:<list>-details-panel-tab:<slug>`). Name and subtitle
     are cut to one line, so a long text (a description) stands in a tab as well. The parts panel is the
-    pattern: `part-detail-tabs.tsx`.
+    pattern: `part-detail-tabs.tsx`. What more than one list's tabs use (the line over a table, a fact with its
+    name, a tab that is one table) is in `detail-tab-content.tsx`: extend it before you copy (#803).
+  - **What must stay in sight on every tab** goes into the panel's `summary`, over what scrolls (the figures of a
+    build). Keep it to a line or two, because the panel may be low. **A choice that two tabs share** (the
+    revision of a design) belongs to the page and is named, and can be changed, on both. What somebody typed or
+    selected in a tab is kept by the page too, because the tab is gone while another is open. A tab that the
+    record's state leaves empty by definition (the units of a build that has not started) is left out.
 - **Filters and buttons above a list take one row** with the list's default filters in a window 1440 px wide
   (#800). `ListPageToolbar` puts the count and *Clear filters* over the buttons for this; a filter shown by
   default stays narrow (about `w-44`), and only the search field grows.

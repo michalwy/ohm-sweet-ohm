@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Tooltip } from "@/app/floating";
 import { RowActionsMenu } from "@/app/row-actions-menu";
 import { FilterBar } from "@/app/list-filter-bar";
@@ -42,7 +42,7 @@ import type {
 import type { ShoppingListSortBy } from "@/server/shopping-lists/shoppingListMutations";
 import type { ListPage } from "@/server/pagination";
 import { PartPickerCombobox } from "@/app/part-picker-combobox";
-import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
+import type { PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import {
   closeDialog,
   DeleteConfirmationDialog,
@@ -67,10 +67,10 @@ import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import { EmptyCell } from "@/app/list-table-cell";
 import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
+import { getShoppingListDetailTabs } from "@/app/shopping-list-detail-tabs";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
 import { MultiAddToSLDialog, type MultiAddToSLCopy } from "@/app/multi-add-to-sl-dialog";
-import { PartLink } from "@/app/entity-links";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { DateDisplay } from "@/app/date-display";
 
@@ -102,6 +102,8 @@ type Copy = PartLifecycleCopy & {
   items: string;
   itemsPlural: string;
   listItems: string;
+  detailsTab: string;
+  loadingDetails: string;
   addItem: string;
   editItem: string;
   removeItem: string;
@@ -238,7 +240,6 @@ export function ShoppingListsClient({
   const itemDialogRef = useRef<HTMLDialogElement>(null);
   const convertDialogRef = useRef<HTMLDialogElement>(null);
   const createPODialogRef = useRef<HTMLDialogElement>(null);
-  const selectAllRef = useRef<HTMLInputElement>(null);
 
   // --- Column configuration ---
 
@@ -343,7 +344,7 @@ export function ShoppingListsClient({
 
   // --- Detail query ---
 
-  const { data: listDetail, refetch: refetchDetail } = useQuery({
+  const detailQuery = useQuery({
     queryKey: ["shopping-list-detail", workspaceSlug, selectedListId],
     queryFn: async () => {
       if (!selectedListId) return null;
@@ -351,10 +352,12 @@ export function ShoppingListsClient({
         workspaceSlug,
         listId: selectedListId
       });
-      return result.ok ? result.data : null;
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
     },
     enabled: Boolean(selectedListId)
   });
+  const { data: listDetail, refetch: refetchDetail } = detailQuery;
 
   // --- Mutations ---
 
@@ -463,7 +466,7 @@ export function ShoppingListsClient({
   // Fall back to the independently fetched detail so the panel can render a
   // selected list that is not on the loaded list page (e.g. page refresh).
   const panelList =
-    selectedList ?? (listDetail as ShoppingListDetail | null | undefined) ?? null;
+    selectedList ?? listDetail ?? null;
 
   // --- Dialog helpers ---
 
@@ -613,11 +616,13 @@ export function ShoppingListsClient({
     });
   }
 
-  function toggleItemSelection(itemId: string) {
+  function toggleItems(itemIds: string[], selected: boolean) {
     setSelectedItemIds((prev) => {
       const next = new Set(prev);
-      if (next.has(itemId)) next.delete(itemId);
-      else next.add(itemId);
+      for (const id of itemIds) {
+        if (selected) next.add(id);
+        else next.delete(id);
+      }
       return next;
     });
   }
@@ -750,49 +755,13 @@ export function ShoppingListsClient({
     convertMutation.isPending;
 
   const items = useMemo(
-    () => (listDetail as ShoppingListDetail | null | undefined)?.items ?? [],
+    () => listDetail?.items ?? [],
     [listDetail]
   );
-  const listPrimaryCurrency = (listDetail as ShoppingListDetail | null | undefined)?.primaryCurrency ?? "";
-  const listEstimatedTotal = (listDetail as ShoppingListDetail | null | undefined)?.estimatedTotal ?? null;
-  const listLinesWithoutPrice =
-    (listDetail as ShoppingListDetail | null | undefined)?.linesWithoutPrice ?? 0;
-  const listOldExchangeRates = (listDetail as ShoppingListDetail | null | undefined)?.oldExchangeRates ?? [];
   const existingParts = useMemo(
     () => new Map(items.map((item) => [item.partId, item.quantity])),
     [items]
   );
-  const selectableItemIds = useMemo(
-    () => items.filter((item) => !item.orderedInPurchaseOrderId).map((item) => item.id),
-    [items]
-  );
-  const allSelectableSelected =
-    selectableItemIds.length > 0 && selectableItemIds.every((id) => selectedItemIds.has(id));
-  const someSelectableSelected =
-    !allSelectableSelected && selectableItemIds.some((id) => selectedItemIds.has(id));
-
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = someSelectableSelected;
-    }
-  }, [someSelectableSelected]);
-
-  function toggleSelectAll() {
-    if (allSelectableSelected) {
-      setSelectedItemIds((prev) => {
-        const next = new Set(prev);
-        selectableItemIds.forEach((id) => next.delete(id));
-        return next;
-      });
-    } else {
-      setSelectedItemIds((prev) => {
-        const next = new Set(prev);
-        selectableItemIds.forEach((id) => next.add(id));
-        return next;
-      });
-    }
-  }
-
   return (
     <>
       <ListWithDetails>
@@ -896,187 +865,25 @@ export function ShoppingListsClient({
               }
             ]}
             subtitle={panelList.description ?? undefined}
+            tabs={getShoppingListDetailTabs({
+              copy,
+              list: panelList,
+              detail: detailQuery,
+              canWrite,
+              canConvert,
+              isRemovingItem: removeItemMutation.isPending,
+              selectedItemIds,
+              onToggleItems: toggleItems,
+              onConvert: openConvertDialog,
+              onAddItem: openCreateItemDialog,
+              onAddMultiple: () => setMultiAddSLOpen(true),
+              onEditItem: openEditItemDialog,
+              onRemoveItem: setItemPendingRemove
+            })}
             title={panelList.name}
             workspaceSlug={workspaceSlug}
             onClose={closeListDetails}
-          >
-            <section className="grid gap-2">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{copy.listItems}</h3>
-                <div className="flex items-center gap-2">
-                  {selectedItemIds.size > 0 ? (
-                    <button
-                      className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                      disabled={!canConvert}
-                      type="button"
-                      onClick={openConvertDialog}
-                    >
-                      {copy.convertToOrder} ({selectedItemIds.size})
-                    </button>
-                  ) : null}
-                  <button
-                    className="inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={!canWrite}
-                    type="button"
-                    onClick={() => setMultiAddSLOpen(true)}
-                  >
-                    {copy.multiAdd.pickerTitle}
-                  </button>
-                  <button
-                    className="inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={!canWrite}
-                    type="button"
-                    onClick={openCreateItemDialog}
-                  >
-                    {copy.addItem}
-                  </button>
-                </div>
-              </div>
-
-              {items.length === 0 ? (
-                <p className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
-                  {copy.noItems}
-                </p>
-              ) : (
-                <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-                  <table className="w-full border-collapse text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg-subtle)]">
-                        <th className="w-8 px-3 py-2">
-                          <input
-                            ref={selectAllRef}
-                            aria-label="Select all items"
-                            checked={allSelectableSelected}
-                            disabled={selectableItemIds.length === 0}
-                            type="checkbox"
-                            onChange={toggleSelectAll}
-                          />
-                        </th>
-                        <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">{copy.part}</th>
-                        <th className="w-20 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{copy.quantity}</th>
-                        <th className="w-28 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{copy.estimate}</th>
-                        <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">{copy.description}</th>
-                        <th className="w-20 px-3 py-2" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((item) => (
-                        <tr key={item.id} className="group border-b border-[var(--color-border)] last:border-b-0">
-                          <td className="px-3 py-2">
-                            <input
-                              aria-label={`Select ${item.partCatalogNumber}`}
-                              checked={selectedItemIds.has(item.id)}
-                              disabled={Boolean(item.orderedInPurchaseOrderId)}
-                              title={item.orderedInPurchaseOrderId ? copy.alreadyOnOrder : undefined}
-                              type="checkbox"
-                              onChange={() => toggleItemSelection(item.id)}
-                            />
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-medium text-[var(--color-text-primary)]">
-                                <PartLink partId={item.partId} name={item.partCatalogNumber} />
-                              </span>
-                              <span className="text-[var(--color-text-muted)]">{item.manufacturerName}</span>
-                              <PartLifecycleBadge
-                                badgeLabels={copy.lifecycleBadgeLabels}
-                                labels={copy.lifecycleStatusLabels}
-                                status={item.partLifecycleStatus}
-                              />
-                              {item.orderedInPurchaseOrderId ? (
-                                <span className="rounded-full bg-[var(--color-success-soft)] px-2 py-0.5 text-xs font-medium text-[var(--color-success)]">
-                                  {item.orderedInPurchaseOrderNumber
-                                    ? `${copy.orderedBadge}: #${item.orderedInPurchaseOrderNumber}`
-                                    : item.orderedInPurchaseOrderSupplierName
-                                      ? `${copy.orderedBadge} (${item.orderedInPurchaseOrderSupplierName})`
-                                      : copy.orderedBadge}
-                                </span>
-                              ) : null}
-                            </div>
-                            {item.partDescription ? (
-                              <p className="text-xs text-[var(--color-text-muted)]">{item.partDescription}</p>
-                            ) : null}
-                          </td>
-                          <td className="w-20 px-3 py-2 text-right text-[var(--color-text-secondary)]">{item.quantity}</td>
-                          <td className="w-28 px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                            {item.estimateSupplierName ? (
-                              <div
-                                title={`${copy.priceFrom} ${item.estimateSupplierName}: ${item.estimateUnitPrice} ${item.estimateCurrency}${
-                                  item.estimateRecordedAt ? ` (${item.estimateRecordedAt.slice(0, 10)})` : ""
-                                }`}
-                              >
-                                <span className="tabular-nums">
-                                  {item.estimateLineCost ? `${item.estimateLineCost} ${listPrimaryCurrency}` : "—"}
-                                </span>
-                                <p className="text-xs text-[var(--color-text-muted)]">{item.estimateSupplierName}</p>
-                                {item.cheaperSupplierName ? (
-                                  <p className="text-xs text-[var(--color-warning)]">
-                                    {copy.cheaperAt} {item.cheaperSupplierName}
-                                    {item.cheaperLineCost ? `: ${item.cheaperLineCost} ${listPrimaryCurrency}` : ""}
-                                  </p>
-                                ) : null}
-                              </div>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-[var(--color-text-secondary)]">{item.description ?? "—"}</td>
-                          <td className="px-3 py-2">
-                            <div className="flex justify-end gap-1">
-                              <Tooltip label={copy.editItem}>
-                                <button
-                                  aria-label={copy.editItem}
-                                  className="min-h-7 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                                  disabled={!canWrite}
-                                  type="button"
-                                  onClick={() => openEditItemDialog(item)}
-                                >
-                                  <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                                  </svg>
-                                </button>
-                              </Tooltip>
-                              <Tooltip label={copy.removeItem}>
-                                <button
-                                  aria-label={copy.removeItem}
-                                  className="min-h-7 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)] disabled:cursor-not-allowed disabled:opacity-60"
-                                  disabled={!canWrite || removeItemMutation.isPending}
-                                  type="button"
-                                  onClick={() => setItemPendingRemove(item)}
-                                >
-                                  <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                                    <path d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                                  </svg>
-                                </button>
-                              </Tooltip>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {items.length > 0 && listEstimatedTotal !== null ? (
-                <p className="text-sm text-[var(--color-text-secondary)]">
-                  {copy.estimatedTotal}:{" "}
-                  <span className="font-semibold tabular-nums text-[var(--color-text-primary)]">
-                    {listEstimatedTotal} {listPrimaryCurrency}
-                  </span>
-                  {listLinesWithoutPrice > 0 ? ` · ${listLinesWithoutPrice} ${copy.linesWithoutPrice}` : ""}
-                </p>
-              ) : null}
-              {listOldExchangeRates.map((old) => (
-                <p className="text-xs text-[var(--color-warning)]" key={old.currency}>
-                  {copy.oldExchangeRate
-                    .replace("{from}", old.currency)
-                    .replace("{rate}", old.rate)
-                    .replace("{to}", listPrimaryCurrency)
-                    .replace("{date}", old.date)}
-                </p>
-              ))}
-            </section>
-          </DetailPanel>
+          />
         ) : null}
       </ListWithDetails>
 

@@ -254,6 +254,16 @@ describe("DetailPanel header", () => {
     assert.match(html, /the record/);
   });
 
+  test("the figures stand between the header and the tab, outside of what scrolls with it", () => {
+    const html = render({
+      summary: "3 of 5 units",
+      tabs: [{ id: "units", label: "Units", content: "the units" }]
+    });
+
+    assert.ok(html.indexOf('role="tablist"') < html.indexOf("3 of 5 units"));
+    assert.match(html, /3 of 5 units<\/div><div[^>]*role="tabpanel"[^>]*>the units/);
+  });
+
   test("the tabs are tabs to a screen reader, and only the open one's content is there", () => {
     const html = render({
       tabs: [
