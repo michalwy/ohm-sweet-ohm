@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma, workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * Exchange rates (#411, the owner's decision Q10, ADR 0015).
@@ -323,6 +324,7 @@ async function fetchProviderRate(from: string, to: string, day: string): Promise
     return { rate: body.rate, date: body.date };
   } catch (err) {
     console.error(`[exchangeRates] Fetching ${from}→${to} on ${day} failed:`, err);
+    reportError(err);
     return null;
   }
 }

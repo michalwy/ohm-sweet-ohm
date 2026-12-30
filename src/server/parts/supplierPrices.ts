@@ -22,6 +22,7 @@ import {
   ensureOrganizationWithRole,
   normalizeOrganizationName
 } from "@/server/organizations/organizations";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * The supplier price list of a part (#421, the owner's decision Q18): per supplier, quantity breaks
@@ -249,6 +250,7 @@ export async function savePricesFromLookup(input: {
     return saved;
   } catch (error) {
     console.error("[supplierPrices] Saving a lookup's prices failed:", error);
+    reportError(error);
     return [];
   }
 }
@@ -335,6 +337,7 @@ async function askDigiKeyForPrices(
     }
   } catch (error) {
     console.error("[supplierPrices] Asking DigiKey for a part's prices failed:", error);
+    reportError(error);
   }
 
   return false;
@@ -399,6 +402,7 @@ async function askTmeForPrices(
     }
   } catch (error) {
     console.error("[supplierPrices] Asking TME for a part's prices failed:", error);
+    reportError(error);
   }
 }
 

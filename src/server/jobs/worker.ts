@@ -10,7 +10,7 @@ import {
 } from "@/server/feedback/feedbackRetention";
 import { FEEDBACK_RETENTION_SETTING, readFeedbackRetention } from "@/server/feedback/feedbackSetting";
 import { JOB_KINDS, type JobKind } from "@/server/jobs/jobClasses";
-import { raiseOverdueJobs, scheduleJob, sendJob } from "@/server/jobs/jobQueue";
+import { raiseOverdueJobs, scheduleJob, sendJob, workJobs } from "@/server/jobs/jobQueue";
 import {
   ENDED_RECORDS_CRON,
   ENDED_RECORDS_JOB,
@@ -18,6 +18,7 @@ import {
   removeOldInvitations,
   removeOldSignUpInvitations
 } from "@/server/retention/endedRecords";
+import { flushTelemetry, reportError, startTelemetry } from "@/server/telemetry/telemetry";
 import { executeWorkspaceDeletion } from "@/server/workspaces/deletionMutations";
 import {
   WORKSPACE_DELETION_JOB,
@@ -55,10 +56,12 @@ export type WorkerQueues = (boss: PgBoss) => Promise<void>;
 
 /** Starts the queue and serves `queues` (by default the app's own, `registerAppQueues`). */
 export async function startWorker(queues: WorkerQueues = registerAppQueues): Promise<PgBoss> {
+  startTelemetry("worker");
   const boss = await getPgBoss();
 
   boss.on("error", (err) => {
     console.error(JSON.stringify({ event: "pg-boss-error", error: String(err) }));
+    reportError(err);
   });
 
   await queues(boss);
@@ -77,7 +80,7 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(RETENTION_CHECK_JOB);
   await scheduleJob(boss, RETENTION_CHECK_JOB, "0 2 * * *");
 
-  await boss.work(RETENTION_CHECK_JOB, async () => {
+  await workJobs(boss, RETENTION_CHECK_JOB, async () => {
     const count = await enqueueExpiredArchivedWorkspaces(boss);
     console.log(JSON.stringify({ event: "retention-sweep-complete", enqueuedCount: count }));
   });
@@ -86,7 +89,7 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(ACCOUNT_PURGE_JOB);
   await scheduleJob(boss, ACCOUNT_PURGE_JOB, ACCOUNT_PURGE_CRON);
 
-  await boss.work(ACCOUNT_PURGE_JOB, async () => {
+  await workJobs(boss, ACCOUNT_PURGE_JOB, async () => {
     const purged = await purgeDeletedAccounts();
     console.log(JSON.stringify({ event: "account-purge-complete", purgedCount: purged.length }));
   });
@@ -96,7 +99,7 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   // records after the build that has it began to run (#678).
   await boss.createQueue(FEEDBACK_DELIVERY_JOB);
   await scheduleJob(boss, FEEDBACK_DELIVERY_JOB, "45 * * * *");
-  await boss.work(FEEDBACK_DELIVERY_JOB, async () => {
+  await workJobs(boss, FEEDBACK_DELIVERY_JOB, async () => {
     const delivered = await deliverFeedbackFixes();
     console.log(JSON.stringify({ event: "feedback-fix-delivery-complete", deliveredCount: delivered }));
   });
@@ -105,7 +108,7 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   // Sessions that have ended, and workspace and sign-up invitations 90 days after they did (#667, #671).
   await boss.createQueue(ENDED_RECORDS_JOB);
   await scheduleJob(boss, ENDED_RECORDS_JOB, ENDED_RECORDS_CRON);
-  await boss.work(ENDED_RECORDS_JOB, async () => {
+  await workJobs(boss, ENDED_RECORDS_JOB, async () => {
     const sessionCount = await removeEndedSessions();
     const invitationCount = await removeOldInvitations();
     const signUpInvitationCount = await removeOldSignUpInvitations();
@@ -126,7 +129,7 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
   }
   await boss.createQueue(FEEDBACK_RETENTION_JOB);
   await scheduleJob(boss, FEEDBACK_RETENTION_JOB, FEEDBACK_RETENTION_CRON);
-  await boss.work(FEEDBACK_RETENTION_JOB, async () => {
+  await workJobs(boss, FEEDBACK_RETENTION_JOB, async () => {
     const deleted = await deleteOldClosedFeedback();
     console.log(JSON.stringify({ event: "feedback-retention-complete", deletedCount: deleted }));
   });
@@ -145,11 +148,12 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
     setInterval(() => {
       raiseAllOverdueJobs(boss).catch((err) => {
         console.error(JSON.stringify({ event: "job-priority-raise-failed", error: String(err) }));
+        reportError(err);
       });
     }, RAISE_INTERVAL_MS)
   );
 
-  await boss.work<WorkspaceDeletionJobData>(WORKSPACE_DELETION_JOB, async (jobs) => {
+  await workJobs<WorkspaceDeletionJobData>(boss, WORKSPACE_DELETION_JOB, async (jobs) => {
     for (const job of jobs) {
       const { workspaceId, triggeredBy } = job.data;
       console.log(JSON.stringify({ event: "workspace-deletion-started", workspaceId, triggeredBy }));
@@ -205,7 +209,8 @@ export function stopWorkerOnSignals(boss: PgBoss) {
       () => process.exit(0),
       (err) => {
         console.error(JSON.stringify({ event: "worker-stop-failed", error: String(err) }));
-        process.exit(1);
+        reportError(err);
+        void flushTelemetry(2_000).finally(() => process.exit(1));
       }
     );
   };

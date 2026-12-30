@@ -28,6 +28,7 @@ import {
   isSupportedWorkspaceCurrency,
   toWorkspaceCreationPreset
 } from "@/server/workspaces/workspaceOptions";
+import { reportError } from "@/server/telemetry/telemetry";
 
 const workspaceCopy = {
   missingName: "missing-name",
@@ -112,6 +113,7 @@ export async function createWorkspaceWithGrant(formData: FormData) {
 
     if (!known) {
       console.error("A workspace could not be created from a grant", error);
+      reportError(error);
     }
 
     errorCode = known ? code : workspaceCopy.unavailable;

@@ -19,6 +19,7 @@ import { errorStatusForCode } from "@/server/api/errorStatus";
 import { retryableErrorCode } from "@/server/db/retryableErrors";
 import { stockRuleErrorCode } from "@/server/db/stockRules";
 import { addRecordUrls } from "@/server/api/recordLinks";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * An operation bound to the service function that performs it (ADR 0030, #274, #275).
@@ -140,6 +141,7 @@ export async function executeOperation<TInput extends z.ZodType, TOutput extends
 
   if (!output.success) {
     console.error(`Operation ${operation.name} returned output outside its schema`, output.error);
+    reportError(output.error);
     return { ok: false, ...internalErrorFailure() };
   }
 
@@ -161,6 +163,7 @@ export function toOperationFailure(error: unknown): OperationFailure {
 
   if (code === null) {
     console.error("Unexpected error in an API operation", error);
+    reportError(error);
     return internalErrorFailure();
   }
 

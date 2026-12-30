@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { readdir, readFile } from "node:fs/promises";
-import { request as httpRequest } from "node:http";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { after, before, describe, test } from "node:test";
@@ -85,7 +85,7 @@ async function run(command: string, args: string[], env: Record<string, string>)
 
 type Web = Copy & { url: string; port: number };
 
-async function startWeb(name: string, database: string): Promise<Web> {
+async function startWeb(name: string, database: string, env: Record<string, string> = {}): Promise<Web> {
   const port = await freePort();
   const copy = spawnCopy(name, "node", [...NEXT, "start", "-p", String(port), "-H", "127.0.0.1"], {
     NEXT_DIST_DIR: DIST_DIR,
@@ -93,7 +93,8 @@ async function startWeb(name: string, database: string): Promise<Web> {
     BETTER_AUTH_URL: PUBLIC_URL,
     BETTER_AUTH_SECRET: SECRET,
     // In-app feedback is off by default (#546); its limits are what the copies share here.
-    OSO_FEEDBACK_ENABLED: "1"
+    OSO_FEEDBACK_ENABLED: "1",
+    ...env
   });
   const web = { ...copy, url: `http://127.0.0.1:${port}`, port };
 
@@ -676,5 +677,68 @@ describe("a page opened before an update (#676, ADR 0051)", () => {
 
     web.child.kill("SIGTERM");
     await web.exited;
+  });
+});
+
+describe("an error report from a production build (#657)", () => {
+  type Frame = { filename: string; function: string; lineno: number };
+  type Report = {
+    batch: {
+      properties: { route: string; service: string; $exception_list: { type: string; stacktrace?: { frames: Frame[] } }[] };
+    }[];
+  };
+
+  test("names the places in our source, not the built files, and holds nothing of the request", async () => {
+    const texts: string[] = [];
+    const receiver = createHttpServer((request, response) => {
+      const chunks: Buffer[] = [];
+
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        texts.push(Buffer.concat(chunks).toString());
+        response.end("{}");
+      });
+    });
+
+    receiver.listen(0, "127.0.0.1");
+    await once(receiver, "listening");
+
+    try {
+      const address = receiver.address();
+      assert.ok(address && typeof address === "object");
+
+      const web = await startWeb("web that reports", databaseUrl, {
+        OSO_TELEMETRY: "errors",
+        OSO_TELEMETRY_URL: `http://127.0.0.1:${address.port}`,
+        OSO_TELEMETRY_TOKEN: "token-of-the-project",
+        OSO_TELEMETRY_UNIT: "workshop"
+      });
+      const { workspace, owner } = await createApiTestWorkspace("error-build");
+      const { value: token } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+      // PostgreSQL takes no text with this character, which is an error nobody expects.
+      const response = await fetch(`${web.url}/api/v1/parts/VALUE-OF-THE-CALL%00`, {
+        headers: { authorization: `Bearer ${token}` }
+      });
+
+      assert.equal(response.status, 500, await response.text());
+      await waitFor("the report", () => texts.length > 0, 10_000);
+      assert.equal(texts.length, 1);
+      assert.ok(!texts[0].includes("VALUE-OF-THE-CALL"), texts[0]);
+
+      const [{ properties }] = (JSON.parse(texts[0]) as Report).batch;
+
+      assert.equal(properties.route, "/api/v1/parts/[id]");
+      assert.equal(properties.service, "app");
+
+      const frames = properties.$exception_list[0].stacktrace?.frames ?? [];
+
+      assert.ok(frames.length > 0, texts[0]);
+      for (const frame of frames) {
+        assert.match(frame.filename, /^src\/server\/.+\.ts$/, texts[0]);
+      }
+    } finally {
+      receiver.closeAllConnections();
+      receiver.close();
+    }
   });
 });

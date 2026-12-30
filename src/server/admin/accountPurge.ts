@@ -5,6 +5,7 @@ import type { JobKind } from "@/server/jobs/jobClasses";
 
 import { accountPurgeCutoff } from "./accountDeletionPolicy";
 import { purgeAccount } from "./adminUsers";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /** The worker's daily job that purges accounts deleted 30 or more days ago (#513, ADR 0040). */
 export const ACCOUNT_PURGE_JOB = "account-purge" satisfies JobKind;
@@ -48,6 +49,7 @@ export async function purgeDeletedAccounts(now: Date = new Date()): Promise<stri
       );
     } catch (error) {
       console.error(JSON.stringify({ event: "account-purge-error", userId: id, error: String(error) }));
+      reportError(error);
     }
   }
 

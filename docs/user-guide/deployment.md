@@ -230,6 +230,48 @@ something waits for them. Where an [external sign-in provider](#signing-in-throu
 mail, `OSO_OIDC_FEEDBACK_MAIL=1` makes **My feedback** say so; with the installation's own accounts the
 setting is ignored.
 
+## Error Reports
+
+OSO can report its unexpected errors to an error tracker of yours, so that you learn of them without
+reading the log. This is **off by default, and there is no default address**: unless you set it up, nothing
+is sent to anybody, and nothing ever goes to OSO's author.
+
+You need an address that takes events in PostHog's format, your own installation of it or an account you
+have there. Add to `.env`:
+
+```bash
+OSO_TELEMETRY=errors
+OSO_TELEMETRY_URL=https://errors.example.com
+OSO_TELEMETRY_TOKEN=the-token-of-your-project
+OSO_TELEMETRY_UNIT=workshop
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `OSO_TELEMETRY` | `off` (the default) or `errors`. |
+| `OSO_TELEMETRY_URL` | The address of your error tracker, without the path of an endpoint. Reports go there and nowhere else. |
+| `OSO_TELEMETRY_TOKEN` | The token of your project there, which every report carries. |
+| `OSO_TELEMETRY_UNIT` | A name for this installation, to tell several apart: letters, digits, `_` and `-`. Left out, it is `unnamed`. |
+
+Give the app and the worker the same values; the compose file above does. When it is on, both say so in
+their log as they start (`telemetry-on`).
+
+**What a report holds:**
+
+- the kind of error and its code, such as `TypeError` or `P2010`;
+- the places in OSO's own code where it happened;
+- the route as a pattern, such as `/w/[workspaceSlug]/parts`, never the address somebody was at, or the kind
+  of background job;
+- the name of your installation, OSO's version, and whether it was the app or the worker.
+
+**What it never holds:** names, email addresses, anything people typed or stored, file names, links, prices,
+quantities, identifiers of people or things, or who was signed in. The error's own message goes along only when
+it is one of a fixed list of sentences that hold no value. The full message is in your own log.
+
+**It never gets in the way.** A report is sent in the background. One that cannot be sent is lost, and the
+log says so once (`telemetry-not-sent`). With a wrong setting OSO runs as usual, reports nothing, and names the
+setting in its log (`setting-ignored`).
+
 ## Everyday Management
 
 Run these from the install directory. They read the compose file list from `.env`

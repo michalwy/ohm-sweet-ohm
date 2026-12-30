@@ -33,6 +33,7 @@ import {
   type ScheduleWorkspaceDeletion
 } from "./adminWorkspaces";
 import { isInstanceAdmin } from "./instanceAdmin";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * The admin panel's actions (#324) for a known signed-in user id (null when signed out): each
@@ -116,6 +117,7 @@ async function asInstanceAdmin<T>(
     }
 
     console.error("Admin action failed", error);
+    reportError(error);
     return { ok: false, error: "unavailable" };
   }
 }

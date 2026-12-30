@@ -2,7 +2,7 @@ import "server-only";
 
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { APIError } from "better-auth/api";
+import { APIError, isAPIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { genericOAuth, type GenericOAuthConfig } from "better-auth/plugins/generic-oauth";
 import { decodeJwt } from "jose";
@@ -22,6 +22,7 @@ import { canCreateAccount } from "@/server/auth/registration";
 import { hasClaimedInvitation } from "@/server/auth/signUpInvitations";
 import { prisma } from "@/server/db/prisma";
 import { acceptInvitationsOnArrival } from "@/server/members/workspaceInvitations";
+import { reportError } from "@/server/telemetry/telemetry";
 
 /**
  * The sign-in library (ADR 0006), configured when the process starts for the installation's identity
@@ -55,6 +56,15 @@ const sharedOptions = {
   rateLimit: {
     storage: "database",
     modelName: "RateLimit"
+  },
+  onAPIError: {
+    // What the library would log itself without this; a refusal is no error of ours.
+    onError: (error) => {
+      if (!isAPIError(error) || error.status === "INTERNAL_SERVER_ERROR") {
+        console.error("Unexpected error in the sign-in library", error);
+        reportError(error, { route: "/api/auth/[...all]" });
+      }
+    }
   }
 } satisfies BetterAuthOptions;
 
@@ -273,6 +283,7 @@ function externalOptions(config: ExternalIdentityConfig) {
               await acceptInvitationsOnArrival(session.userId);
             } catch (error) {
               console.error("Workspace invitations could not be accepted at sign-in", error);
+              reportError(error);
             }
           }
         }

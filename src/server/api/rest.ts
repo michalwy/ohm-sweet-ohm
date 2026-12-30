@@ -19,6 +19,7 @@ import {
 import { getOperationJsonSchemas } from "@/server/api/operations";
 import { readQueryInput } from "@/server/api/queryInput";
 import { WORKSPACE_HEADER } from "@/server/mcp/workspaceArgument";
+import { withRequestOrigin } from "@/server/telemetry/requestOrigin";
 
 /**
  * The REST adapter (#274): turns an operation implementation into a route handler under
@@ -144,7 +145,7 @@ export function restOperation<TInput extends z.ZodType, TOutput extends z.ZodTyp
 ) {
   const inputJsonSchema = getOperationJsonSchemas(implementation.operation).input;
 
-  return async function handle(request: Request, context?: RestRouteContext): Promise<Response> {
+  async function handle(request: Request, context?: RestRouteContext): Promise<Response> {
     const connection = await authenticateApiRequest(request);
 
     if (!connection) {
@@ -171,7 +172,20 @@ export function restOperation<TInput extends z.ZodType, TOutput extends z.ZodTyp
     const result = await executeOperation(caller.actor, implementation, input);
 
     return result.ok ? jsonResponse(result.data) : errorResponse(result);
-  };
+  }
+
+  const origin = { route: () => endpointRoute(implementation.operation.name) };
+
+  return (request: Request, context?: RestRouteContext) =>
+    withRequestOrigin(origin, () => handle(request, context));
+}
+
+/** An operation's route as a pattern, for telemetry. The list of endpoints is large, so it is loaded only then. */
+async function endpointRoute(operationName: string): Promise<string> {
+  const { REST_API_BASE_PATH, restEndpoints } = await import("@/server/api/restEndpoints");
+  const path = restEndpoints.find(({ operation }) => operation.name === operationName)?.path ?? "/[...path]";
+
+  return `${REST_API_BASE_PATH}${path.replaceAll("{", "[").replaceAll("}", "]")}`;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
