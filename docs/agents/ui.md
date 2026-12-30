@@ -83,7 +83,8 @@
     to the panel.
   - The panel is wide: tables take its width, short sections stand side by side in `DetailColumns`.
 - **Every panel has the same header, and no panel has buttons of its own above its content** (#801, #128): the
-  record's name, subtitle and state, the tabs, then on the right the actions, the full size and *close*.
+  record's name, subtitle and state, the tabs, then on the right the `figure`, the actions, the full size and
+  *close*. `figure` is the one amount worth seeing in every tab (an order's gross value); most lists have none.
   - **Actions** are given as data, so their order cannot differ: `actions` are the few used most, `mainAction` is
     the one that matters most now, always the last button and the only one of the panel in the accent colour, and
     `menuActions` is the rest, in the "⋯" menu where a row has it. Archive and delete are always there. The main
@@ -97,7 +98,7 @@
     chosen last is kept in localStorage for each list (`oso:<list>-details-panel-tab:<slug>`). Name and subtitle
     are cut to one line, so a long text (a description) stands in a tab as well. The parts panel is the
     pattern: `part-detail-tabs.tsx`. What more than one list's tabs use (the line over a table, a fact with its
-    name, a tab that is one table) is in `detail-tab-content.tsx`: extend it before you copy (#803).
+    name, a grid of fields that keeps the empty ones, a tab that is one table) is in `detail-tab-content.tsx`: extend it before you copy (#803).
   - **What must stay in sight on every tab** goes into the panel's `summary`, over what scrolls (the figures of a
     build). Keep it to a line or two, because the panel may be low. **A choice that two tabs share** (the
     revision of a design) belongs to the page and is named, and can be changed, on both. What somebody typed or

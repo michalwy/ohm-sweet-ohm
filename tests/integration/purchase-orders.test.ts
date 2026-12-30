@@ -16,6 +16,7 @@ import {
   revertOrderToDraft,
   getPurchaseOrders,
   getPurchaseOrderDetail,
+  getPurchaseOrderSummary,
   addAdditionalCost,
   updateAdditionalCost,
   deleteAdditionalCost
@@ -456,7 +457,13 @@ describe("purchase orders — receive flow", () => {
     const part = await prisma.part.findUniqueOrThrow({ where: { id: partId } });
     assert.equal(part.currentStock.toString(), "10");
     assert.equal(part.onOrderQty.toString(), "0");
-    assert.equal((await getPurchaseOrderDetail(workspaceId, order.id))?.status, "RECEIVED");
+    const detail = await getPurchaseOrderDetail(workspaceId, order.id);
+    assert.equal(detail?.status, "RECEIVED");
+    // The panel shows these two as the list does, also for an order that is not on the list (#802).
+    const summary = await getPurchaseOrderSummary(workspaceId, order.id);
+    assert.ok(detail?.receivedAt);
+    assert.equal(detail.receivedAt, summary?.receivedAt);
+    assert.equal(detail.createdByName, summary?.createdByName);
   });
 
   test("rejects receive to an archived location", async () => {

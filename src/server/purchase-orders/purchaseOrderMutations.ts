@@ -194,7 +194,10 @@ export type PurchaseOrderDetail = {
   supplierDefaultTaxRate: string | null;
   supplierDefaultPriceEntryMode: string | null;
   orderedAt: string | null;
+  /** When it was received in full or closed. */
+  receivedAt: string | null;
   notes: string | null;
+  createdByName: string | null;
   createdAt: string;
   updatedAt: string;
   totalNetValue: string | null;
@@ -656,8 +659,10 @@ export async function getPurchaseOrderDetail(
       taxRate: true,
       priceEntryMode: true,
       orderedAt: true,
+      receivedAt: true,
       rateDay: true,
       notes: true,
+      createdByUser: { select: { name: true } },
       createdAt: true,
       updatedAt: true,
       totalNetValue: true,
@@ -784,6 +789,8 @@ export async function getPurchaseOrderDetail(
     priceEntryMode: (order.priceEntryMode === "gross" ? "gross" : "net") as "net" | "gross",
     supplierDefaultTaxRate: order.supplier.defaultTaxRate?.toString() ?? null,
     supplierDefaultPriceEntryMode: order.supplier.defaultPriceEntryMode,
+    receivedAt: order.receivedAt?.toISOString() ?? null,
+    createdByName: order.createdByUser?.name ?? null,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
     totalNetValue: order.totalNetValue?.toFixed(2) ?? null,

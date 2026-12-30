@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { BUILD_STATE_BADGE_CLASS } from "@/app/build-state-badge";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import { BuildLink } from "@/app/entity-links";
+import { EmptyCell } from "@/app/list-table-cell";
 import type { PartProductionBuildItem } from "@/server/builds/builds";
 
 // What the tabs of more than one details panel are made of (#803). The panel itself is in
@@ -15,9 +16,22 @@ export const tableBarButtonClassName =
   "inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60";
 
 /** The line over a tab's table: what the table shows on the left, the buttons that add to it on the right. */
-export function DetailTableBar({ children, actions }: { children?: ReactNode; actions?: ReactNode }) {
+export function DetailTableBar({
+  actions,
+  children,
+  flush = false
+}: {
+  actions?: ReactNode;
+  children?: ReactNode;
+  /** The table under it reaches the panel's edges. */
+  flush?: boolean;
+}) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 empty:hidden">
+    <div
+      className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 empty:hidden ${
+        flush ? "border-b border-[var(--color-border)] px-4 py-2" : ""
+      }`}
+    >
       {children}
       {actions ? <div className="ml-auto flex items-center gap-2">{actions}</div> : null}
     </div>
@@ -30,6 +44,21 @@ export function DetailFact({ label, children }: { label: string; children: React
     <p className="text-sm text-[var(--color-text-secondary)]">
       <span className="font-semibold text-[var(--color-text-primary)]">{label}:</span> {children}
     </p>
+  );
+}
+
+/** The record's fields, name over value, as many in a line as fit. Its children are `DetailField`s. */
+export function DetailFields({ children }: { children: ReactNode }) {
+  return <dl className="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-x-6 gap-y-4 text-sm">{children}</dl>;
+}
+
+/** One field, also when it has no value: then it says so. `wide` gives a long text a line of its own. */
+export function DetailField({ children, label, wide }: { children: ReactNode; label: string; wide?: boolean }) {
+  return (
+    <div className={`min-w-0 ${wide ? "col-span-full" : ""}`}>
+      <dt className="text-xs text-[var(--color-text-muted)]">{label}</dt>
+      <dd className="mt-0.5 break-words text-[var(--color-text-primary)]">{children || <EmptyCell />}</dd>
+    </div>
   );
 }
 

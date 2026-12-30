@@ -10,7 +10,6 @@ import { undoReturnForWorkspace } from "@/server/purchase-orders/purchaseOrderAc
 import type { PurchaseOrderItem, PurchaseOrderReturnRecord } from "@/server/purchase-orders/purchaseOrderMutations";
 
 export type PurchaseOrderReturnsCopy = {
-  heading: string;
   /** `{quantity}` and `{item}` are filled in. */
   summary: string;
   /** `{location}` and `{condition}` are filled in. */
@@ -66,11 +65,10 @@ export function PurchaseOrderReturns({
       .join(" · ");
 
   return (
-    <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-2 text-sm">
-      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.heading}</p>
-      <ul className="grid gap-3">
+    <>
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(24rem,100%),1fr))] items-start gap-3 text-sm">
         {returns.map((row) => (
-          <li key={row.id}>
+          <li key={row.id} className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5">
             <div className="flex items-baseline justify-between gap-4">
               <span
                 className={row.undoneAt ? "text-[var(--color-text-muted)] line-through" : "text-[var(--color-text-primary)]"}
@@ -124,6 +122,6 @@ export function PurchaseOrderReturns({
           workspaceSlug={workspaceSlug}
         />
       ) : null}
-    </div>
+    </>
   );
 }

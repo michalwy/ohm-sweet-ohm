@@ -73,6 +73,11 @@ const copy = {
   receiveItemsTitle: "Receive items",
   receiveItemsBody: "Enter quantities received and the destination location.",
   items: "Items",
+  detailsTab: "Details",
+  costsTab: "Costs",
+  receiptsTab: "Receipts",
+  returnsTab: "Returns",
+  loadingDetails: "Loading details...",
   itemsPlural: "items",
   created: "Created",
   createdBy: "Created by",
@@ -84,6 +89,7 @@ const copy = {
   received: "Received",
   remaining: "Remaining",
   part: "Part",
+  manufacturer: "Manufacturer",
   quantity: "Qty ordered",
   receivedQty: "Qty to receive",
   condition: "Condition",
@@ -106,6 +112,7 @@ const copy = {
   grossUnitPrice: "Gross unit price",
   grossLineTotal: "Gross line total",
   addItem: "Add item",
+  addMultipleItems: "Add multiple items",
   editItem: "Edit item",
   removeItem: "Remove item",
   removeItemConfirmBody: "This item will be removed from the order.",
@@ -148,8 +155,6 @@ const copy = {
   totalGrossValue: "Gross value",
   totalNetValuePrimary: "Net value ({currency})",
   totalGrossValuePrimary: "Gross value ({currency})",
-  orderTotals: "Order totals",
-  additionalCosts: "Additional costs",
   additionalCostsEmpty: "No additional costs",
   additionalCostsLockedNotice: "Costs entered before the first receipt can no longer change. A cost that came later can still be added.",
   additionalCostsUnallocatedNotice:
@@ -215,7 +220,8 @@ const copy = {
   exchangeRateUnavailableTitle: "Exchange rate unavailable",
   exchangeRateUnavailableBody:
     "The exchange rate for {from} → {to} on {date} could not be fetched automatically. Enter it to continue; it is saved as this workspace's manual rate for that day.",
-  estimatedRate: "Estimated rate: 1 {from} = {rate} {to}",
+  estimatedRate: "Estimated rate",
+  estimatedRateValue: "1 {from} = {rate} {to} ({source})",
   rateSourceProvider: "ECB, {date}",
   rateSourceManual: "manual, {date}",
   receiptRateLabel: "Exchange rate for this receipt (optional)",
@@ -250,8 +256,8 @@ const copy = {
   returnItem: "Return",
   returnedToast: "Return recorded",
   returnUndoneToast: "Return undone",
+  noReturns: "Nothing was returned to the supplier.",
   returns: {
-    heading: "Returned to the supplier",
     summary: "{quantity} × {item}",
     source: "from {location}, {condition}",
     states: {
@@ -282,8 +288,9 @@ const copy = {
     }
   },
   receiptUndoneToast: "Receipt undone",
+  noReceipts: "Nothing has been received yet.",
+  receiptsNotKept: "Items were received before receipts were kept, so there is no list of them. How much came is shown with the items.",
   receipts: {
-    heading: "Received",
     entered: "entered {date}",
     line: "{quantity} × {item}",
     lineTarget: "to {location}, {condition}",
