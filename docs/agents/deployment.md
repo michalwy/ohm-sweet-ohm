@@ -97,7 +97,7 @@ commands; this file has the rules.
   `OSO_SUPPLIER_CREDENTIALS_OTHER_SECRET` (read only) before it writes, and encryption is turned off before
   going back to a release from before the setting. The order is a table in the ADR.
 
-- **Telemetry** (#657, ADR 0054): `OSO_TELEMETRY`, `_URL`, `_TOKEN` and `_UNIT` go to the web process and the
+- **Telemetry** (#657, #659, ADR 0054): `OSO_TELEMETRY`, `_URL`, `_TOKEN`, `_UNIT` and `_KEY` go to the web process and the
   worker alike; unset, nothing is sent. The installer does not ask about them, and no example may name a real
   address. → [`telemetry.md`](telemetry.md)
 

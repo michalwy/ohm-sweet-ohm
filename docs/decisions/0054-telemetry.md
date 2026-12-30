@@ -3,8 +3,9 @@
 **Status:** Accepted
 **Date:** 2026-12-30
 
-Built by #657 (errors of the server) and #658 (errors of the browser); #659 (counted use) builds on it. The
-owner decided on 2026-12-25 that the app may report errors, and that **an installation that somebody runs
+Built by #657 (errors of the server), #658 (errors of the browser) and #659 (counted use). The owner decided
+on 2026-12-25 that the app may report errors and count use under a pseudonym, with a switch for each
+workspace that is on at the start, and that **an installation that somebody runs
 themselves never sends anything to the project's author**; on 2026-12-30, to build it with sending off. The
 rest is this ADR's own reading, and the owner can change it.
 
@@ -17,7 +18,8 @@ validation error quotes its input, a parser the text it could not read, a databa
 
 ## Decision
 
-1. **Off unless the installation says otherwise.** `OSO_TELEMETRY` is `off` (the default) or `errors`;
+1. **Off unless the installation says otherwise.** `OSO_TELEMETRY` is `off` (the default), `errors`, or `all`,
+   which adds counted use and needs `OSO_TELEMETRY_KEY`;
    `OSO_TELEMETRY_URL` and `OSO_TELEMETRY_TOKEN` say where to, `OSO_TELEMETRY_UNIT` names the installation.
    - **There is no default address.** With a mode and no address nothing is sent. The installer does not ask.
    - No address or token of a provider stands in this repository, in the published image, in an example or in
@@ -61,8 +63,34 @@ validation error quotes its input, a parser the text it could not read, a databa
     - The places are those of the built scripts, because browsers get no source maps. React's numbered
       errors keep their number as the code (`react-418`).
 
+11. **Use is counted by the server, after the work is kept** (#659). `countUse` stands behind the `await` of the
+    transaction, so what is refused or rolled back counts nothing, and a repeated request counts nothing
+    again. The browser counts nothing. It has limits of its own (fifty on their way, a thousand in a minute),
+    so that neither use nor errors can crowd out the other.
+12. **An event belongs to a workspace, never to a person.** The workspace stands there as a pseudonym: a hash
+    made with the installation's secret key, so that nobody without the key can tell whose it is or try ids.
+    The event's own number is made the same way from the work it counts, so that it is taken once. An event of
+    no workspace (feedback from the sign-in page) stands under the installation's name.
+    - It is never called anonymous. A workspace is often one person.
+13. **An event says that something was done and how, never what it was about.** Its properties are words of
+    closed lists; today that is one, whose data a part was made from, and `surface`: `app`, `mcp` or `api`, by
+    the address that was called. When an event needs a count or a duration, up to ten goes as it is and more
+    in ranges, unless a view needs the sum; that event's entry then says why. What § 2 to 4 keep out stays out.
+14. **The list of events (`usageEvents.ts`) is a proposal** until the owner has said yes to it, and nothing is
+    sent before that. It holds one event for each thing a workshop does from beginning to end, and none for
+    dictionaries, drafts, corrections or settings.
+15. **What was left out is caught.** Every operation that changes something, and every server action that has no
+    tool, says in `usageCoverage.ts` which events it counts or why none; a test fails without it.
+16. **The switch is the workspace's** (`Workspace.isUsageCounted`), for its administrators, on *Settings →
+    General*, and only where the installation counts. It is read before every event, so new ones stop at once;
+    what was sent before stays where it is. It covers neither errors nor the events of no workspace, and the
+    page says so.
+    - No MCP tool changes it: a tool's description is the same on every installation, and where nothing is
+      counted nobody is shown a switch (the owner, 2026-12-30).
+
 ## Consequences
 
+- Another key makes other pseudonyms: a workspace counts as a new one from then on.
 - An error of a library alone is reported without a place, with its type and code.
 - A new sentence that is worth reading in reports is added to the list by hand.
 - What the process keeps about it (what the log has said, how many went this minute) is its own: a guard of one
@@ -70,6 +98,10 @@ validation error quotes its input, a parser the text it could not read, a databa
 
 ## Rejected
 
+- **Counting in the browser**: it would count what was clicked and not what was done, and needs what the
+  browser must not get.
+- **A pseudonym for a person**: which of several people did it is what nobody needs to know.
+- **A plain hash of the workspace's id**: whoever holds a list of ids finds each again.
 - **The provider's own library**: it collects by default what must never leave (messages, lines of source,
   addresses, the machine), so each version would have to be checked for what is new.
 - **A default address, switched off**: one wrong setting away from sending to the author.

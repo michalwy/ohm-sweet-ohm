@@ -52,6 +52,7 @@ import { bookLateCost, splitLateCost, takeBackLateCost, type LateCostSplit } fro
 import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import { getReplacementCosts, type ReturnedCost } from "@/server/purchase-orders/returnedCosts";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
+import { countUse } from "@/server/telemetry/usage";
 
 /**
  * An order's status (#408): DRAFT → ORDERED → RECEIVED (every item in full), or CLOSED (ended after a
@@ -1789,6 +1790,9 @@ export async function markOrdered(input: {
 
     await applyRateToAllItems(tx, input.orderId, lockedRate);
   });
+
+  // Sent back to draft and ordered again, it is another order placed.
+  countUse("order_placed", { workspaceId: input.workspaceId, work: `${input.orderId} ${now.toISOString()}` });
 }
 
 /**
@@ -2016,7 +2020,8 @@ export async function receiveItems(input: {
   // refused item leaves no trace of the others and an overlapping receive of the same order
   // sees what this one received (#370). Its work grows with the delivery, so it has the longer
   // limit (#379).
-  return bookOnce(onceKey, async (tx) => {
+  let bookedReceiptId = "";
+  const result = await bookOnce(onceKey, async (tx) => {
     const orderPricing = await lockPurchaseOrder(tx, input.workspaceId, input.orderId);
     assertOrderReceivable(orderPricing.status);
     await lockOrderParts(tx, input.workspaceId, input.orderId);
@@ -2105,6 +2110,7 @@ export async function receiveItems(input: {
       ...input,
       partIds: receipts.flatMap(({ orderItem }) => orderItem.partId ?? [])
     });
+    bookedReceiptId = receiptId;
 
     // Additional costs (shipping, customs, etc.) are spread across the order's line
     // items proportional to lineNetValue, computed from the full ordered quantity so
@@ -2252,6 +2258,13 @@ export async function receiveItems(input: {
 
     return { overDeliveries };
   }, LARGE_TRANSACTION_OPTIONS);
+
+  // A repeat of a request that was already answered books nothing.
+  if (bookedReceiptId) {
+    countUse("order_received", { workspaceId: input.workspaceId, work: bookedReceiptId });
+  }
+
+  return result;
 }
 
 /** Writes a delivery down before it is booked (ADR 0052), and answers its id. */

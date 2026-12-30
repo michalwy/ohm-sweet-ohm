@@ -178,6 +178,7 @@
   "src/server/workspaces/actions.ts#resetWorkspaceToDemoPreset": {"0":"string","1":["|","\"parts-and-orders\"","\"parts-only\""]},
   "src/server/workspaces/actions.ts#restoreWorkspaceFromPicker": {"0":"FormData"},
   "src/server/workspaces/actions.ts#scheduleWorkspaceDeletion": {"0":"string"},
+  "src/server/workspaces/actions.ts#setWorkspaceUsageCounting": {"0":"string","1":["|","false","true"]},
   "src/server/workspaces/inventoryDefaults.ts#updateWorkspaceInventoryDefaults": {"0":{"defaultLocationId":["|","null","string"],"workspaceSlug":"string"}},
   "src/server/workspaces/orderingDefaults.ts#updateWorkspaceOrderingDefaults": {"0":{"defaultPriceEntryMode":["|","\"gross\"","\"net\""],"defaultTaxRate":["|","null","string"],"workspaceSlug":"string"}}
 }

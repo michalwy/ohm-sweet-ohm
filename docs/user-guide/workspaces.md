@@ -118,6 +118,15 @@ This action is **additive and non-destructive**: it only adds categories, attrib
 2. Navigate to **Settings → General**.
 3. Click **Load starter dictionaries**.
 
+### Counting Use
+
+Some installations count which parts of OSO are used. Where yours does, **Settings → General** has **Counting
+use** for the workspace's administrators: it lists what is counted, and **Count the use of this workspace** switches it
+off or on for the whole workspace. Switched off, nothing new is counted from that moment.
+
+It does not name anybody: the workspace stands there as a code. Reports of errors, and events that belong to no
+workspace, are not covered by the switch. If you do not see it, your installation does not count use.
+
 ### Resetting A Workspace To Demo Data
 
 If you use a workspace as a sandbox or playground, you can wipe all its domain data and replace it with a fresh demo preset in one step — without deleting and recreating the workspace.

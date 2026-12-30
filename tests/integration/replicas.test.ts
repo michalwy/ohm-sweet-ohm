@@ -15,6 +15,7 @@ import { workspacePages } from "../../src/app/workspace-pages";
 import { BROWSER_FILE } from "../../src/lib/browserErrorForm";
 import { feedbackNumber } from "../../src/server/feedback/feedbackNumber";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
+import { usageCountingCopy } from "../../src/app/usage-counting-copy";
 import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 /**
@@ -690,7 +691,10 @@ describe("an error report from a production build (#657)", () => {
   };
 
   /** Runs with a web process that reports errors to a small server, whose texts are what it reported. */
-  const withReportingWeb = async (run: (web: Web, texts: string[]) => Promise<void>) => {
+  const withReportingWeb = async (
+    run: (web: Web, texts: string[]) => Promise<void>,
+    settings: Record<string, string> = {}
+  ) => {
     const texts: string[] = [];
     const receiver = createHttpServer((request, response) => {
       const chunks: Buffer[] = [];
@@ -714,7 +718,8 @@ describe("an error report from a production build (#657)", () => {
         OSO_TELEMETRY_URL: `http://127.0.0.1:${address.port}`,
         OSO_TELEMETRY_TOKEN: "token-of-the-project",
         OSO_TELEMETRY_UNIT: "workshop",
-        OSO_FEEDBACK_ENABLED: "1"
+        OSO_FEEDBACK_ENABLED: "1",
+        ...settings
       });
       await run(web, texts);
     } finally {
@@ -818,6 +823,53 @@ describe("an error report from a production build (#657)", () => {
     for (const script of scripts) {
       assert.match(`_next/static/chunks/${script}`, BROWSER_FILE);
     }
+  });
+
+  test("a workspace has its switch, and use is counted, only where the installation counts use (#659)", async () => {
+    const { workspace, owner } = await createApiTestWorkspace("use-build");
+    const { value: token } = await createTestToken(owner.id, workspace.id, { access: "read-write" });
+    const cookie = await sessionCookie(owner.id);
+    const settingsPage = async (web: Web) => {
+      const response = await fetch(`${web.url}/w/${workspace.slug}/settings/general`, { headers: { cookie } });
+      const text = await response.text();
+
+      assert.equal(response.status, 200, text);
+      return text;
+    };
+    const createDesign = async (web: Web, name: string) => {
+      const response = await fetch(`${web.url}/api/v1/designs`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+
+      assert.ok(response.ok, await response.text());
+    };
+
+    await withReportingWeb(async (web, texts) => {
+      assert.ok(!(await settingsPage(web)).includes(usageCountingCopy.title));
+      await createDesign(web, "Not counted");
+      await sleep(500);
+      assert.deepEqual(texts, []);
+    });
+
+    await withReportingWeb(
+      async (web, texts) => {
+        const page = await settingsPage(web);
+
+        assert.ok(page.includes(usageCountingCopy.title));
+        assert.ok(page.includes(usageCountingCopy.switchLabel));
+        await createDesign(web, "Counted VALUE-OF-THE-CALL");
+        await waitFor("the event", () => texts.length > 0, 10_000);
+
+        const [event] = (JSON.parse(texts[0]) as { batch: { event: string; properties: Record<string, unknown> }[] }).batch;
+
+        assert.equal(event.event, "design_created");
+        assert.equal(event.properties.surface, "api");
+        assert.ok(!texts[0].includes("VALUE-OF-THE-CALL") && !texts[0].includes(workspace.id));
+      },
+      { OSO_TELEMETRY: "all", OSO_TELEMETRY_KEY: "a-key-for-the-tests-of-counted-use-0123456789" }
+    );
   });
 });
 

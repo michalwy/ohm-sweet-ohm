@@ -33,6 +33,7 @@ import {
   getListPageSize,
   type ListPage
 } from "@/server/pagination";
+import { countUse } from "@/server/telemetry/usage";
 
 export type ShoppingListItem = {
   id: string;
@@ -641,7 +642,7 @@ export async function removeShoppingListItem(input: {
   });
 }
 
-export async function convertShoppingListToOrder(input: {
+type ConvertShoppingListInput = {
   workspaceId: string;
   listId: string;
   selectedItemIds: string[];
@@ -649,7 +650,21 @@ export async function convertShoppingListToOrder(input: {
   existingOrderId?: string | null;
   /** Who creates the order, when a new one is made. */
   createdByUserId?: string | null;
-}) {
+};
+
+export async function convertShoppingListToOrder(input: ConvertShoppingListInput) {
+  const order = await convertListItems(input);
+
+  // An item is converted once, so the items name the conversion.
+  countUse("shopping_list_converted", {
+    workspaceId: input.workspaceId,
+    work: [...input.selectedItemIds].sort().join(" ")
+  });
+
+  return order;
+}
+
+async function convertListItems(input: ConvertShoppingListInput) {
   if (input.selectedItemIds.length === 0) {
     throw new Error("no-items-selected");
   }

@@ -248,7 +248,7 @@ OSO_TELEMETRY_UNIT=workshop
 
 | Setting | Meaning |
 | --- | --- |
-| `OSO_TELEMETRY` | `off` (the default) or `errors`. |
+| `OSO_TELEMETRY` | `off` (the default), `errors`, or `all`: errors and [counted use](#counted-use). |
 | `OSO_TELEMETRY_URL` | The address of your error tracker, without the path of an endpoint. Reports go there and nowhere else. |
 | `OSO_TELEMETRY_TOKEN` | The token of your project there, which every report carries. |
 | `OSO_TELEMETRY_UNIT` | A name for this installation, to tell several apart: letters, digits, `_` and `-`. Left out, it is `unnamed`. |
@@ -276,6 +276,34 @@ in the browser. The places are those of the built scripts, not of OSO's source.
 **It never gets in the way.** A report is sent in the background. One that cannot be sent is lost, and the
 log says so once (`telemetry-not-sent`). With a wrong setting OSO runs as usual, reports nothing, and names the
 setting in its log (`setting-ignored`).
+
+### Counted Use
+
+If you run OSO for several workspaces, you can also count which parts of it are used. This too is **off by
+default**. Add to the settings above:
+
+```bash
+OSO_TELEMETRY=all
+OSO_TELEMETRY_KEY=a-long-random-secret
+```
+
+`OSO_TELEMETRY_KEY` is a secret of at least 32 characters, for example from `openssl rand -hex 32`. OSO makes a
+code from it and each workspace, which stands in the events in place of the workspace. Keep the key as it is: with
+another one, every workspace counts as a new one. Without a key, nothing is sent, errors included.
+
+**What is counted**, once it is done: a workspace is created, somebody is invited or joins, a part is created
+(by hand or from which supplier's data), stock is added by hand, a stock-take is posted, a shopping list becomes
+an order, an order is placed, a delivery is received, a design is created, a build is started or completed,
+feedback is sent.
+
+**What an event holds:** which of these it was, whether it was done in the app, through MCP or through the REST
+API, the workspace's code, the time, the name of your installation and OSO's version. It does not name anybody, and it does
+not say who in the workspace did it or what it was about. It is not anonymous: a workspace is often one person.
+
+**Each workspace can say no.** Its administrators find the switch in **Settings → General**, which is there only
+where use is counted. It is on at the start; tell the people in your workspaces about it. Switched off, new events stop at once;
+what was sent before stays where you sent it. The switch does not cover errors, nor feedback sent from outside
+a workspace.
 
 ## Everyday Management
 

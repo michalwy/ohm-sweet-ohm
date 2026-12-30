@@ -12,6 +12,7 @@ import {
 } from "@/server/access-control/permissions";
 import { prisma, workspaceDb } from "@/server/db/prisma";
 import { ensureDefaultUnitsForWorkspace } from "@/server/units/defaultUnits";
+import { countUse } from "@/server/telemetry/usage";
 
 type CreateWorkspaceInput = {
   /** The workspace's id, made by the caller: the transaction acts for it before its row exists. */
@@ -93,11 +94,15 @@ export async function createOwnedWorkspace(
 ) {
   const id = newWorkspaceId();
 
-  return workspaceDb(id).$transaction(async (tx) => {
+  const workspace = await workspaceDb(id).$transaction(async (tx) => {
     await first?.(tx);
 
     return createOwnedWorkspaceTx(tx, { ...input, id });
   });
+
+  countUse("workspace_created", { workspaceId: id, work: id });
+
+  return workspace;
 }
 
 async function createOwnedWorkspaceTx(

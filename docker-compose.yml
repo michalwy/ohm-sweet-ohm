@@ -17,6 +17,7 @@ services:
       OSO_TELEMETRY_URL: ${OSO_TELEMETRY_URL:-}
       OSO_TELEMETRY_TOKEN: ${OSO_TELEMETRY_TOKEN:-}
       OSO_TELEMETRY_UNIT: ${OSO_TELEMETRY_UNIT:-}
+      OSO_TELEMETRY_KEY: ${OSO_TELEMETRY_KEY:-}
       NEXT_TELEMETRY_DISABLED: "1"
     depends_on:
       db:
@@ -50,6 +51,7 @@ services:
       OSO_TELEMETRY_URL: ${OSO_TELEMETRY_URL:-}
       OSO_TELEMETRY_TOKEN: ${OSO_TELEMETRY_TOKEN:-}
       OSO_TELEMETRY_UNIT: ${OSO_TELEMETRY_UNIT:-}
+      OSO_TELEMETRY_KEY: ${OSO_TELEMETRY_KEY:-}
     depends_on:
       db:
         condition: service_healthy

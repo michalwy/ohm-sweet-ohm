@@ -1233,6 +1233,10 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
     ),
     loadStarterDictionaries: probe(workspaceActions.loadStarterDictionaries, (_c, workspaceSlug) => [
       workspaceSlug
+    ]),
+    setWorkspaceUsageCounting: probe(workspaceActions.setWorkspaceUsageCounting, (_c, workspaceSlug) => [
+      workspaceSlug,
+      false
     ])
   },
   "src/server/workspaces/inventoryDefaults.ts": {

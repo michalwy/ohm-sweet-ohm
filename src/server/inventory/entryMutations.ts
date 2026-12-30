@@ -40,6 +40,7 @@ import {
   getListPageSize,
   type ListPage
 } from "@/server/pagination";
+import { countUse } from "@/server/telemetry/usage";
 
 export type InventoryEntryType = "RECEIPT" | "ISSUE" | "TRANSFER" | "ADJUSTMENT";
 
@@ -101,7 +102,16 @@ export type CreateInventoryEntryInput = {
 };
 
 export async function createInventoryEntry(input: CreateInventoryEntryInput) {
-  return workspaceDb(input.workspaceId).$transaction((tx) => createInventoryEntryWithinTx(tx, input));
+  const entry = await workspaceDb(input.workspaceId).$transaction((tx) => createInventoryEntryWithinTx(tx, input));
+
+  countStockAdded(input.workspaceId, entry.id, input.entryType);
+
+  return entry;
+}
+
+/** Counts stock that somebody put in by hand (#659); call it once the movement is kept. */
+export function countStockAdded(workspaceId: string, entryId: string, entryType: InventoryEntryType) {
+  if (entryType === "RECEIPT") countUse("stock_added", { workspaceId, work: entryId });
 }
 
 /**

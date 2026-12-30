@@ -353,7 +353,7 @@ export async function createPartFromSupplierForActor(
         }
       : null;
 
-  const { id } = await createPartForActor(actor, { ...newPart, supplierMatching });
+  const { id } = await createPartForActor(actor, { ...newPart, supplierMatching, supplier: provider });
 
   return { partId: id, provider, part, warnings };
 }

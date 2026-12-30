@@ -6,6 +6,7 @@ import {
   getCurrentWorkspaceContextBySlug
 } from "@/server/auth/currentContext";
 import { actorHasPermission } from "@/server/access-control/actor";
+import { getUsageCounting } from "@/server/telemetry/usage";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,7 @@ export default async function GeneralSettingsPage({ params }: GeneralPageProps) 
       canArchive={canArchive}
       canReset={canArchive}
       canLoadStarterDictionaries={canArchive}
+      usageCounting={canArchive ? await getUsageCounting(context.workspace.id) : null}
       workspaceName={context.workspace.name}
       workspaceSlug={workspaceSlug}
     />

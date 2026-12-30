@@ -35,6 +35,7 @@ import {
 import { notifyNewFeedback } from "./feedbackNotify";
 import { feedbackNumber, parseFeedbackNumber } from "./feedbackNumber";
 import { requireFeedbackEnabled } from "./feedbackSetting";
+import { countUse } from "@/server/telemetry/usage";
 
 /**
  * In-app feedback (#325): saving a report from anyone, signed in or not, and reading and triaging
@@ -175,6 +176,7 @@ export async function submitFeedback(input: SubmitFeedbackInput): Promise<SentFe
 
   // Fire and forget (#326): not awaited, never throws, so it cannot fail or slow the report.
   void notifyNewFeedback();
+  countUse("feedback_sent", { workspaceId: workspace?.id ?? null, work: id });
 
   const number = feedbackNumber(id);
 

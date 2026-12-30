@@ -1,6 +1,6 @@
 /**
- * Whether this installation reports its unexpected errors, and where to (#657, ADR 0054): settings of the
- * installation's configuration, off by default.
+ * Whether this installation reports its unexpected errors and counts use, and where to (#657, #659, ADR
+ * 0054): settings of the installation's configuration, off by default.
  *
  * **There is no default address, and none may ever stand here**: an installation sends only where the person
  * who runs it says. `tests/unit/telemetryOff.test.ts` holds that.
@@ -9,7 +9,7 @@
  * Pure, so unit tests can load it.
  */
 
-/** `off` (the default) or `errors`. */
+/** `off` (the default), `errors`, or `all`: errors and counted use. */
 export const TELEMETRY_SETTING = "OSO_TELEMETRY";
 /** The address of the error tracker, without a path to an endpoint. */
 export const TELEMETRY_URL_SETTING = "OSO_TELEMETRY_URL";
@@ -17,6 +17,11 @@ export const TELEMETRY_URL_SETTING = "OSO_TELEMETRY_URL";
 export const TELEMETRY_TOKEN_SETTING = "OSO_TELEMETRY_TOKEN";
 /** A name for this installation, which stands on everything it sends. */
 export const TELEMETRY_UNIT_SETTING = "OSO_TELEMETRY_UNIT";
+
+/** The secret key that turns a workspace into a pseudonym; asked for only with `all`. */
+export const TELEMETRY_KEY_SETTING = "OSO_TELEMETRY_KEY";
+
+const MIN_KEY_LENGTH = 32;
 
 /** The name of an installation that was given none. */
 export const UNNAMED_UNIT = "unnamed";
@@ -26,6 +31,8 @@ export type TelemetrySettings = {
   url: string;
   token: string;
   unit: string;
+  /** The key for pseudonyms where use is counted; null where only errors are reported. */
+  key: string | null;
 };
 
 export type TelemetryReading = {
@@ -46,8 +53,8 @@ export function readTelemetrySettings(env: Readonly<Record<string, string | unde
     return OFF;
   }
 
-  if (mode !== "errors") {
-    return wrong(TELEMETRY_SETTING, "It must be off or errors.");
+  if (mode !== "errors" && mode !== "all") {
+    return wrong(TELEMETRY_SETTING, "It must be off, errors or all.");
   }
 
   const url = readAddress(value(TELEMETRY_URL_SETTING));
@@ -71,7 +78,13 @@ export function readTelemetrySettings(env: Readonly<Record<string, string | unde
     return wrong(TELEMETRY_UNIT_SETTING, "It may have letters, digits, _ and -, at most 60 characters.");
   }
 
-  return { settings: { url, token, unit }, problem: null };
+  const key = mode === "all" ? value(TELEMETRY_KEY_SETTING) : null;
+
+  if (key !== null && key.length < MIN_KEY_LENGTH) {
+    return wrong(TELEMETRY_KEY_SETTING, `With all, it must be a secret of at least ${MIN_KEY_LENGTH} characters.`);
+  }
+
+  return { settings: { url, token, unit, key }, problem: null };
 }
 
 function readAddress(text: string): string | null {

@@ -1,7 +1,7 @@
 # Telemetry
 
-Reports of unexpected errors, of the server and of signed-in people's browsers, to an address the
-installation configures (#657, #658). The decision and its reasons:
+Reports of unexpected errors, of the server and of signed-in people's browsers, and counted use, to an
+address the installation configures (#657, #658, #659). The decision and its reasons:
 [ADR 0054](../decisions/0054-telemetry.md). The code: `src/server/telemetry/`.
 
 - **An installation that somebody runs themselves never sends anything to us** (the owner, 2026-12-25). No
@@ -24,6 +24,14 @@ installation configures (#657, #658). The decision and its reasons:
 - **A message is reported only from the list in `knownMessages.ts`**, which takes only sentences written out
   whole in the code that throws them.
 - **A new page goes into `PAGE_ROUTES`** (`src/lib/pageRoutes.ts`), unless `workspacePages` has it.
-- The code must stay loadable by the worker and by unit tests: no Prisma and no `server-only` in it (`browserErrors.ts` is
-  the web process's alone).
+- **A new way to change something needs its line in `src/server/telemetry/usageCoverage.ts`**: the events it
+  counts or why none; `tests/integration/usage-coverage.test.ts` fails without it. The issue of a feature
+  says which.
+- **`countUse(event, …)` goes behind the `await` of the transaction**, never in it, and not for a repeated request
+  or a preview. It takes the workspace, never the person.
+- **A new event or property is the owner's decision**, as is each change of the list (`usageEvents.ts`): words of
+  closed lists only. It needs its sentence in `usageEventCopy`, which the settings page shows, and its line in
+  the Deployment guide.
+- The code must stay loadable by the worker and by unit tests: no Prisma and no `server-only` in it (`browserErrors.ts` and
+  `usage.ts` are the web process's alone).
 - Never say of it that it is anonymous.
