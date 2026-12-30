@@ -5,6 +5,7 @@ import { flexRender, type Table } from "@tanstack/react-table";
 
 import { MEASURED_QUANTITY_CELL_CLASS } from "@/app/list-column-align";
 import type { ListColumnDefinition } from "@/app/list-table-config";
+import { isRowOpenKey } from "@/app/list-table-keys";
 import { InfiniteListViewport } from "@/app/infinite-list";
 import {
   ListTableHeaderCell,
@@ -202,7 +203,7 @@ export function ListTable<TData extends { id: string }>({
                   onKeyDown={
                     onRowClick
                       ? (event) => {
-                          if (event.key === "Enter" || event.key === " ") {
+                          if (isRowOpenKey(event)) {
                             event.preventDefault();
                             onRowClick(rowData);
                           }
