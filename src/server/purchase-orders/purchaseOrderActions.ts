@@ -427,11 +427,19 @@ export async function deleteAdditionalCostForWorkspace(input: {
 export async function markOrderedForWorkspace(input: {
   workspaceSlug: string;
   orderId: string;
+  /** An ISO instant; left out when the window's order date was not touched: now (#787). */
+  orderedAt?: string | null;
   timeZone?: string | null;
 }): Promise<PurchaseOrderActionResult<null>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
-    await markOrdered({ workspaceId: context.workspace.id, orderId: input.orderId, timeZone: input.timeZone });
+    await markOrdered({
+      workspaceId: context.workspace.id,
+      orderId: input.orderId,
+      orderedAt:
+        input.orderedAt === undefined ? undefined : input.orderedAt === null ? null : new Date(input.orderedAt),
+      timeZone: input.timeZone
+    });
     return success(null);
   } catch (error) {
     return failure(error);

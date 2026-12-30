@@ -345,7 +345,12 @@ export const deleteAdditionalCostImplementation = implementOperation(
 export const markPurchaseOrderOrderedImplementation = implementOperation(
   markPurchaseOrderOrderedOperation,
   async (actor, input) => {
-    await markOrdered({ workspaceId: actor.workspace.id, orderId: input.orderId, timeZone: input.timeZone });
+    await markOrdered({
+      workspaceId: actor.workspace.id,
+      orderId: input.orderId,
+      orderedAt: input.orderedAt === undefined ? undefined : new Date(input.orderedAt),
+      timeZone: input.timeZone
+    });
 
     return readPurchaseOrder(actor, input.orderId);
   }

@@ -17,7 +17,7 @@ received item becomes a **Receipt** stock movement at a storage location, carryi
    `get_purchase_order`: its items, how many of each were ordered and how many are already received.
 3. Only an ordered order can be received. If the order is still a draft, tell the user: it is marked
    as ordered (`mark_purchase_order_ordered`) when it was submitted to the supplier, which records
-   the order date. Do that only when the user confirms.
+   the order date (send `orderedAt` for an earlier one). Do that only when the user confirms.
 4. Ask what arrived, unless the user already said: everything, or which items and how many.
    Partial deliveries are fine; the rest can be received later.
 5. Choose a destination location for each part item: the part's default location

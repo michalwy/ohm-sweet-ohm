@@ -154,7 +154,8 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    (#691): not the enum's values, the `format`, a numeric bound or a `pattern` again, nor what the
    field's name says (`"From list_attributes."` on `attributeId`, not "The attribute's id, from …").
    A description that only repeats the field's name (`"Build id."` on `buildId`) stays in zod and is
-   left out of `tools/list` (`src/server/mcp/nameEchoes.ts`). Never shorten away an error code, a
+   left out of `tools/list` (`src/server/mcp/nameEchoes.ts`), and a nullable plain value is written there
+   as `"type": [..., "null"]` (`nullableTypes.ts`, #787), both without anything to do in the operation. Never shorten away an error code, a
    condition or where a value comes from.
    **A list tool's page is 15 items over MCP when the call names no `pageSize`** (`listPageSize.ts`),
    50 over REST and in the app: a model reads it, and Claude Code moves a text result over 50,000

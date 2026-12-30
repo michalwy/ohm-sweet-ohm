@@ -495,9 +495,13 @@ export const deleteAdditionalCostOperation = defineOperation({
 export const markPurchaseOrderOrderedOperation = defineOperation({
   name: "mark_purchase_order_ordered",
   description:
-    "Mark a draft purchase order with at least one item as ordered, today: its parts move from planned to on order, and prices are converted to the primary currency at today's rate. Fails with exchange-rate-unavailable (details: from, to, date) when no rate is known; save one with save_exchange_rate and retry.",
+    "Mark a draft purchase order with at least one item as ordered: its parts move from planned to on order, and prices are converted to the primary currency at the order day's rate. Fails with exchange-rate-unavailable (details: from, to, date) when no rate is known; save one with save_exchange_rate and retry.",
   permission: "purchase-orders:write",
-  input: z.object({ orderId: orderIdSchema, timeZone: timeZoneSchema }),
+  input: z.object({
+    orderId: orderIdSchema,
+    orderedAt: z.iso.datetime().optional().describe("When it was placed; now if left out."),
+    timeZone: timeZoneSchema.describe("Your IANA time zone, e.g. Europe/Warsaw: the order day is the one there. UTC if left out.")
+  }),
   output: purchaseOrderSchema
 });
 

@@ -121,13 +121,14 @@ OSO stores both net and gross amounts for every line and additional cost, and ke
 **Exchange rates** — when the order currency differs from your primary currency:
 
 - The order's primary-currency totals use the rate of the day it is ordered (today's while it is a draft). They are an estimate: the detail panel shows the **Estimated rate** it is based on, with where it came from (ECB or manual) and its day.
-- The day it is ordered is your calendar day when you click **Mark as ordered**, in your time zone. The order keeps that day: items and additional costs added or repriced later use the same day's rate, even when your day and the UTC day differ. Moving the order date to another day makes that day the order's rate day and converts the order's figures again at its rate. Saving the order without touching the date, or changing only the time within the same day, keeps the rate day and converts nothing. The day is judged in your time zone in the order dialog, and in UTC through the API and MCP.
+- The day it is ordered is the calendar day of the order date you give in **Mark as ordered** (now, unless you change it), in your time zone. The order keeps that day: items and additional costs added or repriced later use the same day's rate, even when your day and the UTC day differ. Moving the order date to another day makes that day the order's rate day and converts the order's figures again at its rate. Saving the order without touching the date, or changing only the time within the same day, keeps the rate day and converts nothing. The day is judged in your time zone in the order dialog, and in UTC through the API and MCP.
 - When the order's tax rate changes on a day for which no exchange rate can be found, the primary-currency gross figures are the primary-currency net figures plus the new tax. Where the gross price is the one that stays (see *Changing the tax rate* below), the net figures are the gross ones less the new tax.
 - Every receipt names the order item it received: the part's movement history shows the order in its **Source** column as a link, and the [stock integrity report](inventory.md#stock-integrity) compares each item's received quantity with its receipts.
 - What a receipt costs in the primary currency, and so the **Avg. cost**, uses the rate of the day you **receive** it. The receipt keeps that rate, its day and its source; the part's movement history shows them in the **Exchange rate** column.
 - In the receive dialog you can type the rate for that receipt (for example the one on your card statement). It is used for that receipt only and shown as *manual*.
 - Rates come from the European Central Bank's reference rates. On a weekend or holiday the last published rate is used. A rate you save yourself (when OSO asks for one) is your workspace's own and wins over the ECB rate for that day; other workspaces do not see it.
 - If no rate can be had (the rate service does not answer), OSO asks you for one instead of receiving without a cost; nothing is received until you give it.
+- A draft does without a rate: when none can be had for today, its prices and additional costs are saved in the order's currency only. **Mark as ordered** works out the primary-currency amounts at the order day's rate, and asks you for that day's rate when there is none.
 
 **Prices below one cent** — unit prices, the unit costs a receipt records and average costs are kept with 4 decimal places and shown with as many as they need between 2 and 4 (0.50, 0.125, 0.0042). A price with more decimals is rounded to 4 when saved. Line values, order totals, additional costs and stock values are kept and shown with 2. The gross unit cost of a receipt is the gross unit price you typed or, for a net price, worked out from the unit price and the tax rate, so 0.0012 net at 23 % is 0.0015 gross, even though the line's gross value is rounded to cents.
 
@@ -173,7 +174,7 @@ A purchase order can carry one or more named additional costs — shipping, cust
 - **A line without a price takes no share** of the additional costs; its receipt takes the part's current average cost, as any receipt without a cost does. When an order has additional costs and no priced line at all, the receive dialog says before you post that those costs will not reach the cost of the received stock.
 - The allocation is computed from the order's current items and costs, not from what has been received so far, so the per-unit figure stays the same across multiple partial receive sessions.
 - A unit cost is kept to four decimals, so a received order can book a few cents more or less than its total when its costs do not divide evenly over its pieces.
-- **In another currency.** Choose the currency next to the amount when an invoice is not in the order's. OSO converts it at the rate of the day you enter it and keeps that rate; the list shows the amount as you entered it, the rate and its day, and the totals count it in the order's currency. When no rate is known, OSO asks you for one.
+- **In another currency.** Choose the currency next to the amount when an invoice is not in the order's. OSO converts it at the rate of the day you enter it and keeps that rate; the list shows the amount as you entered it, the rate and its day, and the totals count it in the order's currency. When no rate is known, OSO asks you for one, also while the order is a draft.
 - Once any item on the order has been received, the costs entered until then are locked and can no longer be edited or removed (`additional-costs-locked-after-receive`), and so are the order's items and prices (see [Once anything is received](#once-anything-is-received)). Nothing they are spread over can change any more, so every receipt of the order carries the same share: an order received in full books the costs it shows (lines without a price aside, and to within the rounding of unit costs, above). A cost change made at the same moment as a receive runs before or after it, never alongside. A cost that comes later is [added separately](#a-cost-that-comes-after-the-delivery).
 - **An order closed short books its additional costs only for what was received.** Each unit received carries its line's share worked out over the *ordered* quantity, so the share of units never delivered is not booked into any part's cost. Example: 10 × 1.00 plus 20.00 shipping; 4 are received, at 3.00 each (1.00 + 2.00 of shipping), and the order is closed: 12.00 is booked into stock, 24.00 was paid. Stock is not re-valued when the order is closed, because some of it may already have been used.
 
@@ -250,11 +251,25 @@ Click **Add multiple items** (next to **Add item** in the detail panel, visible 
 
 ### Marking An Order As Ordered
 
-When you have submitted the order to the supplier, click **Mark as ordered** in the detail panel. This records the order date and advances the status to **Ordered**.
+When you have submitted the order to the supplier, click **Mark as ordered** in the detail panel. The window asks for the order date, filled in with now; change it when the order was placed earlier (see [Entering Past Purchases](#entering-past-purchases)). The status advances to **Ordered**.
 
 An ordered order always has an order date, and it cannot be in the future. The order dialog shows it in your local time. You can move it to an earlier day (orders are often recorded after they were placed); clearing it is refused (*order date required*), and so is a later day (*invalid order date in future*), allowing for time zones ahead of UTC.
 
 Until anything on it is received, you can still add, edit, or remove items on an ordered order, and change its prices. Each change moves the **On order** column in the parts list by exactly that much: adding an item raises it, a lower quantity lowers it, and removing an item takes its quantity out. An item that came from a shopping list goes back to counting as **Planned** when you remove it, since the shopping list item still exists.
+
+### Entering Past Purchases
+
+To enter the invoices of past months or years, give each order the day it was really placed:
+
+1. Create the order and add its items and additional costs as usual. In a foreign currency this works also when there is no exchange rate for today.
+2. Click **Mark as ordered** and set the order date to the day on the invoice.
+
+The order then stands on that day in the order list and in the part's purchase history, and its amounts in your primary currency are worked out at that day's exchange rate. When there is no rate for that day, OSO asks you for it, naming the day.
+
+- The date can be any earlier day, but not a later one than today.
+- A generated order number carries the year in which you enter the order. Type another number when you create the order if you want the year of the purchase.
+- An additional cost in **another currency than the order's** still needs a rate for today while the order is a draft, because its amount is shown in the order's currency. Add such a cost after marking the order as ordered.
+- Through the REST API and MCP, send the date as `orderedAt` (`2024-03-05T12:00:00Z`) when marking the order as ordered, with your `timeZone` if the day should be judged there and not in UTC.
 
 ### Once Anything Is Received
 
