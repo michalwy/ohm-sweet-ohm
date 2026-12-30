@@ -59,6 +59,27 @@ function isObject(value: unknown): value is JsonObject {
 }
 
 /**
+ * A schema with `"type": ["string", "null"]` written out as the `anyOf` it stands for (#787), so that
+ * both ways to write a nullable value compare as one. An `enum` without null does not accept null, so
+ * such a schema stays as it is and is reported.
+ */
+function withNullBranches(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(withNullBranches);
+  if (!isObject(node)) return node;
+
+  const { type, description, ...rest } = node;
+  const values = rest.enum;
+
+  if (Array.isArray(type) && type.length === 2 && type[1] === "null" && !(Array.isArray(values) && !values.includes(null))) {
+    const value = { type: type[0], ...rest, ...(Array.isArray(values) ? { enum: values.filter((entry) => entry !== null) } : {}) };
+
+    return { ...(description ? { description } : {}), anyOf: [value, { type: "null" }] };
+  }
+
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, withNullBranches(value)]));
+}
+
+/**
  * Where a schema says something the full schema does not, as JSON Pointers with what differs. A
  * keyword left out is fine, because the schema then accepts more; a description is text for people.
  */
@@ -107,12 +128,22 @@ describe("MCP tool output schemas (#773)", async () => {
       assert.ok(operation, `${tool.name} is an operation`);
       assert.ok(tool.outputSchema, `${tool.name} has an output schema`);
 
-      return findStricterPlaces(tool.outputSchema, getOperationJsonSchemas(operation).output).map(
-        (place) => `${tool.name}#${place}`
-      );
+      return findStricterPlaces(
+        withNullBranches(tool.outputSchema),
+        withNullBranches(getOperationJsonSchemas(operation).output)
+      ).map((place) => `${tool.name}#${place}`);
     });
 
     assert.deepEqual(problems, []);
+  });
+
+  test("a nullable value written as two types accepts what its full schema accepts, or is caught (#787)", () => {
+    const full = { state: { anyOf: [{ type: "string", enum: ["A", "B"] }, { type: "null" }] } };
+    const written = (values: unknown[]) => withNullBranches({ state: { type: ["string", "null"], enum: values } });
+
+    assert.deepEqual(findStricterPlaces(written(["A", "B", null]), full), []);
+    assert.notDeepEqual(findStricterPlaces(written(["A", null]), full), []);
+    assert.notDeepEqual(findStricterPlaces(written(["A", "B"]), full), [], "an enum without null refuses null");
   });
 
   test("a schema that says something else is caught, one that says less is not", () => {

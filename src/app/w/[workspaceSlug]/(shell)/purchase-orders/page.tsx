@@ -66,7 +66,7 @@ const copy = {
   statusCancelled: "Cancelled",
   markOrdered: "Mark as ordered",
   markOrderedConfirmTitle: "Mark as ordered?",
-  markOrderedConfirmBody: "This will record the order date. You can still edit items after marking as ordered.",
+  markOrderedConfirmBody: "For an order placed earlier, set the date it was placed. Prices in another currency are converted at that day's exchange rate. You can still edit items after marking as ordered.",
   confirm: "Confirm",
   receiveItems: "Receive items",
   receiveItemsTitle: "Receive items",

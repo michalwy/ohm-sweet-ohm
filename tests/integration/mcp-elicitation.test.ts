@@ -833,7 +833,7 @@ describe("MCP elicitation (#357)", () => {
       const currency = randomCurrency();
       const part = await seedPart(context.workspace.id);
       const supplier = await seedSupplier(context.workspace.id, currency);
-      // Pricing a draft line needs the rate too: the setup's client gives it, for those calls only.
+      // A draft line is priced without a rate (#787); marking the order is what asks for it.
       const client = await connect(context.token, { revision: "2026-07-28", answer: accept({ rate: 0.5 }) });
       const orderId = await draftOrder(client, supplier.id, part.id);
 

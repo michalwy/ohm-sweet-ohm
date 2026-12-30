@@ -68,6 +68,7 @@ import {
   withMcpPageSizeDescription
 } from "@/server/mcp/listPageSize";
 import { withoutNameEchoes } from "@/server/mcp/nameEchoes";
+import { withNullableTypes } from "@/server/mcp/nullableTypes";
 import { compactOutputSchema } from "@/server/mcp/sharedShapes";
 import {
   MCP_APP_MIME_TYPE,
@@ -540,6 +541,11 @@ function describeTool(tool: McpTool): Tool {
   return described;
 }
 
+/** The same schema in fewer characters: every conversation pays for the tool list (#347). */
+function withShortText(schema: Parameters<typeof withoutRedundantKeywords>[0]) {
+  return withNullableTypes(withoutNameEchoes(withoutRedundantKeywords(schema)));
+}
+
 function buildToolDescription(tool: McpTool): Tool {
   const { operation } = tool.implementation;
   const schemas = getOperationJsonSchemas(operation);
@@ -555,15 +561,11 @@ function buildToolDescription(tool: McpTool): Tool {
     name: operation.name,
     title: tool.title,
     description,
-    inputSchema: withoutNameEchoes(
-      withoutRedundantKeywords(
-        tool.implementation.actsIn === "workspace" ? withWorkspaceArgument(inputSchema) : inputSchema
-      )
+    inputSchema: withShortText(
+      tool.implementation.actsIn === "workspace" ? withWorkspaceArgument(inputSchema) : inputSchema
     ) as Tool["inputSchema"],
-    outputSchema: withoutNameEchoes(
-      withoutRedundantKeywords(
-        withoutClosedObjects(compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema)
-      )
+    outputSchema: withShortText(
+      withoutClosedObjects(compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema)
     ) as Tool["outputSchema"],
     annotations: toAnnotations(tool.behavior),
     ...(tool.view ? { _meta: viewToolMeta(getMcpAppView(tool.view)) } : {})

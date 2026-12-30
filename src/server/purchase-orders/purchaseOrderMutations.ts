@@ -1627,7 +1627,10 @@ export async function addAdditionalCost(input: { workspaceId: string; orderId: s
 
   return workspaceDb(workspaceId).$transaction(async (tx) => {
     if (!isLate) {
-      await lockAdditionalCostsForChange(tx, workspaceId, orderId, order, { received: CONCURRENT_CHANGE_TRY_AGAIN });
+      const locked = await lockAdditionalCostsForChange(tx, workspaceId, orderId, order, {
+        received: CONCURRENT_CHANGE_TRY_AGAIN
+      });
+      assertRateNotMissing(locked, rates.toPrimary);
       const cost = await tx.purchaseOrderAdditionalCost.create({ data: { purchaseOrderId: orderId, ...data } });
       await recomputeOrderTotalsFromItems(tx, orderId);
       return cost;
@@ -1673,7 +1676,8 @@ export async function updateAdditionalCost(
   });
 
   await workspaceDb(workspaceId).$transaction(async (tx) => {
-    await lockAdditionalCostsForChange(tx, workspaceId, orderId, order, { costId });
+    const locked = await lockAdditionalCostsForChange(tx, workspaceId, orderId, order, { costId });
+    assertRateNotMissing(locked, rates.toPrimary);
     // An unchanged net amount at an unchanged rate keeps the gross one, which may have been typed
     // (#607). On a gross order the gross one stays whatever the rate, unless an amount is sent (#746).
     const current = await tx.purchaseOrderAdditionalCost.findUniqueOrThrow({ where: { id: costId } });
@@ -1728,9 +1732,13 @@ export async function deleteAdditionalCost(input: {
 export async function markOrdered(input: {
   workspaceId: string;
   orderId: string;
-  /** The user's time zone: its calendar day is the order's day, whose rate prices it (#411). */
+  /** When it was placed, for an order entered afterwards (#787); now when left out. */
+  orderedAt?: Date | null;
+  /** The user's time zone: the calendar day there is the order's day, whose rate prices it (#411). */
   timeZone?: string | null;
 }) {
+  const now = new Date();
+  const orderedAt = input.orderedAt === undefined ? now : assertOrderDate(input.orderedAt);
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
 
   if (order.status !== "DRAFT") {
@@ -1746,10 +1754,9 @@ export async function markOrdered(input: {
   }
 
   const primaryCurrency = await getWorkspacePrimaryCurrency(input.workspaceId);
-  const now = new Date();
   // Resolved before the transaction: it may call the exchange rate service.
   // The order's rate day: its order day as the user sees it, kept for every later edit (#501).
-  const rateDay = calendarDay(now, input.timeZone);
+  const rateDay = calendarDay(orderedAt, input.timeZone);
   const rate = await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, rateDay, false);
 
   await workspaceDb(input.workspaceId).$transaction(async (tx) => {
@@ -1774,7 +1781,7 @@ export async function markOrdered(input: {
 
     await tx.purchaseOrder.update({
       where: { id: input.orderId },
-      data: { status: "ORDERED", orderedAt: now, rateDay: dayToDate(rateDay) }
+      data: { status: "ORDERED", orderedAt, rateDay: dayToDate(rateDay) }
     });
 
     const deltaByPartId = sumQtyByPartId(lockedItems.filter((i) => i.partId !== null));
@@ -1836,10 +1843,7 @@ export async function addOrderItems(input: {
     where: { purchaseOrderId: input.orderId, partId: { in: partIds }, unitPrice: { not: null } },
     select: { id: true }
   });
-  const primaryCurrency = needsRate ? await getWorkspacePrimaryCurrency(input.workspaceId) : null;
-  const primaryRate = primaryCurrency
-    ? await resolvePrimaryRate(input.workspaceId, order.currency, primaryCurrency, orderRateDay(order), false)
-    : null;
+  const orderRate = needsRate ? await resolveOrderRate(input.workspaceId, order) : null;
 
   await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // Under the order's lock, so the items and the quantities they move follow the order as it is
@@ -1873,9 +1877,10 @@ export async function addOrderItems(input: {
         let figures: Partial<LineFigures> = {};
         if (item.unitPrice) {
           const inOrderCurrency = (item.currency ?? locked.currency) === locked.currency;
-          if (inOrderCurrency && (!primaryRate || !sameRateDay)) {
+          if (inOrderCurrency) {
             // Priced after the rate was looked up, or the order was marked as ordered meanwhile.
-            throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
+            if (!orderRate || !sameRateDay) throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
+            assertRateNotMissing(locked, orderRate.rate);
           }
           const effectiveTaxRate = item.taxRate ?? locked.taxRate ?? NO_TAX;
           // From the price as it was typed, gross or net (#607).
@@ -1884,7 +1889,7 @@ export async function addOrderItems(input: {
             { basis: typedGross ? "gross" : "net", unit: typedGross ?? item.unitPrice, lineTotal: null },
             newQuantity,
             effectiveTaxRate,
-            inOrderCurrency ? primaryRate : null
+            inOrderCurrency && orderRate ? orderRate.rate : null
           );
         }
         await tx.purchaseOrderItem.update({
@@ -2831,24 +2836,34 @@ function orderRateDay(order: { orderedAt: Date | null; rateDay?: Date | null }):
 
 /** The rate an item is priced at in the primary currency, and what it was looked up for (#597). */
 type OrderRate = {
+  /** Null only for a draft, when none can be had (#787). */
   rate: Prisma.Decimal | null;
   currency: string | null;
   /** The order's rate day; null for an order in the primary currency, which needs no rate. */
   day: string | null;
 };
 
-/** The order's rate for one of its items. Never called inside a transaction (`resolvePrimaryRate`). */
+/**
+ * The order's rate for one of its items. A draft does without one (#787): its figures in the primary
+ * currency stay empty until it is marked as ordered, which works them all out at its order day. Never
+ * called inside a transaction (`resolvePrimaryRate`).
+ */
 async function resolveOrderRate(
   workspaceId: string,
-  order: { currency: string | null; orderedAt: Date | null; rateDay: Date | null }
+  order: { status: string; currency: string | null; orderedAt: Date | null; rateDay: Date | null }
 ): Promise<OrderRate> {
   const primaryCurrency = await getWorkspacePrimaryCurrency(workspaceId);
   const day = orderRateDay(order);
   return {
-    rate: await resolvePrimaryRate(workspaceId, order.currency, primaryCurrency, day, false),
+    rate: await resolvePrimaryRate(workspaceId, order.currency, primaryCurrency, day, order.status === "DRAFT"),
     currency: order.currency,
     day: order.currency && order.currency !== primaryCurrency ? day : null
   };
+}
+
+/** Figures without a rate are for a draft only: marked as ordered meanwhile, the order needs its rate. */
+function assertRateNotMissing(locked: { status: string }, rate: Prisma.Decimal | null) {
+  if (!rate && locked.status !== "DRAFT") throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
 }
 
 /**
@@ -2858,7 +2873,13 @@ async function resolveOrderRate(
  * longer applies and the caller is asked to try again. An item without a price has no figures.
  */
 function priceItemLine(
-  locked: { currency: string | null; taxRate: Prisma.Decimal | null; orderedAt: Date | null; rateDay: Date | null },
+  locked: {
+    status: string;
+    currency: string | null;
+    taxRate: Prisma.Decimal | null;
+    orderedAt: Date | null;
+    rateDay: Date | null;
+  },
   orderRate: OrderRate | null,
   prices: ItemPrices,
   quantity: Prisma.Decimal,
@@ -2868,29 +2889,39 @@ function priceItemLine(
   if (locked.currency !== orderRate.currency || (orderRate.day !== null && orderRateDay(locked) !== orderRate.day)) {
     throw new Error(CONCURRENT_CHANGE_TRY_AGAIN);
   }
+  assertRateNotMissing(locked, orderRate.rate);
   return lineFigures(prices, quantity, taxRate ?? locked.taxRate ?? NO_TAX, orderRate.rate);
 }
 
 /** The rates an additional cost is priced at, looked up before the transaction. */
 type CostRates = {
-  /** The currency it was entered in, when that is not the order's (#714). */
-  enteredCurrency: string | null;
-  /** From its own currency into the primary one. */
-  toPrimary: Prisma.Decimal;
-  /** That rate, when it is the cost's own and not the order's. */
+  /** The rate into the primary currency, when it is the cost's own and not the order's. */
   own: ResolvedExchangeRate | null;
-  /** From the order's currency into the primary one. */
-  orderRate: Prisma.Decimal;
-};
+} & (
+  | {
+      enteredCurrency: null;
+      /** From the order's currency into the primary one; null on a draft when none can be had (#787). */
+      toPrimary: Prisma.Decimal | null;
+    }
+  | {
+      /** The currency it was entered in, when that is not the order's (#714). */
+      enteredCurrency: string;
+      /** From its own currency into the primary one. */
+      toPrimary: Prisma.Decimal;
+      /** From the order's currency into the primary one. */
+      orderRate: Prisma.Decimal;
+    }
+);
 
 /**
  * A cost in the order's currency is priced at the order's rate, as its items are. One in another
  * currency, or one added after a receipt (`needsOwnRate`), gets the rate of the day it is entered on
- * and keeps it (#714). Never called inside a transaction (`resolvePrimaryRate`).
+ * and keeps it (#714). One in another currency needs the order's rate on a draft too: without it, what
+ * it is in the order's currency is not known. Never called inside a transaction (`resolvePrimaryRate`).
  */
 async function resolveCostRates(
   workspaceId: string,
-  order: { currency: string | null; orderedAt: Date | null; rateDay: Date | null },
+  order: { status: string; currency: string | null; orderedAt: Date | null; rateDay: Date | null },
   cost: {
     currency: string | null;
     day: string;
@@ -2907,10 +2938,8 @@ async function resolveCostRates(
   const orderCurrency = order.currency ?? primaryCurrency;
   const enteredCurrency = cost.currency && cost.currency !== orderCurrency ? cost.currency : null;
   const one = new Prisma.Decimal(1);
-  const orderRate = async () => (await resolveOrderRate(workspaceId, order)).rate ?? one;
   if (!enteredCurrency && !cost.needsOwnRate) {
-    const rate = await orderRate();
-    return { enteredCurrency, toPrimary: rate, own: null, orderRate: rate };
+    return { enteredCurrency: null, toPrimary: (await resolveOrderRate(workspaceId, order)).rate, own: null };
   }
 
   const costCurrency = enteredCurrency ?? orderCurrency;
@@ -2926,23 +2955,30 @@ async function resolveCostRates(
           }
         : await resolveExchangeRateOrThrow(workspaceId, costCurrency, primaryCurrency, cost.day);
   }
-  return { enteredCurrency, toPrimary: own?.rate ?? one, own, orderRate: enteredCurrency ? await orderRate() : one };
+  const toPrimary = own?.rate ?? one;
+  if (!enteredCurrency) return { enteredCurrency: null, toPrimary, own };
+  const orderRate =
+    orderCurrency === primaryCurrency
+      ? one
+      : (await resolveExchangeRateOrThrow(workspaceId, orderCurrency, primaryCurrency, orderRateDay(order))).rate;
+  return { enteredCurrency, toPrimary, own, orderRate };
 }
 
 /** What is stored for an additional cost: it is priced as a line of one piece. */
 function additionalCostFigures(
   given: { basis: "net" | "gross"; amount: Prisma.Decimal },
   taxRate: Prisma.Decimal,
-  { enteredCurrency, toPrimary, own, orderRate }: CostRates
+  rates: CostRates
 ) {
-  const figures = amountFigures(given.basis, given.amount, taxRate, toPrimary);
+  const { own } = rates;
+  const figures = amountFigures(given.basis, given.amount, taxRate, rates.toPrimary);
   const primary = { amountPrimary: figures.netPrimary, grossAmountPrimary: figures.grossPrimary };
   const ownRate = {
     exchangeRate: own?.rate ?? null,
     exchangeRateSource: own?.source ?? null,
     exchangeRateDate: own ? dayToDate(own.date) : null
   };
-  if (!enteredCurrency) {
+  if (rates.enteredCurrency === null) {
     return {
       amount: figures.net,
       grossAmount: figures.gross,
@@ -2953,6 +2989,7 @@ function additionalCostFigures(
       enteredGrossAmount: null
     };
   }
+  const { enteredCurrency, toPrimary, orderRate } = rates;
   const toOrder = (amount: Prisma.Decimal) => amount.mul(toPrimary).div(orderRate).toDecimalPlaces(2);
   return {
     amount: toOrder(figures.net),
@@ -3160,6 +3197,7 @@ async function lockAdditionalCostsForChange(
   assertOrderOpen(locked.status);
   if (options.costId) await getAdditionalCostOfOrder(tx, orderId, options.costId);
   if (pricedFor) assertPricedForOrder(locked, pricedFor);
+  return locked;
 }
 
 type OrderPricedFor = {
@@ -3292,10 +3330,11 @@ function assertPricesAgree(quantity: Prisma.Decimal, { unit, lineTotal }: ItemPr
  * fine: orders are often recorded after they were placed. "Not in the future" allows for the
  * caller's time zone: up to 14 hours ahead of now (UTC+14), so today's date anywhere is accepted.
  */
-function assertOrderDate(orderedAt: Date | null) {
+function assertOrderDate(orderedAt: Date | null): Date {
   if (orderedAt === null) throw new Error("order-date-required");
   if (Number.isNaN(orderedAt.getTime())) throw new Error("invalid-date");
   if (orderedAt.getTime() > Date.now() + 14 * 60 * 60 * 1000) throw new Error("invalid-order-date-in-future");
+  return orderedAt;
 }
 
 function parseTaxRate(rawValue: string) {

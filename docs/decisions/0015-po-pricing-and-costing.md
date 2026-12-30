@@ -186,7 +186,8 @@ These replace the "Exchange Rates" section and the `orderedAt` rule for `unitCos
   marked as ordered on in the time zone of whoever marked it. Every later edit that needs the order's
   rate (an item or additional cost added or repriced, a tax change) uses it; reverting to draft clears
   it. Orders ordered before the column existed keep their UTC order day. A draft is priced at today's
-  UTC rate; marking it as ordered prices it again.
+  UTC rate; marking it as ordered prices it again. Since #787 the day can be an earlier one, and a
+  draft does without a rate (see below).
 - **The rate day follows the order date only to another day** (#520): an update that moves
   `orderedAt` to another calendar day makes that day the rate day and converts the order again; the
   two dates are compared in the caller's time zone when it is known (the order dialog sends it) and
@@ -420,3 +421,21 @@ latest known rate" of #712, for the list and for the prices it takes to an order
 - **At most one request a day per currency pair** (#500) holds, whatever the answer.
 - **The list names the old rates it had to use** (`oldExchangeRates`). The order made from it does not: its
   prices are marked as estimates to be checked, and storing a rate's day on the line was not worth a column.
+
+## 2026-12-30: an order entered afterwards (#787)
+
+Orders of past years are entered with the day they were placed, which had two obstacles: marking an order
+as ordered always took today, and a foreign-currency draft could not be priced without today's rate.
+
+- **Marking an order as ordered takes an optional order date**, now when left out. It follows the rules of
+  an edited one (#494): any earlier day, not in the future. Its calendar day in the caller's time zone is
+  the order's rate day, and the only day whose rate is looked up.
+- **A draft is priced without a rate when none can be had.** Its items and its additional costs in the
+  order's currency keep their figures in the primary currency empty, as an order made from a shopping list
+  (#712) or reverted to draft already did. Marking works all of them out, so an ordered order never lacks
+  one: figures worked out without a rate are refused with `concurrent-change-try-again` when the order was
+  marked meanwhile.
+- **A cost in another currency than the order's still needs both rates on a draft.** `amount` is in the
+  order's currency and always set, and without the order's rate it is not known. Such a cost can be added
+  once the order is marked, when the order's day has its rate.
+- **The use counted stays the act of marking** (`order_placed`), whatever the date.

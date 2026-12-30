@@ -703,7 +703,8 @@ export function PurchaseOrdersClient({
   const [createOrderDialogOpen, setCreateOrderDialogOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState<PurchaseOrderSummary | null>(null);
   const [orderPendingDelete, setOrderPendingDelete] = useState<PurchaseOrderSummary | null>(null);
-  const [markOrderedPending, setMarkOrderedPending] = useState(false);
+  // The "Mark as ordered" window while it is open: its order date, and the text it was filled in with.
+  const [markOrderedForm, setMarkOrderedForm] = useState<{ prefilled: string; orderedAt: string; error: string } | null>(null);
   const [revertToDraftPending, setRevertToDraftPending] = useState(false);
   const [endOrderMode, setEndOrderMode] = useState<"close" | "cancel" | null>(null);
   const [receiptRate, setReceiptRate] = useState("");
@@ -1020,14 +1021,16 @@ export function PurchaseOrdersClient({
       if (!result.ok) {
         if (result.error === "exchange-rate-unavailable" && result.errorDetails) {
           closeDialog(markOrderedDialogRef.current);
-          setMarkOrderedPending(false);
+          setMarkOrderedForm(null);
           openRateDialog(result.errorDetails, () => markOrderedMutation.mutate(variables));
           return;
         }
-        addToast(getErrorMsg(copy, result.error));
+        // Sent again from the rate window, it has no window of its own to show the error in.
+        if (markOrderedForm) setMarkOrderedForm({ ...markOrderedForm, error: getErrorMsg(copy, result.error) });
+        else addToast(getErrorMsg(copy, result.error));
         return;
       }
-      setMarkOrderedPending(false);
+      setMarkOrderedForm(null);
       closeDialog(markOrderedDialogRef.current);
       addToast(copy.orderedToast);
       refreshDetail(variables.orderId);
@@ -1979,7 +1982,8 @@ export function PurchaseOrdersClient({
                   type="button"
                   disabled={!canWrite || detailItems.length === 0}
                   onClick={() => {
-                    setMarkOrderedPending(true);
+                    const now = toOrderDateFieldValue(new Date());
+                    setMarkOrderedForm({ prefilled: now, orderedAt: now, error: "" });
                     window.requestAnimationFrame(() => openDialog(markOrderedDialogRef.current));
                   }}
                 >
@@ -3103,18 +3107,40 @@ export function PurchaseOrdersClient({
         title={copy.markOrderedConfirmTitle}
         titleId="mark-ordered-dialog-title"
         widthClassName="w-[min(28rem,calc(100vw-3rem))]"
-        onClose={() => setMarkOrderedPending(false)}
+        onClose={() => setMarkOrderedForm(null)}
       >
-        {markOrderedPending ? (
+        {markOrderedForm ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <DialogBody>
+            <DialogBody className="grid gap-4">
               <p className="text-sm leading-6 text-[var(--color-text-secondary)]">{copy.markOrderedConfirmBody}</p>
+              <div className="grid gap-2">
+                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="mark-ordered-at">
+                  {copy.orderedAt}
+                </label>
+                <input
+                  type="datetime-local"
+                  id="mark-ordered-at"
+                  value={markOrderedForm.orderedAt}
+                  onChange={(e) => setMarkOrderedForm({ ...markOrderedForm, orderedAt: e.target.value, error: "" })}
+                  className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+                />
+              </div>
             </DialogBody>
             <DialogActions
               actionLabel={copy.confirm}
               disabled={isMutating}
+              error={markOrderedForm.error}
               onAction={() => {
-                if (selectedOrderId) markOrderedMutation.mutate({ workspaceSlug, orderId: selectedOrderId, timeZone: browserTimeZone() });
+                if (!selectedOrderId) return;
+                markOrderedMutation.mutate({
+                  workspaceSlug,
+                  orderId: selectedOrderId,
+                  // Left as it was filled in, it is the moment of the click.
+                  ...(markOrderedForm.orderedAt !== markOrderedForm.prefilled
+                    ? { orderedAt: fromOrderDateFieldValue(markOrderedForm.orderedAt) }
+                    : {}),
+                  timeZone: browserTimeZone()
+                });
               }}
             />
           </div>
