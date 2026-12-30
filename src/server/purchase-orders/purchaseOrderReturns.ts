@@ -37,7 +37,8 @@ export type ReturnItemInput = {
  * started builds reserve there), at what they came in at instead of at the average.
  *
  * With `replacement` they are on order again, and a received or closed order is open again until the
- * replacement is received. What an order closed short had left undelivered stays dropped.
+ * replacement is received. What an order closed short had left undelivered stays dropped, and so do
+ * the replacements that closing it gave up.
  */
 export async function returnItem(
   input: {
@@ -90,7 +91,7 @@ export async function returnItem(
       throw new Error("return-exceeds-received");
     }
 
-    const cost = item.partId === null ? null : await getReceivedCost(tx, { ...input, itemId: item.id });
+    const cost = item.partId === null ? null : await getReceivedCost(tx, { ...input, quantity });
     const created = await tx.purchaseOrderReturn.create({
       data: {
         workspaceId: input.workspaceId,
@@ -130,6 +131,10 @@ export async function returnItem(
             data: { undeliveredQuantity: undelivered }
           });
         }
+        await tx.purchaseOrderReturn.updateMany({
+          where: { id: { in: returns.filter((row) => row.replacement).map((row) => row.id) } },
+          data: { givenUpQuantity: 0 }
+        });
       }
       if (order.status !== "ORDERED") {
         await tx.purchaseOrder.update({

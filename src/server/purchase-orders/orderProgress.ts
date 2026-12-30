@@ -68,7 +68,8 @@ export async function getOrderReturns(tx: Prisma.TransactionClient, input: { wor
       quantity: true,
       replacement: true,
       awaitedQuantity: true,
-      replacedQuantity: true
+      replacedQuantity: true,
+      givenUpQuantity: true
     }
   });
 }

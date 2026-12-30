@@ -1573,6 +1573,10 @@ model PurchaseOrderReturn {
   /// them to `replacedQuantity`; closing the order gives them up. Both are 0 for a return for money.
   awaitedQuantity     Decimal  @default(0)
   replacedQuantity    Decimal  @default(0)
+  /// How many awaited replacements the order's last closing gave up (#737): undoing a receipt on the
+  /// closed order brings back exactly these. 0 once another return opened the order again, which leaves
+  /// them given up for good. Null when nothing is recorded: the order is open, or was closed before #737.
+  givenUpQuantity     Decimal?
   reason              String?
   createdByUserId     String?
   createdAt           DateTime @default(now())

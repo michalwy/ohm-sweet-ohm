@@ -174,11 +174,11 @@ A purchase order can carry one or more named additional costs — shipping, cust
 A customs or courier invoice often comes when the parts are already on the shelf. Add it with **Add cost**, as any other, also on an order that is received in full or closed, and in the invoice's currency.
 
 - It is spread over the lines in the same way, by their value and over the ordered quantity.
-- **The share of the pieces still in stock raises their average cost.** The share of the pieces already used, returned or never delivered stays only on the order: what they were used in is not re-valued.
-- Pieces of the order that you receive later carry their share with the receipt.
+- **The share of the pieces still in stock raises their average cost.** The share of the pieces already used, returned for money or never delivered stays only on the order: what they were used in is not re-valued.
+- Pieces of the order that you receive later carry their share with the receipt, and so does a [replacement](#returning-items-to-the-supplier) you were waiting for when you added the cost.
 - Under the cost you see where it went: how much is **on stock**, how much comes **with what is still to come**, and how much is **only on the order**.
 
-Example: 10 pieces came at 4.00 and 6 were used. A customs invoice of 5.00 is 0.50 for each piece: the 4 left go up to 4.50, which puts 2.00 on stock, and 3.00 stays on the order.
+Example: 10 pieces came at 4.00 and 6 were used. A customs invoice of 5.00 is 0.50 for each piece: the 4 left go up to 4.50, which puts 2.00 on stock, and 3.00 stays on the order. If those 4 then go back to the supplier, they leave at 4.50.
 
 OSO does not tell pieces of a part apart. As long as the part has as many pieces as the order brought, all of them count as still in stock, also when some that were used came from the same shelf. The cost goes to pieces in the [condition](inventory.md#condition-of-stock) they were received in, or were changed to since.
 
@@ -297,7 +297,7 @@ A delivery saved by mistake, on the wrong order or in the wrong quantity, can be
 
 - The pieces leave stock, from where the receipt put them.
 - The [average cost](inventory.md) becomes what it would be without the receipt, also when other deliveries came since.
-- The order waits for the pieces again. One that was already received in full or closed is **Ordered** again, and waits for everything it has not received.
+- The order waits for the pieces again. One that was already received in full or closed is **Ordered** again, and waits for everything it has not received, including replacements that closing it gave up. If the order was closed more than once, what an earlier closing gave up stays given up.
 - Nothing is erased: the entry stays, marked **Undone**, and the part's movement history shows the receipt and an **ISSUE** whose **Source** says *Receipt undone*.
 
 A whole receipt is undone, not a part of it. To correct a quantity, undo it and receive again.
@@ -320,11 +320,11 @@ A damaged or wrong part that was already received can go back to its supplier:
 2. Enter the quantity, and choose where the pieces are taken from and in which [condition](inventory.md#condition-of-stock) they are. A single location or condition is filled in for you. Only pieces that no started build has reserved can go back.
 3. Choose what you get **in return**:
    - **Money back** (the default): the order stays as it is.
-   - **A replacement**: the pieces are **On order** again and the order is open until you receive them, also when it was already received or closed. Receive them with **Receive items**, as any delivery; they come in at the price of the pieces they replace.
+   - **A replacement**: the pieces are **On order** again and the order is open until you receive them, also when it was already received or closed. Receive them with **Receive items**, as any delivery; they come in at the price of the pieces they replace, plus their share of a cost [added in the meantime](#a-cost-that-comes-after-the-delivery).
 4. Add a reason if you like, and save.
 
 The **Received** quantity does not change; what was returned, and what is still to come, is shown under it. The returns are listed below the items with their date, location, condition, reason and what became of them, and each is in the part's movement history as an **ISSUE** whose **Source** says *Returned* with a link to the order.
 
-**Cost.** The pieces leave stock at the price they came in at, with their share of the order's [additional costs](#additional-costs-shipping-customs-handling), not at the average. Example: 10 pieces at 4.00 and 10 at 8.00 have an average cost of 6.00; when the ten at 8.00 go back, the average is 4.00 again. If the item came in several receipts at different costs, their average is used. The average never goes below zero.
+**Cost.** The pieces leave stock at the price they came in at, with their share of the order's [additional costs](#additional-costs-shipping-customs-handling), not at the average. Example: 10 pieces at 4.00 and 10 at 8.00 have an average cost of 6.00; when the ten at 8.00 go back, the average is 4.00 again. If the item came in several receipts at different costs, their average is used. A cost [added after the delivery](#a-cost-that-comes-after-the-delivery) goes back with the pieces that carry it, each with its whole share. The average never goes below zero.
 
 The order's totals stay what was ordered. OSO does not track the parcel or the refund. If the replacement never comes, [close the order](#closing-an-order-short). A return cannot be undone, and neither can the receipt its pieces came with: if you recorded one by mistake, put the pieces back with an [adjustment](inventory.md#adjustment-reasons).
