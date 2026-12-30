@@ -106,6 +106,7 @@ describe("MCP App page", () => {
 
 type ShortageLine = { gapQty: number; gapAfterIncomingQty: number; matchCount: number };
 type ProcurementItem = {
+  id?: string;
   partId: string;
   catalogNumber: string;
   manufacturerName: string;
@@ -188,6 +189,20 @@ describe("MCP App design shortage view (#359)", () => {
     const [row] = view.procurementRows([item], new Map([["a", { partId: "elsewhere", quantity: "1" }]]));
 
     assert.equal(row.chosen.partId, "a");
+  });
+
+  test("two items of one part are chosen apart (#750)", () => {
+    const pinned = { ...item, id: "1", shortageQty: 5, candidates: item.candidates.slice(0, 1) };
+    const flexible = { ...item, id: "2" };
+    const rows = view.procurementRows([pinned, flexible], new Map([["2", { partId: "b", quantity: "7" }]]));
+
+    assert.deepEqual(
+      Array.from(rows, (row) => [row.chosen.partId, row.quantity]),
+      [
+        ["a", "5"],
+        ["b", "7"]
+      ]
+    );
   });
 
   test("nothing is sent without a list, a part or a quantity", () => {

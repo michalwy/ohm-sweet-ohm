@@ -61,7 +61,7 @@ type Shortage = {
     gapQty: number;
     heldByOtherBuilds: { buildId: string; designName: string; revisionNumber: number; state: string; heldQty: number }[];
   }[];
-  procurement: { partId: string; shortageQty: number; candidates: { partId: string }[] }[];
+  procurement: { id: string; partId: string; shortageQty: number; candidates: { partId: string }[] }[];
   cycles: unknown[];
   requiresIncoming: boolean;
 };
@@ -427,6 +427,86 @@ describe("REST /api/v1 designs and BOMs", () => {
 
     assert.equal(nothing.status, 409);
     assert.equal(await errorCode(nothing), "nothing-to-add");
+  });
+
+  test("a substitute reaches the shopping list only for the quantity it fits (#750), through REST and MCP", async () => {
+    const s = await setup("dsg-split");
+    const { revisionId } = await createDesignWithLine(s);
+    await ok<Line>(
+      await createLine(
+        jsonRequest(`${base}/design-revisions/${revisionId}/bom-lines`, "POST", s.readWrite, {
+          designators: "R5",
+          pinnedPartId: s.firstId
+        }),
+        params({ revisionId })
+      )
+    );
+    const shortage = await ok<Shortage>(
+      await analyzeShortage(
+        getRequest(`${base}/design-revisions/${revisionId}/shortage?targetQuantity=2`, s.designsOnly),
+        params({ revisionId })
+      )
+    );
+
+    // R1-R4 need 8 and take the one in stock, either resistor fits; R5 needs 2 of the first only.
+    assert.deepEqual(
+      shortage.procurement.map((item) => [item.partId, item.shortageQty, item.candidates.length]),
+      [
+        [s.firstId, 2, 1],
+        [s.firstId, 7, 2]
+      ]
+    );
+    const [pinned, flexible] = shortage.procurement;
+    const add = async (overrides?: unknown[]) =>
+      addShortageToList(
+        jsonRequest(`${base}/design-revisions/${revisionId}/shortage/shopping-list`, "POST", s.readWrite, {
+          targetQuantity: 2,
+          listId: s.listId,
+          overrides
+        }),
+        params({ revisionId })
+      );
+
+    for (const [override, status, code] of [
+      [{ partId: s.firstId, substitutePartId: s.secondId }, 409, "shortage-item-ambiguous"],
+      [{ partId: s.firstId, itemId: pinned.id, substitutePartId: s.secondId }, 400, "invalid-substitute-part"],
+      [{ partId: s.firstId, itemId: "no-such-item" }, 404, "shortage-item-not-found"],
+      [{ partId: s.secondId, itemId: flexible.id }, 404, "shortage-item-not-found"]
+    ] as const) {
+      const refused = await add([override]);
+      assert.equal(refused.status, status, code);
+      assert.equal(await errorCode(refused), code);
+    }
+    assert.equal(await prisma.shoppingListItem.count({ where: { shoppingListId: s.listId } }), 0);
+
+    const added = await ok<{ added: unknown[] }>(
+      await add([{ partId: s.firstId, itemId: flexible.id, substitutePartId: s.secondId }])
+    );
+    assert.deepEqual(added.added, [
+      { partId: s.firstId, quantity: "2" },
+      { partId: s.secondId, quantity: "7" }
+    ]);
+
+    const client = await connect(s.readWrite);
+    const viaMcp = await client.callTool({
+      name: "add_shortage_to_shopping_list",
+      arguments: {
+        revisionId,
+        targetQuantity: 2,
+        listId: s.listId,
+        overrides: [
+          { partId: s.firstId, itemId: pinned.id, quantity: 0 },
+          { partId: s.firstId, itemId: flexible.id, substitutePartId: s.secondId, quantity: 3 }
+        ]
+      }
+    });
+    assert.ok(!viaMcp.isError, JSON.stringify(viaMcp));
+    assert.deepEqual((viaMcp.structuredContent as { added: unknown[] }).added, [{ partId: s.secondId, quantity: "3" }]);
+
+    // Nothing chosen: the two items of the part end as one line.
+    const plain = await ok<{ added: unknown[] }>(await add());
+    assert.deepEqual(plain.added, [{ partId: s.firstId, quantity: "9" }]);
+    await client.close();
   });
 
   test("shortage analysis names other builds holding stock, and a build's own holdings stay available to it (#420)", async () => {

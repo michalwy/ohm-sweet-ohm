@@ -359,11 +359,20 @@ export const addShortageToShoppingListImplementation = implementOperation(
       buildId: input.buildId,
       canReadBuilds: actorHasPermission(actor, "builds:read")
     });
-    const procurement = new Map(analysis.procurement.map((item) => [item.partId, item]));
     const overrides = new Map<string, { substitutePartId?: string; quantity?: number }>();
 
     for (const override of input.overrides ?? []) {
-      const item = procurement.get(override.partId);
+      // One part has an item per set of substitutes (#750); a change that could mean several is
+      // refused, never applied to one of them by guess.
+      const items = analysis.procurement.filter(
+        (item) => item.partId === override.partId && (override.itemId === undefined || item.id === override.itemId)
+      );
+
+      if (items.length > 1) {
+        throw new Error("shortage-item-ambiguous");
+      }
+
+      const item = items[0];
 
       if (!item) {
         throw new Error("shortage-item-not-found");
@@ -376,12 +385,12 @@ export const addShortageToShoppingListImplementation = implementOperation(
         throw new Error("invalid-substitute-part");
       }
 
-      overrides.set(override.partId, override);
+      overrides.set(item.id, override);
     }
 
     const added = mergeShoppingListRows(
       analysis.procurement.map((item) => {
-        const override = overrides.get(item.partId);
+        const override = overrides.get(item.id);
 
         return {
           partId: override?.substitutePartId ?? item.partId,

@@ -3,6 +3,9 @@
 **Status:** Accepted
 **Date:** 2026-07-05
 
+**Amended 2026-12-30 (#750, the owner's decision):** candidates are no longer united over the lines
+behind a shortage; see *Split by candidates* below.
+
 ## Context
 
 [ADR 0024](0024-shortage-analysis.md) added `analyzeShortage()` and the shared `ShortagePanel`
@@ -42,6 +45,22 @@ spec(s) contributing to that shortage, alongside the already-chosen `partId`. Ca
 deterministic first-candidate sourcing rule as before. `candidates` is read-only, additive
 data for the UI.
 
+### Split by candidates (#750)
+
+**Amended 2026-12-30, the owner's decision.** The union above offered a substitute for a quantity of
+which only a part could be substituted: with 5 for a line that A and B fit and 5 for a line pinned to
+A, choosing B put 10 of B on the list. Now quantities are added up only where the candidates are the
+same, so `procurement` can hold several items of one part, and every candidate of an item fits its
+whole `shortageQty`.
+
+- Each item has an `id`, derived from the part and its candidates: it stays the same when the
+  analysis runs again, and changes when the candidates do.
+- `add_shortage_to_shopping_list` takes `itemId` beside `partId` in an override. Without it, a part
+  with one item works as before; with several, the call is refused (`shortage-item-ambiguous`) rather
+  than applied to one of them.
+- What is added is still merged by part. The dialog and the interactive view keep the user's choice
+  per item; the panel names the substitutes under a part listed more than once.
+
 ### Shopping list creation flow
 
 A new dialog, `ShortageToShoppingListDialog` (`src/app/shortage-to-sl-dialog.tsx`), is
@@ -75,11 +94,9 @@ policy, if ever added, remains a separate concern.
   each part, with a substitution choice when the spec is ambiguous.
 - `ProcurementItem` responses grow modestly (an extra small array per item); acceptable at
   the same workshop scale ADR 0024 already accepted for the rest of the analysis.
-- Because candidates are unioned across contributing lines/recursions, the substitution
-  list for a given shortage is a simplification: it does not track which specific
-  contributing line each candidate came from, or guarantee every candidate could fully cover
-  every contributing line's portion of the shortage. This mirrors the netted, shared-pool
-  simplification ADR 0024 already makes for the shortage totals themselves.
+- Until 2026-12-30 candidates were unioned across contributing lines/recursions, a
+  simplification that did not guarantee that every candidate fits the whole shortage. #750
+  replaced it (*Split by candidates*).
 
 > **Extended by this ADR.** See [ADR 0024](0024-shortage-analysis.md) for the base shortage
 > analysis this builds on.

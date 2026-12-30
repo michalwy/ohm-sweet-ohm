@@ -8,6 +8,7 @@ import type {
   ShortageAnalysis,
   LineShortage,
   LineShortageMatcherFilter,
+  ProcurementItem,
   ShortageHolder
 } from "@/server/designs/shortageAnalysis";
 import {
@@ -106,6 +107,10 @@ export type ShortagePanelCopy = {
   catalogNumber: string;
   manufacturer: string;
   shortageQty: string;
+  /** Under a part listed more than once (#750): which parts can stand in for this row's quantity. */
+  substitutes: string;
+  noSubstitutes: string;
+  moreSubstitutes: string;
   cyclesHeading: string;
   viaSubDesign: string;
   createSubBuild: string;
@@ -135,7 +140,7 @@ export const DEFAULT_SHORTAGE_COPY: ShortagePanelCopy = {
   loading: "Analyzing…",
   error: "Failed to analyze shortages.",
   allInStock: "All components can be fulfilled from available stock.",
-  allInStockViaProduction: "All components can be fulfilled once incoming stock (on order or in production) arrives, but not from stock on hand yet.",
+  allInStockViaProduction: "All components can be fulfilled once incoming stock (on order or from another build) arrives, but not from stock on hand yet.",
   lineShortagesHeading: "Line shortages",
   designators: "Designators",
   required: "Required",
@@ -149,6 +154,9 @@ export const DEFAULT_SHORTAGE_COPY: ShortagePanelCopy = {
   catalogNumber: "Catalog #",
   manufacturer: "Manufacturer",
   shortageQty: "Shortage",
+  substitutes: "Substitutes: {parts}",
+  noSubstitutes: "No substitute fits",
+  moreSubstitutes: "{parts} and {count} more",
   cyclesHeading: "Design cycles detected",
   viewMatchingParts: "View matching parts",
   heldByOtherBuilds: "Held by other builds:",
@@ -160,7 +168,7 @@ export const DEFAULT_SHORTAGE_COPY: ShortagePanelCopy = {
   createShoppingListFromShortage: "Create shopping list",
   statusSelectDesign: "Select a design and revision to check stock.",
   statusFulfillable: "This build can be made from available stock.",
-  statusInProduction: "This build relies on incoming stock (on order or in production).",
+  statusInProduction: "This build relies on incoming stock (on order or from another build).",
   statusShortage: "This build cannot be fully made from available stock.",
   statusPending: "Checking stock…",
   openAnalysis: "Shortage analysis",
@@ -181,6 +189,23 @@ function formatHolder(copy: ShortagePanelCopy, holder: ShortageHolder): string {
     formatQty(holder.heldQty)
   );
   return `${build} (${held})`;
+}
+
+const SUBSTITUTES_NAMED = 3;
+
+/** The parts that can stand in for a "To acquire" row, the first few by name. */
+function formatSubstitutes(copy: ShortagePanelCopy, item: ProcurementItem): string {
+  const names = item.candidates
+    .filter((candidate) => candidate.partId !== item.partId)
+    .map((candidate) => candidate.catalogNumber);
+  if (names.length === 0) return copy.noSubstitutes;
+  const named = names.slice(0, SUBSTITUTES_NAMED).join(", ");
+  const rest = names.length - SUBSTITUTES_NAMED;
+  return copy.substitutes.replace("{parts}", () =>
+    rest > 0
+      ? copy.moreSubstitutes.replace("{count}", String(rest)).replace("{parts}", () => named)
+      : named
+  );
 }
 
 /**
@@ -393,9 +418,14 @@ function ShortageResults({
             </thead>
             <tbody>
               {data.procurement.map((item) => (
-                <tr key={item.partId} className="border-b border-[var(--color-border)]">
+                <tr key={item.id} className="border-b border-[var(--color-border)]">
                   <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
                     {item.catalogNumber}
+                    {data.procurement.some((other) => other.partId === item.partId && other.id !== item.id) && (
+                      <p className="mt-0.5 font-sans text-xs text-[var(--color-text-muted)]">
+                        {formatSubstitutes(copy, item)}
+                      </p>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-[var(--color-text-secondary)]">
                     {item.manufacturerName}

@@ -352,7 +352,7 @@ describe("MCP App views (#355, #356, #359, #360)", () => {
     );
 
     // The user picks the substitute and buys 5 of it instead of 7.
-    const [chosen] = view.procurementRows(procurement, new Map([[s.firstId, { partId: s.secondId, quantity: "5" }]]));
+    const [chosen] = view.procurementRows(procurement, new Map([[procurement[0].id, { partId: s.secondId, quantity: "5" }]]));
     const substitute = view.addItemsArguments({ listId: s.listId, partId: chosen.chosen.partId, quantity: chosen.quantity });
 
     assert.ok(substitute.ok);
@@ -765,6 +765,7 @@ async function createWorkspaceWithBuild(label: string, { start = true } = {}) {
 
 type Shortage = {
   procurement: Array<{
+    id: string;
     partId: string;
     catalogNumber: string;
     manufacturerName: string;

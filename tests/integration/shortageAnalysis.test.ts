@@ -590,7 +590,7 @@ describe("shortage analysis", () => {
     );
   });
 
-  test("candidates are unioned across different lines/specs sourcing the same part", async () => {
+  test("a part is listed once per set of substitutes that fit its quantity (#750)", async () => {
     const ws = await createTestWorkspace(uniqueSuffix());
     const design = await createDesignWithRevision(ws, "Widget", "WIDGET-1");
 
@@ -654,14 +654,19 @@ describe("shortage analysis", () => {
       targetQuantity: 1
     });
 
-    assert.equal(result.procurement.length, 1);
-    assert.equal(result.procurement[0]!.partId, partA.id);
-    assert.equal(result.procurement[0]!.shortageQty, 3);
-    // Union of line 1's {A, B} and line 2's {A}, deduped.
+    // R3 takes A only, R1-R2 take either: B is offered for the 2 it fits, not for all 3.
     assert.deepEqual(
-      result.procurement[0]!.candidates.map((c) => c.partId),
-      [partA.id, partB.id]
+      result.procurement.map((item) => [
+        item.partId,
+        item.shortageQty,
+        item.candidates.map((candidate) => candidate.partId)
+      ]),
+      [
+        [partA.id, 1, [partA.id]],
+        [partA.id, 2, [partA.id, partB.id]]
+      ]
     );
+    assert.notEqual(result.procurement[0]!.id, result.procurement[1]!.id);
   });
 
   test("sub-assembly output parts are excluded from procurement candidates", async () => {

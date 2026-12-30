@@ -558,6 +558,8 @@ export function BuildsClient({
     // one build changes shared Part stock that other builds' allocation validity is checked against.
     void queryClient.invalidateQueries({ queryKey: ["build-detail", workspaceSlug] });
     void queryClient.invalidateQueries({ queryKey: ["parts-list", workspaceSlug] });
+    // What a build holds and will produce counts in every shortage analysis (#420, #749).
+    void queryClient.invalidateQueries({ queryKey: ["shortage", workspaceSlug] });
   }
 
   // --- Mutations ---

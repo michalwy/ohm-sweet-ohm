@@ -2,12 +2,13 @@
 // a design revision, as the app's shortage panel shows it, and a way to put what is missing on a
 // shopping list, line by line.
 //
-// - "BOM lines": per line, required, available (on hand only), incoming (on order or in
-//   production), short now and short after delivery — the tool's own numbers (the owner,
+// - "BOM lines": per line, required, available (on hand only), incoming (on order or from another
+//   build), short now and short after delivery — the tool's own numbers (the owner,
 //   2026-12-16: available is on-hand stock only, incoming is shown apart).
 // - "To buy": the tool's procurement items, each at the quantity the tool says to buy. Per item the
 //   user can change the quantity, choose one of the item's substitutes (the tool's `candidates`),
-//   see the stock of each, and add it to a shopping list.
+//   see the stock of each, and add it to a shopping list. One part has several items when its
+//   substitutes fit only some of the quantity (#750), so everything here is kept per item.
 //
 // The view changes data only by adding to a shopping list, and only through `add_shopping_list_items`
 // — the tool the app's own "Create shopping list" dialog uses — with the part and quantity the user
@@ -44,7 +45,7 @@ const verdict = (analysis) => {
     return analysis.requiresIncoming
       ? {
           tone: "warning",
-          text: "All components can be fulfilled once incoming stock (on order or in production) arrives, but not from stock on hand yet."
+          text: "All components can be fulfilled once incoming stock (on order or from another build) arrives, but not from stock on hand yet."
         }
       : { tone: "success", text: "All components can be fulfilled from available stock." };
   }
@@ -75,13 +76,16 @@ const addItemsArguments = ({ listId, partId, quantity }) => {
   return { ok: true, arguments: { listId, items: [{ partId, quantity: typed }] } };
 };
 
+/** What identifies a procurement item; an answer from before #750 has no id, and one item per part. */
+const itemKey = (item) => item.id ?? item.partId;
+
 /**
  * The procurement items, each with the part chosen so far and the quantity typed so far (`choices`
- * by item `partId`); an item not touched yet buys its own part at the tool's quantity.
+ * by `itemKey`); an item not touched yet buys its own part at the tool's quantity.
  */
 const procurementRows = (procurement, choices = new Map()) =>
   procurement.map((item) => {
-    const choice = choices.get(item.partId);
+    const choice = choices.get(itemKey(item));
     const chosenPartId = choice?.partId ?? item.partId;
     const chosen = item.candidates.find((candidate) => candidate.partId === chosenPartId) ?? {
       partId: item.partId,
@@ -103,6 +107,7 @@ globalThis.OsoDesignShortage = Object.freeze({
   isFulfillable,
   verdict,
   addItemsArguments,
+  itemKey,
   procurementRows
 });
 
@@ -120,15 +125,15 @@ const start = async () => {
     analysis: null,
     lineFilter: "short",
     lineSort: null,
-    /** By procurement item partId: `{ partId, quantity }` chosen in the view. */
+    /** By `itemKey`: `{ partId, quantity }` chosen in the view. */
     choices: new Map(),
-    /** By procurement item partId: whether its parts' stock is shown. */
+    /** By `itemKey`: whether its parts' stock is shown. */
     expanded: new Set(),
     /** By part id: `{ status: "loading" | "ready" | "error", part?, error? }` from `get_part`. */
     stock: new Map(),
     lists: { status: "idle", items: [], error: null },
     listId: "",
-    /** By procurement item partId: `{ status: "adding" | "error", error? }`. */
+    /** By `itemKey`: `{ status: "adding" | "error", error? }`. */
     adding: new Map(),
     /** What was added, newest last: `{ catalogNumber, manufacturerName, quantity, listName, listUrl }`. */
     added: []
@@ -356,7 +361,7 @@ const start = async () => {
   };
 
   const toggleStock = (row) => {
-    const key = row.item.partId;
+    const key = itemKey(row.item);
 
     if (state.expanded.has(key)) {
       state.expanded.delete(key);
@@ -372,13 +377,13 @@ const start = async () => {
   const current = (item) => procurementRows([item], state.choices)[0];
 
   const choose = (row, partId) => {
-    state.choices.set(row.item.partId, { partId, quantity: current(row.item).quantity });
+    state.choices.set(itemKey(row.item), { partId, quantity: current(row.item).quantity });
     render();
   };
 
   const add = async (shown) => {
     const row = current(shown.item);
-    const key = row.item.partId;
+    const key = itemKey(row.item);
     const request = addItemsArguments({ listId: state.listId, partId: row.chosen.partId, quantity: row.quantity });
 
     if (!request.ok) {
@@ -401,7 +406,7 @@ const start = async () => {
 
         state.adding.delete(key);
         state.added.push({
-          itemPartId: key,
+          itemKey: key,
           catalogNumber: row.chosen.catalogNumber,
           manufacturerName: row.chosen.manufacturerName,
           quantity: request.arguments.items[0].quantity,
@@ -490,9 +495,9 @@ const start = async () => {
     ]);
 
   const buyRow = (row) => {
-    const key = row.item.partId;
+    const key = itemKey(row.item);
     const adding = state.adding.get(key);
-    const addedHere = state.added.filter((entry) => entry.itemPartId === key);
+    const addedHere = state.added.filter((entry) => entry.itemKey === key);
     const substitutes = row.item.candidates.length - 1;
 
     return el("tr", {}, [
@@ -588,7 +593,7 @@ const start = async () => {
           el(
             "tbody",
             {},
-            rows.flatMap((row) => (state.expanded.has(row.item.partId) ? [buyRow(row), stockRow(row)] : [buyRow(row)]))
+            rows.flatMap((row) => (state.expanded.has(itemKey(row.item)) ? [buyRow(row), stockRow(row)] : [buyRow(row)]))
           )
         ])
       )

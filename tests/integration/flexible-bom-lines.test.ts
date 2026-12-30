@@ -1,171 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { prisma } from "./ownerPrisma";
-import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
-import { ensureDefaultUnitsForWorkspace, getDefaultPartUnitId } from "../../src/server/units/defaultUnits";
-import { createDesign } from "../../src/server/designs/designs";
-import { analyzeShortage } from "../../src/server/designs/shortageAnalysis";
-import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
-import { createBuild, getBuildDetail, startBuild } from "../../src/server/builds/builds";
+import { figures, setupBomWorkspace as setup, toAcquire } from "./bomFixtures";
+import { startBuild } from "../../src/server/builds/builds";
 
 /**
  * #735: a BOM line several parts fit leaves the part another line needs to that line, in the
  * shortage analysis and in the pre-fill of a new build alike. Parts are taken in catalog-number
  * order, so without that the flexible line, coming first, would use up A-100.
  */
-
-async function setup(label: string) {
-  const { workspace, owner } = await createApiTestWorkspace(label);
-  const workspaceId = workspace.id;
-  const userId = owner.id;
-  await ensureDefaultUnitsForWorkspace(prisma, workspaceId);
-  const unitId = (await getDefaultPartUnitId(prisma, workspaceId)) as string;
-  const manufacturer = await prisma.organization.create({
-    data: { workspaceId, name: "ACME", normalizedName: "acme" },
-    select: { id: true }
-  });
-  const resistance = await prisma.attribute.create({
-    data: { workspaceId, name: "Resistance", normalizedName: "resistance", type: "QUANTITY", baseUnitSymbol: "Ω" },
-    select: { id: true }
-  });
-  const category = await prisma.partCategory.create({
-    data: { workspaceId, name: "Resistors" },
-    select: { id: true }
-  });
-  await prisma.partCategoryClosure.create({
-    data: { workspaceId, ancestorId: category.id, descendantId: category.id, depth: 0 }
-  });
-  const location = await prisma.storageLocation.create({
-    data: { workspaceId, name: "Drawer", normalizedName: "drawer", isAssignable: true },
-    select: { id: true }
-  });
-  const catalogNumberById = new Map<string, string>();
-
-  /** A resistor of the category with stock on hand in the drawer, and on order. */
-  async function resistor(catalogNumber: string, ohms: number, onHand: number, onOrder = 0) {
-    const part = await prisma.part.create({
-      data: {
-        workspaceId,
-        unitId,
-        manufacturerId: manufacturer.id,
-        catalogNumber,
-        onOrderQty: onOrder,
-        primaryCategoryId: category.id,
-        attributeValues: {
-          create: [
-            { workspaceId, attributeId: resistance.id, quantityBaseValue: String(ohms), displayValue: `${ohms} Ω` }
-          ]
-        }
-      },
-      select: { id: true }
-    });
-    catalogNumberById.set(part.id, catalogNumber);
-    if (onHand > 0) {
-      await createInventoryEntry({
-        workspaceId,
-        partId: part.id,
-        entryType: "RECEIPT",
-        quantity: String(onHand),
-        toLocationId: location.id
-      });
-    }
-    return part.id;
-  }
-
-  async function design(name: string) {
-    const created = await createDesign({
-      userId,
-      workspaceId,
-      workspaceName: workspace.name,
-      name,
-      catalogNumber: `${name}-${uniqueSuffix()}`,
-      unitId
-    });
-    assert.ok(created.ok, JSON.stringify(created));
-    const row = await prisma.design.findUniqueOrThrow({
-      where: { id: created.id },
-      select: { outputPartId: true, revisions: { select: { id: true } } }
-    });
-    return { revisionId: row.revisions[0]!.id, outputPartId: row.outputPartId };
-  }
-
-  /** One designator: pinned to a part, or any resistor, or one from/up to a resistance. */
-  async function line(
-    revisionId: string,
-    sortOrder: number,
-    designator: string,
-    fits: { pinnedPartId: string } | { operator?: "GTE" | "LTE"; ohms?: number }
-  ) {
-    await prisma.bomLineItem.create({
-      data: {
-        workspaceId,
-        revisionId,
-        sortOrder,
-        designators: designator,
-        quantity: 1,
-        ...("pinnedPartId" in fits
-          ? { pinnedPartId: fits.pinnedPartId }
-          : {
-              categoryId: category.id,
-              matchers: fits.operator
-                ? {
-                    create: [
-                      {
-                        workspaceId,
-                        attributeId: resistance.id,
-                        operator: fits.operator,
-                        quantityBaseValue: String(fits.ohms),
-                        displayValue: `${fits.ohms} Ω`
-                      }
-                    ]
-                  }
-                : undefined
-            })
-      }
-    });
-  }
-
-  function analyze(revisionId: string, targetQuantity: number) {
-    return analyzeShortage({ userId, workspaceId, revisionId, targetQuantity });
-  }
-
-  /** A new build, and what each of its lines is pre-filled with: `[part, on hand or incoming, quantity]`. */
-  async function build(revisionId: string, targetQuantity: number) {
-    const created = await createBuild({
-      userId,
-      workspaceId,
-      designRevisionId: revisionId,
-      targetQuantity,
-      outputLocationId: location.id
-    });
-    assert.ok(created.ok, JSON.stringify(created));
-    const detail = await getBuildDetail({ userId, workspaceId, buildId: created.data.id });
-    const prefilled = Object.fromEntries(
-      detail!.lines.map((buildLine) => [
-        buildLine.designators,
-        buildLine.allocations.map((entry) => [
-          catalogNumberById.get(entry.part.id),
-          entry.sourceLocation ? "on hand" : "incoming",
-          entry.quantity
-        ])
-      ])
-    );
-    return { buildId: created.data.id, prefilled };
-  }
-
-  return { workspaceId, userId, resistor, design, line, analyze, build };
-}
-
-type Analysis = Awaited<ReturnType<typeof analyzeShortage>>;
-
-function figures(analysis: Analysis) {
-  return analysis.lines.map((line) => [line.designators, line.availableQty, line.incomingQty, line.gapAfterIncomingQty]);
-}
-
-function toAcquire(analysis: Analysis) {
-  return analysis.procurement.map((item) => [item.catalogNumber, item.shortageQty]);
-}
 
 describe("a flexible BOM line leaves the stock another line needs (#735)", () => {
   test("a line two parts fit and a line pinned to the first of them are both covered", async () => {
@@ -280,5 +123,35 @@ describe("a flexible BOM line leaves the stock another line needs (#735)", () =>
       ["U1", 0, 0, 5]
     ]);
     assert.deepEqual(toAcquire(analysis), []);
+  });
+});
+
+describe("a substitute is offered only for the quantity it fits (#750)", () => {
+  test("quantities with the same substitutes are added up, also across sub-assemblies; others are listed apart", async () => {
+    const fx = await setup("substitutes-split");
+    const a = await fx.resistor("A-100", 1000, 0);
+    const b = await fx.resistor("B-200", 1000, 0);
+    const sub = await fx.design("Module");
+    await fx.line(sub.revisionId, 0, "R8", {});
+    await fx.line(sub.revisionId, 1, "R9", { pinnedPartId: a });
+    const board = await fx.design("Board");
+    await fx.line(board.revisionId, 0, "R1", {});
+    await fx.line(board.revisionId, 1, "R2", { pinnedPartId: a });
+    await fx.line(board.revisionId, 2, "U1", { pinnedPartId: sub.outputPartId });
+
+    const items = (await fx.analyze(board.revisionId, 5)).procurement;
+    assert.deepEqual(
+      items.map((item) => [item.partId, item.shortageQty, item.candidates.map((candidate) => candidate.partId)]),
+      [
+        [a, 10, [a]],
+        [a, 10, [a, b]]
+      ]
+    );
+
+    // An item keeps its id while its substitutes stay the same, whatever the quantity.
+    assert.deepEqual(
+      (await fx.analyze(board.revisionId, 7)).procurement.map((item) => item.id),
+      items.map((item) => item.id)
+    );
   });
 });

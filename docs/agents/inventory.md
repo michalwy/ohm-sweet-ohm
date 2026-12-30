@@ -47,7 +47,9 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   it comes later, is `getLateShares` (`lateShares.ts`, #736).
 - Which stock covers which BOM line (#735, ADR 0024) is decided in one place,
   `src/lib/stockMatching.ts`, for the shortage analysis and the pre-fill of a new build. Neither
-  serves lines from stock on its own: a second way would make the two disagree.
+  serves lines from stock on its own: a second way would make the two disagree. Only the analysis
+  also counts the output of builds still being allocated (#749): an allocation may use what is on
+  order or in production, nothing earlier.
 - Archived parts (#410): a part with stock or any `InventoryEntry` is never deleted, only archived
   (`Part.isArchived`); the database enforces it (both tables RESTRICT the part). The
   same goes for a part that an order, shopping list, design or build refers to; a pinned BOM line (#696)
