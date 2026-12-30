@@ -3,6 +3,9 @@ import type { Instrumentation } from "next";
 import { routePattern } from "@/lib/pageRoutes";
 
 /**
+ * Next.js takes only one such file, and one in the folder above, where it was once too, wins over this one
+ * without a word: `tests/unit/instrumentation.test.ts` keeps it the only one.
+ *
  * Runs once when the server process starts. A wrong identity configuration (ADR 0045 § 1) stops the
  * process here, with a message that names the setting, instead of at the first sign-in: falling back
  * to local accounts would open registration on an installation that was meant to have none. So does a
@@ -31,6 +34,12 @@ export async function register() {
 
   const { startTelemetry } = await import("@/server/telemetry/telemetry");
   startTelemetry("app");
+
+  if (process.env.OSO_E2E_SUPPLIER_FIXTURE) {
+    process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ECONNRESET" && error.message !== "aborted") throw error;
+    });
+  }
 }
 
 /** What a page, a route handler or a server action threw and nothing caught (#657); Next.js logs it. */

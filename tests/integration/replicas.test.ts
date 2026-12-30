@@ -736,9 +736,40 @@ describe("an error report from a production build (#657)", () => {
       for (const frame of frames) {
         assert.match(frame.filename, /^src\/server\/.+\.ts$/, texts[0]);
       }
+
+      // What a page throws comes from Next.js itself, through `src/instrumentation.ts`.
+      texts.length = 0;
+
+      const page = await fetch(
+        `${web.url}/oauth/authorize?client_id=VALUE-OF-THE-CALL%00&redirect_uri=http://localhost&response_type=code` +
+          "&state=1&code_challenge=abc&code_challenge_method=S256",
+        { headers: { cookie: await sessionCookie(owner.id) } }
+      );
+
+      assert.equal(page.status, 500, await page.text());
+      await waitFor("the report of the page", () => texts.length > 0, 10_000);
+      assert.ok(!texts[0].includes("VALUE-OF-THE-CALL"), texts[0]);
+      assert.equal((JSON.parse(texts[0]) as Report).batch[0].properties.route, "/oauth/authorize");
+      assert.ok(web.output.some((line) => line.includes('"telemetry-on"')));
     } finally {
       receiver.closeAllConnections();
       receiver.close();
     }
+  });
+});
+
+describe("a wrong setting that must stop the app (ADR 0045, ADR 0053)", () => {
+  test("ends the process of a production build as it starts, and its log names the setting", async () => {
+    const port = await freePort();
+    const copy = spawnCopy("web with a wrong setting", "node", [...NEXT, "start", "-p", String(port), "-H", "127.0.0.1"], {
+      NEXT_DIST_DIR: DIST_DIR,
+      DATABASE_URL: databaseUrl,
+      BETTER_AUTH_URL: PUBLIC_URL,
+      BETTER_AUTH_SECRET: SECRET,
+      OSO_SUPPLIER_CREDENTIALS_SECRET: "short"
+    });
+
+    assert.equal(await Promise.race([copy.exited, sleep(60_000, "still running", { ref: false })]), 1);
+    assert.match(copy.output.join("\n"), /OhmSweetOhm cannot start: OSO_SUPPLIER_CREDENTIALS_SECRET/);
   });
 });
