@@ -23,7 +23,9 @@ received item becomes a **Receipt** stock movement at a storage location, carryi
    When the delivery came on an earlier day, take that day too: send it as `receivedAt`, with the
    user's `timeZone`. It cannot be in the future or before the order date. It sets the exchange rate
    and the date in the history; the average cost changes from now on, and what was already used keeps
-   its cost, so enter the oldest delivery first.
+   its cost, so enter the oldest delivery first. Of an old delivery, ask how many pieces are no longer
+   there (`partCurrentStock` on the item says how many the workspace has now) and send them as
+   `goneQuantity`: they count as received, but change neither the stock nor the average cost.
 5. Choose a destination location for each part item: the part's default location
    (`partDefaultLocationId` on the item), else the workspace's default location (`get_workspace`),
    else ask the user. `list_locations` gives every location with its full path. The location must

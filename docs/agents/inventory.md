@@ -102,6 +102,11 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   for the history (`readMovementPositions`) and the exchange rate alone. Whatever asks what came before
   or after (averages, undoing, returns, late costs) goes by `createdAt` and id; never set `createdAt`
   to a past day.
+- **What an order received is not always what came into stock** (#789). An item's `receivedQuantity`
+  counts pieces that were gone when an old delivery was entered; `PurchaseOrderReceiptLine.goneQuantity`
+  says how many. A receipt's movement is the line less these, and there is none when all are gone.
+  Whatever asks which pieces of an order are in stock, or can go back, takes them off (`getGoneByItem`,
+  `getCoveredInStock`).
 - **Stock integrity report (#422; a workspace's since #547)** — `getStockIntegrityReport`
   (`src/server/inventory/stockIntegrity.ts`, page `/w/<slug>/settings/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
   only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,

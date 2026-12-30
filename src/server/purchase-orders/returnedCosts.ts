@@ -5,6 +5,7 @@ import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import {
   carriesCostsSinceReturn,
   COST_FIELDS,
+  getCoveredInStock,
   getLateShares,
   readLateCostOrder,
   type CostField,
@@ -34,7 +35,7 @@ const itemMovementSelect = {
   ...movementCostSelect,
   createdAt: true,
   purchaseOrderReturnId: true,
-  receiptLine: { select: { purchaseOrderReturnId: true, coveredQuantity: true } }
+  receiptLine: { select: { purchaseOrderReturnId: true, quantity: true, coveredQuantity: true, goneQuantity: true } }
 } satisfies Prisma.InventoryEntrySelect;
 
 type ItemMovement = Prisma.InventoryEntryGetPayload<{ select: typeof itemMovementSelect }>;
@@ -143,7 +144,7 @@ function getPieceCost(input: {
       continue;
     }
 
-    const covered = movement.receiptLine?.coveredQuantity ?? movement.quantity;
+    const covered = movement.receiptLine ? getCoveredInStock(movement.receiptLine) : movement.quantity;
     const replaced = sentBack.get(movement.receiptLine?.purchaseOrderReturnId ?? "");
     const bringsCostsSince =
       replaced !== undefined &&

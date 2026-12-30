@@ -12,8 +12,8 @@ import {
   takesPiecesOut
 } from "@/server/inventory/stockState";
 import { getPartEvents, restorePartAverages } from "@/server/purchase-orders/averageReplay";
-import { carriesCostsSinceReturn, getLateShares } from "@/server/purchase-orders/lateShares";
-import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
+import { carriesCostsSinceReturn, getCoveredInStock, getLateShares } from "@/server/purchase-orders/lateShares";
+import { getGoneByItem, getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 
 /**
@@ -50,6 +50,7 @@ export async function bookLateCost(
     select: orderItemSelect
   });
   const returns = await getOrderReturns(tx, input);
+  const goneByItem = await getGoneByItem(tx, input);
   const lateShares = getLateShares({
     currency: input.orderCurrency,
     items,
@@ -70,7 +71,10 @@ export async function bookLateCost(
       const [{ present }] = lateShares.get(item.id)!;
       // Pieces sent back are not there; the replacement still to come brings its share along.
       const own = returns.filter((row) => row.purchaseOrderItemId === item.id);
-      const kept = item.receivedQuantity.minus(sumOf(own.map((row) => row.quantity)));
+      // Nor are those that were gone when their delivery was entered (#789).
+      const kept = item.receivedQuantity
+        .minus(sumOf(own.map((row) => row.quantity)))
+        .minus(goneByItem.get(item.id) ?? 0);
       if (!kept.greaterThan(0) || (present.unitCost.isZero() && present.unitCostPrimary.isZero())) continue;
 
       const placed = await placePieces(tx, { workspaceId, itemId: item.id, partId, kept, free, isCosted });
@@ -212,8 +216,8 @@ export type LateCostSplit = {
   /** Waits for pieces still to be received. */
   awaitingReceipt: string;
   /**
-   * Only on the order: used and undelivered pieces, returned ones that nothing replaces, and items that
-   * are not in stock.
+   * Only on the order: used and undelivered pieces, ones that were gone when they were entered, returned
+   * ones that nothing replaces, and items that are not in stock.
    */
   onOrderOnly: string;
 };
@@ -244,6 +248,7 @@ export function splitLateCost(input: {
       purchaseOrderReturnId: string | null;
       quantity: Prisma.Decimal;
       coveredQuantity: Prisma.Decimal;
+      goneQuantity: Prisma.Decimal;
       inventoryEntry: { unitCostPrimary: Prisma.Decimal | null } | null;
     }>;
   }>;
@@ -265,14 +270,16 @@ export function splitLateCost(input: {
     const [{ ordered, present }] = lateShares.get(item.id)!;
     for (const line of receiptLines) {
       if (line.purchaseOrderItemId !== item.id || line.receipt.createdAt <= cost.addedAfterReceiptAt) continue;
+      // The share of the pieces that were gone when it was entered stays on the order (#789).
+      const covered = getCoveredInStock(line);
       if (line.purchaseOrderReturnId === null) {
-        inStock = inStock.plus(ordered.unitCostPrimary.mul(line.coveredQuantity));
+        inStock = inStock.plus(ordered.unitCostPrimary.mul(covered));
         continue;
       }
       const replaced = awayThen.get(line.purchaseOrderReturnId);
       const cameAt = { ...line, unitCostPrimary: line.inventoryEntry?.unitCostPrimary ?? null };
       if (replaced && carriesCostsSinceReturn(cameAt, replaced.inventoryEntries[0]?.unitCostPrimary)) {
-        inStock = inStock.plus(present.unitCostPrimary.mul(line.coveredQuantity));
+        inStock = inStock.plus(present.unitCostPrimary.mul(covered));
       }
     }
     if (!input.isOpen) continue;

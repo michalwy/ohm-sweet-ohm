@@ -5,7 +5,7 @@ import type { StockCondition } from "@/lib/stockConditions";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
 import { readStockStates, storeStockState } from "@/server/inventory/stockState";
-import { getOrderReturns, getUndelivered, sumReplacements } from "@/server/purchase-orders/orderProgress";
+import { getGoneByItem, getOrderReturns, getUndelivered, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import {
   assertQuantityFitsPart,
   lockOrderParts,
@@ -91,7 +91,9 @@ export async function returnItem(
     const returnedBefore = returns
       .filter((row) => row.purchaseOrderItemId === item.id)
       .reduce((sum, row) => sum.plus(row.quantity), new Prisma.Decimal(0));
-    if (returnedBefore.plus(quantity).greaterThan(item.receivedQuantity)) {
+    // Pieces that were gone when their delivery was entered cannot go back (#789).
+    const gone = (await getGoneByItem(tx, input)).get(item.id) ?? 0;
+    if (returnedBefore.plus(quantity).greaterThan(item.receivedQuantity.minus(gone))) {
       throw new Error("return-exceeds-received");
     }
 

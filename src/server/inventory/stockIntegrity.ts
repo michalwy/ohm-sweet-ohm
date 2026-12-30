@@ -121,7 +121,7 @@ const NUMBER_COLUMNS: ReadonlyArray<{
   },
   {
     table: "PurchaseOrderReceiptLine",
-    columns: ["quantity", "coveredQuantity"],
+    columns: ["quantity", "coveredQuantity", "goneQuantity"],
     workspace: 't."workspaceId"'
   },
   {
@@ -586,7 +586,8 @@ export async function getStockIntegrityReport(
       ORDER BY p."catalogNumber", p."id", b."id"
       LIMIT ${limit}`,
 
-    // Order items whose received quantity differs from the receipts that name them (#468). Only
+    // Order items whose received quantity differs from the receipts that name them (#468) and the pieces
+    // of those deliveries that never came into stock (#789). Only
     // items with at least one such receipt are compared: receipts booked before #468 name no item.
     workspaceDb(options.workspaceId).$queryRaw<
       Array<{
@@ -609,17 +610,26 @@ export async function getStockIntegrityReport(
         WHERE e."purchaseOrderItemId" IS NOT NULL
           ${inWorkspace(Prisma.sql`e."workspaceId"`)}
         GROUP BY e."purchaseOrderItemId"
+      ),
+      gone AS (
+        SELECT l."purchaseOrderItemId" AS "itemId", SUM(l."goneQuantity") AS q
+        FROM "PurchaseOrderReceiptLine" l
+        JOIN "PurchaseOrderReceipt" r ON r."id" = l."receiptId"
+        WHERE r."undoneAt" IS NULL AND l."goneQuantity" <> 0
+          ${inWorkspace(Prisma.sql`l."workspaceId"`)}
+        GROUP BY l."purchaseOrderItemId"
       )
       SELECT p."id" AS "partId", p."catalogNumber", m."name" AS "manufacturerName",
              o."id" AS "orderId", o."orderNumber", i."id" AS "itemId",
-             i."receivedQuantity"::text AS received, booked.q::text AS booked,
+             i."receivedQuantity"::text AS received, (booked.q + COALESCE(gone.q, 0))::text AS booked,
              COUNT(*) OVER () AS total
       FROM booked
       JOIN "PurchaseOrderItem" i ON i."id" = booked."itemId"
       JOIN "PurchaseOrder" o ON o."id" = i."purchaseOrderId"
       JOIN "Part" p ON p."id" = i."partId"
       JOIN "Organization" m ON m."id" = p."manufacturerId"
-      WHERE i."receivedQuantity" <> booked.q
+      LEFT JOIN gone ON gone."itemId" = booked."itemId"
+      WHERE i."receivedQuantity" <> booked.q + COALESCE(gone.q, 0)
       ORDER BY o."createdAt", o."id", i."id"
       LIMIT ${limit}`,
 

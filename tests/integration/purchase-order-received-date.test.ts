@@ -12,7 +12,6 @@ import { createBomLineItem } from "../../src/server/designs/bomLineItems";
 import { createDesign } from "../../src/server/designs/designs";
 import { getPartInventoryHistory, getPartInventoryHistoryPage } from "../../src/server/inventory/entryMutations";
 import { encodeListCursor } from "../../src/server/pagination";
-import { receiveItemsForWorkspace } from "../../src/server/purchase-orders/purchaseOrderActions";
 import {
   addAdditionalCost,
   addOrderItem,
@@ -24,7 +23,6 @@ import {
   updateAdditionalCost
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
 import { createTestToken, uniqueSuffix } from "./apiFixtures";
-import { runInRequest } from "./isolation/requestScope";
 import { prisma } from "./ownerPrisma";
 import { ADAPTERS } from "./purchaseOrderAdapters";
 import {
@@ -40,7 +38,7 @@ import {
   type Bought,
   type Scope
 } from "./receiptFixtures";
-import { signInAsOwner } from "./signedInOwner";
+import { RECEIVERS } from "./receivers";
 
 /**
  * Deliveries entered after the day they arrived (#788; the owner, 2026-12-30): the day is on the receipt,
@@ -111,40 +109,8 @@ const averages = async (partId: string) => {
 const receivedAtOf = async ({ orderId }: Bought) =>
   (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: orderId } })).receivedAt?.toISOString() ?? null;
 
-type Receive = (orderId: string, args: Record<string, unknown>) => Promise<string | null>;
-
-/** The three ways to receive; each answers with the error code, or null. */
-const CALLERS: Record<string, (scope: Scope) => Promise<{ receive: Receive; close: () => Promise<void> }>> = {
-  "the app's action": async ({ workspaceId }) => {
-    const cookie = await signInAsOwner(workspaceId);
-    const { slug } = await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } });
-    return {
-      receive: async (orderId, args) => {
-        const result = await runInRequest(cookie, () =>
-          receiveItemsForWorkspace({ workspaceSlug: slug, orderId, ...(args as { items: [] }) })
-        );
-        return result.ok ? null : result.error;
-      },
-      close: async () => {}
-    };
-  },
-  ...Object.fromEntries(
-    ADAPTERS.map(([label, connect]) => [
-      label,
-      async ({ userId, workspaceId }: Scope) => {
-        const api = await connect((await createTestToken(userId, workspaceId, { access: "read-write" })).value);
-        return {
-          receive: (orderId: string, args: Record<string, unknown>) =>
-            api.receive(orderId, args).then(() => null, (error: Error) => error.message),
-          close: api.close
-        };
-      }
-    ])
-  )
-};
-
 describe("receiving a delivery on the day it arrived (#788)", () => {
-  for (const [label, connect] of Object.entries(CALLERS)) {
+  for (const [label, connect] of Object.entries(RECEIVERS)) {
     test(`${label}: the day, its rate and its source are kept`, async () => {
       const scope = await setup("received-date");
       const { receive, close } = await connect(scope);

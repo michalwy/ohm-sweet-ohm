@@ -43,6 +43,30 @@ const take = (scope: Scope, quantity: string) =>
   move(scope, { entryType: "ISSUE", quantity, fromLocationId: scope.a });
 
 describe("switching Divisible off (#738)", () => {
+  test("refused while undoing a delivery would take a fraction out that is less than what it brought (#789)", async () => {
+    const scope = await setup("off-gone");
+    const old = await order(scope, "10", "1");
+    const receipt = await receive(scope, old, "10", { goneQuantity: "2.5" });
+    await addHalf(scope);
+    assert.equal(await switchOff(scope), REFUSED);
+    await undo(scope, old, receipt);
+    await take(scope, "0.5");
+    assert.equal(await switchOff(scope), "switched");
+  });
+
+  test("refused while a delivery whose pieces were all gone can be undone, whatever left stock since (#789)", async () => {
+    const scope = await setup("off-all-gone");
+    const old = await order(scope, "5", "1");
+    await receive(scope, old, "2.5", { goneQuantity: "2.5" });
+    const last = await receive(scope, old, "2.5", { goneQuantity: "2.5" });
+    await receive(scope, await order(scope, "3", "1"), "3");
+    await take(scope, "1");
+    assert.equal(await switchOff(scope), REFUSED);
+    // It can: the order then waits for the half again.
+    await undo(scope, old, last);
+    assert.equal((await prisma.part.findUniqueOrThrow({ where: { id: scope.partId } })).onOrderQty.toString(), "2.5");
+  });
+
   test("refused while half of an order line is still to come, although the line and the stock are whole", async () => {
     const scope = await setup("off-outstanding");
     await receive(scope, await order(scope, "5", "1"), "2.5");

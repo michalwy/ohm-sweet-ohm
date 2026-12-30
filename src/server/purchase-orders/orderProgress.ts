@@ -78,6 +78,30 @@ export async function getOrderReturns(tx: Prisma.TransactionClient, input: { wor
 }
 
 /**
+ * Per order item, how many of its received pieces were no longer there when their delivery was entered
+ * (#789): they count as received and never came into stock, so they cannot be sent back and take no share
+ * of a later cost there. An item without such pieces is absent.
+ */
+export async function getGoneByItem(
+  tx: Prisma.TransactionClient,
+  input: { workspaceId: string; orderId: string }
+): Promise<Map<string, Prisma.Decimal>> {
+  const lines = await tx.purchaseOrderReceiptLine.findMany({
+    where: {
+      workspaceId: input.workspaceId,
+      goneQuantity: { gt: 0 },
+      receipt: { purchaseOrderId: input.orderId, undoneAt: null }
+    },
+    select: { purchaseOrderItemId: true, goneQuantity: true }
+  });
+  const byItem = new Map<string, Prisma.Decimal>();
+  for (const { purchaseOrderItemId, goneQuantity } of lines) {
+    byItem.set(purchaseOrderItemId, goneQuantity.plus(byItem.get(purchaseOrderItemId) ?? 0));
+  }
+  return byItem;
+}
+
+/**
  * The order's last delivery that stands, by the day it arrived, whatever the order they were entered in
  * (#788): when it came, and whether that date was given by hand. Null for an order without one.
  */

@@ -120,6 +120,19 @@ export async function readLateCostOrder(
 }
 
 /**
+ * How many expected pieces' costs a delivery's line brought into stock: all of them, unless some of its
+ * pieces were gone when it was entered (#789). Those take their part of the line's cost with them.
+ */
+export function getCoveredInStock(line: {
+  quantity: Prisma.Decimal;
+  coveredQuantity: Prisma.Decimal;
+  goneQuantity: Prisma.Decimal;
+}): Prisma.Decimal {
+  if (line.goneQuantity.isZero()) return line.coveredQuantity;
+  return line.coveredQuantity.mul(line.quantity.minus(line.goneQuantity)).div(line.quantity);
+}
+
+/**
  * Whether a replacement came in with more than its piece left at, which is its share of the costs
  * added in between. One received before #736 did not, and neither did one without a known cost.
  */

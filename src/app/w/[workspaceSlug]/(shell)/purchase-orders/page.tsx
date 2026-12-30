@@ -222,6 +222,11 @@ const copy = {
   receivedDate: "Received date",
   receivedDateHelp:
     "A past date goes into the history and sets the exchange rate. The average cost changes from now on: what was already used keeps its cost, so enter the oldest delivery first.",
+  goneQty: "No longer in stock",
+  goneHelp:
+    "Enter how many of the pieces are no longer there. They count as received and their price stays on the order, but they change neither the stock nor the average cost.",
+  goneInvalid: "No longer in stock must be between 0 and the quantity received.",
+  inStockNow: "{quantity} in stock now",
   receivedDateRequired: "Enter the date the delivery arrived.",
   receivedDateInFuture: "The received date cannot be in the future.",
   receivedDateBeforeOrder: "The received date cannot be before the day the order was placed.",
@@ -282,6 +287,7 @@ const copy = {
     line: "{quantity} × {item}",
     lineTarget: "to {location}, {condition}",
     lineReplacement: "for returned pieces",
+    lineGone: "{quantity} no longer in stock",
     undone: "Undone",
     undo: "Undo",
     confirmTitle: "Undo this receipt?",

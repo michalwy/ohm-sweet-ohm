@@ -497,3 +497,22 @@ enter the oldest first.
   edited cost keeps its rate unless a day is sent.
 - **The movement history goes by the day a movement happened**, then by entry. Its cursor carries both,
   and one of the previous release still works.
+
+## 2026-12-30: pieces of an old delivery that are gone (#789)
+
+Most pieces of an invoice from years ago are no longer there. Receiving them all and taking the surplus out
+by hand leaves their old price in the average of the pieces that are. The owner, 2026-12-30 (Q2): **a
+receipt says how many of its pieces are no longer in stock**. The purchase goes into the history; those
+pieces change neither the stock nor the average cost.
+
+- **It is a number, not a choice of pieces** (ADR 0050), from none to all of a line, on a receipt of any
+  day through REST and MCP. The app asks for it once the received date is in the past.
+- **They are received**: the order's status, what is outstanding and on order, an over-delivery's spread and
+  the share of additional costs count them like the others. A piece that does come in therefore costs
+  exactly what it would if only such pieces had arrived.
+- **What they cost stays on the order only**, also their share of a cost added later (#714).
+- **They cannot be sent back** to the supplier.
+- **A line that brings nothing in** books no movement and needs neither a location nor an exchange rate.
+- When a line covers ordered pieces and replacements, the gone ones are taken from the ordered pieces first,
+  then from the replacements, oldest first.
+- Pieces counted in by hand without a cost need no rule: the first known cost prices them (#457).

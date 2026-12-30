@@ -127,6 +127,7 @@ export const purchaseOrderItemSchema = z.object({
   quantity: z.string().describe("How many are ordered, as a decimal string."),
   receivedQuantity: z.string().describe("How many arrived so far, replacements included."),
   returnedQuantity: z.string().describe("How many went back to the supplier."),
+  goneQuantity: z.string().describe("How many of the received were gone when entered, so never in stock."),
   outstandingQuantity: z.string().describe("How many are still to come, replacements included."),
   supplierSku: z.string().nullable().describe("The supplier's catalog number for it."),
   unitPrice: z.string().nullable().describe("Net unit price; null when not priced."),
@@ -144,7 +145,8 @@ export const purchaseOrderItemSchema = z.object({
     .nullable()
     .describe(
       "Where receiving usually puts it; when null, the UI preselects the workspace's defaultLocationId (get_workspace)."
-    )
+    ),
+  partCurrentStock: z.string().nullable().describe("How many of the part are in stock now.")
 });
 
 const purchaseOrderReturnSchema = z.object({
@@ -175,6 +177,7 @@ const purchaseOrderReceiptSchema = z.object({
     z.object({
       itemId: z.string(),
       quantity: z.string(),
+      goneQuantity: z.string(),
       replacement: z.boolean().describe("Came for returned pieces."),
       locationName: z.string().nullable(),
       condition: z.enum(STOCK_CONDITIONS).nullable()
@@ -555,11 +558,18 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
         z.object({
           itemId: itemIdSchema,
           quantity: quantitySchema.describe("How many arrived; more than outstanding is an over-delivery."),
+          goneQuantity: z
+            .string()
+            .regex(DECIMAL_PATTERN)
+            .nullish()
+            .describe(
+              "How many of quantity are no longer there, for an old purchase: received, but they change neither stock nor average cost."
+            ),
           locationId: z
             .string()
             .nullable()
             .describe(
-              "Where to put a part item (not archived): usually its partDefaultLocationId, else the workspace's defaultLocationId (get_workspace); null only for a free-text item."
+              "Where to put a part item (not archived): usually its partDefaultLocationId, else the workspace's defaultLocationId (get_workspace); null only for a free-text item or when all are gone."
             ),
           condition: z.enum(STOCK_CONDITIONS).nullish().describe("The pieces' condition; NEW when omitted.")
         })
@@ -599,7 +609,7 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
 export const returnPurchaseOrderItemOperation = defineOperation({
   name: "return_purchase_order_item",
   description:
-    "Send received pieces of an order item back to the supplier, up to receivedQuantity less returnedQuantity (return-exceeds-received). They leave stock at what they came in at, not at the average. With replacement they are on order again: a RECEIVED or CLOSED order becomes ORDERED until they are received.",
+    "Send received pieces of an order item back to the supplier, up to receivedQuantity less returnedQuantity and goneQuantity (return-exceeds-received). They leave stock at what they came in at, not at the average. With replacement they are on order again: a RECEIVED or CLOSED order becomes ORDERED until they are received.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,

@@ -87,6 +87,8 @@ export type PurchaseOrderItem = {
   /** Everything that arrived, replacements included; a return does not lower it (#423). */
   receivedQuantity: string;
   returnedQuantity: string;
+  /** How many of the received ones were gone when they were entered, so never came into stock (#789). */
+  goneQuantity: string;
   /** Still to come, replacements included; `"0"` unless the order is `ORDERED` (#423). */
   outstandingQuantity: string;
   supplierSku: string | null;
@@ -105,6 +107,8 @@ export type PurchaseOrderItem = {
   taxRate: string | null;
   notes: string | null;
   partDefaultLocationId: string | null;
+  /** How many of the part are in stock now; null for a free-text item. */
+  partCurrentStock: string | null;
 };
 
 /** Received pieces of an item sent back to the supplier (#423). */
@@ -143,9 +147,11 @@ export type PurchaseOrderReceiptRecord = {
   lines: Array<{
     itemId: string;
     quantity: string;
+    /** How many of them were gone when they were entered, and did not come into stock (#789). */
+    goneQuantity: string;
     /** They came for returned pieces (#423), not for ordered ones. */
     replacement: boolean;
-    /** Where they were put, and their condition; null for a free-text item. */
+    /** Where they were put, and their condition; null for a free-text item and when all are gone. */
     locationName: string | null;
     condition: StockCondition | null;
   }>;
@@ -681,6 +687,7 @@ export async function getPurchaseOrderDetail(
               purchaseOrderReturnId: true,
               quantity: true,
               coveredQuantity: true,
+              goneQuantity: true,
               inventoryEntry: {
                 select: { condition: true, unitCostPrimary: true, toLocation: { select: { name: true } } }
               }
@@ -714,6 +721,7 @@ export async function getPurchaseOrderDetail(
               catalogNumber: true,
               description: true,
               defaultLocationId: true,
+              currentStock: true,
               lifecycleStatus: true,
               manufacturer: { select: { name: true } }
             }
@@ -843,6 +851,12 @@ export async function getPurchaseOrderDetail(
         .filter((row) => row.purchaseOrderItemId === item.id)
         .reduce((sum, row) => sum.plus(row.quantity), new Prisma.Decimal(0))
         .toFixed(),
+      goneQuantity: order.receipts
+        .filter((receipt) => receipt.undoneAt === null)
+        .flatMap((receipt) => receipt.lines)
+        .filter((line) => line.purchaseOrderItemId === item.id)
+        .reduce((sum, line) => sum.plus(line.goneQuantity), new Prisma.Decimal(0))
+        .toFixed(),
       outstandingQuantity:
         order.status === "ORDERED"
           ? getItemOutstanding(item, replacementsByItem.get(item.id)).total.toFixed()
@@ -859,7 +873,8 @@ export async function getPurchaseOrderDetail(
       currency: item.currency,
       taxRate: item.taxRate?.toString() ?? null,
       notes: item.notes,
-      partDefaultLocationId: item.part?.defaultLocationId ?? null
+      partDefaultLocationId: item.part?.defaultLocationId ?? null,
+      partCurrentStock: item.part?.currentStock.toFixed() ?? null
     })),
     receipts: order.receipts.map((receipt) => ({
       id: receipt.id,
@@ -871,6 +886,7 @@ export async function getPurchaseOrderDetail(
       lines: receipt.lines.map((line) => ({
         itemId: line.purchaseOrderItemId,
         quantity: line.quantity.toFixed(),
+        goneQuantity: line.goneQuantity.toFixed(),
         replacement: line.purchaseOrderReturnId !== null,
         locationName: line.inventoryEntry?.toLocation?.name ?? null,
         condition: line.inventoryEntry?.condition ?? null
@@ -2089,6 +2105,12 @@ export type OverDelivery = { itemId: string; orderedQuantity: string; receivedQu
 export type ReceiveItemInput = {
   itemId: string;
   quantity: string;
+  /**
+   * How many of `quantity` are no longer there (#789; the owner, 2026-12-30): they are received, but
+   * change neither the stock nor the average cost, and their price stays on the order. None when left out.
+   */
+  goneQuantity?: string | null;
+  /** Where the pieces go; needed for a part, unless all of them are gone. */
   locationId: string | null;
   /** The condition of the received pieces (#627); new when left out. */
   condition?: StockCondition | null;
@@ -2226,6 +2248,8 @@ export async function receiveItems(input: {
         throw new Error("fractional-quantity-not-allowed");
       }
 
+      const gone = parseGoneQuantity(receiveInput.goneQuantity, qty, orderItem.part);
+
       // More than is still outstanding may arrive (the owner, 2026-12-16, #408): the whole
       // quantity goes into stock, only the outstanding part leaves On order, and the caller is warned.
       const outstanding = getItemOutstanding(orderItem, replacementsByItem.get(orderItem.id));
@@ -2241,18 +2265,22 @@ export async function receiveItems(input: {
         orderItem,
         qty,
         covered: Prisma.Decimal.min(qty, outstanding.total),
-        lots: splitReceipt(
-          qty,
-          outstanding.ordered,
-          returns.filter((row) => row.purchaseOrderItemId === orderItem.id)
+        lots: placeGone(
+          gone,
+          splitReceipt(
+            qty,
+            outstanding.ordered,
+            returns.filter((row) => row.purchaseOrderItemId === orderItem.id)
+          )
         ),
+        bringsStock: orderItem.partId !== null && gone.lessThan(qty),
         locationId: receiveInput.locationId,
         condition: receiveInput.condition ?? RECEIVED_CONDITION
       });
     }
     await assertReceiptLocations(tx, {
       workspaceId: input.workspaceId,
-      locationIds: receipts.filter(({ orderItem }) => orderItem.partId !== null).map(({ locationId }) => locationId)
+      locationIds: receipts.filter(({ bringsStock }) => bringsStock).map(({ locationId }) => locationId)
     });
     const replacedReturnIds = receipts.flatMap(({ lots }) => lots.flatMap((lot) => lot.returnId ?? []));
     const replacementCosts = await getReplacementCosts(tx, { ...input, returnIds: replacedReturnIds });
@@ -2261,7 +2289,7 @@ export async function receiveItems(input: {
     const receiptId = await recordReceipt(tx, {
       ...input,
       receivedAt,
-      partIds: receipts.flatMap(({ orderItem }) => orderItem.partId ?? [])
+      partIds: receipts.flatMap(({ orderItem, bringsStock }) => (bringsStock && orderItem.partId) || [])
     });
     bookedReceiptId = receiptId;
 
@@ -2322,8 +2350,14 @@ export async function receiveItems(input: {
     // has a cost of its own: a replacement comes in at what the piece it replaces left at (#423),
     // with its share of the additional costs added since (#736).
     const booked = receipts.flatMap(({ orderItem, lots, locationId, condition }) => {
-      const orderedCost = lots.some((lot) => lot.returnId === null) ? getOrderedCost(orderItem) : null;
+      const orderedCost = lots.some((lot) => lot.returnId === null && lot.gone.lessThan(lot.qty))
+        ? getOrderedCost(orderItem)
+        : null;
       return lots.map((lot) => {
+        // A free-text item brings nothing into stock, and neither do pieces that are gone (#789).
+        if (orderItem.partId === null || locationId === null || lot.gone.equals(lot.qty)) {
+          return { orderItem, lot, movement: null };
+        }
         const cost: ReturnedCost & { rate: ResolvedExchangeRate | null } =
           lot.returnId === null
             ? orderedCost!
@@ -2336,25 +2370,21 @@ export async function receiveItems(input: {
         const spread = (amount: Prisma.Decimal | null) =>
           amount === null || lot.covered.equals(lot.qty) ? amount : amount.mul(lot.covered.div(lot.qty));
 
-        // A free-text item brings nothing into stock.
-        const movement =
-          orderItem.partId === null || locationId === null
-            ? null
-            : {
-                partId: orderItem.partId,
-                toLocationId: locationId,
-                quantity: lot.qty,
-                condition,
-                unitCost: spread(cost.unitCost),
-                costCurrency: cost.costCurrency,
-                unitCostPrimary: spread(cost.unitCostPrimary),
-                unitGrossCostPrimary: spread(cost.unitGrossCostPrimary),
-                exchangeRate: cost.rate
-                  ? { rate: cost.rate.rate, source: cost.rate.source, date: dayToDate(cost.rate.date) }
-                  : null,
-                // The receipt names the item it received (#468).
-                purchaseOrderItemId: orderItem.id
-              };
+        const movement = {
+          partId: orderItem.partId,
+          toLocationId: locationId,
+          quantity: lot.qty.minus(lot.gone),
+          condition,
+          unitCost: spread(cost.unitCost),
+          costCurrency: cost.costCurrency,
+          unitCostPrimary: spread(cost.unitCostPrimary),
+          unitGrossCostPrimary: spread(cost.unitGrossCostPrimary),
+          exchangeRate: cost.rate
+            ? { rate: cost.rate.rate, source: cost.rate.source, date: dayToDate(cost.rate.date) }
+            : null,
+          // The receipt names the item it received (#468).
+          purchaseOrderItemId: orderItem.id
+        };
         return { orderItem, lot, movement };
       });
     });
@@ -2379,6 +2409,7 @@ export async function receiveItems(input: {
         purchaseOrderReturnId: lot.returnId,
         quantity: lot.qty,
         coveredQuantity: lot.covered,
+        goneQuantity: lot.gone,
         inventoryEntryId: movement && entryIdOf.get(movement)!
       }))
     });
@@ -2505,6 +2536,8 @@ type ReceiptLot = {
   qty: Prisma.Decimal;
   /** How many of them were expected; the rest is an over-delivery. */
   covered: Prisma.Decimal;
+  /** How many of them are no longer there (#789). */
+  gone: Prisma.Decimal;
 };
 
 /**
@@ -2516,8 +2549,8 @@ function splitReceipt(
   quantity: Prisma.Decimal,
   orderedOutstanding: Prisma.Decimal,
   returns: Array<{ id: string; awaitedQuantity: Prisma.Decimal }>
-): ReceiptLot[] {
-  const lots: ReceiptLot[] = [];
+): Array<Omit<ReceiptLot, "gone">> {
+  const lots: Array<Omit<ReceiptLot, "gone">> = [];
   let left = quantity;
   const expected = [
     { returnId: null, quantity: orderedOutstanding },
@@ -2533,6 +2566,19 @@ function splitReceipt(
   if (!last) return [{ returnId: null, qty: quantity, covered: new Prisma.Decimal(0) }];
   last.qty = last.qty.plus(left);
   return lots;
+}
+
+/**
+ * Which of a delivery's pieces are the ones no longer there (#789): the ordered ones first, then the
+ * replacements, oldest first. Pieces are not told apart, so it is only a rule for what the others cost.
+ */
+function placeGone(gone: Prisma.Decimal, lots: Array<Omit<ReceiptLot, "gone">>): ReceiptLot[] {
+  let left = gone;
+  return lots.map((lot) => {
+    const taken = Prisma.Decimal.min(left, lot.qty);
+    left = left.minus(taken);
+    return { ...lot, gone: taken };
+  });
 }
 
 /**
@@ -3420,6 +3466,15 @@ export function parseQuantity(rawValue: string) {
 
   if (quantity.lessThanOrEqualTo(0)) throw new Error("invalid-quantity");
   return quantity;
+}
+
+/** How many of a received quantity are no longer there (#789): from none to all of them. */
+function parseGoneQuantity(rawValue: string | null | undefined, received: Prisma.Decimal, part: { divisible: boolean } | null) {
+  if (!rawValue?.trim()) return new Prisma.Decimal(0);
+  const gone = parseDecimalInput(rawValue.trim(), "invalid-gone-quantity");
+  if (gone.lessThan(0) || gone.greaterThan(received)) throw new Error("invalid-gone-quantity");
+  if (part && !part.divisible && !gone.isInteger()) throw new Error("fractional-quantity-not-allowed");
+  return gone;
 }
 
 /** What a new item is given, read and checked, for a part of the workspace or a free-text item. */

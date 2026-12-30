@@ -333,7 +333,8 @@ shows at most its first 500 rows and says how many there are.
 - **Reservations without a location** — per started build and part, what designators reserve
   without naming a location to take it from; they can never be assembled.
 - **Order items and their receipts** — purchase order items whose received quantity differs from
-  the sum of the receipts that name them. Receipts recorded their order item only from the
+  the sum of the receipts that name them and of the pieces entered as
+  [no longer in stock](purchasing.md#entering-past-purchases). Receipts recorded their order item only from the
   movement-source change onward, so an item none of whose receipts names it is left out; one
   received partly before that change shows the earlier part as a difference.
 

@@ -9,7 +9,8 @@
 //   behind the app's own **Receive** — with exactly the quantity and location shown, and shows each
 //   line's result: received, or failed and why. Quantity, location, over-delivery and every other
 //   rule are the tool's: the view adds none, and nothing is received before the button is pressed.
-// - One received date for the lines chosen (#788); left empty it is now. A past one is judged by the tool.
+// - One received date for the lines chosen (#788); left empty it is now. A past one is judged by the tool,
+//   and shows for each part line how many are in stock now and how many of its pieces are gone (#789).
 // - A part line goes into its part's default location, else the workspace's default location, when
 //   either can take stock; a free-text line books no stock and has no location.
 //
@@ -67,7 +68,7 @@ const locationChoices = (locations) =>
 /**
  * The order's open lines (something still to receive), in the order's own order, each as a row the
  * user edits: `{ itemId, partId, catalogNumber, manufacturerName, description, ordered, received,
- * open, quantity, locationId, selected }`. The quantity starts at what is open; a part line's
+ * open, quantity, gone, inStock, locationId, selected }`. The quantity starts at what is open; a part line's
  * location at its part's default location, else `defaultLocationId`, when either is in `choices`.
  */
 const openRows = (order, { choices = [], defaultLocationId = null } = {}) => {
@@ -92,11 +93,16 @@ const openRows = (order, { choices = [], defaultLocationId = null } = {}) => {
         received: item.receivedQuantity,
         open,
         quantity: open,
+        gone: "",
+        inStock: item.partCurrentStock ?? null,
         locationId: preferred,
         selected: false
       };
     });
 };
+
+/** Whether the date field's text is a past time, so that pieces can be gone by now. */
+const isPast = (receivedAt) => Boolean(receivedAt) && new Date(receivedAt).getTime() < Date.now() - 60_000;
 
 /** True when a row receives more than is still open: an over-delivery, which the tool allows. */
 const isOverDelivery = (row) => isQuantity(row.quantity) && greaterThan(row.quantity, row.open);
@@ -117,7 +123,15 @@ const receiveArguments = ({ orderId, row, timeZone, receivedAt, requestId }) => 
     return { ok: false, error: "Enter a quantity greater than zero." };
   }
 
-  if (row.partId !== null && !row.locationId) {
+  // Counts only beside the date that shows its field.
+  const gone = row.partId !== null && isPast(receivedAt) ? String(row.gone ?? "").trim() : "";
+
+  if (gone && (!/^\d+(\.\d+)?$/.test(gone) || greaterThan(gone, quantity))) {
+    return { ok: false, error: "No longer in stock must be between 0 and the quantity." };
+  }
+
+  // When all of them are gone, there is nothing to put anywhere.
+  if (row.partId !== null && !row.locationId && !(gone && subtract(quantity, gone) === "0")) {
     return { ok: false, error: "Choose a location." };
   }
 
@@ -131,7 +145,14 @@ const receiveArguments = ({ orderId, row, timeZone, receivedAt, requestId }) => 
     ok: true,
     arguments: {
       orderId,
-      items: [{ itemId: row.itemId, quantity, locationId: row.partId === null ? null : row.locationId }],
+      items: [
+        {
+          itemId: row.itemId,
+          quantity,
+          ...(gone ? { goneQuantity: gone } : {}),
+          locationId: row.partId === null ? null : row.locationId
+        }
+      ],
       ...(arrived ? { receivedAt: arrived.toISOString() } : {}),
       ...(timeZone ? { timeZone } : {}),
       ...(requestId ? { requestId } : {})
@@ -148,6 +169,7 @@ globalThis.OsoPurchaseOrderReceive = Object.freeze({
   subtract,
   locationChoices,
   openRows,
+  isPast,
   isOverDelivery,
   receiveArguments,
   isPurchaseOrder
@@ -247,7 +269,7 @@ const start = async () => {
           const before = kept.get(row.itemId);
           const result = state.results.get(row.itemId);
 
-          return before && result?.status === "error" ? { ...row, quantity: before.quantity, locationId: before.locationId, selected: true } : row;
+          return before && result?.status === "error" ? { ...row, quantity: before.quantity, gone: before.gone, locationId: before.locationId, selected: true } : row;
         });
       }
     } catch {
@@ -323,6 +345,22 @@ const start = async () => {
           el("strong", {}, row.catalogNumber ?? ""),
           row.manufacturerName ? el("span", { className: "status" }, ` · ${row.manufacturerName}`) : null,
           row.description ? el("div", { className: "status" }, row.description) : null
+        ]);
+
+  const goneCell = (row, editable) =>
+    row.partId === null
+      ? null
+      : el("span", {}, [
+          el("input", {
+            className: "quantity",
+            type: "text",
+            inputMode: "decimal",
+            value: row.gone,
+            disabled: !editable,
+            "aria-label": `No longer in stock of ${row.catalogNumber ?? "the line"}`,
+            onchange: (event) => updateRow(row.itemId, { gone: event.target.value, selected: true })
+          }),
+          row.inStock === null ? null : el("div", { className: "status" }, `${row.inStock} in stock now`)
         ]);
 
   const locationCell = (row, editable) => {
@@ -414,6 +452,7 @@ const start = async () => {
     const receivable = canReceive(order.status);
     const editable = receivable && !state.receiving && state.places.status === "ready";
     const chosen = state.rows.filter((row) => row.selected);
+    const showGone = isPast(state.receivedAt);
     const allSelected = state.rows.length > 0 && chosen.length === state.rows.length;
 
     let notice = null;
@@ -452,6 +491,7 @@ const start = async () => {
       el("th", { scope: "col", className: "number" }, "Received"),
       el("th", { scope: "col", className: "number" }, "Open"),
       el("th", { scope: "col", className: "number" }, "Quantity"),
+      ...(showGone ? [el("th", { scope: "col", className: "number" }, "No longer in stock")] : []),
       el("th", { scope: "col" }, "Location"),
       el("th", { scope: "col" }, "Result")
     ];
@@ -478,6 +518,7 @@ const start = async () => {
           "aria-label": `Quantity of ${row.catalogNumber ?? row.description ?? "the line"}`,
           onchange: (event) => updateRow(row.itemId, { quantity: event.target.value, selected: true })
         })),
+        ...(showGone ? [el("td", { className: "number" }, goneCell(row, editable))] : []),
         el("td", {}, locationCell(row, editable)),
         el("td", {}, resultCell(row))
       ])
@@ -506,6 +547,7 @@ const start = async () => {
                 disabled: !editable,
                 onchange: (event) => {
                   state.receivedAt = event.target.value;
+                  render();
                 }
               })
             ]),
@@ -521,7 +563,7 @@ const start = async () => {
         ? el(
             "p",
             { className: "status" },
-            "Leave the date empty if they arrived now. A past date changes the average cost from now on: what was already used keeps its cost."
+            "Leave the date empty if they arrived now. A past date changes the average cost from now on: what was already used keeps its cost. Pieces no longer in stock count as received, but change neither the stock nor the average cost."
           )
         : null,
       receivedList()
