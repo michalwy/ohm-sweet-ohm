@@ -36,7 +36,17 @@ const eslintConfig = [
     rules: {
       "@typescript-eslint/no-unused-vars": "error",
       "react-hooks/exhaustive-deps": "error",
-      "jsx-a11y/role-supports-aria-props": "error"
+      "jsx-a11y/role-supports-aria-props": "error",
+      // A server action stays allowed: it is passed by its own name. A handler of the page is not (#791).
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "JSXOpeningElement[name.name='form'] > JSXAttribute[name.name='action'] > JSXExpressionContainer > :matches(:not(Identifier), Identifier[name=/^(handle|submit|save|on)([A-Z]|$)/])",
+          message:
+            "React empties a form after its action, also when the save was refused. Use onSubmit={submitForm(handler)} from dialog-shell.tsx."
+        }
+      ]
     }
   }
 ];

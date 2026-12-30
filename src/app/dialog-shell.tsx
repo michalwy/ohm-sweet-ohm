@@ -139,6 +139,17 @@ export const DialogShell = forwardRef<HTMLDialogElement, DialogShellProps>(
   }
 );
 
+/**
+ * The `onSubmit` of a form in a window: hands over what is in its fields and leaves them alone. Never a
+ * form's `action`: React empties the form after it, also when the save was refused (#791).
+ */
+export function submitForm(save: (formData: FormData) => void) {
+  return (event: SyntheticEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    save(new FormData(event.currentTarget));
+  };
+}
+
 export function DialogBody({
   children,
   className = "",

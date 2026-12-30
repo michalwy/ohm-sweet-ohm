@@ -55,7 +55,8 @@ import {
   ErrorBubble,
   getFieldInputClassName,
   LabelWithError,
-  openDialog
+  openDialog,
+  submitForm
 } from "@/app/dialog-shell";
 import { getNextToastId, ToastNotice, type ToastMessage } from "@/app/toast-notice";
 import {
@@ -1079,7 +1080,7 @@ export function ShoppingListsClient({
         onClose={closeListDialog}
       >
         {listDialogMode ? (
-          <form key={dialogFormKey} action={handleListSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <form key={dialogFormKey} onSubmit={submitForm(handleListSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <DialogBody className="grid gap-4">
               <div className="grid gap-2">
                 <LabelWithError error={listFormErrors.name} htmlFor="list-name">
@@ -1129,7 +1130,7 @@ export function ShoppingListsClient({
         onClose={closeItemDialog}
       >
         {itemDialogMode ? (
-          <form key={dialogFormKey} action={handleItemSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <form key={dialogFormKey} onSubmit={submitForm(handleItemSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <DialogBody className="grid gap-4">
               {itemDialogMode === "create" ? (
                 <div className="grid gap-2">

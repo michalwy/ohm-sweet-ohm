@@ -28,7 +28,8 @@ import {
   LabelWithError,
   closeDialog,
   getFieldInputClassName,
-  openDialog
+  openDialog,
+  submitForm
 } from "@/app/dialog-shell";
 import { buildTree } from "@/app/tree-picker-utils";
 import {
@@ -594,7 +595,7 @@ export function LocationsClient({
         {isCreateMode || editingLocation ? (
           <form
             key={formKey}
-            action={submit}
+            onSubmit={submitForm(submit)}
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <DialogBody className="grid gap-4">
