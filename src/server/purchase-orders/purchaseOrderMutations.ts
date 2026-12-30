@@ -43,7 +43,7 @@ import {
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
-import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
+import { lockPartsInIdOrder, lockStillDivisible } from "@/server/inventory/partLocks";
 import { readStockStates, storeStockState } from "@/server/inventory/stockState";
 import { allocateCosts, getAllocationBase, hasOwnRate } from "@/server/purchase-orders/costAllocation";
 import { bookLateCost, splitLateCost, takeBackLateCost, type LateCostSplit } from "@/server/purchase-orders/lateCosts";
@@ -1358,6 +1358,9 @@ export async function addOrderItem(input: {
     }
     // The item's part and the list item's, in one statement, in id order (#463).
     await lockPartsInIdOrder(tx, input.workspaceId, [input.partId ?? null, sourceListItem?.partId ?? null]);
+    if (!quantity.isInteger() && !(await lockStillDivisible(tx, input.workspaceId, [input.partId ?? null]))) {
+      throw new Error("fractional-quantity-not-allowed");
+    }
 
     const item = await tx.purchaseOrderItem.create({
       data: {
@@ -1460,6 +1463,13 @@ export async function updateOrderItem(input: {
       }
     });
     if (!currentItem) throw new Error("purchase-order-item-not-found");
+    if (
+      !newQuantity.isInteger() &&
+      !newQuantity.equals(currentItem.quantity) &&
+      !(await lockStillDivisible(tx, input.workspaceId, [currentItem.partId]))
+    ) {
+      throw new Error("fractional-quantity-not-allowed");
+    }
     // The prices the item already has are not judged again: a net pair worked out from a gross one
     // carries the rounding of both (#607).
     if (!isStoredPrice(prices, newQuantity, currentItem)) assertPricesAgree(newQuantity, prices);
@@ -1817,6 +1827,10 @@ export async function addOrderItems(input: {
 
     // Every part it changes, in one statement, in id order (#463).
     await lockPartsInIdOrder(tx, input.workspaceId, partIds);
+    const fractionIds = input.items.filter((item) => !parseQuantity(item.quantity).isInteger()).map((item) => item.partId);
+    if (!(await lockStillDivisible(tx, input.workspaceId, fractionIds))) {
+      throw new Error("fractional-quantity-not-allowed");
+    }
 
     for (const [partId, quantity] of quantityByPartId) {
       const item = existingByPartId.get(partId);

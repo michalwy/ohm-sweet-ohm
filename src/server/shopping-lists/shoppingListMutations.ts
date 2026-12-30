@@ -3,7 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { parseDecimalInput } from "@/server/numbers";
-import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
+import { lockPartsInIdOrder, lockStillDivisible } from "@/server/inventory/partLocks";
 import {
   estimatedItemFigures,
   getPurchaseOrderCreateDefaults,
@@ -456,6 +456,10 @@ export async function addShoppingListItem(input: {
   return workspaceDb(input.workspaceId).$transaction(async (tx) => {
     // A list deleted at the same moment answers not found, not a server error (#498).
     await lockShoppingList(tx, input.workspaceId, input.listId);
+    // Before the insert, whose foreign key takes a share of the part's lock (#596).
+    if (!quantity.isInteger() && !(await lockStillDivisible(tx, input.workspaceId, [input.partId]))) {
+      throw new Error("fractional-quantity-not-allowed");
+    }
     const item = await tx.shoppingListItem.create({
       data: {
         shoppingListId: input.listId,
@@ -521,6 +525,10 @@ export async function addShoppingListItems(input: {
 
     // Every part it changes, in one statement, in id order (#463).
     await lockPartsInIdOrder(tx, input.workspaceId, partIds);
+    const fractionIds = input.items.filter((item) => !parseQuantity(item.quantity).isInteger()).map((item) => item.partId);
+    if (!(await lockStillDivisible(tx, input.workspaceId, fractionIds))) {
+      throw new Error("fractional-quantity-not-allowed");
+    }
 
     for (const [partId, quantity] of quantityByPartId) {
       const line = openLineByPartId.get(partId);
@@ -576,6 +584,10 @@ export async function updateShoppingListItem(input: {
     // A fraction already stored (before #461) may stay while the description is edited.
     if (!newQuantity.equals(oldItem.quantity)) {
       assertQuantityFitsPart(newQuantity, oldItem.part);
+      // Read again under the part's lock, which the check above was made without (#744).
+      if (!newQuantity.isInteger() && !(await lockStillDivisible(tx, input.workspaceId, [oldItem.partId]))) {
+        throw new Error("fractional-quantity-not-allowed");
+      }
     }
 
     const updated = await tx.shoppingListItem.update({

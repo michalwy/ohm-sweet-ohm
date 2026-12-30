@@ -29,3 +29,21 @@ export async function lockPartsInIdOrder(
     FOR UPDATE
   `;
 }
+
+/**
+ * Whether every one of these parts is still divisible, read once their rows are locked (#744). For a
+ * write that stores a fraction after checking Divisible before its transaction, or without the part's
+ * lock: switching Divisible off takes the same lock (#738), so either it sees the fraction and is
+ * refused, or the writer sees the part indivisible here. Name only the parts that get a fraction;
+ * with none, nothing is queried or locked.
+ */
+export async function lockStillDivisible(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  partIds: Iterable<string | null>
+): Promise<boolean> {
+  const ids = [...new Set([...partIds].filter((id): id is string => id !== null))];
+  if (ids.length === 0) return true;
+  await lockPartsInIdOrder(tx, workspaceId, ids);
+  return (await tx.part.count({ where: { workspaceId, id: { in: ids }, divisible: false } })) === 0;
+}

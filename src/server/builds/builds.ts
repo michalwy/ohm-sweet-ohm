@@ -8,7 +8,7 @@ import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { parseDesignatorRange } from "@/lib/designators";
-import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
+import { lockPartsInIdOrder, lockStillDivisible } from "@/server/inventory/partLocks";
 import { distributeAllocations } from "@/lib/buildAllocation";
 import { createStockMatching, fromStockAmount, toStockAmount } from "@/lib/stockMatching";
 import {
@@ -1714,94 +1714,108 @@ export async function createBuild({
     linesWithSpec.map((line, index) => [line.id, (matches[index] ?? []).map((match) => match.id)])
   );
 
-  const build = await workspaceDb(workspaceId).$transaction(async (tx) => {
-    // Builds are created one after the other, so each pre-fill sees what the previous build
-    // allocated and leaves it out (#420, #596).
-    await lockBuildCreation(tx, workspaceId);
+  let build: { id: string };
+  try {
+    build = await workspaceDb(workspaceId).$transaction(async (tx) => {
+      // Builds are created one after the other, so each pre-fill sees what the previous build
+      // allocated and leaves it out (#420, #596).
+      await lockBuildCreation(tx, workspaceId);
 
-    // An allocation suggestion per line, made for all lines together: they share the stock.
-    const stock = await loadSuggestionStock(tx, workspaceId, [
-      ...new Set([...matchIdsByLine.values()].flat())
-    ]);
-    const designatorCounts = revision.lineItems.map((line) => parseDesignatorRange(line.designators).quantity);
-    const suggestions = suggestAllocations(
-      revision.lineItems.map((line, index) => ({
-        requiredRows: designatorCounts[index]! * targetQuantity,
-        quantityPerDesignator: line.quantityPerDesignator,
-        matchIds: matchIdsByLine.get(line.id) ?? []
-      })),
-      stock
-    );
-    const plan = revision.lineItems.map((line, index) => ({
-      line,
-      designatorCount: designatorCounts[index]!,
-      suggestion: suggestions[index]!
-    }));
+      // An allocation suggestion per line, made for all lines together: they share the stock.
+      const stock = await loadSuggestionStock(tx, workspaceId, [
+        ...new Set([...matchIdsByLine.values()].flat())
+      ]);
+      const designatorCounts = revision.lineItems.map((line) => parseDesignatorRange(line.designators).quantity);
+      const suggestions = suggestAllocations(
+        revision.lineItems.map((line, index) => ({
+          requiredRows: designatorCounts[index]! * targetQuantity,
+          quantityPerDesignator: line.quantityPerDesignator,
+          matchIds: matchIdsByLine.get(line.id) ?? []
+        })),
+        stock
+      );
+      const plan = revision.lineItems.map((line, index) => ({
+        line,
+        designatorCount: designatorCounts[index]!,
+        suggestion: suggestions[index]!
+      }));
 
-    // The build is live from creation: the design's output part immediately counts the run toward
-    // `plannedQty`, and any pre-filled entries immediately count toward `Part.allocatedQty`
-    // (ADR 0025) — there is no separate "allocate" step to defer this to anymore.
-    const allocatedByPart = new Map<string, Prisma.Decimal>();
-    for (const { suggestion } of plan) {
-      for (const entry of suggestion) {
-        addAmount(allocatedByPart, entry.partId, entry.quantity);
+      // The build is live from creation: the design's output part immediately counts the run toward
+      // `plannedQty`, and any pre-filled entries immediately count toward `Part.allocatedQty`
+      // (ADR 0025) — there is no separate "allocate" step to defer this to anymore.
+      const allocatedByPart = new Map<string, Prisma.Decimal>();
+      for (const { suggestion } of plan) {
+        for (const entry of suggestion) {
+          addAmount(allocatedByPart, entry.partId, entry.quantity);
+        }
       }
-    }
 
-    const created = await tx.build.create({
-      data: {
-        workspaceId,
-        designRevisionId,
-        targetQuantity,
-        outputLocationId: outputLocationId ?? null,
-        createdByUserId: createdByUserId ?? null,
-        state: "ALLOCATING"
-      },
-      select: { id: true, designRevision: { select: { design: { select: { outputPartId: true } } } } }
-    });
-
-    // Every part it touches in one statement, in id order (#463), and before the first allocation
-    // is written: an allocation's foreign key takes a share of its part's lock, and two requests
-    // that each hold a share of a part can neither take the whole lock (#596).
-    await lockParts(tx, workspaceId, [...allocatedByPart.keys(), created.designRevision.design.outputPartId]);
-
-    for (const { line, designatorCount, suggestion } of plan) {
-      const lineItem = await tx.buildLineItem.create({
+      const created = await tx.build.create({
         data: {
           workspaceId,
-          buildId: created.id,
-          sourceBomLineItemId: line.id,
-          designators: line.designators,
-          designatorCount,
-          quantityPerDesignator: line.quantityPerDesignator,
-          categoryName: line.category ? (categoryPathById.get(line.category.id) ?? line.category.name) : null
+          designRevisionId,
+          targetQuantity,
+          outputLocationId: outputLocationId ?? null,
+          createdByUserId: createdByUserId ?? null,
+          state: "ALLOCATING"
         },
-        select: { id: true }
+        select: { id: true, designRevision: { select: { design: { select: { outputPartId: true } } } } }
       });
 
-      if (suggestion.length > 0) {
-        await tx.buildLineAllocation.createMany({
-          data: suggestion.map((entry) => ({
+      // Every part it touches in one statement, in id order (#463), and before the first allocation
+      // is written: an allocation's foreign key takes a share of its part's lock, and two requests
+      // that each hold a share of a part can neither take the whole lock (#596).
+      await lockParts(tx, workspaceId, [...allocatedByPart.keys(), created.designRevision.design.outputPartId]);
+      // The lines' parts were matched before this transaction (#744).
+      await assertFractionsStillFit(
+        tx,
+        workspaceId,
+        plan.flatMap(({ line, suggestion }) =>
+          line.quantityPerDesignator.isInteger() ? [] : suggestion.map((entry) => entry.partId)
+        )
+      );
+
+      for (const { line, designatorCount, suggestion } of plan) {
+        const lineItem = await tx.buildLineItem.create({
+          data: {
             workspaceId,
-            buildLineItemId: lineItem.id,
-            partId: entry.partId,
-            sourceLocationId: entry.sourceLocationId,
-            quantity: entry.quantity
-          }))
+            buildId: created.id,
+            sourceBomLineItemId: line.id,
+            designators: line.designators,
+            designatorCount,
+            quantityPerDesignator: line.quantityPerDesignator,
+            categoryName: line.category ? (categoryPathById.get(line.category.id) ?? line.category.name) : null
+          },
+          select: { id: true }
         });
+
+        if (suggestion.length > 0) {
+          await tx.buildLineAllocation.createMany({
+            data: suggestion.map((entry) => ({
+              workspaceId,
+              buildLineItemId: lineItem.id,
+              partId: entry.partId,
+              sourceLocationId: entry.sourceLocationId,
+              quantity: entry.quantity
+            }))
+          });
+        }
       }
-    }
 
-    for (const [partId, quantity] of allocatedByPart) {
-      await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: quantity } } });
-    }
-    await tx.part.update({
-      where: { id: created.designRevision.design.outputPartId },
-      data: { plannedQty: { increment: targetQuantity } }
-    });
+      for (const [partId, quantity] of allocatedByPart) {
+        await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: quantity } } });
+      }
+      await tx.part.update({
+        where: { id: created.designRevision.design.outputPartId },
+        data: { plannedQty: { increment: targetQuantity } }
+      });
 
-    return created;
-  }, LARGE_TRANSACTION_OPTIONS);
+      return created;
+    }, LARGE_TRANSACTION_OPTIONS);
+  } catch (error) {
+    if (error instanceof BuildActionError) return { ok: false, error: error.code };
+    throw error;
+  }
 
   return { ok: true, data: { id: build.id } };
 }
@@ -1943,6 +1957,9 @@ export async function setBuildLineAllocations({
     for (const e of oldEntries) addAmount(oldPerPart, e.partId, e.quantity);
 
     await lockParts(tx, workspaceId, [...new Set([...perPart.keys(), ...oldPerPart.keys()])]);
+    if (!line.quantityPerDesignator.isInteger()) {
+      await assertFractionsStillFit(tx, workspaceId, perPart.keys());
+    }
 
     // Stock guard: never allocate more of a part than is available — on hand (currentStock −
     // reservedQty) plus incoming (onOrderQty + inProductionQty, #185) — nor more at a (part,
@@ -2060,6 +2077,15 @@ export async function setBuildAllocations({
     }
 
     await lockParts(tx, workspaceId, [...new Set([...perPart.keys(), ...oldPerPart.keys()])]);
+    await assertFractionsStillFit(
+      tx,
+      workspaceId,
+      normalizedLines.flatMap((line) =>
+        buildLineById.get(line.buildLineItemId)!.quantityPerDesignator.isInteger()
+          ? []
+          : line.entries.map((entry) => entry.partId)
+      )
+    );
 
     // Aggregate stock guard across the whole build at once — this is what makes per-line saves safe.
     await assertAllocationStock(tx, { workspaceId, perPart, perPartLocation });
@@ -2900,6 +2926,7 @@ export async function reassignDesignatorAssignment({
 
       const lockIds = [...new Set([partId, ...(oldPartId ? [oldPartId] : [])])];
       await lockParts(tx, workspaceId, lockIds);
+      if (!amount.isInteger()) await assertFractionsStillFit(tx, workspaceId, [partId]);
 
       // New part must have enough available (excluding what this row already reserves on the old part).
       const newPartRow = await tx.part.findFirstOrThrow({
@@ -3380,6 +3407,17 @@ async function lockBuildParts(tx: Prisma.TransactionClient, workspaceId: string,
     WHERE b.id = ${buildId}
   `;
   await lockParts(tx, workspaceId, rows.map((row) => row.partId));
+}
+
+/** Refuses the write when a part about to get a fraction stopped being divisible meanwhile (#744). */
+async function assertFractionsStillFit(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  partIds: Iterable<string | null>
+): Promise<void> {
+  if (!(await lockStillDivisible(tx, workspaceId, partIds))) {
+    throw new BuildActionError("fractional-quantity-not-allowed");
+  }
 }
 
 async function lockParts(
