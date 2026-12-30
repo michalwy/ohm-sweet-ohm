@@ -6,8 +6,6 @@ import {
   useReactTable
 } from "@tanstack/react-table";
 import {
-  keepPreviousData,
-  useInfiniteQuery,
   useMutation,
   useQueryClient
 } from "@tanstack/react-query";
@@ -27,6 +25,7 @@ import {
 } from "@/app/list-table-config";
 import { Tooltip } from "@/app/floating";
 import { RowActionsMenu } from "@/app/row-actions-menu";
+import { useListPages } from "@/app/use-list-pages";
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import { EmptyCell } from "@/app/list-table-cell";
@@ -182,14 +181,15 @@ export function AttributesClient({
   const sortBy = (activeSorting?.id ??
     "name") as "name" | "type" | "baseUnit" | "description";
 
-  const attributesQuery = useInfiniteQuery({
-    queryKey: ["attributes-list", workspaceSlug, { sorting }] as const,
+  const attributesQuery = useListPages({
+    queryKey: ["attributes-list", workspaceSlug, { sorting }],
     enabled: isDatabaseAvailable,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
+    serverPage: isDatabaseAvailable ? initialPage : undefined,
+    isPlainList: sorting.length === 0,
+    readPage: async (cursor) => {
       const result = await getAttributeDictionaryPageForWorkspace({
         workspaceSlug,
-        cursor: pageParam,
+        cursor,
         sortBy,
         sortDir
       });
@@ -199,13 +199,7 @@ export function AttributesClient({
       }
 
       return result.data;
-    },
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    placeholderData: keepPreviousData,
-    initialData:
-      sorting.length === 0
-        ? { pages: [initialPage], pageParams: [null] }
-        : undefined
+    }
   });
   const currentAttributes = useMemo(
     () => attributesQuery.data?.pages.flatMap((page) => page.items) ?? [],

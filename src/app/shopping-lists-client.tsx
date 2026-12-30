@@ -9,14 +9,13 @@ import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
 import { useDebouncedValue } from "@/app/use-debounced-value";
+import { useListPages } from "@/app/use-list-pages";
 import {
   createColumnHelper,
   getCoreRowModel,
   useReactTable
 } from "@tanstack/react-table";
 import {
-  keepPreviousData,
-  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient
@@ -179,7 +178,7 @@ type ShoppingListsClientProps = {
   /** Converting items needs purchase-orders:write as well (it creates or extends an order). */
   canConvert: boolean;
   copy: Copy;
-  initialPage: ListPage<ShoppingListSummary>;
+  initialPage?: ListPage<ShoppingListSummary>;
   initialSelectedListId?: string;
   initialPinnedListId?: string;
   workspaceSlug: string;
@@ -308,14 +307,15 @@ export function ShoppingListsClient({
 
   const activeSorting = sorting[0] ?? null;
 
-  const listsQuery = useInfiniteQuery({
-    queryKey: ["shopping-lists", workspaceSlug, { sorting, pinnedListId, search: debouncedSearch, createdAt: filterValues.createdAt }] as const,
+  const listsQuery = useListPages({
+    queryKey: ["shopping-lists", workspaceSlug, { sorting, pinnedListId, search: debouncedSearch, createdAt: filterValues.createdAt }],
     enabled: isListConfigLoaded,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
+    serverPage: initialPage,
+    isPlainList: sorting.length === 0 && !pinnedListId && !debouncedSearch && !filterValues.createdAt,
+    readPage: async (cursor) => {
       const result = await getShoppingListsForWorkspace({
         workspaceSlug,
-        cursor: pageParam,
+        cursor,
         sortBy: (activeSorting?.id ?? null) as ShoppingListSortBy | null,
         sortDirection: activeSorting ? (activeSorting.desc ? "desc" : "asc") : null,
         pinnedId: pinnedListId,
@@ -324,13 +324,7 @@ export function ShoppingListsClient({
       });
       if (!result.ok) throw new Error(result.error);
       return result.data;
-    },
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    placeholderData: keepPreviousData,
-    initialData:
-      sorting.length === 0 && !pinnedListId && !debouncedSearch && !filterValues.createdAt
-        ? { pages: [initialPage], pageParams: [null] }
-        : undefined
+    }
   });
 
   const lists = useMemo(

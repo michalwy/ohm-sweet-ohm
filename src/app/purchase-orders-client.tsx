@@ -15,14 +15,13 @@ import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
 import { useDebouncedValue } from "@/app/use-debounced-value";
+import { useListPages } from "@/app/use-list-pages";
 import {
   createColumnHelper,
   getCoreRowModel,
   useReactTable
 } from "@tanstack/react-table";
 import {
-  keepPreviousData,
-  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient
@@ -592,7 +591,7 @@ type Copy = PartLifecycleCopy & {
 type PurchaseOrdersClientProps = {
   canWrite: boolean;
   copy: Copy;
-  initialPage: ListPage<PurchaseOrderSummary>;
+  initialPage?: ListPage<PurchaseOrderSummary>;
   initialSelectedOrderId?: string;
   initialPinnedOrderId?: string;
   allLocations: StorageLocationListItem[];
@@ -887,24 +886,25 @@ export function PurchaseOrdersClient({
 
   const activeSorting = sorting[0] ?? null;
 
-  const ordersQuery = useInfiniteQuery({
-    queryKey: ["purchase-orders", workspaceSlug, {
-      sorting,
-      pinnedOrderId,
-      search: debouncedSearch,
-      status: filterValues.status,
-      supplier: filterValues.supplier,
-      platform: filterValues.platform,
-      orderedAt: filterValues.orderedAt,
-      receivedAt: filterValues.receivedAt,
-      totalValue: filterValues.totalValue
-    }] as const,
+  const orderFilters = {
+    search: debouncedSearch,
+    status: filterValues.status,
+    supplier: filterValues.supplier,
+    platform: filterValues.platform,
+    orderedAt: filterValues.orderedAt,
+    receivedAt: filterValues.receivedAt,
+    totalValue: filterValues.totalValue
+  };
+
+  const ordersQuery = useListPages({
+    queryKey: ["purchase-orders", workspaceSlug, { sorting, pinnedOrderId, ...orderFilters }],
     enabled: isOrderConfigLoaded,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
+    serverPage: initialPage,
+    isPlainList: sorting.length === 0 && !pinnedOrderId && !Object.values(orderFilters).some(Boolean),
+    readPage: async (cursor) => {
       const result = await getPurchaseOrdersForWorkspace({
         workspaceSlug,
-        cursor: pageParam,
+        cursor,
         sortBy: (activeSorting?.id ?? null) as PurchaseOrderSortBy | null,
         sortDirection: activeSorting ? (activeSorting.desc ? "desc" : "asc") : null,
         pinnedId: pinnedOrderId,
@@ -918,13 +918,7 @@ export function PurchaseOrdersClient({
       });
       if (!result.ok) throw new Error(result.error);
       return result.data;
-    },
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    placeholderData: keepPreviousData,
-    initialData:
-      sorting.length === 0 && !pinnedOrderId && !debouncedSearch
-        ? { pages: [initialPage], pageParams: [null] }
-        : undefined
+    }
   });
 
   const orders = useMemo(

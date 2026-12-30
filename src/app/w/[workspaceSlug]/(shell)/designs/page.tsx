@@ -117,13 +117,11 @@ export default async function DesignsPage({ params }: DesignsPageProps) {
     notFound();
   }
 
-  const emptyPage = { items: [], nextCursor: null, totalCount: 0, filteredCount: 0 };
-
   const [initialPage, canWrite, canWriteShoppingLists, canReadBuilds] = await Promise.all([
     getDesignsForWorkspace({
       userId: context.user.id,
       workspaceId: context.workspace.id
-    }).catch(() => emptyPage),
+    }).catch(() => undefined),
     actorHasPermission(context, "designs:write"),
     actorHasPermission(context, "shopping-lists:write"),
     actorHasPermission(context, "builds:read")

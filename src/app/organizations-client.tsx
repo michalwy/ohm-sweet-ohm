@@ -9,6 +9,7 @@ import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
 import { useDebouncedValue } from "@/app/use-debounced-value";
+import { useListPages } from "@/app/use-list-pages";
 import { CURRENCIES } from "@/app/currencies";
 import {
   createColumnHelper,
@@ -16,8 +17,6 @@ import {
   useReactTable
 } from "@tanstack/react-table";
 import {
-  keepPreviousData,
-  useInfiniteQuery,
   useMutation,
   useQueryClient
 } from "@tanstack/react-query";
@@ -107,7 +106,7 @@ type Copy = {
 type OrganizationsClientProps = {
   canWrite: boolean;
   copy: Copy;
-  initialPage: ListPage<OrganizationSummary>;
+  initialPage?: ListPage<OrganizationSummary>;
   workspaceSlug: string;
 };
 
@@ -225,26 +224,21 @@ export function OrganizationsClient({
   const activeSorting = sorting[0] ?? null;
   const sortDir = activeSorting?.desc ? "desc" : "asc";
 
-  const orgsQuery = useInfiniteQuery({
-    queryKey: ["organizations", workspaceSlug, { sorting, search: debouncedSearch, role: filterValues.role }] as const,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
+  const orgsQuery = useListPages({
+    queryKey: ["organizations", workspaceSlug, { sorting, search: debouncedSearch, role: filterValues.role }],
+    serverPage: initialPage,
+    isPlainList: sorting.length === 0 && !debouncedSearch && !filterValues.role,
+    readPage: async (cursor) => {
       const result = await getOrganizationsPageForWorkspace({
         workspaceSlug,
-        cursor: pageParam,
+        cursor,
         sortDir,
         searchQuery: debouncedSearch || null,
         roleFilter: filterValues.role || null
       });
       if (!result.ok) throw new Error(result.error);
       return result.data;
-    },
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    placeholderData: keepPreviousData,
-    initialData:
-      sorting.length === 0 && !debouncedSearch && !filterValues.role
-        ? { pages: [initialPage], pageParams: [null] }
-        : undefined
+    }
   });
 
   const orgs = useMemo(

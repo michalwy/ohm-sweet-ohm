@@ -10,6 +10,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 
+import { forgetCopiesAfterSave } from "@/app/list-copies";
 import {
   callFailure,
   createPageRenewal,
@@ -28,7 +29,7 @@ function storedTime(storage: Storage, key: string) {
   return value > 0 ? value : null;
 }
 
-function createClientWithRenewal(notify: (notice: PageNotice) => void, refresh: () => void) {
+export function createClientWithRenewal(notify: (notice: PageNotice) => void, refresh: () => void) {
   // Fields somebody typed in or chose from, while they are on the page. A field whose value survives a
   // reload by itself (a filter, kept in the address) is under `data-reload-safe` and does not count.
   // What is shown only once, such as a link, is under `data-shown-once` and counts while it is there.
@@ -80,10 +81,17 @@ function createClientWithRenewal(notify: (notice: PageNotice) => void, refresh: 
       }
     }),
     mutationCache: new MutationCache({
-      onError: (error, _variables, _onMutateResult, mutation) =>
-        renewal.saveFailed(error, mutation.options.onError !== undefined),
-      // After the save's own code, which closes its dialog, and once it no longer counts as on its way.
-      onSuccess: () => void window.setTimeout(() => void renewal.saved())
+      // Before the save's own code, which has what its page shows read again. Without an answer, or refused
+      // half-way, it may have changed something all the same.
+      onError: (error, _variables, _onMutateResult, mutation) => {
+        forgetCopiesAfterSave(queryClient);
+        renewal.saveFailed(error, mutation.options.onError !== undefined);
+      },
+      onSuccess: () => {
+        forgetCopiesAfterSave(queryClient);
+        // After the save's own code, which closes its dialog, and once it no longer counts as on its way.
+        window.setTimeout(() => void renewal.saved());
+      }
     }),
     defaultOptions: {
       queries: { staleTime: 30_000, retry: shouldRepeatRead, retryDelay: repeatDelay }

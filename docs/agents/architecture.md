@@ -171,6 +171,20 @@ never "database".
   zero checks. A domain function that hands a computed `Decimal` to another one as a string uses
   `toFixed()`, never `toString()`, which writes `1e-8` for small values.
 
+## Copies in the browser
+
+The browser keeps what it has read, for 30 seconds without asking again and for five minutes at all, so that
+filters and opened details do not read everything each time. When a copy is not shown again is decided in one
+place, `src/app/list-copies.ts` (#776):
+
+- **After any save that goes through `useMutation`** everything read before it goes, and what is on the screen is
+  marked as old. So a save has only what its *own page* shows at that moment read again (`invalidateQueries`), also
+  a count or an analysis made from what it changed. Other pages need nothing from it.
+- **A list that the server draws into its page is read with `useListPages`** (`src/app/use-list-pages.ts`), never with
+  `initialData` by hand: the query library ignores `initialData` where it has a copy, and takes it for any filter it
+  is given with. The page passes the *plain* first page, or nothing when it could not be read, never an empty list.
+- A read that asks DigiKey or TME carries `meta: SUPPLIER_ANSWER`, or each save would have it asked again.
+
 ## Lists at scale
 
 Large workspace lists are expected to outgrow client-side full loading. Prefer cursor-backed endless

@@ -7,8 +7,6 @@ import {
   useReactTable
 } from "@tanstack/react-table";
 import {
-  keepPreviousData,
-  useInfiniteQuery,
   useMutation,
   useQueryClient
 } from "@tanstack/react-query";
@@ -27,6 +25,7 @@ import {
 } from "@/app/list-table-config";
 import { Tooltip } from "@/app/floating";
 import { RowActionsMenu } from "@/app/row-actions-menu";
+import { useListPages } from "@/app/use-list-pages";
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import {
@@ -157,14 +156,15 @@ export function UnitsClient({
   const sortBy = (activeSorting?.id ??
     "name") as "name" | "symbol" | "allowsFraction";
 
-  const unitsQuery = useInfiniteQuery({
-    queryKey: ["units-list", workspaceSlug, { sorting }] as const,
+  const unitsQuery = useListPages({
+    queryKey: ["units-list", workspaceSlug, { sorting }],
     enabled: isDatabaseAvailable,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
+    serverPage: isDatabaseAvailable ? initialPage : undefined,
+    isPlainList: sorting.length === 0,
+    readPage: async (cursor) => {
       const result = await getUnitsPageForWorkspace({
         workspaceSlug,
-        cursor: pageParam,
+        cursor,
         sortBy,
         sortDir
       });
@@ -174,13 +174,7 @@ export function UnitsClient({
       }
 
       return result.data;
-    },
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
-    placeholderData: keepPreviousData,
-    initialData:
-      sorting.length === 0
-        ? { pages: [initialPage], pageParams: [null] }
-        : undefined
+    }
   });
 
   const units = useMemo(
