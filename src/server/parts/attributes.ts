@@ -7,7 +7,7 @@ import {
   getEffectiveValueAttributeId,
   resolveEffectiveCategoryAttributes
 } from "@/server/parts/attributeInheritance";
-import type { AttributeValueType } from "@/server/parts/attributeValues";
+import { getShownValue, type AttributeValueType } from "@/server/parts/attributeValues";
 
 export type EffectiveCategoryAttribute = {
   attribute: {
@@ -440,19 +440,22 @@ function toInheritanceInput(
     attributeId: setting.attributeId,
     sortOrder: setting.sortOrder,
     isPrimary: setting.isPrimary,
-    defaultValue: getDefaultValue(setting),
+    defaultValue: getDefaultValue(setting, attribute.choiceOptions),
     attribute
   };
 }
 
-function getDefaultValue(categoryAttribute: {
-  defaultTextValue: string | null;
-  defaultNumberValue: unknown;
-  defaultQuantityBaseValue: unknown;
-  defaultBooleanValue: boolean | null;
-  defaultChoiceOptionId: string | null;
-  defaultDisplayValue: string | null;
-}) {
+function getDefaultValue(
+  categoryAttribute: {
+    defaultTextValue: string | null;
+    defaultNumberValue: unknown;
+    defaultQuantityBaseValue: unknown;
+    defaultBooleanValue: boolean | null;
+    defaultChoiceOptionId: string | null;
+    defaultDisplayValue: string | null;
+  },
+  choiceOptions: Array<{ id: string; label: string }>
+) {
   const hasDefaultValue =
     categoryAttribute.defaultTextValue !== null ||
     categoryAttribute.defaultNumberValue !== null ||
@@ -477,6 +480,9 @@ function getDefaultValue(categoryAttribute: {
         : String(categoryAttribute.defaultQuantityBaseValue),
     booleanValue: categoryAttribute.defaultBooleanValue,
     choiceOptionId: categoryAttribute.defaultChoiceOptionId,
-    displayValue: categoryAttribute.defaultDisplayValue
+    displayValue: getShownValue({
+      displayValue: categoryAttribute.defaultDisplayValue,
+      choiceOption: choiceOptions.find((option) => option.id === categoryAttribute.defaultChoiceOptionId) ?? null
+    })
   };
 }

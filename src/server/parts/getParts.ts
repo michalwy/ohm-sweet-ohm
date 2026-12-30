@@ -186,10 +186,9 @@ export async function getPartsListPage(
 
   if (pinnedId) {
     const { parts, valueAttributeIdsByCategoryId, replacementsByPartId } = await readWorkspace(context.workspace.id, async (db) => {
-      const parts = await db.part.findMany({
+      const parts = await readListParts(db, {
         where: { id: pinnedId, workspaceId: context.workspace.id },
-        take: 1,
-        select: partListSelect
+        take: 1
       });
 
       return {
@@ -535,21 +534,44 @@ const partListSelect = {
       id: true,
       name: true
     }
-  },
-  attributeValues: {
-    orderBy: [{ attribute: { name: "asc" } }, { id: "asc" }],
-    select: {
-      attributeId: true,
-      displayValue: true,
-      numberValue: true,
-      quantityBaseValue: true
-    }
   }
 } satisfies Prisma.PartSelect;
 
 type SelectedPartListItem = Prisma.PartGetPayload<{
   select: typeof partListSelect;
-}>;
+}> & { attributeValues: PartAttributeValueListItem[] };
+
+/** `getShownValue` in SQL, for `pav` and its option `aco`. */
+const shownValueSql = Prisma.raw(`COALESCE(aco."label", pav."displayValue")`);
+
+/**
+ * The parts of a list with their attribute values as they are shown. The values and the labels of
+ * their options are one query, so that the labels cost the list no round trip of their own (#579).
+ */
+async function readListParts(
+  db: Prisma.TransactionClient,
+  args: Pick<Prisma.PartFindManyArgs, "where" | "orderBy" | "take">
+): Promise<SelectedPartListItem[]> {
+  const parts = await db.part.findMany({ ...args, select: partListSelect });
+  const valuesByPartId = new Map<string, PartAttributeValueListItem[]>(parts.map((part) => [part.id, []]));
+
+  if (parts.length > 0) {
+    const values = await db.$queryRaw<Array<PartAttributeValueListItem & { partId: string }>>`
+      SELECT pav."partId", pav."attributeId", ${shownValueSql} AS "displayValue"
+      FROM "PartAttributeValue" pav
+      JOIN "Attribute" a ON a.id = pav."attributeId"
+      LEFT JOIN "AttributeChoiceOption" aco ON aco.id = pav."choiceOptionId"
+      WHERE pav."partId" = ANY(${[...valuesByPartId.keys()]}) AND ${shownValueSql} IS NOT NULL
+      ORDER BY a."name", pav.id
+    `;
+
+    for (const { partId, attributeId, displayValue } of values) {
+      valuesByPartId.get(partId)?.push({ attributeId, displayValue });
+    }
+  }
+
+  return parts.map((part) => ({ ...part, attributeValues: valuesByPartId.get(part.id) ?? [] }));
+}
 
 
 async function getDecimalFieldSortedPartsListPage({
@@ -925,8 +947,8 @@ async function getAttributeFieldSortedPartsListPage({
       }
     }
   } else {
-    // TEXT / CHOICE / BOOLEAN: sort by displayValue as text
-    const colSql = Prisma.raw(`pav."displayValue"`);
+    // TEXT / CHOICE / BOOLEAN: sort by the shown value as text (`getShownValue`: a choice's is its option's label)
+    const colSql = shownValueSql;
     const dirSql = Prisma.raw(sortDirection === "desc" ? "DESC" : "ASC");
 
     if (!decodedCursor) {
@@ -935,6 +957,7 @@ async function getAttributeFieldSortedPartsListPage({
         FROM "Part" p
         LEFT JOIN "PartAttributeValue" pav
           ON pav."partId" = p.id AND pav."attributeId" = ${attributeId}
+        LEFT JOIN "AttributeChoiceOption" aco ON aco.id = pav."choiceOptionId"
         WHERE p.id = ANY(${ids})
         ORDER BY ${colSql} ${dirSql} NULLS LAST, p.id ASC
         LIMIT ${pageSize + 1}
@@ -945,6 +968,7 @@ async function getAttributeFieldSortedPartsListPage({
         FROM "Part" p
         LEFT JOIN "PartAttributeValue" pav
           ON pav."partId" = p.id AND pav."attributeId" = ${attributeId}
+        LEFT JOIN "AttributeChoiceOption" aco ON aco.id = pav."choiceOptionId"
         WHERE p.id = ANY(${ids})
           AND ${colSql} IS NULL
           AND p.id > ${decodedCursor.id}
@@ -959,6 +983,7 @@ async function getAttributeFieldSortedPartsListPage({
           FROM "Part" p
           LEFT JOIN "PartAttributeValue" pav
             ON pav."partId" = p.id AND pav."attributeId" = ${attributeId}
+          LEFT JOIN "AttributeChoiceOption" aco ON aco.id = pav."choiceOptionId"
           WHERE p.id = ANY(${ids})
             AND (
               ${colSql} > ${cv}
@@ -974,6 +999,7 @@ async function getAttributeFieldSortedPartsListPage({
           FROM "Part" p
           LEFT JOIN "PartAttributeValue" pav
             ON pav."partId" = p.id AND pav."attributeId" = ${attributeId}
+          LEFT JOIN "AttributeChoiceOption" aco ON aco.id = pav."choiceOptionId"
           WHERE p.id = ANY(${ids})
             AND (
               ${colSql} < ${cv}
@@ -991,10 +1017,7 @@ async function getAttributeFieldSortedPartsListPage({
   const pageIds = pageRows.map((r) => r.id);
 
   const { pageParts, valueAttributeIdsByCategoryId, replacementsByPartId } = await readWorkspace(workspaceId, async (db) => {
-    const pageParts = await db.part.findMany({
-      where: { id: { in: pageIds } },
-      select: partListSelect
-    });
+    const pageParts = await readListParts(db, { where: { id: { in: pageIds } } });
 
     return {
       pageParts,
@@ -1038,12 +1061,7 @@ function mapPartListItem({
   valueAttributeIdsByCategoryId: Map<string, string | null>;
   replacementsByPartId: Map<string, PartReplacement>;
 }): PartsListItem {
-  const attributeValues = part.attributeValues
-    .filter((attributeValue) => attributeValue.displayValue !== null)
-    .map((attributeValue) => ({
-      attributeId: attributeValue.attributeId,
-      displayValue: attributeValue.displayValue ?? ""
-    }));
+  const { attributeValues } = part;
   const valueAttributeId = part.primaryCategoryId
     ? valueAttributeIdsByCategoryId.get(part.primaryCategoryId) ?? null
     : null;
@@ -1317,12 +1335,13 @@ function getPartsListWhere({
           }
         },
         {
+          // The shown value (`getShownValue`): a choice's is its option's label, not the text stored with it.
           attributeValues: {
             some: {
-              displayValue: {
-                contains: searchQuery,
-                mode: "insensitive"
-              }
+              OR: [
+                { choiceOptionId: null, displayValue: { contains: searchQuery, mode: "insensitive" } },
+                { choiceOption: { label: { contains: searchQuery, mode: "insensitive" } } }
+              ]
             }
           }
         },
@@ -1557,12 +1576,7 @@ async function readPageParts({
 }) {
   const [page, filteredCount] = await Promise.all([
     readWorkspace(workspaceId, async (db) => {
-      const parts = await db.part.findMany({
-        where,
-        orderBy,
-        take: pageSize + 1,
-        select: partListSelect
-      });
+      const parts = await readListParts(db, { where, orderBy, take: pageSize + 1 });
       const valueAttributeIdsByCategoryId = await getValueAttributeIdsOfParts({ workspaceId, parts, db });
       const replacementsByPartId = await getPartReplacements({ workspaceId, parts, db });
 

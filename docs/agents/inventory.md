@@ -15,6 +15,9 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
 - Part attribute values survive category changes. Removing a local attribute attachment or changing a
   part's primary or secondary category must not delete existing `PartAttributeValue` records; if the
   attribute becomes effective for that part again, reuse the saved value.
+- **Never show, search or sort a stored value by `displayValue` alone** (#764): a choice's label comes from its
+  option, because the stored text keeps the old name after a rename. Select `shownValueSelect` and read
+  `getShownValue` (`attributeValues.ts`); SQL joins `AttributeChoiceOption`.
 - When a local category attribute attachment overrides an inherited one, detaching the local
   attachment reveals the inherited effective attribute instead of removing that attribute from the
   category.
