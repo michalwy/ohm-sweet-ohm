@@ -457,12 +457,13 @@ describe("an installation updated from the previous release", () => {
     // The previous release at work: it connects as the owner and sets nothing.
     previousRelease = createPrismaClient(updated.ownerUrl);
 
-    const workspace = await previousRelease.workspace.create({
-      data: { name: `Before the update ${suffix}`, slug: `before-the-update-${suffix}` },
-      select: { id: true }
-    });
-
-    workspaceId = workspace.id;
+    // In SQL, with the columns that release had: today's client names every column of today's `Workspace` that
+    // has a default, also one a later migration adds (#659).
+    workspaceId = `before-the-update-${suffix}`;
+    await query(updated.ownerUrl, `INSERT INTO "Workspace" ("id", "name", "slug", "updatedAt") VALUES ($1, $2, $1, now())`, [
+      workspaceId,
+      `Before the update ${suffix}`
+    ]);
     await previousRelease.unit.create({
       data: { workspaceId, name: "Piece", normalizedName: "piece", symbol: "pcs", allowsFraction: false }
     });

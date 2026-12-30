@@ -4,6 +4,7 @@ import { implementOperation } from "@/server/api/execute";
 import { bookOnce } from "@/server/db/appliedRequests";
 import {
   assertPartInWorkspace,
+  countStockAdded,
   createInventoryEntryWithinTx,
   getInventoryEntryDetail,
   getPartInventoryHistoryPage,
@@ -40,6 +41,7 @@ export const createInventoryEntryImplementation = implementOperation(
     const { requestId, ...request } = input;
     const { unitCost, ...movement } = request;
     // Booked once per request id (#469): a repeat answers with the movement the first call booked.
+    let isBooked = false;
     const { entryId } = await bookOnce(
       { workspaceId: actor.workspace.id, requestId, operation: createInventoryEntryOperation.name, request },
       async (tx) => {
@@ -49,9 +51,12 @@ export const createInventoryEntryImplementation = implementOperation(
           salvagedUnitCost: unitCost,
           createdByUserId: actor.user.id
         });
+        isBooked = true;
         return { entryId: entry.id };
       }
     );
+
+    if (isBooked) countStockAdded(actor.workspace.id, entryId, input.entryType);
 
     return getInventoryEntryDetail({ workspaceId: actor.workspace.id, entryId });
   }

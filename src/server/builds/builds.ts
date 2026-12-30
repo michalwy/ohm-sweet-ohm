@@ -39,6 +39,7 @@ import {
 import { getPartCategories } from "@/server/parts/categories";
 import { isCancellable } from "@/server/builds/buildTransitions";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
+import { countUse } from "@/server/telemetry/usage";
 
 export type BuildState = "ALLOCATING" | "STARTED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
 
@@ -2185,7 +2186,7 @@ export async function startBuild({
 }): Promise<ActionResult<null>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(workspaceId, 
+  const result = await runBuildTransaction(workspaceId, 
     async (tx) => {
       // The build row is locked before its state is read, so of two overlapping starts the second
       // sees STARTED and is refused instead of reserving twice (#371).
@@ -2304,6 +2305,10 @@ export async function startBuild({
     },
     { fallbackError: "start-failed" }
   );
+
+  if (result.ok) countUse("build_started", { workspaceId, work: buildId });
+
+  return result;
 }
 
 type AssignmentForAssembly = {
@@ -2576,7 +2581,7 @@ export async function receiveBuildUnits({
 }): Promise<ActionResult<{ received: number[]; completed: boolean }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(workspaceId, 
+  const result = await runBuildTransaction(workspaceId, 
     async (tx) => {
       await lockBuildOrThrow(tx, workspaceId, buildId);
       const build = await loadBuildForAssembly(tx, workspaceId, buildId);
@@ -2619,6 +2624,8 @@ export async function receiveBuildUnits({
     },
     { fallbackError: "receive-failed" }
   );
+
+  return countClosed(workspaceId, buildId, result);
 }
 
 /**
@@ -2639,7 +2646,7 @@ export async function closeBuild({
 }): Promise<ActionResult<{ received: number[] }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(workspaceId, 
+  const result = await runBuildTransaction(workspaceId, 
     async (tx) => {
       await lockBuildOrThrow(tx, workspaceId, buildId);
       await lockBuildParts(tx, workspaceId, buildId);
@@ -2690,6 +2697,10 @@ export async function closeBuild({
     },
     { fallbackError: "close-failed" }
   );
+
+  if (result.ok) countUse("build_closed", { workspaceId, work: buildId });
+
+  return result;
 }
 
 /**
@@ -2715,7 +2726,7 @@ export async function assembleDesignator({
   if (!target) return { ok: false, error: "assignment-not-found" };
   const buildId = target.buildLineItem.buildId;
 
-  return runBuildTransaction(workspaceId, 
+  const result = await runBuildTransaction(workspaceId, 
     async (tx) => {
       // Lock the build, then read the row and the build state: of two overlapping requests for the
       // same row the second sees it assembled, and completion is decided by one request at a time
@@ -2753,6 +2764,8 @@ export async function assembleDesignator({
     },
     { fallbackError: "assemble-failed" }
   );
+
+  return countClosed(workspaceId, buildId, result);
 }
 
 /**
@@ -2773,7 +2786,7 @@ export async function assembleBuildUnit({
 }): Promise<ActionResult<{ completed: boolean }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:write" });
 
-  return runBuildTransaction(workspaceId, 
+  const result = await runBuildTransaction(workspaceId, 
     async (tx) => {
       // Lock the build before reading which rows are still unassembled, so an overlapping request
       // for the same unit finds none left instead of issuing them again (#371).
@@ -2810,6 +2823,8 @@ export async function assembleBuildUnit({
     },
     { fallbackError: "assemble-failed" }
   );
+
+  return countClosed(workspaceId, buildId, result);
 }
 
 async function loadBuildForAssembly(
@@ -3096,6 +3111,17 @@ class BuildActionError extends Error {
     super(code);
     this.name = "BuildActionError";
   }
+}
+
+/** Counts a build once it is completed (#659), by whichever step completed it. */
+function countClosed<T extends { completed: boolean }>(
+  workspaceId: string,
+  buildId: string,
+  result: ActionResult<T>
+): ActionResult<T> {
+  if (result.ok && result.data.completed) countUse("build_closed", { workspaceId, work: buildId });
+
+  return result;
 }
 
 /**

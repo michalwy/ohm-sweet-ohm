@@ -19,7 +19,7 @@ import {
 import { getOperationJsonSchemas } from "@/server/api/operations";
 import { readQueryInput } from "@/server/api/queryInput";
 import { WORKSPACE_HEADER } from "@/server/mcp/workspaceArgument";
-import { withRequestOrigin } from "@/server/telemetry/requestOrigin";
+import { withRequestOrigin, type RequestOrigin } from "@/server/telemetry/requestOrigin";
 
 /**
  * The REST adapter (#274): turns an operation implementation into a route handler under
@@ -174,7 +174,7 @@ export function restOperation<TInput extends z.ZodType, TOutput extends z.ZodTyp
     return result.ok ? jsonResponse(result.data) : errorResponse(result);
   }
 
-  const origin = { route: () => endpointRoute(implementation.operation.name) };
+  const origin: RequestOrigin = { surface: "api", route: () => endpointRoute(implementation.operation.name) };
 
   return (request: Request, context?: RestRouteContext) =>
     withRequestOrigin(origin, () => handle(request, context));

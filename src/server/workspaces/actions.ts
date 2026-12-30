@@ -29,6 +29,7 @@ import {
   toWorkspaceCreationPreset
 } from "@/server/workspaces/workspaceOptions";
 import { reportError } from "@/server/telemetry/telemetry";
+import { countsUse, setUsageCounting } from "@/server/telemetry/usage";
 
 const workspaceCopy = {
   missingName: "missing-name",
@@ -276,6 +277,26 @@ export async function loadStarterDictionaries(
   }
 
   await applyStarterDictionaries(workspaceDb(context.workspace.id), context.workspace.id);
+
+  return { ok: true };
+}
+
+/** Whether the workspace's use may be counted (#659). Refused where the installation counts nothing. */
+export async function setWorkspaceUsageCounting(
+  workspaceSlug: string,
+  isOn: boolean
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const actor = await resolveWorkspaceActor({ kind: "session", workspaceSlug });
+
+  if (!actor || !actorHasPermission(actor, "admin")) {
+    return { ok: false, error: "workspace-permission-denied" };
+  }
+
+  if (!countsUse() || typeof isOn !== "boolean") {
+    return { ok: false, error: "use-not-counted" };
+  }
+
+  await setUsageCounting(actor.workspace.id, isOn);
 
   return { ok: true };
 }

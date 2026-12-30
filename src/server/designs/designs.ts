@@ -11,6 +11,7 @@ import {
   type ListPage
 } from "@/server/pagination";
 import { ensureInternalOrganizationForWorkspace } from "@/server/organizations/organizations";
+import { countUse } from "@/server/telemetry/usage";
 
 export type DesignRevisionSummary = {
   id: string;
@@ -332,6 +333,8 @@ export async function createDesign({
 
     return createdDesign;
   });
+
+  countUse("design_created", { workspaceId, work: design.id });
 
   return { ok: true, id: design.id };
 }

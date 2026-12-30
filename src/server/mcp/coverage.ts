@@ -300,7 +300,11 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     resetWorkspaceToDemoPreset: {
       excluded: "Reset to the demo preset is not exposed (the owner, 2026-11-24, #79; confirmed 2026-12-16, ADR 0032)."
     },
-    loadStarterDictionaries: { tool: "load_starter_dictionaries" }
+    loadStarterDictionaries: { tool: "load_starter_dictionaries" },
+    setWorkspaceUsageCounting: {
+      excluded:
+        "While an installation counts no use, nobody is shown a switch for it (the owner, 2026-12-30, #659), and a tool's description is the same on every installation."
+    }
   },
   "src/server/workspaces/inventoryDefaults.ts": {
     updateWorkspaceInventoryDefaults: { tool: "update_workspace_settings" }

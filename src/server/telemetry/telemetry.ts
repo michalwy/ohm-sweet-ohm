@@ -8,8 +8,8 @@ import { OTHER_ROUTE, pageRouteOf } from "@/lib/pageRoutes";
 import { readTelemetrySettings, type TelemetrySettings } from "@/server/telemetry/telemetrySettings";
 
 /**
- * Reporting unexpected errors to the address this installation configures (#657, ADR 0054). Off by
- * default, and then nothing here does anything.
+ * Reporting unexpected errors, and sending counted use, to the address this installation configures (#657,
+ * #659, ADR 0054). Off by default, and then nothing here does anything.
  *
  * `reportError` is called where an unexpected error is logged. **It never delays or breaks what calls it**:
  * it returns at once and never throws, a report is given five seconds, and one that cannot be sent is
@@ -25,9 +25,13 @@ export type TelemetryService = "app" | "worker";
 type Source = TelemetryService | "browser";
 
 const SEND_TIMEOUT_MS = 5_000;
-/** An error that repeats must not turn into a flood: what is above these is lost. */
-const MAX_AT_ONCE = 10;
-const MAX_A_MINUTE = 60;
+/** An error that repeats must not turn into a flood: what is above these is lost. Use has room of its own. */
+const LIMITS = {
+  error: { atOnce: 10, aMinute: 60 },
+  use: { atOnce: 50, aMinute: 1_000 }
+};
+
+type Kind = keyof typeof LIMITS;
 
 type State = {
   service: TelemetryService;
@@ -35,8 +39,8 @@ type State = {
   said: Set<string>;
   /** Errors reported already: one can pass several places that report. */
   reported: WeakSet<object>;
-  sending: Set<Promise<void>>;
-  minute: { startedAt: number; count: number };
+  sending: Record<Kind, Set<Promise<void>>>;
+  minute: Record<Kind, { startedAt: number; count: number }>;
 };
 
 /** On `globalThis`: a production build loads this module more than once (`db/prisma.ts`). */
@@ -45,8 +49,8 @@ const state: State = (shared.osoTelemetry ??= {
   service: "app",
   said: new Set(),
   reported: new WeakSet(),
-  sending: new Set(),
-  minute: { startedAt: 0, count: 0 }
+  sending: { error: new Set(), use: new Set() },
+  minute: { error: { startedAt: 0, count: 0 }, use: { startedAt: 0, count: 0 } }
 });
 
 /**
@@ -62,7 +66,14 @@ export function startTelemetry(service: TelemetryService): void {
     return;
   }
 
-  console.log(JSON.stringify({ event: "telemetry-on", reports: "errors", service, unit: settings.unit }));
+  console.log(
+    JSON.stringify({
+      event: "telemetry-on",
+      reports: settings.key === null ? "errors" : "errors and counted use",
+      service,
+      unit: settings.unit
+    })
+  );
 
   if (service === "app") {
     // Next.js listens to both already, logs them and goes on.
@@ -105,7 +116,7 @@ export function reportError(error: unknown, place: { route?: string } = {}): voi
     // Asked for now, while the request it was in is still the current one.
     const route = place.route ?? getRequestOrigin()?.route() ?? currentPageRoute();
 
-    send(settings, async () => {
+    send(settings, "error", async () => {
       for (const one of described) {
         one.places = await placesInSource(one.places, process.cwd());
       }
@@ -127,7 +138,7 @@ export function reportBrowserError(described: DescribedError[], route: string): 
   const settings = currentSettings();
 
   if (settings) {
-    send(settings, async () => errorEvent(settings, described, route, "browser"));
+    send(settings, "error", async () => errorEvent(settings, described, route, "browser"));
   }
 }
 
@@ -160,6 +171,43 @@ async function currentPageRoute(): Promise<string> {
     // Not in a request.
     return OTHER_ROUTE;
   }
+}
+
+export type CountingSettings = TelemetrySettings & { key: string };
+
+/** The settings when this installation counts use (#659); null when it does not. */
+export function countingSettings(): CountingSettings | null {
+  const settings = currentSettings();
+
+  return settings && settings.key !== null ? { ...settings, key: settings.key } : null;
+}
+
+/** What a counted event says of itself; `usage.ts` makes it. */
+export type UseEvent = {
+  event: string;
+  /** The workspace's pseudonym, or null for an event that belongs to none. */
+  workspace: string | null;
+  uuid: string;
+  properties: Record<string, string>;
+};
+
+/** Sends a counted event in the background. `makeEvent` may answer null: then nothing is sent. */
+export function sendUse(settings: CountingSettings, makeEvent: () => Promise<UseEvent | null>): void {
+  const timestamp = new Date().toISOString();
+
+  send(settings, "use", async () => {
+    const use = await makeEvent();
+
+    return (
+      use && {
+        event: use.event,
+        distinct_id: use.workspace ?? settings.unit,
+        uuid: use.uuid,
+        timestamp,
+        properties: { ...use.properties, ...commonProperties(settings, state.service) }
+      }
+    );
+  });
 }
 
 type TelemetryEvent = {
@@ -224,21 +272,34 @@ function errorEvent(
   };
 }
 
-/** Sends one event in the background. */
-function send(settings: TelemetrySettings, makeEvent: () => Promise<TelemetryEvent>): void {
-  if (!mayMakeOneMore()) {
+/** Sends one event in the background, or nothing when there is none after all. */
+function send(settings: TelemetrySettings, kind: Kind, makeEvent: () => Promise<TelemetryEvent | null>): void {
+  if (!mayMakeOneMore(kind)) {
     sayOnce("telemetry-not-sent", { reason: "Too many at once; some are left out." });
     return;
   }
 
   const sending = (async () => {
+    let event: TelemetryEvent | null;
+
+    try {
+      event = await makeEvent();
+    } catch {
+      sayOnce("telemetry-not-sent", { reason: "An event could not be made." });
+      return;
+    }
+
+    if (!event) {
+      return;
+    }
+
     try {
       const response = await fetch(`${settings.url}/batch/`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           api_key: settings.token,
-          batch: [await makeEvent()],
+          batch: [event],
           sent_at: new Date().toISOString()
         }),
         cache: "no-store",
@@ -262,22 +323,23 @@ function send(settings: TelemetrySettings, makeEvent: () => Promise<TelemetryEve
     }
   })();
 
-  state.sending.add(sending);
-  void sending.finally(() => state.sending.delete(sending));
+  state.sending[kind].add(sending);
+  void sending.finally(() => state.sending[kind].delete(sending));
 }
 
-function mayMakeOneMore(): boolean {
+function mayMakeOneMore(kind: Kind): boolean {
   const now = Date.now();
+  const { atOnce, aMinute } = LIMITS[kind];
 
-  if (now - state.minute.startedAt >= 60_000) {
-    state.minute = { startedAt: now, count: 0 };
+  if (now - state.minute[kind].startedAt >= 60_000) {
+    state.minute[kind] = { startedAt: now, count: 0 };
   }
 
-  if (state.sending.size >= MAX_AT_ONCE || state.minute.count >= MAX_A_MINUTE) {
+  if (state.sending[kind].size >= atOnce || state.minute[kind].count >= aMinute) {
     return false;
   }
 
-  state.minute.count += 1;
+  state.minute[kind].count += 1;
   return true;
 }
 
@@ -286,7 +348,7 @@ export async function flushTelemetry(timeoutMs: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
 
   await Promise.race([
-    Promise.all(state.sending),
+    Promise.all([...state.sending.error, ...state.sending.use]),
     new Promise<void>((resolve) => {
       timer = setTimeout(resolve, timeoutMs);
     })

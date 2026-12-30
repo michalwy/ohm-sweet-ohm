@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
@@ -19,6 +21,7 @@ import {
   resolveHeldCondition,
   toConditionQuantities
 } from "@/server/inventory/stockConditions";
+import { countUse } from "@/server/telemetry/usage";
 
 /**
  * Stock-take of one storage location (#417, the owner's decision Q9): the user counts the parts held
@@ -138,7 +141,7 @@ export async function previewStockTake(input: StockTakeInput): Promise<StockTake
 export async function postStockTake(
   input: StockTakeInput & { note?: string | null; createdByUserId: string | null }
 ): Promise<StockTakeResult> {
-  return workspaceDb(input.workspaceId).$transaction(async (tx) => {
+  const result = await workspaceDb(input.workspaceId).$transaction(async (tx) => {
     const partIds = [...new Set(input.counts.map((count) => count.partId))];
 
     // In id order, as every multi-part movement locks them, so two writers cannot deadlock.
@@ -178,6 +181,11 @@ export async function postStockTake(
 
     return { posted: true, adjustmentCount: countAdjustments(lines), lines };
   }, LARGE_TRANSACTION_OPTIONS);
+
+  // A count that found nothing to correct leaves no record, so each has a number of its own.
+  countUse("stock_take_posted", { workspaceId: input.workspaceId, work: randomUUID() });
+
+  return result;
 }
 
 function countAdjustments(lines: StockTakeLine[]) {

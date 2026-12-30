@@ -22,6 +22,7 @@ import {
 import { parseAttributeValue } from "@/server/parts/attributeValues";
 import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
 import { getUnitChangeUses, UnitChangeNotConfirmedError } from "@/server/parts/unitChange";
+import { countUse } from "@/server/telemetry/usage";
 
 /**
  * Creating, changing and deleting a part, for an actor (#277). The one domain code behind the parts
@@ -111,6 +112,8 @@ export async function createPartForActor(
   input: PartFields & {
     attributeValues: PartAttributeValuesInput;
     supplierMatching?: SupplierMatchingPayload | null;
+    /** The supplier whose data the part was made from, when that is known without a matching. */
+    supplier?: SupplierProviderKey;
   }
 ): Promise<{ id: string }> {
   requireActorPermission(actor, "parts:write");
@@ -129,7 +132,7 @@ export async function createPartForActor(
   const replacedById = input.replacedById ?? null;
 
   try {
-    return await workspaceDb(workspaceId).$transaction(async (tx) => {
+    const created = await workspaceDb(workspaceId).$transaction(async (tx) => {
       if (replacedById) {
         await assertReplacementAllowed({ tx, workspaceId, partId: null, replacedById });
       }
@@ -178,6 +181,14 @@ export async function createPartForActor(
 
       return part;
     });
+
+    countUse("part_created", {
+      workspaceId,
+      work: created.id,
+      source: input.supplier ?? supplierMatching?.provider ?? "by_hand"
+    });
+
+    return created;
   } catch (error) {
     throw toPartWriteError(error);
   }

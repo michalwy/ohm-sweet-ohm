@@ -12,6 +12,7 @@ import {
   openDialog,
   closeDialog
 } from "@/app/dialog-shell";
+import { UsageCountingClient } from "@/app/usage-counting-client";
 import {
   archiveWorkspace,
   loadStarterDictionaries,
@@ -22,6 +23,8 @@ type GeneralSettingsClientProps = {
   canArchive: boolean;
   canReset: boolean;
   canLoadStarterDictionaries: boolean;
+  /** Null where this installation does not count use, or this person may not change it (#659). */
+  usageCounting: { isOn: boolean } | null;
   workspaceName: string;
   workspaceSlug: string;
 };
@@ -65,6 +68,7 @@ export function GeneralSettingsClient({
   canArchive,
   canReset,
   canLoadStarterDictionaries,
+  usageCounting,
   workspaceName,
   workspaceSlug
 }: GeneralSettingsClientProps) {
@@ -162,6 +166,8 @@ export function GeneralSettingsClient({
           </button>
         </div>
       )}
+
+      {usageCounting && <UsageCountingClient initialIsOn={usageCounting.isOn} workspaceSlug={workspaceSlug} />}
 
       {(canArchive || canReset) && (
         <div className="rounded-lg border border-[var(--color-error-border)] p-4 space-y-6">

@@ -930,6 +930,8 @@ model Workspace {
   defaultLocationId      String?
   archivedAt             DateTime?
   deletionScheduledAt    DateTime?
+  /// Whether the workspace's use may be counted, where the installation counts it (#659).
+  isUsageCounted         Boolean           @default(true)
   createdAt              DateTime          @default(now())
   updatedAt              DateTime          @updatedAt
 

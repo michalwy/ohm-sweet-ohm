@@ -6,6 +6,7 @@ import { instanceTaskDb, prisma, userDb, workspaceDb } from "@/server/db/prisma"
 
 import { isInvitationToken, pendingInvitationWhere } from "./invitationPolicy";
 import { asAlreadyMember, invitationTokenHash } from "./workspaceMembers";
+import { countUse } from "@/server/telemetry/usage";
 
 /**
  * The invited person's side of workspace invitations (#58): finding an invitation before they are a
@@ -154,7 +155,7 @@ async function acceptPending(invitationId: string, workspaceId: string, userId: 
   const now = new Date();
 
   try {
-    return await workspaceDb(workspaceId).$transaction(async (tx) => {
+    const slug = await workspaceDb(workspaceId).$transaction(async (tx) => {
       const { count } = await tx.workspaceInvitation.updateMany({
         where: { id: invitationId, workspaceId, ...pendingInvitationWhere(now) },
         data: { acceptedAt: now, acceptedByUserId: userId }
@@ -166,6 +167,10 @@ async function acceptPending(invitationId: string, workspaceId: string, userId: 
 
       return addMember(tx, invitationId, workspaceId, userId);
     });
+
+    countUse("member_joined", { workspaceId, work: invitationId });
+
+    return slug;
   } catch (error) {
     throw asAlreadyMember(error);
   }
@@ -332,7 +337,7 @@ export async function completeInvitationSignUp(
   userId: string
 ): Promise<string | null> {
   try {
-    return await workspaceDb(claim.workspaceId).$transaction(async (tx) => {
+    const slug = await workspaceDb(claim.workspaceId).$transaction(async (tx) => {
       const { count } = await tx.workspaceInvitation.updateMany({
         where: { id: claim.invitationId, workspaceId: claim.workspaceId, acceptedByUserId: null, acceptedAt: { not: null } },
         data: { acceptedByUserId: userId }
@@ -344,6 +349,10 @@ export async function completeInvitationSignUp(
 
       return addMember(tx, claim.invitationId, claim.workspaceId, userId);
     });
+
+    countUse("member_joined", { workspaceId: claim.workspaceId, work: claim.invitationId });
+
+    return slug;
   } catch (error) {
     console.error(
       JSON.stringify({

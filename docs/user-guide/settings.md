@@ -11,6 +11,9 @@ settings page:
   everyone in the workspace.
 - **Personal** — Display, API tokens, Connected apps. They are yours alone.
 
+Where the installation counts how OSO is used, **General** also has the switch for that; see
+[Counting use](workspaces.md#counting-use).
+
 ## Permissions And Read-Only Behavior
 
 What you can edit depends on your workspace permissions.

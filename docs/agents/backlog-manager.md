@@ -72,6 +72,8 @@ one of those, the issue says so in those words.
 
 - **Done when is the specification** — what the thread verifies against and what the author checks
   before merging, so checkable, not aspirational.
+- **A feature that changes something says which events it counts, or why there are none**
+  ([`telemetry.md`](telemetry.md)). A new event is the owner's decision.
 - English always; `Refs #NNN`, never a closing keyword.
 - **Issue numbers are shared with pull requests**, and Renovate opens PRs continuously, so gaps in the
   sequence are normal. Read the number from the answer that creates the issue; never predict it in a

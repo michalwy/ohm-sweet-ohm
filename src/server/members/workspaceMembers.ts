@@ -14,6 +14,7 @@ import {
   pendingInvitationWhere,
   WORKSPACE_INVITATION_LIFETIME_DAYS
 } from "./invitationPolicy";
+import { countUse } from "@/server/telemetry/usage";
 
 /**
  * Workspace member management (#58): the members of one workspace, their roles, removal, and the
@@ -392,6 +393,7 @@ export async function inviteWorkspaceMember(input: InviteInput): Promise<Created
     });
   });
 
+  countUse("invitation_created", { workspaceId: input.workspaceId, work: invitation.id });
   log("workspace-invitation-created", {
     workspaceId: input.workspaceId,
     actingUserId: input.actingUserId,

@@ -3,11 +3,11 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, mock, test } from "node:test";
 
-import { flushTelemetry, reportError } from "../../src/server/telemetry/telemetry";
+import { countingSettings, flushTelemetry, reportError, reportsBrowserErrors } from "../../src/server/telemetry/telemetry";
 import { readTelemetrySettings } from "../../src/server/telemetry/telemetrySettings";
 
 /**
- * An installation that nobody set up for it sends nothing, to anybody (#657, ADR 0054; the owner's rule):
+ * An installation that nobody set up for it sends nothing, to anybody (#657, #659, ADR 0054; the owner's rule):
  * telemetry is off by default, has no default address, and no provider's address is in this repository.
  */
 
@@ -18,7 +18,10 @@ const COMPLETE = {
   OSO_TELEMETRY_UNIT: "workshop"
 };
 
-const SETTINGS = Object.keys(COMPLETE);
+/** The same with counted use (#659), which needs a key as well. */
+const COUNTING = { ...COMPLETE, OSO_TELEMETRY: "all", OSO_TELEMETRY_KEY: "a-secret-key-of-thirty-two-characters-or-more" };
+
+const SETTINGS = Object.keys(COUNTING);
 
 afterEach(() => {
   mock.restoreAll();
@@ -55,6 +58,36 @@ describe("telemetry that is not configured", () => {
     assert.equal(await requestsWith(COMPLETE), 1);
   });
 
+  test("counts no use without settings, with errors alone, and without a key that is long enough", async () => {
+    const counts = (env: Record<string, string>) => {
+      mock.restoreAll();
+      mock.method(console, "warn", () => undefined);
+      clearSettings();
+      Object.assign(process.env, env);
+
+      // Without these settings `countUse` returns before it reads or makes anything, and no page has a switch.
+      return countingSettings() !== null;
+    };
+
+    assert.equal(counts({}), false);
+    assert.equal(counts({ ...COUNTING, OSO_TELEMETRY: "off" }), false);
+    assert.equal(counts({ ...COUNTING, OSO_TELEMETRY: "errors" }), false);
+    assert.equal(counts({ ...COUNTING, OSO_TELEMETRY_URL: "" }), false);
+    assert.equal(counts(COUNTING), true);
+
+    for (const key of ["", "SECRET-but-short"]) {
+      assert.equal(counts({ ...COUNTING, OSO_TELEMETRY_KEY: key }), false);
+      // Then nothing at all is sent: half a configuration is a wrong one.
+      assert.equal(reportsBrowserErrors(), false);
+      assert.equal(await requestsWith({ ...COUNTING, OSO_TELEMETRY_KEY: key }), 0);
+
+      const { problem } = readTelemetrySettings({ ...COUNTING, OSO_TELEMETRY_KEY: key });
+
+      assert.equal(problem?.setting, "OSO_TELEMETRY_KEY");
+      assert.ok(!JSON.stringify(problem).includes("SECRET"));
+    }
+  });
+
   test("a wrong setting is named, without its value, and leaves reporting off", () => {
     const wrong = {
       OSO_TELEMETRY: "everything",
@@ -83,7 +116,7 @@ describe("telemetry that is not configured", () => {
       problem: null
     });
     assert.deepEqual(readTelemetrySettings(COMPLETE), {
-      settings: { url: "https://errors.example.com", token: "token-of-the-project", unit: "workshop" },
+      settings: { url: "https://errors.example.com", token: "token-of-the-project", unit: "workshop", key: null },
       problem: null
     });
     assert.equal(readTelemetrySettings({ ...COMPLETE, OSO_TELEMETRY_UNIT: "" }).settings?.unit, "unnamed");
