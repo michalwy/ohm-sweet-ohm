@@ -57,13 +57,15 @@ and the list's estimated total, in the workspace's primary currency:
   was recorded.
 - When another supplier would cost less for the line, the line says **Cheaper at** that supplier,
   with its cost.
-- Prices in another currency are converted at the latest known exchange rate. A line with no price,
-  or with no rate into the primary currency, is left out of the total, and the total says how many
-  lines that is.
-  When no rate is stored for a currency, reading the list asks the rate provider once that day; if
-  the provider has no rate or does not answer, later reads that day do not ask again (and do not
-  wait for it), and the line stays without a price until a rate is known, for example a
-  manual rate saved for the workspace, or the next day's.
+- Prices in another currency are converted at the latest known exchange rate, the provider's or one
+  saved by hand. When that rate is more than 7 days old, or there is none, reading the list asks the
+  rate provider for a new one.
+  If the provider has nothing newer or does not answer, the old rate is used and a line under the total
+  shows it with its day: **Old exchange rate, no newer one available**. A manual rate saved for a
+  later day replaces it.
+  The provider is asked at most once a day for a currency; later reads that day do not wait for it.
+- A line with no price, or with no rate at all into the primary currency, is left out of the total, and
+  the total says how many lines that is.
 - Lines already on a purchase order are not estimated; their price is on the order.
 - An estimate goes along to the purchase order as a price to check ([Estimated prices](#estimated-prices-on-the-order)).
 
@@ -84,8 +86,8 @@ Each item takes its likely price along, so you correct only the prices that diff
   [price list](parts.md#supplier-prices), the item gets that price, at the price break its quantity reaches.
   Otherwise it gets the price the shopping list showed as its estimate, also when that is another
   supplier's.
-- A price in another currency is converted into the order's currency at the latest known exchange
-  rate. An item without a price, or without a rate to convert it, starts without a price. Nothing is
+- A price in another currency is converted into the order's currency at the exchange rates the
+  [list's estimate](#estimated-cost) uses, so at an old one only when no newer one can be had. An item without a price, or without a rate to convert it, starts without a price. Nothing is
   refused because of it.
 - The prices are net. On an order in **Gross** mode the gross price is worked out from them.
 

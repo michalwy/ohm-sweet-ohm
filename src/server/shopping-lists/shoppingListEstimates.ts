@@ -4,8 +4,10 @@ import { Prisma } from "@/generated/prisma/client";
 import { workspaceDb } from "@/server/db/prisma";
 import {
   calendarDay,
-  findLatestStoredExchangeRate,
-  resolveExchangeRateForReading
+  isOldForEstimate,
+  resolveExchangeRateForEstimate,
+  type ExchangeRateSourceValue,
+  type ResolvedExchangeRate
 } from "@/server/currency/exchangeRates";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
@@ -14,7 +16,8 @@ import { selectPriceBreak } from "@/server/parts/supplierPrices";
 /**
  * What a shopping list will cost (#421, the owner's decision Q18), from the parts' supplier price
  * lists: each line priced at the break its quantity reaches, converted to the workspace's primary
- * currency at the latest known rate.
+ * currency at the latest known rate, for which the rate provider is asked when the stored one is more
+ * than 7 days old (#751). An older one that had to be used is named in `oldExchangeRates`.
  *
  * A line is estimated at the supplier the part was last ordered from, when that supplier has a
  * price for it; otherwise at the cheapest supplier with a price. When another supplier would cost
@@ -33,10 +36,19 @@ export type ShoppingListLineEstimate = {
   cheaperLineCost: string | null;
 };
 
+/** A rate more than 7 days old that an estimate had to use: 1 `currency` in the primary one, on `date`. */
+export type OldExchangeRate = {
+  currency: string;
+  rate: string;
+  source: ExchangeRateSourceValue;
+  date: string;
+};
+
 export type ShoppingListEstimate = {
   primaryCurrency: string;
   estimatedTotal: string;
   linesWithoutPrice: number;
+  oldExchangeRates: OldExchangeRate[];
 };
 
 export const NO_LINE_ESTIMATE: ShoppingListLineEstimate = {
@@ -65,7 +77,9 @@ type PriceBasis = {
   /** The supplier each part was last ordered from. */
   lastSupplierByPart: Map<string, string>;
   /** The latest known rate of each currency into the primary one; null when none is known. */
-  rates: Map<string, Prisma.Decimal | null>;
+  rates: Map<string, ResolvedExchangeRate | null>;
+  /** The day the prices are read for. */
+  day: string;
 };
 
 type Option = {
@@ -116,23 +130,24 @@ async function readPriceBasis(
           })
         ]);
 
-  const rates = new Map<string, Prisma.Decimal | null>([[primary, new Prisma.Decimal(1)]]);
   const day = calendarDay(today);
 
   // The other currencies matter only when there is a price to convert.
   const currencies = prices.length > 0 ? [...prices.map((price) => price.currency), ...otherCurrencies] : [];
-  for (const currency of new Set(currencies)) {
-    if (rates.has(currency)) continue;
-    const rate =
-      (await findLatestStoredExchangeRate(workspaceId, currency, primary, day)) ??
-      (await resolveExchangeRateForReading(workspaceId, currency, primary, day));
-    rates.set(currency, rate?.rate ?? null);
-  }
+  // All at once: a provider that does not answer is waited for once, not once per currency.
+  const rates = new Map(
+    await Promise.all(
+      [...new Set([primary, ...currencies])].map(
+        async (currency) =>
+          [currency, await resolveExchangeRateForEstimate(workspaceId, currency, primary, day)] as const
+      )
+    )
+  );
 
   const lastSupplierByPart = new Map(
     lastOrdered.flatMap((item) => (item.partId ? [[item.partId, item.purchaseOrder.supplierId]] : []))
   );
-  return { primary, prices, lastSupplierByPart, rates };
+  return { primary, prices, lastSupplierByPart, rates, day };
 }
 
 /** A line at every supplier with a price for its part, at the break its quantity reaches. */
@@ -142,7 +157,7 @@ function lineOptions(basis: PriceBasis, line: { partId: string; quantity: Prisma
     .flatMap((price) => {
       const row = selectPriceBreak(price.breaks, line.quantity);
       if (!row) return [];
-      const rate = basis.rates.get(price.currency) ?? null;
+      const rate = basis.rates.get(price.currency)?.rate ?? null;
       return [
         {
           supplierId: price.supplierId,
@@ -178,8 +193,8 @@ export type OrderPriceProposal = (
 /**
  * The prices shopping list lines take to a purchase order (#712): the order's supplier's own price
  * when it has one for the part, else the price the list shows as the line's estimate. A price in
- * another currency is converted through the primary one at the latest known rates; without them the
- * line has no price, and nothing fails. Null when none of the parts has a price at all.
+ * another currency is converted through the primary one at the rates the list is estimated at (#751);
+ * without them the line has no price, and nothing fails. Null when none of the parts has a price at all.
  *
  * Read before the transaction (it may ask the rate provider); the answer prices a line from the
  * quantity it has under its lock.
@@ -203,8 +218,8 @@ export async function readOrderPriceProposals(
     // An order without a currency is in the primary one.
     const currency = order.currency ?? basis.primary;
     if (option.currency === currency) return option.unitPrice.toDecimalPlaces(UNIT_AMOUNT_DECIMALS);
-    const from = basis.rates.get(option.currency);
-    const to = basis.rates.get(currency);
+    const from = basis.rates.get(option.currency)?.rate;
+    const to = basis.rates.get(currency)?.rate;
     return from && to ? option.unitPrice.times(from).div(to).toDecimalPlaces(UNIT_AMOUNT_DECIMALS) : null;
   };
 }
@@ -219,6 +234,7 @@ export async function estimateShoppingListLines(
   const result = new Map<string, ShoppingListLineEstimate>();
   let total = new Prisma.Decimal(0);
   let linesWithoutPrice = 0;
+  const shownCurrencies = new Set<string>();
 
   for (const line of lines) {
     if (line.ordered) {
@@ -248,6 +264,9 @@ export async function estimateShoppingListLines(
       linesWithoutPrice += 1;
     }
 
+    if (chosen.lineCost) shownCurrencies.add(chosen.currency);
+    if (cheaper) shownCurrencies.add(cheaper.currency);
+
     result.set(line.id, {
       estimateSupplierName: chosen.supplierName,
       estimateUnitPrice: formatUnitDecimal(chosen.unitPrice),
@@ -259,8 +278,15 @@ export async function estimateShoppingListLines(
     });
   }
 
+  const oldExchangeRates = [...shownCurrencies].sort().flatMap((currency) => {
+    const rate = basis.rates.get(currency);
+    return rate && isOldForEstimate(rate.date, basis.day)
+      ? [{ currency, rate: rate.rate.toFixed(), source: rate.source, date: rate.date }]
+      : [];
+  });
+
   return {
     lines: result,
-    list: { primaryCurrency: basis.primary, estimatedTotal: total.toFixed(2), linesWithoutPrice }
+    list: { primaryCurrency: basis.primary, estimatedTotal: total.toFixed(2), linesWithoutPrice, oldExchangeRates }
   };
 }

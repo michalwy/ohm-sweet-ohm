@@ -116,6 +116,7 @@ type Copy = PartLifecycleCopy & {
   estimate: string;
   estimatedTotal: string;
   linesWithoutPrice: string;
+  oldExchangeRate: string;
   cheaperAt: string;
   priceFrom: string;
   convertToOrder: string;
@@ -769,6 +770,7 @@ export function ShoppingListsClient({
   const listEstimatedTotal = (listDetail as ShoppingListDetail | null | undefined)?.estimatedTotal ?? null;
   const listLinesWithoutPrice =
     (listDetail as ShoppingListDetail | null | undefined)?.linesWithoutPrice ?? 0;
+  const listOldExchangeRates = (listDetail as ShoppingListDetail | null | undefined)?.oldExchangeRates ?? [];
   const existingParts = useMemo(
     () => new Map(items.map((item) => [item.partId, item.quantity])),
     [items]
@@ -1063,6 +1065,15 @@ export function ShoppingListsClient({
                   {listLinesWithoutPrice > 0 ? ` · ${listLinesWithoutPrice} ${copy.linesWithoutPrice}` : ""}
                 </p>
               ) : null}
+              {listOldExchangeRates.map((old) => (
+                <p className="text-xs text-[var(--color-warning)]" key={old.currency}>
+                  {copy.oldExchangeRate
+                    .replace("{from}", old.currency)
+                    .replace("{rate}", old.rate)
+                    .replace("{to}", listPrimaryCurrency)
+                    .replace("{date}", old.date)}
+                </p>
+              ))}
             </section>
           </DetailPanel>
         ) : null}
