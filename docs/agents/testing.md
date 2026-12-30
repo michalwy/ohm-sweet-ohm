@@ -99,7 +99,8 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   and analysing a shortage send as many statements with 12 candidate parts as with 2;
   `build-large.test.ts` (#379) that starting a build and assembling a unit send as many with 600
   designators of 100 parts as with 60 of 10, and prints the times for a 6,000 designator-unit start
-  and a 600-designator unit.
+  and a 600-designator unit; `purchase-order-receive-batches.test.ts` (#799) that receiving 60 items
+  sends as many as receiving 6.
 
 ### Parallel worktrees
 

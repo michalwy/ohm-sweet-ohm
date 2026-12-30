@@ -2,7 +2,8 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import type { WorkspaceActor } from "@/server/access-control/actor";
-import { assertReceiptLocation, createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
+import { assertReceiptLocations } from "@/server/inventory/entryMutations";
+import { receiveQuantitiesWithinTx } from "@/server/inventory/receiveQuantities";
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
@@ -2101,13 +2102,6 @@ export async function receiveItems(input: {
         });
       }
 
-      if (orderItem.partId !== null) {
-        await assertReceiptLocation(tx, {
-          workspaceId: input.workspaceId,
-          locationId: receiveInput.locationId
-        });
-      }
-
       receipts.push({
         orderItem,
         qty,
@@ -2121,6 +2115,10 @@ export async function receiveItems(input: {
         condition: receiveInput.condition ?? RECEIVED_CONDITION
       });
     }
+    await assertReceiptLocations(tx, {
+      workspaceId: input.workspaceId,
+      locationIds: receipts.filter(({ orderItem }) => orderItem.partId !== null).map(({ locationId }) => locationId)
+    });
     const replacedReturnIds = receipts.flatMap(({ lots }) => lots.flatMap((lot) => lot.returnId ?? []));
     const replacementCosts = await getReplacementCosts(tx, { ...input, returnIds: replacedReturnIds });
 
@@ -2184,14 +2182,15 @@ export async function receiveItems(input: {
       return { unitCost, costCurrency, unitCostPrimary, unitGrossCostPrimary, rate: usedRate };
     };
 
-    for (const { orderItem, qty, covered, lots, locationId, condition } of receipts) {
-      // One movement for the ordered pieces and one for the replacements of each return, because each
-      // has a cost of its own: a replacement comes in at what the piece it replaces left at (#423),
-      // with its share of the additional costs added since (#736).
-      for (const lot of lots) {
+    // One movement for the ordered pieces and one for the replacements of each return, because each
+    // has a cost of its own: a replacement comes in at what the piece it replaces left at (#423),
+    // with its share of the additional costs added since (#736).
+    const booked = receipts.flatMap(({ orderItem, lots, locationId, condition }) => {
+      const orderedCost = lots.some((lot) => lot.returnId === null) ? getOrderedCost(orderItem) : null;
+      return lots.map((lot) => {
         const cost: ReturnedCost & { rate: ResolvedExchangeRate | null } =
           lot.returnId === null
-            ? getOrderedCost(orderItem)
+            ? orderedCost!
             : { ...(replacementCosts.get(lot.returnId) ?? NO_COST), rate: null };
 
         // An over-delivery spreads the line's cost over every unit received (the owner, 2026-12-16,
@@ -2201,64 +2200,59 @@ export async function receiveItems(input: {
         const spread = (amount: Prisma.Decimal | null) =>
           amount === null || lot.covered.equals(lot.qty) ? amount : amount.mul(lot.covered.div(lot.qty));
 
-        let inventoryEntryId: string | null = null;
-        if (orderItem.partId !== null) {
-          // In this transaction, so the receipt, the new average cost and the stock change
-          // commit together with the order's own counters, or not at all (#370).
-          const entry = await createInventoryEntryWithinTx(tx, {
-            workspaceId: input.workspaceId,
-            partId: orderItem.partId,
-            entryType: "RECEIPT",
-            // Plain notation: the movement reads its quantity as a plain decimal (#456).
-            quantity: lot.qty.toFixed(),
-            toLocationId: locationId,
-            condition,
-            createdByUserId: input.createdByUserId,
-            unitCost: spread(cost.unitCost),
-            costCurrency: cost.costCurrency,
-            unitCostPrimary: spread(cost.unitCostPrimary),
-            unitGrossCostPrimary: spread(cost.unitGrossCostPrimary),
-            exchangeRate: cost.rate
-              ? { rate: cost.rate.rate, source: cost.rate.source, date: dayToDate(cost.rate.date) }
-              : null,
-            // The receipt names the item it received (#468).
-            purchaseOrderItemId: orderItem.id
-          });
-          inventoryEntryId = entry.id;
-        }
-
-        await tx.purchaseOrderReceiptLine.create({
-          data: {
-            workspaceId: input.workspaceId,
-            receiptId,
-            purchaseOrderItemId: orderItem.id,
-            purchaseOrderReturnId: lot.returnId,
-            quantity: lot.qty,
-            coveredQuantity: lot.covered,
-            inventoryEntryId
-          }
-        });
-
-        if (lot.returnId !== null) {
-          await tx.purchaseOrderReturn.update({
-            where: { id: lot.returnId },
-            data: { awaitedQuantity: { decrement: lot.covered }, replacedQuantity: { increment: lot.covered } }
-          });
-        }
-      }
-
-      if (orderItem.partId !== null && !covered.isZero()) {
-        await tx.part.update({
-          where: { id: orderItem.partId },
-          data: { onOrderQty: { decrement: covered } }
-        });
-      }
-
-      await tx.purchaseOrderItem.update({
-        where: { id: orderItem.id },
-        data: { receivedQuantity: { increment: qty } }
+        // A free-text item brings nothing into stock.
+        const movement =
+          orderItem.partId === null || locationId === null
+            ? null
+            : {
+                partId: orderItem.partId,
+                toLocationId: locationId,
+                quantity: lot.qty,
+                condition,
+                unitCost: spread(cost.unitCost),
+                costCurrency: cost.costCurrency,
+                unitCostPrimary: spread(cost.unitCostPrimary),
+                unitGrossCostPrimary: spread(cost.unitGrossCostPrimary),
+                exchangeRate: cost.rate
+                  ? { rate: cost.rate.rate, source: cost.rate.source, date: dayToDate(cost.rate.date) }
+                  : null,
+                // The receipt names the item it received (#468).
+                purchaseOrderItemId: orderItem.id
+              };
+        return { orderItem, lot, movement };
       });
-    }
+    });
+
+    // In this transaction, so the receipt, the new average cost and the stock change commit together
+    // with the order's own counters, or not at all (#370); in batches, so that the number of
+    // statements does not grow with the delivery (#799).
+    const movements = booked.flatMap(({ movement }) => movement ?? []);
+    const entryIds = await receiveQuantitiesWithinTx(tx, {
+      workspaceId: input.workspaceId,
+      createdByUserId: input.createdByUserId,
+      receipts: movements
+    });
+    const entryIdOf = new Map(movements.map((movement, index) => [movement, entryIds[index]!]));
+
+    await tx.purchaseOrderReceiptLine.createMany({
+      data: booked.map(({ orderItem, lot, movement }) => ({
+        workspaceId: input.workspaceId,
+        receiptId,
+        purchaseOrderItemId: orderItem.id,
+        purchaseOrderReturnId: lot.returnId,
+        quantity: lot.qty,
+        coveredQuantity: lot.covered,
+        inventoryEntryId: movement && entryIdOf.get(movement)!
+      }))
+    });
+    await countReceived(tx, {
+      workspaceId: input.workspaceId,
+      items: receipts.map(({ orderItem, qty }) => ({ id: orderItem.id, quantity: qty })),
+      parts: receipts.flatMap(({ orderItem, covered }) =>
+        orderItem.partId === null ? [] : { id: orderItem.partId, quantity: covered }
+      ),
+      returns: booked.flatMap(({ lot }) => (lot.returnId === null ? [] : { id: lot.returnId, quantity: lot.covered }))
+    });
 
     // Everything the order waited for has come. An order closed short and opened again for a
     // replacement goes back to CLOSED: what it dropped then was never delivered (#423).
@@ -2284,6 +2278,54 @@ export async function receiveItems(input: {
   }
 
   return result;
+}
+
+type CountedQuantity = { id: string; quantity: Prisma.Decimal };
+
+/**
+ * Takes a delivery off what was waited for: the items received more, their parts have less on order,
+ * and the returns wait for fewer replacements. A statement for each of the three, whatever the number
+ * of items (#799).
+ */
+async function countReceived(
+  tx: Prisma.TransactionClient,
+  input: { workspaceId: string; items: CountedQuantity[]; parts: CountedQuantity[]; returns: CountedQuantity[] }
+) {
+  const now = new Date();
+  // Plain notation, so that PostgreSQL reads every digit of a very small or very large number.
+  const changes = (rows: CountedQuantity[]) => Prisma.sql`(
+    SELECT id, SUM(quantity) AS quantity
+    FROM UNNEST(
+      ${rows.map((row) => row.id)}::text[],
+      ${rows.map((row) => row.quantity.toFixed())}::numeric[]
+    ) AS row(id, quantity)
+    GROUP BY id
+  )`;
+
+  await tx.$executeRaw`
+    UPDATE "PurchaseOrderItem" item
+    SET "receivedQuantity" = item."receivedQuantity" + change.quantity, "updatedAt" = ${now}
+    FROM ${changes(input.items)} AS change
+    WHERE item.id = change.id
+  `;
+  const parts = input.parts.filter(({ quantity }) => !quantity.isZero());
+  if (parts.length > 0) {
+    await tx.$executeRaw`
+      UPDATE "Part" part
+      SET "onOrderQty" = part."onOrderQty" - change.quantity, "updatedAt" = ${now}
+      FROM ${changes(parts)} AS change
+      WHERE part.id = change.id AND part."workspaceId" = ${input.workspaceId}
+    `;
+  }
+  if (input.returns.length > 0) {
+    await tx.$executeRaw`
+      UPDATE "PurchaseOrderReturn" sent
+      SET "awaitedQuantity" = sent."awaitedQuantity" - change.quantity,
+          "replacedQuantity" = sent."replacedQuantity" + change.quantity
+      FROM ${changes(input.returns)} AS change
+      WHERE sent.id = change.id AND sent."workspaceId" = ${input.workspaceId}
+    `;
+  }
 }
 
 /** Writes a delivery down before it is booked (ADR 0052), and answers its id. */

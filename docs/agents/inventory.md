@@ -90,6 +90,13 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   `tests/integration/build-large.test.ts` counts the statements. The few transactions whose work
   still grows with the input (starting, assembling, receiving an order) take
   `LARGE_TRANSACTION_OPTIONS` (30 s) instead of Prisma's 5 s.
+- Receiving an order is written in batches too (#799): `receiveQuantitiesWithinTx`
+  (`src/server/inventory/receiveQuantities.ts`) books any number of receipts as
+  `createInventoryEntryWithinTx` books one, working each part's averages out in memory with
+  `applyMovement`. A change to how a receipt is valued goes into the functions both share
+  (`getMovementCost`, `getChangedConditionCosts`). The movements of one batch have the same
+  `createdAt`, so their ids ascend in the order they were booked; `purchase-order-receive-batches.test.ts`
+  compares a batch with the same receipts booked one by one and counts the statements.
 - **Stock integrity report (#422; a workspace's since #547)** — `getStockIntegrityReport`
   (`src/server/inventory/stockIntegrity.ts`, page `/w/<slug>/settings/stock-integrity`) recomputes every stored quantity from its source in SQL and lists
   only the differences: `Part.currentStock`, `onOrderQty`, `plannedQty`, `allocatedQty`,
