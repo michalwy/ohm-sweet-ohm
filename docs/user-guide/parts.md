@@ -382,7 +382,10 @@ Prices come in two ways:
   supplier's catalog number and the breaks. Saving replaces that supplier's entry; removing every
   break removes it.
 
-Below the list, *DigiKey checked* and *TME checked* say when each was last asked for the part.
+Below the list, *DigiKey checked* and *TME checked* say when each was last asked for the part. The
+line is left out when the list already shows that time: the date recorded on a price from that
+supplier's last answer. So it appears when the supplier was asked later without answering a price,
+when no price in the list is from its answer, or when that price was since replaced by one typed in.
 
 Prices are kept with 4 decimals.
 

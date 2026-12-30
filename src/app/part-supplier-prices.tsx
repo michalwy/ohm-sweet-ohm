@@ -7,6 +7,7 @@ import { CURRENCIES } from "@/app/currencies";
 import { DateTimeDisplay } from "@/app/date-display";
 import { DialogActions, DialogBody, DialogShell, closeDialog, openDialog } from "@/app/dialog-shell";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
+import { supplierChecksToShow } from "@/app/supplier-price-checks";
 import { SupplierPriceTable } from "@/app/supplier-price-table";
 import {
   getPartPricesOnOpenForWorkspace,
@@ -81,6 +82,8 @@ export function PartSupplierPrices({
     }
   });
 
+  const checks = query.data ? supplierChecksToShow(query.data) : null;
+
   return (
     <section className="grid gap-2">
       <div className="flex items-center justify-between gap-2">
@@ -117,14 +120,14 @@ export function PartSupplierPrices({
       ) : (
         <SupplierPriceTable canWrite={canWrite} prices={query.data.prices} onEdit={setEditing} />
       )}
-      {query.data?.digikeyCheckedAt ? (
+      {checks?.digikeyCheckedAt ? (
         <p className="text-xs text-[var(--color-text-muted)]">
-          {copy.checked} <DateTimeDisplay relative value={query.data.digikeyCheckedAt} />
+          {copy.checked} <DateTimeDisplay relative value={checks.digikeyCheckedAt} />
         </p>
       ) : null}
-      {query.data?.tmeCheckedAt ? (
+      {checks?.tmeCheckedAt ? (
         <p className="text-xs text-[var(--color-text-muted)]">
-          {copy.tmeChecked} <DateTimeDisplay relative value={query.data.tmeCheckedAt} />
+          {copy.tmeChecked} <DateTimeDisplay relative value={checks.tmeCheckedAt} />
         </p>
       ) : null}
       <PriceDialog
