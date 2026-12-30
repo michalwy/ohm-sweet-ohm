@@ -87,7 +87,8 @@ describe("a session that is due for renewal (#702)", () => {
       "src/app/admin/feedback/[feedbackId]/attachments/[attachmentId]/route.ts",
       "src/app/api/oauth/authorize/route.ts",
       "src/server/auth/auth.ts",
-      "src/server/feedback/feedbackUpload.ts"
+      "src/server/feedback/feedbackUpload.ts",
+      "src/server/telemetry/browserErrors.ts"
     ]);
   });
 });
