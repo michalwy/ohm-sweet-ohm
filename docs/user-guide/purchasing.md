@@ -310,7 +310,7 @@ A whole receipt is undone, not a part of it. To correct a quantity, undo it and 
 
 Sometimes a receipt can no longer be undone. OSO then changes nothing and says why:
 
-- **Some of the part left stock since**: it was issued, used in a build, returned to the supplier or adjusted down. OSO does not tell pieces of a part apart, so this counts also when the pieces came from another location. Correct the quantity with an [adjustment](inventory.md#adjustment-reasons) instead.
+- **Some of the part left stock since**: it was issued, used in a build, returned to the supplier or adjusted down. OSO does not tell pieces of a part apart, so this counts also when the pieces came from another location. A return recorded by mistake can be [undone](#undoing-a-return) first. Otherwise correct the quantity with an [adjustment](inventory.md#adjustment-reasons) instead.
 - **The pieces are not where the receipt put them**, or are in another [condition](inventory.md#condition-of-stock). Move them back and try again.
 - **A started build has reserved them.**
 - **The same item was received again later.** Undo the later receipt first.
@@ -333,4 +333,25 @@ The **Received** quantity does not change; what was returned, and what is still 
 
 **Cost.** The pieces leave stock at the price they came in at, with their share of the order's [additional costs](#additional-costs-shipping-customs-handling), not at the average. Example: 10 pieces at 4.00 and 10 at 8.00 have an average cost of 6.00; when the ten at 8.00 go back, the average is 4.00 again. If the item came in several receipts at different costs, their average is used. A cost [added after the delivery](#a-cost-that-comes-after-the-delivery) goes back with the pieces that carry it, each with its whole share. The average never goes below zero.
 
-The order's totals stay what was ordered. OSO does not track the parcel or the refund. If the replacement never comes, [close the order](#closing-an-order-short). A return cannot be undone, and neither can the receipt its pieces came with: if you recorded one by mistake, put the pieces back with an [adjustment](inventory.md#adjustment-reasons).
+The order's totals stay what was ordered. OSO does not track the parcel or the refund. If the replacement never comes, [close the order](#closing-an-order-short). A return recorded by mistake can be [undone](#undoing-a-return).
+
+### Undoing A Return
+
+A return recorded by mistake can be taken back as long as nothing followed it. Click **Undo** at the return, in the list below the items, and confirm.
+
+- The pieces are back in stock, where they were taken from and in the same condition. If you already put them back with an adjustment, take that adjustment back first: undoing adds them again.
+- The [average cost](inventory.md) becomes what it would be without the return, also when other deliveries came since. Example: 10 pieces at 4.00 and 10 at 8.00 have an average cost of 6.00; returning the ten at 8.00 makes it 4.00, and undoing that makes it 6.00 again.
+- The order no longer waits for the replacement. One that the return had opened again is **Received** or **Closed** as before, unless it waits for something else.
+- Nothing is erased: the return stays in the list, marked **Undone**, and the part's movement history shows the **ISSUE** and a **RECEIPT** whose **Source** says *Return undone*.
+
+A whole return is undone, not a part of it. To correct a quantity, undo it and return again.
+
+Sometimes a return can no longer be undone. OSO then changes nothing and says why:
+
+- **Some of the part left stock since**: it was issued, used in a build, returned to the supplier again or adjusted down. OSO does not tell pieces of a part apart, so this counts whichever pieces they were. Correct the quantity with an [adjustment](inventory.md#adjustment-reasons) instead.
+- **The item was received again later**, for example the replacement came. Undo that receipt first.
+- **More of the item was returned later.** Undo the later return first.
+- **An additional cost was added after it.** [Remove that cost](#a-cost-that-comes-after-the-delivery) first.
+- **The location is archived** or no longer takes stock. Unarchive it, or let it take stock again.
+
+Returns recorded before this function came to OSO stay in the list without **Undo**.

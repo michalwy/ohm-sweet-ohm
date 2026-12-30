@@ -62,6 +62,7 @@ type Copy = {
   historyColSource: string;
   historyReturnedTo: string;
   historyReceiptUndone: string;
+  historyReturnUndone: string;
   configureList: string;
   visibleColumns: string;
 };
@@ -296,7 +297,7 @@ export function PartMovementHistoryDialog({
           header: () => copy.historyColSource,
           enableSorting: false,
           cell: (info) => {
-            const { purchaseOrder, build } = info.row.original;
+            const { purchaseOrder, build, entryType, undoesEntryId } = info.row.original;
             if (purchaseOrder) {
               const link = (
                 <PoLink
@@ -304,10 +305,15 @@ export function PartMovementHistoryDialog({
                   reference={purchaseOrder.orderNumber ?? purchaseOrder.id.slice(0, 8)}
                 />
               );
-              // An order takes pieces out of stock by a return to its supplier (#423) or by undoing a receipt (#713).
-              return info.row.original.entryType === "ISSUE" ? (
+              // An order takes pieces out of stock by a return to its supplier (#423) or by undoing a receipt
+              // (#713), and brings them in by a receipt or by undoing a return (#748).
+              const label =
+                entryType === "ISSUE"
+                  ? undoesEntryId ? copy.historyReceiptUndone : copy.historyReturnedTo
+                  : undoesEntryId ? copy.historyReturnUndone : null;
+              return label ? (
                 <span className="text-[var(--color-text-secondary)]">
-                  {info.row.original.undoesEntryId ? copy.historyReceiptUndone : copy.historyReturnedTo} {link}
+                  {label} {link}
                 </span>
               ) : (
                 link
@@ -337,7 +343,8 @@ export function PartMovementHistoryDialog({
         copy.historyRateManual,
         copy.historyColSource,
         copy.historyReturnedTo,
-        copy.historyReceiptUndone
+        copy.historyReceiptUndone,
+        copy.historyReturnUndone
       ]
     ),
     state: {

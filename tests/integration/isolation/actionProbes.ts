@@ -1004,6 +1004,9 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
     undoReceiptForWorkspace: probe(purchaseOrderActions.undoReceiptForWorkspace, ({ id }, workspaceSlug) => [
       { workspaceSlug, orderId: id("undoableOrderId"), receiptId: id("undoableReceiptId") }
     ]),
+    undoReturnForWorkspace: probe(purchaseOrderActions.undoReturnForWorkspace, ({ id }, workspaceSlug) => [
+      { workspaceSlug, orderId: id("returnOrderId"), returnId: id("undoableReturnId") }
+    ]),
     closeOrderForWorkspace: probe(purchaseOrderActions.closeOrderForWorkspace, ({ id }, workspaceSlug) => [
       { workspaceSlug, orderId: id("orderedOrderId") }
     ]),

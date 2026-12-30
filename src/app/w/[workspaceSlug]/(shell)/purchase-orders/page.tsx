@@ -233,14 +233,37 @@ const copy = {
   awaitedCount: "{quantity} still to come",
   returnItem: "Return",
   returnedToast: "Return recorded",
-  returns: "Returned to the supplier",
-  returnSummary: "{quantity} × {item}",
-  returnSource: "from {location}, {condition}",
-  returnStateLabels: {
-    money: "Money back",
-    awaited: "Replacement: {awaited} of {quantity} still to come",
-    replaced: "Replacement received",
-    "given-up": "Replacement: {replaced} of {quantity} received, the rest given up when the order was closed"
+  returnUndoneToast: "Return undone",
+  returns: {
+    heading: "Returned to the supplier",
+    summary: "{quantity} × {item}",
+    source: "from {location}, {condition}",
+    states: {
+      money: "Money back",
+      awaited: "Replacement: {awaited} of {quantity} still to come",
+      replaced: "Replacement received",
+      "given-up": "Replacement: {replaced} of {quantity} received, the rest given up when the order was closed"
+    },
+    undone: "Undone",
+    undo: "Undo",
+    confirmTitle: "Undo this return?",
+    confirmBody:
+      "These pieces go back into stock where they were taken from, the average cost becomes what it would be without the return, and the order no longer waits for a replacement.",
+    confirm: "Undo return",
+    refusals: {
+      "return-already-undone": "This return has already been undone.",
+      "purchase-order-return-not-found": "This return is no longer on the order. Open the order again.",
+      "return-followed-by-receipt": "{item} was received again after this return. Undo that receipt first.",
+      "return-followed-by-return": "More of {item} was returned after this. Undo the later return first.",
+      "return-followed-by-cost": "\"{cost}\" was added to this order after this return. Remove that cost first.",
+      "return-pieces-used":
+        "Some of {item} left stock after this return (issued, used in a build, returned or adjusted down), so it can no longer be undone. Correct the quantity with an adjustment instead.",
+      "return-cannot-be-undone":
+        "The stock of {item} no longer matches its movements, so this return cannot be undone. Correct the quantity with an adjustment instead.",
+      "location-archived": "The location these pieces were taken from is archived. Unarchive it and try again.",
+      "location-not-assignable":
+        "The location these pieces were taken from no longer takes stock. Let it take stock again and try again."
+    }
   },
   receiptUndoneToast: "Receipt undone",
   receipts: {

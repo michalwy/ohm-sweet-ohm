@@ -24,6 +24,16 @@ export type UndoRefusalDetails = {
  *
  * Pieces a started build holds there are `stock-reserved-by-build`, as for any issue.
  *
+ * Undoing a return (#748, ADR 0050):
+ *
+ * - `return-followed-by-receipt`: the item was received again since, a replacement above all; that
+ *   delivery is undone first.
+ * - `return-followed-by-return`: more of the item was sent back since; that return is undone first.
+ * - `return-followed-by-cost`: an additional cost was added to the order since; it is removed first.
+ * - `return-pieces-used`: pieces of the part were taken out of stock since.
+ * - `return-cannot-be-undone`: it was recorded before #748, or the part's stock no longer follows from
+ *   its movements.
+ *
  * Removing an additional cost that was added after a receipt (#714, ADR 0015):
  *
  * - `cost-followed-by-receipt`: more of the order was received since; that delivery is undone first.
@@ -38,6 +48,11 @@ export class UndoRefusedError extends Error {
       | "receipt-pieces-used"
       | "receipt-pieces-moved"
       | "receipt-cannot-be-undone"
+      | "return-followed-by-receipt"
+      | "return-followed-by-return"
+      | "return-followed-by-cost"
+      | "return-pieces-used"
+      | "return-cannot-be-undone"
       | "cost-followed-by-receipt"
       | "cost-pieces-used"
       | "cost-cannot-be-removed",

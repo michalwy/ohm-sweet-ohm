@@ -4,6 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { StockCondition } from "@/lib/stockConditions";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
+import { readStockStates, storeStockState } from "@/server/inventory/stockState";
 import { getOrderReturns, getUndelivered, sumReplacements } from "@/server/purchase-orders/orderProgress";
 import {
   assertQuantityFitsPart,
@@ -12,6 +13,7 @@ import {
   normalizeOptionalText,
   parseQuantity
 } from "@/server/purchase-orders/purchaseOrderMutations";
+import type { OrderBefore } from "@/server/purchase-orders/purchaseOrderReturnUndo";
 import { getReceivedCost } from "@/server/purchase-orders/returnedCosts";
 
 export type ReturnItemInput = {
@@ -39,6 +41,8 @@ export type ReturnItemInput = {
  * With `replacement` they are on order again, and a received or closed order is open again until the
  * replacement is received. What an order closed short had left undelivered stays dropped, and so do
  * the replacements that closing it gave up.
+ *
+ * `undoReturn` (`purchaseOrderReturnUndo.ts`) takes one recorded by mistake back.
  */
 export async function returnItem(
   input: {
@@ -91,6 +95,26 @@ export async function returnItem(
       throw new Error("return-exceeds-received");
     }
 
+    // What this return changes of the order's record when it opens a closed one again (#423).
+    const opensClosed = replacement && order.status === "CLOSED";
+    const replacementsByItem = sumReplacements(returns);
+    const dropped = opensClosed
+      ? items
+          .map((row) => ({ ...row, undelivered: getUndelivered(row, replacementsByItem.get(row.id)?.replaced) }))
+          .filter((row) => !row.undelivered.equals(row.undeliveredQuantity))
+      : [];
+    const givenUp = opensClosed ? returns.filter((row) => row.replacement) : [];
+
+    // What the part and the order are now, so that the return can be undone (#748).
+    const orderBefore: OrderBefore = {
+      status: order.status,
+      receivedAt: order.receivedAt?.toISOString() ?? null,
+      undelivered: Object.fromEntries(dropped.map((row) => [row.id, row.undeliveredQuantity.toFixed()])),
+      givenUp: Object.fromEntries(givenUp.map((row) => [row.id, row.givenUpQuantity?.toFixed() ?? null]))
+    };
+    const partIds = item.partId === null ? [] : [item.partId];
+    const [stockBefore] = (await readStockStates(tx, { ...input, partIds })).values();
+
     const cost = item.partId === null ? null : await getReceivedCost(tx, { ...input, quantity });
     const created = await tx.purchaseOrderReturn.create({
       data: {
@@ -100,7 +124,9 @@ export async function returnItem(
         replacement,
         awaitedQuantity: replacement ? quantity : 0,
         reason,
-        createdByUserId: input.createdByUserId
+        createdByUserId: input.createdByUserId,
+        orderBefore,
+        ...(stockBefore && { stockBefore: storeStockState(stockBefore) })
       },
       select: { id: true }
     });
@@ -121,21 +147,13 @@ export async function returnItem(
     }
 
     if (replacement) {
-      if (order.status === "CLOSED") {
-        const replacementsByItem = sumReplacements(returns);
-        for (const closed of items) {
-          const undelivered = getUndelivered(closed, replacementsByItem.get(closed.id)?.replaced);
-          if (undelivered.equals(closed.undeliveredQuantity)) continue;
-          await tx.purchaseOrderItem.update({
-            where: { id: closed.id },
-            data: { undeliveredQuantity: undelivered }
-          });
-        }
-        await tx.purchaseOrderReturn.updateMany({
-          where: { id: { in: returns.filter((row) => row.replacement).map((row) => row.id) } },
-          data: { givenUpQuantity: 0 }
-        });
+      for (const { id, undelivered } of dropped) {
+        await tx.purchaseOrderItem.update({ where: { id }, data: { undeliveredQuantity: undelivered } });
       }
+      await tx.purchaseOrderReturn.updateMany({
+        where: { id: { in: givenUp.map((row) => row.id) } },
+        data: { givenUpQuantity: 0 }
+      });
       if (order.status !== "ORDERED") {
         await tx.purchaseOrder.update({
           where: { id: input.orderId },

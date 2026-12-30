@@ -12,11 +12,15 @@ import {
   receiveItems
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
 import { undoReceipt } from "../../src/server/purchase-orders/purchaseOrderReceipts";
+import { undoReturn } from "../../src/server/purchase-orders/purchaseOrderReturnUndo";
 import { returnItem } from "../../src/server/purchase-orders/purchaseOrderReturns";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
 
-/** One part, orders of it, and what they leave behind: for undoing a receipt (#713) and later costs (#714). */
+/**
+ * One part, orders of it, and what they leave behind: for undoing a receipt (#713) or a return (#748) and
+ * later costs (#714).
+ */
 
 export type Scope = Awaited<ReturnType<typeof setup>>;
 export type Bought = { orderId: string; itemId: string };
@@ -119,6 +123,9 @@ export const sendBack = (scope: Scope, bought: Bought, quantity: string, replace
     locationId: scope.a,
     replacement
   });
+
+export const undoSentBack = (scope: Scope, bought: Bought, returnId: string) =>
+  undoReturn({ workspaceId: scope.workspaceId, orderId: bought.orderId, returnId, undoneByUserId: scope.userId });
 
 export async function detail(scope: Scope, bought: Bought) {
   const found = await getPurchaseOrderDetail(scope.workspaceId, bought.orderId);

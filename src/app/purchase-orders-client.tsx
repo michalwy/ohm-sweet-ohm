@@ -48,8 +48,10 @@ import {
 } from "@/server/purchase-orders/purchaseOrderActions";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
 import { CURRENCIES } from "@/app/currencies";
-import { describeRefusal, PurchaseOrderReceipts, type PurchaseOrderReceiptsCopy } from "@/app/purchase-order-receipts";
+import { PurchaseOrderReceipts, type PurchaseOrderReceiptsCopy } from "@/app/purchase-order-receipts";
 import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/purchase-order-return-dialog";
+import { PurchaseOrderReturns, type PurchaseOrderReturnsCopy } from "@/app/purchase-order-returns";
+import { describeRefusal } from "@/app/purchase-order-undo-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { PurchaseOrderPlatformInput, usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
 import { PartPickerCombobox, type PartPickerOption } from "@/app/part-picker-combobox";
@@ -90,8 +92,7 @@ import { MultiAddToPODialog, type MultiAddToPOCopy } from "@/app/multi-add-to-po
 import { PartLink } from "@/app/entity-links";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
-import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
-import { getReturnState, returnableQuantity, type ReturnState } from "@/lib/purchaseOrderReturns";
+import { returnableQuantity } from "@/lib/purchaseOrderReturns";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
 import { formatUnitAmount } from "@/lib/unitAmount";
 import {
@@ -580,13 +581,8 @@ type Copy = PartLifecycleCopy & {
   awaitedCount: string;
   returnItem: string;
   returnedToast: string;
-  returns: string;
-  /** `{quantity}` and `{item}` are filled in. */
-  returnSummary: string;
-  /** `{location}` and `{condition}` are filled in. */
-  returnSource: string;
-  /** `{awaited}`, `{replaced}` and `{quantity}` are filled in. */
-  returnStateLabels: Record<ReturnState, string>;
+  returns: PurchaseOrderReturnsCopy;
+  returnUndoneToast: string;
   returnDialog: PurchaseOrderReturnCopy;
   receipts: PurchaseOrderReceiptsCopy;
   receiptUndoneToast: string;
@@ -2257,48 +2253,21 @@ export function PurchaseOrdersClient({
               ) : null}
 
               {detail && detail.returns.length > 0 ? (
-                <div className="mt-3 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2.5 grid gap-2 text-sm">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{copy.returns}</p>
-                  <ul className="grid gap-2">
-                    {detail.returns.map((row) => {
-                      const item = detailItems.find((candidate) => candidate.id === row.itemId);
-                      return (
-                        <li key={row.id}>
-                          <div className="flex justify-between gap-4">
-                            <span className="text-[var(--color-text-primary)]">
-                              {copy.returnSummary
-                                .replace("{quantity}", row.quantity)
-                                .replace("{item}", () => item?.partCatalogNumber ?? item?.description ?? "")}
-                            </span>
-                            <DateDisplay
-                              value={row.createdAt}
-                              className="whitespace-nowrap text-xs text-[var(--color-text-muted)]"
-                            />
-                          </div>
-                          <div className="text-xs text-[var(--color-text-secondary)]">
-                            {copy.returnStateLabels[getReturnState(row)]
-                              .replace("{awaited}", row.awaitedQuantity)
-                              .replace("{replaced}", row.replacedQuantity)
-                              .replace("{quantity}", row.quantity)}
-                          </div>
-                          <div className="text-xs text-[var(--color-text-muted)]">
-                            {[
-                              row.locationName && row.condition
-                                ? copy.returnSource
-                                    .replace("{location}", () => row.locationName ?? "")
-                                    .replace("{condition}", STOCK_CONDITION_LABELS[row.condition])
-                                : null,
-                              row.authorName,
-                              row.reason
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
+                <PurchaseOrderReturns
+                  canWrite={canWrite}
+                  closeLabel={copy.close}
+                  copy={copy.returns}
+                  getErrorMessage={(error) => getErrorMsg(copy, error)}
+                  items={detailItems}
+                  orderId={detail.id}
+                  returns={detail.returns}
+                  workspaceSlug={workspaceSlug}
+                  onUndone={() => {
+                    addToast(copy.returnUndoneToast);
+                    refreshDetail(detail.id);
+                    reloadOrders();
+                  }}
+                />
               ) : null}
 
               {detail?.status === "ORDERED" && detailLocked ? (
@@ -3320,7 +3289,8 @@ function browserTimeZone() {
 
 /**
  * Received, closed and cancelled orders are final: nothing on them changes (#408), except that a
- * return for a replacement (#423) and undoing a receipt (#713) open the first two again.
+ * return for a replacement (#423) and undoing a receipt (#713) open the first two again, and undoing
+ * such a return (#748) finishes the order again.
  */
 function isFinalStatus(status: PurchaseOrderStatusValue | undefined) {
   return status === "RECEIVED" || status === "CLOSED" || status === "CANCELLED";
