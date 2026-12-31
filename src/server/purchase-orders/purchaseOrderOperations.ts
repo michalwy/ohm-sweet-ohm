@@ -308,6 +308,7 @@ export const listPurchaseOrdersOperation = defineOperation({
         "totalGrossValue",
         "totalNetValuePrimary",
         "totalGrossValuePrimary",
+        "orderedAt",
         "receivedAt"
       ])
       .optional()
