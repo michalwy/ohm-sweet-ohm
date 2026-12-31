@@ -1,5 +1,11 @@
 import { registerOAuthClient } from "@/server/oauth/oauthServer";
-import { localAuthorizationServer, oauthJson, oauthResultResponse, preflight } from "@/server/oauth/oauthHttp";
+import {
+  localAuthorizationServer,
+  localAuthorizationServerPost,
+  oauthJson,
+  oauthResultResponse,
+  preflight
+} from "@/server/oauth/oauthHttp";
 
 /** Dynamic client registration (RFC 7591) for the MCP connector (#322). */
 async function handlePost(request: Request) {
@@ -17,5 +23,5 @@ async function handlePost(request: Request) {
   return oauthResultResponse(await registerOAuthClient(body));
 }
 
-export const POST = localAuthorizationServer(handlePost);
+export const POST = localAuthorizationServerPost(handlePost);
 export const OPTIONS = localAuthorizationServer(preflight);

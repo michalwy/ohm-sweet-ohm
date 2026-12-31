@@ -10,7 +10,6 @@ import {
   FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES,
   feedbackClientKey,
   mcpAttachmentLimitError,
-  readBoundedBody,
   safeAttachmentName,
   servedContentType
 } from "../../src/server/feedback/feedbackAttachmentPolicy";
@@ -80,34 +79,6 @@ describe("feedback attachments (#515)", () => {
     assert.equal(feedbackClientKey(new Headers({ "x-forwarded-for": "203.0.113.7" })), "203.0.113.7");
     assert.equal(feedbackClientKey(new Headers({ "x-real-ip": "198.51.100.2" })), "198.51.100.2");
     assert.equal(feedbackClientKey(new Headers()), "unknown");
-  });
-
-  test("a body is read only up to the limit, whatever it announced (#536)", async () => {
-    const small = new Request("http://localhost/", { method: "POST", body: new Uint8Array(10) });
-    assert.equal((await readBoundedBody(small, 10))?.byteLength, 10);
-
-    const large = new Request("http://localhost/", {
-      method: "POST",
-      headers: { "content-length": "5" },
-      body: new Uint8Array(11)
-    });
-    assert.equal(await readBoundedBody(large, 10), null);
-
-    let pulled = 0;
-    const endless = new Request("http://localhost/", {
-      method: "POST",
-      body: new ReadableStream({
-        pull(controller) {
-          pulled += 1;
-          controller.enqueue(new Uint8Array(4));
-        }
-      }),
-      duplex: "half"
-    } as RequestInit);
-    assert.equal(await readBoundedBody(endless, 10), null);
-    assert.ok(pulled <= 4, `stopped reading after the limit (${pulled} chunks)`);
-
-    assert.equal(await readBoundedBody(new Request("http://localhost/"), 10), null);
   });
 
   test("the upload gate holds at most its limit at once", () => {

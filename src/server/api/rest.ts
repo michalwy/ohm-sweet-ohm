@@ -18,6 +18,7 @@ import {
 } from "@/server/api/execute";
 import { getOperationJsonSchemas } from "@/server/api/operations";
 import { readQueryInput } from "@/server/api/queryInput";
+import { withBoundedBody } from "@/server/boundedBody";
 import { WORKSPACE_HEADER } from "@/server/mcp/workspaceArgument";
 import { withRequestOrigin, type RequestOrigin } from "@/server/telemetry/requestOrigin";
 
@@ -192,6 +193,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The most the body of a request may be: what an MCP call may be without files (`mcp/requestBody.ts`). */
+export const REST_BODY_MAX_BYTES = 4 * 1024 * 1024;
+
+const bodyTooLargeFailure: OperationFailure = {
+  status: 413,
+  error: {
+    code: "body-too-large",
+    message: "The request body can be at most 4 MiB. Nothing was done. Send the records in several requests."
+  }
+};
+
 async function readRequestInput(
   request: Request,
   inputJsonSchema: z.core.JSONSchema.BaseSchema
@@ -200,7 +212,13 @@ async function readRequestInput(
     return { ok: true, input: readQueryInput(new URL(request.url).searchParams, inputJsonSchema) };
   }
 
-  const text = await request.text();
+  const read = await withBoundedBody(request, REST_BODY_MAX_BYTES);
+
+  if (!read) {
+    return { ok: false, failure: bodyTooLargeFailure };
+  }
+
+  const text = await read.text();
 
   if (text.trim() === "") {
     return { ok: true, input: {} };

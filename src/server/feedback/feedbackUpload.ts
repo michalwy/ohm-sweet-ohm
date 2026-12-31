@@ -1,6 +1,7 @@
 import "server-only";
 
 import { auth } from "@/server/auth/auth";
+import { readBoundedBody } from "@/server/boundedBody";
 import { consumeRateLimit } from "@/server/db/rateLimits";
 
 import {
@@ -10,8 +11,7 @@ import {
   FEEDBACK_ATTACHMENT_MAX_FILES,
   FEEDBACK_UPLOAD_CONCURRENCY,
   FEEDBACK_UPLOAD_HEADER,
-  feedbackClientKey,
-  readBoundedBody
+  feedbackClientKey
 } from "./feedbackAttachmentPolicy";
 import { FEEDBACK_RATE_LIMIT } from "./feedbackPolicy";
 import { submitFeedback, type FeedbackAttachmentUpload, type SubmitFeedbackError } from "./feedbackReports";

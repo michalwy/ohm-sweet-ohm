@@ -195,7 +195,7 @@ names `from`, `to`, `date`): REST answers
 `{ "error": … }` with the status from `errorStatus.ts` — 401 `unauthorized` (missing, malformed,
 unknown, revoked or expired token), 403 `permission-denied`, 404
 `…-not-found` (a record of another workspace is *not found*, never *forbidden*), 400 `invalid-input`
-/ `invalid-json` / `invalid-…` / `missing-…` / `…-required`, 502 `…-request-failed` (a supplier did not answer, #285), 409 any other domain code, 500
+/ `invalid-json` / `invalid-…` / `missing-…` / `…-required`, 413 `body-too-large` (over 4 MiB), 502 `…-request-failed` (a supplier did not answer, #285), 409 any other domain code, 500
 `internal-error` for anything that is not a domain code (its message is logged, never sent). MCP
 returns the same object as a tool error (`isError`, JSON text). Both authenticate **only** a
 `Authorization: Bearer` token (`bearer.ts`) through `resolveWorkspaceActor`; cookies are never read.

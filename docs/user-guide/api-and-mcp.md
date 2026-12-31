@@ -182,6 +182,7 @@ client for your language. It always describes the version of OSO you are running
   | 403 | The token, or your role in the workspace of the request, lacks the permission this needs (`permission-denied`). |
   | 404 | No such record **in the workspace of the request**, or no such workspace for the token (`workspace-not-found`). |
   | 409 | The request is valid, but the record's current state does not allow it, or the workspace of the request is archived (`workspace-archived`) or being deleted (`workspace-deletion-scheduled`). |
+  | 413 | The body of the request is over 4 MiB (`body-too-large`); nothing was done. Send the records in several requests. |
   | 502 | DigiKey or TME did not answer a supplier search made for you (`token-request-failed`, `search-request-failed`). |
 
 - **Request ids make a retry safe where a repeat would book twice.** Most calls are safe to send
