@@ -8,7 +8,7 @@ import { parseOperationInput, type Operation } from "@/server/api/operations";
  * actions' own domain errors are thrown.
  */
 export function parseActionInput<TInput extends z.ZodType>(
-  operation: Pick<Operation<TInput, z.ZodType>, "input">,
+  operation: Pick<Operation<TInput, z.ZodType>, "input" | "maxTextLength">,
   rawInput: unknown
 ): z.output<TInput> {
   const parsed = parseOperationInput(operation, rawInput);

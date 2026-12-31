@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { BuildsClient, type BuildsCopy } from "@/app/builds-client";
 import { requestFailedText } from "@/app/request-failed-copy";
+import { MAX_DESIGNATORS_PER_BUILD, MAX_DESIGNATORS_PER_UNIT } from "@/lib/buildSize";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
@@ -33,6 +34,7 @@ const copy: BuildsCopy = {
     "Finished units not received yet go into stock, the parts reserved for unfinished units are released, and the build completes. Parts already assembled into an unfinished unit stay used.",
   unitsReceivedToast: "Units received into stock",
   buildHasNoFinishedUnits: "No unit is finished yet. Cancel the build instead.",
+  buildTooLarge: `This build is too large. One unit can have at most ${MAX_DESIGNATORS_PER_UNIT.toLocaleString("en")} designators, and all units together ${MAX_DESIGNATORS_PER_BUILD.toLocaleString("en")}. Make several smaller builds.`,
   noUnitsToReceive: "There is no finished unit to receive.",
   nothingToAssemble: "This design revision has no designators, so there is nothing to assemble.",
   sourceLocationRequired: "Choose the location to take the part from.",

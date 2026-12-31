@@ -5,8 +5,10 @@ import { authorizeWorkspacePermission } from "@/server/access-control/authorize"
 import { toActionErrorCode } from "@/server/actionErrors";
 import { groupByAmount } from "@/server/db/groupByAmount";
 import { trimUnitAmount, UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
+import { createAscendingIds } from "@/server/db/ascendingIds";
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
+import { isBuildTooLarge } from "@/lib/buildSize";
 import { parseDesignatorRange } from "@/lib/designators";
 import { lockPartsInIdOrder, lockStillDivisible } from "@/server/inventory/partLocks";
 import { distributeAllocations } from "@/lib/buildAllocation";
@@ -1677,6 +1679,7 @@ export async function createBuild({
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         select: {
           id: true,
+          quantity: true,
           designators: true,
           quantityPerDesignator: true,
           category: { select: { id: true, name: true } }
@@ -1688,6 +1691,11 @@ export async function createBuild({
   // A revision without designators gives a build that can only be cancelled (#465).
   if (revision.lineItems.every((line) => parseDesignatorRange(line.designators).quantity === 0)) {
     return { ok: false, error: "nothing-to-assemble" };
+  }
+
+  // A line's stored quantity is the number of its designators.
+  if (isBuildTooLarge(revision.lineItems.map((line) => line.quantity), targetQuantity)) {
+    return { ok: false, error: "build-too-large" };
   }
 
   // Full ancestor path (e.g. "Passives » Resistors"), so the frozen snapshot doesn't lose context
@@ -2200,6 +2208,10 @@ export async function startBuild({
       if (build.lines.every((line) => line.designatorCount === 0)) {
         throw new BuildActionError("nothing-to-assemble");
       }
+      // Created before there was a limit.
+      if (isBuildTooLarge(build.lines.map((line) => line.designatorCount), build.targetQuantity)) {
+        throw new BuildActionError("build-too-large");
+      }
       if (!isFullyAllocated(build)) throw new BuildActionError("build-not-fully-allocated");
 
       const requiredByPart = buildRequirements(build);
@@ -2285,7 +2297,6 @@ export async function startBuild({
             quantity: a.quantity.div(line.quantityPerDesignator).toNumber()
           }))
         ).map((row) => ({
-          workspaceId,
           buildLineItemId: line.id,
           designator: row.designator,
           unitIndex: row.unitIndex,
@@ -2294,9 +2305,7 @@ export async function startBuild({
           quantity: line.quantityPerDesignator
         }))
       );
-      if (assignmentRows.length > 0) {
-        await tx.buildDesignatorAssignment.createMany({ data: assignmentRows });
-      }
+      await writeAssignments(tx, workspaceId, assignmentRows);
 
       await tx.build.update({
         where: { id: buildId },
@@ -2310,6 +2319,40 @@ export async function startBuild({
   if (result.ok) countUse("build_started", { workspaceId, work: buildId });
 
   return result;
+}
+
+/**
+ * Writes a build's assignment rows in one statement whose values are a few arrays, not a value for each
+ * column of each row as in `createMany`: there can be tens of thousands of them.
+ */
+async function writeAssignments(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  rows: Array<{
+    buildLineItemId: string;
+    designator: string;
+    unitIndex: number;
+    partId: string;
+    sourceLocationId: string | null;
+    quantity: Prisma.Decimal;
+  }>
+) {
+  const now = new Date();
+
+  await tx.$executeRaw`
+    INSERT INTO "BuildDesignatorAssignment"
+      ("id", "workspaceId", "buildLineItemId", "designator", "unitIndex", "partId", "sourceLocationId", "quantity", "createdAt", "updatedAt")
+    SELECT id, ${workspaceId}, "buildLineItemId", designator, "unitIndex", "partId", "sourceLocationId", quantity, ${now}, ${now}
+    FROM UNNEST(
+      ${createAscendingIds(rows.length)}::text[],
+      ${rows.map((row) => row.buildLineItemId)}::text[],
+      ${rows.map((row) => row.designator)}::text[],
+      ${rows.map((row) => row.unitIndex)}::int[],
+      ${rows.map((row) => row.partId)}::text[],
+      ${rows.map((row) => row.sourceLocationId)}::text[],
+      ${rows.map((row) => row.quantity.toFixed())}::numeric[]
+    ) AS assignment(id, "buildLineItemId", designator, "unitIndex", "partId", "sourceLocationId", quantity)
+  `;
 }
 
 type AssignmentForAssembly = {

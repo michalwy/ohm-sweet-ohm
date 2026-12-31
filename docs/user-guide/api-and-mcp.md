@@ -142,6 +142,9 @@ client for your language. It always describes the version of OSO you are running
   altogether, or a quantity that would be stored as zero are refused with `400`: `invalid-input` where the field's schema already says
   so, otherwise the field's own code (`invalid-quantity`, `invalid-unit-price`, `invalid-tax-rate`,
   `invalid-exchange-rate`, …).
+- **An input has a maximum size.** A list in it (of items, counts, values and so on) can have at most
+  5,000 entries and a text at most 20,000 characters, unless the field's schema says less; more is
+  refused with `400 invalid-input`, whose `issues` names the field. Send the rest in further calls.
 - **Fractional quantities need a divisible part.** A part's `divisible` flag (set on `POST` /
   `PATCH /parts`, defaulting from the unit) decides whether it takes fractions; a BOM line's
   `quantityPerDesignator` is a decimal string (`"0.5"`), and a build's allocation entries are a
