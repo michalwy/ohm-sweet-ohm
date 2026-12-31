@@ -102,6 +102,7 @@ const ADMIN_REFUSAL = { "not-instance-admin": "the first person is no instance a
 
 /** A probe reads nothing first, so it cannot say what the person saw. */
 const NOTHING_SEEN = {} as never;
+const NO_PARCEL_SEEN = { carrier: "OTHER", trackingNumber: null, trackingUrl: null } as never;
 const NO_BOM_LINE_SEEN = { spec: { matchers: [] } } as never;
 const savePurchaseOrder = purchaseOrderActions.savePurchaseOrderForWorkspace;
 const saveShoppingList = shoppingListActions.saveShoppingListForWorkspace;
@@ -1008,6 +1009,17 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
           ({ id }) => ({
             order: { create: { supplierId: id("supplierId") } },
             items: { added: [{ partId: id("partId"), quantity: "1" }] }
+          }),
+          ({ id }) => ({
+            order: { id: id("orderedOrderId") },
+            parcels: {
+              added: [{ carrier: "DPD", trackingNumber: "1" }],
+              changed: [{ id: id("parcelId"), seen: NO_PARCEL_SEEN, set: { carrier: "DPD", trackingNumber: "2" } }]
+            }
+          }),
+          ({ id }) => ({
+            order: { id: id("orderedOrderId") },
+            parcels: { removed: [{ id: id("parcelId"), seen: NO_PARCEL_SEEN }] }
           })
         ] as Array<(context: ProbeContext) => Omit<Parameters<typeof savePurchaseOrder>[0], "workspaceSlug">>
       ).map((input) => ({

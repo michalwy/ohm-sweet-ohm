@@ -532,7 +532,10 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   ),
   get_purchase_order: probe(({ id }) => ({ orderId: id("draftOrderId") })),
   create_purchase_order: probe(({ id }) => ({ supplierId: id("supplierId") })),
-  update_purchase_order: probe(({ id }) => ({ orderId: id("draftOrderId"), supplierId: id("supplierId") })),
+  update_purchase_order: probes(
+    { input: ({ id }) => ({ orderId: id("draftOrderId"), supplierId: id("supplierId") }) },
+    { input: ({ id }) => ({ orderId: id("orderedOrderId"), parcels: [{ carrier: "DPD", trackingNumber: "1" }] }) }
+  ),
   delete_purchase_order: probe(({ id }) => ({ orderId: id("draftOrderId") })),
   add_purchase_order_item: probe(({ id }) => ({
     orderId: id("draftOrderId"),

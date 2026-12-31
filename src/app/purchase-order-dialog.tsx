@@ -10,6 +10,7 @@ import {
   focusLineField,
   LineEditRow,
   LineEditSection,
+  LineInfoCell,
   LinePartCell,
   LineSelectCell,
   LineTextCell,
@@ -17,8 +18,10 @@ import {
   type LineReason
 } from "@/app/line-edit-table";
 import { MultiAddPartsDialog, type MultiAddPartsCopy } from "@/app/multi-add-parts-dialog";
+import { ParcelLink } from "@/app/parcel-link";
 import { PartPickerCombobox } from "@/app/part-picker-combobox";
 import { PurchaseOrderPlatformInput } from "@/app/purchase-order-platform-input";
+import type { PurchaseOrderParcelsCopy } from "@/app/purchase-order-parcels";
 import { describeOrderProblem, type PurchaseOrderProblemCopy } from "@/app/purchase-order-problems";
 import {
   RecordEditDialog,
@@ -30,9 +33,11 @@ import {
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { supplierPickerCopy } from "@/app/supplier-picker-copy";
 import { useRecordEdit, type RecordRules } from "@/app/use-record-edit";
+import { PARCEL_CARRIERS, parcelCarrierName, takesParcels, toParcelCarrier, type ParcelField } from "@/lib/parcels";
 import {
   addCost,
   addItem,
+  addParcel,
   addParts,
   fillDefaults,
   fillSupplierDefaults,
@@ -49,8 +54,11 @@ import {
   setItemField,
   setOrderField,
   setOrderSupplier,
+  setParcelField,
   shownItemTexts,
+  showsParcels,
   storedText,
+  typedParcelLink,
   type CostField,
   type CostLine,
   type ItemField,
@@ -58,6 +66,7 @@ import {
   type NewOrderDefaults,
   type OrderField,
   type OrderForm,
+  type ParcelLine,
   type ReadOrderForm
 } from "@/lib/purchaseOrderForm";
 import { keepLine, placeRefusals, removeLine } from "@/lib/recordEdit";
@@ -133,6 +142,7 @@ export type PurchaseOrderDialogCopy = PurchaseOrderProblemCopy & {
   costRateDay: string;
   costRateDayToday: string;
   costRateDayKept: string;
+  parcels: PurchaseOrderParcelsCopy;
   // Totals
   totalNetValue: string;
   totalGrossValue: string;
@@ -161,14 +171,14 @@ type PurchaseOrderDialogProps = {
 const RULES: Omit<RecordRules<PurchaseOrderDetail, OrderForm, ReadOrderForm>, "open"> = {
   read: readOrderForm,
   rebase: rebaseOrderForm,
-  lines: ({ items, costs }) => [...items, ...costs],
+  lines: ({ items, costs, parcels }) => [...items, ...costs, ...parcels],
   storedText,
-  goneCodes: ["purchase-order-item-not-found", "additional-cost-not-found"],
+  goneCodes: ["purchase-order-item-not-found", "additional-cost-not-found", "parcel-not-found"],
   canRebase: (form, now) => isOrderOpen(now) === isOrderOpen(form.stored)
 };
 
 /**
- * Edits a whole purchase order: its fields, its items and its additional costs, with one save (#805).
+ * Edits a whole purchase order: its fields, items, additional costs and parcels, with one save (#805).
  * A new order is the same dialog, empty, and is created with them or not at all (#806).
  * Mount it while it is open. What is typed is kept in one `OrderForm`; the rules are in
  * `src/lib/purchaseOrderForm.ts`.
@@ -279,6 +289,14 @@ export function PurchaseOrderDialog({
               reasons={(line) => edit.reasonsOf(line, costFieldLabels(copy, form))}
               onChange={change}
             />
+            {showsParcels(form) ? (
+              <OrderParcels
+                copy={copy}
+                form={form}
+                reasons={(line) => edit.reasonsOf(line, parcelFieldLabels(copy))}
+                onChange={change}
+              />
+            ) : null}
           </>
         ) : null}
       </RecordEditDialog>
@@ -460,6 +478,12 @@ function costFieldLabels(copy: PurchaseOrderDialogCopy, form: OrderForm): Record
     amount: isGrossOrder(form) ? copy.costAmountGross : copy.costAmount
   };
 }
+
+const parcelFieldLabels = ({ parcels }: PurchaseOrderDialogCopy): Record<ParcelField, string> => ({
+  carrier: parcels.carrier,
+  trackingNumber: parcels.trackingNumber,
+  trackingUrl: parcels.trackingLink
+});
 
 type LinesProps = {
   copy: PurchaseOrderDialogCopy;
@@ -716,6 +740,113 @@ function CostRow({
         <td />
       )}
       <LineTextCell {...cell("amount")} align="right" inputMode="decimal" />
+    </LineEditRow>
+  );
+}
+
+/** The parcels the order comes in (#851). Unlike items and costs they can change after a receipt too. */
+function OrderParcels({ copy, form, reasons, onChange }: LinesProps) {
+  const canChange = form.stored !== null && takesParcels(form.stored.status);
+  const labels = parcelFieldLabels(copy);
+  const columns: LineColumn[] = [
+    { id: "carrier", label: labels.carrier, className: "w-60" },
+    { id: "trackingNumber", label: labels.trackingNumber, className: "w-80" },
+    { id: "trackingUrl", label: labels.trackingUrl }
+  ];
+
+  return (
+    <LineEditSection
+      columns={columns}
+      controls={
+        canChange ? (
+          <button
+            className={tableBarButtonClassName}
+            data-line-add=""
+            type="button"
+            onClick={() => {
+              const added = addParcel(form);
+              onChange(added.form, added.key, []);
+              focusLineField(added.key, "trackingNumber");
+            }}
+          >
+            {copy.parcels.add}
+          </button>
+        ) : null
+      }
+      count={form.parcels.length}
+      emptyText={copy.parcels.none}
+      title={copy.parcels.title}
+    >
+      {form.parcels.map((line) => (
+        <ParcelRow
+          key={line.key}
+          columnCount={columns.length}
+          copy={copy}
+          form={form}
+          isOpen={canChange}
+          labels={labels}
+          line={line}
+          reasons={reasons(line.key)}
+          onChange={onChange}
+        />
+      ))}
+    </LineEditSection>
+  );
+}
+
+function ParcelRow({
+  columnCount,
+  copy,
+  form,
+  isOpen,
+  labels,
+  line,
+  reasons,
+  onChange
+}: Omit<LinesProps, "reasons"> & {
+  columnCount: number;
+  isOpen: boolean;
+  labels: Record<ParcelField, string>;
+  line: ParcelLine;
+  reasons: LineReason[];
+}) {
+  const { key, text } = line;
+  const cell = (field: ParcelField) => ({
+    field,
+    label: labels[field],
+    value: text[field],
+    // Another carrier needs something else, so the row's reasons no longer hold.
+    onValueChange: (value: string) =>
+      onChange(setParcelField(form, key, field, value), key, field === "carrier" ? Object.keys(labels) : [field])
+  });
+  const link = typedParcelLink(text);
+
+  return (
+    <LineEditRow
+      columnCount={columnCount}
+      isReadOnly={!isOpen}
+      isRemoved={line.isRemoved}
+      line={key}
+      name={[parcelCarrierName(toParcelCarrier(text.carrier)), text.trackingNumber].filter(Boolean).join(" ")}
+      reasons={reasons}
+      removeLabel={copy.parcels.remove}
+      onKeep={() => onChange({ ...form, parcels: keepLine(form.parcels, key) }, key, [])}
+      onRemove={() => onChange({ ...form, parcels: removeLine(form.parcels, key) }, key, [])}
+    >
+      <LineSelectCell
+        {...cell("carrier")}
+        options={PARCEL_CARRIERS.map((carrier) => ({ value: carrier, label: parcelCarrierName(carrier) }))}
+      />
+      <LineTextCell {...cell("trackingNumber")} />
+      {text.carrier === "OTHER" ? (
+        <LineTextCell {...cell("trackingUrl")} placeholder={isOpen ? copy.parcels.trackingLinkPlaceholder : undefined} />
+      ) : (
+        <LineInfoCell>
+          {link ? (
+            <ParcelLink noNumberLabel="" parcel={{ trackingNumber: copy.parcels.trackingPage, trackingUrl: link }} />
+          ) : null}
+        </LineInfoCell>
+      )}
     </LineEditRow>
   );
 }

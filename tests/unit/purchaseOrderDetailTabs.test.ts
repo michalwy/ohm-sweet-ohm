@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { draft, part, states, whole, type Order } from "./purchaseOrderFixtures";
+import { draft, otherParcel, parcel, part, states, whole, type Order } from "./purchaseOrderFixtures";
 import { renderDetailTab } from "./renderDetailTab";
 
 import {
@@ -22,6 +22,8 @@ const copy = new Proxy({} as PurchaseOrderDetailTabsCopy, {
         return { line: "{quantity} × {item}", lineTarget: "to {location}", entered: "entered", undo: "undoReceipt", undone: "undone" };
       case "returns":
         return { summary: "{quantity} × {item}", source: "from {location}", states: keys, undo: "undoReturn", undone: "undone" };
+      case "parcels":
+        return keys;
       case "costRate":
         return "{rate} on {date}";
       case "estimatedRateValue":
@@ -60,7 +62,8 @@ const input: PurchaseOrderDetailTabsInput = {
   onRemoveCost: nothing,
   onReturnItem: nothing,
   onReturnUndone: nothing,
-  onSaveInline: async () => null
+  onSaveInline: async () => null,
+  onSaveParcels: async () => null
 };
 
 function tabHtml(id: string, order: Order | undefined, change: Partial<PurchaseOrderDetailTabsInput> = {}) {
@@ -83,11 +86,11 @@ describe("getPurchaseOrderDetailTabs", () => {
   const summary = (order: Order | undefined, change: Partial<PurchaseOrderDetailTabsInput> = {}) =>
     getPurchaseOrderDetailTabs({ ...input, ...change, order }).map(({ id, count }) => [id, count]);
 
-  test("there are five in every state, with the number of entries where they have one", () => {
-    assert.deepEqual(summary(draft), [["items", 2], ["details", undefined], ["costs", 1], ["receipts", 0], ["returns", 0]]);
-    assert.deepEqual(summary(states.received), [["items", 1], ["details", undefined], ["costs", 2], ["receipts", 1], ["returns", 1]]);
+  test("there are six in every state, with the number of entries where they have one", () => {
+    assert.deepEqual(summary(draft), [["items", 2], ["details", undefined], ["costs", 1], ["parcels", 0], ["receipts", 0], ["returns", 0]]);
+    assert.deepEqual(summary(states.received), [["items", 1], ["details", undefined], ["costs", 2], ["parcels", 0], ["receipts", 1], ["returns", 1]]);
     for (const [name, order] of Object.entries(states)) {
-      assert.deepEqual(summary(order).map(([id]) => id), ["items", "details", "costs", "receipts", "returns"], name);
+      assert.deepEqual(summary(order).map(([id]) => id), ["items", "details", "costs", "parcels", "receipts", "returns"], name);
     }
   });
 
@@ -103,7 +106,7 @@ describe("getPurchaseOrderDetailTabs", () => {
   test("no tab is blank, in any state, for a reader too", () => {
     for (const [name, order] of Object.entries(states)) {
       for (const canWrite of [true, false]) {
-        for (const id of ["items", "details", "costs", "receipts", "returns"]) {
+        for (const id of ["items", "details", "costs", "parcels", "receipts", "returns"]) {
           const text = tabHtml(id, { ...order, items: [], additionalCosts: [] }, { canWrite }).replace(/<button.*?<\/button>|<[^>]*>/g, "");
           assert.notEqual(text.trim(), "", `${name} ${id}`);
         }
@@ -230,6 +233,35 @@ describe("Details", () => {
     const html = tabHtml("details", { ...draft, currency: "PLN", estimatedExchangeRate: null });
     assert.equal(field(html, "totalGrossValue"), "39.30 PLN");
     assert.equal(field(html, "estimatedRate"), undefined);
+  });
+});
+
+describe("Parcels (#851)", () => {
+  const parcels = [parcel, otherParcel];
+
+  test("each with its carrier and its link, opened beside the app", () => {
+    const html = tabHtml("parcels", { ...states.ordered, parcels });
+    assert.match(html, /InPost.*<a [^>]*href="https:\/\/inpost\.pl\/sledzenie-przesylek\?number=600123"[^>]*>600123<\/a>/);
+    assert.match(html, /Other.*<a [^>]*href="https:\/\/track\.example\/a\?b=1"[^>]*>trackingPage<\/a>/);
+    for (const [link] of html.matchAll(/<a [^>]*>/g)) assert.match(link, /rel="noopener noreferrer" target="_blank"/);
+  });
+
+  test("they change from the day the order is placed, also once it is received or closed", () => {
+    // The last three are those of the closed dialog that asks before one is removed.
+    const names = (order: Order, canWrite = true) =>
+      buttonNames(tabHtml("parcels", { ...order, parcels: [parcel] }, { canWrite })).slice(0, -3);
+
+    for (const order of [states.ordered, states.partlyReceived, states.received, states.closed]) {
+      assert.deepEqual(names(order), ["add", "edit: InPost 600123", "remove"], order.status);
+      assert.deepEqual(names(order, false), [], order.status);
+    }
+    assert.deepEqual(names(draft), []);
+    assert.deepEqual(names(states.cancelled), []);
+  });
+
+  test("a draft says when they can be added", () => {
+    assert.match(tabHtml("parcels", draft), /notOnDraft/);
+    assert.match(tabHtml("parcels", states.ordered), /none/);
   });
 });
 

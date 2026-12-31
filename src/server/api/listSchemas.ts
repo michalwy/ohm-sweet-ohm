@@ -27,10 +27,7 @@ export const listPageInputShape = {
 export function listPageOutputSchema<TItem extends z.ZodType>(item: TItem) {
   return z.object({
     items: z.array(item),
-    nextCursor: z
-      .string()
-      .nullable()
-      .describe("Null on the last page."),
+    nextCursor: z.string().nullable(),
     totalCount: z.number().int().describe("Before any filter."),
     filteredCount: z.number().int().describe("Matching the filters.")
   });

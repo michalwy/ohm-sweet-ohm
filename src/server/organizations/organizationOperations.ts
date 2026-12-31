@@ -82,7 +82,7 @@ export const organizationSchema = z.object({
     .nullable()
     .describe("In percent; null when unset."),
   defaultPlatform: z.string().nullable().describe("Marketplace its new orders start with."),
-  createdAt: z.iso.datetime().describe("In UTC.")
+  createdAt: z.iso.datetime()
 });
 
 export const listOrganizationsOperation = defineOperation({

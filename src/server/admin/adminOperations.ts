@@ -36,7 +36,7 @@ export const adminUserSchema = z.object({
   id: z.string().describe("The user's id."),
   email: z.string().describe("The user's email address."),
   name: z.string().nullable().describe("The user's display name; null when unset."),
-  createdAt: z.iso.datetime().describe("In UTC."),
+  createdAt: z.iso.datetime(),
   instanceAdmin: z.boolean().describe("Whether the user is an instance administrator."),
   state: z
     .enum(ACCOUNT_STATES)

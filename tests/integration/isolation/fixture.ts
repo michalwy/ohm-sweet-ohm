@@ -49,6 +49,7 @@ export type WorkspaceIds = {
   draftOrderId: string;
   draftItemId: string;
   draftCostId: string;
+  parcelId: string;
   orderedOrderId: string;
   orderedItemId: string;
   /** A received order with one piece already returned to the supplier (#423). */
@@ -323,6 +324,11 @@ export async function createIsolationSide(
       items: { where: { partId: { not: null } }, select: { id: true }, take: 1, orderBy: { id: "asc" } }
     }
   });
+  await runAs(actor, "update_purchase_order", {
+    orderId: orderedOrder.id,
+    parcels: [{ carrier: "OTHER", trackingNumber: `Isolation parcel ${marker}`, trackingUrl: `https://track.example/${marker}` }]
+  });
+  const parcel = await prisma.purchaseOrderParcel.findFirstOrThrow({ where: { workspaceId }, select: { id: true } });
   const receivedOrder = await runAs<{ id: string }>(actor, "create_purchase_order", { supplierId: supplier.id });
   const { itemId: receivedItemId } = await runAs<{ itemId: string }>(actor, "add_purchase_order_item", {
     orderId: receivedOrder.id,
@@ -521,6 +527,7 @@ export async function createIsolationSide(
       draftOrderId: draftOrder.id,
       draftItemId: draftOrder.items[0].id,
       draftCostId: cost.costId,
+      parcelId: parcel.id,
       orderedOrderId: orderedOrder.id,
       orderedItemId: orderedOrder.items[0].id,
       receivedOrderId: receivedOrder.id,

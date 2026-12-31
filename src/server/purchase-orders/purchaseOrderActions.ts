@@ -246,8 +246,8 @@ export async function updatePurchaseOrderForWorkspace(input: {
 }
 
 /**
- * Saves everything changed on an order at once, or nothing: its own fields, items and additional costs
- * (#804). Creates it with them when it names no order.
+ * Saves everything changed on an order at once, or nothing: its own fields, items, additional costs
+ * (#804) and parcels (#851). Creates it with them when it names no order.
  */
 export async function savePurchaseOrderForWorkspace(input: {
   workspaceSlug: string;
@@ -261,6 +261,7 @@ export async function savePurchaseOrderForWorkspace(input: {
     | Extract<SavePurchaseOrderInput["order"], { create: unknown }>;
   items?: SavePurchaseOrderInput["items"];
   costs?: SavePurchaseOrderInput["costs"];
+  parcels?: SavePurchaseOrderInput["parcels"];
 }): Promise<SaveActionResult<{ orderId: string }, OrderSaveRefusal["on"]>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
@@ -271,7 +272,8 @@ export async function savePurchaseOrderForWorkspace(input: {
       timeZone: input.timeZone,
       order: "create" in order ? order : { id: order.id, change: order.change && readOrderChange(order.change) },
       items: input.items,
-      costs: input.costs
+      costs: input.costs,
+      parcels: input.parcels
     });
     return { ok: true, data, submittedAt: Date.now() };
   } catch (error) {

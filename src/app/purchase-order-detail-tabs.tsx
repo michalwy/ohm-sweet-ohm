@@ -6,13 +6,18 @@ import { DateDisplay } from "@/app/date-display";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import { DetailField, DetailFields, DetailTableBar, tableBarButtonClassName } from "@/app/detail-tab-content";
 import { PartLink } from "@/app/entity-links";
-import { Tooltip } from "@/app/floating";
 import { InlineEdit } from "@/app/inline-edit";
 import { EmptyCell } from "@/app/list-table-cell";
 import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
+import {
+  PurchaseOrderParcels,
+  type PurchaseOrderParcelsCopy,
+  type SaveParcels
+} from "@/app/purchase-order-parcels";
 import { PurchaseOrderReceipts, type PurchaseOrderReceiptsCopy } from "@/app/purchase-order-receipts";
 import { PurchaseOrderReturns, type PurchaseOrderReturnsCopy } from "@/app/purchase-order-returns";
+import { RemoveLineButton } from "@/app/remove-line-button";
 import type { SaveInline } from "@/app/use-purchase-order-inline-save";
 import {
   effectiveTaxRate,
@@ -109,6 +114,8 @@ export type PurchaseOrderDetailTabsCopy = PartLifecycleCopy & {
   receipts: PurchaseOrderReceiptsCopy;
   noReturns: string;
   returns: PurchaseOrderReturnsCopy;
+  // Parcels
+  parcels: PurchaseOrderParcelsCopy;
 };
 
 export type PurchaseOrderDetailTabsInput = {
@@ -132,6 +139,7 @@ export type PurchaseOrderDetailTabsInput = {
   onReturnItem: (item: PurchaseOrderItem) => void;
   onReturnUndone: () => void;
   onSaveInline: SaveInline;
+  onSaveParcels: SaveParcels;
 };
 
 type OrderTabProps = PurchaseOrderDetailTabsInput & { order: PurchaseOrderDetail };
@@ -141,7 +149,7 @@ export function formatOrderAmount(amount: string, currency: string | null): stri
   return currency ? `${amount} ${currency}` : amount;
 }
 
-/** The tabs of one order. All five are there in every state; one with nothing in it says so. */
+/** The tabs of one order. All six are there in every state; one with nothing in it says so. */
 export function getPurchaseOrderDetailTabs(input: PurchaseOrderDetailTabsInput): DetailPanelTab[] {
   const { copy } = input;
   const tab = (
@@ -168,6 +176,20 @@ export function getPurchaseOrderDetailTabs(input: PurchaseOrderDetailTabsInput):
       flush: true,
       content: <OrderCostsTab {...props} />
     })),
+    tab("parcels", copy.parcels.title, ({ canWrite, closeLabel, onSaveParcels, order }) => ({
+      count: order.parcels.length,
+      flush: true,
+      content: (
+        <PurchaseOrderParcels
+          key={order.id}
+          canWrite={canWrite}
+          closeLabel={closeLabel}
+          copy={copy.parcels}
+          order={order}
+          onSave={onSaveParcels}
+        />
+      )
+    })),
     tab("receipts", copy.receiptsTab, (props) => ({
       count: props.order.receipts.length,
       content: <OrderReceiptsTab {...props} />
@@ -188,30 +210,6 @@ const numberHeadingClassName = "whitespace-nowrap px-3 py-2 text-right font-semi
 /** Why something cannot change, under a table that reaches the panel's edges. */
 function TableNote({ children }: { children: ReactNode }) {
   return <p className="px-4 py-2 text-xs text-[var(--color-text-muted)]">{children}</p>;
-}
-
-/** The remove button of a line. */
-function RemoveLineButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <Tooltip label={label}>
-      <button
-        aria-label={label}
-        className="min-h-7 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)]"
-        type="button"
-        onClick={onClick}
-      >
-        <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20">
-          <path
-            d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.5"
-          />
-        </svg>
-      </button>
-    </Tooltip>
-  );
 }
 
 function OrderItemsTab(props: OrderTabProps) {
