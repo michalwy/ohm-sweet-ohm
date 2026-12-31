@@ -121,9 +121,36 @@ model Design {
   workspace  Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   outputPart Part             @relation("DesignOutputPart", fields: [outputPartId], references: [id], onDelete: Restrict)
   revisions  DesignRevision[]
+  parameters DesignParameter[]
 
   @@index([workspaceId, name])
   @@index([workspaceId, createdAt])
+}
+
+/// A number that a design is built with, such as a cable's length (#826, ADR 0055). It belongs to the
+/// design, so it is the same for all its revisions; the formulas of their BOM lines use its symbol.
+model DesignParameter {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  designId      String
+  name          String
+  symbol        String
+  /// Shown beside the value and nothing more: no value is converted.
+  unit          String?
+  defaultValue  Decimal
+  /// What a value may be: a range, either end of which may be open, or a list; neither when anything is.
+  minValue      Decimal?
+  maxValue      Decimal?
+  allowedValues Decimal[]
+  sortOrder     Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  design    Design    @relation(fields: [designId], references: [id], onDelete: Cascade)
+
+  @@unique([designId, symbol])
+  @@index([workspaceId])
 }
 
 model DesignRevision {
@@ -163,8 +190,11 @@ model BomLineItem {
   designators           String
   quantity              Int
   /// How much of the part each designator takes (#418): 1 for a piece; 0.5 for half a metre of
-  /// wire. A fractional amount needs a divisible part.
+  /// wire. A fractional amount needs a divisible part. Beside a formula it holds the formula's result
+  /// for the default values (1 when that is no amount), which nothing builds from: `lineQuantities.ts`.
   quantityPerDesignator Decimal  @default(1)
+  /// The quantity per designator as a formula over the design's parameters, as it was typed (#826).
+  quantityFormula       String?
   sortOrder             Int      @default(0)
   notes                 String?
   createdAt             DateTime @default(now())
@@ -1000,6 +1030,7 @@ model Workspace {
   partSupplierPriceChecks          PartSupplierPriceCheck[]
   designs                          Design[]
   designRevisions                  DesignRevision[]
+  designParameters                 DesignParameter[]
   bomLineItems                     BomLineItem[]
   bomMatchers                      BomMatcher[]
   feedbackReports                  FeedbackReport[]

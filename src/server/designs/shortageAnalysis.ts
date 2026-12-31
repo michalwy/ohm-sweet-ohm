@@ -6,6 +6,16 @@ import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission, hasWorkspacePermission } from "@/server/access-control/authorize";
 import { workspaceDb } from "@/server/db/prisma";
 import { createStockMatching, fromStockAmount, toStockAmount, type StockTake } from "@/lib/stockMatching";
+import type { FormulaValues } from "@/lib/quantityFormula";
+import {
+  defaultParameterValues,
+  designParameterOrder,
+  designParameterSelect,
+  resolveParameterValues,
+  type DesignParameterRow,
+  type GivenParameterValues
+} from "@/server/designs/designParameters";
+import { getLineQuantity, lineQuantitySelect } from "@/server/designs/lineQuantities";
 import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
 
 import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
@@ -49,6 +59,9 @@ import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
  * - A line needs designators × quantity per designator × the quantity built (#418), so a line of
  *   0.5 m of wire takes fractions; the arithmetic is decimal throughout and only divisible parts
  *   match a fractional line. The figures are returned as numbers.
+ * - A quantity that is a formula (#826, ADR 0055) is worked out for the values the analysis is given,
+ *   each design's own: the ones left out, and all of a sub-assembly's, are the defaults. A line that
+ *   comes to 0 is not there for them, so it is in no part of the answer.
  */
 
 export type LineShortageMatcherFilter = {
@@ -154,6 +167,7 @@ type OutputDesign = {
   designId: string;
   designName: string;
   latestRevisionId: string | null;
+  parameters: DesignParameterRow[];
 };
 
 type MatcherRow = {
@@ -214,6 +228,7 @@ type PlannedBuild = {
   targetQuantity: number;
   lines: {
     sourceBomLineItemId: string | null;
+    perDesignator: Prisma.Decimal;
     unallocated: Prisma.Decimal;
     allocations: { partId: string; quantity: Prisma.Decimal }[];
   }[];
@@ -236,9 +251,9 @@ const bomLineSelect = {
   id: true,
   designators: true,
   quantity: true,
-  quantityPerDesignator: true,
+  ...lineQuantitySelect,
   pinnedPartId: true,
-  pinnedPart: { select: { isArchived: true } },
+  pinnedPart: { select: { isArchived: true, divisible: true } },
   category: { select: { id: true, name: true } },
   matchers: {
     select: {
@@ -257,10 +272,16 @@ const bomLineSelect = {
 
 type BomLineRow = Prisma.BomLineItemGetPayload<{ select: typeof bomLineSelect }>;
 
-/** A line and what the pool gave it. */
-type ServedLine = {
+/** A line and how much of its parts it needs. */
+type LineNeed = {
   row: BomLineRow;
+  /** What each designator takes, for the values the line is needed with. */
+  perDesignator: Prisma.Decimal;
   required: Prisma.Decimal;
+};
+
+/** A line and what the pool gave it. */
+type ServedLine = LineNeed & {
   candidates: Awaited<ReturnType<typeof findMatchingPartsForSpecs>>[number];
   fromOnHand: Prisma.Decimal;
   fromIncoming: Prisma.Decimal;
@@ -272,6 +293,7 @@ export async function analyzeShortage({
   workspaceId,
   revisionId,
   targetQuantity,
+  parameterValues,
   buildId,
   canReadBuilds
 }: {
@@ -279,6 +301,8 @@ export async function analyzeShortage({
   workspaceId: string;
   revisionId: string;
   targetQuantity: number;
+  /** Values of the design's parameters (#826); the defaults for those left out. */
+  parameterValues?: GivenParameterValues;
   /**
    * The build the analysis is for, when it exists already: its own allocations and reservations
    * stay available to it. Without one, every build's holdings count as another build's (#420).
@@ -323,15 +347,21 @@ export async function analyzeShortage({
         orderBy: { revisionNumber: "desc" },
         take: 1,
         select: { id: true }
-      }
+      },
+      parameters: { orderBy: [...designParameterOrder], select: designParameterSelect }
     }
   });
+  const values = resolveParameterValues(
+    designs.find(({ id }) => id === revision.design.id)?.parameters ?? [],
+    parameterValues
+  );
   const outputDesignByPartId = new Map<string, OutputDesign>();
   for (const design of designs) {
     outputDesignByPartId.set(design.outputPartId, {
       designId: design.id,
       designName: design.name,
-      latestRevisionId: design.revisions[0]?.id ?? null
+      latestRevisionId: design.revisions[0]?.id ?? null,
+      parameters: design.parameters
     });
   }
 
@@ -469,6 +499,7 @@ export async function analyzeShortage({
         .filter((line) => line.buildId === build.id)
         .map((line) => ({
           sourceBomLineItemId: line.sourceBomLineItemId,
+          perDesignator: line.quantityPerDesignator,
           allocations: line.allocations,
           unallocated: Prisma.Decimal.max(
             line.allocations.reduce(
@@ -605,29 +636,29 @@ export async function analyzeShortage({
    * sub-design's output part among them, in the order findMatchingParts returns (catalog number):
    * first what is on hand, then what is incoming.
    */
-  async function serveLines(rows: { row: BomLineRow; required: Prisma.Decimal }[]): Promise<ServedLine[]> {
+  async function serveLines(rows: LineNeed[]): Promise<ServedLine[]> {
     // Every line's candidates and their stock, in a fixed number of queries per design (#380).
     const candidatesByRow = await findMatchingPartsForSpecs({
       workspaceId,
-      specs: rows.map(({ row }) =>
+      specs: rows.map(({ row, perDesignator }) =>
         toMatchSpec({
           pinnedPartId: row.pinnedPartId,
           categoryId: row.category?.id ?? null,
-          quantityPerDesignator: row.quantityPerDesignator,
+          quantityPerDesignator: perDesignator,
           matchers: row.matchers
         })
       )
     });
     await ensurePool(candidatesByRow.flat().map((candidate) => candidate.id));
 
-    const servedRows = rows.map(({ row, required }, rowIndex) => {
+    const servedRows = rows.map((need, rowIndex) => {
       const candidates = candidatesByRow[rowIndex] ?? [];
       const takes = pool.serve({
-        required: toStockAmount(required.toFixed()),
+        required: toStockAmount(need.required.toFixed()),
         partIds: candidates.map((candidate) => candidate.id)
       });
       served.push(takes);
-      return { row, required, candidates, takes };
+      return { ...need, candidates, takes };
     });
     // Read before any sub-assembly takes stock, so a line shows what a build of this revision gets.
     return servedRows.map(({ takes, ...line }) => {
@@ -637,10 +668,11 @@ export async function analyzeShortage({
     });
   }
 
-  /** Explodes a revision for `multiplier` units: its own lines first, then what they are short of. */
+  /** Explodes a revision for `multiplier` units made with these values: its own lines first, then what they are short of. */
   async function explode(
     currentRevisionId: string,
     multiplier: Prisma.Decimal,
+    values: FormulaValues,
     isRoot: boolean,
     visited: Set<string>,
     visitedPath: string[]
@@ -651,7 +683,11 @@ export async function analyzeShortage({
       select: bomLineSelect
     });
     const servedLines = await serveLines(
-      rows.map((row) => ({ row, required: row.quantityPerDesignator.mul(row.quantity).mul(multiplier) }))
+      rows.flatMap((row) => {
+        const perDesignator = getLineQuantity(row, values);
+        if (perDesignator === null) return [];
+        return [{ row, perDesignator, required: perDesignator.mul(row.quantity).mul(multiplier) }];
+      })
     );
 
     if (isRoot) {
@@ -701,7 +737,7 @@ export async function analyzeShortage({
    */
   async function completePlannedBuild(build: PlannedBuild): Promise<void> {
     await ensurePool(build.lines.flatMap((line) => line.allocations.map((allocation) => allocation.partId)));
-    const missingByLine = new Map<string, Prisma.Decimal>();
+    const missingByLine = new Map<string, Omit<LineNeed, "row">>();
     for (const line of build.lines) {
       let missing = line.unallocated;
       // An allocation of stock that several builds hold and that is not there covers nothing.
@@ -713,7 +749,7 @@ export async function analyzeShortage({
       }
       // A line whose BOM line was deleted has no spec left, so nothing can be suggested for it.
       if (missing.greaterThan(0) && line.sourceBomLineItemId) {
-        missingByLine.set(line.sourceBomLineItemId, missing);
+        missingByLine.set(line.sourceBomLineItemId, { perDesignator: line.perDesignator, required: missing });
       }
     }
     if (missingByLine.size === 0) return;
@@ -724,7 +760,7 @@ export async function analyzeShortage({
       select: bomLineSelect
     });
     await sourceRemainders(
-      await serveLines(rows.map((row) => ({ row, required: missingByLine.get(row.id)! }))),
+      await serveLines(rows.map((row) => ({ row, ...missingByLine.get(row.id)! }))),
       new Set([revision!.design.id, build.designId]),
       [revision!.design.name, build.designName]
     );
@@ -756,6 +792,7 @@ export async function analyzeShortage({
         await explode(
           sourcingDesign.latestRevisionId,
           remaining,
+          defaultParameterValues(sourcingDesign.parameters),
           false,
           new Set(visited).add(sourcingDesign.designId),
           [...visitedPath, sourcingDesign.designName]
@@ -791,6 +828,7 @@ export async function analyzeShortage({
   await explode(
     revision.id,
     new Prisma.Decimal(targetQuantity),
+    values,
     true,
     new Set<string>([revision.design.id]),
     [revision.design.name]

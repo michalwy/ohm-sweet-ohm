@@ -10,6 +10,14 @@ import {
   getListPageSize,
   type ListPage
 } from "@/server/pagination";
+import {
+  designParameterOrder,
+  designParameterSelect,
+  saveDesignParameters,
+  toParameterSummary,
+  type DesignParameterInput,
+  type DesignParameterSummary
+} from "@/server/designs/designParameters";
 import { ensureInternalOrganizationForWorkspace } from "@/server/organizations/organizations";
 import { countUse } from "@/server/telemetry/usage";
 
@@ -37,6 +45,8 @@ export type DesignSummary = {
 };
 
 export type DesignDetail = DesignSummary & {
+  /** The numbers it is built with, which the formulas of its BOM lines use (#826). */
+  parameters: DesignParameterSummary[];
   revisions: DesignRevisionSummary[];
 };
 
@@ -232,7 +242,8 @@ export async function getDesignDetail({
           createdAt: true,
           updatedAt: true
         }
-      }
+      },
+      parameters: { orderBy: [...designParameterOrder], select: designParameterSelect }
     }
   });
 
@@ -258,6 +269,7 @@ export async function getDesignDetail({
     latestRevisionNumber: row.revisions[row.revisions.length - 1]?.revisionNumber ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    parameters: row.parameters.map(toParameterSummary),
     revisions: row.revisions.map((rev) => ({
       id: rev.id,
       revisionNumber: rev.revisionNumber,
@@ -275,7 +287,8 @@ export async function createDesign({
   name,
   description,
   catalogNumber,
-  unitId
+  unitId,
+  parameters = []
 }: {
   userId: string;
   workspaceId: string;
@@ -284,6 +297,7 @@ export async function createDesign({
   description?: string | null;
   catalogNumber: string;
   unitId: string;
+  parameters?: DesignParameterInput[];
 }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:write" });
 
@@ -330,6 +344,7 @@ export async function createDesign({
       },
       select: { id: true }
     });
+    if (parameters.length > 0) await saveDesignParameters(tx, workspaceId, createdDesign.id, parameters);
 
     return createdDesign;
   });
@@ -344,13 +359,16 @@ export async function updateDesign({
   workspaceId,
   designId,
   name,
-  description
+  description,
+  parameters
 }: {
   userId: string;
   workspaceId: string;
   designId: string;
   name: string;
   description?: string | null;
+  /** All of them, in their order; left out, they stay as they are (#826). */
+  parameters?: DesignParameterInput[];
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:write" });
 
@@ -362,9 +380,12 @@ export async function updateDesign({
   });
   if (!existing) return { ok: false, error: "not_found" };
 
-  await workspaceDb(workspaceId).design.update({
-    where: { id: designId },
-    data: { name: name.trim(), description: description?.trim() || null }
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
+    if (parameters) await saveDesignParameters(tx, workspaceId, designId, parameters);
+    await tx.design.update({
+      where: { id: designId },
+      data: { name: name.trim(), description: description?.trim() || null }
+    });
   });
 
   return { ok: true };

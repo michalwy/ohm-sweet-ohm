@@ -40,6 +40,21 @@ Click **Edit** in a design's row, or **Edit design** in its details panel, to ch
 part catalog number is shown but cannot be changed after creation. Its bill of materials has a
 [window of its own](#editing-a-bill-of-materials).
 
+### Parameters
+
+A design can have **parameters**: numbers that change from one built unit to the next, such as the length of a cable.
+They belong to the design, so every revision has the same ones. Each has:
+
+- a **name** and a short **symbol**, such as `L`, that [formulas](#a-quantity-as-a-formula) use: a letter, then letters,
+  digits or `_`, at most 20 in all. `L` and `l` are two symbols;
+- a **unit**, optional, which is only shown;
+- a **default value**;
+- optionally the values it may have: a lowest and a highest one, or a list.
+
+A parameter that a formula of any revision uses cannot be removed, and its symbol cannot change, until no formula uses it.
+
+For now parameters are set and read through the [API and MCP](api-and-mcp.md); the app has no screen for them yet.
+
 ### Viewing Design Details
 
 Click a design row to open its [details panel](index.md#the-details-panel) under the list. It has these tabs:
@@ -109,6 +124,23 @@ unit, and the BOM shows it as `1 × 0.5`. A fractional amount needs a **divisibl
 a pinned part that is not divisible is refused, and only divisible parts match the line, in the
 match count, the shortage analysis and the build's candidates.
 
+#### A Quantity as a Formula
+
+In a design with [parameters](#parameters) the quantity per designator can be a **formula**. A cord whose cable is 2 cm
+longer than the cord itself takes `L + 0.02`, and the BOM shows it as `1 × (L + 0.02)`. A formula has:
+
+- numbers, with a decimal point;
+- the design's parameters, by symbol;
+- `+`, `-`, `*`, `/` and brackets;
+- `ceil(…)`, which rounds up: `ceil(L / 0.5)` is one clip for every started half metre.
+
+A result of **0 leaves the line out**. A formula that cannot be read, or that uses a parameter the design does not have, is not
+saved. A result below zero, a division by zero, and a fraction of a pinned part that is not divisible depend on the
+values, so they are reported when the formula is worked out, with the line they are in. The match count of a line and its
+preview take the default values.
+
+> A revision with a formula cannot be [built](builds.md) yet.
+
 ### Attribute Matchers
 
 Instead of pointing at a part, a line item holds a set of **attribute matchers**. Each
@@ -165,6 +197,10 @@ table also shows the match count of each line item.
 The **Shortage** tab of the details panel shows the shortage analysis of the
 selected revision. Enter a **target quantity** (how many units you intend to build) and the
 analysis reports what cannot be fulfilled from current stock.
+
+For a design with [parameters](#parameters) the **Shortage** tab takes their default values. Through the API and MCP you
+can give others; a value outside a parameter's range or list is refused. A design used inside another one is worked out at
+its default values.
 
 - **Available** means only what is physically on hand and not held by another build: a part's
   current stock minus what other builds hold of it — the reservations of started builds and the

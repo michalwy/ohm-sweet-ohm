@@ -47,6 +47,7 @@ const WORKSPACE_TABLES = [
   "BuildUnitReceipt",
   "CategoryAttribute",
   "Design",
+  "DesignParameter",
   "DesignRevision",
   "InventoryEntry",
   "Organization",

@@ -5,9 +5,15 @@ import { Prisma } from "@/generated/prisma/client";
 import { workspaceDb } from "@/server/db/prisma";
 import { parseDesignatorRange } from "@/lib/designators";
 import type { PartLifecycleStatus } from "@/lib/partLifecycle";
-import { readPlainDecimal } from "@/lib/plainDecimal";
+import { defaultParameterValues, lockParametersOfRevision, readParametersOfRevision } from "@/server/designs/designParameters";
+import {
+  isFormulaText,
+  lineQuantitySelect,
+  readLineQuantity,
+  showLineQuantity,
+  type LineQuantity
+} from "@/server/designs/lineQuantities";
 import { lockStillDivisible } from "@/server/inventory/partLocks";
-import { STORED_DECIMAL_PLACES } from "@/server/numbers";
 import {
   getShownValue,
   shownValueSelect,
@@ -42,7 +48,8 @@ export type BomLineItemInput = {
   /**
    * How much of the part each designator takes, a decimal string (#418); "1" when left out (an
    * update replaces the whole line, as the dialog saves it). A fractional amount needs a divisible
-   * part: a pinned part that is not is refused, and only divisible parts match the line.
+   * part: a pinned part that is not is refused, and only divisible parts match the line. Or a formula
+   * over the design's parameters (#826), whose result is judged when there are values for it.
    */
   quantityPerDesignator?: string | null;
 };
@@ -60,7 +67,7 @@ export type BomLineItemSummary = {
   id: string;
   designators: string;
   quantity: number;
-  /** How much of the part each designator takes, a decimal string (#418). */
+  /** How much of the part each designator takes: a decimal string (#418), or a formula as it was typed (#826). */
   quantityPerDesignator: string;
   sortOrder: number;
   notes: string | null;
@@ -216,24 +223,6 @@ function resolvedToSpecMatcher(matcher: ResolvedMatcher): MatchSpecMatcher {
   };
 }
 
-/**
- * A BOM line's quantity per designator (#418): a decimal greater than zero, or `null` when none was
- * given. `invalid-quantity-per-designator` otherwise.
- */
-export function parseQuantityPerDesignator(
-  rawValue: string | null | undefined
-): Prisma.Decimal | null | { error: string } {
-  if (rawValue === null || rawValue === undefined || rawValue.trim() === "") return null;
-  // A plain decimal only (#456); one too small to be stored is zero.
-  const text = readPlainDecimal(rawValue);
-  if (text === null) return { error: "invalid-quantity-per-designator" };
-  const value = new Prisma.Decimal(text).toDecimalPlaces(STORED_DECIMAL_PLACES);
-  if (value.lessThanOrEqualTo(0)) {
-    return { error: "invalid-quantity-per-designator" };
-  }
-  return value;
-}
-
 /** A line's designators, at least one; throws an internal code. */
 export function parseLineDesignators(text: string) {
   const parsed = parseDesignatorRange(text);
@@ -243,11 +232,9 @@ export function parseLineDesignators(text: string) {
 
 async function validateLineItemReferences(
   workspaceId: string,
+  revisionId: string,
   input: BomLineItemInput
-): Promise<
-  | { designators: string[]; quantity: number; quantityPerDesignator: Prisma.Decimal }
-  | { error: string }
-> {
+): Promise<{ designators: string[]; quantity: number; lineQuantity: LineQuantity } | { error: string }> {
   let parsed: { designators: string[]; quantity: number };
   try {
     parsed = parseLineDesignators(input.designators);
@@ -255,11 +242,10 @@ async function validateLineItemReferences(
     return { error: error instanceof Error ? error.message : "invalid-designators" };
   }
 
-  const parsedQuantityPerDesignator = parseQuantityPerDesignator(input.quantityPerDesignator);
-  if (parsedQuantityPerDesignator && "error" in parsedQuantityPerDesignator) {
-    return { error: parsedQuantityPerDesignator.error };
-  }
-  const quantityPerDesignator = parsedQuantityPerDesignator ?? new Prisma.Decimal(1);
+  const parameters = isFormulaText(input.quantityPerDesignator)
+    ? await readParametersOfRevision(workspaceDb(workspaceId), workspaceId, revisionId)
+    : [];
+  const lineQuantity = readLineQuantity(input.quantityPerDesignator, defaultParameterValues(parameters));
 
   if (input.categoryId) {
     const category = await workspaceDb(workspaceId).partCategory.findFirst({
@@ -276,12 +262,31 @@ async function validateLineItemReferences(
     });
     if (!part) return { error: "part-not-found" };
     // Only a divisible part is used in fractions (#418).
-    if (!part.divisible && !quantityPerDesignator.isInteger()) {
+    if (!part.divisible && isFractionTyped(lineQuantity)) {
       return { error: "fractional-quantity-not-allowed" };
     }
   }
 
-  return { ...parsed, quantityPerDesignator };
+  return { ...parsed, lineQuantity };
+}
+
+/** Whether a number was typed that only a divisible part takes. A formula is judged with values. */
+export const isFractionTyped = ({ quantityPerDesignator, quantityFormula }: LineQuantity) =>
+  quantityFormula === null && !quantityPerDesignator.isInteger();
+
+/**
+ * The quantity again, in the transaction that writes the line, against the parameters as they stay until it
+ * ends. Before the lock of the revision or the line; a number needs none of it.
+ */
+async function lockLineQuantity(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  revisionId: string,
+  { quantityPerDesignator: typed }: BomLineItemInput,
+  read: LineQuantity
+): Promise<LineQuantity> {
+  if (read.quantityFormula === null) return read;
+  return readLineQuantity(typed, defaultParameterValues(await lockParametersOfRevision(tx, workspaceId, revisionId)));
 }
 
 /**
@@ -292,9 +297,9 @@ async function pinnedPartStillFits(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   pinnedPartId: string | null | undefined,
-  quantityPerDesignator: Prisma.Decimal
+  lineQuantity: LineQuantity
 ): Promise<boolean> {
-  if (!pinnedPartId || quantityPerDesignator.isInteger()) return true;
+  if (!pinnedPartId || !isFractionTyped(lineQuantity)) return true;
   return lockStillDivisible(tx, workspaceId, [pinnedPartId]);
 }
 
@@ -390,7 +395,7 @@ export async function getBomLineItems({
       id: true,
       designators: true,
       quantity: true,
-      quantityPerDesignator: true,
+      ...lineQuantitySelect,
       sortOrder: true,
       notes: true,
       pinnedPartId: true,
@@ -441,7 +446,7 @@ export async function getBomLineItems({
       id: row.id,
       designators: row.designators,
       quantity: row.quantity,
-      quantityPerDesignator: row.quantityPerDesignator.toString(),
+      quantityPerDesignator: showLineQuantity(row),
       sortOrder: row.sortOrder,
       notes: row.notes,
       category: row.category,
@@ -473,8 +478,10 @@ export async function previewLineItemMatches({
     categoryId?: string | null;
     pinnedPartId?: string | null;
     matchers: BomMatcherInput[];
-    /** With a fractional amount, only divisible parts match (#418). */
+    /** With a fractional amount, only divisible parts match (#418); a formula counts with the default values. */
     quantityPerDesignator?: string | null;
+    /** Whose design's parameters a formula uses (#826). */
+    revisionId?: string | null;
   };
   limit?: number;
 }): Promise<ActionResult<{ count: number; parts: MatchingPart[] }>> {
@@ -487,10 +494,18 @@ export async function previewLineItemMatches({
     return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
   }
 
-  const quantityPerDesignator = parseQuantityPerDesignator(input.quantityPerDesignator);
-  if (quantityPerDesignator && "error" in quantityPerDesignator) {
-    return { ok: false, error: quantityPerDesignator.error };
+  if (input.revisionId) {
+    const revision = await workspaceDb(workspaceId).designRevision.findFirst({
+      where: { id: input.revisionId, workspaceId },
+      select: { id: true }
+    });
+    if (!revision) return { ok: false, error: "revision-not-found" };
   }
+  const parameters =
+    input.revisionId && isFormulaText(input.quantityPerDesignator)
+      ? await readParametersOfRevision(workspaceDb(workspaceId), workspaceId, input.revisionId)
+      : [];
+  const { quantityPerDesignator } = readLineQuantity(input.quantityPerDesignator, defaultParameterValues(parameters));
 
   const matches = await findMatchingParts({
     workspaceId,
@@ -498,7 +513,7 @@ export async function previewLineItemMatches({
       pinnedPartId: input.pinnedPartId,
       categoryId: input.categoryId,
       matchers: resolved.map(resolvedToSpecMatcher),
-      requiresDivisible: quantityPerDesignator ? !quantityPerDesignator.isInteger() : false
+      requiresDivisible: !quantityPerDesignator.isInteger()
     }
   });
 
@@ -526,7 +541,7 @@ export async function createBomLineItem({
   });
   if (!revision) return { ok: false, error: "revision-not-found" };
 
-  const references = await validateLineItemReferences(workspaceId, input);
+  const references = await validateLineItemReferences(workspaceId, revisionId, input);
   if ("error" in references) return { ok: false, error: references.error };
 
   let resolved: ResolvedMatcher[];
@@ -538,8 +553,9 @@ export async function createBomLineItem({
 
   const created = await workspaceDb(workspaceId).$transaction(async (tx) => {
     // The revision first: the save of a whole BOM (`bomSave.ts`) takes its lock before the parts'.
+    const lineQuantity = await lockLineQuantity(tx, workspaceId, revisionId, input, references.lineQuantity);
     await lockRevision(tx, workspaceId, revisionId);
-    if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, references.quantityPerDesignator))) {
+    if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, lineQuantity))) {
       return null;
     }
     return tx.bomLineItem.create({
@@ -550,7 +566,7 @@ export async function createBomLineItem({
         pinnedPartId: input.pinnedPartId ?? null,
         designators: input.designators.trim(),
         quantity: references.quantity,
-        quantityPerDesignator: references.quantityPerDesignator,
+        ...lineQuantity,
         sortOrder: await nextSortOrder(tx, revisionId),
         notes: input.notes?.trim() || null,
         matchers: {
@@ -580,11 +596,11 @@ export async function updateBomLineItem({
 
   const existing = await workspaceDb(workspaceId).bomLineItem.findFirst({
     where: { id: lineItemId, workspaceId },
-    select: { id: true }
+    select: { id: true, revisionId: true }
   });
   if (!existing) return { ok: false, error: "line-item-not-found" };
 
-  const references = await validateLineItemReferences(workspaceId, input);
+  const references = await validateLineItemReferences(workspaceId, existing.revisionId, input);
   if ("error" in references) return { ok: false, error: references.error };
 
   let resolved: ResolvedMatcher[];
@@ -595,9 +611,10 @@ export async function updateBomLineItem({
   }
 
   const saved = await workspaceDb(workspaceId).$transaction(async (tx) => {
+    const lineQuantity = await lockLineQuantity(tx, workspaceId, existing.revisionId, input, references.lineQuantity);
     // The line before its part and its matchers, as the save of a whole BOM (`bomSave.ts`) takes them.
     await tx.$queryRaw`SELECT id FROM "BomLineItem" WHERE id = ${lineItemId} FOR UPDATE`;
-    if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, references.quantityPerDesignator))) {
+    if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, lineQuantity))) {
       return false;
     }
     await tx.bomMatcher.deleteMany({ where: { lineItemId } });
@@ -608,7 +625,7 @@ export async function updateBomLineItem({
         pinnedPartId: input.pinnedPartId ?? null,
         designators: input.designators.trim(),
         quantity: references.quantity,
-        quantityPerDesignator: references.quantityPerDesignator,
+        ...lineQuantity,
         notes: input.notes?.trim() || null,
         matchers: {
           create: resolved.map((matcher) => matcherRow(workspaceId, matcher))

@@ -126,7 +126,7 @@ describe("getDesignDetailTabs", () => {
   });
 
   test("loading, a failure and nothing to show are told apart", () => {
-    const noRevisions = { detail: loaded({ ...design, revisions: [] }), revision: null };
+    const noRevisions = { detail: loaded({ ...design, parameters: [], revisions: [] }), revision: null };
     const cases: [string, Partial<DesignDetailTabsInput>, string][] = [
       ["bom", { detail: loading, revision: null }, "loadingDetails"],
       ["bom", { detail: failed, revision: null }, "requestFailed"],

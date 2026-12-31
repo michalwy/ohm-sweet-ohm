@@ -80,9 +80,11 @@ async function setup() {
     workspaceName: workspace.name,
     name: "Board",
     catalogNumber: `BOARD-${suffix}`,
-    unitId: unit.id
+    unitId: unit.id,
+    parameters: [{ name: "Length", symbol: "L", defaultValue: "1", minValue: "0.5", maxValue: "2" }]
   });
   assert.ok(design.ok, JSON.stringify(design));
+  const parameter = await prisma.designParameter.findFirstOrThrow({ where: { designId: design.id } });
   const revision = await prisma.designRevision.findFirstOrThrow({ where: { designId: design.id } });
   const bomLine = await createBomLineItem({
     userId,
@@ -125,7 +127,8 @@ async function setup() {
     allocation,
     assignment,
     buildLineId: allocating.lineId,
-    bomLineId: bomLineRow.id
+    bomLineId: bomLineRow.id,
+    parameterId: parameter.id
   };
 }
 
@@ -190,6 +193,7 @@ function coveredColumns(rows: Rows): Array<{ table: string; columns: string[]; w
     { table: "BuildDesignatorAssignment", columns: ["quantity"], where: byId(rows.assignment.id) },
     { table: "BuildLineItem", columns: ["quantityPerDesignator"], where: byId(rows.buildLineId) },
     { table: "BomLineItem", columns: ["quantityPerDesignator"], where: byId(rows.bomLineId) },
+    { table: "DesignParameter", columns: ["defaultValue", "minValue", "maxValue"], where: byId(rows.parameterId) },
     { table: "PartSupplierPriceBreak", columns: ["minQuantity", "unitPrice"], where: byId(rows.priceBreak.id) },
     { table: "ExchangeRate", columns: ["rate"], where: byId(rows.rate.id) },
     { table: "WorkspaceExchangeRate", columns: ["rate"], where: byId(rows.workspaceRate.id) }

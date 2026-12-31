@@ -39,6 +39,33 @@ export const designRevisionSchema = z.object({
   updatedAt: z.iso.datetime().describe("In UTC.")
 });
 
+/** Values of a design's parameters, as `SYMBOL=value` (`parameterValues.ts`): a query string can carry it too. */
+export const parameterValuesSchema = z
+  .array(z.string())
+  .optional()
+  .describe('The design\'s parameters, e.g. ["L=2"]; defaults for those left out.');
+
+const parameterInputShape = {
+  name: z.string().min(1).describe("Name."),
+  symbol: z.string().describe("Its name in formulas: letters, digits, _."),
+  unit: z.string().nullish().describe("Shown only."),
+  defaultValue: z.string().describe("Default value."),
+  minValue: z.string().nullish().describe("Min value."),
+  maxValue: z.string().nullish().describe("Max value."),
+  allowedValues: z.array(z.string()).nullish().describe("Instead of a range.")
+};
+
+const designParameterSchema = z.object({
+  id: z.string().describe("Id."),
+  name: z.string().describe("Name."),
+  symbol: z.string().describe("Symbol."),
+  unit: z.string().nullable().describe("Unit."),
+  defaultValue: z.string().describe("Default value."),
+  minValue: z.string().nullable().describe("Min value."),
+  maxValue: z.string().nullable().describe("Max value."),
+  allowedValues: z.array(z.string()).describe("Empty: no list.")
+});
+
 export const designOutputPartSchema = z.object({
   id: z.string().describe("The output part's id."),
   catalogNumber: z.string().describe("The output part's (the design's)."),
@@ -60,6 +87,7 @@ export const designSummarySchema = z.object(designSummaryShape);
 
 export const designSchema = z.object({
   ...designSummaryShape,
+  parameters: z.array(designParameterSchema).describe("Numbers it is built with, decimal strings."),
   revisions: z.array(designRevisionSchema).describe("The design's revisions, oldest first.")
 });
 
@@ -98,7 +126,7 @@ const lineItemInputShape = {
     .string()
     .nullish()
     .describe(
-      'Decimal, default "1"; fractions: divisible parts only.'
+      'Decimal, default "1"; fractions: divisible parts only. Or a formula: numbers, the design\'s parameters, + - * /, brackets, ceil(); a result of 0 leaves the line out.'
     ),
   notes: notesSchema.optional()
 };
@@ -109,7 +137,7 @@ export const bomLineItemSchema = z.object({
   quantity: z.number().int().describe("The number of designators."),
   quantityPerDesignator: z
     .string()
-    .describe("Per-designator amount, decimal string."),
+    .describe("Decimal string, or the formula."),
   sortOrder: z.number().int().describe("The line's position in the BOM, ascending."),
   notes: z.string().nullable().describe("The line's notes; null when unset."),
   category: z
@@ -293,7 +321,8 @@ export const createDesignOperation = defineOperation({
       .string()
       .min(1)
       .optional()
-      .describe("The output part's catalog number, unique among the internal organization's parts; the UI's suggestion (DESIGN-0001, …) when omitted.")
+      .describe("The output part's catalog number, unique among the internal organization's parts; the UI's suggestion (DESIGN-0001, …) when omitted."),
+    parameters: z.array(z.object(parameterInputShape)).optional().describe("For BOM quantities as formulas.")
   }),
   output: designSchema
 });
@@ -301,12 +330,16 @@ export const createDesignOperation = defineOperation({
 export const updateDesignOperation = defineOperation({
   name: "update_design",
   description:
-    "Change a design's name or description. Only the fields sent change; send description null to clear it. Answers the design.",
+    "Change a design's name, description or parameters. Only the fields sent change; send description null to clear it. Answers the design.",
   permission: "designs:write",
   input: z.object({
     designId: designIdSchema,
     name: z.string().min(1).optional().describe("The new name."),
-    description: z.string().nullable().optional().describe("The new description; null clears it.")
+    description: z.string().nullable().optional().describe("The new description; null clears it."),
+    parameters: z
+      .array(z.object({ id: z.string().optional().describe("To change its symbol."), ...parameterInputShape }))
+      .optional()
+      .describe("All of them: one left out is removed (parameter-in-use while a formula has it).")
   }),
   output: designSchema
 });
@@ -378,7 +411,8 @@ export const previewBomLineItemMatchesOperation = defineOperation({
   permission: "designs:read",
   input: z.object({
     ...matchSpecInputShape,
-    quantityPerDesignator: lineItemInputShape.quantityPerDesignator
+    quantityPerDesignator: lineItemInputShape.quantityPerDesignator,
+    revisionId: revisionIdSchema.optional().describe("For a formula, counted at the defaults.")
   }),
   output: z.object({
     count: z.number().int().describe("How many parts match."),
@@ -394,6 +428,7 @@ export const analyzeShortageOperation = defineOperation({
   input: z.object({
     revisionId: revisionIdSchema,
     targetQuantity: targetQuantitySchema,
+    parameterValues: parameterValuesSchema,
     buildId: shortageBuildIdSchema.optional()
   }),
   output: shortageAnalysisSchema
@@ -407,6 +442,7 @@ export const addShortageToShoppingListOperation = defineOperation({
   input: z.object({
     revisionId: revisionIdSchema,
     targetQuantity: targetQuantitySchema,
+    parameterValues: parameterValuesSchema,
     buildId: shortageBuildIdSchema.optional(),
     listId: z.string().min(1).describe("The shopping list to add to."),
     overrides: z

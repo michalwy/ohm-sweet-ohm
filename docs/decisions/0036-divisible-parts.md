@@ -3,6 +3,9 @@
 **Status:** Accepted
 **Date:** 2026-12-16
 
+> **Extended by [ADR 0055](0055-designs-with-parameters.md)** (#826): the quantity per designator can also be a formula
+> over the design's parameters.
+
 Built by #418 (milestone "Stock and pricing integrity"; the owner's decision Q12 of the stock and
 pricing audit of 2026-12-16). The issue left to the thread how a fractional consumable is placed on
 the per-unit designator rows. A statement marked **(reading)** is this ADR's own.

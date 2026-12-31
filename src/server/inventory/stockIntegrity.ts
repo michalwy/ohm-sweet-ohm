@@ -154,6 +154,7 @@ const NUMBER_COLUMNS: ReadonlyArray<{
   { table: "BuildDesignatorAssignment", columns: ["quantity"], workspace: 't."workspaceId"' },
   { table: "BuildLineItem", columns: ["quantityPerDesignator"], workspace: 't."workspaceId"' },
   { table: "BomLineItem", columns: ["quantityPerDesignator"], workspace: 't."workspaceId"' },
+  { table: "DesignParameter", columns: ["defaultValue", "minValue", "maxValue"], workspace: 't."workspaceId"' },
   {
     table: "PartSupplierPriceBreak",
     columns: ["minQuantity", "unitPrice"],
