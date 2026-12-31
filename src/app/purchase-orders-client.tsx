@@ -420,14 +420,14 @@ export function PurchaseOrdersClient({
   const orderColumns = useMemo<ListColumnDefinition[]>(
     () => [
       { id: "supplierName", label: copy.supplier, group: "base", defaultWidth: 200, minWidth: 100, sortable: true },
-      { id: "orderNumber", label: copy.orderNumber, group: "base", defaultWidth: 160, minWidth: 80 },
+      { id: "orderNumber", label: copy.orderNumber, group: "base", defaultWidth: 160, minWidth: 80, sortable: true },
       { id: "status", label: copy.status, group: "base", defaultWidth: 120, minWidth: 80, sortable: true },
       { id: "itemCount", label: copy.items, group: "base", defaultWidth: 100, minWidth: 64, sortable: true, align: "right" as const },
       { id: "supplierOrderNumber", label: copy.supplierOrderNumber, group: "base", defaultWidth: 160, minWidth: 80, defaultVisible: false },
       { id: "platform", label: copy.platform, group: "base", defaultWidth: 140, minWidth: 80, defaultVisible: false },
       { id: "createdAt", label: copy.created, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false, sortable: true },
       { id: "createdBy", label: copy.createdBy, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false },
-      { id: "orderedAt", label: copy.orderedAt, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false },
+      { id: "orderedAt", label: copy.orderedAt, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false, sortable: true },
       { id: "receivedAt", label: copy.receivedAt, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false, sortable: true },
       { id: "currency", label: copy.currency, group: "base", defaultWidth: 90, minWidth: 64, defaultVisible: false },
       { id: "totalNetValue", label: copy.totalNetValue, group: "base", defaultWidth: 150, minWidth: 100, defaultVisible: false, align: "right" as const, sortable: true },

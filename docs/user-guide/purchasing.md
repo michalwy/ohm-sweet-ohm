@@ -130,7 +130,7 @@ A conversion is all or nothing, and it holds when two of them overlap — the sa
 
 Use **Purchase Orders** to track formal orders sent to a supplier.
 
-The list can be sorted by any of its columns, and every order appears exactly once however far you scroll (or page through the API). Sorted by order number, orders without a number are listed together: after the numbered ones ascending, before them descending. Orders that tie on the sorted column keep a fixed order among themselves.
+Click a column header to sort the list: by supplier, order number, status, number of items, any of the totals, or the **Created**, **Ordered** and **Received** dates. Every order appears exactly once however far you scroll (or page through the API). Sorted by order number, orders without a number are listed together: after the numbered ones ascending, before them descending. Orders without an ordered or received date come last in both directions when sorted by that date. Orders that tie on the sorted column keep a fixed order among themselves.
 
 ### What An Order Shows
 

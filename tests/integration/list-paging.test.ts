@@ -89,6 +89,7 @@ describe("lists lose no rows when paged (#464)", () => {
       "totalGrossValue",
       "totalNetValuePrimary",
       "totalGrossValuePrimary",
+      "orderedAt",
       "receivedAt"
     ];
     for (const sortBy of sortFields) {
@@ -111,6 +112,34 @@ describe("lists lose no rows when paged (#464)", () => {
       getPurchaseOrders(scope.workspaceId, { sortBy: "orderNumber", sortDirection: "desc", pageSize: PAGE_SIZE, cursor })
     );
     assert.deepEqual(descending.map((id) => withoutNumber.has(id)), [...Array(12).fill(true), ...Array(13).fill(false)]);
+  });
+
+  test("purchase orders by order date: past dates in order over pages, orders without a date last", async () => {
+    const scope = await setup("paging-ordered-at");
+    // Created in one order, ordered in another: 18 orders on 9 past days, 7 without a date.
+    const orders: Array<{ id: string; orderedAt: Date | null }> = [];
+    for (let index = 0; index < 25; index++) {
+      const { id } = await createPurchaseOrder({ workspaceId: scope.workspaceId, supplierId: scope.supplierIds[0], currency: "EUR" });
+      const orderedAt = index % 4 === 1 || index === 24 ? null : new Date(Date.UTC(2025, (index * 5) % 9, 10));
+      await prisma.purchaseOrder.update({ where: { id }, data: { orderedAt } });
+      orders.push({ id, orderedAt });
+    }
+
+    for (const sortDirection of ["asc", "desc"] as const) {
+      const sign = sortDirection === "asc" ? 1 : -1;
+      const expected = [...orders]
+        .sort((a, b) => {
+          if (!a.orderedAt || !b.orderedAt) {
+            return Number(!a.orderedAt) - Number(!b.orderedAt) || (a.id < b.id ? -1 : 1);
+          }
+          return sign * (a.orderedAt.getTime() - b.orderedAt.getTime()) || (a.id < b.id ? -1 : 1);
+        })
+        .map((order) => order.id);
+      const listed = await walk((cursor) =>
+        getPurchaseOrders(scope.workspaceId, { sortBy: "orderedAt", sortDirection, pageSize: PAGE_SIZE, cursor })
+      );
+      assert.deepEqual(listed, expected, sortDirection);
+    }
   });
 
   test("shopping lists: every sort field, both directions, with one creation time", async () => {

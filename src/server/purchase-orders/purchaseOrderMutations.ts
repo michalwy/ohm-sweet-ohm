@@ -265,6 +265,7 @@ export type PurchaseOrderSortBy =
   | "totalGrossValue"
   | "totalNetValuePrimary"
   | "totalGrossValuePrimary"
+  | "orderedAt"
   | "receivedAt";
 export type PurchaseOrderSortDirection = "asc" | "desc";
 
@@ -517,13 +518,13 @@ async function readPurchaseOrders(
     return { items, nextCursor, totalCount, filteredCount };
   }
 
-  if (sortBy === "receivedAt") {
+  if (sortBy === "orderedAt" || sortBy === "receivedAt") {
     const cursor = decodeListCursor<OffsetCursor>(input.cursor);
     const offset = cursor?.offset ?? 0;
 
     const rows = await db.purchaseOrder.findMany({
       where: filteredWhere,
-      orderBy: [{ receivedAt: { sort: dir === "asc" ? "asc" : "desc", nulls: "last" } }, { id: "asc" }],
+      orderBy: [{ [sortBy]: { sort: dir === "asc" ? "asc" : "desc", nulls: "last" } }, { id: "asc" }],
       skip: offset,
       take: size + 1,
       select: orderSelectShape
