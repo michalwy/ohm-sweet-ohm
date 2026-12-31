@@ -533,9 +533,6 @@ const partListSelect = {
       isInternal: true
     }
   },
-  assembledByDesign: {
-    select: { id: true }
-  },
   primaryCategoryId: true,
   secondaryCategoryId: true,
   defaultLocation: {
@@ -548,7 +545,18 @@ const partListSelect = {
 
 type SelectedPartListItem = Prisma.PartGetPayload<{
   select: typeof partListSelect;
-}> & { attributeValues: PartAttributeValueListItem[] };
+}> & { attributeValues: PartAttributeValueListItem[]; isAssembled: boolean };
+
+/** Those of the parts that a design makes, its variants' parts included (#827): one query for both (#579). */
+async function readAssembledPartIds(db: Prisma.TransactionClient, partIds: string[]): Promise<Set<string>> {
+  if (partIds.length === 0) return new Set();
+  const rows = await db.$queryRaw<Array<{ outputPartId: string }>>`
+    SELECT "outputPartId" FROM "Design" WHERE "outputPartId" = ANY(${partIds})
+    UNION
+    SELECT "outputPartId" FROM "DesignVariant" WHERE "outputPartId" = ANY(${partIds})
+  `;
+  return new Set(rows.map(({ outputPartId }) => outputPartId));
+}
 
 /** The parts of a list with their attribute values as they are shown. */
 async function readListParts(
@@ -556,9 +564,15 @@ async function readListParts(
   args: Pick<Prisma.PartFindManyArgs, "where" | "orderBy" | "take">
 ): Promise<SelectedPartListItem[]> {
   const parts = await db.part.findMany({ ...args, select: partListSelect });
-  const valuesByPartId = await readShownAttributeValues(db, parts.map((part) => part.id));
+  const partIds = parts.map((part) => part.id);
+  const valuesByPartId = await readShownAttributeValues(db, partIds);
+  const assembledPartIds = await readAssembledPartIds(db, partIds);
 
-  return parts.map((part) => ({ ...part, attributeValues: valuesByPartId.get(part.id) ?? [] }));
+  return parts.map((part) => ({
+    ...part,
+    attributeValues: valuesByPartId.get(part.id) ?? [],
+    isAssembled: assembledPartIds.has(part.id)
+  }));
 }
 
 async function getDecimalFieldSortedPartsListPage({
@@ -1059,7 +1073,7 @@ function mapPartListItem({
     catalogNumber: part.catalogNumber,
     description: part.description,
     manufacturerName: part.manufacturer.name,
-    isAssembled: part.assembledByDesign !== null,
+    isAssembled: part.isAssembled,
     isArchived: part.isArchived,
     divisible: part.divisible,
     minimumStock: part.minimumStock?.toString() ?? null,

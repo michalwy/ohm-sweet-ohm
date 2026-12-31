@@ -104,7 +104,7 @@ export type BuildsCopy = {
   buildTooLarge: string;
   noUnitsToReceive: string;
   nothingToAssemble: string;
-  formulaBuildNotSupported: string;
+  formulaQuantityRefused: string;
   sourceLocationRequired: string;
   createdAt: string;
   close: string;
@@ -231,7 +231,9 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "build-too-large": return copy.buildTooLarge;
     case "no-units-to-receive": return copy.noUnitsToReceive;
     case "nothing-to-assemble": return copy.nothingToAssemble;
-    case "formula-build-not-supported": return copy.formulaBuildNotSupported;
+    case "formula-result-negative":
+    case "formula-division-by-zero":
+    case "formula-result-too-large": return copy.formulaQuantityRefused;
     case "source-location-required": return copy.sourceLocationRequired;
     case "workspace-permission-denied": return copy.permissionDenied;
     case "database-unavailable": return copy.requestFailed;

@@ -111,6 +111,7 @@ export const operationUsage: Record<string, UsageCoverage> = {
   create_design: ["design_created"],
   update_design: "adjusts-counted",
   delete_design: "adjusts-counted",
+  create_design_variant: "adjusts-counted",
   add_design_revision: "adjusts-counted",
   update_design_revision: "adjusts-counted",
   create_bom_line_item: "adjusts-counted",

@@ -2,6 +2,7 @@ import "server-only";
 
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { actorHasPermission, type WorkspaceActor } from "@/server/access-control/actor";
+import { makesPart } from "@/server/builds/buildOutput";
 import { workspaceDb } from "@/server/db/prisma";
 import { formatBuildLabel } from "@/server/inventory/stockReservedError";
 import { getItemOutstanding, sumReplacements } from "@/server/purchase-orders/orderProgress";
@@ -121,7 +122,7 @@ export async function getUnitChangeUses(actor: WorkspaceActor, partId: string): 
           },
           {
             state: { in: ["ALLOCATING", "STARTED", "IN_PROGRESS"] },
-            designRevision: { design: { outputPartId: partId } }
+            ...makesPart([partId])
           }
         ]
       },

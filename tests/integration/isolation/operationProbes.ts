@@ -366,6 +366,7 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   create_build: probe(({ id }) => ({
     designRevisionId: id("revisionId"),
     targetQuantity: 1,
+    parameterValues: ["L=1"],
     outputLocationId: id("location2Id")
   })),
   delete_build: probe(({ id }) => ({ buildId: id("buildId") })),
@@ -415,6 +416,7 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     name: fresh("Design"),
     parameters: [{ id: id("parameterId"), name: fresh("Length"), symbol: "L", defaultValue: "2" }]
   })),
+  create_design_variant: probe(({ id }) => ({ designId: id("designId"), parameterValues: ["L=3"] })),
   delete_design: probe(({ id }) => ({ designId: id("designId") })),
   add_design_revision: probe(({ id }) => ({ designId: id("designId") })),
   update_design_revision: probe(({ id, fresh }) => ({ revisionId: id("revisionId"), notes: fresh("notes") })),

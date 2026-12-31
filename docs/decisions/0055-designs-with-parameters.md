@@ -63,23 +63,42 @@ written `SYMBOL=value` in a list (`["L=2"]`), which a query string carries as we
 ### The shortage analysis takes values
 
 One left out is the default; one outside the range or the list is refused by name
-(`parameter-value-not-allowed`). A design used inside another is worked out at its defaults, until #827 lets a
-line name a variant.
+(`parameter-value-not-allowed`). An analysis for a build that exists takes that build's values. A design used inside
+another is worked out for the variant its part belongs to.
 
 ### Variants (#827)
-
-What follows is decided and not built yet. Until then a build of a revision with a formula is refused
-(`formula-build-not-supported`), because its result would go into the stock of one part whatever its length.
 
 - **Each set of values has its own output part**, a *variant*, with its own stock, average cost, minimum and
   history. One part for all was turned down: a 0.3 m cord does not serve where 2 m are needed.
 - **One build has one set of values**, fixed when it is created; its line quantities are worked out then and
-  frozen, as a build freezes its BOM already (ADR 0021).
+  frozen, as a build freezes its BOM already (ADR 0021). A line is matched for the quantity its build froze.
 - **The design's own part is the variant of the default values.** A design that gets parameters keeps its
   part with everything on it.
 - **Another design uses one named variant**: its BOM line is pinned to the variant's part. Parameters are not
   passed through.
-- A build that names no variant is one of the design's own part, so nothing stored has to change.
+
+**Stored** as `DesignVariant` (design, output part) with a `DesignVariantValue` per parameter, and a nullable
+`Build.variantId`. **A build that names no variant is one of the design's own part**, so nothing stored had to change:
+every build before this, and every build of a design without parameters. Which part a build makes is answered in one
+place, `src/server/builds/buildOutput.ts`, for the planned and in production quantities, receiving, cost, the
+stock integrity report and the shortage analysis alike.
+
+A build looks its variant up, and creates it with its part when there is none
+(`src/server/designs/designVariants.ts`). `DesignVariant.valuesKey`, a digest of the values, is unique in a design, so
+equal values are one variant however they were typed. Both, and any change of the parameters, hold the design's row, and the
+build reads the parameters again under that lock.
+
+Readings, which the owner can change:
+
+- The own part becomes a variant when the design gets its first parameters, with the defaults of that moment. It keeps them,
+  as every variant does, when a default changes, and builds with the new default then make another part.
+- A parameter added later gives every variant its default. One is not removed while two variants differ in it
+  (`parameter-has-variants`): they would become one variant with two parts.
+- The variant's catalog number is the own part's with every value behind it, and stays as it is when parameters change. If it
+  is taken, ` (2)` follows.
+- The values a variant has are used as they are, also when the parameter no longer allows them.
+- Asking for a variant that exists answers that one.
+- A design whose BOM takes another variant of the same design is reported as a cycle.
 
 ## Consequences
 
@@ -87,4 +106,6 @@ What follows is decided and not built yet. Until then a build of a revision with
   copy the formula with them.
 - A formula that gives a wrong result for some values is found only when somebody uses those values.
 - The previous release shows and edits the number beside a formula. While both run during an update, a
-  number typed there leaves the formula in place.
+  number typed there leaves the formula in place. It does not know `Build.variantId` either: a build of a variant that it
+  starts, receives or cancels in those minutes is counted on the design's own part. A variant needs a parameter, which only this
+  release can create, so no build that was there before is concerned.

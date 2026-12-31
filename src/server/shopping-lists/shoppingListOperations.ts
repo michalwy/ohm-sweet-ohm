@@ -17,7 +17,7 @@ import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
 /** A positive decimal, as a string so no precision is lost (e.g. "10" or "2.5"). */
 const QUANTITY_PATTERN = /^\s*\d+(\.\d+)?\s*$/;
 
-const listIdSchema = z.string().min(1).describe("The shopping list's id.");
+const listIdSchema = z.string().min(1).describe("The list's id.");
 const itemIdSchema = z.string().min(1).describe("The shopping list item's id.");
 const partIdSchema = z.string().min(1).describe("Part id.");
 
@@ -32,7 +32,7 @@ const descriptionSchema = z
   .describe("Trimmed; empty or null clears it.");
 
 export const shoppingListSummarySchema = linkedRecord("shopping-list", z.object({
-  id: z.string().describe("The shopping list's id."),
+  id: z.string().describe("The list's id."),
   name: z.string().describe("The list's name."),
   description: z.string().nullable().describe("The list's description; null when unset."),
   itemCount: z.number().int().describe("How many items (lines) the list has."),
@@ -84,7 +84,7 @@ export const shoppingListItemSchema = z.object({
 });
 
 export const shoppingListSchema = linkedRecord("shopping-list", z.object({
-  id: z.string().describe("The shopping list's id."),
+  id: z.string().describe("The list's id."),
   name: z.string().describe("The list's name."),
   description: z.string().nullable().describe("The list's description; null when unset."),
   createdAt: z.iso.datetime().describe("In UTC."),
@@ -236,7 +236,7 @@ export const getPartShoppingListsOperation = defineOperation({
     items: z
       .array(
         z.object({
-          shoppingListId: z.string().describe("The shopping list's id."),
+          shoppingListId: z.string().describe("The list's id."),
           shoppingListName: z.string().describe("The shopping list's name."),
           quantity: z.string().describe("How many of the part the list holds, as a decimal string."),
           notes: z.string().nullable().describe("The item's note; null when unset.")

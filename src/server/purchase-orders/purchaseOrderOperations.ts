@@ -38,7 +38,7 @@ const statusSchema = z
     "ORDERED: on order; RECEIVED: all in; CLOSED: ended part-delivered; CANCELLED: nothing received."
   );
 
-const orderIdSchema = z.string().min(1).describe("Purchase order id.");
+const orderIdSchema = z.string().min(1).describe("Order id.");
 
 const timeZoneSchema = z
   .string()
@@ -630,7 +630,7 @@ export const returnPurchaseOrderItemOperation = defineOperation({
 export const undoPurchaseOrderReceiptOperation = defineOperation({
   name: "undo_purchase_order_receipt",
   description:
-    "Undo a delivery received by mistake (receiptId from the order's receipts), whole: its pieces leave stock, the parts' average costs become what they would be without it, and the order waits for it again (ORDERED). Refused once pieces of a part were taken out of stock since (receipt-pieces-used), are not where it put them (receipt-pieces-moved) its item was received again (receipt-followed-by-receipt) or a cost was added (receipt-followed-by-cost).",
+    "Undo a delivery received by mistake (receiptId from the order's receipts), whole: its pieces leave stock, average costs are as without it, and the order is ORDERED again. Refused once pieces of a part were taken out of stock since (receipt-pieces-used), are not where it put them (receipt-pieces-moved) its item was received again (receipt-followed-by-receipt) or a cost was added (receipt-followed-by-cost).",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, receiptId: z.string().min(1) }),
   output: purchaseOrderSchema
@@ -639,7 +639,7 @@ export const undoPurchaseOrderReceiptOperation = defineOperation({
 export const undoPurchaseOrderReturnOperation = defineOperation({
   name: "undo_purchase_order_return",
   description:
-    "Undo a return recorded by mistake (returnId from the order's returns), whole: its pieces are back where they were, the part's average cost becomes what it would be without it, and the order too. Refused once pieces of the part were taken out of stock since (return-pieces-used), its item was received (return-followed-by-receipt) or returned (return-followed-by-return) again, or a cost was added (return-followed-by-cost).",
+    "Undo a return recorded by mistake (returnId from the order's returns), whole: its pieces are back where they were, the average cost and the order as without it. Refused once pieces of the part were taken out of stock since (return-pieces-used), its item was received (return-followed-by-receipt) or returned (return-followed-by-return) again, or a cost was added (return-followed-by-cost).",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, returnId: z.string().min(1) }),
   output: purchaseOrderSchema
@@ -683,7 +683,7 @@ export const listDraftPurchaseOrdersOperation = defineOperation({
       linkedRecord(
         "purchase-order",
         z.object({
-          id: z.string().describe("Purchase order id."),
+          id: z.string().describe("Order id."),
           orderNumber: z.string().nullable().describe("Its order number."),
           supplierId: z.string().describe("The supplier organization's id."),
           supplierName: z.string().describe("The supplier's name."),
@@ -703,7 +703,7 @@ export const getPartPurchaseHistoryOperation = defineOperation({
   output: z.object({
     items: z.array(
       z.object({
-        orderId: z.string().describe("Purchase order id."),
+        orderId: z.string().describe("Order id."),
         orderNumber: z.string().nullable().describe("Its order number."),
         supplierName: z.string().describe("The supplier's name."),
         status: statusSchema,

@@ -6,7 +6,6 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { GET as shortageRoute } from "../../src/app/api/v1/design-revisions/[revisionId]/shortage/route";
 import { PATCH as updatePartRoute } from "../../src/app/api/v1/parts/[id]/route";
-import { createBuild } from "../../src/server/builds/builds";
 import {
   createBomLineItem,
   getBomLineItems,
@@ -15,96 +14,14 @@ import {
 } from "../../src/server/designs/bomLineItems";
 import { saveBom } from "../../src/server/designs/bomSave";
 import type { DesignParameterInput } from "../../src/server/designs/designParameters";
-import { addRevisionToDesign, createDesign, updateDesign } from "../../src/server/designs/designs";
-import { analyzeShortage } from "../../src/server/designs/shortageAnalysis";
-import { createInventoryEntry } from "../../src/server/inventory/entryMutations";
+import { addRevisionToDesign, updateDesign } from "../../src/server/designs/designs";
 import { SaveRefusedError } from "../../src/server/recordSave";
 import { createShoppingList } from "../../src/server/shopping-lists/shoppingListMutations";
-import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
+import { bearer, createTestToken } from "./apiFixtures";
+import { LENGTH, WIRES, cord, needs, refusal, setup, toBuy, type Analysis, type Fixture } from "./designParameterFixtures";
 import { prisma } from "./ownerPrisma";
 
 /** A design's parameters, the formulas of its BOM and a shortage analysis for given values (#826, ADR 0055). */
-
-const LENGTH: DesignParameterInput = {
-  name: "Length",
-  symbol: "L",
-  unit: "m",
-  defaultValue: "1",
-  minValue: "0.1",
-  maxValue: "10"
-};
-const WIRES: DesignParameterInput = { name: "Wires", symbol: "N", defaultValue: "2", allowedValues: ["0", "2", "3"] };
-
-async function setup(label: string) {
-  const { workspace, owner } = await createApiTestWorkspace(`params-${label}`);
-  const scope = { userId: owner.id, workspaceId: workspace.id };
-  const workspaceId = workspace.id;
-  const named = (name: string) => ({ workspaceId, name, normalizedName: name.toLowerCase() });
-  const metre = await prisma.unit.create({ data: { ...named("Metre"), symbol: "m", allowsFraction: true } });
-  const piece = await prisma.unit.create({ data: { ...named("Piece"), symbol: "pcs", allowsFraction: false } });
-  const maker = await prisma.organization.create({ data: named("Acme") });
-  const location = await prisma.storageLocation.create({ data: { ...named("Shelf"), isAssignable: true } });
-  const part = async (catalogNumber: string, divisible: boolean, onHand = 0) => {
-    const { id } = await prisma.part.create({
-      data: { workspaceId, unitId: divisible ? metre.id : piece.id, manufacturerId: maker.id, catalogNumber, divisible }
-    });
-    if (onHand) {
-      await createInventoryEntry({ workspaceId, partId: id, entryType: "RECEIPT", quantity: String(onHand), toLocationId: location.id });
-    }
-    return id;
-  };
-  const design = async (name: string, parameters?: DesignParameterInput[]) => {
-    const created = await createDesign({
-      ...scope,
-      workspaceName: workspace.name,
-      name,
-      catalogNumber: `${name}-${uniqueSuffix()}`,
-      unitId: piece.id,
-      parameters
-    });
-    assert.ok(created.ok, JSON.stringify(created));
-    const row = await prisma.design.findUniqueOrThrow({ where: { id: created.id }, include: { revisions: true } });
-    return { designId: row.id, revisionId: row.revisions[0]!.id, outputPartId: row.outputPartId };
-  };
-  const line = async (revisionId: string, designators: string, pinnedPartId: string, quantityPerDesignator?: string) => {
-    const created = await createBomLineItem({ ...scope, revisionId, input: { designators, pinnedPartId, quantityPerDesignator, matchers: [] } });
-    assert.ok(created.ok, JSON.stringify(created));
-    return created.data.id;
-  };
-  const analyze = (revisionId: string, targetQuantity: number, parameterValues?: Record<string, string>) =>
-    analyzeShortage({ ...scope, revisionId, targetQuantity, parameterValues });
-  const parametersOf = async (designId: string) =>
-    (await prisma.designParameter.findMany({ where: { designId }, orderBy: { sortOrder: "asc" } })).map(
-      ({ symbol, defaultValue }) => `${symbol}=${defaultValue.toFixed()}`
-    );
-  return { scope, workspace, workspaceId, ownerId: owner.id, locationId: location.id, part, design, line, analyze, parametersOf };
-}
-
-type Fixture = Awaited<ReturnType<typeof setup>>;
-
-/** A cord: its cable a little longer than the cord, one plug, and wires of which there may be none. */
-async function cord(f: Fixture, onHand = 0) {
-  const [cable, plug, wire] = [await f.part("CABLE", true, onHand), await f.part("PLUG", false), await f.part("WIRE", true)];
-  const made = await f.design("Cord", [LENGTH, WIRES]);
-  const cableLine = await f.line(made.revisionId, "W1", cable, "L + 0.02");
-  await f.line(made.revisionId, "P1", plug);
-  const wireLine = await f.line(made.revisionId, "W2, W3", wire, "N * L");
-  return { ...made, cable, plug, wire, cableLine, wireLine };
-}
-
-type Analysis = Awaited<ReturnType<typeof analyzeShortage>>;
-const needs = (analysis: Analysis) => analysis.lines.map(({ designators, requiredQty }) => [designators, requiredQty]);
-const toBuy = (analysis: Analysis) => analysis.procurement.map(({ catalogNumber, shortageQty }) => [catalogNumber, shortageQty]);
-
-/** The refusal's code, and whatever it names. */
-async function refusal(run: Promise<unknown>) {
-  try {
-    await run;
-  } catch (error) {
-    return { code: (error as Error).message, ...(error as { details?: Record<string, string> }).details };
-  }
-  throw new assert.AssertionError({ message: "nothing was refused" });
-}
 
 describe("a shortage analysis for given values", () => {
   test("the cord needs 0.32 m for one at L=0.3 and 4.04 m for two at L=2, with a plug each", async () => {
@@ -349,15 +266,6 @@ describe("a formula in a BOM line", () => {
     );
     assert.equal(((await response.json()) as { error: { code: string } }).error.code, "part-pinned-by-fractional-bom-line");
     assert.ok((await prisma.part.findUniqueOrThrow({ where: { id: cable } })).divisible);
-  });
-
-  test("a revision with one cannot be built yet, and nothing is left behind", async () => {
-    const f = await setup("build");
-    const { revisionId } = await cord(f);
-    const input = { ...f.scope, designRevisionId: revisionId, targetQuantity: 1, outputLocationId: f.locationId };
-    const built = await createBuild(input).then((result) => (result.ok ? "built" : result.error), (error: Error) => error.message);
-    assert.equal(built, "formula-build-not-supported");
-    assert.equal(await prisma.build.count({ where: { workspaceId: f.workspaceId } }), 0);
   });
 });
 

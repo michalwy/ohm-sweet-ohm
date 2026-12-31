@@ -395,6 +395,7 @@ async function getPartListItem({
         assembledByDesign: {
           select: { id: true }
         },
+        variantOfDesign: { select: { id: true } },
         isArchived: true,
         divisible: true,
         minimumStock: true,
@@ -439,7 +440,7 @@ async function getPartListItem({
     catalogNumber: part.catalogNumber,
     description: part.description,
     manufacturerName: part.manufacturer.name,
-    isAssembled: part.assembledByDesign !== null,
+    isAssembled: part.assembledByDesign !== null || part.variantOfDesign !== null,
     isArchived: part.isArchived,
     divisible: part.divisible,
     minimumStock: part.minimumStock?.toString() ?? null,

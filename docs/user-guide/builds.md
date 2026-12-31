@@ -85,6 +85,20 @@ that several parts fit leaves the part another line needs to that line, and a li
 stock cannot cover is planned against incoming stock of any part that fits it. Stock that other builds have already allocated or reserved is left out of the
 suggestion, so a second build planned on the same parts starts without them.
 
+### Values Of A Design's Parameters
+
+A build of a design with [parameters](designs.md#parameters) is for **one set of values**, such as `L=2`, given when it is
+created and fixed from then on. A parameter without a value takes its default. The formulas of the BOM are worked out for
+these values and **frozen** with the build: a later change of a formula or a default does not touch it. A line that comes to 0
+is not in the build, nor does it count towards the largest build allowed. A value that a parameter does not allow, and a formula without a usable result, are refused, and no
+build is created.
+
+The build produces the output part of [these values](designs.md#variants), its **variant**, made with the first build
+that needs it. So stock, planned and in production quantities and the cost per unit are those of cords of that length alone. A
+build shows its output part, whose catalog number names the values (`CORD-0001 L=2`).
+
+For now values are given through the [API and MCP](api-and-mcp.md); a build created in the app takes the defaults.
+
 ## Build states
 
 | State | What it means | Effect on stock |

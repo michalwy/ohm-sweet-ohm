@@ -556,20 +556,22 @@ const deletionCheckSelect = {
       pinnedByBomLineItems: true
     }
   },
-  assembledByDesign: { select: { id: true } }
+  assembledByDesign: { select: { id: true } },
+  variantOfDesign: { select: { id: true } }
 } satisfies Prisma.PartSelect;
 
 /** Why a part cannot be deleted (#410, #696), or null when nothing stands in the way. */
 function getDeletionRefusal({
   currentStock,
   _count: { inventoryEntries, locationStock, ...references },
-  assembledByDesign
+  assembledByDesign,
+  variantOfDesign
 }: Prisma.PartGetPayload<{ select: typeof deletionCheckSelect }>): PartInUseError["reason"] | null {
   if (!currentStock.isZero() || inventoryEntries > 0 || locationStock > 0) {
     return "stock-or-history";
   }
 
-  return assembledByDesign || Object.values(references).some((count) => count > 0) ? "referenced" : null;
+  return assembledByDesign || variantOfDesign || Object.values(references).some((count) => count > 0) ? "referenced" : null;
 }
 
 /**

@@ -253,6 +253,7 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("List designs", designApi.listDesignsImplementation, { readOnly: true }),
   defineMcpTool("Get a design", designApi.getDesignImplementation, { readOnly: true }),
   defineMcpTool("Create a design", designApi.createDesignImplementation, { readOnly: false, destructive: false }),
+  defineMcpTool("Create a design's variant", designApi.createDesignVariantImplementation, { readOnly: false, destructive: false, idempotent: true }),
   defineMcpTool("Update a design", designApi.updateDesignImplementation, { readOnly: false, destructive: true, idempotent: true }),
   defineMcpTool("Delete a design", designApi.deleteDesignImplementation, { readOnly: false, destructive: true }),
   defineMcpTool("Add a design revision", designApi.addDesignRevisionImplementation, { readOnly: false, destructive: false }),

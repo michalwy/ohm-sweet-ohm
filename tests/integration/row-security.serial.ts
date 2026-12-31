@@ -49,6 +49,8 @@ const WORKSPACE_TABLES = [
   "Design",
   "DesignParameter",
   "DesignRevision",
+  "DesignVariant",
+  "DesignVariantValue",
   "InventoryEntry",
   "Organization",
   "Part",

@@ -3,6 +3,11 @@ import { z } from "zod";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
+import {
+  designParameterSchema,
+  parameterValuesSchema,
+  shownParameterValuesSchema
+} from "@/server/designs/designOperations";
 
 /**
  * Builds in the API and MCP (#284). Pure, so unit tests and the OpenAPI document can load it; the
@@ -68,6 +73,7 @@ export const buildSummarySchema = linkedRecord("build", z.object({
   id: z.string().describe("Build id."),
   designName: z.string(),
   revisionNumber: z.number().int().describe("The built design revision's number."),
+  parameterValues: shownParameterValuesSchema,
   outputPartCatalogNumber: z.string().describe("The catalog number of the part the build produces."),
   targetQuantity: z.number().int(),
   state: buildStateSchema,
@@ -197,6 +203,7 @@ export const buildSchema = linkedRecord("build", z.object({
   designName: z.string(),
   revisionId: z.string(),
   revisionNumber: z.number().int().describe("The built design revision's number."),
+  parameterValues: shownParameterValuesSchema,
   targetQuantity: z.number().int(),
   state: buildStateSchema,
   outputPart: partRefSchema.describe("The part the build produces."),
@@ -309,6 +316,7 @@ export const getBuildCreateOptionsOperation = defineOperation({
             .string()
             .nullable()
             .describe("The output part's; the UI preselects it as the output location."),
+          parameters: z.array(designParameterSchema).describe("What parameterValues takes."),
           revisions: z
             .array(
               z.object({
@@ -333,11 +341,12 @@ export const getBuildCreateOptionsOperation = defineOperation({
 export const createBuildOperation = defineOperation({
   name: "create_build",
   description:
-    "Create a build of a design revision: its BOM is frozen into build lines, and the build starts in ALLOCATING with each line pre-filled with a suggested allocation from available stock (change it with set_build_allocations). Answers the new build.",
+    "Create a build of a design revision: its BOM is frozen into build lines, and the build starts in ALLOCATING with each line pre-filled with a suggested allocation from available stock (change it with set_build_allocations). Each set of parameter values makes a part of its own (get_design's variants). Answers the new build.",
   permission: "builds:write",
   input: z.object({
     designRevisionId: z.string().min(1).describe("The design revision to build."),
     targetQuantity: z.number().int().min(1).describe("How many units to build."),
+    parameterValues: parameterValuesSchema,
     outputLocationId: z
       .string()
       .min(1)
@@ -487,6 +496,7 @@ export const getBuildPickListOperation = defineOperation({
     id: z.string().describe("Build id."),
     designName: z.string().describe("The built design's name."),
     revisionNumber: z.number().int().describe("The built revision's number."),
+    parameterValues: shownParameterValuesSchema,
     targetQuantity: z.number().int().describe("How many units the build produces."),
     state: buildStateSchema,
     groups: z
@@ -522,6 +532,7 @@ export const getBuildAssemblyListOperation = defineOperation({
     id: z.string().describe("Build id."),
     designName: z.string().describe("The built design's name."),
     revisionNumber: z.number().int().describe("The built revision's number."),
+    parameterValues: shownParameterValuesSchema,
     targetQuantity: z.number().int().describe("How many units the build produces."),
     state: buildStateSchema,
     units: z
@@ -554,6 +565,7 @@ const partBuildReferenceShape = {
   buildId: z.string().describe("Build id."),
   designName: z.string().describe("The built design's name."),
   revisionNumber: z.number().int().describe("The built revision's number."),
+  parameterValues: shownParameterValuesSchema,
   targetQuantity: z.number().int().describe("How many units the build produces."),
   state: buildStateSchema
 };
