@@ -14,7 +14,11 @@ import type { PartProductionBuildItem } from "@/server/builds/builds";
 export type Loaded<Data> = { data: Data | undefined; isLoading: boolean; isError: boolean };
 
 export const tableBarButtonClassName =
-  "inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-8 items-center whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] disabled:cursor-not-allowed disabled:opacity-60";
+
+/** A field in such a line, as high as the buttons beside it. */
+export const tableBarFieldClassName =
+  "h-8 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]";
 
 /** The line over a tab's table: what the table shows on the left, the buttons that add to it on the right. */
 export function DetailTableBar({

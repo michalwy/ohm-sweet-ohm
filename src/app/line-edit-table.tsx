@@ -32,8 +32,8 @@ export function LineEditSection({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} onKeyDown={goToRowBelow}>
-      <div className="sticky left-0 top-0 z-20 flex h-12 items-center gap-4 border-b border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-5">
+    <section aria-label={title} className="border-t border-[var(--color-border)] first:border-t-0" onKeyDown={goToRowBelow}>
+      <div className="sticky left-0 top-0 z-20 flex h-14 items-center gap-4 border-b border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-5">
         <h3 className="shrink-0 text-sm font-semibold text-[var(--color-text-primary)]">
           {title} <span className="ml-1 font-normal text-[var(--color-text-muted)]">{count}</span>
         </h3>
@@ -41,7 +41,7 @@ export function LineEditSection({
       </div>
       {count > 0 ? (
         <table className="w-full min-w-[60rem] text-left text-sm [&_td:first-child]:pl-5 [&_th:first-child]:pl-5">
-          <thead className="sticky top-12 z-10 text-[var(--color-text-secondary)]">
+          <thead className="sticky top-14 z-10 text-[var(--color-text-secondary)]">
             <tr>
               {columns.map(({ id, label, align, className = "" }) => (
                 <th
@@ -51,7 +51,7 @@ export function LineEditSection({
                   {label}
                 </th>
               ))}
-              <th className="w-24 px-2 py-1.5" />
+              <th className="w-20 px-2 py-1.5" />
             </tr>
           </thead>
           <tbody>{children}</tbody>
@@ -134,11 +134,11 @@ export function LineEditRow({
         data-line={line}
       >
         {children}
-        <td className="whitespace-nowrap py-1 pl-2 pr-5 text-right">
+        <td className="whitespace-nowrap py-1.5 pl-2 pr-5 text-right align-top">
           {isReadOnly ? null : isRemoved ? (
             <button
               aria-label={`${recordEditCopy.keepLine}: ${name}`}
-              className="min-h-7 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)]"
+              className="min-h-8 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)]"
               type="button"
               onClick={onKeep}
             >
@@ -148,7 +148,7 @@ export function LineEditRow({
             <Tooltip label={removeLabel}>
               <button
                 aria-label={`${removeLabel}: ${name}`}
-                className="min-h-7 rounded border border-transparent px-2 py-0.5 text-[var(--color-text-muted)] transition hover:border-[var(--color-error-border)] hover:bg-[var(--color-error-soft)] hover:text-[var(--color-error)]"
+                className="-mr-2 inline-flex h-8 w-8 items-center justify-center rounded border border-transparent align-top text-[var(--color-text-muted)] transition hover:border-[var(--color-error-border)] hover:bg-[var(--color-error-soft)] hover:text-[var(--color-error)]"
                 type="button"
                 onClick={onRemove}
               >
@@ -237,7 +237,7 @@ export function LineTextCell({
 }) {
   const { isReadOnly, attributes } = useLineField(field, label);
   return (
-    <td className={`px-2 py-1 align-top ${align === "right" ? "text-right" : ""}`}>
+    <td className={`px-2 py-1.5 align-top ${align === "right" ? "text-right" : ""}`}>
       {isReadOnly || isFixed ? (
         <span className="block min-h-8 py-1.5 text-[var(--color-text-secondary)]">{value || placeholder || <EmptyCell />}</span>
       ) : (
@@ -252,7 +252,7 @@ export function LineTextCell({
           onChange={(event) => onValueChange(event.target.value)}
         />
       )}
-      {children}
+      <div className="pt-1 text-xs empty:hidden">{children}</div>
     </td>
   );
 }
@@ -274,7 +274,7 @@ export function LineSelectCell({
   const { isReadOnly, attributes } = useLineField(field, label);
   const choices = options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
   return (
-    <td className="px-2 py-1 align-top">
+    <td className="px-2 py-1.5 align-top">
       {isReadOnly ? (
         <span className="block min-h-8 py-1.5 text-[var(--color-text-secondary)]">
           {choices.find((choice) => choice.value === value)?.label ?? value}
@@ -308,7 +308,7 @@ export function LineOpenCell({
 }) {
   const { isReadOnly, attributes } = useLineField(field, label);
   return (
-    <td className="px-2 py-1 align-top">
+    <td className="px-2 py-1.5 align-top">
       {isReadOnly ? (
         <div className="min-h-8 py-1.5 text-[var(--color-text-secondary)]">{children}</div>
       ) : (
@@ -336,32 +336,34 @@ export function LineOpenCell({
 
 /** A cell that only says something: which part the line is. */
 export function LineNameCell({ children }: { children: ReactNode }) {
-  return <td className="max-w-96 px-2 py-1 align-top">{children}</td>;
+  return <td className="max-w-96 px-2 py-1.5 align-top">{children}</td>;
 }
 
 /** A cell with what the application works out of the line, in line with its fields. */
 export function LineInfoCell({ align, children }: { align?: "right"; children: ReactNode }) {
   return (
-    <td className={`px-2 py-2.5 align-top text-[var(--color-text-secondary)] ${align === "right" ? "text-right" : ""}`}>
+    <td className={`px-2 py-3 align-top text-[var(--color-text-secondary)] ${align === "right" ? "text-right" : ""}`}>
       {children}
     </td>
   );
 }
 
-/** Which part the line is, on one line. */
+/** Which part the line is, on one line, and beside it what else there is to say; that goes under it when there is no room. */
 export function LinePartCell({ part, children }: { part: LinePart; children?: ReactNode }) {
   return (
     <LineNameCell>
-      <p
-        className="truncate py-1.5"
-        title={[part.catalogNumber, part.manufacturerName, part.description].filter(Boolean).join(" · ")}
-      >
-        <span className="font-medium text-[var(--color-text-primary)]">{part.catalogNumber}</span>
-        <span className="text-[var(--color-text-muted)]">
-          {[" ", part.manufacturerName, part.description && ` · ${part.description}`].filter(Boolean).join("")}
-        </span>
-      </p>
-      {children}
+      <div className="flex flex-wrap items-center gap-x-3">
+        <p
+          className="min-w-0 max-w-full truncate py-1.5"
+          title={[part.catalogNumber, part.manufacturerName, part.description].filter(Boolean).join(" · ")}
+        >
+          <span className="font-medium text-[var(--color-text-primary)]">{part.catalogNumber}</span>
+          <span className="text-[var(--color-text-muted)]">
+            {[" ", part.manufacturerName, part.description && ` · ${part.description}`].filter(Boolean).join("")}
+          </span>
+        </p>
+        {children}
+      </div>
     </LineNameCell>
   );
 }

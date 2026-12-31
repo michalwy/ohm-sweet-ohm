@@ -206,7 +206,7 @@ export function RecordTextField({
   onValueChange: (value: string) => void;
 } & Pick<InputHTMLAttributes<HTMLInputElement>, "disabled" | "inputMode" | "maxLength" | "placeholder" | "type">) {
   return (
-    <div className="grid content-start gap-2">
+    <div className="grid grid-cols-1 content-start gap-2">
       <LabelWithError error={error} htmlFor={id}>
         {label}
       </LabelWithError>
@@ -240,7 +240,7 @@ export function RecordSelectField({
   onValueChange: (value: string) => void;
 }) {
   return (
-    <div className="grid content-start gap-2">
+    <div className="grid grid-cols-1 content-start gap-2">
       <LabelWithError error={error} htmlFor={id}>
         {label}
       </LabelWithError>
@@ -261,12 +261,16 @@ export function RecordSelectField({
   );
 }
 
-/** The record's long text; it takes the height that its place in the grid gives it. */
+/**
+ * The record's long text. It takes the height that its place in the grid gives it; beside fields of one line it
+ * `startsAsOneLine`, as high as they are, and grows with what is typed.
+ */
 export function RecordNotesField({
   id,
   label,
   error,
   placeholder,
+  startsAsOneLine = false,
   value,
   onValueChange
 }: {
@@ -274,6 +278,7 @@ export function RecordNotesField({
   label: string;
   error?: string;
   placeholder?: string;
+  startsAsOneLine?: boolean;
   value: string;
   onValueChange: (value: string) => void;
 }) {
@@ -284,9 +289,13 @@ export function RecordNotesField({
       </LabelWithError>
       <textarea
         aria-invalid={error ? true : undefined}
-        className={getFieldInputClassName(`${fieldClassName} min-h-16 flex-1 resize-none`, Boolean(error))}
+        className={getFieldInputClassName(
+          `${fieldClassName} resize-none ${startsAsOneLine ? "field-sizing-content py-[0.5625rem]" : "min-h-16 flex-1"}`,
+          Boolean(error)
+        )}
         id={id}
         placeholder={placeholder}
+        rows={startsAsOneLine ? 1 : undefined}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
       />
@@ -297,7 +306,7 @@ export function RecordNotesField({
 /** A fact of the record that cannot change here, in line with the fields. */
 export function RecordFixedField({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid content-start gap-2">
+    <div className="grid grid-cols-1 content-start gap-2">
       <LabelWithError>{label}</LabelWithError>
       <div className="flex min-h-10 items-center rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1 text-sm text-[var(--color-text-muted)]">
         {children}
