@@ -6,7 +6,8 @@ title: Purchasing
 
 Use **Shopping Lists** to keep an informal running list of parts you want to buy.
 
-A shopping list has no supplier and no formal status — it is a flexible scratchpad.
+A shopping list has no supplier, and nothing has to be approved or closed — it is a flexible scratchpad. OSO only
+tells you whether it still has something to buy; see [Open And Ordered Lists](#open-and-ordered-lists).
 
 Shopping list items can also be added directly from a Design's **Shortage analysis** — see
 [Designs](designs.md#shortage-analysis).
@@ -22,6 +23,25 @@ Shopping list items can also be added directly from a Design's **Shortage analys
    one line; point at it to read all of it.
 4. **Edit**, in the row or in the panel, opens the same large window with the list in it. **Delete** in the
    **⋯** menu of either removes the list.
+
+### Open And Ordered Lists
+
+A list is **Ordered** when every item on it is on a purchase order, and **Open** otherwise. An empty list is open.
+You do not set this yourself: OSO works it out from the items, and an item counts from the moment it shows the
+**On order** badge, on a draft order too.
+
+The page shows the open lists. To see the others, choose **Ordered** or **All** in the **Status** filter; the
+number above the buttons, such as *3 of 10 lists*, says how many there are in all. **Clear filters** brings the
+open ones back. When you put the last item on an order, the list leaves the open ones, but its details panel stays
+until you close it. A link to an ordered list opens it as before.
+
+An ordered list opens again by itself when:
+
+- you add a part to it: choose **Ordered** in the **Status** filter, open the list and **Edit** it;
+- an item comes off its order, because the order was cancelled or deleted or the line was removed from it.
+
+Where you choose a list to add parts to from elsewhere (the parts list, **Low Stock**, a shortage), only open lists
+are offered.
 
 ### Editing A List
 
@@ -99,7 +119,7 @@ and the list's estimated total, in the workspace's primary currency:
 3. A dialog lists all your draft purchase orders. Select one and click **Add to order** to append the items to that order.
 4. To create a new purchase order instead, click **New order**. Fill in the supplier (required), optional order number, and optional notes, then click **Create order**. The selected items are added to the new order automatically.
 
-In both cases the original shopping list items remain on the list and show an **On order** badge.
+In both cases the original shopping list items remain on the list and show an **On order** badge. With the last of them the list becomes [**Ordered**](#open-and-ordered-lists).
 
 #### Estimated Prices On The Order
 
@@ -420,7 +440,7 @@ When a supplier will not deliver the rest of an order (a line was cancelled, or 
 
 An ordered order with nothing received yet can be cancelled with **Cancel order** in the **⋯** menu of the detail panel. Its whole quantity leaves **On order** and the order shows as **Cancelled**; it cannot be received or edited afterwards, but it can still be deleted. Once anything is received, the order can only be closed. To change an order rather than abandon it, [revert it to draft](#reverting-an-order-to-draft) instead.
 
-**Shopping list items on cancel and on close.** Cancelling an order hands its shopping list items back, exactly as deleting it does: they count as **Planned** again with their own quantity, lose their **On order** badge, and can be converted to an order again. The cancelled order keeps its lines for the record. Closing an order short does not: its shopping list items stay on the closed order, and what was not delivered is not put back on any list. If you still need it, add it to a list again.
+**Shopping list items on cancel and on close.** Cancelling an order hands its shopping list items back, exactly as deleting it does: they count as **Planned** again with their own quantity, lose their **On order** badge, and can be converted to an order again; a list that was [**Ordered**](#open-and-ordered-lists) is open again. The cancelled order keeps its lines for the record. Closing an order short does not: its shopping list items stay on the closed order, and what was not delivered is not put back on any list. If you still need it, add it to a list again.
 
 The order list can be filtered by every status: Draft, Ordered, Received, Closed and Cancelled. It can also be filtered by **Net value**; **≠** and **∉** (not between) show the orders without a total too. A value that is not a number is refused.
 

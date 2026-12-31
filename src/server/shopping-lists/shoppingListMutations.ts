@@ -18,6 +18,7 @@ import {
   lockShoppingListItems
 } from "@/server/shopping-lists/shoppingListLocks";
 import type { PartLifecycleStatus } from "@/lib/partLifecycle";
+import { getShoppingListStatus, type ShoppingListStatus } from "@/lib/shoppingListStatus";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import {
   estimateShoppingListLines,
@@ -54,8 +55,10 @@ export type ShoppingListDetail = {
   id: string;
   name: string;
   description: string | null;
+  status: ShoppingListStatus;
   createdAt: string;
   updatedAt: string;
+  createdByName: string | null;
   items: ShoppingListItem[];
 } & ShoppingListEstimate;
 
@@ -63,6 +66,7 @@ export type ShoppingListSummary = {
   id: string;
   name: string;
   description: string | null;
+  status: ShoppingListStatus;
   itemCount: number;
   createdAt: string;
   updatedAt: string;
@@ -80,11 +84,22 @@ export type ShoppingListsPageInput = {
   pinnedId?: string | null;
   searchQuery?: string | null;
   createdAtFilter?: string | null;
+  /** Only lists of this status; every list without it. */
+  status?: ShoppingListStatus | null;
 };
 
 type NameCursor = { name: string; id: string };
 type CreatedAtCursor = { createdAt: string; id: string };
 type OffsetCursor = { offset: number };
+
+/** An item that is on no purchase order, as its badge has it: a draft counts as one. */
+const OPEN_ITEM: Prisma.ShoppingListItemWhereInput = { purchaseOrderItems: { none: {} } };
+
+/** The same rule as `getShoppingListStatus`, for the database. */
+const STATUS_WHERE: Record<ShoppingListStatus, Prisma.ShoppingListWhereInput> = {
+  open: { OR: [{ items: { none: {} } }, { items: { some: OPEN_ITEM } }] },
+  ordered: { items: { some: {}, none: OPEN_ITEM } }
+};
 
 export async function getShoppingLists(
   workspaceId: string,
@@ -121,6 +136,9 @@ async function readShoppingLists(
     const parsed = deserializeDateRangeFilter(input.createdAtFilter);
     if (parsed) whereClauses.push({ createdAt: dateRangeToUtcBounds(parsed) });
   }
+  if (input.status) {
+    whereClauses.push(STATUS_WHERE[input.status]);
+  }
   const filteredWhere: Prisma.ShoppingListWhereInput =
     whereClauses.length > 1 ? { AND: whereClauses } : baseWhere;
   const hasFilters = whereClauses.length > 1;
@@ -136,31 +154,51 @@ async function readShoppingLists(
       select: selectShape
     });
     return {
-      items: list ? [toSummary(list)] : [],
+      items: list ? await toSummaries([list]) : [],
       nextCursor: null,
       totalCount,
       filteredCount: list ? 1 : 0
     };
   }
 
-  function toSummary(list: {
-    id: string;
-    name: string;
-    description: string | null;
-    createdAt: Date;
-    updatedAt: Date;
-    createdByUser: { name: string | null } | null;
-    _count: { items: number };
-  }): ShoppingListSummary {
-    return {
+  async function toSummaries(
+    rows: Array<{
+      id: string;
+      name: string;
+      description: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+      createdByUser: { name: string | null } | null;
+      _count: { items: number };
+    }>
+  ): Promise<ShoppingListSummary[]> {
+    // One query for the whole page, and none where the filter has said it already. A list asked for by its
+    // id is found whatever the filter.
+    const known = input.pinnedId ? null : input.status;
+    const openItems = known
+      ? []
+      : await db.shoppingListItem.groupBy({
+          by: ["shoppingListId"],
+          where: { shoppingListId: { in: rows.map((row) => row.id) }, ...OPEN_ITEM },
+          _count: { _all: true }
+        });
+    const openItemCounts = new Map(openItems.map((group) => [group.shoppingListId, group._count._all]));
+
+    return rows.map((list) => ({
       id: list.id,
       name: list.name,
       description: list.description,
+      status:
+        known ??
+        getShoppingListStatus({
+          itemCount: list._count.items,
+          openItemCount: openItemCounts.get(list.id) ?? 0
+        }),
       itemCount: list._count.items,
       createdAt: list.createdAt.toISOString(),
       updatedAt: list.updatedAt.toISOString(),
       createdByName: list.createdByUser?.name ?? null
-    };
+    }));
   }
 
   if (sortBy === "itemCount") {
@@ -182,7 +220,7 @@ async function readShoppingLists(
 
     const sliced = all.slice(offset, offset + size + 1);
     const hasMore = sliced.length > size;
-    const items = sliced.slice(0, size).map(toSummary);
+    const items = await toSummaries(sliced.slice(0, size));
     const nextCursor = hasMore
       ? encodeListCursor<OffsetCursor>({ offset: offset + size })
       : null;
@@ -211,7 +249,7 @@ async function readShoppingLists(
     });
 
     const hasMore = rows.length > size;
-    const items = rows.slice(0, size).map(toSummary);
+    const items = await toSummaries(rows.slice(0, size));
     const last = items[items.length - 1];
     const nextCursor =
       hasMore && last
@@ -252,7 +290,7 @@ async function readShoppingLists(
   });
 
   const hasMore = rows.length > size;
-  const items = rows.slice(0, size).map(toSummary);
+  const items = await toSummaries(rows.slice(0, size));
   const last = items[items.length - 1];
   const nextCursor =
     hasMore && last
@@ -280,6 +318,7 @@ export async function getShoppingListDetail(
       description: true,
       createdAt: true,
       updatedAt: true,
+      createdByUser: { select: { name: true } },
       items: {
         // The id breaks the tie of items that one save added (#808).
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -332,8 +371,13 @@ export async function getShoppingListDetail(
     id: list.id,
     name: list.name,
     description: list.description,
+    status: getShoppingListStatus({
+      itemCount: list.items.length,
+      openItemCount: list.items.filter((item) => item.purchaseOrderItems.length === 0).length
+    }),
     createdAt: list.createdAt.toISOString(),
     updatedAt: list.updatedAt.toISOString(),
+    createdByName: list.createdByUser?.name ?? null,
     items: list.items.map((item) => ({
       id: item.id,
       partId: item.partId,

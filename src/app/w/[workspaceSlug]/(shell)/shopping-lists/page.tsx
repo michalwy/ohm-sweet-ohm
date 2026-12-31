@@ -32,6 +32,8 @@ const copy = {
   deleteConfirmationBody: "This cannot be undone.",
   deleteList: "Delete list",
   noLists: "No shopping lists yet. Create one to start collecting parts to buy.",
+  noOpenLists: "No open shopping lists. Lists with every item on an order are under Ordered in the Status filter.",
+  noMatchingLists: "No shopping lists match the filters.",
   pinnedFilterLabel: "Filtered to 1 shopping list",
   clearPinnedFilter: "Show all lists",
   loadError: "Failed to load lists.",
@@ -106,6 +108,10 @@ const copy = {
   listCountSummary: "{visible} of {total} lists",
   searchLists: "Search lists",
   filterCreatedAt: "Created date",
+  status: "Status",
+  statusOpen: "Open",
+  statusOrdered: "Ordered",
+  statusAll: "All",
   multiAdd: {
     // picker step
     pickerTitle: "Add multiple items",
@@ -190,7 +196,8 @@ export default async function ShoppingListsPage({
   }
 
   const [initialPage, canWrite] = await Promise.all([
-    getShoppingLists(context.workspace.id).catch(() => undefined),
+    // What the page shows until a filter says otherwise.
+    getShoppingLists(context.workspace.id, { status: "open" }).catch(() => undefined),
     actorHasPermission(context, "shopping-lists:write")
   ]);
   // Converting items creates or extends a purchase order.

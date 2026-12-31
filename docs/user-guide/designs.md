@@ -332,7 +332,7 @@ there too. If Designs reference each other in a loop, the
 cycle is reported instead of analyzed.
 
 Next to **To acquire**, click **Create shopping list** to add these items to a new or
-existing shopping list. If a shortage could be filled by more than one matching
+existing shopping list, one that is still [open](purchasing.md#open-and-ordered-lists). If a shortage could be filled by more than one matching
 part, choose which part to add from a dropdown. Every part offered fits the whole quantity of its
 row: a part of which only some can be substituted has a row for each quantity. Only genuinely purchasable parts are
 offered, not sub-assemblies the analysis would otherwise build. Quantities default to the

@@ -172,6 +172,20 @@ describe("REST /api/v1/shopping-lists", () => {
     assert.equal(page.totalCount, 2);
     assert.equal(page.filteredCount, 1);
 
+    const statusOf = async (query: string) => {
+      const response = await listShoppingLists(
+        new Request(`${base}/shopping-lists?${query}`, { headers: bearer(readWrite) })
+      );
+
+      return response.status === 200
+        ? ((await response.json()) as { filteredCount: number }).filteredCount
+        : response.status;
+    };
+
+    assert.equal(await statusOf("status=open"), 2, "lists without items are open");
+    assert.equal(await statusOf("status=ordered"), 0);
+    assert.equal(await statusOf("status=done"), 400);
+
     const renamed = await updateShoppingList(
       jsonRequest(`${base}/shopping-lists/${list.id}`, "PATCH", readWrite, { name: "Amp v2" }),
       params({ listId: list.id })
@@ -660,6 +674,16 @@ describe("MCP shopping-list tools", () => {
       [[part.id, "7"]]
     );
 
+    const listed = async (args: Record<string, unknown>) => {
+      const answer = await client.callTool({ name: "list_shopping_lists", arguments: args });
+
+      assert.ok(!answer.isError, JSON.stringify(answer));
+
+      return (answer.structuredContent as { items: Array<{ id: string; status: string }> }).items.map(({ id, status }) => ({ id, status }));
+    };
+
+    assert.deepEqual(await listed({}), [{ id: list.id, status: "open" }]);
+
     const converted = await client.callTool({
       name: "convert_shopping_list_to_purchase_order",
       arguments: { listId: list.id, itemIds: [items[0].id], supplierId: supplier.id }
@@ -667,6 +691,14 @@ describe("MCP shopping-list tools", () => {
 
     assert.ok(!converted.isError, JSON.stringify(converted));
     assert.ok((converted.structuredContent as { purchaseOrderId: string }).purchaseOrderId);
+
+    // Its only item is on an order now (#868). Without a filter the list is still there.
+    const ordered = await client.callTool({ name: "get_shopping_list", arguments: { listId: list.id } });
+
+    assert.equal((ordered.structuredContent as { status: string }).status, "ordered");
+    assert.deepEqual(await listed({}), [{ id: list.id, status: "ordered" }]);
+    assert.deepEqual(await listed({ status: "ordered" }), [{ id: list.id, status: "ordered" }]);
+    assert.deepEqual(await listed({ status: "open" }), []);
 
     await client.close();
   });

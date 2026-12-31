@@ -39,6 +39,7 @@ const list = {
   id: "list-1",
   name: "Restock",
   description: "Before the winter",
+  status: "open" as const,
   createdAt: "2026-12-01T10:00:00.000Z",
   updatedAt: "2026-12-01T10:00:00.000Z",
   itemCount: 2,

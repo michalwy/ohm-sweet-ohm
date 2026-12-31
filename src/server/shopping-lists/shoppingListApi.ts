@@ -65,7 +65,8 @@ export const listShoppingListsImplementation = implementOperation(
       pageSize: input.pageSize,
       sortBy: input.sortBy,
       sortDirection: input.sortDir,
-      searchQuery: input.searchQuery
+      searchQuery: input.searchQuery,
+      status: input.status
     })
 );
 
