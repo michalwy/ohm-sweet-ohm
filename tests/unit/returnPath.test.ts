@@ -9,6 +9,15 @@ describe("safeReturnPath (ADR 0045 § 5)", () => {
     assert.equal(safeReturnPath("/workspaces"), "/workspaces");
   });
 
+  test("gives a path back in its short form, with one slash at its start", () => {
+    assert.equal(safeReturnPath("/w/./bench/../desk/parts"), "/w/desk/parts");
+    assert.equal(safeReturnPath("/w/bench//parts"), "/w/bench//parts");
+
+    for (const value of ["/.//bench", "/w/..//bench?view=all", "/%2e//bench", "/w/%2E%2e//bench", "/././/bench"]) {
+      assert.equal(safeReturnPath(value), null, value);
+    }
+  });
+
   test("drops anything that could leave the installation", () => {
     for (const value of [
       "https://elsewhere.example.test/",
@@ -28,7 +37,7 @@ describe("safeReturnPath (ADR 0045 § 5)", () => {
   });
 
   test("drops the sign-in pages and the API, so a sign-in cannot loop", () => {
-    for (const value of ["/sign-in", "/sign-in/start", "/sign-in/refused?error=x", "/signed-out", "/sign-up", "/api/auth/sign-out"]) {
+    for (const value of ["/sign-in", "/w/../sign-in", "/sign-in/start", "/sign-in/refused?error=x", "/signed-out", "/sign-up", "/api/auth/sign-out"]) {
       assert.equal(safeReturnPath(value), null, value);
     }
   });
