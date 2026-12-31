@@ -165,48 +165,6 @@ export function feedbackClientKey(requestHeaders: Headers): string {
 }
 
 /**
- * Reads a request body of at most `maxBytes` (#536): the size is counted while the body arrives,
- * whatever the request announced, and reading stops as soon as it is over. Null when it is over (or
- * has no body); otherwise the bytes.
- */
-export async function readBoundedBody(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
-  if (!request.body) {
-    return null;
-  }
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-
-  for (;;) {
-    const { done, value } = await reader.read();
-
-    if (done) {
-      break;
-    }
-
-    total += value.byteLength;
-
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-
-    chunks.push(value);
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  return bytes;
-}
-
-/**
  * A counter of uploads being read (#536): `tryAcquire` takes a slot when one is free and answers
  * whether it did; `release` gives it back.
  */

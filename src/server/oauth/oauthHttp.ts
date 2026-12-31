@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isExternalIdentity } from "@/server/auth/identitySource";
+import { PUBLIC_BODY_MAX_BYTES, withBoundedBody } from "@/server/boundedBody";
 import type { OAuthResult } from "@/server/oauth/oauthServer";
 
 /**
@@ -70,6 +71,17 @@ export function localAuthorizationServer<Args extends unknown[]>(
   handler: (...args: Args) => Response | Promise<Response>
 ): (...args: Args) => Promise<Response> {
   return async (...args) => (isExternalIdentity() ? notFoundResponse() : handler(...args));
+}
+
+/** The same for an address that takes a form or JSON: a body of more than 64 KB is not read. */
+export function localAuthorizationServerPost(handler: (request: Request) => Promise<Response>) {
+  return localAuthorizationServer(async (request: Request) => {
+    const read = await withBoundedBody(request, PUBLIC_BODY_MAX_BYTES);
+
+    return read
+      ? handler(read)
+      : oauthJson({ error: "invalid_request", error_description: "The body is too large." }, 413);
+  });
 }
 
 export function notFoundResponse() {

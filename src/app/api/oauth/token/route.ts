@@ -1,5 +1,12 @@
 import { exchangeOAuthToken } from "@/server/oauth/oauthServer";
-import { localAuthorizationServer, oauthJson, oauthResultResponse, preflight, readFormBody } from "@/server/oauth/oauthHttp";
+import {
+  localAuthorizationServer,
+  localAuthorizationServerPost,
+  oauthJson,
+  oauthResultResponse,
+  preflight,
+  readFormBody
+} from "@/server/oauth/oauthHttp";
 
 /** The OAuth token endpoint (#322): authorization code with PKCE, and refresh token rotation. */
 async function handlePost(request: Request) {
@@ -12,5 +19,5 @@ async function handlePost(request: Request) {
   return oauthResultResponse(await exchangeOAuthToken(form, request.headers.get("authorization")));
 }
 
-export const POST = localAuthorizationServer(handlePost);
+export const POST = localAuthorizationServerPost(handlePost);
 export const OPTIONS = localAuthorizationServer(preflight);

@@ -384,6 +384,55 @@ async function sessionCookie(userId: string) {
   return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
 }
 
+describe("how large a body a production build takes", () => {
+  test("one over the limit is answered 413, sent in pieces or announced, and the copy carries on", async () => {
+    const web = await startWeb("web for the bodies", databaseUrl);
+    const piece = Buffer.alloc(64 * 1024, 0x20);
+    const size = 512 * piece.length;
+
+    /** Sends until the answer comes: the rest of a refused body is not waited for. */
+    const send = (path: string, headers: Record<string, string>) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        const request = httpRequest(`${web.url}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: PUBLIC_URL, ...headers }
+        });
+        let sent = 0;
+        let answered = false;
+
+        request.on("response", (response) => {
+          answered = true;
+          response.resume();
+          resolve(response.statusCode);
+          request.destroy();
+        });
+        request.on("error", (error) => (answered ? undefined : reject(error)));
+
+        const more = () => {
+          while (!answered && sent < size) {
+            sent += piece.length;
+
+            if (!request.write(piece)) {
+              request.once("drain", more);
+              return;
+            }
+          }
+
+          request.end();
+        };
+
+        more();
+      });
+
+    for (const path of ["/api/auth/sign-out", "/api/oauth/token"]) {
+      assert.equal(await send(path, {}), 413, `${path}, in pieces`);
+      assert.equal(await send(path, { "content-length": String(size) }), 413, `${path}, announced`);
+    }
+
+    assert.equal((await status(`${web.url}/api/health/ready`)).code, 200);
+  });
+});
+
 describe("the workspace pages of a production build (#578)", () => {
   const connectionsName = `pages-${uniqueSuffix()}`;
   let web: Web;

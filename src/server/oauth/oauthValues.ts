@@ -253,7 +253,9 @@ export function isAcceptedResource(resource: string | null | undefined, baseUrl:
   }
 
   const urls = oauthUrls(baseUrl);
-  const trimmed = resource.replace(/\/+$/, "");
+  let end = resource.length;
+  while (resource[end - 1] === "/") end -= 1;
+  const trimmed = resource.slice(0, end);
 
   return trimmed === urls.resource || trimmed === urls.issuer;
 }

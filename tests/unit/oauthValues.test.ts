@@ -72,6 +72,8 @@ describe("OAuth values (#322)", () => {
     assert.ok(isAcceptedResource(undefined, base));
     assert.ok(isAcceptedResource("https://oso.example.com/api/mcp", base));
     assert.ok(isAcceptedResource("https://oso.example.com/api/mcp/", base));
+    assert.ok(isAcceptedResource("https://oso.example.com//", base));
+    assert.ok(!isAcceptedResource("//", base));
     assert.ok(isAcceptedResource("https://oso.example.com", base));
     assert.ok(!isAcceptedResource("https://evil.example.com/api/mcp", base));
   });

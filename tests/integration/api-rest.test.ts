@@ -11,7 +11,7 @@ import { GET as unknownEndpoint } from "../../src/app/api/v1/[...path]/route";
 import { revokeApiToken } from "../../src/server/api-tokens/apiTokens";
 import { implementOperation } from "../../src/server/api/execute";
 import { defineOperation } from "../../src/server/api/operations";
-import { restOperation } from "../../src/server/api/rest";
+import { REST_BODY_MAX_BYTES, restOperation } from "../../src/server/api/rest";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 
 const base = "http://localhost/api/v1";
@@ -204,6 +204,27 @@ describe("REST API /api/v1", () => {
 
     assert.equal(notJson.status, 400);
     assert.equal((await readError(notJson)).code, "invalid-json");
+  });
+
+  test("a body of up to 4 MiB is read; a larger one is body-too-large (413)", async () => {
+    const { workspace, owner } = await createApiTestWorkspace("rest-413");
+    const { value } = await createTestToken(owner.id, workspace.id, { access: "read-only" });
+    const send = (size: number) =>
+      getUnitForTest(
+        new Request(`${base}/units/x`, {
+          method: "POST",
+          headers: { ...bearer(value), "content-type": "application/json" },
+          body: "{}".padEnd(size)
+        })
+      );
+
+    // Read, so what is missing in it is what it is refused for.
+    assert.equal((await readError(await send(REST_BODY_MAX_BYTES))).code, "invalid-input");
+
+    const refused = await send(REST_BODY_MAX_BYTES + 1);
+
+    assert.equal(refused.status, 413);
+    assert.equal((await readError(refused)).code, "body-too-large");
   });
 
   test("an unknown path answers the JSON 404; the OpenAPI document is public", async () => {

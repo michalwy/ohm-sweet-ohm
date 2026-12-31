@@ -147,6 +147,9 @@ action is called by pages of the release before**:
   A read that brings something the page's own data does not know (a part's value of an attribute created since) asks
   `usePageRenewal().foundNewerData()` (#768).
 - No inline server actions: the key behind the ids is public (`next.config.mjs`).
+- **A route handler reads the body of a request through `src/server/boundedBody.ts`** (`/api/mcp` through
+  `mcp/requestBody.ts`), also when a library reads it in the end: Next.js limits a server action's body (1 MB), a handler
+  sets its own limit. At most 64 KB where people who are not signed in are answered too, 4 MiB in the REST API.
 
 In the browser, `useQuery` and `useMutation` bring the rest: repeated reads, a notice for a failed save that
 has no `onError`, a page that renews itself (`src/app/page-renewal.ts`). A call outside them catches its

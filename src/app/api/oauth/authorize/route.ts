@@ -1,5 +1,5 @@
 import { auth } from "@/server/auth/auth";
-import { localAuthorizationServer } from "@/server/oauth/oauthHttp";
+import { localAuthorizationServerPost } from "@/server/oauth/oauthHttp";
 import {
   decideAuthorization,
   getOAuthBaseUrl,
@@ -65,4 +65,4 @@ function redirectToConsent(base: URL, params: Record<string, string>, notice: st
   return Response.redirect(url.toString(), 303);
 }
 
-export const POST = localAuthorizationServer(handlePost);
+export const POST = localAuthorizationServerPost(handlePost);
