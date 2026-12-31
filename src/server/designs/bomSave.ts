@@ -6,17 +6,19 @@ import { createAscendingIds } from "@/server/db/ascendingIds";
 import { numericArray } from "@/server/db/numericArray";
 import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
 import {
+  isFractionTyped,
   loadMatcherAttributes,
   lockRevision,
   matcherRow,
   nextSortOrder,
   parseLineDesignators,
-  parseQuantityPerDesignator,
   resolveMatcher,
   type BomLineItemInput,
   type ResolvedMatcher
 } from "@/server/designs/bomLineItems";
 import type { MatcherOperator } from "@/server/designs/bomMatcherEvaluation";
+import { defaultParameterValues, lockParametersOfRevision } from "@/server/designs/designParameters";
+import { lineQuantitySelect, readLineQuantity, showLineQuantity } from "@/server/designs/lineQuantities";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
 import {
@@ -80,7 +82,7 @@ const lineSelect = {
   id: true,
   designators: true,
   quantity: true,
-  quantityPerDesignator: true,
+  ...lineQuantitySelect,
   notes: true,
   categoryId: true,
   pinnedPartId: true,
@@ -90,6 +92,8 @@ type StoredLine = Prisma.BomLineItemGetPayload<{ select: typeof lineSelect }>;
 
 /** What the save judges against, read under the locks. */
 type BomState = {
+  /** The default values of the design's parameters, by symbol (#826). */
+  defaults: ReturnType<typeof defaultParameterValues>;
   notes: string | null;
   lines: StoredLine[];
   /** Whether each part that a line is pinned to is divisible. */
@@ -113,9 +117,10 @@ export async function saveBom(input: SaveBomInput): Promise<{ revisionId: string
   }, LARGE_TRANSACTION_OPTIONS);
 }
 
-/** The revision, its lines and the parts they are pinned to, locked in this order and then read. */
+/** The design's parameters, the revision, its lines and the parts they are pinned to, locked in this order and then read. */
 async function lockBom(tx: Prisma.TransactionClient, input: SaveBomInput): Promise<BomState> {
   const { workspaceId, revision } = input;
+  const defaults = defaultParameterValues(await lockParametersOfRevision(tx, workspaceId, revision.id));
   if (!(await lockRevision(tx, workspaceId, revision.id))) {
     const refusals = new SaveRefusals<On>();
     refusals.add(ON_REVISION, [], "revision-not-found");
@@ -142,6 +147,7 @@ async function lockBom(tx: Prisma.TransactionClient, input: SaveBomInput): Promi
     select: { id: true }
   });
   return {
+    defaults,
     notes,
     lines,
     divisible: new Map(parts.map((part) => [part.id, part.divisible])),
@@ -172,7 +178,7 @@ const LINE_FIELD_NAMES = ["designators", "quantityPerDesignator", "spec", "notes
 
 const lineAsRead = (line: StoredLine): SeenBomLine => ({
   designators: line.designators,
-  quantityPerDesignator: line.quantityPerDesignator.toString(),
+  quantityPerDesignator: showLineQuantity(line),
   notes: line.notes,
   spec: {
     categoryId: line.categoryId,
@@ -244,10 +250,10 @@ function planLine(
           const text = set.designators ?? "";
           return { designators: text.trim(), quantity: parseLineDesignators(text).quantity };
         });
-  const quantityPerDesignator =
+  const lineQuantity =
     set.quantityPerDesignator === undefined && stored
-      ? stored.quantityPerDesignator
-      : refusals.check(place, ["quantityPerDesignator"], () => readQuantityPerDesignator(set.quantityPerDesignator));
+      ? stored
+      : refusals.check(place, ["quantityPerDesignator"], () => readLineQuantity(set.quantityPerDesignator, state.defaults));
 
   const { spec } = set;
   const matchers = spec && planMatchers(refusals, place, spec, state);
@@ -258,29 +264,25 @@ function planLine(
   // Only a divisible part is used in fractions (#418).
   if (
     isDivisible === false &&
-    quantityPerDesignator?.isInteger() === false &&
+    lineQuantity &&
+    isFractionTyped(lineQuantity) &&
     (spec !== undefined || set.quantityPerDesignator !== undefined)
   ) {
     refusals.add(place, ["quantityPerDesignator"], "fractional-quantity-not-allowed");
   }
-  if (!designators || !quantityPerDesignator) return undefined;
+  if (!designators || !lineQuantity) return undefined;
 
   return {
     designators: designators.designators,
     quantity: designators.quantity,
-    quantityPerDesignator,
+    quantityPerDesignator: lineQuantity.quantityPerDesignator,
+    quantityFormula: lineQuantity.quantityFormula,
     notes: set.notes === undefined ? (stored?.notes ?? null) : readNotes(set.notes),
     categoryId: spec ? spec.categoryId || null : (stored?.categoryId ?? null),
     pinnedPartId,
     /** Undefined to leave them as they are. */
     matchers
   };
-}
-
-function readQuantityPerDesignator(text: string | undefined) {
-  const read = parseQuantityPerDesignator(text);
-  if (read && "error" in read) throw new Error(read.error);
-  return read ?? new Prisma.Decimal(1);
 }
 
 function planMatchers(refusals: SaveRefusals<On>, place: Place, { matchers }: BomSpecInput, { attributes }: BomState) {
@@ -308,6 +310,7 @@ async function writeLines(
       SET "designators" = change.designators,
           "quantity" = change.quantity,
           "quantityPerDesignator" = change.per_designator,
+          "quantityFormula" = change.formula,
           "notes" = change.notes,
           "categoryId" = change.category_id,
           "pinnedPartId" = change.pinned_part_id,
@@ -317,10 +320,11 @@ async function writeLines(
         ${changed.map(({ designators }) => designators)}::text[],
         ${changed.map(({ quantity }) => quantity)}::int[],
         ${numericArray(changed.map(({ quantityPerDesignator }) => quantityPerDesignator))},
+        ${changed.map(({ quantityFormula }) => quantityFormula)}::text[],
         ${changed.map(({ notes }) => notes)}::text[],
         ${changed.map(({ categoryId }) => categoryId)}::text[],
         ${changed.map(({ pinnedPartId }) => pinnedPartId)}::text[]
-      ) AS change(id, designators, quantity, per_designator, notes, category_id, pinned_part_id)
+      ) AS change(id, designators, quantity, per_designator, formula, notes, category_id, pinned_part_id)
       WHERE line.id = change.id AND line."revisionId" = ${revisionId}
     `;
   }
@@ -339,6 +343,7 @@ async function writeLines(
         designators: line.designators,
         quantity: line.quantity,
         quantityPerDesignator: line.quantityPerDesignator,
+        quantityFormula: line.quantityFormula,
         notes: line.notes,
         categoryId: line.categoryId,
         pinnedPartId: line.pinnedPartId,

@@ -406,14 +406,22 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   // --- Designs and BOMs ------------------------------------------------------------------------
   list_designs: probe(() => ({})),
   get_design: probe(({ id }) => ({ designId: id("designId") })),
-  create_design: probe(({ fresh }) => ({ name: fresh("Design") })),
-  update_design: probe(({ id, fresh }) => ({ designId: id("designId"), name: fresh("Design") })),
+  create_design: probe(({ fresh }) => ({
+    name: fresh("Design"),
+    parameters: [{ name: "Length", symbol: "L", defaultValue: "1", allowedValues: ["1", "2"] }]
+  })),
+  update_design: probe(({ id, fresh }) => ({
+    designId: id("designId"),
+    name: fresh("Design"),
+    parameters: [{ id: id("parameterId"), name: fresh("Length"), symbol: "L", defaultValue: "2" }]
+  })),
   delete_design: probe(({ id }) => ({ designId: id("designId") })),
   add_design_revision: probe(({ id }) => ({ designId: id("designId") })),
   update_design_revision: probe(({ id, fresh }) => ({ revisionId: id("revisionId"), notes: fresh("notes") })),
   list_bom_line_items: probe(({ id }) => ({ revisionId: id("revisionId") })),
   create_bom_line_item: probes(
     { input: ({ id }) => ({ revisionId: id("revisionId"), designators: "C9", pinnedPartId: id("partId") }) },
+    { input: ({ id }) => ({ revisionId: id("revisionId"), designators: "W9", quantityPerDesignator: "ceil(L / 2)" }) },
     {
       input: ({ id }) => ({
         revisionId: id("revisionId"),
@@ -439,6 +447,7 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   delete_bom_line_item: probe(({ id }) => ({ lineItemId: id("bomLineId") })),
   preview_bom_line_item_matches: probes(
     { input: ({ id }) => ({ pinnedPartId: id("partId") }) },
+    { input: ({ id }) => ({ pinnedPartId: id("partId"), quantityPerDesignator: "L", revisionId: id("revisionId") }) },
     {
       input: ({ id }) => ({
         categoryId: id("categoryId"),
@@ -449,11 +458,13 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   analyze_shortage: probe(({ id }) => ({
     revisionId: id("revisionId"),
     targetQuantity: 1,
+    parameterValues: ["L=2"],
     buildId: id("startedBuildId")
   })),
   add_shortage_to_shopping_list: probe(({ id }) => ({
     revisionId: id("revisionId"),
     targetQuantity: 5,
+    parameterValues: ["L=2"],
     listId: id("listId"),
     overrides: [{ partId: id("partId"), substitutePartId: id("part2Id") }]
   })),

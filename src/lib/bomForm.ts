@@ -4,6 +4,7 @@
 import { MATCHER_OPERATOR_SYMBOLS, MATCHER_OPERATORS_BY_TYPE, type MatcherOperator } from "@/lib/bomMatcherOperators";
 import { parseDesignatorRange } from "@/lib/designators";
 import { readPlainDecimal } from "@/lib/plainDecimal";
+import { parseFormula } from "@/lib/quantityFormula";
 import {
   changedFields,
   compareText,
@@ -186,7 +187,17 @@ const readPositive = (typed: string) => {
   return amount > 0 ? amount : null;
 };
 
-/** How much of its part a line takes for one unit built, or null while something of it cannot be read. */
+/** Whether a quantity is one that is worked out from the design's parameters (#826), and not a number. */
+export const isQuantityFormula = (typed: string) => readPlainDecimal(typed) === null && parseFormula(typed) !== null;
+
+/**
+ * How many designators take how much: the formula in brackets, as it was written. For a quantity that is not
+ * one piece each.
+ */
+export const describeQuantity = (count: number, each: string) =>
+  `${count} × ${isQuantityFormula(each) ? `(${each.trim()})` : each.trim()}`;
+
+/** How much of its part a line takes for one unit built, or null for a formula and while something of it cannot be read. */
 export function quantityPerUnit({ text }: Pick<BomLine, "text">): number | null {
   const count = countDesignators(text.designators);
   const each = readPositive(text.quantityPerDesignator);
@@ -329,7 +340,12 @@ function lineProblems({ key, text, spec }: BomLine, changed: string[]): EditProb
       add("designators", (error as Error).message);
     }
   }
-  if (changed.includes("quantityPerDesignator") && !readPositive(text.quantityPerDesignator)) {
+  // Whether the design has the parameters of a formula is the server's to say.
+  if (
+    changed.includes("quantityPerDesignator") &&
+    !readPositive(text.quantityPerDesignator) &&
+    !isQuantityFormula(text.quantityPerDesignator)
+  ) {
     add("quantityPerDesignator", "invalid-quantity-per-designator");
   }
   if (changed.includes(SPEC)) {

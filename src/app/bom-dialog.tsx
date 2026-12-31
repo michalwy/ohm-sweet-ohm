@@ -23,8 +23,10 @@ import { useRecordEdit, type RecordRules } from "@/app/use-record-edit";
 import {
   addBomLine,
   countDesignators,
+  describeQuantity,
   describeSpec,
   isMatchCountCurrent,
+  isQuantityFormula,
   matcherField,
   openBomForm,
   placeBomRefusals,
@@ -254,7 +256,7 @@ function LineRow({
 }) {
   const { key, spec, stored, text } = line;
   const isCountCurrent = isMatchCountCurrent(line);
-  const matches = useBomMatches(workspaceSlug, line, !line.isRemoved && (isOpen || !isCountCurrent));
+  const matches = useBomMatches(workspaceSlug, form.stored?.revision.id, line, !line.isRemoved && (isOpen || !isCountCurrent));
   const count = isCountCurrent ? stored?.matchCount : matches?.error ? undefined : matches?.count;
 
   const ofSpec = specFields(spec);
@@ -310,10 +312,15 @@ function LineRow({
   );
 }
 
-/** How many designators the line has and, where one takes more or less than a piece, how much that is for one unit. */
+/**
+ * How many designators the line has and, where one takes more or less than a piece, how much that is for one
+ * unit. What a formula comes to depends on the values a unit is built with.
+ */
 function LineQuantity({ line }: { line: BomLine }) {
   const count = countDesignators(line.text.designators);
   const total = quantityPerUnit(line);
+  const each = line.text.quantityPerDesignator;
   if (!count) return <EmptyCell />;
-  return total === null || total === count ? <>{count}</> : <>{`${count} × ${line.text.quantityPerDesignator.trim()} = ${total}`}</>;
+  if (isQuantityFormula(each)) return <>{describeQuantity(count, each)}</>;
+  return total === null || total === count ? <>{count}</> : <>{`${describeQuantity(count, each)} = ${total}`}</>;
 }

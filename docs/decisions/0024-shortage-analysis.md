@@ -6,6 +6,9 @@
 > **Extended by [ADR 0025](0025-shortage-to-shopping-list.md).** `ProcurementItem` gained a
 > `candidates` field for shopping-list substitution (issue #166).
 
+> **Extended by [ADR 0055](0055-designs-with-parameters.md)** (#826): the analysis takes values for the design's
+> parameters, and a line whose formula comes to 0 is not in it.
+
 ## Context
 
 A Design revision has a bill of materials (ADR 0020, issue #62) and an output part

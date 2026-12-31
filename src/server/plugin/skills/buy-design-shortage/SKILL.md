@@ -14,7 +14,8 @@ purchase order for a supplier.
    analysis needs read access to designs; adding to a shopping list needs write access to shopping
    lists, and making an order write access to purchase orders.
 2. Find the design with `list_designs` and its revisions with `get_design`. Use the revision the
-   user names, else ask which one; agree on the target quantity (how many units).
+   user names, else ask which one; agree on the target quantity (how many units). When the design has
+   `parameters`, agree on their values too and pass them as `parameterValues` in steps 3 and 4.
 3. Call `analyze_shortage`. Show the user the short lines (required, available on hand, incoming,
    missing now and missing after delivery) and the list of parts to acquire. Available means only
    what is physically on hand; stock on order, and what other builds will produce, is incoming. The parts to acquire

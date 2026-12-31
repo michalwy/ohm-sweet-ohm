@@ -39,6 +39,7 @@ import {
   type DesignRevisionSummary,
   type DesignSummary
 } from "@/server/designs/designs";
+import { readParameterValues } from "@/server/designs/parameterValues";
 import { analyzeShortage } from "@/server/designs/shortageAnalysis";
 import {
   addShoppingListItems,
@@ -92,7 +93,7 @@ async function readDesign(actor: WorkspaceActor, designId: string) {
     throw new Error("design-not-found");
   }
 
-  return { ...toSummary(detail), revisions: detail.revisions.map(toRevision) };
+  return { ...toSummary(detail), parameters: detail.parameters, revisions: detail.revisions.map(toRevision) };
 }
 
 async function readRevision(actor: WorkspaceActor, revisionId: string) {
@@ -183,7 +184,8 @@ export const createDesignImplementation = implementOperation(createDesignOperati
     name: input.name,
     description: input.description,
     catalogNumber: input.catalogNumber ?? (await getNextDesignCatalogNumber(actor.workspace.id)),
-    unitId
+    unitId,
+    parameters: input.parameters
   });
 
   if (!result.ok) {
@@ -201,7 +203,8 @@ export const updateDesignImplementation = implementOperation(updateDesignOperati
       ...scope(actor),
       designId: input.designId,
       name: input.name ?? current.name,
-      description: input.description === undefined ? current.description : input.description
+      description: input.description === undefined ? current.description : input.description,
+      parameters: input.parameters
     }),
     "design-not-found"
   );
@@ -311,7 +314,8 @@ export const previewBomLineItemMatchesImplementation = implementOperation(
         categoryId: input.categoryId,
         pinnedPartId: input.pinnedPartId,
         matchers: input.matchers ?? [],
-        quantityPerDesignator: input.quantityPerDesignator ?? null
+        quantityPerDesignator: input.quantityPerDesignator ?? null,
+        revisionId: input.revisionId
       }
     });
 
@@ -330,6 +334,7 @@ export const analyzeShortageImplementation = implementOperation(
       ...scope(actor),
       revisionId: input.revisionId,
       targetQuantity: input.targetQuantity,
+      parameterValues: readParameterValues(input.parameterValues),
       buildId: input.buildId,
       canReadBuilds: actorHasPermission(actor, "builds:read")
     })
@@ -356,6 +361,7 @@ export const addShortageToShoppingListImplementation = implementOperation(
       ...scope(actor),
       revisionId: input.revisionId,
       targetQuantity: input.targetQuantity,
+      parameterValues: readParameterValues(input.parameterValues),
       buildId: input.buildId,
       canReadBuilds: actorHasPermission(actor, "builds:read")
     });

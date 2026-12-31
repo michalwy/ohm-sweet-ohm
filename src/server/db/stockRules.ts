@@ -51,6 +51,7 @@ export const STOCK_RULE_CONSTRAINTS: Readonly<Record<string, string>> = {
   BuildDesignatorAssignment_numbers_not_nan: VALUE_NOT_A_NUMBER,
   BuildLineItem_numbers_not_nan: VALUE_NOT_A_NUMBER,
   BomLineItem_numbers_not_nan: VALUE_NOT_A_NUMBER,
+  DesignParameter_numbers_not_nan: VALUE_NOT_A_NUMBER,
   PartSupplierPriceBreak_numbers_not_nan: VALUE_NOT_A_NUMBER,
   ExchangeRate_numbers_not_nan: VALUE_NOT_A_NUMBER,
   WorkspaceExchangeRate_numbers_not_nan: VALUE_NOT_A_NUMBER,

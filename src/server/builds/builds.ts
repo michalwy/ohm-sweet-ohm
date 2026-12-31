@@ -1682,12 +1682,17 @@ export async function createBuild({
           quantity: true,
           designators: true,
           quantityPerDesignator: true,
+          quantityFormula: true,
           category: { select: { id: true, name: true } }
         }
       }
     }
   });
   if (!revision) return { ok: false, error: "revision-not-found" };
+  // Never at the default values without a word (#826); a build takes values of its own with #827.
+  if (revision.lineItems.some((line) => line.quantityFormula !== null)) {
+    return { ok: false, error: "formula-build-not-supported" };
+  }
   // A revision without designators gives a build that can only be cancelled (#465).
   if (revision.lineItems.every((line) => parseDesignatorRange(line.designators).quantity === 0)) {
     return { ok: false, error: "nothing-to-assemble" };

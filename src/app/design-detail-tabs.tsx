@@ -13,7 +13,7 @@ import {
 import { Tooltip } from "@/app/floating";
 import { BomLineSpec, type BomLineSpecCopy } from "@/app/bom-line-spec";
 import { EmptyCell } from "@/app/list-table-cell";
-import { openLineSpec } from "@/lib/bomForm";
+import { describeQuantity, openLineSpec } from "@/lib/bomForm";
 import { ShortagePanel } from "@/app/shortage-panel";
 import type { PartProductionBuildItem } from "@/server/builds/builds";
 import type { BomLineItemSummary } from "@/server/designs/bomLineItems";
@@ -329,7 +329,7 @@ function BomTable({ copy, lineItems }: { copy: DesignDetailTabsCopy; lineItems: 
               <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
                 {item.quantityPerDesignator === "1"
                   ? item.quantity
-                  : `${item.quantity} × ${item.quantityPerDesignator}`}
+                  : describeQuantity(item.quantity, item.quantityPerDesignator)}
               </td>
               <td className="px-3 py-2 text-[var(--color-text-secondary)]">
                 <BomLineSpec copy={copy} spec={openLineSpec(item)} />

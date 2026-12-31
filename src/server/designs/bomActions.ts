@@ -84,6 +84,8 @@ export async function previewLineItemMatchesAction(input: {
   pinnedPartId?: string | null;
   matchers: BomMatcherInput[];
   quantityPerDesignator?: string | null;
+  /** Whose design's parameters a formula uses (#826). */
+  revisionId?: string;
 }): Promise<BomActionResult<{ count: number; parts: MatchingPart[] }>> {
   try {
     const context = await getContext(input.workspaceSlug, "designs:read");
@@ -94,7 +96,8 @@ export async function previewLineItemMatchesAction(input: {
         categoryId: input.categoryId,
         pinnedPartId: input.pinnedPartId,
         matchers: input.matchers,
-        quantityPerDesignator: input.quantityPerDesignator ?? null
+        quantityPerDesignator: input.quantityPerDesignator ?? null,
+        revisionId: input.revisionId
       }
     });
     if (!result.ok) throw new Error(result.error);

@@ -8,6 +8,7 @@ import {
   addBomLine,
   addMatcher,
   countDesignators,
+  describeQuantity,
   isMatchCountCurrent,
   matcherField,
   openBomForm,
@@ -163,6 +164,25 @@ test("how much of its part a line takes for one unit", () => {
   assert.equal(take("", "1"), null);
   assert.equal(countDesignators("R1, R5-R10"), 7);
   assert.equal(countDesignators("R1, R1"), null);
+});
+
+test("a formula stays as it was written, is never a number, and only one that can be read is saved (#826)", () => {
+  const formula = "ceil(L / 0.5) + 1";
+  const stored = { ...bom, lines: [line("a", { quantityPerDesignator: formula })] };
+  // Another field of the line is changed: the formula is not among what is sent.
+  const { input, problems } = readBomForm(setLineField(openBomForm(stored), "a", "notes", "red"));
+  assert.deepEqual(problems, []);
+  assert.deepEqual(input.lines.changed, [{ id: "a", seen: { ...seen, quantityPerDesignator: formula }, set: { notes: "red" } }]);
+
+  const type = (typed: string) => readBomForm(setLineField(open(), "a", "quantityPerDesignator", typed));
+  assert.deepEqual(type(" L + 0.02 ").input.lines.changed, [{ id: "a", seen, set: { quantityPerDesignator: "L + 0.02" } }]);
+  for (const typed of ["L +", "0,3 + L", "min(L, 2)", "0", "-1"]) {
+    assert.deepEqual(type(typed).problems.map(({ code }) => code), ["invalid-quantity-per-designator"], typed);
+  }
+
+  assert.equal(quantityPerUnit(openBomForm(stored).lines[0]!), null);
+  assert.equal(describeQuantity(4, formula), `4 × (${formula})`);
+  assert.equal(describeQuantity(4, "0.5"), "4 × 0.5");
 });
 
 describe("somebody else changed the BOM meanwhile", () => {

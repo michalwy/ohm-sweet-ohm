@@ -64,6 +64,7 @@ export type WorkspaceIds = {
   listId: string;
   listItemId: string;
   designId: string;
+  parameterId: string;
   revisionId: string;
   bomLineId: string;
   buildId: string;
@@ -382,9 +383,14 @@ export async function createIsolationSide(
     select: { id: true, items: { select: { id: true }, take: 1, orderBy: { id: "asc" } } }
   });
 
-  const design = await runAs<{ id: string; revisions: { id: string }[] }>(actor, "create_design", {
-    name: `Isolation board ${marker}`
-  });
+  const design = await runAs<{ id: string; revisions: { id: string }[]; parameters: { id: string }[] }>(
+    actor,
+    "create_design",
+    {
+      name: `Isolation board ${marker}`,
+      parameters: [{ name: `Length ${marker}`, symbol: "L", unit: "m", defaultValue: "1", minValue: "0.1", maxValue: "10" }]
+    }
+  );
   const revisionId = design.revisions[0].id;
   const bomLine = await runAs<{ id: string }>(actor, "create_bom_line_item", {
     revisionId,
@@ -527,6 +533,7 @@ export async function createIsolationSide(
       listId: list.id,
       listItemId: list.items[0].id,
       designId: design.id,
+      parameterId: design.parameters[0].id,
       revisionId,
       bomLineId: bomLine.id,
       buildId: allocating.id,
