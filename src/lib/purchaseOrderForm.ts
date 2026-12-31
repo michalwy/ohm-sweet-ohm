@@ -71,7 +71,7 @@ export type OrderForm = {
 };
 
 type NewOrder = Extract<SavePurchaseOrderInput["order"], { create: unknown }>;
-type SaveInput = {
+export type SaveInput = {
   order: { id: string; change?: { seen: SeenOrderSent; set: OrderSet } } | NewOrder;
   items: NonNullable<SavePurchaseOrderInput["items"]>;
   costs: NonNullable<SavePurchaseOrderInput["costs"]>;
@@ -622,12 +622,12 @@ function readCostFields(form: OrderForm, line: CostLine, changed: readonly CostF
   return { set, refused };
 }
 
-function seenOrder(order: PurchaseOrderDetail): SeenOrderSent {
+export function seenOrder(order: PurchaseOrderDetail): SeenOrderSent {
   const { supplierId, orderNumber, supplierOrderNumber, platform, taxRate, orderedAt, notes } = order;
   return { supplierId, orderNumber, supplierOrderNumber, platform, taxRate, orderedAt, notes };
 }
 
-function seenItem(item: PurchaseOrderItem) {
+export function seenItem(item: PurchaseOrderItem) {
   const { description, quantity, supplierSku, unitPrice, unitGrossPrice, isPricedGross } = item;
   const { lineNetValue, lineGrossValue, taxRate, notes } = item;
   return {

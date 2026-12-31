@@ -22,6 +22,7 @@ import {
   setOrderSupplier,
   type OrderForm
 } from "../../src/lib/purchaseOrderForm";
+import { readInlineEdit, type InlinePlace } from "../../src/lib/purchaseOrderInline";
 import {
   getNextOrderNumberForWorkspace,
   savePurchaseOrderForWorkspace,
@@ -394,6 +395,46 @@ describe("saving a whole purchase order (#804)", () => {
     const figures = orderFormTotals(setItemField(form, added.key, "quantity", "2"));
     assert.deepEqual([order.totalNetValue, order.totalGrossValue], [figures.net, figures.gross]);
     assert.equal((await quantities(f))[0], "2/0");
+  });
+
+  test("a value edited in the preview changes what the single call changed, and nothing else (#807)", async () => {
+    const f = await setup();
+    for (const mode of ["net", "gross"] as const) {
+      const make = async () => {
+        const order = await createPurchaseOrder({ workspaceId: f.workspaceId, supplierId: f.supplierId, currency: "PLN", taxRate: "23", priceEntryMode: mode });
+        await fill(f, order.id, mode, null);
+        return order.id;
+      };
+      const [inline, single] = [await make(), await make()];
+      const edit = async (place: InlinePlace["field"], typed: string) => {
+        const now = await read(f, inline);
+        const isOrder = place === "platform" || place === "notes" || place === "supplierOrderNumber";
+        const typedEdit = readInlineEdit(now, isOrder ? { item: null, field: place } : { item: now.items[0]!.id, field: place }, typed);
+        assert.ok(typedEdit.kind === "save", `${place} ${typed}`);
+        // No order date is edited there, the one field that the action takes in another form.
+        await save(f, typedEdit.input as Parameters<typeof save>[1]);
+      };
+      const old = async (change: Partial<Parameters<typeof updateOrderItem>[0]>) => {
+        const [first] = (await read(f, single)).items;
+        await updateOrderItem({ workspaceId: f.workspaceId, orderId: single, itemId: first!.id, quantity: first!.quantity, currency: first!.currency, notes: first!.notes, keepPrice: "line", ...change });
+      };
+      const same = async () => assert.deepEqual(await shown(f, inline), await shown(f, single), mode);
+
+      await edit("quantity", "12");
+      await old({ quantity: "12" });
+      await same();
+      await edit("unitPrice", "2.3456");
+      await old({ keepPrice: undefined, ...price(mode, "2.3456") });
+      await same();
+      await edit("lineTotal", "31.11");
+      await old({ keepPrice: undefined, ...(mode === "gross" ? { lineGrossTotal: "31.11" } : { unitPrice: "2.5925000000", lineNetTotal: "31.11" }) });
+      await same();
+      await edit("supplierSku", "SKU-9");
+      await old({ supplierSku: "SKU-9" });
+      for (const place of ["platform", "notes", "supplierOrderNumber"] as const) await edit(place, `typed ${place}`);
+      await updatePurchaseOrder({ workspaceId: f.workspaceId, orderId: single, platform: "typed platform", notes: "typed notes", supplierOrderNumber: "typed supplierOrderNumber" });
+      await same();
+    }
   });
 
   test("one bad item among many changes nothing, and every refused place is named", async () => {

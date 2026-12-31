@@ -123,6 +123,7 @@ const copy = {
   deletedToast: "Order deleted",
   orderedToast: "Order marked as ordered",
   itemUpdatedToast: "Item updated",
+  inlineLost: "What you typed was not saved. {reason}",
   priceEstimated: "Estimate",
   priceEstimatedHelp: "Taken from the shopping list's estimate. Change it if the supplier's price differs.",
   pricesEstimatedNotice: "Prices to check, taken from the shopping list's estimate: {count}. Change the ones that differ, then confirm the rest.",

@@ -129,6 +129,24 @@
   `data-reload-safe`; anything else somebody typed keeps the page from renewing itself after an update
   (`architecture.md` § *An open page outlives a release*).
 
+## A value edited where it stands
+
+A preview edits single values with **one component, `InlineEdit` (`src/app/inline-edit.tsx`, #807)**; no preview
+makes a field of its own. It takes the stored text, how it is shown, whether it can be edited, and `onSave`, which
+answers with the reason of a refusal or null.
+
+- A value that can be edited is a button: a border on hover and focus, a click or Enter opens the field. A locked
+  one is plain text, with nothing that looks editable.
+- Leaving the field or Enter saves at once, Escape brings the old value back. In a long text (`isLong`)
+  Shift+Enter starts a new line. As it was, it saves nothing.
+- **A refused text stays in the field with its reason.** It is sent again on Enter or once it is changed, not by
+  passing through. When its place goes away (another record is opened), `onLost` says the reason in a toast.
+- What each event does is `src/lib/inlineEdit.ts`, without React, so tests cover it.
+- Where the same place shows one record after another, the content needs a `key` with the record's id.
+
+What a value sends belongs to the record: for orders `src/lib/purchaseOrderInline.ts` and
+`use-purchase-order-inline-save.ts`, which save through the same call as the large dialog, one value at a time.
+
 ## A record with its lines
 
 The large dialog is shared code; purchase orders are the first to use it (#805). **A record adds its fields and
