@@ -17,6 +17,7 @@ import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { parseDecimalInput } from "@/server/numbers";
+import { isRefusal } from "@/server/recordSave";
 import { parseNumberValue } from "@/lib/quantityParsing";
 import {
   assertDay,
@@ -2123,11 +2124,6 @@ export async function addOrderItems(input: {
   });
 
   return { addedCount: input.items.length, itemIds };
-}
-
-/** Whether something thrown is a rule's refusal, which carries a code, and not a fault. */
-export function isRefusal(error: unknown): error is Error {
-  return error instanceof Error && /^[a-z0-9]+(-[a-z0-9]+)+$/.test(error.message);
 }
 
 /** The lines of a bulk add, read and checked: one that cannot be taken refuses the call. */

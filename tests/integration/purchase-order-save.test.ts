@@ -14,7 +14,6 @@ import {
   fillSupplierDefaults,
   newOrderForm,
   orderFormTotals,
-  placeRefusals,
   readOrderForm,
   setCostField,
   setItemField,
@@ -23,6 +22,7 @@ import {
   type OrderForm
 } from "../../src/lib/purchaseOrderForm";
 import { readInlineEdit, type InlinePlace } from "../../src/lib/purchaseOrderInline";
+import { placeRefusals } from "../../src/lib/recordEdit";
 import {
   getNextOrderNumberForWorkspace,
   savePurchaseOrderForWorkspace,
@@ -44,11 +44,11 @@ import {
   type PurchaseOrderDetail
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
 import {
-  OrderSaveRefusedError,
   savePurchaseOrder,
   type OrderSaveRefusal,
   type SavePurchaseOrderInput
 } from "../../src/server/purchase-orders/purchaseOrderSave";
+import { SaveRefusedError } from "../../src/server/recordSave";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
 import { runInRequest } from "./isolation/requestScope";
 import { prisma } from "./ownerPrisma";
@@ -151,7 +151,7 @@ async function refusals(run: Promise<unknown>): Promise<OrderSaveRefusal[]> {
   try {
     await run;
   } catch (error) {
-    assert.ok(error instanceof OrderSaveRefusedError, String(error));
+    assert.ok(error instanceof SaveRefusedError, String(error));
     return error.refusals;
   }
   throw new assert.AssertionError({ message: "the save was not refused" });

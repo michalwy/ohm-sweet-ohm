@@ -281,7 +281,8 @@ export async function getShoppingListDetail(
       createdAt: true,
       updatedAt: true,
       items: {
-        orderBy: { createdAt: "asc" },
+        // The id breaks the tie of items that one save added (#808).
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
           partId: true,
@@ -886,13 +887,13 @@ function joinNotes(current: string | null | undefined, added: string): string {
  * Only a divisible part is bought in fractions (#461, the owner's Q12): a fraction of a part that is
  * not is `fractional-quantity-not-allowed`.
  */
-function assertQuantityFitsPart(quantity: Prisma.Decimal, part: { divisible: boolean }) {
+export function assertQuantityFitsPart(quantity: Prisma.Decimal, part: { divisible: boolean }) {
   if (!part.divisible && !quantity.isInteger()) {
     throw new Error("fractional-quantity-not-allowed");
   }
 }
 
-function parseQuantity(rawValue: string) {
+export function parseQuantity(rawValue: string) {
   const normalized = rawValue.trim();
   if (!normalized) throw new Error("missing-required-fields");
 
@@ -917,7 +918,7 @@ function sumQtyByPartId(
   return result;
 }
 
-function normalizeOptionalText(value?: string | null) {
+export function normalizeOptionalText(value?: string | null) {
   const normalized = value?.trim();
   return normalized ? normalized : null;
 }

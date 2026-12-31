@@ -22,41 +22,29 @@ import {
 } from "@tanstack/react-query";
 
 import {
-  addShoppingListItemForWorkspace,
   convertShoppingListToOrderForWorkspace,
-  createShoppingListForWorkspace,
   deleteShoppingListForWorkspace,
   getShoppingListDetailForWorkspace,
-  getShoppingListsForWorkspace,
-  removeShoppingListItemForWorkspace,
-  updateShoppingListForWorkspace,
-  updateShoppingListItemForWorkspace
+  getShoppingListsForWorkspace
 } from "@/server/shopping-lists/shoppingListActions";
 import { getDraftPurchaseOrdersForWorkspace } from "@/server/purchase-orders/purchaseOrderActions";
 import type { DraftPurchaseOrderOption } from "@/server/purchase-orders/purchaseOrderMutations";
 import type {
   ShoppingListDetail,
-  ShoppingListItem,
   ShoppingListSummary
 } from "@/server/shopping-lists/shoppingListMutations";
 import type { ShoppingListSortBy } from "@/server/shopping-lists/shoppingListMutations";
 import type { ListPage } from "@/server/pagination";
-import { PartPickerCombobox } from "@/app/part-picker-combobox";
-import type { PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import {
   closeDialog,
   DeleteConfirmationDialog,
-  DialogActions,
   DialogBody,
   DialogFooter,
   DialogPrimaryButton,
   DialogSecondaryButton,
   DialogShell,
   ErrorBubble,
-  getFieldInputClassName,
-  LabelWithError,
-  openDialog,
-  submitForm
+  openDialog
 } from "@/app/dialog-shell";
 import { getNextToastId, ToastNotice, type ToastMessage } from "@/app/toast-notice";
 import {
@@ -67,27 +55,19 @@ import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
 import { EmptyCell } from "@/app/list-table-cell";
 import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
-import { getShoppingListDetailTabs } from "@/app/shopping-list-detail-tabs";
+import { getShoppingListDetailTabs, type ShoppingListDetailTabsCopy } from "@/app/shopping-list-detail-tabs";
+import { ShoppingListDialog, type ShoppingListDialogCopy } from "@/app/shopping-list-dialog";
+import { useShoppingListInlineSave } from "@/app/use-shopping-list-inline-save";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
-import { MultiAddToSLDialog, type MultiAddToSLCopy } from "@/app/multi-add-to-sl-dialog";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { DateDisplay } from "@/app/date-display";
 
 
-type Copy = PartLifecycleCopy & {
+type Copy = ShoppingListDetailTabsCopy & ShoppingListDialogCopy & {
   newList: string;
-  newListTitle: string;
-  editListTitle: string;
-  name: string;
-  description: string;
-  namePlaceholder: string;
-  descriptionPlaceholder: string;
-  createList: string;
-  saveChanges: string;
   edit: string;
   delete: string;
-  close: string;
   cancel: string;
   cancelDelete: string;
   confirmDelete: string;
@@ -101,29 +81,6 @@ type Copy = PartLifecycleCopy & {
   loadingMoreLists: string;
   items: string;
   itemsPlural: string;
-  listItems: string;
-  detailsTab: string;
-  loadingDetails: string;
-  addItem: string;
-  editItem: string;
-  removeItem: string;
-  removeItemConfirmBody: string;
-  part: string;
-  quantity: string;
-  noItems: string;
-  searchParts: string;
-  searchPartsPlaceholder: string;
-  loadingParts: string;
-  noMatchingParts: string;
-  orderedBadge: string;
-  alreadyOnOrder: string;
-  estimate: string;
-  estimatedTotal: string;
-  linesWithoutPrice: string;
-  oldExchangeRate: string;
-  cheaperAt: string;
-  priceFrom: string;
-  convertToOrder: string;
   convertToOrderTitle: string;
   convertToOrderBody: string;
   supplier: string;
@@ -143,38 +100,22 @@ type Copy = PartLifecycleCopy & {
   notes: string;
   notesPlaceholder: string;
   createOrder: string;
-  created: string;
-  createdBy: string;
   createdToast: string;
   updatedToast: string;
   deletedToast: string;
-  itemAddedToast: string;
   itemUpdatedToast: string;
-  itemRemovedToast: string;
-  convertedToast: string;
-  nameRequired: string;
-  quantityRequired: string;
-  partRequired: string;
+  /** `{reason}` is filled in. */
+  inlineLost: string;
   supplierRequired: string;
   invalidInput: string;
   fractionalQuantityNotAllowed: string;
   orderNumberTaken: string;
   permissionDenied: string;
-  requestFailed: string;
   configureList: string;
-  configureListTitle: string;
-  configureListBody: string;
   visibleColumns: string;
-  moveUp: string;
-  moveDown: string;
-  columnWidthPx: string;
-  sortingLabel: string;
-  clearSorting: string;
-  resetListConfiguration: string;
   listCountSummary: string;
   searchLists: string;
   filterCreatedAt: string;
-  multiAdd: MultiAddToSLCopy;
 };
 
 type ShoppingListsClientProps = {
@@ -216,28 +157,17 @@ export function ShoppingListsClient({
   const [pinnedListId, setPinnedListId] = useState<string | null>(
     initialPinnedListId ?? null
   );
-  const [listDialogMode, setListDialogMode] = useState<"create" | "edit" | null>(null);
-  const [editingList, setEditingList] = useState<ShownList | null>(null);
+  /** The list in the large dialog. */
+  const [editingList, setEditingList] = useState<ShownList | "new" | null>(null);
   const [listPendingDelete, setListPendingDelete] = useState<ShownList | null>(null);
-  const [itemDialogMode, setItemDialogMode] = useState<"create" | "edit" | null>(null);
-  const [editingItem, setEditingItem] = useState<ShoppingListItem | null>(null);
-  const [itemPendingRemove, setItemPendingRemove] = useState<ShoppingListItem | null>(null);
   const [convertDialogOpen, setConvertDialogOpen] = useState(false);
   const [selectedOrderForConvert, setSelectedOrderForConvert] = useState<string | null>(null);
   const [createPODialogOpen, setCreatePODialogOpen] = useState(false);
-  const [selectedItemIds, setSelectedItemIds] = useState<Set<string>>(new Set());
-  const [partSearchQuery, setPartSearchQuery] = useState("");
-  const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
-  const [listFormErrors, setListFormErrors] = useState<Record<string, string>>({});
-  const [itemFormErrors, setItemFormErrors] = useState<Record<string, string>>({});
+  const [tickedItemIds, setTickedItemIds] = useState<Set<string>>(new Set());
   const [convertFormErrors, setConvertFormErrors] = useState<Record<string, string>>({});
-  const [dialogFormKey, setDialogFormKey] = useState(0);
-  const [multiAddSLOpen, setMultiAddSLOpen] = useState(false);
   const [toastMessages, setToastMessages] = useState<ToastMessage[]>([]);
   const filterBarRef = useRef<FilterBarHandle>(null);
   const nextToastIdRef = useRef(0);
-  const listDialogRef = useRef<HTMLDialogElement>(null);
-  const itemDialogRef = useRef<HTMLDialogElement>(null);
   const convertDialogRef = useRef<HTMLDialogElement>(null);
   const createPODialogRef = useRef<HTMLDialogElement>(null);
 
@@ -358,30 +288,18 @@ export function ShoppingListsClient({
     enabled: Boolean(selectedListId)
   });
   const { data: listDetail, refetch: refetchDetail } = detailQuery;
+  // An item that was removed or put on an order since it was ticked is not selected any more.
+  const selectedItemIds = useMemo(
+    () =>
+      new Set(
+        (listDetail?.items ?? [])
+          .filter((item) => !item.orderedInPurchaseOrderId && tickedItemIds.has(item.id))
+          .map((item) => item.id)
+      ),
+    [listDetail, tickedItemIds]
+  );
 
   // --- Mutations ---
-
-  const createListMutation = useMutation({
-    mutationFn: createShoppingListForWorkspace,
-    onSuccess: (result) => {
-      if (!result.ok) { setListFormErrors({ submit: getErrorMsg(copy, result.error) }); return; }
-      closeListDialog();
-      addToast(copy.createdToast);
-      reloadLists();
-    }
-  });
-
-  const updateListMutation = useMutation({
-    mutationFn: updateShoppingListForWorkspace,
-    onSuccess: (result) => {
-      if (!result.ok) { setListFormErrors({ submit: getErrorMsg(copy, result.error) }); return; }
-      closeListDialog();
-      addToast(copy.updatedToast);
-      reloadLists();
-      // The panel names the list from its details when it is not on the loaded part of the page.
-      void refetchDetail();
-    }
-  });
 
   const deleteListMutation = useMutation({
     mutationFn: deleteShoppingListForWorkspace,
@@ -394,35 +312,18 @@ export function ShoppingListsClient({
     }
   });
 
-  const addItemMutation = useMutation({
-    mutationFn: addShoppingListItemForWorkspace,
-    onSuccess: (result) => {
-      if (!result.ok) { setItemFormErrors({ submit: getErrorMsg(copy, result.error) }); return; }
-      closeItemDialog();
-      addToast(copy.itemAddedToast);
-      void refetchDetail();
-      reloadLists();
-    }
-  });
-
-  const updateItemMutation = useMutation({
-    mutationFn: updateShoppingListItemForWorkspace,
-    onSuccess: (result) => {
-      if (!result.ok) { setItemFormErrors({ submit: getErrorMsg(copy, result.error) }); return; }
-      closeItemDialog();
-      addToast(copy.itemUpdatedToast);
-      void refetchDetail();
-    }
-  });
-
-  const removeItemMutation = useMutation({
-    mutationFn: removeShoppingListItemForWorkspace,
-    onSuccess: (result) => {
-      if (!result.ok) { addToast(getErrorMsg(copy, result.error)); return; }
-      setItemPendingRemove(null);
-      addToast(copy.itemRemovedToast);
-      void refetchDetail();
-      reloadLists();
+  const saveInline = useShoppingListInlineSave({
+    copy,
+    workspaceSlug,
+    getErrorMessage: (error) => getErrorMsg(copy, error),
+    readAgain: (listId) =>
+      queryClient.invalidateQueries(
+        { queryKey: ["shopping-list-detail", workspaceSlug, listId], exact: true },
+        { throwOnError: true }
+      ),
+    onSaved: ({ item }) => {
+      addToast(item === null ? copy.updatedToast : copy.itemUpdatedToast);
+      if (item === null) reloadLists();
     }
   });
 
@@ -431,7 +332,7 @@ export function ShoppingListsClient({
     onSuccess: (result) => {
       if (!result.ok) { setConvertFormErrors({ submit: getErrorMsg(copy, result.error) }); return; }
       closeConvertDialog();
-      setSelectedItemIds(new Set());
+      setTickedItemIds(new Set());
       addToast(copy.addedToOrderToast);
       void refetchDetail();
     }
@@ -448,15 +349,15 @@ export function ShoppingListsClient({
 
   // --- URL sync & panel ---
 
-  function openListDetails(list: ShoppingListSummary) {
-    setSelectedListId(list.id);
-    setSelectedItemIds(new Set());
-    writeSelectedRecordParam("selectedListId", list.id);
+  function openListDetails(listId: string) {
+    setSelectedListId(listId);
+    setTickedItemIds(new Set());
+    writeSelectedRecordParam("selectedListId", listId);
   }
 
   function closeListDetails() {
     setSelectedListId(null);
-    setSelectedItemIds(new Set());
+    setTickedItemIds(new Set());
     writeSelectedRecordParam("selectedListId", null);
   }
 
@@ -470,63 +371,10 @@ export function ShoppingListsClient({
 
   // --- Dialog helpers ---
 
-  function openCreateListDialog() {
-    setEditingList(null);
-    setListDialogMode("create");
-    setListFormErrors({});
-    setDialogFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => openDialog(listDialogRef.current));
-  }
-
-  function openEditListDialog(list: ShownList) {
-    setEditingList(list);
-    setListDialogMode("edit");
-    setListFormErrors({});
-    setDialogFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => openDialog(listDialogRef.current));
-  }
-
-  function closeListDialog() {
-    closeDialog(listDialogRef.current);
-    setListDialogMode(null);
-    setEditingList(null);
-    setListFormErrors({});
-  }
-
-  function openCreateItemDialog() {
-    setEditingItem(null);
-    setItemDialogMode("create");
-    setItemFormErrors({});
-    setSelectedPartId(null);
-    setPartSearchQuery("");
-    setDialogFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => openDialog(itemDialogRef.current));
-  }
-
-  function openEditItemDialog(item: ShoppingListItem) {
-    setEditingItem(item);
-    setItemDialogMode("edit");
-    setItemFormErrors({});
-    setSelectedPartId(item.partId);
-    setPartSearchQuery("");
-    setDialogFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => openDialog(itemDialogRef.current));
-  }
-
-  function closeItemDialog() {
-    closeDialog(itemDialogRef.current);
-    setItemDialogMode(null);
-    setEditingItem(null);
-    setItemFormErrors({});
-    setSelectedPartId(null);
-    setPartSearchQuery("");
-  }
-
   function openConvertDialog() {
     setConvertFormErrors({});
     setSelectedOrderForConvert(null);
     setConvertDialogOpen(true);
-    setDialogFormKey((k) => k + 1);
     window.requestAnimationFrame(() => openDialog(convertDialogRef.current));
   }
 
@@ -560,49 +408,6 @@ export function ShoppingListsClient({
 
   // --- Form handlers ---
 
-  function handleListSubmit(formData: FormData) {
-    const name = getString(formData, "name");
-    if (!name) { setListFormErrors({ name: copy.nameRequired }); return; }
-
-    if (listDialogMode === "create") {
-      createListMutation.mutate({ workspaceSlug, name, description: getString(formData, "description") || null });
-    } else if (editingList) {
-      updateListMutation.mutate({ workspaceSlug, listId: editingList.id, name, description: getString(formData, "description") || null });
-    }
-  }
-
-  function handleItemSubmit(formData: FormData) {
-    const quantity = getString(formData, "quantity");
-    const partId = selectedPartId ?? (editingItem?.partId ?? null);
-
-    if (!partId && itemDialogMode === "create") {
-      setItemFormErrors({ part: copy.partRequired });
-      return;
-    }
-    if (!quantity) {
-      setItemFormErrors({ quantity: copy.quantityRequired });
-      return;
-    }
-
-    if (itemDialogMode === "create" && selectedListId && partId) {
-      addItemMutation.mutate({
-        workspaceSlug,
-        listId: selectedListId,
-        partId,
-        quantity,
-        description: getString(formData, "description") || null
-      });
-    } else if (editingItem && selectedListId) {
-      updateItemMutation.mutate({
-        workspaceSlug,
-        listId: selectedListId,
-        itemId: editingItem.id,
-        quantity,
-        description: getString(formData, "description") || null
-      });
-    }
-  }
-
   function handleConvertSubmit() {
     if (selectedItemIds.size === 0) { setConvertFormErrors({ items: copy.noItemsSelected }); return; }
     if (!selectedListId) return;
@@ -617,7 +422,7 @@ export function ShoppingListsClient({
   }
 
   function toggleItems(itemIds: string[], selected: boolean) {
-    setSelectedItemIds((prev) => {
+    setTickedItemIds((prev) => {
       const next = new Set(prev);
       for (const id of itemIds) {
         if (selected) next.add(id);
@@ -699,7 +504,7 @@ export function ShoppingListsClient({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  openEditListDialog(row.original);
+                  setEditingList(row.original);
                 }}
               >
                 <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
@@ -747,21 +552,6 @@ export function ShoppingListsClient({
     getCoreRowModel: getCoreRowModel()
   });
 
-  const isMutating =
-    createListMutation.isPending ||
-    updateListMutation.isPending ||
-    addItemMutation.isPending ||
-    updateItemMutation.isPending ||
-    convertMutation.isPending;
-
-  const items = useMemo(
-    () => listDetail?.items ?? [],
-    [listDetail]
-  );
-  const existingParts = useMemo(
-    () => new Map(items.map((item) => [item.partId, item.quantity])),
-    [items]
-  );
   return (
     <>
       <ListWithDetails>
@@ -803,7 +593,7 @@ export function ShoppingListsClient({
                 className="inline-flex min-h-9 items-center rounded-md bg-[var(--color-accent)] px-4 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={!canWrite}
                 type="button"
-                onClick={openCreateListDialog}
+                onClick={() => setEditingList("new")}
               >
                 {copy.newList}
               </button>
@@ -839,7 +629,7 @@ export function ShoppingListsClient({
             loadingMoreLabel={copy.loadingMoreLists}
             emptyState={<p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.noLists}</p>}
             errorState={<p className="px-4 py-10 text-sm text-[var(--color-error)]">{copy.loadError}</p>}
-            onRowClick={openListDetails}
+            onRowClick={(list) => openListDetails(list.id)}
             openRowId={panelList?.id ?? null}
             setColumnOrder={setColumnOrder}
           />
@@ -853,7 +643,7 @@ export function ShoppingListsClient({
             mainAction={{
               label: copy.edit,
               disabled: !canWrite,
-              onSelect: () => openEditListDialog(panelList)
+              onSelect: () => setEditingList(panelList)
             }}
             menuActions={[
               {
@@ -871,14 +661,11 @@ export function ShoppingListsClient({
               detail: detailQuery,
               canWrite,
               canConvert,
-              isRemovingItem: removeItemMutation.isPending,
               selectedItemIds,
               onToggleItems: toggleItems,
               onConvert: openConvertDialog,
-              onAddItem: openCreateItemDialog,
-              onAddMultiple: () => setMultiAddSLOpen(true),
-              onEditItem: openEditItemDialog,
-              onRemoveItem: setItemPendingRemove
+              onSaveInline: saveInline,
+              onInlineLost: (reason) => addToast(copy.inlineLost.replace("{reason}", () => reason))
             })}
             title={panelList.name}
             workspaceSlug={workspaceSlug}
@@ -887,136 +674,23 @@ export function ShoppingListsClient({
         ) : null}
       </ListWithDetails>
 
-      {/* Add/edit list dialog */}
-      <DialogShell
-        ref={listDialogRef}
-        closeLabel={copy.close}
-        title={listDialogMode === "create" ? copy.newListTitle : copy.editListTitle}
-        titleId="list-dialog-title"
-        widthClassName="w-[min(32rem,calc(100vw-3rem))]"
-        onClose={closeListDialog}
-      >
-        {listDialogMode ? (
-          <form key={dialogFormKey} onSubmit={submitForm(handleListSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <DialogBody className="grid gap-4">
-              <div className="grid gap-2">
-                <LabelWithError error={listFormErrors.name} htmlFor="list-name">
-                  {copy.name}
-                </LabelWithError>
-                <input
-                  className={getFieldInputClassName(
-                    "min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]",
-                    Boolean(listFormErrors.name)
-                  )}
-                  defaultValue={editingList?.name ?? ""}
-                  id="list-name"
-                  name="name"
-                  placeholder={copy.namePlaceholder}
-                />
-              </div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="list-description">
-                  {copy.description}
-                </label>
-                <textarea
-                  className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] resize-none"
-                  defaultValue={editingList?.description ?? ""}
-                  id="list-description"
-                  name="description"
-                  placeholder={copy.descriptionPlaceholder}
-                  rows={3}
-                />
-              </div>
-            </DialogBody>
-            <DialogActions
-              actionLabel={listDialogMode === "create" ? copy.createList : copy.saveChanges}
-              disabled={isMutating}
-              error={listFormErrors.submit}
-            />
-          </form>
-        ) : null}
-      </DialogShell>
-
-      {/* Add/edit item dialog */}
-      <DialogShell
-        ref={itemDialogRef}
-        closeLabel={copy.close}
-        title={itemDialogMode === "create" ? copy.addItem : copy.editItem}
-        titleId="item-dialog-title"
-        widthClassName="w-[min(36rem,calc(100vw-3rem))]"
-        onClose={closeItemDialog}
-      >
-        {itemDialogMode ? (
-          <form key={dialogFormKey} onSubmit={submitForm(handleItemSubmit)} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <DialogBody className="grid gap-4">
-              {itemDialogMode === "create" ? (
-                <div className="grid gap-2">
-                  <LabelWithError error={itemFormErrors.part}>
-                    {copy.part}
-                  </LabelWithError>
-                  <PartPickerCombobox
-                    workspaceSlug={workspaceSlug}
-                    inputValue={partSearchQuery}
-                    selectedPartId={selectedPartId}
-                    placeholder={copy.searchPartsPlaceholder}
-                    loadingLabel={copy.loadingParts}
-                    noMatchesLabel={copy.noMatchingParts}
-                    onInputChange={(q) => {
-                      setPartSearchQuery(q);
-                      setSelectedPartId(null);
-                    }}
-                    onSelect={(part) => {
-                      setSelectedPartId(part.id);
-                      setPartSearchQuery(`${part.catalogNumber} — ${part.manufacturerName}`);
-                    }}
-                  />
-                </div>
-              ) : (
-                <div className="grid gap-1">
-                  <p className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.part}</p>
-                  <p className="text-sm text-[var(--color-text-primary)]">
-                    {editingItem?.partCatalogNumber} — {editingItem?.manufacturerName}
-                  </p>
-                </div>
-              )}
-              <div className="grid gap-2">
-                <LabelWithError error={itemFormErrors.quantity} htmlFor="item-quantity">
-                  {copy.quantity}
-                </LabelWithError>
-                <input
-                  className={getFieldInputClassName(
-                    "min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]",
-                    Boolean(itemFormErrors.quantity)
-                  )}
-                  defaultValue={editingItem?.quantity ?? ""}
-                  id="item-quantity"
-                  inputMode="decimal"
-                  name="quantity"
-                  placeholder="1"
-                  type="text"
-                />
-              </div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-[var(--color-text-secondary)]" htmlFor="item-description">
-                  {copy.description}
-                </label>
-                <textarea
-                  className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] resize-none"
-                  defaultValue={editingItem?.description ?? ""}
-                  id="item-description"
-                  name="description"
-                  rows={3}
-                />
-              </div>
-            </DialogBody>
-            <DialogActions
-              actionLabel={itemDialogMode === "create" ? copy.addItem : copy.saveChanges}
-              disabled={isMutating}
-              error={itemFormErrors.submit}
-            />
-          </form>
-        ) : null}
-      </DialogShell>
+      {editingList ? (
+        <ShoppingListDialog
+          key={editingList === "new" ? "new" : editingList.id}
+          copy={copy}
+          getErrorMessage={(error) => getErrorMsg(copy, error)}
+          list={editingList === "new" ? null : editingList}
+          workspaceSlug={workspaceSlug}
+          onClose={() => setEditingList(null)}
+          onSaved={(listId) => {
+            setEditingList(null);
+            addToast(editingList === "new" ? copy.createdToast : copy.updatedToast);
+            reloadLists();
+            if (editingList === "new") openListDetails(listId);
+            void queryClient.invalidateQueries({ queryKey: ["shopping-list-detail", workspaceSlug, listId], exact: true });
+          }}
+        />
+      ) : null}
 
       {/* Convert to order dialog */}
       <DialogShell
@@ -1089,7 +763,7 @@ export function ShoppingListsClient({
                   {copy.cancel}
                 </DialogSecondaryButton>
                 <DialogPrimaryButton
-                  disabled={isMutating || !selectedOrderForConvert}
+                  disabled={convertMutation.isPending || !selectedOrderForConvert}
                   type="button"
                   onClick={handleConvertSubmit}
                 >
@@ -1161,55 +835,12 @@ export function ShoppingListsClient({
         }}
       />
 
-      {/* Remove item confirmation */}
-      <DeleteConfirmationDialog
-        body={copy.removeItemConfirmBody}
-        cancelLabel={copy.cancelDelete}
-        closeLabel={copy.close}
-        confirmLabel={copy.confirmDelete}
-        deleteLabel={copy.removeItem}
-        isPending={removeItemMutation.isPending}
-        itemName={itemPendingRemove?.partCatalogNumber ?? ""}
-        open={Boolean(itemPendingRemove)}
-        onCancel={() => setItemPendingRemove(null)}
-        onConfirm={() => {
-          if (itemPendingRemove && selectedListId) {
-            removeItemMutation.mutate({
-              workspaceSlug,
-              listId: selectedListId,
-              itemId: itemPendingRemove.id
-            });
-          }
-        }}
-      />
-
-      {selectedListId ? (
-        <MultiAddToSLDialog
-          workspaceSlug={workspaceSlug}
-          listId={selectedListId}
-          existingParts={existingParts}
-          open={multiAddSLOpen}
-          copy={copy.multiAdd}
-          onClose={() => setMultiAddSLOpen(false)}
-          onSuccess={() => {
-            void queryClient.invalidateQueries({ queryKey: ["shopping-list-detail", workspaceSlug, selectedListId] });
-            void queryClient.invalidateQueries({ queryKey: ["shopping-lists", workspaceSlug] });
-            addToast(copy.itemAddedToast);
-          }}
-        />
-      ) : null}
-
       <ToastNotice
         messages={toastMessages}
         onDismiss={(id) => setToastMessages((msgs) => msgs.filter((m) => m.id !== id))}
       />
     </>
   );
-}
-
-function getString(formData: FormData, name: string) {
-  const v = formData.get(name);
-  return typeof v === "string" ? v.trim() : "";
 }
 
 function getErrorMsg(copy: Copy, error: string) {

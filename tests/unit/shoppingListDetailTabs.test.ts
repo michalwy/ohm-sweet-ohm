@@ -56,10 +56,9 @@ const detail = {
 const input: ShoppingListDetailTabsInput = {
   copy: {
     ...Object.fromEntries(
-      ["convertToOrder", "addItem", "editItem", "removeItem", "noItems", "loadingDetails", "requestFailed", "description", "createdBy", "estimatedTotal", "linesWithoutPrice", "cheaperAt", "orderedBadge", "listItems", "detailsTab"].map((key) => [key, key])
+      ["convertToOrder", "noItems", "quantity", "loadingDetails", "requestFailed", "description", "createdBy", "estimatedTotal", "linesWithoutPrice", "cheaperAt", "orderedBadge", "listItems", "detailsTab"].map((key) => [key, key])
     ),
     oldExchangeRate: "old rate {from} {rate} {to} {date}",
-    multiAdd: { pickerTitle: "addMultiple" },
     lifecycleBadgeLabels: keysAsCopy(),
     lifecycleStatusLabels: keysAsCopy()
   } as unknown as ShoppingListDetailTabsCopy,
@@ -67,14 +66,11 @@ const input: ShoppingListDetailTabsInput = {
   detail: loaded(detail),
   canWrite: true,
   canConvert: true,
-  isRemovingItem: false,
   selectedItemIds: new Set(),
   onToggleItems: () => {},
   onConvert: () => {},
-  onAddItem: () => {},
-  onAddMultiple: () => {},
-  onEditItem: () => {},
-  onRemoveItem: () => {}
+  onSaveInline: async () => null,
+  onInlineLost: () => {}
 };
 
 function tabHtml(id: string, change: Partial<ShoppingListDetailTabsInput> = {}) {
@@ -98,7 +94,22 @@ describe("getShoppingListDetailTabs", () => {
     for (const text of ["NE555P", "Texas Instruments", "Timer", "150", "for the bench supply", "320.00 PLN", "cheaperAt DigiKey: 300.00 PLN", "orderedBadge: #PO-118", "3 linesWithoutPrice", "old rate EUR 4.21 PLN 2026-11-01"]) {
       assert.ok(html.includes(text), text);
     }
-    assert.match(html, /addMultiple.*addItem/);
+  });
+
+  test("Items: quantity and description are edited where they stand, and nothing else changes a line", () => {
+    // Beside the links to the parts.
+    const buttons = (html: string) =>
+      [...html.matchAll(/<button[^>]*aria-label="(?!Go to)([^"]*)"/g)].map(([, label]) => label);
+
+    assert.deepEqual(buttons(tabHtml("items")), [
+      "quantity: NE555P, 150",
+      "description: NE555P, for the bench supply",
+      "quantity: LM358P, 150",
+      "description: LM358P, for the bench supply"
+    ]);
+    assert.deepEqual(buttons(tabHtml("items", { canWrite: false })), []);
+    assert.deepEqual(buttons(tabHtml("details")), ["description, Before the winter"]);
+    assert.deepEqual(buttons(tabHtml("details", { detail: loading })), []);
   });
 
   test("Items: the way to an order is there once something is selected", () => {

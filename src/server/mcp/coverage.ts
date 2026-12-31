@@ -279,6 +279,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     getAllShoppingListsForWorkspace: { tool: "list_shopping_lists" },
     createShoppingListForWorkspace: { tool: "create_shopping_list" },
     updateShoppingListForWorkspace: { tool: "update_shopping_list" },
+    saveShoppingListForWorkspace: { tool: "update_shopping_list" },
     deleteShoppingListForWorkspace: { tool: "delete_shopping_list" },
     addShoppingListItemForWorkspace: { tool: "add_shopping_list_item" },
     updateShoppingListItemForWorkspace: { tool: "update_shopping_list_item" },

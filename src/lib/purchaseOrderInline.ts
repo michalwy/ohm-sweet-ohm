@@ -4,9 +4,8 @@
 import { readPlainDecimal, subtractPlainDecimals } from "@/lib/plainDecimal";
 import { inlineLineTotalChange, inlineUnitPriceChange } from "@/lib/purchaseOrderAmounts";
 import { isOrderOpen, seenItem, seenOrder, type SaveInput } from "@/lib/purchaseOrderForm";
-import type { EditProblem } from "@/lib/recordEdit";
+import type { InlineChange } from "@/lib/recordEdit";
 import type { PurchaseOrderDetail, PurchaseOrderItem } from "@/server/purchase-orders/purchaseOrderMutations";
-import type { OrderSaveRefusal } from "@/server/purchase-orders/purchaseOrderSave";
 
 export type InlineItemField = "supplierSku" | "quantity" | "unitPrice" | "lineTotal";
 export type InlineOrderField = "supplierOrderNumber" | "platform" | "notes";
@@ -18,10 +17,7 @@ export function canEditInline(order: PurchaseOrderDetail, place: "item" | "order
   return place === "item" ? isOrderOpen(order) : order.status !== "CANCELLED";
 }
 
-export type InlineOrderEdit =
-  | { kind: "unchanged" }
-  | { kind: "refused"; problem: EditProblem }
-  | { kind: "save"; input: Pick<SaveInput, "order"> & Partial<Pick<SaveInput, "items">> };
+export type InlineOrderEdit = InlineChange<Pick<SaveInput, "order"> & Partial<Pick<SaveInput, "items">>>;
 
 /** What a typed text does to the order as it is now. */
 export function readInlineEdit(order: PurchaseOrderDetail, place: InlinePlace, typed: string): InlineOrderEdit {
@@ -70,12 +66,9 @@ const refuse = (place: InlinePlace, code: string): InlineOrderEdit => ({
   problem: { line: place.item, fields: [place.field], code }
 });
 
-/**
- * Why the save of one value was refused. When somebody else changed another value that it hangs on, such as
- * the quantity of a price, it is about the line and not about this field.
- */
-export function placeInlineRefusal({ code, fields }: OrderSaveRefusal, place: InlinePlace): EditProblem {
-  // The two prices are one value, which a save names by the first.
-  const isHere = fields.includes(place.field) || (place.field === "lineTotal" && fields.includes("unitPrice"));
-  return { line: place.item, fields: code === "changed-meanwhile" && !isHere ? [] : [place.field], code };
-}
+/** Where a refusal of its save stands: the two prices are one value, which a save names by the first. */
+export const inlineRefusalPlace = ({ item, field }: InlinePlace) => ({
+  line: item,
+  field,
+  aliases: field === "lineTotal" ? ["unitPrice"] : []
+});

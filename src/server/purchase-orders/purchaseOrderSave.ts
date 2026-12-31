@@ -8,8 +8,10 @@ import {
 } from "@/generated/prisma/client";
 import { calendarDay, ExchangeRateUnavailableError } from "@/server/currency/exchangeRates";
 import { createAscendingIds } from "@/server/db/ascendingIds";
+import { numericArray } from "@/server/db/numericArray";
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
+import { moveExpectedQuantities } from "@/server/inventory/expectedQuantities";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 import {
   assertSentPrices,
@@ -39,7 +41,6 @@ import {
   getWorkspacePrimaryCurrency,
   isOrderNumberConflict,
   isPriced,
-  isRefusal,
   itemAtRate,
   itemFieldsAsRead,
   ITEM_ORDER,
@@ -73,6 +74,15 @@ import {
   type OrderRate
 } from "@/server/purchase-orders/purchaseOrderMutations";
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
+import {
+  CHANGED_MEANWHILE,
+  findNamed,
+  SaveRefusals,
+  SaveRefusedError,
+  staleFields,
+  type SavePlace,
+  type SaveRefusal
+} from "@/server/recordSave";
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
 
 /**
@@ -143,75 +153,22 @@ export type SavePurchaseOrderInput = {
   };
 };
 
-type Place = {
-  on: "order" | "item" | "cost";
-  /**
-   * Which of the lists that were sent the item or cost stands in, and where. Not its id: a refusal repeats
-   * no identifier, not even one that was sent.
-   */
-  list?: "added" | "changed" | "removed";
-  index?: number;
-};
+type On = "order" | "item" | "cost";
+type Place = SavePlace<On>;
 
-export type OrderSaveRefusal = Place & {
-  /**
-   * The fields it is about; none when it is about the whole order, item or cost. An item's price is
-   * `unitPrice` or `lineTotal`, net or gross; a cost's is `amount`.
-   */
-  fields: string[];
-  code: string;
-  details?: Record<string, string>;
-};
+/** An item's price is refused as `unitPrice` or `lineTotal`, net or gross; a cost's as `amount`. */
+export type OrderSaveRefusal = SaveRefusal<On>;
 
-/** Everything a save was refused for, each at its place. The error's own code is the first one's. */
-export class OrderSaveRefusedError extends Error {
-  constructor(readonly refusals: OrderSaveRefusal[]) {
-    super(refusals[0]!.code);
-    this.name = "OrderSaveRefusedError";
-  }
-}
+type Refusals = SaveRefusals<On>;
 
-/** Collects refusals, so that a save names all of them and not only the first. */
-class Refusals {
-  private readonly found: OrderSaveRefusal[] = [];
-
-  add(place: Place, fields: string[], code: string, details?: Record<string, string>) {
-    this.found.push({ ...place, fields, code, ...(details ? { details } : {}) });
-  }
-
-  /** What the check gives, or undefined with its refusal noted. */
-  check<T>(place: Place, fields: string[], run: () => T): T | undefined {
-    try {
-      return run();
-    } catch (error) {
-      this.note(place, fields, error);
-      return undefined;
-    }
-  }
-
-  async checkAsync<T>(place: Place, fields: string[], run: () => Promise<T>): Promise<T | undefined> {
-    try {
-      return await run();
-    } catch (error) {
-      this.note(place, fields, error);
-      return undefined;
-    }
-  }
-
-  assertNone() {
-    if (this.found.length > 0) throw new OrderSaveRefusedError(this.found);
-  }
-
-  private note(place: Place, fields: string[], error: unknown) {
+const collectRefusals = (): Refusals =>
+  new SaveRefusals((error): Record<string, string> | undefined => {
     if (error instanceof ExchangeRateUnavailableError) {
       const { from, to, date } = error;
-      return this.add(place, fields, error.message, { from, to, date });
+      return { from, to, date };
     }
-    // Not about a place: the save as a whole is sent again.
-    if (!isRefusal(error) || error.message === CONCURRENT_CHANGE_TRY_AGAIN) throw error;
-    this.add(place, fields, error.message, error instanceof UndoRefusedError ? { ...error.details } : undefined);
-  }
-}
+    return error instanceof UndoRefusedError ? { ...error.details } : undefined;
+  });
 
 /** An order as it is stored, with everything on it; a new one before anything is. */
 type OrderState = {
@@ -250,7 +207,7 @@ export async function savePurchaseOrder(input: SavePurchaseOrderInput): Promise<
     return { orderId };
   }
 
-  const refusals = new Refusals();
+  const refusals = collectRefusals();
   const onOrder: Place = { on: "order" };
   const { create } = input.order;
   const asked = { ...create, workspaceId, createdByUserId: input.userId };
@@ -325,7 +282,7 @@ async function save(
     // A generated number is tried again with the next one; a typed one is taken.
     const typed = "create" in input.order ? input.order.create.orderNumber : input.order.change?.set.orderNumber;
     if (isOrderNumberConflict(error) && normalizeOptionalText(typed)) {
-      throw new OrderSaveRefusedError([{ on: "order", fields: ["orderNumber"], code: "duplicate-order-number" }]);
+      throw new SaveRefusedError<On>([{ on: "order", fields: ["orderNumber"], code: "duplicate-order-number" }]);
     }
     throw error;
   }
@@ -336,7 +293,7 @@ async function readOrderState(db: Prisma.TransactionClient, workspaceId: string,
     where: { id: orderId, workspaceId },
     include: { items: { orderBy: ITEM_ORDER }, additionalCosts: true }
   });
-  if (!found) throw new OrderSaveRefusedError([{ on: "order", fields: [], code: "purchase-order-not-found" }]);
+  if (!found) throw new SaveRefusedError<On>([{ on: "order", fields: [], code: "purchase-order-not-found" }]);
   const { items, additionalCosts, ...order } = found;
   return { order, items, costs: additionalCosts };
 }
@@ -369,7 +326,7 @@ type SavePlan = ReturnType<typeof planSave>;
 
 /** Reads and judges everything that was sent against the order as it is. */
 function planSave(input: SavePurchaseOrderInput, state: OrderState, parts: Parts) {
-  const refusals = new Refusals();
+  const refusals = collectRefusals();
   const received = isReceived(state.items);
 
   const header = planHeader(refusals, input, state.order, received);
@@ -426,8 +383,6 @@ function planHeader(
   };
 }
 
-const CHANGED_MEANWHILE = "changed-meanwhile";
-
 /** A price as it was typed, net or gross: the other one follows from the tax rate. */
 const priceSeen = (item: SeenItem) =>
   (item.isPricedGross
@@ -450,31 +405,6 @@ const COST_FIELDS_SEEN = {
   taxRate: (cost: SeenCost) => cost.taxRate
 };
 
-/** The fields whose value is no longer the one that was seen. */
-function staleFields<T, F extends string>(readers: Record<F, (seen: T) => unknown>, fields: F[], seen: T, now: T): F[] {
-  return fields.filter((field) => readers[field](seen) !== readers[field](now));
-}
-
-/** Notes what is named but not there, or named twice, and answers what is left to judge. */
-function findNamed<Row extends { id: string }, Named extends { id: string }>(
-  refusals: Refusals,
-  on: "item" | "cost",
-  list: "changed" | "removed",
-  rows: Row[],
-  named: Named[],
-  taken: Set<string>
-): Array<{ row: Row; named: Named; place: Place }> {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  return named.flatMap((one, index) => {
-    const place: Place = { on, list, index };
-    const row = taken.has(one.id) ? undefined : byId.get(one.id);
-    taken.add(one.id);
-    if (row) return [{ row, named: one, place }];
-    refusals.add(place, [], on === "item" ? "purchase-order-item-not-found" : "additional-cost-not-found");
-    return [];
-  });
-}
-
 function planItems(
   refusals: Refusals,
   { added = [], changed = [], removed = [] }: NonNullable<SavePurchaseOrderInput["items"]>,
@@ -490,16 +420,18 @@ function planItems(
       return true;
     }) ?? false;
   const taken = new Set<string>();
+  const find = <Named extends { id: string }>(list: "changed" | "removed", named: Named[]) =>
+    findNamed(refusals, { on: "item", list, notFound: "purchase-order-item-not-found" }, items, named, taken);
 
   return {
-    removed: findNamed(refusals, "item", "removed", items, removed, taken).flatMap(({ row, named, place }) => {
+    removed: find("removed", removed).flatMap(({ row, named, place }) => {
       if (!isOpen(place)) return [];
       const all = Object.keys(ITEM_FIELDS_SEEN) as Array<keyof typeof ITEM_FIELDS_SEEN>;
       const stale = staleFields(ITEM_FIELDS_SEEN, all, named.seen, itemFieldsAsRead(row, order));
       if (stale.length > 0) refusals.add(place, stale, CHANGED_MEANWHILE);
       return [row];
     }),
-    changed: findNamed(refusals, "item", "changed", items, changed, taken).flatMap(({ row, named, place }) => {
+    changed: find("changed", changed).flatMap(({ row, named, place }) => {
       if (!isOpen(place)) return [];
       const { set } = named;
       const sendsPrice =
@@ -608,6 +540,8 @@ function planCosts(
 ) {
   const { added = [], changed = [], removed = [] } = input.costs ?? {};
   const taken = new Set<string>();
+  const find = <Named extends { id: string }>(list: "changed" | "removed", named: Named[]) =>
+    findNamed(refusals, { on: "cost", list, notFound: "additional-cost-not-found" }, costs, named, taken);
   // What a receipt has spread stays; a cost added since can go again (#407, #714).
   const isOpen = (place: Place, isLate: boolean) =>
     isLate ||
@@ -635,14 +569,14 @@ function planCosts(
   };
 
   return {
-    removed: findNamed(refusals, "cost", "removed", costs, removed, taken).flatMap(({ row, named, place }) => {
+    removed: find("removed", removed).flatMap(({ row, named, place }) => {
       if (!isOpen(place, row.addedAfterReceiptAt !== null)) return [];
       const all = Object.keys(readers) as Array<keyof typeof readers>;
       const stale = staleFields(readers, all, named.seen, costFieldsAsRead(row));
       if (stale.length > 0) refusals.add(place, stale, CHANGED_MEANWHILE);
       return [{ row, place }];
     }),
-    changed: findNamed(refusals, "cost", "changed", costs, changed, taken).flatMap(({ row, named, place }) => {
+    changed: find("changed", changed).flatMap(({ row, named, place }) => {
       if (!isOpen(place, false)) return [];
       const { set } = named;
       const sendsAmount = set.amount !== undefined || set.grossAmount !== undefined;
@@ -713,7 +647,7 @@ type SaveRates = {
 
 /** Checks the supplier and looks up every rate the save needs. Never called inside a transaction. */
 async function resolveRates(workspaceId: string, plan: SavePlan): Promise<SaveRates> {
-  const refusals = new Refusals();
+  const refusals = collectRefusals();
   const { order, repricing, items, costs, newSupplierId } = plan;
   const onOrder: Place = { on: "order" };
 
@@ -772,7 +706,7 @@ async function resolveRates(workspaceId: string, plan: SavePlan): Promise<SaveRa
 
 /** Works the rows out that the save leaves, in the order in which the single calls would. */
 function applyPlan(state: OrderState, plan: SavePlan, planned: SavePlan, rates: SaveRates) {
-  const refusals = new Refusals();
+  const refusals = collectRefusals();
   const { order, repricing } = plan;
   const items = new Map(state.items.map((item) => [item.id, item]));
   const costs = new Map(state.costs.map((cost) => [cost.id, cost]));
@@ -854,7 +788,7 @@ async function write(
   rows: ReturnType<typeof applyPlan>
 ) {
   const { workspaceId, orderId } = scope;
-  const refusals = new Refusals();
+  const refusals = collectRefusals();
   if (plan.data) await tx.purchaseOrder.update({ where: { id: orderId }, data: plan.data });
 
   const { removed, added } = plan.items;
@@ -867,15 +801,17 @@ async function write(
   }
   // A draft's items count as planned, an ordered order's as on order (#407); a shopping list's item that
   // no order item is made from any more counts as planned again.
-  await moveQuantities(tx, workspaceId, {
-    counted: [
-      ...removed.map((item) => ({ partId: item.partId, quantity: item.quantity.negated() })),
-      ...plan.items.changed.map(({ row, edit }) => ({ partId: row.partId, quantity: edit.quantity.minus(row.quantity) })),
-      ...added
-    ],
-    isDraft: plan.order.status === "DRAFT",
-    plannedAgain: await getPlannedAgain(tx, scope.sourceIds)
-  });
+  const counted = [
+    ...removed.map((item) => ({ partId: item.partId, quantity: item.quantity.negated() })),
+    ...plan.items.changed.map(({ row, edit }) => ({ partId: row.partId, quantity: edit.quantity.minus(row.quantity) })),
+    ...added
+  ];
+  const isDraft = plan.order.status === "DRAFT";
+  const plannedAgain = await getPlannedAgain(tx, scope.sourceIds);
+  await moveExpectedQuantities(tx, workspaceId, [
+    ...counted.map(({ partId, quantity }) => ({ partId, [isDraft ? "planned" : "onOrder"]: quantity })),
+    ...[...plannedAgain].map(([partId, planned]) => ({ partId, planned }))
+  ]);
 
   // The newest first, so that each finds the averages as it left them.
   const byAge = [...plan.costs.removed].sort((a, b) => b.row.createdAt.getTime() - a.row.createdAt.getTime());
@@ -906,10 +842,6 @@ async function write(
   if (changesFigures) await recomputeOrderTotalsFromItems(tx, orderId);
 }
 
-const numbers = (values: Array<Prisma.Decimal | null>) =>
-  // Plain notation, so that PostgreSQL reads every digit of a very small or very large number.
-  Prisma.sql`${values.map((value) => value?.toFixed() ?? null)}::numeric[]`;
-
 /** Writes the items' new values in one statement, whatever their number. */
 async function updateItems(tx: Prisma.TransactionClient, orderId: string, items: PurchaseOrderItem[]) {
   if (items.length === 0) return;
@@ -934,55 +866,18 @@ async function updateItems(tx: Prisma.TransactionClient, orderId: string, items:
       ${items.map((item) => item.supplierSku)}::text[],
       ${items.map((item) => item.notes)}::text[],
       ${items.map((item) => item.priceEstimated)}::boolean[],
-      ${numbers(items.map((item) => item.quantity))},
-      ${numbers(items.map((item) => item.taxRate))},
-      ${numbers(items.map((item) => item.unitPrice))},
-      ${numbers(items.map((item) => item.unitGrossPrice))},
-      ${numbers(items.map((item) => item.lineNetValue))},
-      ${numbers(items.map((item) => item.lineGrossValue))},
-      ${numbers(items.map((item) => item.lineNetValuePrimary))},
-      ${numbers(items.map((item) => item.lineGrossValuePrimary))}
+      ${numericArray(items.map((item) => item.quantity))},
+      ${numericArray(items.map((item) => item.taxRate))},
+      ${numericArray(items.map((item) => item.unitPrice))},
+      ${numericArray(items.map((item) => item.unitGrossPrice))},
+      ${numericArray(items.map((item) => item.lineNetValue))},
+      ${numericArray(items.map((item) => item.lineGrossValue))},
+      ${numericArray(items.map((item) => item.lineNetValuePrimary))},
+      ${numericArray(items.map((item) => item.lineGrossValuePrimary))}
     ) AS change(
       id, description, "supplierSku", notes, "priceEstimated", quantity, "taxRate", "unitPrice", "unitGrossPrice",
       "lineNetValue", "lineGrossValue", "lineNetValuePrimary", "lineGrossValuePrimary"
     )
     WHERE item.id = change.id AND item."purchaseOrderId" = ${orderId}
-  `;
-}
-
-/** Moves what the parts have planned or on order in one statement, whatever their number. */
-async function moveQuantities(
-  tx: Prisma.TransactionClient,
-  workspaceId: string,
-  moves: {
-    counted: Array<{ partId: string | null; quantity: Prisma.Decimal }>;
-    isDraft: boolean;
-    plannedAgain: Map<string, Prisma.Decimal>;
-  }
-) {
-  const zero = new Prisma.Decimal(0);
-  const byPart = new Map<string, { planned: Prisma.Decimal; onOrder: Prisma.Decimal }>();
-  const move = (partId: string, planned: Prisma.Decimal, onOrder: Prisma.Decimal) => {
-    const sum = byPart.get(partId) ?? { planned: zero, onOrder: zero };
-    byPart.set(partId, { planned: sum.planned.plus(planned), onOrder: sum.onOrder.plus(onOrder) });
-  };
-  for (const { partId, quantity } of moves.counted) {
-    if (partId) move(partId, moves.isDraft ? quantity : zero, moves.isDraft ? zero : quantity);
-  }
-  for (const [partId, quantity] of moves.plannedAgain) move(partId, quantity, zero);
-  const moved = [...byPart].filter(([, sum]) => !sum.planned.isZero() || !sum.onOrder.isZero());
-  if (moved.length === 0) return;
-
-  await tx.$executeRaw`
-    UPDATE "Part" part
-    SET "plannedQty" = part."plannedQty" + change.planned,
-        "onOrderQty" = part."onOrderQty" + change."onOrder",
-        "updatedAt" = ${new Date()}
-    FROM UNNEST(
-      ${moved.map(([partId]) => partId)}::text[],
-      ${numbers(moved.map(([, sum]) => sum.planned))},
-      ${numbers(moved.map(([, sum]) => sum.onOrder))}
-    ) AS change(id, planned, "onOrder")
-    WHERE part.id = change.id AND part."workspaceId" = ${workspaceId}
   `;
 }

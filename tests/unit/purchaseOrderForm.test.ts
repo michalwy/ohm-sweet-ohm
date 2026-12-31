@@ -10,7 +10,6 @@ import {
   newOrderForm,
   openOrderForm,
   orderFormTotals,
-  placeRefusals,
   readOrderForm,
   rebaseOrderForm,
   setCostField,
@@ -24,7 +23,7 @@ import {
   type OrderForm,
   type SupplierDefaults
 } from "@/lib/purchaseOrderForm";
-import { keepLine, removeLine, withoutProblemsAt } from "@/lib/recordEdit";
+import { keepLine, placeRefusals, removeLine, withoutProblemsAt } from "@/lib/recordEdit";
 
 import { cost, draft, freeText, part, type Order } from "./purchaseOrderFixtures";
 

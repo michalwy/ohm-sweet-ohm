@@ -20,7 +20,9 @@ import {
   updateShoppingList,
   updateShoppingListItem
 } from "@/server/shopping-lists/shoppingListMutations";
+import { saveShoppingList, type ListSaveRefusal, type SaveShoppingListInput } from "@/server/shopping-lists/shoppingListSave";
 import type { ListPage } from "@/server/pagination";
+import { saveRefused, type SaveActionResult } from "@/server/recordSave";
 
 export type ShoppingListActionResult<T> =
   | { ok: true; data: T; submittedAt: number }
@@ -127,6 +129,29 @@ export async function updateShoppingListForWorkspace(input: {
     return success(null);
   } catch (error) {
     return failure(error);
+  }
+}
+
+/**
+ * Saves everything changed on a list at once, or nothing: its name, notes and items (#808). Creates it with
+ * them when it names no list.
+ */
+export async function saveShoppingListForWorkspace(input: {
+  workspaceSlug: string;
+  list: SaveShoppingListInput["list"];
+  items?: SaveShoppingListInput["items"];
+}): Promise<SaveActionResult<{ listId: string }, ListSaveRefusal["on"]>> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "shopping-lists:write");
+    const data = await saveShoppingList({
+      workspaceId: context.workspace.id,
+      userId: context.user.id,
+      list: input.list,
+      items: input.items
+    });
+    return { ok: true, data, submittedAt: Date.now() };
+  } catch (error) {
+    return saveRefused(error, "database-unavailable");
   }
 }
 

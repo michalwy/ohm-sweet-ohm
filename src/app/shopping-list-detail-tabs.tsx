@@ -2,41 +2,38 @@
 
 import { DateDisplay } from "@/app/date-display";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
-import { DetailFact, DetailTableBar, tableBarButtonClassName, type Loaded } from "@/app/detail-tab-content";
+import { DetailField, DetailFields, DetailTableBar, tableBarButtonClassName, type Loaded } from "@/app/detail-tab-content";
 import { PartLink } from "@/app/entity-links";
-import { Tooltip } from "@/app/floating";
+import { InlineEdit } from "@/app/inline-edit";
 import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
+import { ItemEstimate, ItemOrderBadge, type ShoppingListItemCellsCopy } from "@/app/shopping-list-item-cells";
+import type { SaveListInline } from "@/app/use-shopping-list-inline-save";
+import type { InlineListPlace, ListItemField } from "@/lib/shoppingListForm";
 import type {
   ShoppingListDetail,
   ShoppingListItem,
   ShoppingListSummary
 } from "@/server/shopping-lists/shoppingListMutations";
 
-// The tabs of the shopping lists' details panel (#803). The page keeps the selection and the dialogs.
+// The tabs of the shopping lists' details panel (#803). The page keeps the selection and the dialogs. An
+// item's quantity and description and the list's own description are edited where they stand (#808).
 
-export type ShoppingListDetailTabsCopy = PartLifecycleCopy & {
-  addItem: string;
+export type ShoppingListDetailTabsCopy = PartLifecycleCopy & ShoppingListItemCellsCopy & {
   alreadyOnOrder: string;
-  cheaperAt: string;
   convertToOrder: string;
   created: string;
   createdBy: string;
   description: string;
   detailsTab: string;
-  editItem: string;
   estimate: string;
   estimatedTotal: string;
   linesWithoutPrice: string;
   listItems: string;
   loadingDetails: string;
-  multiAdd: { pickerTitle: string };
   noItems: string;
   oldExchangeRate: string;
-  orderedBadge: string;
   part: string;
-  priceFrom: string;
   quantity: string;
-  removeItem: string;
   requestFailed: string;
 };
 
@@ -47,14 +44,13 @@ export type ShoppingListDetailTabsInput = {
   detail: Loaded<ShoppingListDetail | null>;
   canWrite: boolean;
   canConvert: boolean;
-  isRemovingItem: boolean;
   selectedItemIds: ReadonlySet<string>;
   onToggleItems: (itemIds: string[], selected: boolean) => void;
   onConvert: () => void;
-  onAddItem: () => void;
-  onAddMultiple: () => void;
-  onEditItem: (item: ShoppingListItem) => void;
-  onRemoveItem: (item: ShoppingListItem) => void;
+  /** Saves one value where it stands and answers why it was refused, or null. */
+  onSaveInline: SaveListInline;
+  /** A refused text went away with the panel. */
+  onInlineLost: (reason: string) => void;
 };
 
 export function getShoppingListDetailTabs(input: ShoppingListDetailTabsInput): DetailPanelTab[] {
@@ -65,63 +61,65 @@ export function getShoppingListDetailTabs(input: ShoppingListDetailTabsInput): D
       id: "items",
       label: copy.listItems,
       count: detail.isError ? undefined : detail.data?.items.length,
-      content: <ShoppingListItemsTab {...input} />
+      content: <ShoppingListItemsTab key={list.id} {...input} />
     },
     {
       id: "details",
       label: copy.detailsTab,
       content: (
-        <>
-          {list.description ? (
-            <DetailFact label={copy.description}>
-              <span className="whitespace-pre-line">{list.description}</span>
-            </DetailFact>
+        <DetailFields key={list.id}>
+          <DetailField wide label={copy.description}>
+            <InlineEdit
+              {...inlineAt(input, { item: null, field: "description" }, copy.description)}
+              isLong
+              value={(detail.data ?? list).description ?? ""}
+            />
+          </DetailField>
+          <DetailField label={copy.created}>
+            <DateDisplay value={list.createdAt} />
+          </DetailField>
+          {"createdByName" in list && list.createdByName ? (
+            <DetailField label={copy.createdBy}>{list.createdByName}</DetailField>
           ) : null}
-          <div className="flex flex-wrap gap-x-8 gap-y-2">
-            <DetailFact label={copy.created}>
-              <DateDisplay value={list.createdAt} />
-            </DetailFact>
-            {"createdByName" in list && list.createdByName ? (
-              <DetailFact label={copy.createdBy}>{list.createdByName}</DetailFact>
-            ) : null}
-          </div>
-        </>
+        </DetailFields>
       )
     }
   ];
 }
 
+/** One value that is edited where it stands. */
+function inlineAt(
+  { canWrite, detail, list, onInlineLost, onSaveInline }: ShoppingListDetailTabsInput,
+  place: InlineListPlace,
+  label: string
+) {
+  return {
+    label,
+    // It is judged against the list as it was read.
+    canEdit: canWrite && Boolean(detail.data),
+    onSave: (text: string, saveAgain: () => void) => onSaveInline(list.id, place, text, saveAgain),
+    onLost: onInlineLost
+  };
+}
+
 function ShoppingListItemsTab(input: ShoppingListDetailTabsInput) {
-  const { copy, canConvert, canWrite, selectedItemIds } = input;
+  const { copy, canConvert, selectedItemIds } = input;
   const detail = input.detail.isError ? null : input.detail.data;
 
   return (
     <>
       <DetailTableBar
         actions={
-          <>
-            {selectedItemIds.size > 0 ? (
-              <button
-                className={tableBarButtonClassName}
-                disabled={!canConvert}
-                type="button"
-                onClick={input.onConvert}
-              >
-                {copy.convertToOrder} ({selectedItemIds.size})
-              </button>
-            ) : null}
+          selectedItemIds.size > 0 ? (
             <button
               className={tableBarButtonClassName}
-              disabled={!canWrite}
+              disabled={!canConvert}
               type="button"
-              onClick={input.onAddMultiple}
+              onClick={input.onConvert}
             >
-              {copy.multiAdd.pickerTitle}
+              {copy.convertToOrder} ({selectedItemIds.size})
             </button>
-            <button className={tableBarButtonClassName} disabled={!canWrite} type="button" onClick={input.onAddItem}>
-              {copy.addItem}
-            </button>
-          </>
+          ) : null
         }
       />
       {input.detail.isError ? (
@@ -131,7 +129,7 @@ function ShoppingListItemsTab(input: ShoppingListDetailTabsInput) {
       ) : detail.items.length === 0 ? (
         <DetailMessage>{copy.noItems}</DetailMessage>
       ) : (
-        <ShoppingListItemsTable {...input} detail={detail} />
+        <ShoppingListItemsTable detail={detail} input={input} />
       )}
       {detail && detail.items.length > 0 && detail.estimatedTotal !== null ? (
         <p className="text-sm text-[var(--color-text-secondary)]">
@@ -155,16 +153,10 @@ function ShoppingListItemsTab(input: ShoppingListDetailTabsInput) {
   );
 }
 
-function ShoppingListItemsTable({
-  canWrite,
-  copy,
-  detail,
-  isRemovingItem,
-  selectedItemIds,
-  onEditItem,
-  onRemoveItem,
-  onToggleItems
-}: Omit<ShoppingListDetailTabsInput, "detail"> & { detail: ShoppingListDetail }) {
+function ShoppingListItemsTable({ input, detail }: { input: ShoppingListDetailTabsInput; detail: ShoppingListDetail }) {
+  const { copy, selectedItemIds, onToggleItems } = input;
+  const inline = (item: ShoppingListItem, field: ListItemField, label: string) =>
+    inlineAt(input, { item: item.id, field }, `${label}: ${item.partCatalogNumber}`);
   const selectableIds = detail.items.filter((item) => !item.orderedInPurchaseOrderId).map((item) => item.id);
   const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedItemIds.has(id));
 
@@ -189,7 +181,6 @@ function ShoppingListItemsTable({
             <th className="w-20 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{copy.quantity}</th>
             <th className="w-28 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{copy.estimate}</th>
             <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">{copy.description}</th>
-            <th className="w-20 px-3 py-2" />
           </tr>
         </thead>
         <tbody>
@@ -216,73 +207,20 @@ function ShoppingListItemsTable({
                     labels={copy.lifecycleStatusLabels}
                     status={item.partLifecycleStatus}
                   />
-                  {item.orderedInPurchaseOrderId ? (
-                    <span className="rounded-full bg-[var(--color-success-soft)] px-2 py-0.5 text-xs font-medium text-[var(--color-success)]">
-                      {item.orderedInPurchaseOrderNumber
-                        ? `${copy.orderedBadge}: #${item.orderedInPurchaseOrderNumber}`
-                        : item.orderedInPurchaseOrderSupplierName
-                          ? `${copy.orderedBadge} (${item.orderedInPurchaseOrderSupplierName})`
-                          : copy.orderedBadge}
-                    </span>
-                  ) : null}
+                  <ItemOrderBadge copy={copy} item={item} />
                 </div>
                 {item.partDescription ? (
                   <p className="text-xs text-[var(--color-text-muted)]">{item.partDescription}</p>
                 ) : null}
               </td>
-              <td className="w-20 px-3 py-2 text-right text-[var(--color-text-secondary)]">{item.quantity}</td>
-              <td className="w-28 px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                {item.estimateSupplierName ? (
-                  <div
-                    title={`${copy.priceFrom} ${item.estimateSupplierName}: ${item.estimateUnitPrice} ${item.estimateCurrency}${
-                      item.estimateRecordedAt ? ` (${item.estimateRecordedAt.slice(0, 10)})` : ""
-                    }`}
-                  >
-                    <span className="tabular-nums">
-                      {item.estimateLineCost ? `${item.estimateLineCost} ${detail.primaryCurrency}` : "—"}
-                    </span>
-                    <p className="text-xs text-[var(--color-text-muted)]">{item.estimateSupplierName}</p>
-                    {item.cheaperSupplierName ? (
-                      <p className="text-xs text-[var(--color-warning)]">
-                        {copy.cheaperAt} {item.cheaperSupplierName}
-                        {item.cheaperLineCost ? `: ${item.cheaperLineCost} ${detail.primaryCurrency}` : ""}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : (
-                  "—"
-                )}
+              <td className="w-20 px-3 py-2 text-[var(--color-text-secondary)]">
+                <InlineEdit {...inline(item, "quantity", copy.quantity)} align="right" inputMode="decimal" value={item.quantity} />
               </td>
-              <td className="px-3 py-2 text-[var(--color-text-secondary)]">{item.description ?? "—"}</td>
-              <td className="px-3 py-2">
-                <div className="flex justify-end gap-1">
-                  <Tooltip label={copy.editItem}>
-                    <button
-                      aria-label={copy.editItem}
-                      className="min-h-7 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
-                      disabled={!canWrite}
-                      type="button"
-                      onClick={() => onEditItem(item)}
-                    >
-                      <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                      </svg>
-                    </button>
-                  </Tooltip>
-                  <Tooltip label={copy.removeItem}>
-                    <button
-                      aria-label={copy.removeItem}
-                      className="min-h-7 rounded border border-[var(--color-error-border)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-error)] transition hover:bg-[var(--color-error-soft)] disabled:cursor-not-allowed disabled:opacity-60"
-                      disabled={!canWrite || isRemovingItem}
-                      type="button"
-                      onClick={() => onRemoveItem(item)}
-                    >
-                      <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M5.5 6h9m-7.5 0V4.75A1.75 1.75 0 0 1 8.75 3h2.5A1.75 1.75 0 0 1 13 4.75V6m-6.5 0 .6 9.1A1.75 1.75 0 0 0 8.84 16.75h2.32a1.75 1.75 0 0 0 1.74-1.65L13.5 6M8.75 8.5v5m2.5-5v5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                      </svg>
-                    </button>
-                  </Tooltip>
-                </div>
+              <td className="w-28 px-3 py-2 text-right text-[var(--color-text-secondary)]">
+                <ItemEstimate copy={copy} item={item} primaryCurrency={detail.primaryCurrency} />
+              </td>
+              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
+                <InlineEdit {...inline(item, "description", copy.description)} value={item.description ?? ""} />
               </td>
             </tr>
           ))}

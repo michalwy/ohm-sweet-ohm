@@ -10,9 +10,9 @@ import { keysAsCopy } from "./renderDetailTab";
 
 import { LineEditRow, LineTextCell } from "@/app/line-edit-table";
 import { PurchaseOrderDialog, type PurchaseOrderDialogCopy } from "@/app/purchase-order-dialog";
-import { describeOrderProblem, problemsLeft } from "@/app/purchase-order-problems";
-import { openOrderForm, setOrderField } from "@/lib/purchaseOrderForm";
-import type { EditProblem } from "@/lib/recordEdit";
+import { describeOrderProblem } from "@/app/purchase-order-problems";
+import { openOrderForm, setOrderField, storedText } from "@/lib/purchaseOrderForm";
+import { problemsLeft, type EditProblem } from "@/lib/recordEdit";
 
 const copy = keysAsCopy<PurchaseOrderDialogCopy>(["multiAdd"]);
 const nothing = () => {};
@@ -176,16 +176,16 @@ describe("a line that was refused", () => {
 
 describe("the words of a refusal", () => {
   const form = openOrderForm(draft, "PLN");
-  const say = (problem: Partial<EditProblem>, isCost = false) =>
+  const say = (problem: Partial<EditProblem>) =>
     describeOrderProblem(
       { line: null, fields: [], code: "", ...problem },
-      { copy, form, isCost, getErrorMessage: (code) => `page: ${code}` }
+      { copy, form, getErrorMessage: (code) => `page: ${code}` }
     );
 
   test("what each field needs", () => {
     assert.equal(say({ code: "missing-required-fields", fields: ["description"] }), "descriptionRequired");
     assert.equal(say({ code: "missing-required-fields", fields: ["quantity"] }), "quantityRequired");
-    assert.equal(say({ code: "missing-required-fields", fields: ["label"] }, true), "labelRequired");
+    assert.equal(say({ code: "missing-required-fields", fields: ["label"] }), "labelRequired");
     assert.equal(say({ code: "invalid-item-price", fields: ["lineTotal"] }), "lineTotalInvalid");
     assert.equal(say({ code: "duplicate-order-number", fields: ["orderNumber"] }), "page: duplicate-order-number");
   });
@@ -204,6 +204,10 @@ describe("the words of a refusal", () => {
       { line: "item-9", fields: ["quantity"], code: "changed-meanwhile" },
       { line: "item-1", fields: ["quantity"], code: "fractional-quantity-not-allowed" }
     ];
-    assert.deepEqual(problemsLeft(now, problems), [{ line: null, fields: ["notes"], code: "changed-meanwhile" }, problems[2]]);
+    const left = problemsLeft(problems, {
+      lines: [...now.items, ...now.costs],
+      storedText: (line, field) => storedText(now, line, field)
+    });
+    assert.deepEqual(left, [{ line: null, fields: ["notes"], code: "changed-meanwhile" }, problems[2]]);
   });
 });

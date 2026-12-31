@@ -103,6 +103,7 @@ const ADMIN_REFUSAL = { "not-instance-admin": "the first person is no instance a
 /** A probe reads nothing first, so it cannot say what the person saw. */
 const NOTHING_SEEN = {} as never;
 const savePurchaseOrder = purchaseOrderActions.savePurchaseOrderForWorkspace;
+const saveShoppingList = shoppingListActions.saveShoppingListForWorkspace;
 
 const SIGN_IN =
   "Signs a person in, up or out: acts on no workspace and names none (registration.test.ts and account-soft-delete.test.ts cover it).";
@@ -1121,6 +1122,31 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
       shoppingListActions.updateShoppingListForWorkspace,
       ({ id, fresh }, workspaceSlug) => [{ workspaceSlug, listId: id("listId"), name: fresh("List") }]
     ),
+    saveShoppingListForWorkspace: {
+      probes: (
+        [
+          // An empty `set` changes nothing that the person would have had to see first.
+          ({ id }) => ({
+            list: { id: id("listId") },
+            items: {
+              added: [{ partId: id("partId"), quantity: "1" }],
+              changed: [{ id: id("listItemId"), seen: NOTHING_SEEN, set: {} }]
+            }
+          }),
+          ({ id }) => ({
+            list: { id: id("listId") },
+            items: { removed: [{ id: id("listItemId"), seen: NOTHING_SEEN }] }
+          }),
+          ({ id, fresh }) => ({
+            list: { create: { name: fresh("List") } },
+            items: { added: [{ partId: id("partId"), quantity: "1" }] }
+          })
+        ] satisfies Array<(context: ProbeContext) => Omit<Parameters<typeof saveShoppingList>[0], "workspaceSlug">>
+      ).map((input) => ({
+        action: saveShoppingList,
+        args: (context: ProbeContext, workspaceSlug: string) => [{ workspaceSlug, ...input(context) }]
+      }))
+    },
     deleteShoppingListForWorkspace: probe(
       shoppingListActions.deleteShoppingListForWorkspace,
       ({ id }, workspaceSlug) => [{ workspaceSlug, listId: id("listId") }]
