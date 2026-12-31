@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { analyzeShortageAction } from "@/server/designs/bomActions";
@@ -17,12 +17,16 @@ import {
   DialogSecondaryButton,
   DialogShell,
   closeDialog,
+  largeDialogHeightClassName,
+  largeDialogWidthClassName,
   openDialog
 } from "@/app/dialog-shell";
 import { Tooltip } from "@/app/floating";
+import { EmptyCell } from "@/app/list-table-cell";
 import { DetailedRefusal, describeRefusal } from "@/app/parameter-problems";
 import { describeRefusedValues, ParameterValueBar } from "@/app/parameter-value-fields";
 import { ShortageToShoppingListDialog } from "@/app/shortage-to-sl-dialog";
+import { MATCHER_OPERATOR_SYMBOLS } from "@/lib/bomMatcherOperators";
 import { readTypedValues, type TypedParameterValues } from "@/lib/designParameterValues";
 import type { DesignParameterSummary } from "@/server/designs/designParameters";
 
@@ -98,7 +102,11 @@ export type ShortagePanelCopy = {
   allInStock: string;
   allInStockViaProduction: string;
   lineShortagesHeading: string;
+  /** Beside the heading: how many of the lines on-hand stock does not cover. */
+  linesShort: string;
   designators: string;
+  /** What a line asks for: its pinned part, or its category and conditions. */
+  part: string;
   required: string;
   available: string;
   incoming: string;
@@ -144,7 +152,9 @@ export const DEFAULT_SHORTAGE_COPY: ShortagePanelCopy = {
   allInStock: "All components can be fulfilled from available stock.",
   allInStockViaProduction: "All components can be fulfilled once incoming stock (on order or from another build) arrives, but not from stock on hand yet.",
   lineShortagesHeading: "Line shortages",
+  linesShort: "{short} of {total} short now",
   designators: "Designators",
+  part: "Part",
   required: "Required",
   available: "Available",
   incoming: "Incoming",
@@ -271,7 +281,149 @@ export type SubBuildPrefill = {
   parameterValues: string[];
 };
 
-function ShortageResults({
+/** What a line asks for, with the values the analysis is made with; empty when it asks for nothing. */
+export function describeShortageLine(
+  line: Pick<LineShortage, "categoryName" | "matchers" | "pinnedPartCatalogNumber">
+): string {
+  if (line.pinnedPartCatalogNumber) return line.pinnedPartCatalogNumber;
+  return [
+    ...(line.categoryName ? [line.categoryName] : []),
+    ...line.matchers.map(
+      (matcher) => `${matcher.attributeName} ${MATCHER_OPERATOR_SYMBOLS[matcher.operator]} ${matcher.displayValue ?? ""}`
+    )
+  ].join(" · ");
+}
+
+/** Whether a line is short also after delivery, waits for incoming stock only, or is covered from stock on hand. */
+export function getShortageTone(
+  line: Pick<LineShortage, "gapQty" | "gapAfterIncomingQty" | "matchCount">
+): "short" | "waiting" | "covered" {
+  if (line.gapAfterIncomingQty > 0 || line.matchCount === 0) return "short";
+  return line.gapQty > 0 ? "waiting" : "covered";
+}
+
+/** The mark at the start of a row, by its tone. A shadow, so that it moves nothing. */
+const ROW_MARK_CLASS = {
+  short: "shadow-[inset_3px_0_0_var(--color-error)]",
+  waiting: "shadow-[inset_3px_0_0_var(--color-warning)]",
+  covered: ""
+};
+
+const badgeClassName = "whitespace-nowrap rounded px-1.5 py-0.5 text-xs";
+const warningBadgeClassName = `${badgeClassName} bg-[var(--color-warning-soft)] text-[var(--color-warning)]`;
+
+/** A quantity of a line. Zero is said quietly, what is missing loudly. */
+function QuantityCell({ value, missing }: { value: number; missing?: "error" | "warning" }) {
+  const toneClassName =
+    value <= 0
+      ? "text-[var(--color-text-placeholder)]"
+      : missing === "error"
+        ? "font-semibold text-[var(--color-error)]"
+        : missing === "warning"
+          ? "font-semibold text-[var(--color-warning)]"
+          : "text-[var(--color-text-primary)]";
+  return <td className={`px-3 py-2 text-right tabular-nums ${toneClassName}`}>{formatQty(value)}</td>;
+}
+
+function ShortageLineRow({
+  copy,
+  line,
+  workspaceSlug,
+  onCreateSubBuild
+}: {
+  copy: ShortagePanelCopy;
+  line: LineShortage;
+  workspaceSlug: string;
+  onCreateSubBuild?: (prefill: SubBuildPrefill) => void;
+}) {
+  const tone = getShortageTone(line);
+  const unmatched = line.matchCount === 0;
+  const hasPartsLink = Boolean(line.pinnedPartId ?? line.categoryId) || line.matchers.length > 0;
+  const { sourcingDesignId, sourcingDesignName, sourcingLatestRevisionId } = line;
+  const flag = line.pinnedPartArchived ? copy.pinnedPartArchived : unmatched ? copy.noMatches : null;
+  const source = !unmatched && sourcingDesignName;
+
+  return (
+    <tr className="group border-b border-[var(--color-border)] align-top">
+      <td className={`px-3 py-2 font-mono text-[var(--color-text-primary)] ${ROW_MARK_CLASS[tone]}`}>
+        <div className="w-max max-w-48 [overflow-wrap:anywhere]">
+          {/* A line breaks after a comma, never inside a range. */}
+          {line.designators.split(/(?<=,)/).map((range, index) => (
+            <Fragment key={index}>
+              <wbr />
+              <span className="inline-block">{range.trim()}</span>
+            </Fragment>
+          ))}
+        </div>
+      </td>
+      <td className="min-w-48 px-3 py-2 text-[var(--color-text-secondary)]">
+        <div className="flex items-center gap-1">
+          <span className={`min-w-0 [overflow-wrap:anywhere] ${line.pinnedPartCatalogNumber ? "font-mono" : ""}`}>
+            {describeShortageLine(line) || <EmptyCell />}
+          </span>
+          {hasPartsLink && (
+            <Tooltip label={copy.viewMatchingParts}>
+              <a
+                href={buildPartsListUrl(workspaceSlug, line)}
+                aria-label={copy.viewMatchingParts}
+                className="opacity-0 group-hover:opacity-100 transition-opacity text-[var(--color-text-muted)] hover:text-[var(--color-accent)] focus:opacity-100 focus:outline-none"
+              >
+                <svg
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  <path d="M11 3a1 1 0 1 0 0 2h2.586l-6.293 6.293a1 1 0 1 0 1.414 1.414L15 6.414V9a1 1 0 1 0 2 0V4a1 1 0 0 0-1-1h-5Z" />
+                  <path d="M5 5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-3a1 1 0 1 0-2 0v3H5V7h3a1 1 0 0 0 0-2H5Z" />
+                </svg>
+              </a>
+            </Tooltip>
+          )}
+        </div>
+        {(flag || source) && (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            {flag && <span className={warningBadgeClassName}>{flag}</span>}
+            {source && (
+              <span className={`${badgeClassName} bg-[var(--color-accent-soft)] text-[var(--color-accent)]`}>
+                {[copy.viaSubDesign, sourcingDesignName, ...line.sourcingParameterValues].join(" ")}
+              </span>
+            )}
+            {source && onCreateSubBuild && sourcingDesignId && sourcingLatestRevisionId && line.gapAfterIncomingQty > 0 && (
+              <button
+                type="button"
+                className="whitespace-nowrap rounded border border-[var(--color-accent)] px-1.5 py-0.5 text-xs text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
+                onClick={() =>
+                  onCreateSubBuild({
+                    designId: sourcingDesignId,
+                    revisionId: sourcingLatestRevisionId,
+                    targetQuantity: line.gapAfterIncomingQty,
+                    parameterValues: line.sourcingParameterValues
+                  })
+                }
+              >
+                {copy.createSubBuild}
+              </button>
+            )}
+          </div>
+        )}
+        {line.heldByOtherBuilds.length > 0 && (
+          <p className="mt-1 text-xs text-[var(--color-text-muted)]">
+            {copy.heldByOtherBuilds} {line.heldByOtherBuilds.map((holder) => formatHolder(copy, holder)).join(", ")}
+          </p>
+        )}
+      </td>
+      <QuantityCell value={line.requiredQty} />
+      <QuantityCell value={line.availableQty} />
+      <QuantityCell value={line.incomingQty} />
+      <QuantityCell value={line.gapQty} missing={tone === "short" ? "error" : "warning"} />
+      <QuantityCell value={line.gapAfterIncomingQty} missing="error" />
+    </tr>
+  );
+}
+
+export function ShortageResults({
   data,
   copy,
   workspaceSlug,
@@ -303,169 +455,95 @@ function ShortageResults({
         </div>
       )}
 
-      <div className="grid gap-1.5">
-        <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-          {copy.lineShortagesHeading}
-        </p>
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-              <th className="px-3 py-2 text-left">{copy.designators}</th>
-              <th className="px-3 py-2 text-right">{copy.required}</th>
-              <th className="px-3 py-2 text-right">{copy.available}</th>
-              <th className="px-3 py-2 text-right">{copy.incoming}</th>
-              <th className="px-3 py-2 text-right">{copy.gap}</th>
-              <th className="px-3 py-2 text-right">{copy.gapAfterIncoming}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.lines.map((line) => {
-              const shortNow = line.gapQty > 0;
-              const shortAfterIncoming = line.gapAfterIncomingQty > 0;
-              const unmatched = line.matchCount === 0;
-              const hasPartsLink = Boolean(line.pinnedPartId ?? line.categoryId) || line.matchers.length > 0;
-              return (
-                <tr key={line.lineItemId} className="group border-b border-[var(--color-border)]">
-                  <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
-                    <span className="inline-flex items-center gap-1">
-                      <span>{line.designators}</span>
-                      {hasPartsLink && (
-                        <Tooltip label={copy.viewMatchingParts}>
-                          <a
-                            href={buildPartsListUrl(workspaceSlug, line)}
-                            aria-label={copy.viewMatchingParts}
-                            className="opacity-0 group-hover:opacity-100 transition-opacity text-[var(--color-text-muted)] hover:text-[var(--color-accent)] focus:opacity-100 focus:outline-none"
-                          >
-                            <svg
-                              aria-hidden="true"
-                              className="h-3.5 w-3.5"
-                              viewBox="0 0 20 20"
-                              fill="currentColor"
-                              xmlns="http://www.w3.org/2000/svg"
-                            >
-                              <path d="M11 3a1 1 0 1 0 0 2h2.586l-6.293 6.293a1 1 0 1 0 1.414 1.414L15 6.414V9a1 1 0 1 0 2 0V4a1 1 0 0 0-1-1h-5Z" />
-                              <path d="M5 5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-3a1 1 0 1 0-2 0v3H5V7h3a1 1 0 0 0 0-2H5Z" />
-                            </svg>
-                          </a>
-                        </Tooltip>
-                      )}
-                    </span>
-                    {line.pinnedPartArchived ? (
-                      <span className="ml-2 rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
-                        {copy.pinnedPartArchived}
-                      </span>
-                    ) : unmatched ? (
-                      <span className="ml-2 rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
-                        {copy.noMatches}
-                      </span>
-                    ) : null}
-                    {line.heldByOtherBuilds.length > 0 && (
-                      <p className="mt-0.5 font-sans text-xs text-[var(--color-text-muted)]">
-                        {copy.heldByOtherBuilds}{" "}
-                        {line.heldByOtherBuilds.map((holder) => formatHolder(copy, holder)).join(", ")}
-                      </p>
-                    )}
-                    {!unmatched && line.sourcingDesignName && (
-                      <span className="ml-2 inline-flex items-center gap-1.5">
-                        <span className="rounded bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-xs text-[var(--color-accent)]">
-                          {[copy.viaSubDesign, line.sourcingDesignName, ...line.sourcingParameterValues].join(" ")}
-                        </span>
-                        {onCreateSubBuild && line.sourcingDesignId && line.sourcingLatestRevisionId && line.gapAfterIncomingQty > 0 && (
-                          <button
-                            type="button"
-                            className="rounded border border-[var(--color-accent)] px-1.5 py-0.5 text-xs text-[var(--color-accent)] hover:bg-[var(--color-accent-soft)]"
-                            onClick={() =>
-                              onCreateSubBuild({
-                                designId: line.sourcingDesignId!,
-                                revisionId: line.sourcingLatestRevisionId!,
-                                targetQuantity: line.gapAfterIncomingQty,
-                                parameterValues: line.sourcingParameterValues
-                              })
-                            }
-                          >
-                            {copy.createSubBuild}
-                          </button>
-                        )}
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                    {formatQty(line.requiredQty)}
-                  </td>
-                  <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                    {formatQty(line.availableQty)}
-                  </td>
-                  <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                    {formatQty(line.incomingQty)}
-                  </td>
-                  <td
-                    className={`px-3 py-2 text-right font-medium ${
-                      shortNow
-                        ? shortAfterIncoming
-                          ? "text-[var(--color-error)]"
-                          : "text-[var(--color-warning)]"
-                        : "text-[var(--color-text-secondary)]"
-                    }`}
-                  >
-                    {formatQty(line.gapQty)}
-                  </td>
-                  <td
-                    className={`px-3 py-2 text-right font-medium ${
-                      shortAfterIncoming ? "text-[var(--color-error)]" : "text-[var(--color-text-secondary)]"
-                    }`}
-                  >
-                    {formatQty(line.gapAfterIncomingQty)}
-                  </td>
+      {/* Side by side where both fit, so that a wide window shows what to buy without scrolling (#863). */}
+      <div className="@container">
+        <div
+          className={`grid items-start gap-6 ${
+            data.procurement.length > 0 ? "@min-[92rem]:grid-cols-[minmax(0,1fr)_34rem]" : ""
+          }`}
+        >
+          <div className="grid gap-1.5">
+            <div className="flex items-center justify-between gap-3 @min-[92rem]:min-h-9">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                {copy.lineShortagesHeading}
+              </p>
+              <p className="text-xs text-[var(--color-text-muted)]">
+                {copy.linesShort
+                  .replace("{short}", String(data.lines.filter((line) => getShortageTone(line) !== "covered").length))
+                  .replace("{total}", String(data.lines.length))}
+              </p>
+            </div>
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[var(--color-border)] align-bottom text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                  <th className="px-3 py-2 text-left">{copy.designators}</th>
+                  <th className="w-full px-3 py-2 text-left">{copy.part}</th>
+                  <th className="px-3 py-2 text-right">{copy.required}</th>
+                  <th className="px-3 py-2 text-right">{copy.available}</th>
+                  <th className="px-3 py-2 text-right">{copy.incoming}</th>
+                  <th className="min-w-24 px-3 py-2 text-right">{copy.gap}</th>
+                  <th className="min-w-32 px-3 py-2 text-right">{copy.gapAfterIncoming}</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {data.procurement.length > 0 && (
-        <div className="grid gap-1.5">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-              {copy.procurementHeading}
-            </p>
-            {canWriteShoppingLists && (
-              <DialogSecondaryButton type="button" onClick={() => setCreateSlDialogOpen(true)}>
-                {copy.createShoppingListFromShortage}
-              </DialogSecondaryButton>
-            )}
+              </thead>
+              <tbody>
+                {data.lines.map((line) => (
+                  <ShortageLineRow
+                    key={line.lineItemId}
+                    copy={copy}
+                    line={line}
+                    workspaceSlug={workspaceSlug}
+                    onCreateSubBuild={onCreateSubBuild}
+                  />
+                ))}
+              </tbody>
+            </table>
           </div>
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-                <th className="px-3 py-2 text-left">{copy.catalogNumber}</th>
-                <th className="px-3 py-2 text-left">{copy.manufacturer}</th>
-                <th className="px-3 py-2 text-right">{copy.shortageQty}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.procurement.map((item) => (
-                <tr key={item.id} className="border-b border-[var(--color-border)]">
-                  <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
-                    {item.catalogNumber}
-                    {data.procurement.some((other) => other.partId === item.partId && other.id !== item.id) && (
-                      <p className="mt-0.5 font-sans text-xs text-[var(--color-text-muted)]">
-                        {formatSubstitutes(copy, item)}
-                      </p>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                    {item.manufacturerName}
-                  </td>
-                  <td className="px-3 py-2 text-right font-medium text-[var(--color-error)]">
-                    {formatQty(item.shortageQty)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+
+          {data.procurement.length > 0 && (
+            <div className="grid gap-1.5">
+              <div className="flex items-center justify-between gap-3 @min-[92rem]:min-h-9">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                  {copy.procurementHeading}
+                </p>
+                {canWriteShoppingLists && (
+                  <DialogSecondaryButton type="button" onClick={() => setCreateSlDialogOpen(true)}>
+                    {copy.createShoppingListFromShortage}
+                  </DialogSecondaryButton>
+                )}
+              </div>
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
+                    <th className="px-3 py-2 text-left">{copy.catalogNumber}</th>
+                    <th className="px-3 py-2 text-left">{copy.manufacturer}</th>
+                    <th className="px-3 py-2 text-right">{copy.shortageQty}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.procurement.map((item) => (
+                    <tr key={item.id} className="border-b border-[var(--color-border)]">
+                      <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
+                        {item.catalogNumber}
+                        {data.procurement.some((other) => other.partId === item.partId && other.id !== item.id) && (
+                          <p className="mt-0.5 font-sans text-xs text-[var(--color-text-muted)]">
+                            {formatSubstitutes(copy, item)}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-[var(--color-text-secondary)]">
+                        {item.manufacturerName}
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-[var(--color-error)]">
+                        {formatQty(item.shortageQty)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {canWriteShoppingLists && (
         <ShortageToShoppingListDialog
@@ -700,8 +778,8 @@ export function ShortageAnalysisModal({
       closeLabel={copy.close}
       title={copy.modalTitle}
       titleId="shortage-analysis-dialog-title"
-      widthClassName="w-[min(48rem,calc(100vw-3rem))]"
-      heightClassName="h-[min(40rem,calc(100vh-2rem))]"
+      widthClassName={largeDialogWidthClassName}
+      heightClassName={largeDialogHeightClassName}
       onClose={onClose}
       onCloseClick={onClose}
     >

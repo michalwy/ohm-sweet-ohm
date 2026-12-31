@@ -369,6 +369,7 @@ describe("REST /api/v1 designs and BOMs", () => {
     assert.deepEqual(shortage.lines, [
       { ...shortage.lines[0], lineItemId: line.id, requiredQty: 8, availableQty: 1, gapQty: 7 }
     ]);
+    assert.ok(!("pinnedPartCatalogNumber" in shortage.lines[0]!), "the app's own field is not in the answer (#863)");
     assert.equal(shortage.procurement.length, 1);
     assert.equal(shortage.procurement[0].partId, s.firstId);
     assert.equal(shortage.procurement[0].shortageQty, 7);

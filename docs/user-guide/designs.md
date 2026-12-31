@@ -289,7 +289,8 @@ out for the values of the [variant](#variants) that the line takes, and named wi
   parts: each build is named with its design and revision, and how many it holds (allocated or
   reserved). You need permission to read builds to see the names; without it the numbers are the
   same.
-- **Line shortages** lists each BOM line with its **Required**, **Available**, **Incoming**,
+- **Line shortages** lists each BOM line with what it asks for in **Part** (the part it is pinned to, or its category and
+  attribute conditions, for the parameter values of the analysis), and its **Required**, **Available**, **Incoming**,
   **Short now** and **Short after delivery** quantities. The required quantity is
   `designators × quantity per designator × target quantity`, exact also for fractions. **Short now** is what on-hand stock cannot cover;
   **Short after delivery** is what is still missing once incoming stock arrives. Stock is
@@ -297,14 +298,16 @@ out for the values of the [variant](#variants) that the line takes, and named wi
   part is used before any incoming stock, so a line is short only when the matching parts
   together cannot cover it. When several lines want the same part, a line that other parts also
   fit takes one of those and leaves the part to the line that needs it; when there is not enough
-  for all of them, the line higher in the bill of materials is covered first. Lines with no matching part are flagged. Lines whose
+  for all of them, the line higher in the bill of materials is covered first. A **red** mark at the start of
+  a row means that the line is still short after delivery, an **amber** one that it only waits for incoming stock, and a covered line
+  has none; above the table you see how many lines are short now. Lines with no matching part are flagged. Lines whose
   shortage will be resolved by building a sub-assembly show a **"via [Design name]"** badge,
   indicating the shortfall is covered by exploding into that Design's BOM rather than
   purchasing the part. Hover a line row to reveal a navigation icon — click it to open the
   **Parts** list pre-filtered to all parts matching that line's spec (category and attribute
   matchers). If the line is pinned to a specific part, the icon navigates directly to that
   part's detail.
-- **To acquire** is the exploded list of purchasable parts you need to obtain, with the
+- **To acquire**, beside the lines in a wide window and under them in a narrower one, is the exploded list of purchasable parts you need to obtain, with the
   total shortage quantity for each. It is based on the shortage **after delivery**, so parts
   already on order are not bought a second time. When the analysis counts on a build that is still
   being allocated, the parts **that build itself is missing** are in the list too, because it cannot

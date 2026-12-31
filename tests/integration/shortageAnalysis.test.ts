@@ -429,12 +429,16 @@ describe("shortage analysis", () => {
     assert.equal(matchedLine.availableQty, 2);
     assert.equal(matchedLine.gapQty, 3);
     assert.equal(matchedLine.pinnedPartArchived, false);
+    // What the app names a line by (#863).
+    assert.equal(matchedLine.pinnedPartCatalogNumber, null);
+    assert.equal(matchedLine.matchers[0]!.attributeName, "Resistance");
 
     const pinnedLine = result.lines.find((l) => l.designators === "R6")!;
     assert.equal(pinnedLine.matchCount, 0);
     assert.equal(pinnedLine.availableQty, 0);
     assert.equal(pinnedLine.gapQty, 1);
     assert.equal(pinnedLine.pinnedPartArchived, true);
+    assert.equal(pinnedLine.pinnedPartCatalogNumber, archived.catalogNumber);
 
     assert.deepEqual(
       result.procurement.map((item) => item.partId),

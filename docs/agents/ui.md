@@ -16,6 +16,8 @@
 - A form in a dialog is submitted with `onSubmit={submitForm(handler)}` (`dialog-shell.tsx`), never with a
   form `action` that is a handler of the page: React empties the form after it, also when the save was
   refused (#791). `pnpm lint` checks it.
+- **A dialog that holds tables is large**: `largeDialogWidthClassName` and `largeDialogHeightClassName` (`dialog-shell.tsx`),
+  the size of a record with its lines and of the shortage analysis (#863). None sets a large size of its own.
 - **The fields of a small dialog stand in `dialogFieldGridClassName`** (`dialog-shell.tsx`, #853): related ones side by
   side, up to three in a row, never one on each line. New build (`new-build-dialog.tsx`, opened from builds and from
   designs) is the pattern.
