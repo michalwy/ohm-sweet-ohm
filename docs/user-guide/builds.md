@@ -95,6 +95,10 @@ these values and **frozen** with the build: a later change of a formula or a def
 is not in the build, nor does it count towards the largest build allowed. A value that a parameter does not allow, and a formula without a usable result, are refused, and no
 build is created.
 
+Where the BOM [compares with a parameter](designs.md#comparing-with-a-parameter), the values of the build also decide which
+parts fit a line: those filled in when it is created, those offered while you allocate, and those that **Change part**
+takes. They stay the build's own when a default changes.
+
 The build produces the output part of [these values](designs.md#variants), its **variant**, made with the first build
 that needs it. So stock, planned and in production quantities and the cost per unit are those of cords of that length alone. A
 build shows its values behind the design's name in the list, under its name in the details panel, and on both printouts.

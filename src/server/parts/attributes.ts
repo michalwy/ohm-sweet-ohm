@@ -266,14 +266,14 @@ export async function assertCanChangeAttributeShape({
   workspaceId: string;
   attributeId: string;
 }) {
-  const partValueCount = await workspaceDb(workspaceId).partAttributeValue.count({
-    where: {
-      workspaceId,
-      attributeId
-    }
-  });
+  const db = workspaceDb(workspaceId);
+  const [partValueCount, designParameterCount] = await Promise.all([
+    db.partAttributeValue.count({ where: { workspaceId, attributeId } }),
+    // Its values are the attribute's (#829), whether or not a part has one.
+    db.designParameter.count({ where: { workspaceId, attributeId } })
+  ]);
 
-  if (partValueCount > 0) {
+  if (partValueCount > 0 || designParameterCount > 0) {
     throw new Error("attribute-shape-in-use");
   }
 }
@@ -330,7 +330,9 @@ export async function assertCanDeleteChoiceOption({
     partValueCount,
     furtherPartValueCount,
     categoryDefaultValueCount,
-    workspaceDefaultValueCount
+    workspaceDefaultValueCount,
+    designParameterCount,
+    designVariantCount
   ] = await Promise.all([
     workspaceDb(workspaceId).partAttributeValue.count({
       where: {
@@ -351,6 +353,17 @@ export async function assertCanDeleteChoiceOption({
       where: {
         defaultChoiceOptionId: optionId
       }
+    }),
+    // What a design is built with by default, and what it was built with (#829).
+    workspaceDb(workspaceId).designParameter.count({
+      where: {
+        defaultChoiceOptionId: optionId
+      }
+    }),
+    workspaceDb(workspaceId).designVariantValue.count({
+      where: {
+        choiceOptionId: optionId
+      }
     })
   ]);
 
@@ -358,7 +371,9 @@ export async function assertCanDeleteChoiceOption({
     partValueCount > 0 ||
     furtherPartValueCount > 0 ||
     categoryDefaultValueCount > 0 ||
-    workspaceDefaultValueCount > 0
+    workspaceDefaultValueCount > 0 ||
+    designParameterCount > 0 ||
+    designVariantCount > 0
   ) {
     throw new Error("choice-option-in-use");
   }
@@ -375,7 +390,8 @@ export async function assertCanDeleteAttribute({
     categoryAttachmentCount,
     workspaceAttachmentCount,
     valueCategoryCount,
-    partValueCount
+    partValueCount,
+    designParameterCount
   ] = await Promise.all([
     workspaceDb(workspaceId).categoryAttribute.count({
       where: {
@@ -400,6 +416,12 @@ export async function assertCanDeleteAttribute({
         workspaceId,
         attributeId
       }
+    }),
+    workspaceDb(workspaceId).designParameter.count({
+      where: {
+        workspaceId,
+        attributeId
+      }
     })
   ]);
 
@@ -407,7 +429,8 @@ export async function assertCanDeleteAttribute({
     categoryAttachmentCount > 0 ||
     workspaceAttachmentCount > 0 ||
     valueCategoryCount > 0 ||
-    partValueCount > 0
+    partValueCount > 0 ||
+    designParameterCount > 0
   ) {
     throw new Error("attribute-in-use");
   }

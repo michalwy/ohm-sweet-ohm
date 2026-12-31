@@ -1,13 +1,13 @@
 import { EmptyCell } from "@/app/list-table-cell";
 import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
-import type { BomSpec } from "@/lib/bomForm";
+import { describeMatcherValue, type BomSpec } from "@/lib/bomForm";
 import { MATCHER_OPERATOR_SYMBOLS } from "@/lib/bomMatcherOperators";
 
 export type BomLineSpecCopy = PartLifecycleCopy & { pinnedLabel: string; pinnedPartArchived: string };
 
 type ShownSpec = Pick<BomSpec, "pinnedPart"> & {
   category: { name: string } | null;
-  matchers: Array<Pick<BomSpec["matchers"][number], "key" | "attributeName" | "operator" | "value">>;
+  matchers: Array<Pick<BomSpec["matchers"][number], "key" | "attributeName" | "operator" | "parameter" | "value">>;
 };
 
 const chipClassName = "rounded bg-[var(--color-bg-muted)] px-1.5 py-0.5 text-xs";
@@ -39,9 +39,9 @@ export function BomLineSpec({ copy, spec }: { copy: BomLineSpecCopy; spec: Shown
   return (
     <span className="flex flex-wrap gap-1">
       {category ? <span className={chipClassName}>{category.name}</span> : null}
-      {matchers.map(({ key, attributeName, operator, value }) => (
-        <span key={key} className={chipClassName}>
-          {attributeName} {MATCHER_OPERATOR_SYMBOLS[operator]} {value}
+      {matchers.map((matcher) => (
+        <span key={matcher.key} className={chipClassName}>
+          {matcher.attributeName} {MATCHER_OPERATOR_SYMBOLS[matcher.operator]} {describeMatcherValue(matcher)}
         </span>
       ))}
     </span>

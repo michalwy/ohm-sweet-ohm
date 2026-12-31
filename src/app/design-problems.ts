@@ -10,6 +10,11 @@ export type DesignProblemCopy = {
   parameterSymbolInvalid: string;
   parameterSymbolTwice: string;
   parameterNotANumber: string;
+  /** `{unit}` is filled in. */
+  parameterNotAQuantity: string;
+  parameterOptionRequired: string;
+  attributeGone: string;
+  attributeTypeUnfit: string;
   parameterLimitsInvalid: string;
   /** `{designators}` and `{revision}` are filled in. */
   parameterInUse: string;
@@ -40,7 +45,13 @@ export function describeDesignProblem(
     case "duplicate-parameter-symbol":
       return copy.parameterSymbolTwice;
     case "invalid-parameter-value":
-      return copy.parameterNotANumber;
+      return details.unit ? copy.parameterNotAQuantity.replaceAll("{unit}", () => details.unit!) : copy.parameterNotANumber;
+    case "parameter-choice-required":
+      return copy.parameterOptionRequired;
+    case "attribute-not-found":
+      return copy.attributeGone;
+    case "parameter-attribute-type":
+      return copy.attributeTypeUnfit;
     case "invalid-parameter-limits":
       return copy.parameterLimitsInvalid;
     case "parameter-in-use":

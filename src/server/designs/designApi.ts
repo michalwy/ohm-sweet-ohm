@@ -9,7 +9,8 @@ import {
   getBomLineItems,
   previewLineItemMatches,
   updateBomLineItem,
-  type BomLineItemInput
+  type BomLineItemInput,
+  type BomMatcherInput
 } from "@/server/designs/bomLineItems";
 import {
   addDesignRevisionOperation,
@@ -131,11 +132,17 @@ async function readLineItem(actor: WorkspaceActor, lineItemId: string) {
   return item;
 }
 
+type MatcherInputs = Array<Omit<BomMatcherInput, "rawValue"> & { rawValue?: string }>;
+
+/** Without a parameter a value left out is an empty one, and refused as such. */
+const toMatcherInputs = (matchers: MatcherInputs = []): BomMatcherInput[] =>
+  matchers.map((matcher) => ({ ...matcher, rawValue: matcher.rawValue ?? "" }));
+
 function toLineItemInput(input: {
   designators: string;
   categoryId?: string | null;
   pinnedPartId?: string | null;
-  matchers?: BomLineItemInput["matchers"];
+  matchers?: MatcherInputs;
   notes?: string | null;
   quantityPerDesignator?: string | null;
 }): BomLineItemInput {
@@ -143,7 +150,7 @@ function toLineItemInput(input: {
     designators: input.designators,
     categoryId: input.categoryId ?? null,
     pinnedPartId: input.pinnedPartId ?? null,
-    matchers: input.matchers ?? [],
+    matchers: toMatcherInputs(input.matchers),
     notes: input.notes ?? null,
     quantityPerDesignator: input.quantityPerDesignator ?? null
   };
@@ -325,7 +332,7 @@ export const previewBomLineItemMatchesImplementation = implementOperation(
       input: {
         categoryId: input.categoryId,
         pinnedPartId: input.pinnedPartId,
-        matchers: input.matchers ?? [],
+        matchers: toMatcherInputs(input.matchers),
         quantityPerDesignator: input.quantityPerDesignator ?? null,
         revisionId: input.revisionId
       }

@@ -3,6 +3,9 @@
 **Status:** Accepted  
 **Date:** 2026-06-29
 
+> **Extended by [ADR 0055](0055-designs-with-parameters.md)** (#829): a matcher can compare with a parameter of the design
+> (`BomMatcher.parameterId`) in place of a fixed value. Its own columns then hold the value of the parameter's default.
+
 ## Context
 
 A Design revision (ADR 0019, issue #61) had no contents. Issue #62 gives each revision a

@@ -113,7 +113,7 @@ type Copy = PartLifecycleCopy & FormulaCopy & {
   /** `{part}` is filled in. */
   variantAddedToast: string;
   variantExistsToast: string;
-  formulasAtDefaults: string;
+  linesAtDefaults: string;
   revisionNumber: string;
   revisionNotes: string;
   addRevision: string;

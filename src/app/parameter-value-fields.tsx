@@ -49,7 +49,9 @@ function ValueInput({
     className: `${colors} ${borderOf(isRefused)} ${className}`
   };
   if (parameter.allowedValues.length === 0) {
-    return <input {...field} autoComplete="off" inputMode="decimal" type="text" onChange={(event) => onValueChange(event.target.value)} />;
+    // A quantity may have a prefix and its unit, `4.7 kΩ`, which a keypad of digits does not have.
+    const inputMode = parameter.attribute?.type === "QUANTITY" ? "text" : "decimal";
+    return <input {...field} autoComplete="off" inputMode={inputMode} type="text" onChange={(event) => onValueChange(event.target.value)} />;
   }
   // A variant keeps its values when the list changes, so what it brings may be none of them.
   const options = parameter.allowedValues.includes(value) ? parameter.allowedValues : [value, ...parameter.allowedValues];

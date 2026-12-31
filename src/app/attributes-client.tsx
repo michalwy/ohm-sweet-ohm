@@ -89,6 +89,8 @@ type Copy = {
   deletedToast: string;
   requestFailed: string;
   invalidInput: string;
+  /** Why it cannot be deleted, or an option of it, or its type changed. */
+  inUse: string;
   configureList: string;
   visibleColumns: string;
   listCountSummary: string;
@@ -1017,7 +1019,7 @@ function getErrorMessage(copy: Copy, error: string) {
   }
 
   if (error.includes("in-use")) {
-    return error;
+    return copy.inUse;
   }
 
   return copy.requestFailed;

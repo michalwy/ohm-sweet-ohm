@@ -32,9 +32,9 @@ const notesSchema = z
 const targetQuantitySchema = z.number().int().min(1).describe("How many units of the design to build.");
 
 export const designRevisionSchema = z.object({
-  id: z.string().describe("The revision's id."),
-  revisionNumber: z.number().int().describe("The revision's number, from 1."),
-  notes: z.string().nullable().describe("The revision's notes; null when unset."),
+  id: z.string().describe("Revision id."),
+  revisionNumber: z.number().int().describe("From 1."),
+  notes: z.string().nullable().describe("Null when unset."),
   createdAt: z.iso.datetime().describe("In UTC."),
   updatedAt: z.iso.datetime().describe("In UTC.")
 });
@@ -52,6 +52,10 @@ const parameterInputShape = {
   name: z.string().min(1).describe("Name."),
   symbol: z.string().describe("Its name in formulas: letters, digits, _."),
   unit: z.string().nullish().describe("Shown only."),
+  attributeId: z
+    .string()
+    .nullish()
+    .describe("A CHOICE, NUMBER or QUANTITY attribute whose values it takes; formulas get a quantity in its base unit."),
   defaultValue: z.string().describe("Default value."),
   minValue: z.string().nullish().describe("Min value."),
   maxValue: z.string().nullish().describe("Max value."),
@@ -63,6 +67,7 @@ export const designParameterSchema = z.object({
   name: z.string().describe("Name."),
   symbol: z.string().describe("Symbol."),
   unit: z.string().nullable().describe("Unit."),
+  attributeId: z.string().nullable().describe("Attribute id."),
   defaultValue: z.string().describe("Default value."),
   minValue: z.string().nullable().describe("Min value."),
   maxValue: z.string().nullable().describe("Max value."),
@@ -76,11 +81,11 @@ export const designOutputPartSchema = z.object({
 });
 
 const designSummaryShape = {
-  id: z.string().describe("The design's id."),
-  name: z.string().describe("The design's name."),
-  description: z.string().nullable().describe("The design's description; null when unset."),
+  id: z.string().describe("Design id."),
+  name: z.string().describe("Name."),
+  description: z.string().nullable().describe("Null when unset."),
   outputPart: designOutputPartSchema.describe("What the design produces: made by the workspace's internal organization when the design is created."),
-  revisionCount: z.number().int().describe("How many revisions the design has."),
+  revisionCount: z.number().int().describe("How many it has."),
   latestRevisionNumber: z.number().int().nullable().describe("The newest revision's number; null when none."),
   createdAt: z.iso.datetime().describe("In UTC."),
   updatedAt: z.iso.datetime().describe("In UTC.")
@@ -95,7 +100,7 @@ export const designVariantSchema = z.object({
 
 export const designSchema = z.object({
   ...designSummaryShape,
-  parameters: z.array(designParameterSchema).describe("Numbers it is built with, decimal strings."),
+  parameters: z.array(designParameterSchema).describe("What it is built with."),
   variants: z.array(designVariantSchema).describe("The values it has a part for, each with its own stock."),
   revisions: z.array(designRevisionSchema).describe("The design's revisions, oldest first.")
 });
@@ -105,9 +110,11 @@ const matcherInputSchema = z.object({
   operator: operatorSchema,
   rawValue: z
     .string()
+    .optional()
     .describe(
       'As typed in the app: "10k", "10 kΩ", "true", a choice option\'s label.'
-    )
+    ),
+  parameter: z.string().optional().describe("Instead of rawValue: the symbol of a parameter with this attribute.")
 });
 
 const matchSpecInputShape = {
@@ -141,16 +148,16 @@ const lineItemInputShape = {
 };
 
 export const bomLineItemSchema = z.object({
-  id: z.string().describe("The BOM line item's id."),
-  designators: z.string().describe("The line's designators as entered."),
+  id: z.string().describe("Line id."),
+  designators: z.string().describe("As entered."),
   quantity: z.number().int().describe("The number of designators."),
   quantityPerDesignator: z
     .string()
     .describe("Decimal string, or the formula."),
-  sortOrder: z.number().int().describe("The line's position in the BOM, ascending."),
-  notes: z.string().nullable().describe("The line's notes; null when unset."),
+  sortOrder: z.number().int().describe("Position in the BOM, ascending."),
+  notes: z.string().nullable().describe("Null when unset."),
   category: z
-    .object({ id: z.string().describe("The category's id."), name: z.string().describe("The category's name.") })
+    .object({ id: z.string().describe("Category id."), name: z.string().describe("Its name.") })
     .nullable()
     .describe("The category parts must be in (or below); null for any."),
   pinnedPart: z
@@ -167,11 +174,12 @@ export const bomLineItemSchema = z.object({
   matchers: z
     .array(
       z.object({
-        id: z.string().describe("The matcher's id."),
-        attributeId: z.string().describe("The attribute's id."),
-        attributeName: z.string().describe("The attribute's name."),
+        id: z.string().describe("Matcher id."),
+        attributeId: z.string().describe("Attribute id."),
+        attributeName: z.string().describe("Its name."),
         attributeType: attributeTypeSchema,
         operator: operatorSchema,
+        parameter: z.string().nullable().describe("The parameter compared with; displayValue is its default."),
         displayValue: z.string().nullable().describe("The compared value, as displayed.")
       })
     )
@@ -332,7 +340,7 @@ export const createDesignOperation = defineOperation({
       .min(1)
       .optional()
       .describe("The output part's catalog number, unique among the internal organization's parts; the UI's suggestion (DESIGN-0001, …) when omitted."),
-    parameters: z.array(z.object(parameterInputShape)).optional().describe("For BOM quantities as formulas.")
+    parameters: z.array(z.object(parameterInputShape)).optional().describe("For BOM quantities as formulas, and matchers.")
   }),
   output: designSchema
 });
@@ -349,7 +357,7 @@ export const updateDesignOperation = defineOperation({
     parameters: z
       .array(z.object({ id: z.string().optional().describe("To change its symbol."), ...parameterInputShape }))
       .optional()
-      .describe("All of them: one left out is removed (parameter-in-use while a formula has it, parameter-has-variants while variants differ in it).")
+      .describe("All of them: one left out is removed (parameter-in-use while a BOM line uses it, parameter-has-variants while variants differ in it).")
   }),
   output: designSchema
 });
@@ -431,7 +439,7 @@ export const previewBomLineItemMatchesOperation = defineOperation({
   input: z.object({
     ...matchSpecInputShape,
     quantityPerDesignator: lineItemInputShape.quantityPerDesignator,
-    revisionId: revisionIdSchema.optional().describe("For a formula, counted at the defaults.")
+    revisionId: revisionIdSchema.optional().describe("For parameters, counted at the defaults.")
   }),
   output: z.object({
     count: z.number().int().describe("How many parts match."),

@@ -63,6 +63,8 @@ const copy = {
   updatedToast: "Attribute updated",
   deletedToast: "Attribute deleted",
   invalidInput: "Check the attribute fields and try again.",
+  inUse:
+    "It is in use: a part, a category, the workspace, a BOM line or a design's parameter has it. It cannot be deleted, and its type and base unit cannot change.",
   requestFailed: requestFailedText,
   configureList: "Configure list",
   visibleColumns: "Visible columns",

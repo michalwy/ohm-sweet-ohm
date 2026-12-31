@@ -12,6 +12,7 @@ import {
   readDesignForm,
   rebaseDesignForm,
   setDesignField,
+  setParameterAttribute,
   setParameterField,
   type DesignForm,
   type ParameterField
@@ -22,6 +23,8 @@ import { analyzeShortageAction } from "../../src/server/designs/bomActions";
 import { createDesignVariantAction, saveDesignAction } from "../../src/server/designs/designActions";
 import { getDesignDetail } from "../../src/server/designs/designs";
 import { saveDesign, type DesignSaveRefusal, type SaveDesignInput } from "../../src/server/designs/designSave";
+import { getParameterAttributes } from "../../src/server/designs/designParameters";
+import { createAttribute } from "../../src/server/parts/attributeMutations";
 import { SaveRefusedError } from "../../src/server/recordSave";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
 import { cord, setup, type Fixture } from "./designParameterFixtures";
@@ -95,7 +98,7 @@ describe("what the dialog sends is saved", () => {
       [
         { name: "Length", symbol: "L", unit: "m", defaultValue: "1", minValue: "0.1", maxValue: "10", allowedValues: [] },
         { name: "Wires", symbol: "N", unit: null, defaultValue: "2", minValue: null, maxValue: null, allowedValues: ["2", "3"] }
-      ].map((parameter, index) => ({ id: design.parameters[index]?.id, ...parameter }))
+      ].map((parameter, index) => ({ id: design.parameters[index]?.id, attributeId: null, attribute: null, ...parameter }))
     );
     assert.equal(readDesignForm(openDesignForm(design)).count, 0);
 
@@ -123,6 +126,35 @@ describe("what the dialog sends is saved", () => {
     const swapped = type(type(openDesignForm(design), "L", { symbol: "X" }), "C", { symbol: "L" });
     await save(f, readDesignForm(type(swapped, "X", { symbol: "C" })).input);
     assert.deepEqual(await f.parametersOf(designId), ["C=2.5", "L=1"]);
+  });
+
+  test("a parameter linked to an attribute, and to another one after that (#829)", async () => {
+    const f = await setup("save-attribute");
+    const { workspaceId } = f;
+    await createAttribute({ workspaceId, name: "Rating", type: "QUANTITY", baseUnitSymbol: "V" });
+    const choiceOptions = ["red", "black"].map((label, sortOrder) => ({ label, sortOrder }));
+    await createAttribute({ workspaceId, name: "Colour", type: "CHOICE", choiceOptions });
+    const note = await createAttribute({ workspaceId, name: "Note", type: "TEXT" });
+    const [colour, rating, ...others] = await getParameterAttributes(f.scope);
+    assert.deepEqual([colour?.name, rating?.name, others.length], ["Colour", "Rating", 0], "no text attribute is offered");
+    const link = (form: DesignForm, symbol: string, attribute: typeof colour | null) =>
+      setParameterAttribute(form, form.parameters.find(({ text }) => text.symbol === symbol)!.key, attribute!);
+
+    const { designId } = await f.design("Cord", [{ name: "Value", symbol: "X", unit: "m", defaultValue: "12", minValue: "5" }]);
+    await save(f, readDesignForm(link(openDesignForm(await read(f, designId)), "X", rating!)).input);
+    const linked = (await read(f, designId)).parameters[0]!;
+    assert.deepEqual([linked.attribute?.name, linked.unit, linked.defaultValue, linked.minValue], ["Rating", "V", "12 V", "5 V"]);
+
+    const chosen = type(link(openDesignForm(await read(f, designId)), "X", colour!), "X", { defaultValue: "black" });
+    await save(f, readDesignForm(chosen).input);
+    const design = await read(f, designId);
+    const choice = design.parameters[0]!;
+    assert.deepEqual([choice.attributeId, choice.unit, choice.defaultValue, choice.minValue], [colour!.id, null, "black", null]);
+    assert.equal(readDesignForm(openDesignForm(design)).count, 0);
+
+    const text = link(openDesignForm(design), "X", { ...colour!, id: note.id });
+    const refused = await refusals(save(f, readDesignForm(type(text, "X", { defaultValue: "red" })).input));
+    assert.deepEqual(places(refused), [["changed[0]", "attributeId", "parameter-attribute-type"]]);
   });
 });
 

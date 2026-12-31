@@ -165,6 +165,7 @@ export const actionUsage: Record<string, UsageCoverage> = {
   getBomDialogDataAction: "reading",
   getBomCategoryAttributesAction: "reading",
   getNextDesignCatalogNumberAction: "reading",
+  getParameterAttributesAction: "reading",
   getPartsListFilterDataForWorkspace: "reading",
   getNextOrderNumberForWorkspace: "reading",
   getPurchaseOrderPlatformsForWorkspace: "reading",

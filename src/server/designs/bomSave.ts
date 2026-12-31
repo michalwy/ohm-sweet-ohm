@@ -17,7 +17,7 @@ import {
   type ResolvedMatcher
 } from "@/server/designs/bomLineItems";
 import type { MatcherOperator } from "@/server/designs/bomMatcherEvaluation";
-import { defaultParameterValues, lockParametersOfRevision } from "@/server/designs/designParameters";
+import { defaultFormulaValues, lockParametersOfRevision, type DesignParameterRow } from "@/server/designs/designParameters";
 import { ruleDetails } from "@/server/designs/designRuleError";
 import { lineQuantitySelect, readLineQuantity, showLineQuantity } from "@/server/designs/lineQuantities";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
@@ -55,7 +55,8 @@ export type SeenBomLine = {
   spec: {
     categoryId: string | null;
     pinnedPartId: string | null;
-    matchers: Array<{ attributeId: string; operator: MatcherOperator; value: string | null }>;
+    /** With a parameter (#829), by its symbol, the value is that of its default and is not compared. */
+    matchers: Array<{ attributeId: string; operator: MatcherOperator; value: string | null; parameter?: string | null }>;
   };
 };
 
@@ -87,14 +88,14 @@ const lineSelect = {
   notes: true,
   categoryId: true,
   pinnedPartId: true,
-  matchers: { select: { attributeId: true, operator: true, ...shownValueSelect } }
+  matchers: { select: { attributeId: true, operator: true, parameter: { select: { symbol: true } }, ...shownValueSelect } }
 } as const satisfies Prisma.BomLineItemSelect;
 type StoredLine = Prisma.BomLineItemGetPayload<{ select: typeof lineSelect }>;
 
 /** What the save judges against, read under the locks. */
 type BomState = {
-  /** The default values of the design's parameters, by symbol (#826). */
-  defaults: ReturnType<typeof defaultParameterValues>;
+  /** The design's parameters, which formulas (#826) and matchers (#829) use. */
+  parameters: DesignParameterRow[];
   notes: string | null;
   lines: StoredLine[];
   /** Whether each part that a line is pinned to is divisible. */
@@ -121,7 +122,7 @@ export async function saveBom(input: SaveBomInput): Promise<{ revisionId: string
 /** The design's parameters, the revision, its lines and the parts they are pinned to, locked in this order and then read. */
 async function lockBom(tx: Prisma.TransactionClient, input: SaveBomInput): Promise<BomState> {
   const { workspaceId, revision } = input;
-  const defaults = defaultParameterValues(await lockParametersOfRevision(tx, workspaceId, revision.id));
+  const parameters = await lockParametersOfRevision(tx, workspaceId, revision.id);
   if (!(await lockRevision(tx, workspaceId, revision.id))) {
     const refusals = new SaveRefusals<On>();
     refusals.add(ON_REVISION, [], "revision-not-found");
@@ -148,7 +149,7 @@ async function lockBom(tx: Prisma.TransactionClient, input: SaveBomInput): Promi
     select: { id: true }
   });
   return {
-    defaults,
+    parameters,
     notes,
     lines,
     divisible: new Map(parts.map((part) => [part.id, part.divisible])),
@@ -172,7 +173,11 @@ const LINE_FIELDS = {
     JSON.stringify([
       spec.categoryId,
       spec.pinnedPartId,
-      spec.matchers.map(({ attributeId, operator, value }) => JSON.stringify([attributeId, operator, value])).sort()
+      spec.matchers
+        .map(({ attributeId, operator, value, parameter }) =>
+          JSON.stringify([attributeId, operator, parameter ? { parameter } : value])
+        )
+        .sort()
     ])
 };
 const LINE_FIELD_NAMES = ["designators", "quantityPerDesignator", "spec", "notes"] as const;
@@ -187,6 +192,7 @@ const lineAsRead = (line: StoredLine): SeenBomLine => ({
     matchers: line.matchers.map((matcher) => ({
       attributeId: matcher.attributeId,
       operator: matcher.operator,
+      parameter: matcher.parameter?.symbol ?? null,
       value: getShownValue(matcher)
     }))
   }
@@ -254,7 +260,9 @@ function planLine(
   const lineQuantity =
     set.quantityPerDesignator === undefined && stored
       ? stored
-      : refusals.check(place, ["quantityPerDesignator"], () => readLineQuantity(set.quantityPerDesignator, state.defaults));
+      : refusals.check(place, ["quantityPerDesignator"], () =>
+          readLineQuantity(set.quantityPerDesignator, defaultFormulaValues(state.parameters))
+        );
 
   const { spec } = set;
   const matchers = spec && planMatchers(refusals, place, spec, state);
@@ -286,13 +294,13 @@ function planLine(
   };
 }
 
-function planMatchers(refusals: SaveRefusals<On>, place: Place, { matchers }: BomSpecInput, { attributes }: BomState) {
+function planMatchers(refusals: SaveRefusals<On>, place: Place, { matchers }: BomSpecInput, { attributes, parameters }: BomState) {
   const taken = new Set<string>();
   return matchers.flatMap((matcher, index): ResolvedMatcher[] => {
     const resolved = refusals.check(place, [`matchers.${index}`], () => {
       if (taken.has(matcher.attributeId)) throw new Error("duplicate-matcher-attribute");
       taken.add(matcher.attributeId);
-      return resolveMatcher(attributes.get(matcher.attributeId), matcher);
+      return resolveMatcher(attributes.get(matcher.attributeId), matcher, parameters);
     });
     return resolved ? [resolved] : [];
   });

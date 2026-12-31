@@ -395,6 +395,9 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
       designActions.getNextDesignCatalogNumberAction,
       (_c, workspaceSlug) => [{ workspaceSlug }]
     ),
+    getParameterAttributesAction: probe(designActions.getParameterAttributesAction, (_c, workspaceSlug) => [
+      { workspaceSlug }
+    ]),
     saveDesignAction: {
       probes: [
         {

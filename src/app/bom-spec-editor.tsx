@@ -12,6 +12,7 @@ import {
   addMatcher,
   isSpecEmpty,
   matcherField,
+  parametersOfAttribute,
   readySpec,
   removeMatcher,
   setMatcher,
@@ -19,11 +20,14 @@ import {
   setSpecCategory,
   SPEC,
   specFields,
+  usesParameters,
   type BomMatcherRow,
   type BomSpec
 } from "@/lib/bomForm";
 import { MATCHER_OPERATOR_SYMBOLS, MATCHER_OPERATORS_BY_TYPE, type MatcherOperator } from "@/lib/bomMatcherOperators";
+import { describeDefaults } from "@/lib/designParameterValues";
 import { getBomCategoryAttributesAction, getBomDialogDataAction } from "@/server/designs/bomActions";
+import type { DesignParameterSummary } from "@/server/designs/designParameters";
 import type { AttributeListItem } from "@/server/parts/attributeMutations";
 import type { PartCategoryListItem } from "@/server/parts/categories";
 
@@ -45,6 +49,10 @@ export type BomSpecEditorCopy = CategoryTreeSelectCopy &
     matcherOperator: string;
     matcherValue: string;
     chooseAttribute: string;
+    matcherCompareWith: string;
+    fixedValue: string;
+    /** `{symbol}`, `{name}` and `{value}` are filled in. */
+    parameterValue: string;
     yes: string;
     no: string;
     matchingParts: string;
@@ -52,6 +60,8 @@ export type BomSpecEditorCopy = CategoryTreeSelectCopy &
     morePartsMatch: string;
     nothingToMatch: string;
     loadingMatches: string;
+    /** `{values}` is filled in: what a parameter stands for in the count and the list. */
+    matchesAtDefaults: string;
   };
 
 type BomSpecEditorProps = {
@@ -59,6 +69,10 @@ type BomSpecEditorProps = {
   /** The line's key, for the names of its fields. */
   line: string;
   spec: BomSpec;
+  /** The design's: what a matcher may compare with (#829). */
+  parameters: DesignParameterSummary[];
+  /** The quantity as it is typed: a formula goes by the parameters as well. */
+  quantity: string;
   matches: BomMatches | undefined;
   /** The fields that were refused. */
   invalidFields: ReadonlySet<string>;
@@ -87,7 +101,7 @@ export function BomSpecEditor(props: BomSpecEditorProps) {
 
 const NO_CATEGORIES: PartCategoryListItem[] = [];
 
-function SpecFields({ copy, line, spec, invalidFields, workspaceSlug, onChange }: BomSpecEditorProps) {
+function SpecFields({ copy, line, spec, parameters, invalidFields, workspaceSlug, onChange }: BomSpecEditorProps) {
   // What is typed to find a part; while one is pinned the field shows that one.
   const [partQuery, setPartQuery] = useState("");
   const { data: categories = NO_CATEGORIES } = useQuery({
@@ -155,6 +169,7 @@ function SpecFields({ copy, line, spec, invalidFields, workspaceSlug, onChange }
         <Matchers
           copy={copy}
           invalidFields={invalidFields}
+          parameters={parameters}
           spec={spec}
           workspaceSlug={workspaceSlug}
           onChange={onChange}
@@ -171,10 +186,11 @@ const NO_ATTRIBUTES: AttributeListItem[] = [];
 function Matchers({
   copy,
   invalidFields,
+  parameters,
   spec,
   workspaceSlug,
   onChange
-}: Pick<BomSpecEditorProps, "copy" | "invalidFields" | "spec" | "workspaceSlug" | "onChange">) {
+}: Pick<BomSpecEditorProps, "copy" | "invalidFields" | "parameters" | "spec" | "workspaceSlug" | "onChange">) {
   const categoryId = spec.category?.id;
   const { data: attributes = NO_ATTRIBUTES } = useQuery({
     queryKey: ["bom-category-attributes", workspaceSlug, categoryId],
@@ -194,6 +210,7 @@ function Matchers({
           attributes={attributes}
           copy={copy}
           isInvalid={invalidFields.has(matcherField(row.key))}
+          parameters={parametersOfAttribute(parameters, row.attributeId)}
           row={row}
           onAttributeChange={(attribute) => onChange(setMatcherAttribute(spec, row.key, attribute), [SPEC, matcherField(row.key)])}
           onChange={(change) => onChange(setMatcher(spec, row.key, change), [SPEC, matcherField(row.key)])}
@@ -213,6 +230,7 @@ function MatcherFields({
   attributes,
   copy,
   isInvalid,
+  parameters,
   row,
   onAttributeChange,
   onChange,
@@ -221,9 +239,11 @@ function MatcherFields({
   attributes: AttributeListItem[];
   copy: BomSpecEditorCopy;
   isInvalid: boolean;
+  /** Those that this attribute can be compared with. */
+  parameters: DesignParameterSummary[];
   row: BomMatcherRow;
   onAttributeChange: (attribute: AttributeListItem | null) => void;
-  onChange: (change: Partial<Pick<BomMatcherRow, "operator" | "value">>) => void;
+  onChange: (change: Partial<Pick<BomMatcherRow, "operator" | "parameter" | "value">>) => void;
   onRemove: () => void;
 }) {
   const attribute = attributes.find(({ id }) => id === row.attributeId);
@@ -239,7 +259,7 @@ function MatcherFields({
   const selectClassName = `${inputClassName} border-[var(--color-border-strong)]`;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)_auto] items-center gap-2">
+    <div className="grid grid-cols-[minmax(0,1fr)_4.5rem_minmax(0,1fr)_auto] items-start gap-2">
       <select
         aria-label={copy.matcherAttribute}
         className={selectClassName}
@@ -267,36 +287,41 @@ function MatcherFields({
           </option>
         ))}
       </select>
-      {choices ? (
-        <select
-          aria-invalid={isInvalid || undefined}
-          aria-label={`${copy.matcherValue}: ${name}`}
-          className={valueClassName}
-          value={row.value}
-          onChange={(event) => onChange({ value: event.target.value })}
-        >
-          <option value="">{copy.matcherValue}</option>
-          {row.value && !choices.some(({ value }) => value === row.value) ? <option value={row.value}>{row.value}</option> : null}
-          {choices.map(({ value, label }) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <input
-          aria-invalid={isInvalid || undefined}
-          aria-label={`${copy.matcherValue}: ${name}`}
-          autoComplete="off"
-          className={valueClassName}
-          disabled={!row.attributeId}
-          inputMode={attribute?.type === "NUMBER" || attribute?.type === "QUANTITY" ? "decimal" : undefined}
-          placeholder={attribute?.baseUnitSymbol ? `${copy.matcherValue} (${attribute.baseUnitSymbol})` : copy.matcherValue}
-          type="text"
-          value={row.value}
-          onChange={(event) => onChange({ value: event.target.value })}
-        />
-      )}
+      <div className="grid gap-1">
+        {parameters.length > 0 || row.parameter !== null ? (
+          <ComparedWith copy={copy} name={name} parameters={parameters} row={row} onChange={onChange} />
+        ) : null}
+        {row.parameter !== null ? null : choices ? (
+          <select
+            aria-invalid={isInvalid || undefined}
+            aria-label={`${copy.matcherValue}: ${name}`}
+            className={valueClassName}
+            value={row.value}
+            onChange={(event) => onChange({ value: event.target.value })}
+          >
+            <option value="">{copy.matcherValue}</option>
+            {row.value && !choices.some(({ value }) => value === row.value) ? <option value={row.value}>{row.value}</option> : null}
+            {choices.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            aria-invalid={isInvalid || undefined}
+            aria-label={`${copy.matcherValue}: ${name}`}
+            autoComplete="off"
+            className={valueClassName}
+            disabled={!row.attributeId}
+            inputMode={attribute?.type === "NUMBER" || attribute?.type === "QUANTITY" ? "decimal" : undefined}
+            placeholder={attribute?.baseUnitSymbol ? `${copy.matcherValue} (${attribute.baseUnitSymbol})` : copy.matcherValue}
+            type="text"
+            value={row.value}
+            onChange={(event) => onChange({ value: event.target.value })}
+          />
+        )}
+      </div>
       <button aria-label={`${copy.removeMatcher}: ${name}`} className={buttonClassName} type="button" onClick={onRemove}>
         ✕
       </button>
@@ -304,8 +329,48 @@ function MatcherFields({
   );
 }
 
+/** Whether a matcher has a value of its own or goes by a parameter of the design (#829). */
+function ComparedWith({
+  copy,
+  name,
+  parameters,
+  row,
+  onChange
+}: {
+  copy: BomSpecEditorCopy;
+  name: string;
+  parameters: DesignParameterSummary[];
+  row: BomMatcherRow;
+  onChange: (change: Pick<BomMatcherRow, "parameter"> & Partial<Pick<BomMatcherRow, "value">>) => void;
+}) {
+  const chosen = parameters.find(({ symbol }) => symbol === row.parameter);
+  return (
+    <select
+      aria-label={`${copy.matcherCompareWith}: ${name}`}
+      className={`${inputClassName} border-[var(--color-border-strong)]`}
+      value={row.parameter ?? ""}
+      onChange={(event) => {
+        const parameter = parameters.find(({ symbol }) => symbol === event.target.value);
+        onChange(parameter ? { parameter: parameter.symbol, value: parameter.defaultValue } : { parameter: null });
+      }}
+    >
+      <option value="">{copy.fixedValue}</option>
+      {/* One that is not linked to this attribute any more stays until it is changed. */}
+      {row.parameter !== null && !chosen ? <option value={row.parameter}>{row.parameter}</option> : null}
+      {parameters.map((parameter) => (
+        <option key={parameter.symbol} value={parameter.symbol}>
+          {copy.parameterValue
+            .replace("{name}", () => parameter.name)
+            .replace("{symbol}", () => parameter.symbol)
+            .replace("{value}", () => parameter.defaultValue)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** The parts of the workspace that match, the first of them by name. */
-function MatchingParts({ copy, matches, spec }: BomSpecEditorProps) {
+function MatchingParts({ copy, matches, parameters, quantity, spec }: BomSpecEditorProps) {
   const isEmpty = isSpecEmpty(readySpec(spec));
   const message = isEmpty
     ? copy.nothingToMatch
@@ -323,6 +388,11 @@ function MatchingParts({ copy, matches, spec }: BomSpecEditorProps) {
         {copy.matchingParts}
         {matches && !matches.error ? <span className="ml-1 font-normal text-[var(--color-text-muted)]">{matches.count}</span> : null}
       </h4>
+      {usesParameters(spec, quantity) && parameters.length > 0 ? (
+        <p className="text-xs text-[var(--color-text-muted)]">
+          {copy.matchesAtDefaults.replace("{values}", () => describeDefaults(parameters))}
+        </p>
+      ) : null}
       {/* A height of its own, so that the rows under it stay where they are while somebody types. */}
       <div className="h-44 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-bg-elevated)]">
         {message ? (

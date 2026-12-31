@@ -130,31 +130,40 @@ model Design {
   @@index([workspaceId, createdAt])
 }
 
-/// A number that a design is built with, such as a cable's length (#826, ADR 0055). It belongs to the
-/// design, so it is the same for all its revisions; the formulas of their BOM lines use its symbol.
+/// What a design is built with: a number, such as a cable's length, or a choice, such as its colour (#826,
+/// #829, ADR 0055). It belongs to the design, so it is the same for all its revisions; the formulas of their BOM lines use its symbol.
 model DesignParameter {
-  id            String    @id @default(cuid())
-  workspaceId   String
-  designId      String
-  name          String
-  symbol        String
+  id                    String    @id @default(cuid())
+  workspaceId           String
+  designId              String
+  name                  String
+  symbol                String
   /// Shown beside the value and nothing more: no value is converted.
-  unit          String?
-  defaultValue  Decimal
+  unit                  String?
+  defaultValue          Decimal
   /// What a value may be: a range, either end of which may be open, or a list; neither when anything is.
-  minValue      Decimal?
-  maxValue      Decimal?
-  allowedValues Decimal[]
-  sortOrder     Int       @default(0)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  minValue              Decimal?
+  maxValue              Decimal?
+  allowedValues         Decimal[]
+  /// The attribute whose values these are (#829): a number, a quantity in its base unit, or a choice.
+  attributeId           String?
+  /// The default of a choice, which has no number: `defaultValue` is 0 beside it.
+  defaultChoiceOptionId String?
+  sortOrder             Int       @default(0)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
-  workspace Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  design    Design               @relation(fields: [designId], references: [id], onDelete: Cascade)
-  values    DesignVariantValue[]
+  workspace           Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  design              Design                 @relation(fields: [designId], references: [id], onDelete: Cascade)
+  attribute           Attribute?             @relation(fields: [attributeId], references: [id], onDelete: Restrict)
+  defaultChoiceOption AttributeChoiceOption? @relation("DesignParameterDefaultChoiceOption", fields: [defaultChoiceOptionId], references: [id], onDelete: Restrict)
+  values              DesignVariantValue[]
+  matchers            BomMatcher[]
 
   @@unique([designId, symbol])
   @@index([workspaceId])
+  @@index([attributeId])
+  @@index([defaultChoiceOptionId])
 }
 
 /// One set of values a design with parameters is built with, and the part that comes out (#827, ADR 0055):
@@ -179,17 +188,21 @@ model DesignVariant {
 }
 
 model DesignVariantValue {
-  variantId   String
-  parameterId String
-  workspaceId String
-  value       Decimal
+  variantId      String
+  parameterId    String
+  workspaceId    String
+  value          Decimal
+  /// The value of a choice (#829); `value` is 0 beside it.
+  choiceOptionId String?
 
-  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  variant   DesignVariant   @relation(fields: [variantId], references: [id], onDelete: Cascade)
-  parameter DesignParameter @relation(fields: [parameterId], references: [id], onDelete: Cascade)
+  workspace    Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  variant      DesignVariant          @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  parameter    DesignParameter        @relation(fields: [parameterId], references: [id], onDelete: Cascade)
+  choiceOption AttributeChoiceOption? @relation("DesignVariantValueChoiceOption", fields: [choiceOptionId], references: [id], onDelete: Restrict)
 
   @@id([variantId, parameterId])
   @@index([parameterId])
+  @@index([choiceOptionId])
   @@index([workspaceId])
 }
 
@@ -257,6 +270,8 @@ model BomMatcher {
   lineItemId        String
   attributeId       String
   operator          BomMatcherOperator
+  /// The parameter compared with (#829). The values below are then those of its default.
+  parameterId       String?
   textValue         String?
   numberValue       Decimal?
   quantityBaseValue Decimal?
@@ -270,10 +285,12 @@ model BomMatcher {
   lineItem     BomLineItem            @relation(fields: [lineItemId], references: [id], onDelete: Cascade)
   attribute    Attribute              @relation(fields: [attributeId], references: [id], onDelete: Restrict)
   choiceOption AttributeChoiceOption? @relation("BomMatcherChoiceOption", fields: [choiceOptionId], references: [id], onDelete: Restrict)
+  parameter    DesignParameter?       @relation(fields: [parameterId], references: [id], onDelete: SetNull)
 
   @@unique([lineItemId, attributeId])
   @@index([workspaceId, lineItemId])
   @@index([attributeId])
+  @@index([parameterId])
 }
 
 enum BuildState {
@@ -639,6 +656,7 @@ model Attribute {
   valueForCategories            PartCategory[]                 @relation("PartCategoryValueAttribute")
   supplierAttributeMappingStats SupplierAttributeMappingStat[]
   bomMatchers                   BomMatcher[]
+  designParameters              DesignParameter[]
 
   @@unique([workspaceId, normalizedName])
   @@index([workspaceId, name])
@@ -661,6 +679,8 @@ model AttributeChoiceOption {
   furtherPartValues               PartAttributeFurtherOption[]
   bomMatchers                     BomMatcher[]                 @relation("BomMatcherChoiceOption")
   supplierValueMappingStats       SupplierValueMappingStat[]
+  designParameterDefaults         DesignParameter[]            @relation("DesignParameterDefaultChoiceOption")
+  designVariantValues             DesignVariantValue[]         @relation("DesignVariantValueChoiceOption")
 
   @@unique([attributeId, normalizedLabel])
   @@index([attributeId, sortOrder])

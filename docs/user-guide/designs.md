@@ -48,11 +48,13 @@ when somebody else changed the design meanwhile.
 
 ### Parameters
 
-A design can have **parameters**: numbers that change from one built unit to the next, such as the length of a cable.
+A design can have **parameters**: what changes from one built unit to the next, such as the length of a cable or its colour.
 They belong to the design, so every revision has the same ones. Each has:
 
 - a **name** and a short **symbol**, such as `L`, that [formulas](#a-quantity-as-a-formula) use: a letter, then letters,
   digits or `_`, at most 20 in all. `L` and `l` are two symbols;
+- an **attribute**, optional, whose values the parameter then has; see
+  [Parameters That Choose The Part](#parameters-that-choose-the-part). Without one the parameter is a number;
 - a **unit**, optional, which is only shown;
 - a **default value**;
 - optionally the values it may have: a lowest and a highest one, or a list.
@@ -62,9 +64,30 @@ range in **Minimum** and **Maximum**, either of them alone if you like, or write
 with commas or spaces between them (`0.3, 0.5, 1`). The default value has to be one of the values allowed.
 
 A parameter that a formula of any revision uses cannot be removed, and its symbol cannot change, until no formula uses it.
-The window names the BOM line and the revision that stand in the way.
+One that a [matcher](#comparing-with-a-parameter) compares with cannot be removed or get another attribute either; its symbol
+can change, and the matcher follows. The window names the BOM line and the revision that stand in the way.
 
 A design without parameters shows nothing about them, except in that window.
+
+#### Parameters That Choose The Part
+
+A cord is made in several colours, and each takes the cable of its own colour. Link the parameter to an attribute of your
+workspace, such as **Colour**, in the **Attribute** column. A choice, a number and a quantity attribute can be linked; text
+and yes/no attributes cannot.
+
+- The values of the parameter are then written and shown like those of the attribute. For a choice you pick one of its options,
+  and every option is allowed. For a quantity you type `4.7 kΩ` or `4.7k`; a number without a unit is in the attribute's base unit,
+  and so is the number a [formula](#a-quantity-as-a-formula) gets. A formula cannot use a choice.
+- In the bill of materials a matcher can [compare with the parameter](#comparing-with-a-parameter), so that the value
+  decides which parts fit.
+- The part of each [variant](#variants) gets its value of the attribute, so the parts list can show it and filter by it. A
+  value the part has already stays, and you can change what it got. This also happens to the variants there are when you link
+  a parameter later. If two parameters are linked to the same attribute, the first of them counts.
+- When you rename an option, the new name shows everywhere, except in the catalog numbers that variants have already.
+- An attribute that a parameter is linked to cannot be deleted, nor can an option that is a default or that a variant has.
+  Its type and its base unit cannot change either.
+- Changing a number into a choice, or back, makes another parameter of it: that is refused while a line uses it or while
+  variants differ in it.
 
 ### Variants
 
@@ -196,11 +219,21 @@ category (and its subcategories).
 
 A part matches a line item when it satisfies **all** of the line item's matchers.
 
+#### Comparing With a Parameter
+
+When a [parameter](#parameters-that-choose-the-part) of the design is linked to the attribute of a matcher, the matcher
+shows a second field: **A fixed value**, or the parameter. With the parameter, `Colour = C` takes the black cable for a black
+cord and the white one for a white cord, and `Voltage ≥ V` any cable for that voltage or more.
+
+The line shows the parameter with its default: `Colour = C (black)`. **The match count and the list of matching parts are
+those of the default values**, and the window and the **BOM** tab say so. The shortage analysis goes by the values you enter there,
+and a [build](builds.md#values-of-a-designs-parameters) by its own.
+
 ### Pinning an Exact Part
 
 For components that must be a specific part (for example a particular IC), use the
 **pinned part** field to select that part directly. When a part is pinned, the attribute
-matchers are ignored and the line item resolves to exactly that part. A part that a line of any
+matchers are ignored, those that compare with a parameter included, and the line item resolves to exactly that part. A part that a line of any
 revision is pinned to cannot be deleted, only archived.
 
 ### Archived Parts

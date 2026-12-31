@@ -4,7 +4,7 @@
 import { MATCHER_OPERATOR_SYMBOLS, MATCHER_OPERATORS_BY_TYPE, type MatcherOperator } from "@/lib/bomMatcherOperators";
 import { parseDesignatorRange } from "@/lib/designators";
 import { readPlainDecimal } from "@/lib/plainDecimal";
-import { describeDefaults } from "@/lib/designParameterValues";
+import { defaultNumbers, describeDefaults } from "@/lib/designParameterValues";
 import { evaluateFormula, formulaSymbols, parseFormula } from "@/lib/quantityFormula";
 import {
   changedFields,
@@ -38,6 +38,9 @@ export type BomMatcherRow = {
   attributeId: string;
   attributeName: string;
   operator: MatcherOperator;
+  /** The symbol of the design's parameter it compares with (#829); null for a value of its own. */
+  parameter: string | null;
+  /** With a parameter, that of its default. */
   value: string;
 };
 
@@ -79,11 +82,12 @@ const lineTexts = (line: BomLineItemSummary): LineTexts => ({
 export const openLineSpec = ({ category, pinnedPart, matchers }: BomLineItemSummary): BomSpec => ({
   category,
   pinnedPart,
-  matchers: matchers.map(({ id, attributeId, attributeName, operator, displayValue }) => ({
+  matchers: matchers.map(({ id, attributeId, attributeName, operator, parameter, displayValue }) => ({
     key: id,
     attributeId,
     attributeName,
     operator,
+    parameter,
     value: displayValue ?? ""
   }))
 });
@@ -137,14 +141,21 @@ export function addMatcher(spec: BomSpec): BomSpec {
   const taken = new Set(spec.matchers.map(({ key }) => key));
   let number = spec.matchers.length + 1;
   while (taken.has(`new-${number}`)) number += 1;
-  const row: BomMatcherRow = { key: `new-${number}`, attributeId: "", attributeName: "", operator: "EQ", value: "" };
+  const row: BomMatcherRow = {
+    key: `new-${number}`,
+    attributeId: "",
+    attributeName: "",
+    operator: "EQ",
+    parameter: null,
+    value: ""
+  };
   return { ...spec, matchers: [...spec.matchers, row] };
 }
 
 export function setMatcher(
   spec: BomSpec,
   key: string,
-  change: Partial<Pick<BomMatcherRow, "operator" | "value">>
+  change: Partial<Pick<BomMatcherRow, "operator" | "parameter" | "value">>
 ): BomSpec {
   return { ...spec, matchers: spec.matchers.map((row) => (row.key === key ? { ...row, ...change } : row)) };
 }
@@ -165,11 +176,24 @@ export function setMatcherAttribute(
         attributeId: attribute?.id ?? "",
         attributeName: attribute?.name ?? "",
         operator: operators.includes(row.operator) ? row.operator : "EQ",
+        parameter: null,
         value: ""
       };
     })
   };
 }
+
+/** The parameters that a matcher of this attribute can compare with: those whose values are the attribute's (#829). */
+export const parametersOfAttribute = (parameters: DesignParameterSummary[], attributeId: string) =>
+  parameters.filter((parameter) => attributeId !== "" && parameter.attributeId === attributeId);
+
+/** What a matcher compares with: its value, or its parameter with the default, `C (red)`. */
+export const describeMatcherValue = ({ parameter, value }: Pick<BomMatcherRow, "parameter" | "value">) =>
+  parameter === null ? value : `${parameter} (${value})`;
+
+/** Whether what a line matches or takes depends on the design's parameters, so that a count is one at the defaults. */
+export const usesParameters = (spec: Pick<BomSpec, "pinnedPart" | "matchers">, quantity: string) =>
+  isQuantityFormula(quantity) || (!spec.pinnedPart && spec.matchers.some(({ parameter }) => parameter !== null));
 
 export function removeMatcher(spec: BomSpec, key: string): BomSpec {
   return { ...spec, matchers: spec.matchers.filter((row) => row.key !== key) };
@@ -213,11 +237,12 @@ export function formulaAtDefaults(typed: string, parameters: DesignParameterSumm
   const formula = parseFormula(typed);
   if (!formula) return { code: "invalid-quantity-per-designator" };
   const symbols = formulaSymbols(formula);
-  const used = parameters.filter(({ symbol }) => symbols.delete(symbol));
+  // A choice is no number, so a formula does not know its symbol.
+  const defaults = defaultNumbers(parameters);
+  const used = parameters.filter(({ symbol }) => defaults.has(symbol) && symbols.delete(symbol));
   const [unknown] = symbols;
   if (unknown !== undefined) return { code: "formula-symbol-unknown", details: { symbol: unknown } };
   try {
-    const defaults = new Map(used.map(({ symbol, defaultValue }) => [symbol, defaultValue]));
     return { quantity: evaluateFormula(formula, defaults, SHOWN_DECIMALS), values: describeDefaults(used) };
   } catch (error) {
     return { code: (error as Error).message };
@@ -249,7 +274,7 @@ export function describeSpec({ category, pinnedPart, matchers }: BomSpec): strin
     ...(category ? [category.name] : []),
     ...matchers
       .filter((row) => row.attributeId)
-      .map((row) => `${row.attributeName} ${MATCHER_OPERATOR_SYMBOLS[row.operator]} ${row.value}`)
+      .map((row) => `${row.attributeName} ${MATCHER_OPERATOR_SYMBOLS[row.operator]} ${describeMatcherValue(row)}`)
   ].join(", ");
 }
 
@@ -258,11 +283,14 @@ export function readySpec({ category, pinnedPart, matchers }: BomSpec): BomSpecI
   return {
     categoryId: category?.id ?? null,
     pinnedPartId: pinnedPart?.id ?? null,
-    matchers: matchers
-      .filter((row) => row.attributeId && row.value.trim())
-      .map(({ attributeId, operator, value }) => ({ attributeId, operator, rawValue: value.trim() }))
+    matchers: matchers.filter((row) => row.attributeId && isFilledIn(row)).map(toMatcherInput)
   };
 }
+
+const isFilledIn = ({ parameter, value }: BomMatcherRow) => parameter !== null || value.trim() !== "";
+
+const toMatcherInput = ({ attributeId, operator, parameter, value }: BomMatcherRow) =>
+  parameter === null ? { attributeId, operator, rawValue: value.trim() } : { attributeId, operator, rawValue: "", parameter };
 
 export const isSpecEmpty = ({ categoryId, pinnedPartId, matchers }: BomSpecInput) =>
   !categoryId && !pinnedPartId && matchers.length === 0;
@@ -286,7 +314,10 @@ const specText = ({ category, pinnedPart, matchers }: BomSpec) =>
     pinnedPart?.id ?? null,
     matchers
       .filter((row) => row.attributeId)
-      .map((row) => JSON.stringify([row.attributeId, row.operator, row.value.trim()]))
+      .map(({ attributeId, operator, parameter, value }) =>
+        // The default of a parameter is not the line's to change.
+        JSON.stringify([attributeId, operator, parameter === null ? value.trim() : { parameter }])
+      )
       .sort()
   ]);
 
@@ -315,10 +346,9 @@ export const specFields = (spec: BomSpec) => [
 
 /** The rows that are sent. Beside a pinned part they do not count, so one that is not filled in is left out. */
 const sentMatchers = ({ pinnedPart, matchers }: BomSpec) =>
-  matchers.filter((row) => row.attributeId && (!pinnedPart || row.value.trim()));
+  matchers.filter((row) => row.attributeId && (!pinnedPart || isFilledIn(row)));
 
 const sentSpec = (spec: BomSpec): BomSpecInput => ({ ...readySpec(spec), matchers: sentMatchers(spec).map(toMatcherInput) });
-const toMatcherInput = ({ attributeId, operator, value }: BomMatcherRow) => ({ attributeId, operator, rawValue: value.trim() });
 
 export function readBomForm(form: BomForm): ReadBomForm {
   const problems: EditProblem[] = [];
@@ -392,7 +422,7 @@ function lineProblems({ key, text, spec }: BomLine, changed: string[], parameter
   }
   if (changed.includes(SPEC)) {
     for (const row of sentMatchers(spec)) {
-      if (!row.value.trim()) add(matcherField(row.key), "attribute-value-required");
+      if (!isFilledIn(row)) add(matcherField(row.key), "attribute-value-required");
     }
   }
   return problems;
@@ -405,7 +435,12 @@ const seenLine = (line: BomLineItemSummary): SeenBomLine => ({
   spec: {
     categoryId: line.category?.id ?? null,
     pinnedPartId: line.pinnedPart?.id ?? null,
-    matchers: line.matchers.map(({ attributeId, operator, displayValue }) => ({ attributeId, operator, value: displayValue }))
+    matchers: line.matchers.map(({ attributeId, operator, parameter, displayValue }) => ({
+      attributeId,
+      operator,
+      value: displayValue,
+      ...(parameter !== null && { parameter })
+    }))
   }
 });
 

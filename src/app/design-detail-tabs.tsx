@@ -15,7 +15,7 @@ import { BomLineSpec, type BomLineSpecCopy } from "@/app/bom-line-spec";
 import { EmptyCell } from "@/app/list-table-cell";
 import { describeFormulaProblem, type FormulaCopy } from "@/app/bom-problems";
 import { PartLink } from "@/app/entity-links";
-import { describeQuantity, formulaAtDefaults, openLineSpec } from "@/lib/bomForm";
+import { describeQuantity, formulaAtDefaults, openLineSpec, usesParameters } from "@/lib/bomForm";
 import { describeDefaults, describeParameterLimits, parameterLabel, type TypedParameterValues } from "@/lib/designParameterValues";
 import { ShortagePanel } from "@/app/shortage-panel";
 import type { PartProductionBuildItem } from "@/server/builds/builds";
@@ -38,7 +38,7 @@ export type DesignDetailTabsCopy = BomLineSpecCopy &
     description: string;
     editRevision: string;
     /** Over a BOM with formulas; `{values}` is filled in. */
-    formulasAtDefaults: string;
+    linesAtDefaults: string;
     lineItemDesignators: string;
     lineItemMatches: string;
     lineItemQuantity: string;
@@ -174,7 +174,7 @@ function RevisionSelect({ copy, detail, revision, onSelectRevision }: DesignDeta
 function DesignBomTab(input: DesignDetailTabsInput) {
   const { copy, detail, lineItems } = input;
   const parameters = detail.data?.parameters ?? [];
-  const hasFormula = lineItems.data?.some((line) => formulaAtDefaults(line.quantityPerDesignator, parameters)) ?? false;
+  const dependsOnValues = lineItems.data?.some((line) => usesParameters(openLineSpec(line), line.quantityPerDesignator)) ?? false;
   const revisionMessage = getRevisionMessage(input);
 
   if (revisionMessage) {
@@ -185,9 +185,9 @@ function DesignBomTab(input: DesignDetailTabsInput) {
     <>
       <DetailTableBar>
         <RevisionSelect {...input} />
-        {hasFormula && parameters.length > 0 ? (
+        {dependsOnValues && parameters.length > 0 ? (
           <p className="text-sm text-[var(--color-text-muted)]">
-            {copy.formulasAtDefaults.replace("{values}", () => describeDefaults(parameters))}
+            {copy.linesAtDefaults.replace("{values}", () => describeDefaults(parameters))}
           </p>
         ) : null}
       </DetailTableBar>
@@ -259,7 +259,9 @@ function DesignVariantsTab({
       <DetailFact label={copy.parameters}>
         {parameters
           .map((parameter) => {
-            const limits = describeParameterLimits(parameter);
+            // Not every option of a choice, which can be many.
+            const { attribute } = parameter;
+            const limits = attribute?.type === "CHOICE" ? attribute.name : describeParameterLimits(parameter);
             return `${parameterLabel(parameter)} = ${parameter.defaultValue}${limits ? ` [${limits}]` : ""}`;
           })
           .join("; ")}

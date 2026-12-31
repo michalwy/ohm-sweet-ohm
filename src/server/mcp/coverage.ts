@@ -142,6 +142,10 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     getNextDesignCatalogNumberAction: {
       excluded: `UI-only helper: the "next number" preview of the design dialog (${UI_HELPER}).`
     },
+    getParameterAttributesAction: {
+      excluded:
+        `UI-only helper: the design dialog's attribute picker; list_attributes answers the workspace's attributes (${UI_HELPER}).`
+    },
     // The app's design dialog (#828); the tools create and update a design with all its parameters.
     saveDesignAction: { tool: "update_design" },
     createDesignVariantAction: { tool: "create_design_variant" },

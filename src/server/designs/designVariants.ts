@@ -4,17 +4,22 @@ import { createHash } from "node:crypto";
 
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
 import { Prisma } from "@/generated/prisma/client";
-import type { FormulaValues } from "@/lib/quantityFormula";
 import {
   defaultParameterValues,
   designParameterOrder,
   designParameterSelect,
   resolveParameterValues,
+  toAttributeColumns,
+  toParameterValue,
   type DesignParameterRow,
-  type GivenParameterValues
+  type GivenParameterValues,
+  type ParameterValue,
+  type ParameterValues,
+  type StoredParameterValue
 } from "@/server/designs/designParameters";
 import { DesignRuleError } from "@/server/designs/designRuleError";
 import { workspaceDb } from "@/server/db/prisma";
+import { updatePartValueSortNumber } from "@/server/parts/partValueSort";
 
 /**
  * The variants of a design with parameters (#827, ADR 0055): one for each set of values it is built with,
@@ -29,7 +34,16 @@ import { workspaceDb } from "@/server/db/prisma";
 // --- Reading ---
 
 export const variantValuesSelect = {
-  values: { select: { value: true, parameter: { select: { symbol: true, sortOrder: true } } } }
+  values: {
+    select: {
+      value: true,
+      choiceOptionId: true,
+      choiceOption: { select: { label: true } },
+      parameter: {
+        select: { symbol: true, sortOrder: true, attribute: { select: { baseUnitSymbol: true, displayUnitSymbol: true } } }
+      }
+    }
+  }
 } as const satisfies Prisma.DesignVariantSelect;
 
 type WithValues = Prisma.DesignVariantGetPayload<{ select: typeof variantValuesSelect }>;
@@ -37,12 +51,17 @@ type WithValues = Prisma.DesignVariantGetPayload<{ select: typeof variantValuesS
 const inOrder = ({ values }: WithValues) =>
   [...values].sort((a, b) => a.parameter.sortOrder - b.parameter.sortOrder || (a.parameter.symbol < b.parameter.symbol ? -1 : 1));
 
-export const variantValues = (variant: WithValues) =>
-  new Map(inOrder(variant).map(({ value, parameter }) => [parameter.symbol, value.toFixed()])) satisfies FormulaValues;
+export const variantValues = (variant: WithValues): Map<string, ParameterValue> =>
+  new Map(
+    inOrder(variant).map((stored) => [
+      stored.parameter.symbol,
+      toParameterValue(stored.parameter.attribute, stored, stored.choiceOption?.label)
+    ])
+  );
 
 /** Values as they are shown and given everywhere, `SYMBOL=value`. */
-export const describeValues = (values: Iterable<[symbol: string, value: string]>) =>
-  Array.from(values, ([symbol, value]) => `${symbol}=${value}`);
+export const describeValues = (values: Iterable<[symbol: string, value: Pick<ParameterValue, "shown">]>) =>
+  Array.from(values, ([symbol, { shown }]) => `${symbol}=${shown}`);
 
 /** A variant's values; none for a build without a variant. */
 export const describeVariant = (variant: WithValues | null | undefined): string[] =>
@@ -71,10 +90,15 @@ export const toVariantSummary = (
 
 // --- Which one ---
 
-/** What makes two sets of values the same one, however they were typed: `2` and `2.0` are. A digest, for an index. */
-const toValuesKey = (values: Array<{ parameterId: string; value: Prisma.Decimal }>) =>
+type VariantValue = StoredParameterValue & { parameterId: string };
+
+/**
+ * What makes two sets of values the same one, however they were typed: `2` and `2.0` are, and so is a choice
+ * whose option was renamed. A digest, for an index.
+ */
+const toValuesKey = (values: VariantValue[]) =>
   createHash("sha256")
-    .update(values.map(({ parameterId, value }) => `${parameterId}=${value.toFixed()}`).sort().join())
+    .update(values.map(({ parameterId, value, choiceOptionId }) => `${parameterId}=${choiceOptionId ?? value.toFixed()}`).sort().join())
     .digest("hex");
 
 const lockDesign = (tx: Prisma.TransactionClient, workspaceId: string, designId: string) =>
@@ -83,10 +107,11 @@ const lockDesign = (tx: Prisma.TransactionClient, workspaceId: string, designId:
 async function createVariant(
   tx: Prisma.TransactionClient,
   data: { workspaceId: string; designId: string; outputPartId: string },
-  values: Array<{ parameterId: string; value: Prisma.Decimal }>
+  values: VariantValue[],
+  parameters: DesignParameterRow[]
 ): Promise<{ id: string; outputPartId: string }> {
   const { workspaceId } = data;
-  return tx.designVariant.create({
+  const variant = await tx.designVariant.create({
     data: {
       ...data,
       valuesKey: toValuesKey(values),
@@ -94,7 +119,54 @@ async function createVariant(
     },
     select: { id: true, outputPartId: true }
   });
+  const linked = parameters.filter(({ attributeId }) => attributeId !== null);
+  if (linked.length > 0) await giveAttributeValues(tx, { workspaceId, id: variant.id }, linked.map(({ id }) => id));
+  return variant;
 }
+
+/**
+ * Gives the parts of variants the values of these parameters, as values of the attributes they are linked to
+ * (#829), so that the parts list shows and filters them. A part that has a value of its own keeps it, and of
+ * two parameters with one attribute the first counts.
+ */
+export async function giveAttributeValues(
+  tx: Prisma.TransactionClient,
+  where: { workspaceId: string; id: string } | { workspaceId: string; designId: string },
+  parameterIds: string[]
+): Promise<void> {
+  const { workspaceId } = where;
+  const stored = await tx.designVariantValue.findMany({
+    where: { workspaceId, variant: where, parameterId: { in: parameterIds } },
+    orderBy: [{ variant: { outputPartId: "asc" } }, { parameter: { sortOrder: "asc" } }, { parameterId: "asc" }],
+    select: {
+      value: true,
+      choiceOptionId: true,
+      choiceOption: { select: { label: true } },
+      parameter: { select: { attribute: { select: { id: true, type: true, baseUnitSymbol: true, displayUnitSymbol: true } } } },
+      variant: { select: { outputPart: { select: { id: true, primaryCategoryId: true } } } }
+    }
+  });
+  await tx.partAttributeValue.createMany({
+    data: stored.flatMap((one) => {
+      const { attribute } = one.parameter;
+      if (!attribute) return [];
+      const columns = toAttributeColumns(attribute.type, toParameterValue(attribute, one, one.choiceOption?.label));
+      return [{ workspaceId, partId: one.variant.outputPart.id, attributeId: attribute.id, ...columns }];
+    }),
+    skipDuplicates: true
+  });
+  // Where the attribute is what a category's parts are sorted by.
+  for (const { id: partId, primaryCategoryId } of new Map(stored.map(({ variant }) => [variant.outputPart.id, variant.outputPart])).values()) {
+    if (primaryCategoryId) await updatePartValueSortNumber({ tx, workspaceId, partId, primaryCategoryId });
+  }
+}
+
+const toDefaultValue = ({ id: parameterId, defaultValue: value, defaultChoiceOptionId: choiceOptionId }: AddedParameter): VariantValue => ({
+  parameterId,
+  value,
+  choiceOptionId
+});
+type AddedParameter = Pick<DesignParameterRow, "id" | "defaultValue" | "defaultChoiceOptionId">;
 
 /** The design's own part as a variant of these parameters' defaults, unless it is one already. */
 export async function ensureOwnVariant(
@@ -111,7 +183,8 @@ export async function ensureOwnVariant(
   await createVariant(
     tx,
     { workspaceId, designId, outputPartId: design.outputPartId },
-    parameters.map(({ id, defaultValue }) => ({ parameterId: id, value: defaultValue }))
+    parameters.map(toDefaultValue),
+    parameters
   );
 }
 
@@ -126,7 +199,7 @@ export async function findOrCreateVariant(
   workspaceId: string,
   designId: string,
   given: GivenParameterValues | undefined,
-  expected?: FormulaValues
+  expected?: ParameterValues
 ): Promise<{ id: string; outputPartId: string } | null> {
   await lockDesign(tx, workspaceId, designId);
   const parameters = await tx.designParameter.findMany({
@@ -141,7 +214,10 @@ export async function findOrCreateVariant(
   if (parameters.length === 0) return null;
 
   await ensureOwnVariant(tx, workspaceId, designId, parameters);
-  const values = parameters.map(({ id, symbol }) => ({ parameterId: id, value: new Prisma.Decimal(resolved.get(symbol)!) }));
+  const values = parameters.map(({ id, symbol }): VariantValue => {
+    const { number, choiceOptionId } = resolved.get(symbol)!;
+    return { parameterId: id, value: new Prisma.Decimal(number), choiceOptionId };
+  });
   const existing = await tx.designVariant.findUnique({
     where: { designId_valuesKey: { designId, valuesKey: toValuesKey(values) } },
     select: { id: true, outputPartId: true }
@@ -172,7 +248,7 @@ export async function findOrCreateVariant(
     [outputPart.catalogNumber, ...describeValues(resolved)].join(" ")
   );
   const part = await tx.part.create({ data: { ...outputPart, workspaceId, catalogNumber }, select: { id: true } });
-  return createVariant(tx, { workspaceId, designId, outputPartId: part.id }, values);
+  return createVariant(tx, { workspaceId, designId, outputPartId: part.id }, values, parameters);
 }
 
 /**
@@ -237,11 +313,11 @@ export async function assertNoVariantsDiffer(
   const values = await tx.designVariantValue.findMany({
     where: { parameterId: { in: removed.map(({ id }) => id) } },
     orderBy: [{ variant: { createdAt: "asc" } }, { variantId: "asc" }],
-    select: { parameterId: true, value: true, variant: { select: { outputPart: { select: { catalogNumber: true } } } } }
+    select: { parameterId: true, value: true, choiceOptionId: true, variant: { select: { outputPart: { select: { catalogNumber: true } } } } }
   });
   for (const { id, symbol } of removed) {
     const [first, ...others] = values.filter(({ parameterId }) => parameterId === id);
-    const other = others.find(({ value }) => !value.equals(first!.value));
+    const other = others.find((one) => !one.value.equals(first!.value) || one.choiceOptionId !== first!.choiceOptionId);
     if (!other) continue;
     const parts = [first!, other].map(({ variant }) => variant.outputPart.catalogNumber).join(", ");
     throw new DesignRuleError("parameter-has-variants", { symbol, parts });
@@ -253,20 +329,20 @@ export async function updateVariantValues(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   designId: string,
-  added: Array<{ id: string; defaultValue: Prisma.Decimal }>
+  added: AddedParameter[]
 ): Promise<void> {
   const where = { workspaceId, designId };
   if (added.length > 0) {
     const variants = await tx.designVariant.findMany({ where, select: { id: true } });
     await tx.designVariantValue.createMany({
       data: variants.flatMap(({ id: variantId }) =>
-        added.map(({ id: parameterId, defaultValue: value }) => ({ workspaceId, variantId, parameterId, value }))
+        added.map((parameter) => ({ workspaceId, variantId, ...toDefaultValue(parameter) }))
       )
     });
   }
   const variants = await tx.designVariant.findMany({
     where,
-    select: { id: true, values: { select: { parameterId: true, value: true } } }
+    select: { id: true, values: { select: { parameterId: true, value: true, choiceOptionId: true } } }
   });
   await tx.$executeRaw`
     UPDATE "DesignVariant" variant
@@ -286,7 +362,7 @@ export function valuesByOutputPart(design: {
   outputPartId: string;
   parameters: DesignParameterRow[];
   variants: Array<WithValues & { outputPartId: string }>;
-}): Map<string, Map<string, string>> {
+}): Map<string, Map<string, ParameterValue>> {
   return new Map([
     [design.outputPartId, defaultParameterValues(design.parameters)],
     ...design.variants.map((variant) => [variant.outputPartId, variantValues(variant)] as const)
