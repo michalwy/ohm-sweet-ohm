@@ -1,4 +1,4 @@
-import type { PartSupplierPrices } from "@/server/parts/supplierPrices";
+import type { AskedPartSupplierPrices, PartSupplierPrices } from "@/server/parts/supplierPrices";
 
 /**
  * Which "checked" lines the supplier price list shows below its table (#810). A price saved from a
@@ -21,4 +21,20 @@ export function supplierChecksToShow({
     digikeyCheckedAt: unsaid("DIGIKEY", digikeyCheckedAt),
     tmeCheckedAt: unsaid("TME", tmeCheckedAt)
   };
+}
+
+const SUPPLIER_NAMES = { DIGIKEY: "DigiKey", TME: "TME" } as const;
+
+/**
+ * What "Refresh prices" says about suppliers it did not ask because they had been asked for the part
+ * within the last minute (#871), so that their stored prices are not taken for fresh ones; null when
+ * there are none.
+ */
+export function notAskedAgainMessage(suppliers: AskedPartSupplierPrices["notAskedAgain"]) {
+  if (suppliers.length === 0) return null;
+
+  const names = suppliers.map((supplier) => SUPPLIER_NAMES[supplier]).join(" and ");
+  const verb = suppliers.length === 1 ? "was" : "were";
+
+  return `${names} ${verb} asked for this part less than a minute ago and ${verb} not asked again. Try again in a minute.`;
 }

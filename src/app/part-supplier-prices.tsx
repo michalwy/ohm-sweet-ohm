@@ -7,13 +7,15 @@ import { CURRENCIES } from "@/app/currencies";
 import { DateTimeDisplay } from "@/app/date-display";
 import { DialogActions, DialogBody, DialogShell, closeDialog, openDialog } from "@/app/dialog-shell";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
-import { supplierChecksToShow } from "@/app/supplier-price-checks";
+import { notAskedAgainMessage, supplierChecksToShow } from "@/app/supplier-price-checks";
 import { SupplierPriceTable } from "@/app/supplier-price-table";
 import {
   getPartPricesOnOpenForWorkspace,
+  refreshPartPricesForWorkspace,
   setPartPriceForWorkspace
 } from "@/server/parts/supplierPriceActions";
 import type {
+  AskedPartSupplierPrices,
   PartSupplierPriceEntry,
   PartSupplierPrices as PartSupplierPricesData,
   PriceBreak
@@ -22,7 +24,7 @@ import type {
 /**
  * The part details panel's supplier price list (#421, #483). Opening the part asks DigiKey and TME
  * for its prices, each when set up and not asked for this part within 24 hours; "Refresh prices"
- * does the same on demand. Prices can be typed in by hand per supplier.
+ * asks them again, unless they were asked within the last minute, which it then says (#871). Prices can be typed in by hand per supplier.
  *
  * A part only passed on the way with the arrow keys (#800) is not one that was opened: the question
  * waits until the part has stayed in the panel for `PRICES_ASKED_AFTER_MS`.
@@ -36,7 +38,9 @@ const copy = {
   error: "Prices cannot be shown right now.",
   none: "No prices recorded yet.",
   refresh: "Refresh prices",
-  refreshHint: "DigiKey and TME are each asked at most once a day per part.",
+  refreshing: "Refreshing…",
+  refreshHint: "Asks DigiKey and TME for this part's prices now.",
+  refreshError: "The prices could not be refreshed.",
   checked: "DigiKey checked",
   tmeChecked: "TME checked",
   add: "Add price",
@@ -78,22 +82,44 @@ export function PartSupplierPrices({
     return () => clearTimeout(timer);
   }, []);
 
+  function showFilledLifecycleStatus(data: AskedPartSupplierPrices) {
+    if (data.lifecycleStatusFilled) {
+      // DigiKey's answer filled in the part's empty lifecycle status (#630): show it.
+      void queryClient.invalidateQueries({ queryKey: ["parts-list", workspaceSlug] });
+      void queryClient.invalidateQueries({ queryKey: ["part-detail", workspaceSlug, partId] });
+    }
+  }
+
   const query = useQuery({
     queryKey,
     enabled: hasStayed,
     queryFn: async () => {
       const result = await getPartPricesOnOpenForWorkspace({ workspaceSlug, partId });
       if (!result.ok) throw new Error(result.error);
-
-      if (result.data.lifecycleStatusFilled) {
-        // DigiKey's answer filled in the part's empty lifecycle status (#630): show it.
-        void queryClient.invalidateQueries({ queryKey: ["parts-list", workspaceSlug] });
-        void queryClient.invalidateQueries({ queryKey: ["part-detail", workspaceSlug, partId] });
-      }
-
+      showFilledLifecycleStatus(result.data);
       return result.data;
     }
   });
+
+  const refresh = useMutation({
+    mutationFn: async () => {
+      const result = await refreshPartPricesForWorkspace({ workspaceSlug, partId });
+      if (!result.ok) throw new Error(result.error);
+      return result.data;
+    },
+    onSuccess: async (data) => {
+      showFilledLifecycleStatus(data);
+      // An answer to the opening that is still on its way is older than this one.
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, data);
+    }
+  });
+
+  const refreshNote = refresh.isError
+    ? copy.refreshError
+    : refresh.data
+      ? notAskedAgainMessage(refresh.data.notAskedAgain)
+      : null;
 
   const checks = query.data ? supplierChecksToShow(query.data) : null;
 
@@ -104,12 +130,12 @@ export function PartSupplierPrices({
         <div className="flex gap-3 text-sm">
           <button
             className="text-[var(--color-action-primary)] hover:underline disabled:opacity-50"
-            disabled={query.isFetching}
+            disabled={query.isFetching || refresh.isPending}
             title={copy.refreshHint}
             type="button"
-            onClick={() => void query.refetch()}
+            onClick={() => refresh.mutate()}
           >
-            {copy.refresh}
+            {refresh.isPending ? copy.refreshing : copy.refresh}
           </button>
           {canWrite ? (
             <button
@@ -122,6 +148,11 @@ export function PartSupplierPrices({
           ) : null}
         </div>
       </div>
+      {refreshNote ? (
+        <p className="text-sm text-[var(--color-text-secondary)]" role="status">
+          {refreshNote}
+        </p>
+      ) : null}
       {query.isPending ? (
         <p className="text-sm text-[var(--color-text-secondary)]">{copy.loading}</p>
       ) : query.isError || !query.data ? (
@@ -149,7 +180,12 @@ export function PartSupplierPrices({
         workspaceSlug={workspaceSlug}
         onClose={() => setEditing(null)}
         onSaved={(data) => {
-          queryClient.setQueryData(queryKey, { ...data, asked: false, lifecycleStatusFilled: false });
+          queryClient.setQueryData(queryKey, {
+            ...data,
+            asked: false,
+            notAskedAgain: [],
+            lifecycleStatusFilled: false
+          } satisfies AskedPartSupplierPrices);
           setEditing(null);
         }}
       />
