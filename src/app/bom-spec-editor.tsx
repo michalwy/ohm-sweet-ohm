@@ -84,7 +84,7 @@ const inputClassName =
   "min-h-8 w-full min-w-0 rounded border bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] disabled:bg-[var(--color-bg-subtle)]";
 
 const buttonClassName =
-  "min-h-8 shrink-0 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]";
+  "min-h-8 shrink-0 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)]";
 
 /**
  * What a BOM line is matched by, under the line in the BOM dialog (#809): a pinned part, or a category with
@@ -401,7 +401,7 @@ function MatchingParts({ copy, matches, parameters, quantity, spec }: BomSpecEdi
           <>
             <ul className="divide-y divide-[var(--color-border)] text-sm">
               {matches?.parts.map((part) => (
-                <li key={part.id} className="truncate px-3 py-1.5" title={[part.catalogNumber, part.manufacturerName, part.description].filter(Boolean).join(" · ")}>
+                <li key={part.id} className="truncate px-3 py-1.5 hover:bg-[var(--color-bg-hover)]" title={[part.catalogNumber, part.manufacturerName, part.description].filter(Boolean).join(" · ")}>
                   <span className="font-medium text-[var(--color-text-primary)]">{part.catalogNumber}</span>{" "}
                   <span className="text-[var(--color-text-muted)]">
                     {[part.manufacturerName, part.description].filter(Boolean).join(" · ")}

@@ -20,7 +20,7 @@ const thClass =
   "border-b border-[var(--color-border)] px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]";
 /** On a phone a row is a small block: the report on a line of its own, the rest under it (#652). */
 const rowClass =
-  "relative transition hover:bg-[var(--color-bg-subtle)] max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:border-b max-sm:border-[var(--color-border)] max-sm:py-3";
+  "relative transition hover:bg-[var(--color-bg-hover)] max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:border-b max-sm:border-[var(--color-border)] max-sm:py-3";
 const tdClass =
   "align-top text-[var(--color-text-secondary)] sm:border-b sm:border-[var(--color-border)] sm:px-3 sm:py-2";
 const mutedClass = "text-xs text-[var(--color-text-muted)]";

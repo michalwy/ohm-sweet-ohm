@@ -110,7 +110,7 @@ export function BuildPartSelect({
             role="option"
             aria-selected={option.id === value}
             className={`flex w-full flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left transition ${
-              option.id === value ? "bg-[var(--color-bg-muted)]" : "hover:bg-[var(--color-bg-subtle)]"
+              option.id === value ? "bg-[var(--color-bg-muted)]" : "hover:bg-[var(--color-bg-hover)]"
             }`}
             onMouseDown={(event) => {
               // Select before the anchor's blur/outside-click handler can fire.

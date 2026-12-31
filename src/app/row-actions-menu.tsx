@@ -65,7 +65,7 @@ export function RowActionsMenuList({
               ? "cursor-not-allowed text-[var(--color-text-placeholder)] focus-visible:ring-[var(--color-ring-strong)]"
               : action.destructive
                 ? "text-[var(--color-error)] hover:bg-[var(--color-error-soft)] focus-visible:bg-[var(--color-error-soft)] focus-visible:ring-[var(--color-error-border)]"
-                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] focus-visible:bg-[var(--color-bg-subtle)] focus-visible:ring-[var(--color-ring-strong)]"
+                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] focus-visible:bg-[var(--color-bg-hover)] focus-visible:ring-[var(--color-ring-strong)]"
           }`}
           role="menuitem"
           tabIndex={-1}
@@ -205,7 +205,7 @@ export function RowActionsMenu({
           aria-expanded={open}
           aria-haspopup="menu"
           aria-label={copy.moreActions}
-          className={`${triggerSizeClassNames[size]} rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]`}
+          className={`${triggerSizeClassNames[size]} rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]`}
           disabled={actions.every((action) => action.disabled)}
           type="button"
           onClick={(event) => {

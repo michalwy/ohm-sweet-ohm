@@ -46,7 +46,7 @@ const inputClass =
 const primaryButton =
   "inline-flex min-h-10 items-center justify-center rounded-md border border-[var(--color-action-primary)] bg-[var(--color-action-primary)] px-4 py-2 text-sm font-semibold text-white transition hover:border-[var(--color-action-primary-hover)] hover:bg-[var(--color-action-primary-hover)] disabled:opacity-60";
 const smallButton =
-  "rounded-md border border-[var(--color-border-strong)] px-2 py-1 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] disabled:opacity-60";
+  "rounded-md border border-[var(--color-border-strong)] px-2 py-1 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] disabled:opacity-60";
 const dangerButton =
   "rounded-md px-2 py-1 text-sm font-medium text-[var(--color-error)] hover:bg-[var(--color-error-soft)] disabled:opacity-60";
 

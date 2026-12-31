@@ -11,7 +11,7 @@ export const adminNumericClass = "text-right tabular-nums";
 export function adminFilterClass(active: boolean) {
   return active
     ? "rounded-md bg-[var(--color-accent-soft)] px-3 py-1.5 text-sm font-semibold text-[var(--color-text-primary)]"
-    : "rounded-md px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-subtle)]";
+    : "rounded-md px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-hover)]";
 }
 
 /**

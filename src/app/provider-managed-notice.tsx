@@ -9,7 +9,7 @@ export function ProviderManagedNotice({ text, linkLabel, accountUrl }: { text: s
       <a
         href={accountUrl}
         rel="noreferrer"
-        className="inline-flex rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
+        className="inline-flex rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]"
       >
         {linkLabel}
       </a>

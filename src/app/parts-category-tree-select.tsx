@@ -195,7 +195,7 @@ function CategoryTreeSelectNode({
           className={`min-h-9 rounded-md px-2 py-1.5 text-left text-sm transition focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] ${
             isActive ? activeClassName : "text-[var(--color-text-secondary)]"
           } ${
-            isSelectable && !isSelected ? "hover:bg-[var(--color-bg-subtle)]" : ""
+            isSelectable && !isSelected ? "hover:bg-[var(--color-bg-hover)]" : ""
           } ${
             !isSelectable && !isActive ? "text-[var(--color-text-muted)]" : ""
           }`}
@@ -392,7 +392,7 @@ export function CategoryTreeSelect({
             className={`mb-1 grid min-h-9 w-full grid-cols-[1.75rem_1fr] items-center rounded-md px-2 py-1.5 text-left text-sm transition focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] ${
               activeCategoryId === ""
                 ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-accent-soft)]"
-                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"
             }`}
             role="option"
             type="button"

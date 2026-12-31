@@ -172,7 +172,7 @@ export function ListTable<TData extends { id: string }>({
               const highlightClass = rowData.id === openRowId ? "bg-[var(--color-bg-muted)]" : "";
               const isHovered = hoveredRowId === rowData.id;
               const isKeyboardActive = activeRowIndex === rowIndex;
-              const rowClass = highlightClass || (isHovered ? "bg-[var(--color-bg-subtle)]" : "");
+              const rowClass = highlightClass || (isHovered ? "bg-[var(--color-bg-hover)]" : "");
 
               return (
                 <tr
@@ -215,7 +215,7 @@ export function ListTable<TData extends { id: string }>({
                     const isMeasuredQuantity =
                       measuredQuantityColumnIds.has(cell.column.id);
                     const actionsBackground = isActionsCell
-                      ? highlightClass || (isHovered ? "bg-[var(--color-bg-subtle)]" : "bg-[var(--color-bg-elevated)]")
+                      ? highlightClass || (isHovered ? "bg-[var(--color-bg-hover)]" : "bg-[var(--color-bg-elevated)]")
                       : "";
 
                     return (

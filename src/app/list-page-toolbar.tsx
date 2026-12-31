@@ -29,7 +29,7 @@ export function useColumnResizeCursor() {
     };
   }, [isResizingColumn]);
 
-  const containerClassName = isResizingColumn ? "cursor-col-resize select-none" : "";
+  const containerClassName = isResizingColumn ? "cursor-col-resize select-none [&_*]:cursor-col-resize" : "";
   return { isResizingColumn, setIsResizingColumn, containerClassName };
 }
 
@@ -191,7 +191,7 @@ export function ListPageToolbar({
           {hasFilters ? null : count}
           {configureFiltersLabel && onConfigureFilters ? (
             <button
-              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
               type="button"
               onClick={onConfigureFilters}
             >
@@ -200,7 +200,7 @@ export function ListPageToolbar({
           ) : null}
           <div ref={columnsMenuRef} className="relative">
             <button
-              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
+              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2"
               type="button"
               onClick={() => setIsColumnsMenuOpen((current) => !current)}
             >
@@ -387,7 +387,7 @@ function ColumnCheckbox({
   setColumnVisible: (id: string, visible: boolean) => void;
 }) {
   return (
-    <label className="inline-flex min-h-8 items-center gap-2 rounded px-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]">
+    <label className="inline-flex min-h-8 items-center gap-2 rounded px-2 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]">
       <input
         checked={columnVisibility[column.id] !== false}
         type="checkbox"

@@ -57,7 +57,7 @@ export function WorkspaceStartingDataFields() {
         ).map(({ value, label, help }) => (
           <label
             key={value}
-            className="flex cursor-pointer items-start gap-3 rounded-md border border-[var(--color-border)] px-3 py-2.5 transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] has-[:checked]:border-[var(--color-accent)] has-[:checked]:bg-[color-mix(in_srgb,var(--color-accent)_6%,var(--color-bg-elevated))]"
+            className="flex cursor-pointer items-start gap-3 rounded-md border border-[var(--color-border)] px-3 py-2.5 transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] has-[:checked]:border-[var(--color-accent)] has-[:checked]:bg-[color-mix(in_srgb,var(--color-accent)_6%,var(--color-bg-elevated))]"
           >
             <input
               className="mt-0.5 shrink-0 accent-[var(--color-accent)]"

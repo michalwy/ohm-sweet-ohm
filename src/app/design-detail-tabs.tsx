@@ -371,7 +371,7 @@ function RevisionsTable({
                 className={`cursor-pointer border-b border-[var(--color-border)] last:border-b-0 ${
                   isSelected
                     ? "bg-[var(--color-accent-soft)]"
-                    : "hover:bg-[var(--color-bg-subtle)]"
+                    : "hover:bg-[var(--color-bg-hover)]"
                 }`}
                 onClick={() => onSelectRevision(rev.id)}
               >
@@ -396,7 +396,7 @@ function RevisionsTable({
                     <Tooltip label={copy.editRevision}>
                       <button
                         aria-label={copy.editRevision}
-                        className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-secondary)]"
+                        className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-secondary)]"
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();

@@ -85,7 +85,7 @@ export function PartPickerCombobox({
       renderItem={(part, isActive) => (
         <div
           className={`flex flex-col rounded-md px-3 py-2 text-sm transition ${
-            isActive ? "bg-[var(--color-bg-muted)]" : "hover:bg-[var(--color-bg-subtle)]"
+            isActive ? "bg-[var(--color-bg-muted)]" : "hover:bg-[var(--color-bg-hover)]"
           }`}
         >
           <div className="flex items-center gap-2">

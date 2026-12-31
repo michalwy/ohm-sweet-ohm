@@ -138,7 +138,7 @@ export function LineEditRow({
           {isReadOnly ? null : isRemoved ? (
             <button
               aria-label={`${recordEditCopy.keepLine}: ${name}`}
-              className="min-h-7 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
+              className="min-h-7 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)]"
               type="button"
               onClick={onKeep}
             >
@@ -167,7 +167,7 @@ export function LineEditRow({
         </td>
       </tr>
       {isRemoved || reasons.length > 0 ? (
-        <tr className={isRemoved ? "bg-[var(--color-bg-subtle)]" : ""}>
+        <tr className={isRemoved ? "bg-[var(--color-bg-subtle)]" : ""} data-line-more="">
           <td className="px-2 pb-1.5 text-xs" colSpan={columnCount + 1}>
             {isRemoved ? <span className="text-[var(--color-text-muted)]">{recordEditCopy.lineRemoved}</span> : null}
             {reasons.map(({ text }) => (
