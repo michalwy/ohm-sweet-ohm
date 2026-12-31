@@ -167,7 +167,7 @@ never "database".
   takes is read with `parseDecimalInput` (`src/server/numbers.ts`) or `readPlainDecimal`
   (`src/lib/plainDecimal.ts`), never with `new Prisma.Decimal(text)` alone — decimal.js takes `NaN`,
   `Infinity`, `1e3` and `0x10`, and `NaN` passes every comparison with zero. Only a plain decimal
-  of at most 15 integer digits is accepted, rounded to the scale it is stored with before the sign and
+  of at most 15 integer digits and 200 characters is accepted, rounded to the scale it is stored with before the sign and
   zero checks. A domain function that hands a computed `Decimal` to another one as a string uses
   `toFixed()`, never `toString()`, which writes `1e-8` for small values.
 

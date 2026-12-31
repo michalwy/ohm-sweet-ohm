@@ -6,7 +6,8 @@
  *   workspace is "not found", never "forbidden": the API does not reveal that it exists.
  * - `permission-denied` and the server actions' `workspace-permission-denied` /
  *   `workspace-requires-admin` → 403.
- * - `invalid-…`, `missing-…`, `…-required` → 400: the input was well-formed but not acceptable.
+ * - `invalid-…`, `missing-…`, `too-many-…`, `…-required` → 400: the input was well-formed but not
+ *   acceptable.
  * - `…-request-failed` → 502: a supplier (DigiKey, TME) did not answer the request made on the
  *   caller's behalf (#285).
  * - every other domain code → 409: the request is valid, but the current state forbids it
@@ -25,7 +26,7 @@ export function errorStatusForCode(code: string): number {
     return 403;
   }
 
-  if (code.startsWith("invalid-") || code.startsWith("missing-") || code.endsWith("-required")) {
+  if (/^(invalid|missing|too-many)-/.test(code) || code.endsWith("-required")) {
     return 400;
   }
 

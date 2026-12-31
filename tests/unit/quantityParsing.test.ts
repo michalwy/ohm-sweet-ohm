@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { MAX_NUMBER_LENGTH } from "../../src/lib/plainDecimal.js";
 import {
   formatQuantityValue,
   normalizeDisplayUnitSymbol,
@@ -369,6 +370,28 @@ describe("parseQuantityValue with DC or AC (#692)", () => {
       assert.equal(parseQuantityValue({ rawValue, baseUnitSymbol }).ok, false);
     });
   }
+});
+
+describe("the length of a typed value", () => {
+  const longest = `0.${"0".repeat(MAX_NUMBER_LENGTH - 3)}1`;
+
+  it("a number of MAX_NUMBER_LENGTH characters is read, a longer one is refused", () => {
+    assert.deepEqual(parseNumberValue({ rawValue: ` ${longest} ` }), { ok: true, value: longest, displayValue: longest });
+    assert.deepEqual(parseNumberValue({ rawValue: `${longest}0` }), { ok: false, error: "invalid-number-value" });
+  });
+
+  it("the same for a quantity, whose unit counts", () => {
+    assert.equal(read(longest, "V"), longest);
+    assert.equal(read(`${longest.slice(1)}V`, "V"), longest);
+    assert.equal(read(`${longest}V`, "V"), "invalid-quantity-value");
+    assert.equal(read(`1${" ".repeat(MAX_NUMBER_LENGTH)}V`, "V"), "1", "spaces between are taken as one");
+  });
+
+  it("a stored value is shown whatever its length, without the zeros at its end", () => {
+    const decimals = `${"0".repeat(300)}5`;
+    assert.equal(formatQuantityValue({ baseValue: `1.${decimals}${"0".repeat(300)}`, baseUnitSymbol: "V" }), `1.${decimals} V`);
+    assert.equal(formatQuantityValue({ baseValue: `1.${"0".repeat(300)}`, baseUnitSymbol: "V" }), "1 V");
+  });
 });
 
 describe("parseNumberValue", () => {

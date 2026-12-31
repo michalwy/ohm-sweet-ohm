@@ -9,6 +9,7 @@ export type BomProblemCopy = {
   designatorInvalid: string;
   rangeInvalid: string;
   designatorTwice: string;
+  tooManyDesignators: string;
   quantityPerDesignatorInvalid: string;
   fractionNeedsDivisible: string;
   categoryGone: string;
@@ -27,6 +28,7 @@ const FIELD_REASONS: Record<string, keyof BomProblemCopy> = {
   "invalid-designator": "designatorInvalid",
   "invalid-range": "rangeInvalid",
   "duplicate-designator": "designatorTwice",
+  "too-many-designators": "tooManyDesignators",
   "invalid-quantity-per-designator": "quantityPerDesignatorInvalid",
   "fractional-quantity-not-allowed": "fractionNeedsDivisible",
   "category-not-found": "categoryGone",

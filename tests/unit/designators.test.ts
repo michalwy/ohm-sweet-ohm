@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { parseDesignatorRange } from "../../src/lib/designators";
+import { MAX_DESIGNATORS_PER_LINE, parseDesignatorRange } from "../../src/lib/designators";
 
 describe("designator range parsing", () => {
   test("expands an inclusive range and derives quantity", () => {
@@ -58,5 +58,35 @@ describe("designator range parsing", () => {
   test("rejects malformed tokens", () => {
     assert.throws(() => parseDesignatorRange("R"), /invalid-designator/);
     assert.throws(() => parseDesignatorRange("123"), /invalid-designator/);
+  });
+
+  describe("the most designators of one line", () => {
+    const most = MAX_DESIGNATORS_PER_LINE;
+    const listed = (count: number) => Array.from({ length: count }, (_, index) => `R${index + 1}`).join(", ");
+
+    test("a line may have that many, as a range, listed or both", () => {
+      assert.equal(parseDesignatorRange(`D1-D${most}`).quantity, most);
+      assert.equal(parseDesignatorRange(listed(most)).quantity, most);
+      assert.equal(parseDesignatorRange(`D1-D${most - 2}, C1, C2`).quantity, most);
+      assert.equal(parseDesignatorRange("D9001-D9010").quantity, 10, "how high the numbers are does not matter");
+    });
+
+    test("one more is refused, however it is written", () => {
+      for (const text of [
+        `D1-D${most + 1}`,
+        listed(most + 1),
+        `D1-D${most}, C1`,
+        `C1, D1-D${most}`,
+        `D1-D${most}, C1-C${most}`
+      ]) {
+        assert.throws(() => parseDesignatorRange(text), /^Error: too-many-designators$/, text.slice(0, 40));
+      }
+    });
+
+    test("a range is counted before it is written out", () => {
+      for (const text of ["D1-D99999999999", `D1-D${"9".repeat(400)}`]) {
+        assert.throws(() => parseDesignatorRange(text), /^Error: too-many-designators$/, text.slice(0, 40));
+      }
+    });
   });
 });
