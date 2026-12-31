@@ -133,6 +133,8 @@
   (a row with `onClick`) sets it. An `InlineEdit` value keeps the text cursor. A hover background is
   `--color-bg-hover`, never `--color-bg-subtle`, which is the surface's own colour in the dark theme. Rows of every
   table in a details panel and in a dialog have it already; a list there that is not a table adds it to its rows.
+- **A selected row** (the record that is open, a chosen entry) is `--color-accent-soft`, never a grey surface token:
+  in the dark theme `--color-bg-muted` is the colour of the header band. It keeps that colour under the mouse.
 - Use the semantic color tokens in `src/app/globals.css` for accent, success, error, warning and
   primary actions instead of hard-coding black action buttons.
 - User-facing copy is English, structured so it can be localized later.

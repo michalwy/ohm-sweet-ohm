@@ -169,7 +169,7 @@ export function ListTable<TData extends { id: string }>({
           <tbody className="bg-[var(--color-bg-elevated)]" onKeyDown={handleTbodyKeyDown}>
             {table.getRowModel().rows.map((row, rowIndex) => {
               const rowData = row.original;
-              const highlightClass = rowData.id === openRowId ? "bg-[var(--color-bg-muted)]" : "";
+              const highlightClass = rowData.id === openRowId ? "bg-[var(--color-accent-soft)]" : "";
               const isHovered = hoveredRowId === rowData.id;
               const isKeyboardActive = activeRowIndex === rowIndex;
               const rowClass = highlightClass || (isHovered ? "bg-[var(--color-bg-hover)]" : "");
