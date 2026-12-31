@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FilterBar } from "@/app/list-filter-bar";
 import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
@@ -120,6 +120,9 @@ export type BuildsCopy = {
   noLines: string;
   noUnits: string;
   designators: string;
+  categoryAndSpec: string;
+  /** Over a part's share of a line once the build has started: its designators, whatever each of them takes. */
+  designatorsAssembled: string;
   part: string;
   sourceLocation: string;
   unassigned: string;
@@ -1367,7 +1370,11 @@ export function BuildDetailPanel({
       {detail.lines.length === 0 ? (
         <DetailMessage>{copy.noLines}</DetailMessage>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(28rem,100%),1fr))] items-start gap-2">
+        <BuildLineList
+          copy={copy}
+          editing={editable && canWrite}
+          started={detail.lines.some((line) => line.assignments.length > 0)}
+        >
           {detail.lines.map((line) => (
             <BuildLineRow
               key={line.id}
@@ -1381,7 +1388,7 @@ export function BuildDetailPanel({
               onEntriesChange={(entries) => setLineEntries(line.id, entries)}
             />
           ))}
-        </div>
+        </BuildLineList>
       )}
     </>
   );
@@ -1611,6 +1618,49 @@ function describeLocationBalance(copy: BuildsCopy, balanceById: Map<string, stri
   };
 }
 
+// The BOM lines of a build are one grid (#861): every line and every part in it is a subgrid of it, so the
+// columns stand in line whatever a row holds. Below `@5xl`, measured on the list and not on the window, the
+// columns do not fit: a line's fields wrap and the heading is left out.
+// The heading sticks over the padding of the panel, hence `-top-4`.
+const lineRowClass = "@5xl:col-span-full @5xl:grid @5xl:grid-cols-subgrid @5xl:gap-y-1.5 border-l-4 px-3";
+const linePartsClass = "col-span-full grid content-start gap-2 @5xl:row-start-1 @5xl:col-start-3 @5xl:grid-cols-subgrid @5xl:gap-x-3";
+const linePartClass = "grid items-center gap-2 @5xl:col-span-full @5xl:grid-cols-subgrid @5xl:gap-x-3";
+
+function BuildLineList({
+  children,
+  copy,
+  editing,
+  started
+}: {
+  children: ReactNode;
+  copy: BuildsCopy;
+  editing: boolean;
+  started: boolean;
+}) {
+  const columns = editing
+    ? "@5xl:grid-cols-[fit-content(10rem)_minmax(7rem,1fr)_minmax(9rem,2fr)_minmax(8rem,1.5fr)_auto_5rem_auto_auto_auto] @7xl:grid-cols-[fit-content(14rem)_minmax(7rem,1.4fr)_minmax(9rem,1.5fr)_minmax(9rem,1.5fr)_auto_6rem_auto_auto_auto]"
+    : "@5xl:grid-cols-[fit-content(14rem)_minmax(7rem,1.4fr)_minmax(9rem,1.5fr)_minmax(9rem,1.5fr)_auto_auto]";
+
+  return (
+    <div className="@container">
+      <div className={`grid grid-cols-[minmax(0,1fr)] rounded-md border border-[var(--color-border)] @5xl:gap-x-3 ${columns}`}>
+        <div className={`table-header-row sticky -top-4 z-10 hidden rounded-t-md border-l-transparent py-1.5 text-sm ${lineRowClass}`}>
+          <span>{copy.designators}</span>
+          <span>{copy.categoryAndSpec}</span>
+          <span>{copy.part}</span>
+          <span>{copy.sourceLocation}</span>
+          {editing ? <span /> : null}
+          <span>{started ? copy.designatorsAssembled : copy.quantity}</span>
+          {editing ? <span /> : null}
+          <span>{started ? copy.assembledOfRequired : copy.allocatedOfRequired}</span>
+          {editing ? <span /> : null}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function BuildLineRow({
   canWrite,
   copy,
@@ -1622,6 +1672,8 @@ function BuildLineRow({
   onEntriesChange
 }: BuildLineRowProps) {
   const editing = editable && canWrite;
+  // As high as a field, so what stands beside the first part is level with it.
+  const firstLineClass = editing ? "@5xl:min-h-10 @5xl:content-center" : "";
   const [specOpen, setSpecOpen] = useState(false);
   const hasSpec =
     Boolean(line.matchSpec?.pinnedPart) || (line.matchSpec?.matchers.length ?? 0) > 0;
@@ -1652,16 +1704,17 @@ function BuildLineRow({
 
   return (
     <div
-      className="grid gap-1.5 rounded-md border border-l-4 border-[var(--color-border)] px-2.5 py-2"
+      className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 border-t border-[var(--color-border)] py-2 transition last:rounded-b-md hover:bg-[var(--color-bg-hover)] [&:nth-child(2)]:border-t-0 ${lineRowClass}`}
       style={{ borderLeftColor: statusBorderColor }}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-sm font-semibold text-[var(--color-text-primary)]">
-            {line.designators}
-          </span>
+      {/* One group while the fields wrap, two columns in the list. */}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @5xl:contents">
+        <span className={`min-w-0 break-words font-mono text-sm font-semibold text-[var(--color-text-primary)] @5xl:col-start-1 @5xl:row-start-1 @5xl:self-start ${firstLineClass}`}>
+          {line.designators}
+        </span>
+        <div className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @5xl:col-start-2 @5xl:row-start-1 @5xl:self-start ${firstLineClass}`}>
           {line.categoryName && (
-            <span className="rounded bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-xs text-[var(--color-text-secondary)]">
+            <span className="rounded bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-xs text-[var(--color-text-secondary)] @5xl:bg-transparent @5xl:px-0">
               {line.categoryName}
             </span>
           )}
@@ -1686,30 +1739,33 @@ function BuildLineRow({
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <span className="whitespace-nowrap text-xs text-[var(--color-text-muted)]">
-            {started
-              ? `${copy.assembledOfRequired} ${assembledTotal}/${line.requiredUnits}`
-              : `${copy.allocatedOfRequired} ${allocatedTotal}/${line.requiredUnits}`}
-          </span>
-          {started ? (
-            <StackedProgressBar
-              className="w-20"
-              basePercent={0}
-              overlayPercent={line.requiredUnits > 0 ? (assembledTotal / line.requiredUnits) * 100 : 0}
-            />
-          ) : (
-            <AllocationSplitProgressBar
-              className="w-20"
-              onHandPercent={line.requiredUnits > 0 ? (onHandTotal / line.requiredUnits) * 100 : 0}
-              incomingPercent={line.requiredUnits > 0 ? (incomingTotal / line.requiredUnits) * 100 : 0}
-            />
-          )}
-        </div>
+      </div>
+      <div
+        className={`flex items-center gap-2 self-start @5xl:row-start-1 @5xl:justify-between @5xl:@max-7xl:flex-col @5xl:@max-7xl:items-stretch @5xl:@max-7xl:justify-center @5xl:@max-7xl:gap-1 ${firstLineClass} ${
+          editing ? "@5xl:col-start-8" : "@5xl:col-start-6"
+        }`}
+      >
+        <span className="whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
+          <span className="@5xl:sr-only">{started ? copy.assembledOfRequired : copy.allocatedOfRequired} </span>
+          {started ? assembledTotal : allocatedTotal}/{line.requiredUnits}
+        </span>
+        {started ? (
+          <StackedProgressBar
+            className="w-12 @xl:w-20 @5xl:@max-7xl:w-16"
+            basePercent={0}
+            overlayPercent={line.requiredUnits > 0 ? (assembledTotal / line.requiredUnits) * 100 : 0}
+          />
+        ) : (
+          <AllocationSplitProgressBar
+            className="w-12 @xl:w-20 @5xl:@max-7xl:w-16"
+            onHandPercent={line.requiredUnits > 0 ? (onHandTotal / line.requiredUnits) * 100 : 0}
+            incomingPercent={line.requiredUnits > 0 ? (incomingTotal / line.requiredUnits) * 100 : 0}
+          />
+        )}
       </div>
 
       {specOpen && line.matchSpec && (
-        <div className="rounded bg-[var(--color-bg-subtle)] px-2 py-1.5 text-xs text-[var(--color-text-secondary)]">
+        <div className="col-span-full rounded bg-[var(--color-bg-subtle)] px-2 py-1.5 text-xs text-[var(--color-text-secondary)] @5xl:row-start-2">
           {line.matchSpec.pinnedPart ? (
             <div>
               <span className="text-[var(--color-text-muted)]">Pinned:</span>{" "}
@@ -2065,25 +2121,27 @@ function AllocationEditor({
   }
 
   return (
-    <div className="grid gap-2">
-      {entries.length > 0 && (
-        <div className="grid grid-cols-[1fr_1fr_auto_auto_auto] items-center gap-2">
-          {/* Header row — shares the same grid as data rows so columns are sized together. */}
-          <span className="text-xs text-[var(--color-text-muted)]">{copy.part}</span>
-          <span className="text-xs text-[var(--color-text-muted)]">{copy.sourceLocation}</span>
-          <span aria-hidden="true" />
-          <span className="text-xs text-[var(--color-text-muted)]">{copy.quantity}</span>
-          <span aria-hidden="true" />
-          {/* Data rows — each Fragment contributes 5 cells to the same grid. */}
-          {entries.map((entry, index) => {
-            const narrowed = narrowLocationsToBalances(locations, balancesByPart.get(entry.partId) ?? []);
-            const overPart = rowOver(entry);
-            const overLocation = locationOver(entry.partId, entry.sourceLocationId);
-            // An entry with no source location plans against incoming stock (onOrderQty/inProductionQty,
-            // #185) — clearly labeled so the user knows why it can't make the build start-ready yet.
-            const isIncoming = Boolean(entry.partId) && !entry.sourceLocationId;
-            return (
-              <Fragment key={index}>
+    <>
+      <div className={`${linePartsClass} @5xl:col-span-5`}>
+        {entries.length === 0 ? (
+          <p className="flex items-center text-sm text-[var(--color-text-muted)] @5xl:col-span-full @5xl:min-h-10">
+            {copy.unassigned}
+          </p>
+        ) : null}
+        {entries.map((entry, index) => {
+          const narrowed = narrowLocationsToBalances(locations, balancesByPart.get(entry.partId) ?? []);
+          const overPart = rowOver(entry);
+          const overLocation = locationOver(entry.partId, entry.sourceLocationId);
+          // An entry with no source location plans against incoming stock (onOrderQty/inProductionQty,
+          // #185) — clearly labeled so the user knows why it can't make the build start-ready yet.
+          const isIncoming = Boolean(entry.partId) && !entry.sourceLocationId;
+          return (
+            <div
+              key={index}
+              className={`grid-cols-[minmax(0,1fr)_5rem] @xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem_6rem_auto] ${linePartClass}`}
+            >
+              {/* In a very narrow list the part and the location have a row each. */}
+              <div className="min-w-0">
                 <BuildPartSelect
                   name={`alloc-part-${line.id}-${index}`}
                   options={selectablePartOptions.filter((p) => p.available > 0 || p.id === entry.partId)}
@@ -2096,86 +2154,88 @@ function AllocationEditor({
                     update(index, { partId, sourceLocationId: partId ? suggestLocationForPart(partId, index) : null })
                   }
                 />
-                <LocationTreeSelect
-                  locations={narrowed.items}
-                  locationTree={narrowed.tree}
-                  copy={locationTreeSelectCopy(copy)}
-                  name={`alloc-${line.id}-${index}`}
-                  selectedId={entry.sourceLocationId ?? ""}
-                  onSelectedIdChange={(locationId) => update(index, { sourceLocationId: locationId || null })}
-                  emptyLabel={isIncoming ? copy.incoming : copy.unassigned}
-                  describeLocation={describeLocationBalance(copy, narrowed.balanceById)}
-                  className="w-full"
-                  buttonClassName={`${formLocationSelectButtonClassName}${
-                    overLocation ? ` ${stockErrorBorder}` : ""
+              </div>
+              <LocationTreeSelect
+                locations={narrowed.items}
+                locationTree={narrowed.tree}
+                copy={locationTreeSelectCopy(copy)}
+                name={`alloc-${line.id}-${index}`}
+                selectedId={entry.sourceLocationId ?? ""}
+                onSelectedIdChange={(locationId) => update(index, { sourceLocationId: locationId || null })}
+                emptyLabel={isIncoming ? copy.incoming : copy.unassigned}
+                describeLocation={describeLocationBalance(copy, narrowed.balanceById)}
+                className="w-full min-w-0 @max-xl:col-span-2"
+                buttonClassName={`${formLocationSelectButtonClassName}${
+                  overLocation ? ` ${stockErrorBorder}` : ""
+                }`}
+              />
+              {entry.partId ? (
+                <span
+                  className={`w-fit whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
+                    isIncoming
+                      ? "bg-[var(--color-success-soft)] text-[var(--color-success)]"
+                      : "bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]"
                   }`}
-                />
-                {entry.partId ? (
-                  <span
-                    className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
-                      isIncoming
-                        ? "bg-[var(--color-success-soft)] text-[var(--color-success)]"
-                        : "bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]"
-                    }`}
-                  >
-                    {isIncoming ? copy.incoming : copy.onHand}
-                  </span>
-                ) : (
-                  <span aria-hidden="true" />
-                )}
-                <input
-                  className={`${smallSelectClass} w-20${overPart || overLocation ? ` ${stockErrorBorder}` : ""}`}
-                  type="number"
-                  min={line.quantityPerDesignator}
-                  step={line.quantityPerDesignator}
-                  value={entry.quantity}
-                  onChange={(e) => update(index, { quantity: e.target.value })}
-                />
-                <button
-                  type="button"
-                  className={removeButtonClass}
-                  title={copy.removeEntry}
-                  onClick={() => onEntriesChange(entries.filter((_, i) => i !== index))}
                 >
-                  ✕
-                </button>
-                {isIncoming && incomingSuggestions.has(entry.partId) && (
-                  <div className="col-span-5 flex items-center gap-2 pl-1 -mt-1">
-                    <span className="text-xs text-[var(--color-warning)]">
-                      {copy.partsArrivedSuggestion}
-                    </span>
-                    <button
-                      type="button"
-                      className={actionButtonClass}
-                      onClick={() => {
-                        const locationId = suggestLocationForPart(entry.partId, index);
-                        if (locationId) update(index, { sourceLocationId: locationId });
-                      }}
-                    >
-                      {copy.assignLocation}
-                    </button>
-                  </div>
-                )}
-              </Fragment>
-            );
-          })}
-        </div>
-      )}
-      {!stockOk && (
-        <p className="text-xs text-[var(--color-error)]">
-          {anyPartOver ? copy.insufficientAvailableStock : copy.insufficientLocationStock}
-        </p>
-      )}
-      <div>
+                  {isIncoming ? copy.incoming : copy.onHand}
+                </span>
+              ) : (
+                <span aria-hidden="true" />
+              )}
+              <input
+                aria-label={`${copy.quantity}: ${line.designators}`}
+                className={`${smallSelectClass}${overPart || overLocation ? ` ${stockErrorBorder}` : ""}`}
+                type="number"
+                min={line.quantityPerDesignator}
+                step={line.quantityPerDesignator}
+                value={entry.quantity}
+                onChange={(e) => update(index, { quantity: e.target.value })}
+              />
+              <button
+                type="button"
+                aria-label={copy.removeEntry}
+                className={`${removeButtonClass} justify-self-end @max-xl:col-start-2 @max-xl:row-start-1`}
+                title={copy.removeEntry}
+                onClick={() => onEntriesChange(entries.filter((_, i) => i !== index))}
+              >
+                ✕
+              </button>
+              {isIncoming && incomingSuggestions.has(entry.partId) && (
+                <div className="col-span-full flex flex-wrap items-center gap-2 pl-1">
+                  <span className="text-xs text-[var(--color-warning)]">
+                    {copy.partsArrivedSuggestion}
+                  </span>
+                  <button
+                    type="button"
+                    className={actionButtonClass}
+                    onClick={() => {
+                      const locationId = suggestLocationForPart(entry.partId, index);
+                      if (locationId) update(index, { sourceLocationId: locationId });
+                    }}
+                  >
+                    {copy.assignLocation}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {!stockOk && (
+          <p className="col-span-full text-xs text-[var(--color-error)]">
+            {anyPartOver ? copy.insufficientAvailableStock : copy.insufficientLocationStock}
+          </p>
+        )}
+      </div>
+      <div className="col-span-full flex items-center self-start @5xl:col-span-1 @5xl:col-start-9 @5xl:row-start-1 @5xl:min-h-10">
         <button
           type="button"
-          className={actionButtonClass}
+          className={`${actionButtonClass} whitespace-nowrap`}
           onClick={() => onEntriesChange([...entries, suggestNextEntry(entries)])}
         >
           {copy.addPartEntry}
         </button>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -2248,22 +2308,28 @@ function BomLineBreakdown({
 }) {
   const rows = bomGroupsForLine(line);
   if (rows.length === 0) {
-    return <p className="text-sm text-[var(--color-text-muted)]">{copy.unassigned}</p>;
+    return (
+      <p className="col-span-full text-sm text-[var(--color-text-muted)] @5xl:col-span-3 @5xl:col-start-3 @5xl:row-start-1">
+        {copy.unassigned}
+      </p>
+    );
   }
   return (
-    <div className="grid gap-1.5 border-l-2 border-[var(--color-border)] pl-2.5 text-sm">
+    <div className={`${linePartsClass} text-sm @5xl:col-span-3`}>
       {rows.map((row) => (
-        <div key={row.key} className="grid grid-cols-[1fr_auto] items-start gap-x-2">
-          <div className="grid min-w-0 gap-0.5">
-            <span className="truncate font-mono text-xs text-[var(--color-text-secondary)]">
+        <div key={row.key} className={`grid-cols-[minmax(0,1fr)_auto] ${linePartClass}`}>
+          <div className="grid min-w-0 gap-0.5 @5xl:contents">
+            <span className="truncate font-mono text-[var(--color-text-secondary)]">
               <PartLink partId={row.partId} name={row.catalogNumber} />
             </span>
-            <span className="truncate text-xs text-[var(--color-text-muted)]">
+            <span
+              className="truncate text-[var(--color-text-muted)]"
+              title={row.sourceLocation?.path}
+            >
               {row.sourceLocation?.path ?? (showAssembled ? copy.unassigned : copy.incoming)}
             </span>
           </div>
-          {/* Same fixed width as the line header's bar, so both form one aligned column. */}
-          <div className="grid justify-items-end gap-0.5">
+          <div className="flex items-center justify-end gap-2 @5xl:justify-start">
             {showAssembled ? (
               <>
                 <StackedProgressBar
@@ -2271,7 +2337,7 @@ function BomLineBreakdown({
                   basePercent={0}
                   overlayPercent={row.quantity > 0 ? (row.assembledCount / row.quantity) * 100 : 0}
                 />
-                <span className="whitespace-nowrap text-[10px] text-[var(--color-text-muted)]">
+                <span className="whitespace-nowrap text-xs text-[var(--color-text-muted)]">
                   {row.assembledCount}/{row.quantity}
                 </span>
               </>
