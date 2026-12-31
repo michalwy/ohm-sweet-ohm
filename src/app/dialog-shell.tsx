@@ -472,7 +472,9 @@ export function focusFirstDialogField(dialog: HTMLDialogElement) {
     [
       "input:not([type='hidden']):not(:disabled)",
       "select:not(:disabled)",
-      "textarea:not(:disabled)"
+      "textarea:not(:disabled)",
+      // A select of our own is a button.
+      "button[data-dialog-field]:not(:disabled)"
     ].join(",")
   );
 

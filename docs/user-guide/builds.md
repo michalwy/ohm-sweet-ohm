@@ -46,7 +46,8 @@ and **Start** while it is allocating, **Receive finished units** once it is star
 ## Creating a build
 
 1. Open **Builds** and choose **New build**, or [start from a design](#starting-from-a-design).
-2. Pick a **design** and one of its **revisions**; the latest one is chosen for you.
+2. Pick a **design** and one of its **revisions**; the latest one is chosen for you. The list of designs has a search field
+   that takes a part of the design's name or of its output part's catalog number.
 3. Choose an **output location** — where the finished output part will be received on completion.
    This is required; a build cannot be created without one. It is pre-filled with the output part's
    default location, or, when the part has none, the

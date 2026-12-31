@@ -9,6 +9,7 @@ import { isErrorCode } from "@/app/page-renewal";
 import { DetailedRefusal, describeRefusal } from "@/app/parameter-problems";
 import { ParameterValueFields } from "@/app/parameter-value-fields";
 import { requestFailedText } from "@/app/request-failed-copy";
+import { SearchSelect } from "@/app/search-select";
 import { ShortageAnalysisModal, ShortageStatus } from "@/app/shortage-panel";
 import { buildTree } from "@/app/tree-picker-utils";
 import { MAX_DESIGNATORS_PER_BUILD, MAX_DESIGNATORS_PER_UNIT } from "@/lib/buildSize";
@@ -33,7 +34,6 @@ export const newBuildCopy = {
   outputLocation: "Output location",
   loading: "Loading…",
   loadError: "Failed to load the designs.",
-  selectDesign: "Select a design",
   selectRevision: "Select a revision",
   selectLocation: "Select a location",
   create: "Create build",
@@ -43,6 +43,7 @@ export const newBuildCopy = {
     targetQuantity: "Whole number ≥ 1.",
     outputLocationId: "Select a location."
   } satisfies Record<NewBuildProblem, string>,
+  designSelect: { placeholder: "Select a design", search: "Search designs", noMatches: "No matching designs" },
   locationSelect: {
     chooseLocation: "Choose a location",
     searchLocations: "Search locations",
@@ -118,6 +119,10 @@ export function NewBuildDialog({
   });
 
   const { design, parameters, revisionId, outputLocationId } = readNewBuildForm(form, options);
+  const designOptions = useMemo(
+    () => (options?.designs ?? []).map(({ id, name, outputPartCatalogNumber }) => ({ id, name, detail: outputPartCatalogNumber })),
+    [options]
+  );
   const locations = useMemo(() => selectableLocations(options), [options]);
   const locationTree = useMemo(() => buildTree(locations), [locations]);
   const { problems, input } = checkNewBuildForm(form, options);
@@ -159,22 +164,17 @@ export function NewBuildDialog({
           <DialogBody>
             <div className={dialogFieldGridClassName}>
               <div className="sm:col-span-2">
-                <LabelWithError error={isError ? copy.loadError : problemOf("designId")} htmlFor="build-design">
+                <LabelWithError error={isError ? copy.loadError : problemOf("designId")} htmlFor="build-design-button">
                   {copy.design}
                 </LabelWithError>
-                <select
-                  className={fieldClassName}
-                  id="build-design"
-                  value={design?.id ?? ""}
-                  onChange={(event) => change(chooseDesign(form, event.target.value))}
-                >
-                  <option value="">{options || isError ? copy.selectDesign : copy.loading}</option>
-                  {options?.designs.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name} ({option.outputPartCatalogNumber})
-                    </option>
-                  ))}
-                </select>
+                <SearchSelect
+                  buttonClassName={formLocationSelectButtonClassName}
+                  copy={options || isError ? copy.designSelect : { ...copy.designSelect, placeholder: copy.loading, noMatches: copy.loading }}
+                  name="build-design"
+                  options={designOptions}
+                  selectedId={design?.id ?? ""}
+                  onSelectedIdChange={(id) => change(chooseDesign(form, id))}
+                />
               </div>
               <div>
                 <LabelWithError error={problemOf("revisionId")} htmlFor="build-revision">
