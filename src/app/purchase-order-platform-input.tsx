@@ -36,7 +36,7 @@ export function PurchaseOrderPlatformInput({
   const listId = `${id}-suggestions`;
 
   return (
-    <div className="grid content-start gap-2">
+    <div className="grid grid-cols-1 content-start gap-2">
       <LabelWithError error={error} htmlFor={id}>
         {label}
       </LabelWithError>
@@ -51,7 +51,7 @@ export function PurchaseOrderPlatformInput({
         {...(onValueChange
           ? { value, onChange: (event: ChangeEvent<HTMLInputElement>) => onValueChange(event.target.value) }
           : { defaultValue: defaultValue ?? "" })}
-        className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+        className="min-h-10 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
       />
       <datalist id={listId}>
         {(platforms ?? []).map((platform) => (

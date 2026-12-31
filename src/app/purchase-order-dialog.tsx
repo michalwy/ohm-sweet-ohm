@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { CURRENCIES } from "@/app/currencies";
-import { tableBarButtonClassName } from "@/app/detail-tab-content";
+import { tableBarButtonClassName, tableBarFieldClassName } from "@/app/detail-tab-content";
 import { LabelWithError } from "@/app/dialog-shell";
 import {
   focusLineField,
@@ -328,8 +328,8 @@ export function PurchaseOrderDialog({
     return (
       <div className="grid gap-3">
         {isOpen ? null : <p className="text-sm text-[var(--color-text-secondary)]">{copy.orderLockedFieldsNotice}</p>}
-        <div className="grid grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.4fr)] gap-x-4 gap-y-2">
-          <div className="grid content-start gap-2">
+        <div className="grid grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.4fr)] gap-x-4 gap-y-3">
+          <div className="grid grid-cols-1 content-start gap-2">
             <LabelWithError error={edit.errorAt("supplierId")} htmlFor="po-edit-supplier">
               {copy.supplier}
             </LabelWithError>
@@ -370,7 +370,7 @@ export function PurchaseOrderDialog({
             label={copy.supplierOrderNumber}
             placeholder={copy.supplierOrderNumberPlaceholder}
           />
-          <div className="grid content-start gap-1.5">
+          <div className="grid grid-cols-1 content-start gap-1.5">
             <PurchaseOrderPlatformInput
               {...field("platform")}
               id="po-edit-platform"
@@ -510,7 +510,7 @@ function OrderItems({
     { id: "unitPrice", label: labels.unitPrice, align: "right", className: "w-36" },
     { id: "taxRate", label: labels.taxRate, align: "right", className: "w-24" },
     { id: "lineTotal", label: labels.lineTotal, align: "right", className: "w-36" },
-    { id: "notes", label: labels.notes, className: "w-56" }
+    { id: "notes", label: labels.notes, className: "w-56 2xl:w-[22%]" }
   ];
 
   function add(part: Parameters<typeof addItem>[1]) {
@@ -527,6 +527,7 @@ function OrderItems({
           <>
             <div className="w-96 max-w-full" data-line-add="">
               <PartPickerCombobox
+                inputClassName={tableBarFieldClassName}
                 inputValue={partQuery}
                 loadingLabel={copy.loadingParts}
                 noMatchesLabel={copy.noMatchingParts}

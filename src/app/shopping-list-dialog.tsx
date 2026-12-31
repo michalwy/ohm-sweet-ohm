@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { tableBarButtonClassName } from "@/app/detail-tab-content";
+import { tableBarButtonClassName, tableBarFieldClassName } from "@/app/detail-tab-content";
 import {
   focusLineField,
   LineEditRow,
@@ -146,6 +146,7 @@ export function ShoppingListDialog({
                 placeholder={copy.namePlaceholder}
               />
               <RecordNotesField
+                startsAsOneLine
                 {...field(form, "description")}
                 id="shopping-list-description"
                 label={copy.description}
@@ -223,10 +224,10 @@ function ListItems({
 }) {
   const [partQuery, setPartQuery] = useState("");
   const columns: LineColumn[] = [
-    { id: "part", label: copy.part },
+    { id: "part", label: copy.part, className: "w-2/5" },
     { id: "quantity", label: copy.quantity, align: "right", className: "w-32" },
-    { id: "estimate", label: copy.estimate, align: "right", className: "w-56" },
-    { id: "description", label: copy.description, className: "w-[28rem]" }
+    { id: "estimate", label: copy.estimate, align: "right", className: "w-44" },
+    { id: "description", label: copy.description }
   ];
 
   function add(part: LinePart) {
@@ -242,6 +243,7 @@ function ListItems({
         <>
           <div className="w-96 max-w-full" data-line-add="">
             <PartPickerCombobox
+              inputClassName={tableBarFieldClassName}
               inputValue={partQuery}
               loadingLabel={copy.loadingParts}
               noMatchesLabel={copy.noMatchingParts}

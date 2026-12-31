@@ -199,7 +199,7 @@ function BomLines({
     { id: "quantity", label: copy.quantity, align: "right", className: "w-44" },
     { id: "spec", label: copy.matchedBy },
     { id: "matches", label: copy.matches, align: "right", className: "w-24" },
-    { id: "notes", label: copy.lineNotes, className: "w-72" }
+    { id: "notes", label: copy.lineNotes, className: "w-72 2xl:w-[22%]" }
   ];
 
   function add() {
@@ -332,14 +332,14 @@ function FormulaResult({ copy, parameters, typed }: { copy: BomDialogCopy; param
   if (!result) return null;
   if ("code" in result) {
     return (
-      <p className="pt-1 text-left text-xs text-[var(--color-error)]" role="status">
+      <p className="text-left text-xs text-[var(--color-error)]" role="status">
         {describeFormulaProblem(result, copy)}
       </p>
     );
   }
   const { quantity, values } = result;
   return (
-    <p className="pt-1 text-xs text-[var(--color-text-muted)]" role="status">
+    <p className="text-xs text-[var(--color-text-muted)]" role="status">
       {values
         ? (quantity === "0" ? copy.formulaLeavesOut : copy.formulaResult).replace("{quantity}", quantity).replace("{values}", values)
         : `= ${quantity}`}

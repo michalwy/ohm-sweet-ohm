@@ -181,13 +181,17 @@ its rules, never a frame of its own**: extend the shared files when one is missi
   never square on a wide window; no record sets a size of its own. It opens itself when mounted, says how many changes are not saved, asks before they are
   lost (Cancel, ×, Escape), is locked while it saves, and after a refused save leads to the first marked field.
   It has **no `<form>`**, so Enter never saves. `RecordTextField`, `RecordNotesField` and `RecordFixedField` are
-  the header's fields.
+  the header's fields. A long text beside fields of one line `startsAsOneLine`, so that they have one height (#867).
 - **`src/app/line-edit-table.tsx`**: `LineEditSection` is one table (a bar with the count and what adds a line,
   a heading that stays), `LineEditRow` a line, `LineTextCell`, `LineSelectCell` and `LineNameCell` its cells.
   Enter goes to the same field one row down and from the last row to `data-line-add`; a saved line that is taken
   out stays struck through with **Keep**; the reasons of a refusal stand under the line and mark their fields.
   `LinePartCell` and `LineInfoCell` are the cells that are only shown. What is too much for a cell opens under its line:
   `LineOpenCell` says it in short, `LineEditRow`'s `details` holds it. Never a second dialog on top.
+  A field in the bar takes `tableBarFieldClassName`, the height of the buttons beside it. Every cell starts at the top with
+  the same space over it, so text, fields and the remove button stand on one line whatever hangs under one of them. **The
+  free width of a wide window goes to the texts at both ends of a line** (a share in percent, from `2xl` where a narrower
+  window needs the room), so that numbers stay near the part they belong to (#867).
 - **`src/app/use-record-edit.ts`**: `useRecordEdit` is the life of the form: it reads the record, opens the form,
   saves it, places what was refused, and puts the form on the record as it is now after a `changed-meanwhile`. A
   record passes its `RecordRules`; it writes no effect and no mutation of its own.

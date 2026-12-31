@@ -134,7 +134,7 @@ export function DesignDialog({ copy, design, workspaceSlug, getErrorMessage, onC
       onValueChange: (value: string) => change(setDesignField(current, name, value), null, [name])
     });
     return (
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] gap-x-4 gap-y-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] gap-x-4 gap-y-3">
         <RecordTextField {...field("name")} label={copy.name} placeholder={copy.namePlaceholder} />
         <RecordTextField {...field("description")} label={copy.description} placeholder={copy.descriptionPlaceholder} />
         {current.stored ? (

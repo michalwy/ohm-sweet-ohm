@@ -19,6 +19,8 @@ type PartPickerComboboxProps = {
   workspaceSlug: string;
   /** Text currently shown in the input (controlled by parent). */
   inputValue: string;
+  /** Another look than that of a form's field, such as the lower one of a bar over a table. */
+  inputClassName?: string;
   /** Set when a part has been confirmed-selected; null means user is searching. */
   selectedPartId: string | null;
   placeholder: string;
@@ -33,6 +35,7 @@ type PartPickerComboboxProps = {
 export function PartPickerCombobox({
   workspaceSlug,
   inputValue,
+  inputClassName,
   selectedPartId,
   placeholder,
   loadingLabel,
@@ -72,6 +75,7 @@ export function PartPickerCombobox({
 
   return (
     <ComboboxBase
+      inputClassName={inputClassName}
       inputId={inputId}
       inputValue={inputValue}
       placeholder={placeholder}
