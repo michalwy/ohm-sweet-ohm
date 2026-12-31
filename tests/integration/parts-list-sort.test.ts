@@ -249,6 +249,45 @@ describe("parts list DB-level string sorting", () => {
   });
 });
 
+describe("parts list by creation date", () => {
+  test("sorts by createdAt across pages, parts of the same moment included, and filters by it", async () => {
+    const suffix = uniqueSuffix();
+    const { workspaceId, userId, unitId, manufacturerId } = await createTestWorkspace(suffix);
+    const context = { user: { id: userId }, workspace: { id: workspaceId, primaryCurrency: "EUR" } };
+    // C, D and E were created at the same moment, as an import does it.
+    const createdAt: Record<string, string> = {
+      B: "2026-03-01T10:00:00.001Z",
+      D: "2026-05-01T10:00:00.123Z",
+      A: "2026-01-01T10:00:00.000Z",
+      E: "2026-05-01T10:00:00.123Z",
+      C: "2026-05-01T10:00:00.123Z",
+      F: "2026-07-01T10:00:00.000Z"
+    };
+
+    for (const [catalogNumber, at] of Object.entries(createdAt)) {
+      const id = `${suffix}-${catalogNumber}`;
+      await createPart({ id, workspaceId, unitId, manufacturerId, catalogNumber, description: null });
+      await prisma.part.update({ where: { id }, data: { createdAt: new Date(at) } });
+    }
+
+    for (const pageSize of [1, 2, 4]) {
+      assert.deepEqual(await collectAllPages(context, "createdAt", "asc", pageSize), ["A", "B", "C", "D", "E", "F"]);
+      assert.deepEqual(await collectAllPages(context, "createdAt", "desc", pageSize), ["F", "C", "D", "E", "B", "A"]);
+    }
+
+    const filtered = await getPartsListPage(context, {
+      sortBy: "createdAt",
+      createdAtFilter: "between:2026-03-01:2026-05-01"
+    });
+    assert.deepEqual(
+      filtered.items.map((item) => [item.catalogNumber, item.createdAt]),
+      ["B", "C", "D", "E"].map((catalogNumber) => [catalogNumber, createdAt[catalogNumber]])
+    );
+    assert.equal(filtered.filteredCount, 4);
+    assert.equal(filtered.totalCount, 6);
+  });
+});
+
 describe("parts list DB-level reserved/allocated/available sorting", () => {
   test("sorts by reservedQuantity at the database level across pages", async () => {
     const suffix = uniqueSuffix();

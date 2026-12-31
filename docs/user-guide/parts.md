@@ -16,6 +16,8 @@ You can also:
 - configure visible columns in the list
 - scroll through large datasets with endless loading
 
+The **Created** column shows when each part was added. Click its header to sort by it: once for the oldest first, twice for the newest first. It is shown by default; in a browser where you had already arranged the columns it stands last, and you can move or hide it.
+
 Several optional columns can be enabled via **Configure list**:
 
 - **Planned** — total quantity of this part currently on shopping lists (items not yet linked to a purchase order), on draft purchase orders (with each order line's own quantity, also when the line came from a shopping list and was changed afterwards), and — for a Design's output part — the target quantity of any builds in the Allocating state (planned to be produced but not yet started). Requires Shopping Lists read access. Hidden by default.
@@ -154,7 +156,7 @@ The filter bar above the parts list lets you narrow down which parts are shown.
 
 - The **search** input is always visible and matches across catalog number, manufacturer name, category, and value. Upper and lower case do not matter, in any language: `łódź` finds `Łódź`.
 - **Category**, **Manufacturer** and **Archived parts** are toggleable filters shown by default.
-- **Default location**, **Current stock**, **Below minimum stock** and **Lifecycle** are optional filters — enable them via the **Configure filters** button.
+- **Default location**, **Current stock**, **Below minimum stock**, **Lifecycle** and **Created date** (from a day, until a day, or between two; those days included) are optional filters — enable them via the **Configure filters** button.
 - The order of visible filters can be changed by dragging items in the **Configure filters** panel.
 - Filter configuration (which filters are shown and in what order) is saved per browser, so it persists across page reloads.
 - Active filter values are reflected in the URL, making filtered views deep-linkable and navigable with the browser back/forward buttons.
