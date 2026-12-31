@@ -1,24 +1,26 @@
 "use client";
 
-import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { useId, type ReactNode } from "react";
 
 import { DateDisplay } from "@/app/date-display";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import { DetailField, DetailFields, DetailTableBar, tableBarButtonClassName } from "@/app/detail-tab-content";
 import { PartLink } from "@/app/entity-links";
 import { Tooltip } from "@/app/floating";
+import { InlineEdit } from "@/app/inline-edit";
 import { EmptyCell } from "@/app/list-table-cell";
 import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
+import { usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
 import { PurchaseOrderReceipts, type PurchaseOrderReceiptsCopy } from "@/app/purchase-order-receipts";
 import { PurchaseOrderReturns, type PurchaseOrderReturnsCopy } from "@/app/purchase-order-returns";
+import type { SaveInline } from "@/app/use-purchase-order-inline-save";
 import {
   effectiveTaxRate,
-  inlineLineTotalChange,
-  inlineUnitPriceChange,
   outstandingQuantity,
   shownLineTotal,
   shownUnitPrice
 } from "@/lib/purchaseOrderAmounts";
+import { canEditInline, type InlineItemField, type InlineOrderField } from "@/lib/purchaseOrderInline";
 import { returnableQuantity } from "@/lib/purchaseOrderReturns";
 import type {
   PurchaseOrderAdditionalCost,
@@ -120,17 +122,16 @@ export type PurchaseOrderDetailTabsInput = {
   primaryCurrency: string;
   workspaceSlug: string;
   isConfirmingPrices: boolean;
-  isSavingPrice: boolean;
   getErrorMessage: (error: string) => string;
   onAddCost: () => void;
   onConfirmPrices: () => void;
-  onInvalidLineTotal: () => void;
-  onInvalidUnitPrice: () => void;
+  /** A value typed in its place was refused and is gone with the place. */
+  onInlineLost: (reason: string) => void;
   onReceiptUndone: () => void;
   onRemoveCost: (cost: PurchaseOrderAdditionalCost) => void;
   onReturnItem: (item: PurchaseOrderItem) => void;
   onReturnUndone: () => void;
-  onSavePrice: (vars: InlinePriceSaveVars) => void;
+  onSaveInline: SaveInline;
 };
 
 type OrderTabProps = PurchaseOrderDetailTabsInput & { order: PurchaseOrderDetail };
@@ -159,9 +160,9 @@ export function getPurchaseOrderDetailTabs(input: PurchaseOrderDetailTabsInput):
     tab("items", copy.items, (props) => ({
       count: props.order.items.length,
       flush: true,
-      content: <OrderItemsTab {...props} />
+      content: <OrderItemsTab key={props.order.id} {...props} />
     })),
-    tab("details", copy.detailsTab, (props) => ({ content: <OrderDetailsTab {...props} /> })),
+    tab("details", copy.detailsTab, (props) => ({ content: <OrderDetailsTab key={props.order.id} {...props} /> })),
     tab("costs", copy.costsTab, (props) => ({
       count: props.order.additionalCosts.length,
       flush: true,
@@ -180,7 +181,7 @@ export function getPurchaseOrderDetailTabs(input: PurchaseOrderDetailTabsInput):
 
 const tableClassName =
   "w-full text-left text-sm [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4";
-// Over the price cells, which are positioned too.
+// Over the rows: one that is dimmed is drawn on a layer of its own.
 const tableHeadClassName = "sticky top-0 z-10 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]";
 const numberHeadingClassName = "whitespace-nowrap px-3 py-2 text-right font-semibold";
 
@@ -217,8 +218,6 @@ function OrderItemsTab(props: OrderTabProps) {
   const { canWrite, copy, order } = props;
   const isGrossMode = order.priceEntryMode === "gross";
   const isFinal = isFinalStatus(order.status);
-  // Once anything is received, items and prices are fixed (#407).
-  const canChangeItems = !isFinal && !order.lockedAfterReceipt;
   // Received items can go back to the supplier in any state of the order (#423).
   const showReturns = canWrite && order.items.some((item) => returnableQuantity(item) !== "0");
   /** Prices carried over from a shopping list and not checked yet (#712). */
@@ -272,7 +271,6 @@ function OrderItemsTab(props: OrderTabProps) {
               <OrderItemRow
                 key={item.id}
                 {...props}
-                canChangeItems={canChangeItems}
                 isGrossMode={isGrossMode}
                 item={item}
                 showReturns={showReturns}
@@ -288,7 +286,6 @@ function OrderItemsTab(props: OrderTabProps) {
 }
 
 function OrderItemRow({
-  canChangeItems,
   canWrite,
   copy,
   isGrossMode,
@@ -297,24 +294,23 @@ function OrderItemRow({
   showReturns,
   ...input
 }: OrderTabProps & {
-  canChangeItems: boolean;
   isGrossMode: boolean;
   item: PurchaseOrderItem;
   showReturns: boolean;
 }) {
   // All that was ordered came, and no replacement is awaited (#423).
   const isFullyReceived = outstandingQuantity(item) === "0" && item.outstandingQuantity === "0";
-  const priceCell = {
-    item,
-    isGrossMode,
-    orderId: order.id,
-    workspaceSlug: input.workspaceSlug,
-    canWrite,
-    isReceived: !canChangeItems,
-    isPending: input.isSavingPrice,
-    onSave: input.onSavePrice,
-    noAttributeLabel: copy.noAttribute
-  };
+  const name = item.partCatalogNumber ?? item.description ?? "";
+  const inline = (field: InlineItemField, label: string) => ({
+    // Once anything is received, items and prices are fixed (#407).
+    canEdit: canWrite && canEditInline(order, "item"),
+    label: `${label}: ${name}`,
+    onLost: input.onInlineLost,
+    onSave: (text: string, saveAgain: () => void) => input.onSaveInline(order.id, { item: item.id, field }, text, saveAgain)
+  });
+  const amount = (value: string | null) => (value === null ? copy.noAttribute : formatOrderAmount(value, item.currency));
+  const unitPrice = shownUnitPrice(item, { grossMode: isGrossMode });
+  const lineTotal = shownLineTotal(item, { grossMode: isGrossMode });
 
   return (
     <tr
@@ -350,18 +346,48 @@ function OrderItemRow({
           <EmptyCell />
         )}
       </td>
-      <td className="px-3 py-2 text-[var(--color-text-secondary)]">{item.supplierSku || <EmptyCell />}</td>
-      <td className="whitespace-nowrap px-3 py-2 text-right text-[var(--color-text-secondary)]">{item.quantity}</td>
-      <InlinePriceCell
-        {...priceCell}
-        estimateHelp={copy.priceEstimatedHelp}
-        estimateLabel={copy.priceEstimated}
-        onInvalid={input.onInvalidUnitPrice}
-      />
+      <td className="px-3 py-2 text-[var(--color-text-secondary)]">
+        <InlineEdit {...inline("supplierSku", copy.supplierSku)} value={item.supplierSku ?? ""} />
+      </td>
+      <td className="whitespace-nowrap px-3 py-2 text-[var(--color-text-secondary)]">
+        <InlineEdit {...inline("quantity", copy.quantity)} align="right" inputMode="decimal" value={item.quantity} />
+      </td>
+      <td
+        className="whitespace-nowrap px-3 py-2 text-right text-[var(--color-text-secondary)]"
+        title={item.unitPrice === null ? undefined : amount(item.unitPrice)}
+      >
+        <InlineEdit
+          {...inline("unitPrice", isGrossMode ? copy.grossUnitPrice : copy.unitPrice)}
+          isMono
+          align="right"
+          inputMode="decimal"
+          value={unitPrice ?? ""}
+        >
+          {amount(unitPrice)}
+        </InlineEdit>
+        {item.priceEstimated ? (
+          <div className="text-xs text-amber-700" title={copy.priceEstimatedHelp}>
+            {copy.priceEstimated}
+          </div>
+        ) : null}
+      </td>
       <td className="whitespace-nowrap px-3 py-2 text-right text-[var(--color-text-muted)]">
         {`${effectiveTaxRate(item.taxRate, order.taxRate) ?? 0}%`}
       </td>
-      <InlineLineTotalCell {...priceCell} onInvalid={input.onInvalidLineTotal} />
+      <td
+        className="whitespace-nowrap px-3 py-2 text-[var(--color-text-secondary)]"
+        title={item.lineNetValue === null ? undefined : amount(item.lineNetValue)}
+      >
+        <InlineEdit
+          {...inline("lineTotal", isGrossMode ? copy.grossLineTotal : copy.lineTotal)}
+          isMono
+          align="right"
+          inputMode="decimal"
+          value={lineTotal ?? ""}
+        >
+          {amount(lineTotal)}
+        </InlineEdit>
+      </td>
       <td className="whitespace-nowrap px-3 py-2 text-right text-[var(--color-text-secondary)]">
         {item.receivedQuantity}
         {isFullyReceived ? <span className="ml-1 text-xs text-[var(--color-success)]">✓</span> : null}
@@ -394,7 +420,16 @@ function OrderItemRow({
   );
 }
 
-function OrderDetailsTab({ copy, order, primaryCurrency }: OrderTabProps) {
+function OrderDetailsTab({ canWrite, copy, onInlineLost, onSaveInline, order, primaryCurrency, workspaceSlug }: OrderTabProps) {
+  const { data: platforms } = usePurchaseOrderPlatforms(workspaceSlug);
+  const platformsId = useId();
+  const inline = (field: InlineOrderField) => ({
+    canEdit: canWrite && canEditInline(order, "order"),
+    label: copy[field],
+    value: order[field] ?? "",
+    onLost: onInlineLost,
+    onSave: (text: string, saveAgain: () => void) => onSaveInline(order.id, { item: null, field }, text, saveAgain)
+  });
   const { currency, estimatedExchangeRate } = order;
   const isForeign = currency !== null && currency !== primaryCurrency;
   const value = (amount: string | null, primaryAmount: string | null) =>
@@ -413,8 +448,17 @@ function OrderDetailsTab({ copy, order, primaryCurrency }: OrderTabProps) {
     <DetailFields>
       <DetailField label={copy.supplier}>{order.supplierName}</DetailField>
       <DetailField label={copy.orderNumber}>{order.orderNumber}</DetailField>
-      <DetailField label={copy.supplierOrderNumber}>{order.supplierOrderNumber}</DetailField>
-      <DetailField label={copy.platform}>{order.platform}</DetailField>
+      <DetailField label={copy.supplierOrderNumber}>
+        <InlineEdit {...inline("supplierOrderNumber")} />
+      </DetailField>
+      <DetailField label={copy.platform}>
+        <InlineEdit {...inline("platform")} maxLength={100} suggestions={platformsId} />
+        <datalist id={platformsId}>
+          {(platforms ?? []).map((platform) => (
+            <option key={platform} value={platform} />
+          ))}
+        </datalist>
+      </DetailField>
       <DetailField label={copy.orderedAt}>{order.orderedAt ? <DateDisplay value={order.orderedAt} /> : null}</DetailField>
       <DetailField label={copy.receivedAt}>
         {order.receivedAt ? <DateDisplay value={order.receivedAt} /> : null}
@@ -449,7 +493,7 @@ function OrderDetailsTab({ copy, order, primaryCurrency }: OrderTabProps) {
       </DetailField>
       <DetailField label={copy.createdBy}>{order.createdByName}</DetailField>
       <DetailField wide label={copy.notes}>
-        {order.notes ? <span className="block max-w-prose whitespace-pre-wrap">{order.notes}</span> : null}
+        <InlineEdit {...inline("notes")} isLong />
       </DetailField>
     </DetailFields>
   );
@@ -604,254 +648,4 @@ function CostDetails({
  */
 function isFinalStatus(status: PurchaseOrderStatusValue) {
   return status === "RECEIVED" || status === "CLOSED" || status === "CANCELLED";
-}
-
-export type InlinePriceSaveVars = {
-  workspaceSlug: string;
-  orderId: string;
-  itemId: string;
-  quantity: string;
-  supplierSku?: string | null;
-  unitPrice?: string | null;
-  lineNetTotal?: string | null;
-  unitGrossPrice?: string | null;
-  lineGrossTotal?: string | null;
-  currency?: string | null;
-  taxRate?: string | null;
-  notes?: string | null;
-};
-
-function InlinePriceCell({
-  item,
-  isGrossMode,
-  orderId,
-  workspaceSlug,
-  canWrite,
-  isReceived,
-  isPending,
-  onSave,
-  onInvalid,
-  noAttributeLabel,
-  estimateLabel,
-  estimateHelp,
-}: {
-  item: PurchaseOrderItem;
-  isGrossMode: boolean;
-  orderId: string;
-  workspaceSlug: string;
-  canWrite: boolean;
-  isReceived: boolean;
-  isPending: boolean;
-  onSave: (vars: InlinePriceSaveVars) => void;
-  onInvalid: () => void;
-  noAttributeLabel: string;
-  estimateLabel: string;
-  estimateHelp: string;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [inputValue, setInputValue] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const cancelledRef = useRef(false);
-
-  const pricing = { grossMode: isGrossMode };
-  const displayPrice = shownUnitPrice(item, pricing);
-
-  function startEditing() {
-    if (!canWrite || isReceived || isPending) return;
-    setInputValue(displayPrice ?? "");
-    setEditing(true);
-    cancelledRef.current = false;
-    requestAnimationFrame(() => {
-      inputRef.current?.select();
-    });
-  }
-
-  function commit() {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      setEditing(false);
-      return;
-    }
-    setEditing(false);
-    // Left as it was opened, the cell saves nothing (#595).
-    const change = inlineUnitPriceChange(inputValue, item, pricing);
-    if (change.kind === "unchanged") return;
-    if (change.kind === "invalid") {
-      onInvalid();
-      return;
-    }
-    onSave({
-      workspaceSlug,
-      orderId,
-      itemId: item.id,
-      quantity: item.quantity,
-      supplierSku: item.supplierSku,
-      ...change.prices,
-      currency: item.currency ?? null,
-      taxRate: item.taxRate ?? null,
-      notes: item.notes ?? null,
-    });
-  }
-
-  function handleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      inputRef.current?.blur();
-    } else if (e.key === "Escape") {
-      cancelledRef.current = true;
-      inputRef.current?.blur();
-    }
-  }
-
-  const editable = canWrite && !isReceived;
-  const displayText = displayPrice != null
-    ? `${displayPrice}${item.currency ? ` ${item.currency}` : ""}`
-    : noAttributeLabel;
-
-  return (
-    <td
-      className={`relative px-3 py-2 text-right font-mono text-[var(--color-text-secondary)] whitespace-nowrap${editable && !editing ? " cursor-pointer" : ""}${isPending ? " opacity-60" : ""}`}
-      onClick={!editing && editable ? startEditing : undefined}
-    >
-      {/* Invisible anchor — always reserves the column width */}
-      <span
-        aria-hidden={editing || undefined}
-        className={editing ? "invisible pointer-events-none" : (editable ? "hover:underline decoration-dotted underline-offset-2" : undefined)}
-        title={!editing && displayPrice != null ? `${item.unitPrice}${item.currency ? ` ${item.currency}` : ""}` : undefined}
-      >
-        {displayText}
-      </span>
-      {item.priceEstimated ? (
-        <div className="font-sans text-xs text-amber-700" title={estimateHelp}>
-          {estimateLabel}
-        </div>
-      ) : null}
-      {editing && (
-        <input
-          ref={inputRef}
-          autoFocus
-          type="text"
-          inputMode="decimal"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onBlur={commit}
-          className="absolute left-3 right-3 top-1/2 -translate-y-1/2 rounded border border-[var(--color-border-hover)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-sm text-right font-mono text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-1 focus:ring-[var(--color-ring)]"
-        />
-      )}
-    </td>
-  );
-}
-
-function InlineLineTotalCell({
-  item,
-  isGrossMode,
-  orderId,
-  workspaceSlug,
-  canWrite,
-  isReceived,
-  isPending,
-  onSave,
-  onInvalid,
-  noAttributeLabel,
-}: {
-  item: PurchaseOrderItem;
-  isGrossMode: boolean;
-  orderId: string;
-  workspaceSlug: string;
-  canWrite: boolean;
-  isReceived: boolean;
-  isPending: boolean;
-  onSave: (vars: InlinePriceSaveVars) => void;
-  onInvalid: () => void;
-  noAttributeLabel: string;
-}) {
-  const [editing, setEditing] = useState(false);
-  const [inputValue, setInputValue] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const cancelledRef = useRef(false);
-
-  const pricing = { grossMode: isGrossMode };
-  const displayTotal = shownLineTotal(item, pricing);
-
-  function startEditing() {
-    if (!canWrite || isReceived || isPending) return;
-    setInputValue(displayTotal ?? "");
-    setEditing(true);
-    cancelledRef.current = false;
-    requestAnimationFrame(() => {
-      inputRef.current?.select();
-    });
-  }
-
-  function commit() {
-    if (cancelledRef.current) {
-      cancelledRef.current = false;
-      setEditing(false);
-      return;
-    }
-    setEditing(false);
-    // Left as it was opened, the cell saves nothing (#595).
-    const change = inlineLineTotalChange(inputValue, item, pricing);
-    if (change.kind === "unchanged") return;
-    if (change.kind === "invalid") {
-      onInvalid();
-      return;
-    }
-    onSave({
-      workspaceSlug,
-      orderId,
-      itemId: item.id,
-      quantity: item.quantity,
-      supplierSku: item.supplierSku,
-      ...change.prices,
-      currency: item.currency ?? null,
-      taxRate: item.taxRate ?? null,
-      notes: item.notes ?? null,
-    });
-  }
-
-  function handleKeyDown(e: ReactKeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      inputRef.current?.blur();
-    } else if (e.key === "Escape") {
-      cancelledRef.current = true;
-      inputRef.current?.blur();
-    }
-  }
-
-  const editable = canWrite && !isReceived;
-  const displayText = displayTotal != null
-    ? `${displayTotal}${item.currency ? ` ${item.currency}` : ""}`
-    : noAttributeLabel;
-
-  return (
-    <td
-      className={`relative px-3 py-2 text-right font-mono text-[var(--color-text-secondary)] whitespace-nowrap${editable && !editing ? " cursor-pointer" : ""}${isPending ? " opacity-60" : ""}`}
-      onClick={!editing && editable ? startEditing : undefined}
-    >
-      {/* Invisible anchor — always reserves the column width */}
-      <span
-        aria-hidden={editing || undefined}
-        className={editing ? "invisible pointer-events-none" : (editable ? "hover:underline decoration-dotted underline-offset-2" : undefined)}
-        title={!editing && item.lineNetValue != null ? `${item.lineNetValue}${item.currency ? ` ${item.currency}` : ""}` : undefined}
-      >
-        {displayText}
-      </span>
-      {editing && (
-        <input
-          ref={inputRef}
-          autoFocus
-          type="text"
-          inputMode="decimal"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onBlur={commit}
-          className="absolute left-3 right-3 top-1/2 -translate-y-1/2 rounded border border-[var(--color-border-hover)] bg-[var(--color-bg-elevated)] px-1.5 py-0.5 text-sm text-right font-mono text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-1 focus:ring-[var(--color-ring)]"
-        />
-      )}
-    </td>
-  );
 }

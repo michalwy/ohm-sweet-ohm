@@ -36,7 +36,6 @@ import {
   getExchangeRateForWorkspace,
   saveManualExchangeRateForWorkspace,
   searchSupplierOrganizationsForWorkspace,
-  updateOrderItemForWorkspace,
   updatePurchaseOrderForWorkspace
 } from "@/server/purchase-orders/purchaseOrderActions";
 import { CURRENCIES } from "@/app/currencies";
@@ -50,6 +49,7 @@ import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/p
 import { describeRefusal } from "@/app/purchase-order-undo-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
+import { usePurchaseOrderInlineSave } from "@/app/use-purchase-order-inline-save";
 import type {
   PurchaseOrderAdditionalCost,
   PurchaseOrderDetail,
@@ -176,6 +176,8 @@ type Copy = PurchaseOrderDetailTabsCopy & PurchaseOrderDialogCopy & {
   deletedToast: string;
   orderedToast: string;
   itemUpdatedToast: string;
+  /** `{reason}` is filled in. */
+  inlineLost: string;
   receivedToast: string;
   nameRequired: string;
   quantityRequired: string;
@@ -594,12 +596,9 @@ export function PurchaseOrdersClient({
     void queryClient.invalidateQueries({ queryKey: ["purchase-orders", workspaceSlug] });
   }
 
-  function refreshDetail(orderId: string) {
-    void getPurchaseOrderDetailForWorkspace({ workspaceSlug, orderId }).then((result) => {
-      if (result.ok) {
-        queryClient.setQueryData(["purchase-order-detail", workspaceSlug, orderId], result.data);
-      }
-    });
+  async function refreshDetail(orderId: string) {
+    const result = await getPurchaseOrderDetailForWorkspace({ workspaceSlug, orderId });
+    if (result.ok) queryClient.setQueryData(["purchase-order-detail", workspaceSlug, orderId], result.data);
   }
 
   // --- Detail query ---
@@ -676,7 +675,7 @@ export function PurchaseOrdersClient({
       setMarkOrderedForm(null);
       closeDialog(markOrderedDialogRef.current);
       addToast(copy.orderedToast);
-      refreshDetail(variables.orderId);
+      void refreshDetail(variables.orderId);
       reloadOrders();
     }
   });
@@ -689,7 +688,7 @@ export function PurchaseOrdersClient({
       closeDialog(endOrderDialogRef.current);
       setEndOrderMode(null);
       addToast(variables.mode === "close" ? copy.closedToast : copy.cancelledToast);
-      refreshDetail(variables.orderId);
+      void refreshDetail(variables.orderId);
       reloadOrders();
     }
   });
@@ -701,24 +700,20 @@ export function PurchaseOrdersClient({
       setRevertToDraftPending(false);
       closeDialog(revertToDraftDialogRef.current);
       addToast(copy.revertedToast);
-      refreshDetail(variables.orderId);
+      void refreshDetail(variables.orderId);
       reloadOrders();
     }
   });
 
-  const updateItemPriceMutation = useMutation({
-    mutationFn: updateOrderItemForWorkspace,
-    onSuccess: (result, variables) => {
-      if (!result.ok) {
-        if (result.error === "exchange-rate-unavailable" && result.errorDetails) {
-          openRateDialog(result.errorDetails, () => updateItemPriceMutation.mutate(variables));
-          return;
-        }
-        addToast(getErrorMsg(copy, result.error));
-        return;
-      }
-      addToast(copy.itemUpdatedToast);
-      refreshDetail(variables.orderId);
+  const saveInline = usePurchaseOrderInlineSave({
+    copy,
+    primaryCurrency,
+    workspaceSlug,
+    getErrorMessage: (error) => getErrorMsg(copy, error),
+    readAgain: refreshDetail,
+    onRateRequired: openRateDialog,
+    onSaved: ({ item }) => {
+      addToast(item === null ? copy.updatedToast : copy.itemUpdatedToast);
       reloadOrders();
     }
   });
@@ -728,7 +723,7 @@ export function PurchaseOrdersClient({
     onSuccess: (result, variables) => {
       if (!result.ok) { addToast(getErrorMsg(copy, result.error)); return; }
       addToast(copy.pricesCheckedToast);
-      refreshDetail(variables.orderId);
+      void refreshDetail(variables.orderId);
     }
   });
 
@@ -750,7 +745,7 @@ export function PurchaseOrdersClient({
       if (result.data.overDeliveries.length > 0) {
         addToast(copy.overDeliveryToast.replace("{count}", String(result.data.overDeliveries.length)));
       }
-      refreshDetail(variables.orderId);
+      void refreshDetail(variables.orderId);
       reloadOrders();
     }
   });
@@ -768,7 +763,7 @@ export function PurchaseOrdersClient({
       }
       closeCostDialog();
       addToast(copy.additionalCostAddedToast);
-      refreshDetail(variables.orderId);
+      void refreshDetail(variables.orderId);
       reloadOrders();
     }
   });
@@ -783,7 +778,7 @@ export function PurchaseOrdersClient({
       }
       setCostPendingRemove(null);
       addToast(copy.additionalCostRemovedToast);
-      refreshDetail(variables.orderId);
+      void refreshDetail(variables.orderId);
       reloadOrders();
     }
   });
@@ -797,7 +792,7 @@ export function PurchaseOrdersClient({
 
   function handleUndone(orderId: string, message: string) {
     addToast(message);
-    refreshDetail(orderId);
+    void refreshDetail(orderId);
     reloadOrders();
   }
 
@@ -845,7 +840,7 @@ export function PurchaseOrdersClient({
     setDialogFormKey((k) => k + 1);
     setReceiveDialogOpen(true);
     // What is in stock now is shown beside the pieces that are gone (#789).
-    refreshDetail(detail.id);
+    void refreshDetail(detail.id);
     window.requestAnimationFrame(() => openDialog(receiveDialogRef.current));
   }
 
@@ -1457,18 +1452,16 @@ export function PurchaseOrdersClient({
               primaryCurrency,
               workspaceSlug,
               isConfirmingPrices: confirmPricesMutation.isPending,
-              isSavingPrice: updateItemPriceMutation.isPending,
               getErrorMessage: (error) => getErrorMsg(copy, error),
               onAddCost: openCostDialog,
               onConfirmPrices: () =>
                 confirmPricesMutation.mutate({ workspaceSlug, orderId: panelOrder.id, pricesChecked: true }),
-              onInvalidLineTotal: () => addToast(copy.lineTotalInvalid),
-              onInvalidUnitPrice: () => addToast(copy.unitPriceInvalid),
+              onInlineLost: (reason) => addToast(copy.inlineLost.replace("{reason}", () => reason)),
               onReceiptUndone: () => handleUndone(panelOrder.id, copy.receiptUndoneToast),
               onRemoveCost: setCostPendingRemove,
               onReturnItem: setItemToReturn,
               onReturnUndone: () => handleUndone(panelOrder.id, copy.returnUndoneToast),
-              onSavePrice: updateItemPriceMutation.mutate
+              onSaveInline: saveInline
             })}
             title={panelOrder.supplierName}
             workspaceSlug={workspaceSlug}
@@ -1507,7 +1500,7 @@ export function PurchaseOrdersClient({
               openOrderDetails(orderId);
             } else {
               addToast(copy.updatedToast);
-              refreshDetail(orderId);
+              void refreshDetail(orderId);
             }
           }}
         />
@@ -1724,7 +1717,7 @@ export function PurchaseOrdersClient({
           onClose={() => setItemToReturn(null)}
           onReturned={() => {
             addToast(copy.returnedToast);
-            refreshDetail(detail.id);
+            void refreshDetail(detail.id);
             reloadOrders();
           }}
         />

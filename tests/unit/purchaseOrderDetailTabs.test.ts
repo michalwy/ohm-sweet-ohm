@@ -52,17 +52,15 @@ const input: PurchaseOrderDetailTabsInput = {
   primaryCurrency: "PLN",
   workspaceSlug: "bench",
   isConfirmingPrices: false,
-  isSavingPrice: false,
   getErrorMessage: (error) => error,
   onAddCost: nothing,
   onConfirmPrices: nothing,
-  onInvalidLineTotal: nothing,
-  onInvalidUnitPrice: nothing,
+  onInlineLost: nothing,
   onReceiptUndone: nothing,
   onRemoveCost: nothing,
   onReturnItem: nothing,
   onReturnUndone: nothing,
-  onSavePrice: nothing
+  onSaveInline: async () => null
 };
 
 function tabHtml(id: string, order: Order | undefined, change: Partial<PurchaseOrderDetailTabsInput> = {}) {
@@ -122,7 +120,7 @@ describe("Items", () => {
     assert.deepEqual(headings.slice(0, 9), [
       "part", "manufacturer", "itemDescription", "supplierSku", "quantity", "grossUnitPrice", "taxRateShort", "grossLineTotal", "received"
     ]);
-    assert.match(html, /NE555P.*NRND.*<td[^>]*>Texas Instruments<\/td>.*Timer, bipolar, DIP-8.*<td[^>]*>SKU-555<\/td>.*>20<.*1\.35 EUR.*23%.*27\.00 EUR/);
+    assert.match(html, /NE555P.*NRND.*<td[^>]*>Texas Instruments<\/td>.*Timer, bipolar, DIP-8.*>SKU-555<.*>20<.*>1\.35 EUR<.*23%.*>27\.00 EUR</);
     assert.match(html, /nonInventoryItem.*Oscilloscope probe/);
   });
 
@@ -133,7 +131,7 @@ describe("Items", () => {
 
   test("the buttons follow the order's state", () => {
     const itemButtons = (order: Order, canWrite = true) =>
-      buttonNames(tabHtml("items", order, { canWrite })).filter((name) => !name.startsWith("Go to "));
+      buttonNames(tabHtml("items", order, { canWrite })).filter((name) => !/^Go to |: .*, /.test(name));
 
     // Items are added, edited and removed in the order's dialog (#805).
     assert.deepEqual(itemButtons(states.ordered), []);
@@ -143,6 +141,23 @@ describe("Items", () => {
     assert.deepEqual(itemButtons(states.closed), ["returnItem: NE555P"]);
     assert.deepEqual(itemButtons(states.cancelled), []);
     assert.deepEqual(itemButtons(states.received, false), []);
+  });
+
+  test("the SKU, the quantity and the prices are edited in their cells until anything arrived (#807)", () => {
+    const inline = (order: Order, canWrite = true) =>
+      buttonNames(tabHtml("items", order, { canWrite })).filter((name) => /: .*, /.test(name));
+
+    assert.deepEqual(inline(states.ordered), [
+      "supplierSku: NE555P, SKU-555",
+      "quantity: NE555P, 20",
+      "grossUnitPrice: NE555P, 1.35",
+      "grossLineTotal: NE555P, 27.00"
+    ]);
+    assert.equal(inline(draft).length, 8);
+    for (const order of [states.partlyReceived, states.received, states.closed, states.cancelled]) {
+      assert.deepEqual(inline(order), [], order.status);
+    }
+    assert.deepEqual(inline(draft, false), []);
   });
 
   test("why nothing can change is said while the order still waits for items", () => {
@@ -191,6 +206,17 @@ describe("Details", () => {
 
     for (const [label, value] of Object.entries(expected)) assert.equal(field(html, label), value, label);
     for (const label of ["orderedAt", "receivedAt", "created"]) assert.match(field(html, label) ?? "", /2026/, label);
+  });
+
+  test("the supplier's number, the platform and the notes are edited where they stand until it is cancelled (#807)", () => {
+    const names = (order: Order, canWrite = true) => buttonNames(tabHtml("details", order, { canWrite }));
+    const inline = ["supplierOrderNumber, ZS/88123", "platform, Allegro", "notes, Ask for one parcel."];
+
+    for (const order of [states.draft, states.ordered, states.partlyReceived, states.received, states.closed]) {
+      assert.deepEqual(names(order), inline, order.status);
+    }
+    assert.deepEqual(names(states.cancelled), []);
+    assert.deepEqual(names(draft, false), []);
   });
 
   test("an empty field stays, and says that it has no value", () => {

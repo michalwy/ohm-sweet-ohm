@@ -120,7 +120,7 @@ currency once an item or a cost has a price. Everything else is in five tabs, th
 
 - **Items**: each item's part, manufacturer, description, supplier SKU, quantity ordered, unit price, tax
   rate, line total and received quantity. An item that is not a part shows **Other item** and its
-  description. A price can be [typed over here](#editing-an-order), and prices
+  description. Some values can be [typed over here](#editing-a-single-value), and prices
   [taken from a shopping list](#estimated-prices-on-the-order) are checked here.
 - **Details**: every field of the order, among them the supplier's order number, the platform, the order
   date, the tax rate and the notes, with the net and gross value and the exchange rate they are estimated at.
@@ -129,6 +129,22 @@ currency once an item or a cost has a price. Everything else is in five tabs, th
 - **Receipts**: what was received and when, each delivery with [**Undo**](#undoing-a-receipt).
 - **Returns**: what [went back to the supplier](#returning-items-to-the-supplier), each return with
   [**Undo**](#undoing-a-return).
+
+### Editing A Single Value
+
+For one wrong number you do not need the large window. These values can be typed over in the details panel:
+
+- in the **Items** tab the supplier SKU, the quantity, the unit price and the line total, until anything is received;
+- in the **Details** tab the supplier order number, the platform and the notes, unless the order is cancelled.
+
+A value that can be edited gets a frame when you point at it. Click it, or go to it with **Tab** and press
+**Enter**. Press **Enter** or leave the field to save at once; **Escape** brings the old value back. In the notes,
+**Shift+Enter** starts a new line. A value left as it was saves nothing, and neither does an emptied price: to
+remove a price, [edit the order](#editing-an-order). A new quantity keeps the unit price and changes the line
+total.
+
+A value that cannot be saved stays in the field with the reason under it: correct it, or press **Escape**.
+Everything else is changed when you [edit the order](#editing-an-order).
 
 ### Editing An Order
 
@@ -202,7 +218,7 @@ This holds for the order's tax rate, which changes every line and additional cos
 
 **Dual-entry pricing** — when you [edit an order](#editing-an-order), enter either the unit price (or gross unit price) or the line total; the other field updates automatically. When both are sent, through the REST API or MCP too, they must agree within rounding: the line total is the quantity times the unit price to the cent, or the unit price is the line total over the quantity to four decimals. A pair that does not (quantity 10, unit price 1.00, line total 100.00) is refused as *invalid unit price line total* and nothing is saved; neither value silently wins.
 
-**Inline price editing** — on the line items list, click the unit price or line total cell to edit it directly. Editing either field recalculates the other (`unitPrice = lineTotal / quantity` or `lineTotal = unitPrice * quantity`), respecting the order's price entry mode. Press Enter or click away to save, Escape to cancel. Leaving a cell with the value it had saves nothing. Not available once the order is fully received.
+**A price in the details panel** — the unit price and the line total can also be [typed over where they stand](#editing-a-single-value). Changing one recalculates the other (`unitPrice = lineTotal / quantity` or `lineTotal = unitPrice * quantity`), respecting the order's price entry mode.
 
 **Order totals** — the **Details** tab shows the net and gross value whenever at least one item or additional cost has a price, and the gross value also stands in the panel's first line. If the order currency differs from your primary currency and the order has been marked as ordered, primary-currency equivalents are shown alongside.
 
