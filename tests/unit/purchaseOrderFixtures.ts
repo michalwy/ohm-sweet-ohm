@@ -130,7 +130,21 @@ export const draft: Order = {
   lockedAfterReceipt: false,
   items: [part, freeText],
   receipts: [],
-  returns: []
+  returns: [],
+  parcels: []
+};
+
+export const parcel: Order["parcels"][number] = {
+  id: "parcel-1",
+  carrier: "INPOST",
+  trackingNumber: "600123",
+  trackingUrl: "https://inpost.pl/sledzenie-przesylek?number=600123"
+};
+export const otherParcel: Order["parcels"][number] = {
+  id: "parcel-2",
+  carrier: "OTHER",
+  trackingNumber: null,
+  trackingUrl: "https://track.example/a?b=1"
 };
 
 const waiting = { ...part, outstandingQuantity: "20" };

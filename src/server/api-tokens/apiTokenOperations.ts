@@ -39,7 +39,7 @@ export const apiTokenSummarySchema = z.object({
   permissions: z
     .array(z.enum(PERMISSIONS))
     .describe("Its own set, before the intersection with the user's roles."),
-  createdAt: z.iso.datetime().describe("In UTC."),
+  createdAt: z.iso.datetime(),
   expiresAt: z.iso.datetime().nullable().describe("When the token expires; null when it never does."),
   lastUsedAt: z.iso.datetime().nullable().describe("When the token was last used (to the minute); null when never."),
   status: z

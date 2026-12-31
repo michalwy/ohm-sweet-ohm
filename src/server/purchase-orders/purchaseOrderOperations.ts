@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { linkedRecord } from "@/server/api/recordLinks";
+import { PARCEL_CARRIERS } from "@/lib/parcels";
 import { STOCK_CONDITIONS } from "@/lib/stockConditions";
 import { defineOperation } from "@/server/api/operations";
 import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
@@ -29,7 +30,7 @@ const NUMERIC_FILTER_PATTERN = /^(eq|neq|gt|gte|lt|lte):[^:]+$|^(between|not-bet
 const lockedAfterReceiptSchema = z
   .boolean()
   .describe(
-    "True once anything was received: only notes, supplierOrderNumber and platform can change; it cannot be reverted or deleted (order-locked-after-receipt)."
+    "True once anything was received: only what update_purchase_order names can change; it cannot be reverted or deleted (order-locked-after-receipt)."
   );
 
 const statusSchema = z
@@ -101,8 +102,8 @@ export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.objec
   currency: z.string().nullable(),
   taxRate: z.string().nullable().describe("The order's default tax rate, in percent."),
   priceEntryMode: z.enum(["net", "gross"]).describe("Whether the UI shows and takes prices net or gross."),
-  orderedAt: z.iso.datetime().nullable().describe("When it was ordered (UTC)."),
-  receivedAt: z.iso.datetime().nullable().describe("When it was received in full or closed (UTC)."),
+  orderedAt: z.iso.datetime().nullable(),
+  receivedAt: z.iso.datetime().nullable().describe("When it was received in full or closed."),
   notes: z.string().nullable(),
   createdByName: z.string().nullable().describe("Name of the user who created it; null when unknown."),
   itemCount: z.number().int(),
@@ -135,9 +136,9 @@ export const purchaseOrderItemSchema = z.object({
   priceEstimated: z.boolean().describe("The price is a shopping list's estimate, still to be checked."),
   lineNetValue: z.string().nullable().describe("Net line total."),
   lineGrossValue: z.string().nullable().describe("Gross line total."),
-  lineNetValuePrimary: z.string().nullable().describe("Net line total in the workspace's primary currency."),
-  lineGrossValuePrimary: z.string().nullable().describe("Gross line total in the workspace's primary currency."),
-  currency: z.string().nullable().describe("The item's currency: the order's, or null for the order's."),
+  lineNetValuePrimary: z.string().nullable().describe("In the primary currency."),
+  lineGrossValuePrimary: z.string().nullable().describe("In the primary currency."),
+  currency: z.string().nullable().describe("Null: the order's."),
   taxRate: z.string().nullable().describe("The item's own tax rate; null means the order's."),
   notes: z.string().nullable(),
   partDefaultLocationId: z
@@ -191,8 +192,8 @@ export const additionalCostSchema = z.object({
   amount: z.string().describe("Net amount, in the order's currency."),
   taxRate: z.string().nullable().describe("Its own tax rate; null means the order's."),
   grossAmount: z.string().nullable(),
-  amountPrimary: z.string().nullable().describe("Net amount in the workspace's primary currency."),
-  grossAmountPrimary: z.string().nullable().describe("Gross amount in the workspace's primary currency."),
+  amountPrimary: z.string().nullable().describe("In the primary currency."),
+  grossAmountPrimary: z.string().nullable().describe("In the primary currency."),
   entered: z
     .object({ currency: z.string(), amount: z.string(), grossAmount: z.string() })
     .nullable()
@@ -205,6 +206,19 @@ export const additionalCostSchema = z.object({
     .object({ inStock: z.string(), awaitingReceipt: z.string(), onOrderOnly: z.string() })
     .nullable()
     .describe("For one added after a receipt: how much of amountPrimary went onto stock, waits for pieces to come, and stays on the order only.")
+});
+
+const parcelSchema = z.object({
+  carrier: z.enum(PARCEL_CARRIERS),
+  trackingNumber: z.string().nullable(),
+  trackingUrl: z.string().nullable().describe("The page to look at it on.")
+});
+
+/** The parcels as a whole are sent, so none needs an id. */
+const newParcelSchema = z.object({
+  carrier: z.enum(PARCEL_CARRIERS),
+  trackingNumber: z.string().nullish().describe("Optional for OTHER only."),
+  trackingUrl: z.string().nullish().describe("For OTHER: its http(s) tracking page. Ignored for the rest, worked out from the number.")
 });
 
 export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
@@ -224,7 +238,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   priceEntryMode: z.enum(["net", "gross"]).describe("Whether the UI shows and takes prices net or gross."),
   supplierDefaultTaxRate: z.string().nullable(),
   supplierDefaultPriceEntryMode: z.string().nullable(),
-  orderedAt: z.iso.datetime().nullable().describe("When it was ordered (UTC)."),
+  orderedAt: z.iso.datetime().nullable(),
   notes: z.string().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
@@ -244,9 +258,10 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
       "For an order not in the primary currency: the latest rate up to its order date (today for a draft). Receipts use their own day's rate."
     ),
   lockedAfterReceipt: lockedAfterReceiptSchema,
-  items: z.array(purchaseOrderItemSchema).describe("The order's items, oldest first."),
+  items: z.array(purchaseOrderItemSchema).describe("Oldest first."),
   receipts: z.array(purchaseOrderReceiptSchema).describe("Deliveries, in the order entered; see undo_purchase_order_receipt."),
-  returns: z.array(purchaseOrderReturnSchema).describe("What went back to the supplier, oldest first.")
+  returns: z.array(purchaseOrderReturnSchema).describe("What went back to the supplier, oldest first."),
+  parcels: z.array(parcelSchema)
 }));
 
 const itemPriceFields = {
@@ -320,7 +335,7 @@ export const listPurchaseOrdersOperation = defineOperation({
     searchQuery: z
       .string()
       .nullish()
-      .describe("Text in the order number, notes or supplier name, ignoring case."),
+      .describe("Text in the order number, notes, platform, supplier name or a tracking number, ignoring case."),
     status: statusSchema.nullish().describe("Only orders in this status."),
     supplierId: z.string().nullish().describe("Only orders from this supplier organization."),
     platform: z.string().nullish().describe("Only orders through this platform (any case)."),
@@ -385,7 +400,7 @@ export const createPurchaseOrderOperation = defineOperation({
 export const updatePurchaseOrderOperation = defineOperation({
   name: "update_purchase_order",
   description:
-    "Change a purchase order. Only the fields sent change; null clears a field. The currency is fixed. orderedAt can change only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber, platform and pricesChecked can be sent (else order-locked-after-receipt). A received or closed order takes only notes, supplierOrderNumber and platform (else order-already-received, order-closed); a cancelled one nothing.",
+    "Change a purchase order. Only the fields sent change; null clears a field. The currency is fixed. orderedAt can change only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber, platform, parcels and pricesChecked can be sent (else order-locked-after-receipt); a received or closed order takes the same but pricesChecked (else order-already-received, order-closed), a cancelled one nothing.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -405,7 +420,11 @@ export const updatePurchaseOrderOperation = defineOperation({
     pricesChecked: z
       .literal(true)
       .optional()
-      .describe("The user confirmed the estimated prices (priceEstimated): clears the mark on every item.")
+      .describe("The user confirmed the estimated prices (priceEstimated): clears the mark on every item."),
+    parcels: z
+      .array(newParcelSchema)
+      .optional()
+      .describe("All its parcels, replacing those get_purchase_order gives; not on a draft (parcels-not-on-draft).")
   }),
   output: purchaseOrderSchema
 });

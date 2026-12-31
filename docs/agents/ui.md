@@ -7,7 +7,8 @@
 - Use modal dialogs for list actions such as adding, editing and similar focused workflows.
 - **A record with lines is edited in one large dialog with one save** (the owner, 2026-12-30, #805): its own
   fields, its lines as a table and its totals together. Its preview takes only in-line edits, and has no button
-  that adds, edits or removes a line; what is a step of the record (receive, mark as ordered) keeps its own
+  that adds, edits or removes a line, except where it can come when the rest is fixed: a late cost (#714) and a
+  parcel (#851) of an order; what is a step of the record (receive, mark as ordered) keeps its own
   dialog. See [§ A record with its lines](#a-record-with-its-lines).
 - Build dialogs with the shared `src/app/dialog-shell.tsx` primitives. Do not duplicate the dialog
   header, close button, viewport constraint or default-tab height behavior in feature components;
@@ -151,6 +152,8 @@ answers with the reason of a refusal or null.
   passing through. When its place goes away (another record is opened), `onLost` says the reason in a toast.
 - What each event does is `src/lib/inlineEdit.ts`, without React, so tests cover it.
 - Where the same place shows one record after another, the content needs a `key` with the record's id.
+- One exception, for values that mean nothing apart: a parcel's carrier and number (`purchase-order-parcels.tsx`,
+  #851) are edited as one row with **Save** and **Cancel**. Enter and Escape do what they do in a single value.
 
 What a value sends belongs to the record: for orders `src/lib/purchaseOrderInline.ts` and
 `use-purchase-order-inline-save.ts`, for shopping lists `shoppingListForm.ts` and `use-shopping-list-inline-save.ts`.

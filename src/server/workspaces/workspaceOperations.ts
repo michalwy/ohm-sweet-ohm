@@ -92,8 +92,8 @@ export const workspaceDetailsSchema = z.object({
     .describe(
       "Preselected where a part's own default location would be (receiving a purchase order, a build's output) when the part has none; null when unset."
     ),
-  createdAt: z.iso.datetime().describe("In UTC."),
-  updatedAt: z.iso.datetime().describe("In UTC.")
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime()
 });
 
 export const getWorkspaceOperation = defineOperation({
@@ -124,7 +124,7 @@ export const userWorkspaceSchema = z.object({
     .describe(
       "When its permanent deletion was scheduled (UTC); null when it is not. It can then not be restored."
     ),
-  createdAt: z.iso.datetime().describe("In UTC."),
+  createdAt: z.iso.datetime(),
   isTokenWorkspace: z
     .boolean()
     .describe(

@@ -84,7 +84,7 @@ export const buildSummarySchema = linkedRecord("build", z.object({
   unitsAllocated: z.number().int().describe("Designator-units covered by allocation entries."),
   unitsAssembled: z.number().int().describe("Designator-units already assembled."),
   createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime().describe("In UTC.")
+  updatedAt: z.iso.datetime()
 }));
 
 const matchCandidateSchema = z.object({

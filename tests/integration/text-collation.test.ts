@@ -36,6 +36,7 @@ const COLLATED_COLUMNS = [
   "PurchaseOrder.notes",
   "PurchaseOrder.orderNumber",
   "PurchaseOrder.platform",
+  "PurchaseOrderParcel.trackingNumber",
   "Role.name",
   "ShoppingList.name",
   "StorageLocation.name",

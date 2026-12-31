@@ -176,7 +176,8 @@ export const updatePurchaseOrderImplementation = implementOperation(
       orderedAt:
         input.orderedAt === undefined ? undefined : input.orderedAt === null ? null : new Date(input.orderedAt),
       notes: input.notes === undefined ? current.notes : input.notes,
-      pricesChecked: input.pricesChecked
+      pricesChecked: input.pricesChecked,
+      parcels: input.parcels
     });
 
     return readPurchaseOrder(actor, input.orderId);

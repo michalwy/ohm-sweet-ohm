@@ -36,8 +36,8 @@ export const shoppingListSummarySchema = linkedRecord("shopping-list", z.object(
   name: z.string().describe("The list's name."),
   description: z.string().nullable().describe("The list's description; null when unset."),
   itemCount: z.number().int().describe("How many items (lines) the list has."),
-  createdAt: z.iso.datetime().describe("In UTC."),
-  updatedAt: z.iso.datetime().describe("In UTC."),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
   createdByName: z
     .string()
     .nullable()
@@ -87,8 +87,8 @@ export const shoppingListSchema = linkedRecord("shopping-list", z.object({
   id: z.string().describe("The list's id."),
   name: z.string().describe("The list's name."),
   description: z.string().nullable().describe("The list's description; null when unset."),
-  createdAt: z.iso.datetime().describe("In UTC."),
-  updatedAt: z.iso.datetime().describe("In UTC."),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
   items: z.array(shoppingListItemSchema).describe("The list's items, oldest first."),
   primaryCurrency: z.string().describe("The currency of the estimates."),
   estimatedTotal: z.string().describe("Sum of the lines' estimated costs."),

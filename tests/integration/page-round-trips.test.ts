@@ -54,7 +54,7 @@ const pages: Record<string, PageReads> = {
   },
   designs: { roundTrips: 7, read: (actor) => getDesignsForWorkspace(ids(actor)) },
   "purchase orders": {
-    roundTrips: 10,
+    roundTrips: 11,
     read: (actor) => Promise.all([getPurchaseOrders(actor.workspace.id), getStorageLocations(actor.workspace.id)])
   },
   "shopping lists": { roundTrips: 5, read: (actor) => getShoppingLists(actor.workspace.id) },

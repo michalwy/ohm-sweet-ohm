@@ -4,8 +4,10 @@ import {
   Prisma,
   type PurchaseOrder,
   type PurchaseOrderAdditionalCost,
-  type PurchaseOrderItem
+  type PurchaseOrderItem,
+  type PurchaseOrderParcel
 } from "@/generated/prisma/client";
+import { readParcel, type ParcelField, type ParcelInput } from "@/lib/parcels";
 import { calendarDay, ExchangeRateUnavailableError } from "@/server/currency/exchangeRates";
 import { createAscendingIds } from "@/server/db/ascendingIds";
 import { numericArray } from "@/server/db/numericArray";
@@ -73,6 +75,12 @@ import {
   type OrderFieldsUpdate,
   type OrderRate
 } from "@/server/purchase-orders/purchaseOrderMutations";
+import {
+  addParcels,
+  assertOrderTakesParcels,
+  parcelAsRead,
+  type PurchaseOrderParcel as ParcelAsRead
+} from "@/server/purchase-orders/purchaseOrderParcels";
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 import {
   CHANGED_MEANWHILE,
@@ -86,8 +94,8 @@ import {
 import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks";
 
 /**
- * Saves everything somebody changed on an order at once, or nothing (#804): its own fields, its items and
- * its additional costs. It also creates an order with them. For the app's order dialog; REST and MCP have
+ * Saves everything somebody changed on an order at once, or nothing (#804): its own fields, its items,
+ * its additional costs and its parcels (#851). It also creates an order with them. For the app's order dialog; REST and MCP have
  * the single calls, whose rules and arithmetic these are.
  *
  * It gives what those calls give one after the other: the order's fields first, then the items, then the
@@ -103,6 +111,7 @@ import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks
 export type SeenOrder = ReturnType<typeof orderFieldsAsRead>;
 export type SeenItem = ReturnType<typeof itemFieldsAsRead>;
 export type SeenCost = ReturnType<typeof costFieldsAsRead>;
+export type SeenParcel = Omit<ParcelAsRead, "id">;
 
 /** A field left out was not changed; null clears it. */
 export type OrderChanges = Omit<OrderFieldsUpdate, "currency" | "timeZone">;
@@ -151,9 +160,15 @@ export type SavePurchaseOrderInput = {
     changed?: Array<{ id: string; seen: SeenCost; set: Partial<NewCost> }>;
     removed?: Array<{ id: string; seen: SeenCost }>;
   };
+  parcels?: {
+    added?: ParcelInput[];
+    /** A number is one of its carrier, so a changed parcel is sent whole. */
+    changed?: Array<{ id: string; seen: SeenParcel; set: ParcelInput }>;
+    removed?: Array<{ id: string; seen: SeenParcel }>;
+  };
 };
 
-type On = "order" | "item" | "cost";
+type On = "order" | "item" | "cost" | "parcel";
 type Place = SavePlace<On>;
 
 /** An item's price is refused as `unitPrice` or `lineTotal`, net or gross; a cost's as `amount`. */
@@ -188,6 +203,7 @@ type OrderState = {
   >;
   items: PurchaseOrderItem[];
   costs: PurchaseOrderAdditionalCost[];
+  parcels: PurchaseOrderParcel[];
 };
 
 type Parts = Map<string, { divisible: boolean }>;
@@ -222,14 +238,15 @@ export async function savePurchaseOrder(input: SavePurchaseOrderInput): Promise<
     state: {
       order: { ...data, orderNumber: null, status: "DRAFT" as const, orderedAt: null, rateDay: null },
       items: [],
-      costs: []
+      costs: [],
+      parcels: []
     },
     parts: await readWorkspace(workspaceId, (db) => readParts(db, workspaceId, touchedPartIds(input, null)))
   };
   const createNumbered = (orderNumber: string) =>
     save(input, before, async (tx) => {
       const order = await tx.purchaseOrder.create({ data: { ...data, orderNumber } });
-      return { orderId: order.id, state: { order, items: [], costs: [] } };
+      return { orderId: order.id, state: { order, items: [], costs: [], parcels: [] } };
     });
   const typedNumber = normalizeOptionalText(create.orderNumber);
   return { orderId: await (typedNumber ? createNumbered(typedNumber) : withGeneratedOrderNumber(workspaceId, createNumbered)) };
@@ -291,11 +308,11 @@ async function save(
 async function readOrderState(db: Prisma.TransactionClient, workspaceId: string, orderId: string): Promise<OrderState> {
   const found = await db.purchaseOrder.findFirst({
     where: { id: orderId, workspaceId },
-    include: { items: { orderBy: ITEM_ORDER }, additionalCosts: true }
+    include: { items: { orderBy: ITEM_ORDER }, additionalCosts: true, parcels: true }
   });
   if (!found) throw new SaveRefusedError<On>([{ on: "order", fields: [], code: "purchase-order-not-found" }]);
-  const { items, additionalCosts, ...order } = found;
-  return { order, items, costs: additionalCosts };
+  const { items, additionalCosts, parcels, ...order } = found;
+  return { order, items, costs: additionalCosts, parcels };
 }
 
 async function readParts(db: Prisma.TransactionClient, workspaceId: string, partIds: string[]): Promise<Parts> {
@@ -332,9 +349,10 @@ function planSave(input: SavePurchaseOrderInput, state: OrderState, parts: Parts
   const header = planHeader(refusals, input, state.order, received);
   const items = planItems(refusals, input.items ?? {}, state, parts, received);
   const costs = planCosts(refusals, input, state, received);
+  const parcels = planParcels(refusals, input.parcels ?? {}, state);
   refusals.assertNone();
 
-  return { ...header, items, costs, isReceived: received };
+  return { ...header, items, costs, parcels, isReceived: received };
 }
 
 function planHeader(
@@ -637,6 +655,53 @@ function planCosts(
   };
 }
 
+const PARCEL_FIELDS_SEEN: Record<ParcelField, (parcel: SeenParcel) => unknown> = {
+  carrier: (parcel) => parcel.carrier,
+  trackingNumber: (parcel) => parcel.trackingNumber,
+  // Any other carrier's link only follows from the number.
+  trackingUrl: (parcel) => (parcel.carrier === "OTHER" ? parcel.trackingUrl : null)
+};
+
+/** Parcels follow a rule of their own: also a received or closed order takes them, a draft does not (#851). */
+function planParcels(
+  refusals: Refusals,
+  { added = [], changed = [], removed = [] }: NonNullable<SavePurchaseOrderInput["parcels"]>,
+  { order, parcels }: OrderState
+) {
+  const isTaken = (place: Place) =>
+    refusals.check(place, [], () => {
+      assertOrderTakesParcels(order.status);
+      return true;
+    }) ?? false;
+  const taken = new Set<string>();
+  const find = <Named extends { id: string; seen: SeenParcel }>(list: "changed" | "removed", named: Named[]) =>
+    findNamed(refusals, { on: "parcel", list, notFound: "parcel-not-found" }, parcels, named, taken).filter(
+      ({ row, named: { seen }, place }) => {
+        const all = Object.keys(PARCEL_FIELDS_SEEN) as ParcelField[];
+        const stale = staleFields(PARCEL_FIELDS_SEEN, all, seen, parcelAsRead(row));
+        if (stale.length > 0) refusals.add(place, stale, CHANGED_MEANWHILE);
+        return isTaken(place);
+      }
+    );
+  const read = (place: Place, sent: ParcelInput) => {
+    const answer = readParcel(sent);
+    if (answer.ok) return [answer.parcel];
+    refusals.add(place, [answer.field], answer.code);
+    return [];
+  };
+
+  return {
+    removed: find("removed", removed).map(({ row }) => row.id),
+    changed: find("changed", changed).flatMap(({ row, named, place }) =>
+      read(place, named.set).map((data) => ({ id: row.id, data }))
+    ),
+    added: added.flatMap((parcel, index) => {
+      const place: Place = { on: "parcel", list: "added", index };
+      return isTaken(place) ? read(place, parcel) : [];
+    })
+  };
+}
+
 type SaveRates = {
   /** For the order's own figures, when its date or tax rate changes them. */
   order: Prisma.Decimal | null;
@@ -835,6 +900,13 @@ async function write(
     }
   }
   refusals.assertNone();
+
+  const { parcels } = plan;
+  if (parcels.removed.length > 0) {
+    await tx.purchaseOrderParcel.deleteMany({ where: { purchaseOrderId: orderId, id: { in: parcels.removed } } });
+  }
+  for (const { id, data } of parcels.changed) await tx.purchaseOrderParcel.update({ where: { id }, data });
+  await addParcels(tx, { workspaceId, orderId }, parcels.added);
 
   const changesFigures =
     removed.length + rows.changedItems.length + rows.addedItems.length > 0 ||

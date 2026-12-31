@@ -36,6 +36,7 @@ import {
   getExchangeRateForWorkspace,
   saveManualExchangeRateForWorkspace,
   searchSupplierOrganizationsForWorkspace,
+  savePurchaseOrderForWorkspace,
   updatePurchaseOrderForWorkspace
 } from "@/server/purchase-orders/purchaseOrderActions";
 import { CURRENCIES } from "@/app/currencies";
@@ -44,6 +45,9 @@ import {
   getPurchaseOrderDetailTabs,
   type PurchaseOrderDetailTabsCopy
 } from "@/app/purchase-order-detail-tabs";
+import { ParcelLink } from "@/app/parcel-link";
+import type { SaveParcels } from "@/app/purchase-order-parcels";
+import { describeOrderProblem } from "@/app/purchase-order-problems";
 import { PurchaseOrderDialog, type PurchaseOrderDialogCopy } from "@/app/purchase-order-dialog";
 import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/purchase-order-return-dialog";
 import { describeRefusal } from "@/app/purchase-order-undo-dialog";
@@ -106,6 +110,10 @@ function roundDisplay(n: number): string {
 }
 
 type Copy = PurchaseOrderDetailTabsCopy & PurchaseOrderDialogCopy & {
+  /** `{count}` is filled in. */
+  parcelCount: string;
+  parcelSavedToast: string;
+  parcelRemovedToast: string;
   newOrder: string;
   newOrderTitle: string;
   editOrder: string;
@@ -425,6 +433,7 @@ export function PurchaseOrdersClient({
       { id: "itemCount", label: copy.items, group: "base", defaultWidth: 100, minWidth: 64, sortable: true, align: "right" as const },
       { id: "supplierOrderNumber", label: copy.supplierOrderNumber, group: "base", defaultWidth: 160, minWidth: 80, defaultVisible: false },
       { id: "platform", label: copy.platform, group: "base", defaultWidth: 140, minWidth: 80, defaultVisible: false },
+      { id: "parcels", label: copy.parcels.title, group: "base", defaultWidth: 200, minWidth: 100 },
       { id: "createdAt", label: copy.created, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false, sortable: true },
       { id: "createdBy", label: copy.createdBy, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false },
       { id: "orderedAt", label: copy.orderedAt, group: "base", defaultWidth: 160, minWidth: 100, defaultVisible: false, sortable: true },
@@ -717,6 +726,33 @@ export function PurchaseOrdersClient({
       reloadOrders();
     }
   });
+
+  const saveParcels: SaveParcels = async (orderId, parcels) => {
+    try {
+      const result = await savePurchaseOrderForWorkspace({ workspaceSlug, order: { id: orderId }, parcels });
+      // Refused, it may be because the order is no longer what the preview shows.
+      await refreshDetail(orderId);
+      if (result.ok) {
+        addToast(parcels.removed ? copy.parcelRemovedToast : copy.parcelSavedToast);
+        reloadOrders();
+        return null;
+      }
+      const [refusal] = result.refusals;
+      if (!refusal) return { fields: [], reason: getErrorMsg(copy, result.error) };
+      const { code, fields } = refusal;
+      // The dialog's words say that saving adds it again; here it does not.
+      const reason =
+        code === "parcel-not-found"
+          ? copy.parcels.gone
+          : describeOrderProblem(
+              { line: null, fields, code },
+              { copy, form: null, getErrorMessage: (error) => getErrorMsg(copy, error) }
+            );
+      return { fields, reason };
+    } catch {
+      return { fields: [], reason: getErrorMsg(copy, "database-unavailable") };
+    }
+  };
 
   const confirmPricesMutation = useMutation({
     mutationFn: updatePurchaseOrderForWorkspace,
@@ -1164,6 +1200,24 @@ export function PurchaseOrdersClient({
             : <EmptyCell />;
         }
       }),
+      columnHelper.accessor("parcels", {
+        id: "parcels",
+        header: copy.parcels.title,
+        size: 200,
+        minSize: 100,
+        cell: ({ getValue }) => {
+          const parcels = getValue();
+          const [parcel] = parcels;
+          if (!parcel) return <EmptyCell />;
+          return parcels.length === 1 ? (
+            <ParcelLink noNumberLabel={copy.parcels.trackingPage} parcel={parcel} />
+          ) : (
+            <span className="text-[var(--color-text-secondary)]">
+              {copy.parcelCount.replace("{count}", String(parcels.length))}
+            </span>
+          );
+        }
+      }),
       columnHelper.accessor("createdAt", {
         id: "createdAt",
         header: copy.created,
@@ -1461,7 +1515,8 @@ export function PurchaseOrdersClient({
               onRemoveCost: setCostPendingRemove,
               onReturnItem: setItemToReturn,
               onReturnUndone: () => handleUndone(panelOrder.id, copy.returnUndoneToast),
-              onSaveInline: saveInline
+              onSaveInline: saveInline,
+              onSaveParcels: saveParcels
             })}
             title={panelOrder.supplierName}
             workspaceSlug={workspaceSlug}

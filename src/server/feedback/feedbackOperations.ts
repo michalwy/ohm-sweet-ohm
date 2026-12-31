@@ -57,7 +57,7 @@ export const feedbackSummarySchema = z.object({
   message: z.string().describe("The reporter's own words."),
   issueUrl: z.string().nullable().describe("The GitHub issue the report became; null when none."),
   createdAt: z.iso.datetime().describe("When the report was sent (UTC)."),
-  updatedAt: z.iso.datetime().describe("In UTC."),
+  updatedAt: z.iso.datetime(),
   reporter: reporterSchema,
   workspace: workspaceSchema,
   lastCommentBy: z

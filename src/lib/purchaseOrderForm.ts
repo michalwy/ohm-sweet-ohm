@@ -10,6 +10,7 @@ import {
   unitPriceFor
 } from "@/lib/purchaseOrderAmounts";
 import { fromOrderDateFieldValue, toOrderDateFieldValue } from "@/lib/orderDateField";
+import { parcelLink, PARCEL_CARRIERS, readParcel, takesParcels, type ParcelField } from "@/lib/parcels";
 import { addTypedQuantities, readPlainDecimal, toScaledInteger } from "@/lib/plainDecimal";
 import {
   changedFields,
@@ -30,6 +31,7 @@ import type {
   PurchaseOrderDetail,
   PurchaseOrderItem
 } from "@/server/purchase-orders/purchaseOrderMutations";
+import type { PurchaseOrderParcel } from "@/server/purchase-orders/purchaseOrderParcels";
 import type { SavePurchaseOrderInput } from "@/server/purchase-orders/purchaseOrderSave";
 
 const ORDER_FIELDS = [
@@ -45,6 +47,7 @@ const ORDER_FIELDS = [
 const NEW_ORDER_FIELDS = [...ORDER_FIELDS, "currency", "priceEntryMode"] as const;
 const ITEM_FIELDS = ["description", "supplierSku", "quantity", "unitPrice", "taxRate", "lineTotal", "notes"] as const;
 const COST_FIELDS = ["label", "taxRate", "currency", "rateDate", "amount"] as const;
+const PARCEL_FIELDS = ["carrier", "trackingNumber", "trackingUrl"] as const satisfies readonly ParcelField[];
 /** Prices are typed for a quantity, so the three are one value; so are a cost's amount and its currency. */
 const PRICE_FIELDS = ["quantity", "unitPrice", "lineTotal"] as const;
 const AMOUNT_FIELDS = ["amount", "currency"] as const;
@@ -56,6 +59,8 @@ export type CostField = (typeof COST_FIELDS)[number];
 type OrderTexts = Record<OrderField, string>;
 type ItemTexts = Record<ItemField, string>;
 type CostTexts = Record<CostField, string>;
+/** The link is empty for a carrier whose link follows from the number. */
+export type ParcelTexts = Record<ParcelField, string>;
 
 export type ItemLine = EditedLine<PurchaseOrderItem> & {
   /** Null for an item that is no part. */
@@ -63,6 +68,7 @@ export type ItemLine = EditedLine<PurchaseOrderItem> & {
   text: ItemTexts;
 };
 export type CostLine = EditedLine<PurchaseOrderAdditionalCost> & { text: CostTexts };
+export type ParcelLine = EditedLine<PurchaseOrderParcel> & { text: ParcelTexts };
 
 export type OrderForm = {
   /** The order as it was read; null for a new one. */
@@ -76,6 +82,7 @@ export type OrderForm = {
   supplierName: string;
   items: ItemLine[];
   costs: CostLine[];
+  parcels: ParcelLine[];
   /** How many new lines were made, for their keys. */
   newLines: number;
 };
@@ -85,6 +92,7 @@ export type SaveInput = {
   order: { id: string; change?: { seen: SeenOrderSent; set: OrderSet } } | NewOrder;
   items: NonNullable<SavePurchaseOrderInput["items"]>;
   costs: NonNullable<SavePurchaseOrderInput["costs"]>;
+  parcels: NonNullable<SavePurchaseOrderInput["parcels"]>;
 };
 type OrderChange = NonNullable<Extract<SavePurchaseOrderInput["order"], { id: string }>["change"]>;
 type SeenOrderSent = OrderChange["seen"];
@@ -96,12 +104,17 @@ export const isGrossOrder = (form: OrderForm) => form.text.priceEntryMode === "g
 export const orderCurrency = (form: OrderForm) => form.text.currency || form.primaryCurrency;
 
 /**
- * Items, costs, and everything but notes, supplier order number and platform: fixed once anything arrived.
+ * Items, costs, and everything but notes, supplier order number, platform and parcels: fixed once anything arrived.
  * A new order (null) is open.
  */
 export function isOrderOpen(order: Pick<PurchaseOrderDetail, "status" | "lockedAfterReceipt"> | null): boolean {
   if (!order) return true;
   return (order.status === "DRAFT" || order.status === "ORDERED") && !order.lockedAfterReceipt;
+}
+
+/** Whether the order has a table of parcels: one that takes them, or had some before it was a draft again. */
+export function showsParcels({ stored, parcels }: OrderForm): boolean {
+  return stored !== null && (takesParcels(stored.status) || parcels.length > 0);
 }
 
 /** A cost that is converted at a rate of its own, whose day can be chosen (#714, #788). */
@@ -145,6 +158,16 @@ function costTexts(form: OrderForm, cost: PurchaseOrderAdditionalCost): CostText
   };
 }
 
+export function parcelTexts({ carrier, trackingNumber, trackingUrl }: PurchaseOrderParcel): ParcelTexts {
+  return { carrier, trackingNumber: trackingNumber ?? "", trackingUrl: carrier === "OTHER" ? (trackingUrl ?? "") : "" };
+}
+
+/** Where a parcel as it is typed can be looked at; null while that cannot be said. */
+export function typedParcelLink({ carrier, trackingNumber, trackingUrl }: ParcelTexts): string | null {
+  const read = readParcel({ carrier, trackingNumber, trackingUrl });
+  return read.ok ? parcelLink(read.parcel) : null;
+}
+
 const openedItem = (form: OrderForm, item: PurchaseOrderItem) => itemTexts(item, isGrossOrder(form));
 
 export function openOrderForm(order: PurchaseOrderDetail, primaryCurrency: string): OrderForm {
@@ -157,6 +180,7 @@ export function openOrderForm(order: PurchaseOrderDetail, primaryCurrency: strin
     supplierName: order.supplierName,
     items: [],
     costs: [],
+    parcels: [],
     newLines: 0
   };
   return {
@@ -181,7 +205,8 @@ export function openOrderForm(order: PurchaseOrderDetail, primaryCurrency: strin
       stored: cost,
       isRemoved: false,
       text: costTexts(form, cost)
-    }))
+    })),
+    parcels: order.parcels.map((parcel) => ({ key: parcel.id, stored: parcel, isRemoved: false, text: parcelTexts(parcel) }))
   };
 }
 
@@ -200,7 +225,18 @@ export function newOrderForm({ primaryCurrency, priceEntryMode, taxRate }: NewOr
     currency: primaryCurrency,
     priceEntryMode
   };
-  return { stored: null, primaryCurrency, text: opened, opened, typed: [], supplierName: "", items: [], costs: [], newLines: 0 };
+  return {
+    stored: null,
+    primaryCurrency,
+    text: opened,
+    opened,
+    typed: [],
+    supplierName: "",
+    items: [],
+    costs: [],
+    parcels: [],
+    newLines: 0
+  };
 }
 
 /** Defaults of a new order that became known: they fill every field nobody typed in. */
@@ -302,6 +338,18 @@ export function setCostField(form: OrderForm, key: string, field: CostField, val
   };
 }
 
+/** Only the carrier OTHER has a link of its own to type. */
+export function setParcelField(form: OrderForm, key: string, field: ParcelField, value: string): OrderForm {
+  return {
+    ...form,
+    parcels: form.parcels.map((line) => {
+      if (line.key !== key) return line;
+      const text = { ...line.text, [field]: value };
+      return { ...line, text: text.carrier === "OTHER" ? text : { ...text, trackingUrl: "" } };
+    })
+  };
+}
+
 const NO_ITEM_TEXTS: ItemTexts = {
   description: "",
   supplierSku: "",
@@ -333,6 +381,14 @@ export function addCost(form: OrderForm): { form: OrderForm; key: string } {
   const text: CostTexts = { label: "", taxRate: "", currency: orderCurrency(form), rateDate: "", amount: "" };
   const line: CostLine = { key, stored: null, isRemoved: false, text };
   return { form: { ...form, costs: [...form.costs, line], newLines: form.newLines + 1 }, key };
+}
+
+/** A parcel more, with the carrier of the one before it: a seller mostly sends with one. */
+export function addParcel(form: OrderForm): { form: OrderForm; key: string } {
+  const key = `new-${form.newLines + 1}`;
+  const carrier = form.parcels.at(-1)?.text.carrier ?? PARCEL_CARRIERS[0];
+  const line: ParcelLine = { key, stored: null, isRemoved: false, text: { carrier, trackingNumber: "", trackingUrl: "" } };
+  return { form: { ...form, parcels: [...form.parcels, line], newLines: form.newLines + 1 }, key };
 }
 
 // --- Exact amounts, in cents ---
@@ -456,10 +512,10 @@ export function orderFormTotals(form: OrderForm): OrderFormTotals {
 // --- What a save sends ---
 
 /** The keys of the lines in the lists that are sent, where a refusal points. */
-type SentPlaces = { item: LinePlaces; cost: LinePlaces };
+type SentPlaces = { item: LinePlaces; cost: LinePlaces; parcel: LinePlaces };
 
 export type ReadOrderForm = {
-  /** How many changes are not saved: a field of the order is one, and so is each item or cost. */
+  /** How many changes are not saved: a field of the order is one, and so is each item, cost or parcel. */
   count: number;
   input: SaveInput;
   places: SentPlaces;
@@ -469,14 +525,15 @@ export type ReadOrderForm = {
 
 export function readOrderForm(form: OrderForm): ReadOrderForm {
   const problems: EditProblem[] = [];
-  const places: SentPlaces = { item: noLinePlaces(), cost: noLinePlaces() };
+  const places: SentPlaces = { item: noLinePlaces(), cost: noLinePlaces(), parcel: noLinePlaces() };
   const orderChanged = changedFields(NEW_ORDER_FIELDS, form.text, form.opened);
   const { order, refused } = form.stored ? readOrderChange(form, form.stored) : readNewOrder(form);
   problems.push(...refused);
   const input: SaveInput = {
     order,
     items: { added: [], changed: [], removed: [] },
-    costs: { added: [], changed: [], removed: [] }
+    costs: { added: [], changed: [], removed: [] },
+    parcels: { added: [], changed: [], removed: [] }
   };
 
   for (const line of form.items) {
@@ -519,7 +576,26 @@ export function readOrderForm(form: OrderForm): ReadOrderForm {
     }
   }
 
-  const lines = [...Object.values(places.item), ...Object.values(places.cost)];
+  for (const line of form.parcels) {
+    const { stored, key, text } = line;
+    if (stored && line.isRemoved) {
+      input.parcels.removed!.push({ id: stored.id, seen: seenParcel(stored) });
+      places.parcel.removed.push(key);
+      continue;
+    }
+    if (!isParcelEdited(line)) continue;
+    const read = readParcel(text);
+    if (!read.ok) problems.push({ line: key, fields: [read.field], code: read.code });
+    if (stored) {
+      input.parcels.changed!.push({ id: stored.id, seen: seenParcel(stored), set: text });
+      places.parcel.changed.push(key);
+    } else {
+      input.parcels.added!.push(text);
+      places.parcel.added.push(key);
+    }
+  }
+
+  const lines = Object.values(places).flatMap((lists) => Object.values(lists));
   return { count: lines.reduce((sum, keys) => sum + keys.length, orderChanged.length), input, places, problems };
 }
 
@@ -650,6 +726,10 @@ function seenCost({ label, amount, grossAmount, taxRate, entered }: PurchaseOrde
   return { label, amount, grossAmount, taxRate, entered };
 }
 
+export function seenParcel({ carrier, trackingNumber, trackingUrl }: PurchaseOrderParcel) {
+  return { carrier, trackingNumber, trackingUrl };
+}
+
 // --- A refused save ---
 
 /**
@@ -684,9 +764,17 @@ export function rebaseOrderForm(form: OrderForm, order: PurchaseOrderDetail): Or
         return { ...line, text: { ...line.text, ...pickTexts(typed.text, kept) } };
       }
     }),
+    parcels: rebaseLines(form.parcels, now.parcels, {
+      isEdited: isParcelEdited,
+      // A number is one of its carrier, so what was typed stays whole.
+      merge: (typed, line) => (isParcelEdited(typed) ? { ...line, text: typed.text } : line)
+    }),
     newLines: form.newLines
   };
 }
+
+const isParcelEdited = ({ stored, text }: ParcelLine) =>
+  !stored || changedFields(PARCEL_FIELDS, text, parcelTexts(stored)).length > 0;
 
 /** What is stored now where a field was refused. */
 export function storedText(form: OrderForm, line: string | null, field: string): StoredText {
@@ -695,5 +783,7 @@ export function storedText(form: OrderForm, line: string | null, field: string):
   const item = form.items.find(({ key }) => key === line);
   if (item) return item.stored ? compareText(item.text, openedItem(form, item.stored), field) : isNew;
   const cost = form.costs.find(({ key }) => key === line);
-  return cost?.stored ? compareText(cost.text, costTexts(form, cost.stored), field) : isNew;
+  if (cost) return cost.stored ? compareText(cost.text, costTexts(form, cost.stored), field) : isNew;
+  const parcel = form.parcels.find(({ key }) => key === line);
+  return parcel?.stored ? compareText(parcel.text, parcelTexts(parcel.stored), field) : isNew;
 }

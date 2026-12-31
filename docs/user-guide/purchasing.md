@@ -136,7 +136,7 @@ Click a column header to sort the list: by supplier, order number, status, numbe
 
 Click an order row to open the [details panel](index.md#the-details-panel) under the list. Its first line
 names the supplier, the order number and the status, and shows the order's **gross value** in the order's
-currency once an item or a cost has a price. Everything else is in five tabs, the same for every order; a tab with nothing in it says so.
+currency once an item or a cost has a price. Everything else is in six tabs, the same for every order; a tab with nothing in it says so.
 
 - **Items**: each item's part, manufacturer, description, supplier SKU, quantity ordered, unit price, tax
   rate, line total and received quantity. An item that is not a part shows **Other item** and its
@@ -146,6 +146,7 @@ currency once an item or a cost has a price. Everything else is in five tabs, th
   date, the tax rate and the notes, with the net and gross value and the exchange rate they are estimated at.
 - **Costs**: the [additional costs](#additional-costs-shipping-customs-handling). One that
   [comes after the delivery](#a-cost-that-comes-after-the-delivery) is added here.
+- **Parcels**: the [tracking numbers](#tracking-parcels) of what is on its way, each a link to its carrier's page.
 - **Receipts**: what was received and when, each delivery with [**Undo**](#undoing-a-receipt).
 - **Returns**: what [went back to the supplier](#returning-items-to-the-supplier), each return with
   [**Undo**](#undoing-a-return).
@@ -385,7 +386,25 @@ As soon as the first item of an order is received (in full or in part), the orde
 - the additional costs entered so far, the supplier, the order number, the tax rate and the order date can no longer change;
 - the order can no longer be reverted to draft, cancelled or deleted; it can still be [closed](#closing-an-order-short).
 
-Only the order's **notes**, the **supplier order number** and the **platform** can still be edited, also once the order is **Received** or **Closed** (an invoice number often arrives after the delivery), and [a cost that comes later](#a-cost-that-comes-after-the-delivery) can still be added. The details panel hides the buttons for what is no longer allowed and its **Items** and **Costs** tabs say why, **Edit order** shows the whole order with only those three as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`, or `order-already-received` and `order-closed` once the order is received or closed. A cancelled order cannot be edited at all.
+Only the order's **notes**, the **supplier order number**, the **platform** and its [**parcels**](#tracking-parcels) can still be edited, also once the order is **Received** or **Closed** (an invoice number often arrives after the delivery), and [a cost that comes later](#a-cost-that-comes-after-the-delivery) can still be added. The details panel hides the buttons for what is no longer allowed and its **Items** and **Costs** tabs say why, **Edit order** shows the whole order with only those as editable, and the order's **Delete** button is disabled. The same rules apply through the API and MCP, which answer `order-locked-after-receipt`, or `order-already-received` and `order-closed` once the order is received or closed. A cancelled order cannot be edited at all.
+
+### Tracking Parcels
+
+Once an order is placed you can write down the parcels it comes in, and open each one's tracking page with a click. In the order's **Parcels** tab:
+
+1. Click **Add parcel**.
+2. Choose the carrier: InPost, DPD, DHL, GLS, UPS, FedEx, Poczta Polska / Pocztex, Orlen Paczka, Allegro or Raben.
+3. Enter the tracking number and press **Enter** or **Save**. Spaces in it are dropped.
+
+The number is then a link to that carrier's public tracking page. For a carrier that is not on the list choose **Other** and paste the link from the seller's email; it starts with `https://` or `http://`, and the number is optional.
+
+- An order can have any number of parcels. **Edit** changes one where it stands, and the button beside it removes it.
+- The same table is in **Edit order**, saved with everything else.
+- The orders list shows the number in its **Parcels** column, or how many there are when there are several. The search box finds an order by a tracking number.
+- Parcels can be added and changed until the order is cancelled, also once it is **Received** or **Closed**. A draft takes none. An order [reverted to draft](#reverting-an-order-to-draft) keeps those it has, and they can be changed again when it is placed again.
+- A parcel changes nothing else: not the order's status, not what was received and not the stock.
+
+OSO sends nothing to the carrier and does not ask it for the parcel's status; only your browser opens the page when you click the link.
 
 ### Reverting An Order To Draft
 

@@ -28,7 +28,7 @@ export const adminWorkspaceSummarySchema = z.object({
   id: z.string().describe("The workspace's id."),
   name: z.string().describe("The workspace's name."),
   slug: z.string().describe("As in its URL /w/<slug>."),
-  createdAt: z.iso.datetime().describe("In UTC."),
+  createdAt: z.iso.datetime(),
   state: z
     .enum(["active", "archived", "deleting"])
     .describe("active; archived (restorable until deleted); deleting (permanent deletion scheduled, not restorable)."),
@@ -56,7 +56,7 @@ export const adminWorkspaceSchema = adminWorkspaceSummarySchema.extend({
         deleted: z.boolean().describe("Whether the account is deleted (restorable; admin_restore_user)."),
         roles: z.array(z.string()).describe("The member's role names, sorted."),
         administers: z.boolean().describe("Whether one of the member's roles holds the administrator permission."),
-        joinedAt: z.iso.datetime().describe("In UTC.")
+        joinedAt: z.iso.datetime()
       })
     )
     .describe("Every member, earliest first.")

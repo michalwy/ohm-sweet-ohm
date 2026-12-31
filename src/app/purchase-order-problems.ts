@@ -20,6 +20,10 @@ export type PurchaseOrderProblemCopy = {
   orderFinished: string;
   exchangeRateUnavailableTitle: string;
   itemCurrencyDiffers: string;
+  trackingNumberRequired: string;
+  trackingNumberTooLong: string;
+  trackingLinkInvalid: string;
+  parcelsNotOnDraft: string;
 };
 
 /**
@@ -60,6 +64,14 @@ export function describeOrderProblem(
       return copy.amountRequired;
     case "invalid-item-currency":
       return copy.itemCurrencyDiffers;
+    case "missing-tracking-number":
+      return copy.trackingNumberRequired;
+    case "invalid-tracking-number":
+      return copy.trackingNumberTooLong;
+    case "invalid-tracking-url":
+      return copy.trackingLinkInvalid;
+    case "parcels-not-on-draft":
+      return copy.parcelsNotOnDraft;
     case "part-not-found":
       return copy.partGone;
     case "purchase-order-not-found":
@@ -72,6 +84,7 @@ export function describeOrderProblem(
       return copy.exchangeRateUnavailableTitle;
     case "purchase-order-item-not-found":
     case "additional-cost-not-found":
+    case "parcel-not-found":
       return recordEditCopy.lineGone;
     case "changed-meanwhile":
       return form && field ? describeChange(form, line, field) : recordEditCopy.lineChangedMeanwhile;

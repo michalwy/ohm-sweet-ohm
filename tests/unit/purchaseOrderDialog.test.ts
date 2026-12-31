@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { draft, freeText, part, states, type Order } from "./purchaseOrderFixtures";
+import { draft, freeText, otherParcel, parcel, part, states, type Order } from "./purchaseOrderFixtures";
 import { keysAsCopy } from "./renderDetailTab";
 
 import { LineEditRow, LineTextCell } from "@/app/line-edit-table";
@@ -14,7 +14,7 @@ import { describeOrderProblem } from "@/app/purchase-order-problems";
 import { openOrderForm, setOrderField, storedText } from "@/lib/purchaseOrderForm";
 import { problemsLeft, type EditProblem } from "@/lib/recordEdit";
 
-const copy = keysAsCopy<PurchaseOrderDialogCopy>(["multiAdd"]);
+const copy = keysAsCopy<PurchaseOrderDialogCopy>(["multiAdd", "parcels"]);
 const nothing = () => {};
 type LineEditRowProps = ComponentProps<typeof LineEditRow>;
 
@@ -95,6 +95,21 @@ describe("PurchaseOrderDialog", () => {
       assert.doesNotMatch(html, /addPartPlaceholder|addAdditionalCost|removeItem|removeCost/);
       assert.match(html, /NE555P.*SKU-555.*1\.35.*27\.00.*Shipping.*12\.30/);
     }
+  });
+
+  test("the parcels, from the day it is placed, also once it is received (#851)", () => {
+    const parcels = [parcel, otherParcel];
+    const fields = ["carrier: InPost 600123", "trackingNumber: InPost 600123", "carrier: Other", "trackingNumber: Other", "trackingLink: Other"];
+    const parcelFields = (order: Order) => openFields(dialogHtml(order)).filter((name) => /^(carrier|tracking)/.test(name));
+
+    for (const order of [states.ordered, states.partlyReceived, states.received, states.closed]) {
+      assert.deepEqual(parcelFields({ ...order, parcels }), fields, order.status);
+      assert.match(dialogHtml({ ...order, parcels }), /href="https:\/\/inpost\.pl\/sledzenie-przesylek\?number=600123"/);
+    }
+    // A draft that was placed before keeps them to look at.
+    assert.deepEqual(parcelFields({ ...draft, parcels }), []);
+    assert.match(dialogHtml({ ...draft, parcels }), /600123/);
+    assert.doesNotMatch(dialogHtml(draft), /trackingNumber/);
   });
 
   test("nothing to save as it opens, and a net order takes net prices", () => {

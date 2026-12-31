@@ -14,6 +14,7 @@ import { receiveQuantitiesWithinTx } from "@/server/inventory/receiveQuantities"
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
+import { cleanTrackingNumber, type ParcelInput } from "@/lib/parcels";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { parseDecimalInput } from "@/server/numbers";
@@ -64,6 +65,7 @@ import { readStockStates, storeStockState } from "@/server/inventory/stockState"
 import { allocateCosts, getAllocationBase, hasOwnRate } from "@/server/purchase-orders/costAllocation";
 import { bookLateCost, splitLateCost, takeBackLateCost, type LateCostSplit } from "@/server/purchase-orders/lateCosts";
 import { getItemOutstanding, getLastDelivery, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
+import { PARCEL_ORDER, parcelAsRead, parcelSelect, replaceParcels, type PurchaseOrderParcel } from "@/server/purchase-orders/purchaseOrderParcels";
 import { getReplacementCosts, type ReturnedCost } from "@/server/purchase-orders/returnedCosts";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
 import { countUse } from "@/server/telemetry/usage";
@@ -223,6 +225,8 @@ export type PurchaseOrderDetail = {
   receipts: PurchaseOrderReceiptRecord[];
   /** Oldest first (#423). */
   returns: PurchaseOrderReturnRecord[];
+  /** What it comes in, as added (#851). */
+  parcels: PurchaseOrderParcel[];
 };
 
 export type PurchaseOrderSummary = {
@@ -251,6 +255,8 @@ export type PurchaseOrderSummary = {
   totalGrossValue: string | null;
   totalNetValuePrimary: string | null;
   totalGrossValuePrimary: string | null;
+  /** For the list's column; the API gives them with the whole order (#851). */
+  parcels: PurchaseOrderParcel[];
   createdAt: string;
   updatedAt: string;
 };
@@ -347,8 +353,9 @@ const orderSelectShape = {
   createdByUser: { select: { name: true } },
   _count: { select: { items: true } },
   // One received item is enough to tell whether the order is locked (#407).
-  items: { where: { receivedQuantity: { gt: 0 } }, select: { id: true }, take: 1 }
-} as const;
+  items: { where: { receivedQuantity: { gt: 0 } }, select: { id: true }, take: 1 },
+  parcels: { orderBy: PARCEL_ORDER, select: parcelSelect }
+} satisfies Prisma.PurchaseOrderSelect;
 
 function toOrderSummary(order: {
   id: string;
@@ -372,6 +379,7 @@ function toOrderSummary(order: {
   createdByUser: { name: string | null } | null;
   _count: { items: number };
   items: Array<{ id: string }>;
+  parcels: Array<Parameters<typeof parcelAsRead>[0]>;
 }): PurchaseOrderSummary {
   return {
     id: order.id,
@@ -394,6 +402,7 @@ function toOrderSummary(order: {
     totalGrossValue: order.totalGrossValue?.toFixed(2) ?? null,
     totalNetValuePrimary: order.totalNetValuePrimary?.toFixed(2) ?? null,
     totalGrossValuePrimary: order.totalGrossValuePrimary?.toFixed(2) ?? null,
+    parcels: order.parcels.map(parcelAsRead),
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString()
   };
@@ -419,8 +428,12 @@ async function readPurchaseOrders(
   const whereClauses: Prisma.PurchaseOrderWhereInput[] = [baseWhere];
 
   if (input.searchQuery) {
+    const trackingNumber = cleanTrackingNumber(input.searchQuery);
     whereClauses.push({
       OR: [
+        ...(trackingNumber
+          ? [{ parcels: { some: { trackingNumber: { contains: trackingNumber, mode: "insensitive" as const } } } }]
+          : []),
         { orderNumber: { contains: input.searchQuery, mode: "insensitive" } },
         { notes: { contains: input.searchQuery, mode: "insensitive" } },
         { platform: { contains: input.searchQuery, mode: "insensitive" } },
@@ -675,6 +688,7 @@ export async function getPurchaseOrderDetail(
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         include: { shares: { select: { quantity: true, unitCostPrimary: true } } }
       },
+      parcels: { orderBy: PARCEL_ORDER, select: parcelSelect },
       supplier: {
         select: {
           id: true,
@@ -894,7 +908,8 @@ export async function getPurchaseOrderDetail(
       undoneAt: row.undoneAt?.toISOString() ?? null,
       undoneByName: row.undoneByUser?.name ?? null,
       undoable: row.undoneAt === null && row.orderBefore !== null
-    }))
+    })),
+    parcels: order.parcels.map(parcelAsRead)
   };
 }
 
@@ -1111,6 +1126,8 @@ export async function updatePurchaseOrder(input: OrderFieldsUpdate & {
   orderId: string;
   /** True: the prices carried over from a shopping list are checked, so none is marked any more (#712). */
   pricesChecked?: boolean;
+  /** All the order's parcels, in place of those it has (#851). */
+  parcels?: ParcelInput[];
 }) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
   // Refused here only as cancelled; a received or closed one is checked against the fields below.
@@ -1179,6 +1196,10 @@ export async function updatePurchaseOrder(input: OrderFieldsUpdate & {
     }
     if (plan.taxRateChanged) {
       await applyOrderTaxRate(tx, input.orderId, locked, newTaxRate ?? NO_TAX, rate);
+    }
+    if (input.parcels) {
+      const { workspaceId, orderId } = input;
+      await replaceParcels(tx, { workspaceId, orderId, status: locked.status }, input.parcels);
     }
     return updated;
   }));

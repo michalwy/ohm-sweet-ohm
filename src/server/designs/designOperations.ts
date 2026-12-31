@@ -35,8 +35,8 @@ export const designRevisionSchema = z.object({
   id: z.string().describe("Revision id."),
   revisionNumber: z.number().int().describe("From 1."),
   notes: z.string().nullable().describe("Null when unset."),
-  createdAt: z.iso.datetime().describe("In UTC."),
-  updatedAt: z.iso.datetime().describe("In UTC.")
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime()
 });
 
 /** The same in an answer: of a build, a variant or a sub-assembly. */
@@ -87,8 +87,8 @@ const designSummaryShape = {
   outputPart: designOutputPartSchema.describe("What the design produces: made by the workspace's internal organization when the design is created."),
   revisionCount: z.number().int().describe("How many it has."),
   latestRevisionNumber: z.number().int().nullable().describe("The newest revision's number; null when none."),
-  createdAt: z.iso.datetime().describe("In UTC."),
-  updatedAt: z.iso.datetime().describe("In UTC.")
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime()
 };
 
 export const designSummarySchema = z.object(designSummaryShape);

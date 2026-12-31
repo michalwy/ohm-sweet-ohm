@@ -1084,6 +1084,7 @@ model Workspace {
   shoppingLists                    ShoppingList[]
   purchaseOrders                   PurchaseOrder[]
   purchaseOrderReturns             PurchaseOrderReturn[]
+  purchaseOrderParcels             PurchaseOrderParcel[]
   purchaseOrderReceipts            PurchaseOrderReceipt[]
   purchaseOrderReceiptLines        PurchaseOrderReceiptLine[]
   purchaseOrderReceiptParts        PurchaseOrderReceiptPart[]
@@ -1482,6 +1483,7 @@ model PurchaseOrder {
   items              PurchaseOrderItem[]
   additionalCosts    PurchaseOrderAdditionalCost[]
   receipts           PurchaseOrderReceipt[]
+  parcels            PurchaseOrderParcel[]
 
   // An order number is unique within a workspace; orders without one are not limited (#375).
   @@unique([workspaceId, orderNumber])
@@ -1495,6 +1497,28 @@ model PurchaseOrder {
   @@index([workspaceId, totalNetValuePrimary])
   @@index([workspaceId, totalGrossValuePrimary])
   @@index([workspaceId, platform])
+}
+
+/// A parcel an order comes in (#851): who carries it and its number, or a link to where it is tracked.
+/// It says nothing about the order's items, its status or stock.
+model PurchaseOrderParcel {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  purchaseOrderId String
+  /// One of `PARCEL_CARRIERS` (`src/lib/parcels.ts`): text, so that a new carrier needs no migration.
+  carrier         String
+  /// Without spaces; null only for the carrier OTHER.
+  trackingNumber  String?
+  /// The pasted link of the carrier OTHER; null for the others, whose link follows from the number.
+  trackingUrl     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([purchaseOrderId])
 }
 
 model PurchaseOrderAdditionalCost {

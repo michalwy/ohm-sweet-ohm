@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import {
   addCost,
   addItem,
+  addParcel,
   addParts,
   fillDefaults,
   fillSupplierDefaults,
@@ -16,8 +17,10 @@ import {
   setItemField,
   setOrderField,
   setOrderSupplier,
+  setParcelField,
   shownItemTexts,
   storedText,
+  typedParcelLink,
   type CostField,
   type ItemField,
   type OrderForm,
@@ -25,7 +28,7 @@ import {
 } from "@/lib/purchaseOrderForm";
 import { keepLine, placeRefusals, removeLine, withoutProblemsAt } from "@/lib/recordEdit";
 
-import { cost, draft, freeText, part, type Order } from "./purchaseOrderFixtures";
+import { cost, draft, freeText, otherParcel, parcel, part, states, type Order } from "./purchaseOrderFixtures";
 
 const open = (order: Order = draft) => openOrderForm(order, "PLN");
 
@@ -57,7 +60,8 @@ describe("what counts as a change", () => {
     assert.deepEqual(input, {
       order: { id: "order-1" },
       items: { added: [], changed: [], removed: [] },
-      costs: { added: [], changed: [], removed: [] }
+      costs: { added: [], changed: [], removed: [] },
+      parcels: { added: [], changed: [], removed: [] }
     });
   });
 
@@ -309,6 +313,51 @@ describe("a refused save", () => {
     assert.equal(count, 1);
     assert.equal(input.items.added?.[0]?.supplierSku, "SKU-9");
     assert.equal(input.items.added?.[0]?.partId, "part-1");
+  });
+});
+
+describe("parcels (#851)", () => {
+  const placed: Order = { ...states.ordered, parcels: [parcel, otherParcel] };
+  const seen = { carrier: "INPOST", trackingNumber: "600123", trackingUrl: parcel.trackingUrl };
+
+  test("a changed one goes whole, beside what was seen; an untouched one does not go", () => {
+    let form = setParcelField(open(placed), "parcel-1", "trackingNumber", "600 124");
+    form = { ...form, parcels: removeLine(form.parcels, "parcel-2") };
+    const added = addParcel(form);
+    // The carrier of the one before it.
+    assert.equal(added.form.parcels.at(-1)?.text.carrier, "OTHER");
+    form = setParcelField(setParcelField(added.form, added.key, "carrier", "DPD"), added.key, "trackingNumber", "13A");
+
+    const { count, input, problems } = readOrderForm(form);
+    assert.equal(count, 3);
+    assert.deepEqual(problems, []);
+    assert.deepEqual(input.parcels, {
+      added: [{ carrier: "DPD", trackingNumber: "13A", trackingUrl: "" }],
+      changed: [{ id: "parcel-1", seen, set: { carrier: "INPOST", trackingNumber: "600 124", trackingUrl: "" } }],
+      removed: [{ id: "parcel-2", seen: { carrier: "OTHER", trackingNumber: null, trackingUrl: otherParcel.trackingUrl } }]
+    });
+  });
+
+  test("a link of its own goes with the carrier it was for", () => {
+    const form = setParcelField(open(placed), "parcel-2", "carrier", "UPS");
+    assert.deepEqual(form.parcels[1]?.text, { carrier: "UPS", trackingNumber: "", trackingUrl: "" });
+    assert.deepEqual(readOrderForm(form).problems, [{ line: "parcel-2", fields: ["trackingNumber"], code: "missing-tracking-number" }]);
+    const other = setParcelField(open(placed), "parcel-1", "carrier", "OTHER");
+    assert.deepEqual(readOrderForm(other).problems, [{ line: "parcel-1", fields: ["trackingUrl"], code: "invalid-tracking-url" }]);
+  });
+
+  test("the link follows what is typed", () => {
+    assert.equal(typedParcelLink({ carrier: "UPS", trackingNumber: " 1Z 9 ", trackingUrl: "" }), "https://www.ups.com/track?tracknum=1Z9");
+    assert.equal(typedParcelLink({ carrier: "UPS", trackingNumber: "", trackingUrl: "" }), null);
+    assert.equal(typedParcelLink({ carrier: "OTHER", trackingNumber: "", trackingUrl: "javascript:alert(1)" }), null);
+  });
+
+  test("one typed over stays whole on the order as it is now", () => {
+    const form = setParcelField(open(placed), "parcel-1", "trackingNumber", "7");
+    const theirs = { ...parcel, carrier: "GLS" as const, trackingNumber: "8", trackingUrl: null };
+    const rebased = rebaseOrderForm(form, { ...placed, parcels: [theirs] });
+    assert.deepEqual(rebased.parcels.map(({ key, text }) => [key, text.carrier, text.trackingNumber]), [["parcel-1", "INPOST", "7"]]);
+    assert.deepEqual(storedText(rebased, "parcel-1", "trackingNumber"), { isChanged: true, stored: "8" });
   });
 });
 
