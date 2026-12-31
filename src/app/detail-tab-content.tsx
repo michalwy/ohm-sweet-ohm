@@ -4,6 +4,7 @@ import { BUILD_STATE_BADGE_CLASS } from "@/app/build-state-badge";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import { BuildLink } from "@/app/entity-links";
 import { EmptyCell } from "@/app/list-table-cell";
+import { describeBuild } from "@/lib/designParameterValues";
 import type { PartProductionBuildItem } from "@/server/builds/builds";
 
 // What the tabs of more than one details panel are made of (#803). The panel itself is in
@@ -118,7 +119,7 @@ export function ProductionBuildsTable({
             <td className={`${cellClassName} align-middle`}>
               <BuildLink
                 buildId={entry.buildId}
-                label={`${entry.designName} r${entry.revisionNumber} ×${entry.targetQuantity}`}
+                label={describeBuild(entry)}
               />
             </td>
             <td className={`${cellClassName} align-middle`}>

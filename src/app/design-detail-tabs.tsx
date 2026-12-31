@@ -13,23 +13,32 @@ import {
 import { Tooltip } from "@/app/floating";
 import { BomLineSpec, type BomLineSpecCopy } from "@/app/bom-line-spec";
 import { EmptyCell } from "@/app/list-table-cell";
-import { describeQuantity, openLineSpec } from "@/lib/bomForm";
+import { describeFormulaProblem, type FormulaCopy } from "@/app/bom-problems";
+import { PartLink } from "@/app/entity-links";
+import { describeQuantity, formulaAtDefaults, openLineSpec } from "@/lib/bomForm";
+import { describeDefaults, describeParameterLimits, parameterLabel, type TypedParameterValues } from "@/lib/designParameterValues";
 import { ShortagePanel } from "@/app/shortage-panel";
 import type { PartProductionBuildItem } from "@/server/builds/builds";
 import type { BomLineItemSummary } from "@/server/designs/bomLineItems";
+import type { DesignParameterSummary } from "@/server/designs/designParameters";
 import type { DesignDetail, DesignRevisionSummary, DesignSummary } from "@/server/designs/designs";
+import type { DesignVariantSummary } from "@/server/designs/designVariants";
 
 // The tabs of the designs' details panel (#803). The page keeps the revision chosen, which the bill of
 // materials and the shortage analysis share, and the dialogs.
 
 export type DesignDetailTabsCopy = BomLineSpecCopy &
+  FormulaCopy &
   ProductionBuildsCopy & {
     actions: string;
     addRevision: string;
+    addVariant: string;
     bomTab: string;
     buildsTab: string;
     description: string;
     editRevision: string;
+    /** Over a BOM with formulas; `{values}` is filled in. */
+    formulasAtDefaults: string;
     lineItemDesignators: string;
     lineItemMatches: string;
     lineItemQuantity: string;
@@ -39,12 +48,17 @@ export type DesignDetailTabsCopy = BomLineSpecCopy &
     noProductionBuilds: string;
     noRevisions: string;
     outputPart: string;
+    parameters: string;
     requestFailed: string;
     revisionHint: string;
     revisionNotes: string;
     revisionNumber: string;
     revisionsTab: string;
     shortageTab: string;
+    variantPart: string;
+    variantStock: string;
+    variantValues: string;
+    variantsTab: string;
   };
 
 export type DesignDetailTabsInput = {
@@ -63,6 +77,10 @@ export type DesignDetailTabsInput = {
   canWriteShoppingLists: boolean;
   shortageTargetQuantity: number;
   onShortageTargetQuantityChange: (quantity: number) => void;
+  /** What was typed for the design's parameters in the shortage analysis (#828). */
+  shortageParameterValues: TypedParameterValues;
+  onShortageParameterValuesChange: (typed: Record<string, string>) => void;
+  onAddVariant: () => void;
   onAddRevision: () => void;
   onEditRevision: (revision: DesignRevisionSummary) => void;
   onToast: (message: string) => void;
@@ -97,6 +115,16 @@ export function getDesignDetailTabs(input: DesignDetailTabsInput): DetailPanelTa
       content: <DesignRevisionsTab {...input} />
     }
   ];
+
+  const design = detail.isError ? undefined : detail.data;
+  if (design && design.parameters.length > 0) {
+    tabs.push({
+      id: "variants",
+      label: copy.variantsTab,
+      count: design.variants.length,
+      content: <DesignVariantsTab {...input} parameters={design.parameters} variants={design.variants} />
+    });
+  }
 
   if (input.canReadBuilds) {
     tabs.push({
@@ -144,7 +172,9 @@ function RevisionSelect({ copy, detail, revision, onSelectRevision }: DesignDeta
 }
 
 function DesignBomTab(input: DesignDetailTabsInput) {
-  const { copy, lineItems } = input;
+  const { copy, detail, lineItems } = input;
+  const parameters = detail.data?.parameters ?? [];
+  const hasFormula = lineItems.data?.some((line) => formulaAtDefaults(line.quantityPerDesignator, parameters)) ?? false;
   const revisionMessage = getRevisionMessage(input);
 
   if (revisionMessage) {
@@ -155,6 +185,11 @@ function DesignBomTab(input: DesignDetailTabsInput) {
     <>
       <DetailTableBar>
         <RevisionSelect {...input} />
+        {hasFormula && parameters.length > 0 ? (
+          <p className="text-sm text-[var(--color-text-muted)]">
+            {copy.formulasAtDefaults.replace("{values}", () => describeDefaults(parameters))}
+          </p>
+        ) : null}
       </DetailTableBar>
       {lineItems.isError ? (
         <DetailMessage>{copy.requestFailed}</DetailMessage>
@@ -163,7 +198,7 @@ function DesignBomTab(input: DesignDetailTabsInput) {
       ) : lineItems.data.length === 0 ? (
         <DetailMessage>{copy.noLineItems}</DetailMessage>
       ) : (
-        <BomTable copy={copy} lineItems={lineItems.data} />
+        <BomTable copy={copy} lineItems={lineItems.data} parameters={parameters} />
       )}
     </>
   );
@@ -180,13 +215,87 @@ function DesignShortageTab(input: DesignDetailTabsInput) {
   return (
     <ShortagePanel
       canWriteShoppingLists={input.canWriteShoppingLists}
+      parameterValues={input.shortageParameterValues}
+      parameters={input.detail.data?.parameters}
       revisionId={revision.id}
       revisionSelect={<RevisionSelect {...input} />}
       targetQuantity={input.shortageTargetQuantity}
       workspaceSlug={input.workspaceSlug}
+      onParameterValuesChange={input.onShortageParameterValuesChange}
       onTargetQuantityChange={input.onShortageTargetQuantityChange}
       onToast={input.onToast}
     />
+  );
+}
+
+/** Why a line's formula has no result at the default values. It may have one for others, so it is no error yet. */
+function FormulaProblem({
+  copy,
+  line,
+  parameters
+}: {
+  copy: DesignDetailTabsCopy;
+  line: BomLineItemSummary;
+  parameters: DesignParameterSummary[];
+}) {
+  const result = formulaAtDefaults(line.quantityPerDesignator, parameters);
+  return result && "code" in result ? (
+    <p className="text-xs text-[var(--color-warning)]">{describeFormulaProblem(result, copy)}</p>
+  ) : null;
+}
+
+/** What the design is built with, and the sets of values that have a part (#828). */
+function DesignVariantsTab({
+  canWrite,
+  copy,
+  parameters,
+  variants,
+  onAddVariant
+}: DesignDetailTabsInput & { parameters: DesignParameterSummary[]; variants: DesignVariantSummary[] }) {
+  const headClassName =
+    "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]";
+  return (
+    <>
+      <DetailFact label={copy.parameters}>
+        {parameters
+          .map((parameter) => {
+            const limits = describeParameterLimits(parameter);
+            return `${parameterLabel(parameter)} = ${parameter.defaultValue}${limits ? ` [${limits}]` : ""}`;
+          })
+          .join("; ")}
+      </DetailFact>
+      <DetailTableBar
+        actions={
+          canWrite ? (
+            <button className={tableBarButtonClassName} type="button" onClick={onAddVariant}>
+              {copy.addVariant}
+            </button>
+          ) : null
+        }
+      />
+      <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-[var(--color-border)]">
+              <th className={headClassName}>{copy.variantValues}</th>
+              <th className={headClassName}>{copy.variantPart}</th>
+              <th className={`${headClassName} text-right`}>{copy.variantStock}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {variants.map(({ outputPart, parameterValues }) => (
+              <tr key={outputPart.id} className="group border-b border-[var(--color-border)] last:border-b-0">
+                <td className="px-3 py-2 font-medium text-[var(--color-text-primary)]">{parameterValues.join(", ")}</td>
+                <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
+                  <PartLink name={outputPart.catalogNumber} partId={outputPart.id} />
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums text-[var(--color-text-secondary)]">{outputPart.currentStock}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -308,7 +417,15 @@ function RevisionsTable({
   );
 }
 
-function BomTable({ copy, lineItems }: { copy: DesignDetailTabsCopy; lineItems: BomLineItemSummary[] }) {
+function BomTable({
+  copy,
+  lineItems,
+  parameters
+}: {
+  copy: DesignDetailTabsCopy;
+  lineItems: BomLineItemSummary[];
+  parameters: DesignParameterSummary[];
+}) {
   return (
     <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
       <table className="w-full border-collapse text-sm">
@@ -329,7 +446,8 @@ function BomTable({ copy, lineItems }: { copy: DesignDetailTabsCopy; lineItems: 
               <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
                 {item.quantityPerDesignator === "1"
                   ? item.quantity
-                  : describeQuantity(item.quantity, item.quantityPerDesignator)}
+                  : describeQuantity(item.quantity, item.quantityPerDesignator, parameters)}
+                <FormulaProblem copy={copy} line={item} parameters={parameters} />
               </td>
               <td className="px-3 py-2 text-[var(--color-text-secondary)]">
                 <BomLineSpec copy={copy} spec={openLineSpec(item)} />

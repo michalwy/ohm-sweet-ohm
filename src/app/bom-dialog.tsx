@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { BomLineSpec, type BomLineSpecCopy } from "@/app/bom-line-spec";
-import { describeBomProblem } from "@/app/bom-problems";
+import { describeBomProblem, describeFormulaProblem } from "@/app/bom-problems";
 import { BomSpecEditor, type BomSpecEditorCopy } from "@/app/bom-spec-editor";
 import { tableBarButtonClassName } from "@/app/detail-tab-content";
 import {
@@ -25,6 +25,7 @@ import {
   countDesignators,
   describeQuantity,
   describeSpec,
+  formulaAtDefaults,
   isMatchCountCurrent,
   isQuantityFormula,
   matcherField,
@@ -48,6 +49,7 @@ import { keepLine, removeLine } from "@/lib/recordEdit";
 import { getBomLineItemsAction, saveBomAction } from "@/server/designs/bomActions";
 import type { BomSaveRefusal } from "@/server/designs/bomSave";
 import { getDesignDetailAction } from "@/server/designs/designActions";
+import type { DesignParameterSummary } from "@/server/designs/designParameters";
 
 export type BomDialogCopy = BomSpecEditorCopy &
   BomLineSpecCopy & {
@@ -70,6 +72,10 @@ export type BomDialogCopy = BomSpecEditorCopy &
     matchedBy: string;
     matches: string;
     lineNotes: string;
+    /** What a formula comes to at the default values; `{quantity}` and `{values}` are filled in. */
+    formulaResult: string;
+    /** The same for a result of 0. */
+    formulaLeavesOut: string;
   };
 
 type BomDialogProps = {
@@ -157,7 +163,7 @@ async function readBom(workspaceSlug: string, designId: string, revisionId: stri
   if (!design.ok) throw new Error(design.error);
   if (!lines.ok) throw new Error(lines.error);
   const revision = design.data?.revisions.find(({ id }) => id === revisionId);
-  return revision ? { revision, lines: lines.data } : null;
+  return revision ? { revision, parameters: design.data!.parameters, lines: lines.data } : null;
 }
 
 const fieldLabels = (copy: BomDialogCopy, line: BomLine): Record<string, string> => ({
@@ -189,8 +195,8 @@ function BomLines({
   const [openLine, setOpenLine] = useState<string | null>(null);
   const columns: LineColumn[] = [
     { id: "designators", label: copy.designators, className: "w-72" },
-    { id: "quantityPerDesignator", label: copy.quantityPerDesignator, align: "right", className: "w-40" },
-    { id: "quantity", label: copy.quantity, align: "right", className: "w-32" },
+    { id: "quantityPerDesignator", label: copy.quantityPerDesignator, align: "right", className: "w-56" },
+    { id: "quantity", label: copy.quantity, align: "right", className: "w-44" },
     { id: "spec", label: copy.matchedBy },
     { id: "matches", label: copy.matches, align: "right", className: "w-24" },
     { id: "notes", label: copy.lineNotes, className: "w-72" }
@@ -255,6 +261,7 @@ function LineRow({
   onToggle: () => void;
 }) {
   const { key, spec, stored, text } = line;
+  const parameters = form.stored?.parameters ?? [];
   const isCountCurrent = isMatchCountCurrent(line);
   const matches = useBomMatches(workspaceSlug, form.stored?.revision.id, line, !line.isRemoved && (isOpen || !isCountCurrent));
   const count = isCountCurrent ? stored?.matchCount : matches?.error ? undefined : matches?.count;
@@ -294,9 +301,14 @@ function LineRow({
       onRemove={() => onChange({ ...form, lines: removeLine(form.lines, key) }, key, [])}
     >
       <LineTextCell {...cell("designators", copy.designators)} placeholder={copy.designatorsPlaceholder} />
-      <LineTextCell {...cell("quantityPerDesignator", copy.quantityPerDesignator)} align="right" inputMode="decimal" />
+      <LineTextCell {...cell("quantityPerDesignator", copy.quantityPerDesignator)} align="right">
+        {/* A refused save says it under the line. */}
+        {line.isRemoved || reasons.some(({ fields }) => fields.includes("quantityPerDesignator")) ? null : (
+          <FormulaResult copy={copy} parameters={parameters} typed={text.quantityPerDesignator} />
+        )}
+      </LineTextCell>
       <LineInfoCell align="right">
-        <LineQuantity line={line} />
+        <LineQuantity line={line} parameters={parameters} />
       </LineInfoCell>
       <LineOpenCell
         field={SPEC}
@@ -312,15 +324,36 @@ function LineRow({
   );
 }
 
+/** Under a quantity that is a formula: what it comes to at the default values, or what is wrong with it (#828). */
+function FormulaResult({ copy, parameters, typed }: { copy: BomDialogCopy; parameters: DesignParameterSummary[]; typed: string }) {
+  const result = formulaAtDefaults(typed, parameters);
+  if (!result) return null;
+  if ("code" in result) {
+    return (
+      <p className="pt-1 text-left text-xs text-[var(--color-error)]" role="status">
+        {describeFormulaProblem(result, copy)}
+      </p>
+    );
+  }
+  const { quantity, values } = result;
+  return (
+    <p className="pt-1 text-xs text-[var(--color-text-muted)]" role="status">
+      {values
+        ? (quantity === "0" ? copy.formulaLeavesOut : copy.formulaResult).replace("{quantity}", quantity).replace("{values}", values)
+        : `= ${quantity}`}
+    </p>
+  );
+}
+
 /**
  * How many designators the line has and, where one takes more or less than a piece, how much that is for one
- * unit. What a formula comes to depends on the values a unit is built with.
+ * unit; for a formula, for a unit built with the default values.
  */
-function LineQuantity({ line }: { line: BomLine }) {
+function LineQuantity({ line, parameters }: { line: BomLine; parameters: DesignParameterSummary[] }) {
   const count = countDesignators(line.text.designators);
   const total = quantityPerUnit(line);
   const each = line.text.quantityPerDesignator;
   if (!count) return <EmptyCell />;
-  if (isQuantityFormula(each)) return <>{describeQuantity(count, each)}</>;
-  return total === null || total === count ? <>{count}</> : <>{`${describeQuantity(count, each)} = ${total}`}</>;
+  if (isQuantityFormula(each)) return <>{describeQuantity(count, each, parameters)}</>;
+  return total === null || total === count ? <>{count}</> : <>{`${describeQuantity(count, each, parameters)} = ${total}`}</>;
 }

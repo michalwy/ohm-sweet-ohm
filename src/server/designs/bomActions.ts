@@ -18,6 +18,8 @@ import {
   type BomMatcherInput
 } from "@/server/designs/bomLineItems";
 import { saveBom, type BomSaveRefusal, type SaveBomInput } from "@/server/designs/bomSave";
+import type { GivenParameterValues } from "@/server/designs/designParameters";
+import { ruleDetails } from "@/server/designs/designRuleError";
 import { analyzeShortage, type ShortageAnalysis } from "@/server/designs/shortageAnalysis";
 import type { AttributeListItem } from "@/server/parts/attributeMutations";
 import type { MatchingPart } from "@/server/designs/matching";
@@ -25,7 +27,8 @@ import { saveRefused, type SaveActionResult } from "@/server/recordSave";
 
 export type BomActionResult<T> =
   | { ok: true; data: T; submittedAt: number }
-  | { ok: false; error: string; submittedAt: number };
+  /** `errorDetails`: which parameter or line a refused analysis is about (#828). */
+  | { ok: false; error: string; errorDetails?: Record<string, string>; submittedAt: number };
 
 // --- Queries ---
 
@@ -113,6 +116,8 @@ export async function analyzeShortageAction(input: {
   targetQuantity: number;
   /** The existing build the analysis is for (#420); its own holdings stay available to it. */
   buildId?: string;
+  /** What the design is built with, by symbol (#828); left out, a parameter has its default, or the build's value. */
+  parameterValues?: GivenParameterValues;
 }): Promise<BomActionResult<ShortageAnalysis>> {
   try {
     const context = await getContext(input.workspaceSlug, "designs:read");
@@ -122,6 +127,7 @@ export async function analyzeShortageAction(input: {
       revisionId: input.revisionId,
       targetQuantity: input.targetQuantity,
       buildId: input.buildId,
+      parameterValues: input.parameterValues,
       canReadBuilds: actorHasPermission(context, "builds:read")
     });
     return success(analysis);
@@ -221,5 +227,5 @@ function success<T>(data: T): BomActionResult<T> {
 }
 
 function failure(error: unknown): BomActionResult<never> {
-  return { ok: false, error: toActionErrorCode(error, "database-unavailable"), submittedAt: Date.now() };
+  return { ok: false, error: toActionErrorCode(error, "database-unavailable"), ...ruleDetails(error), submittedAt: Date.now() };
 }

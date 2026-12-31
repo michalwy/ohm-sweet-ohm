@@ -3,8 +3,8 @@
 **Status:** Accepted
 **Date:** 2026-12-31
 
-Built by #826 (parameters, formulas, the shortage analysis) and #827 (builds and variants); the screens are
-#828, a parameter that chooses the part is #829. The owner's decisions of 2026-12-31 are recorded in those
+Built by #826 (parameters, formulas, the shortage analysis), #827 (builds and variants) and #828 (the screens); a
+parameter that chooses the part is #829. The owner's decisions of 2026-12-31 are recorded in those
 issues. A statement marked **(reading)** is this ADR's own and the owner can change it.
 
 ## Context

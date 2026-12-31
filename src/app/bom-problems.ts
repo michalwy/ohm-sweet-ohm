@@ -4,14 +4,22 @@ import type { EditProblem } from "@/lib/recordEdit";
 
 // Why a bill of materials could not be saved, in the words of its dialog (#809).
 
-export type BomProblemCopy = {
+/** What is said of a formula, in the dialog and in the design's BOM tab (#828). */
+export type FormulaCopy = {
+  quantityPerDesignatorInvalid: string;
+  /** `{symbol}` is filled in. */
+  formulaSymbolUnknown: string;
+  formulaNegative: string;
+  formulaDividesByZero: string;
+  formulaTooLarge: string;
+};
+
+export type BomProblemCopy = FormulaCopy & {
   designatorsRequired: string;
   designatorInvalid: string;
   rangeInvalid: string;
   designatorTwice: string;
   tooManyDesignators: string;
-  quantityPerDesignatorInvalid: string;
-  formulaSymbolUnknown: string;
   fractionNeedsDivisible: string;
   categoryGone: string;
   pinnedPartGone: string;
@@ -30,8 +38,6 @@ const FIELD_REASONS: Record<string, keyof BomProblemCopy> = {
   "invalid-range": "rangeInvalid",
   "duplicate-designator": "designatorTwice",
   "too-many-designators": "tooManyDesignators",
-  "invalid-quantity-per-designator": "quantityPerDesignatorInvalid",
-  "formula-symbol-unknown": "formulaSymbolUnknown",
   "fractional-quantity-not-allowed": "fractionNeedsDivisible",
   "category-not-found": "categoryGone",
   "part-not-found": "pinnedPartGone",
@@ -47,15 +53,38 @@ const FIELD_REASONS: Record<string, keyof BomProblemCopy> = {
   "revision-not-found": "revisionGone"
 };
 
+const FORMULA_REASONS: Record<string, keyof FormulaCopy> = {
+  "invalid-quantity-per-designator": "quantityPerDesignatorInvalid",
+  "formula-symbol-unknown": "formulaSymbolUnknown",
+  "formula-result-negative": "formulaNegative",
+  "formula-division-by-zero": "formulaDividesByZero",
+  "formula-result-too-large": "formulaTooLarge"
+};
+
+/** What is wrong with a formula, or undefined when the code is not about one. */
+export function describeFormulaProblem(
+  { code, details }: Pick<EditProblem, "code" | "details">,
+  copy: FormulaCopy
+): string | undefined {
+  // The list of matching parts only knows that the formula cannot be used.
+  if (code === "formula-symbol-unknown" && !details?.symbol) return copy.quantityPerDesignatorInvalid;
+  const key = FORMULA_REASONS[code];
+  return key && copy[key].replace("{symbol}", () => details?.symbol ?? "");
+}
+
 /** What a code of a BOM's fields says, or undefined when it is not about one. */
-export function describeBomCode(code: string, copy: BomProblemCopy): string | undefined {
+export function describeBomCode(
+  code: string,
+  copy: BomProblemCopy,
+  details?: Record<string, string>
+): string | undefined {
   const key = FIELD_REASONS[code];
-  return key && copy[key];
+  return key ? copy[key] : describeFormulaProblem({ code, details }, copy);
 }
 
 /** One problem in words: what its field needs, or what somebody else made of it meanwhile. */
 export function describeBomProblem(
-  { line, fields: [field], code }: EditProblem,
+  { line, fields: [field], code, details }: EditProblem,
   {
     copy,
     form,
@@ -73,5 +102,5 @@ export function describeBomProblem(
     const { stored } = storedText(form, line, field);
     return recordEditCopy.changedMeanwhile.replace("{value}", () => stored || recordEditCopy.emptyValue);
   }
-  return describeBomCode(code, copy) ?? getErrorMessage(code);
+  return describeBomCode(code, copy, details) ?? getErrorMessage(code);
 }

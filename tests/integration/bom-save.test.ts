@@ -115,7 +115,7 @@ const fresh = (designators: string, spec: NewLine["spec"], more: Partial<NewLine
 
 async function read(f: Fixture): Promise<BomRecord> {
   const { id, notes } = await prisma.designRevision.findUniqueOrThrow({ where: { id: f.revisionId } });
-  return { revision: { id, notes }, lines: await getBomLineItems({ userId: f.userId, workspaceId: f.workspaceId, revisionId: id }) };
+  return { revision: { id, notes }, parameters: [], lines: await getBomLineItems({ userId: f.userId, workspaceId: f.workspaceId, revisionId: id }) };
 }
 
 const seenOf = (line: BomRecord["lines"][number]): SeenBomLine => ({

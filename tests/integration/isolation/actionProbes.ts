@@ -216,6 +216,10 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
       buildActions.getPartProductionBuildsForWorkspace,
       ({ id }, workspaceSlug) => [{ workspaceSlug, partId: id("partId") }]
     ),
+    getDesignProductionBuildsForWorkspace: probe(
+      buildActions.getDesignProductionBuildsForWorkspace,
+      ({ id }, workspaceSlug) => [{ workspaceSlug, designId: id("designId") }]
+    ),
     getBuildDetailAction: probe(buildActions.getBuildDetailAction, ({ id }, workspaceSlug) => [
       { workspaceSlug, buildId: id("buildId") }
     ]),
@@ -391,6 +395,23 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
       designActions.getNextDesignCatalogNumberAction,
       (_c, workspaceSlug) => [{ workspaceSlug }]
     ),
+    saveDesignAction: {
+      probes: [
+        {
+          action: designActions.saveDesignAction,
+          args: ({ id, fresh }, workspaceSlug) => [
+            {
+              workspaceSlug,
+              design: { id: id("designId"), change: { seen: { name: "", description: null }, set: {} } },
+              parameters: { added: [{ name: fresh("Length"), symbol: "L", defaultValue: "1" }] }
+            }
+          ]
+        }
+      ]
+    },
+    createDesignVariantAction: probe(designActions.createDesignVariantAction, ({ id }, workspaceSlug) => [
+      { workspaceSlug, designId: id("designId"), parameterValues: {} }
+    ]),
     createDesignAction: probe(designActions.createDesignAction, ({ fresh }, workspaceSlug) => [
       { workspaceSlug, name: fresh("Design"), catalogNumber: fresh("DESIGN") }
     ]),

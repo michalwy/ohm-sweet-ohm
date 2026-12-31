@@ -38,7 +38,7 @@ const wire = {
   matchers: [],
   matchCount: 0
 } as BomLineItemSummary;
-const bom: BomRecord = { revision: { id: "rev-2", notes: "USB-C" }, lines: [resistor, wire] };
+const bom: BomRecord = { revision: { id: "rev-2", notes: "USB-C" }, parameters: [], lines: [resistor, wire] };
 
 function render(element: React.ReactElement, stored: Array<[unknown[], unknown]> = []) {
   const client = new QueryClient();
@@ -90,6 +90,21 @@ describe("BomDialog", () => {
       assert.ok(html.includes(control), control);
     }
     assert.match(html, /Resistance ≥ 10 kΩ.*>7<.*2 × 0\.5 = 1.*pinnedPartArchived/);
+  });
+
+  test("under a formula stands what it comes to at the defaults, or what is wrong with it (#828)", () => {
+    const parameters = [
+      { id: "p-1", name: "Length", symbol: "L", unit: "m", defaultValue: "1", minValue: null, maxValue: null, allowedValues: [] }
+    ];
+    const html = (quantityPerDesignator: string) =>
+      dialogHtml({ ...bom, parameters, lines: [{ ...wire, quantityPerDesignator }] })
+        // The words are their own names here, without the places to fill in.
+        .replaceAll("&quot;", '"');
+    assert.match(html("L + 0.02"), /value="L \+ 0\.02".*>formulaResult<.*2 × \(L \+ 0\.02\) = 2\.04/);
+    assert.match(html("L - 1"), />formulaLeavesOut</);
+    assert.match(html("L * N"), />formulaSymbolUnknown<.*2 × \(L \* N\)</);
+    assert.match(html("L - 2"), />formulaNegative</);
+    assert.doesNotMatch(html("0.5"), /formula/);
   });
 
   test("nothing to save as it opens", () => {

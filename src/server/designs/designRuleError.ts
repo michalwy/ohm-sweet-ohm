@@ -11,3 +11,7 @@ export class DesignRuleError extends Error {
     this.name = "DesignRuleError";
   }
 }
+
+/** What an app action answers beside the code of such a refusal. */
+export const ruleDetails = (error: unknown): { errorDetails?: Record<string, string> } =>
+  error instanceof DesignRuleError ? { errorDetails: error.details } : {};

@@ -76,6 +76,12 @@ export default async function BuildAssemblyListPage({ params }: AssemblyListPage
             <dt className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">State</dt>
             <dd>{stateLabels[assemblyList.state]}</dd>
           </div>
+          {assemblyList.parameterValues.length > 0 ? (
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">Values</dt>
+              <dd>{assemblyList.parameterValues.join(", ")}</dd>
+            </div>
+          ) : null}
         </dl>
         <p className="mt-2 text-xs text-[var(--color-text-muted)]">Generated {generatedAt}</p>
       </header>

@@ -70,6 +70,7 @@ describe("BuildDetailPanel", () => {
     designName: "Bench supply",
     revisionNumber: 2,
     revisionId: "rev-2",
+    parameterValues: [],
     state: "ALLOCATING",
     targetQuantity: 2,
     outputPart: { id: "part-9", catalogNumber: "DESIGN-0001" },
@@ -133,6 +134,11 @@ describe("BuildDetailPanel", () => {
     }
     assert.match(split(render(allocating)).above, /applyAllocation.*start/);
     assert.match(split(render(started)).above, /receiveUnits \(1\).*1 \/ 2 unitsComplete.*0 \/ 2 unitsReceived.*1 \/ 2 partsAssembled/);
+  });
+
+  test("the values that it is built with stand behind the revision (#828)", () => {
+    assert.match(render({ ...allocating, parameterValues: ["L=2", "N=3"] }), />v2 · L=2, N=3</);
+    assert.match(render(allocating), />v2</);
   });
 
   test("a build being allocated opens on its allocations, with the warning and the state of stock", () => {
