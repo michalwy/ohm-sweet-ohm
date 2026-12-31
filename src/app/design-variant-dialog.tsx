@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 
 import {
+  dialogFieldGridClassName,
   DialogActions,
   DialogBody,
   DialogShell,
@@ -78,7 +79,7 @@ export function DesignVariantDialog({
         })}
       >
         <DialogBody>
-          <div className="grid gap-4">
+          <div className={dialogFieldGridClassName}>
             <ParameterValueFields idPrefix="variant" parameters={parameters} typed={typed} onChange={setTyped} />
           </div>
         </DialogBody>

@@ -45,14 +45,14 @@ and **Start** while it is allocating, **Receive finished units** once it is star
 
 ## Creating a build
 
-1. Open **Builds** and choose **New build**.
-2. Pick a **design** and one of its **revisions**.
-3. Enter the **target quantity** — how many units of the design you intend to produce. A design with
-   [parameters](#values-of-a-designs-parameters) also has a field for each of them.
-4. Choose an **output location** — where the finished output part will be received on completion.
+1. Open **Builds** and choose **New build**, or [start from a design](#starting-from-a-design).
+2. Pick a **design** and one of its **revisions**; the latest one is chosen for you.
+3. Choose an **output location** — where the finished output part will be received on completion.
    This is required; a build cannot be created without one. It is pre-filled with the output part's
    default location, or, when the part has none, the
    [workspace default location](inventory.md#workspace-default-location).
+4. Enter the **target quantity** — how many units of the design you intend to produce. A design with
+   [parameters](#values-of-a-designs-parameters) also has a field for each of them.
 
 A revision whose BOM has no designators gives nothing to assemble, so OSO refuses to create a build
 of it ("nothing to assemble", `nothing-to-assemble`); starting such a build, made before this rule,
@@ -85,6 +85,19 @@ can adjust. The suggestion looks at all lines together, the way the shortage pre
 that several parts fit leaves the part another line needs to that line, and a line that on-hand
 stock cannot cover is planned against incoming stock of any part that fits it. Stock that other builds have already allocated or reserved is left out of the
 suggestion, so a second build planned on the same parts starts without them.
+
+### Starting From A Design
+
+**Create build** on the **Designs** page opens the same window with the design filled in:
+
+- in a design's [details panel](designs.md#viewing-design-details): the revision chosen there, with the target quantity and the
+  parameter values entered on its **Shortage** tab, if any;
+- in the **⋯** menu of a design's row: the latest revision;
+- beside a [variant](designs.md#variants) on the **Variants** tab: the revision chosen in the panel, with the values of that
+  variant.
+
+You can still change everything. Once the build is created, its page opens, where you allocate its parts. You need
+permission to create builds; you do not need permission to edit designs.
 
 ### Values Of A Design's Parameters
 

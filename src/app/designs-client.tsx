@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Tooltip } from "@/app/floating";
 import { RowActionsMenu } from "@/app/row-actions-menu";
 import { FilterBar } from "@/app/list-filter-bar";
@@ -50,9 +51,12 @@ import { BomDialog, type BomDialogCopy } from "@/app/bom-dialog";
 import type { FormulaCopy } from "@/app/bom-problems";
 import { DesignDialog, type DesignDialogCopy } from "@/app/design-dialog";
 import { DesignVariantDialog, type DesignVariantDialogCopy } from "@/app/design-variant-dialog";
+import { NewBuildDialog } from "@/app/new-build-dialog";
 import type { PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { DateDisplay } from "@/app/date-display";
 import { isErrorCode } from "@/app/page-renewal";
+import { typedFromShown } from "@/lib/designParameterValues";
+import type { NewBuildStart } from "@/lib/newBuildForm";
 
 type Copy = PartLifecycleCopy & FormulaCopy & {
   design: DesignDialogCopy;
@@ -60,6 +64,7 @@ type Copy = PartLifecycleCopy & FormulaCopy & {
   /** The words of the BOM's dialog. */
   bom: BomDialogCopy;
   bomSavedToast: string;
+  createBuild: string;
   editBom: string;
   editDesign: string;
   editRevision: string;
@@ -138,6 +143,8 @@ type Copy = PartLifecycleCopy & FormulaCopy & {
 };
 
 type DesignsClientProps = {
+  /** May create builds and see them. */
+  canCreateBuilds: boolean;
   canReadBuilds: boolean;
   canWrite: boolean;
   canWriteShoppingLists: boolean;
@@ -165,6 +172,7 @@ function getErrorMsg(copy: Copy, error: string): string {
 }
 
 export function DesignsClient({
+  canCreateBuilds,
   canReadBuilds,
   canWrite,
   canWriteShoppingLists,
@@ -173,6 +181,7 @@ export function DesignsClient({
   initialSelectedDesignId,
   workspaceSlug
 }: DesignsClientProps) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const filterBarRef = useRef<FilterBarHandle>(null);
   const revisionDialogRef = useRef<HTMLDialogElement>(null);
@@ -181,6 +190,8 @@ export function DesignsClient({
   const [dialogFormKey, setDialogFormKey] = useState(0);
   // The design being edited, or a new one; null while the dialog is closed.
   const [designDialog, setDesignDialog] = useState<{ design: DesignSummary | null } | null>(null);
+  // What the New build window is filled in with; null while it is closed.
+  const [newBuild, setNewBuild] = useState<NewBuildStart | null>(null);
   const [isAddingVariant, setIsAddingVariant] = useState(false);
   const [selectedDesignId, setSelectedDesignId] = useState<string | null>(
     initialSelectedDesignId ?? null
@@ -194,7 +205,7 @@ export function DesignsClient({
   // The revision chosen in the open design, null while none is; the panel then shows the latest.
   const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(null);
   const [shortageTargetQty, setShortageTargetQty] = useState(1);
-  // By symbol, so they are of the open design and go with it.
+  // By symbol, so they are of the open design and go with it, as the quantity does.
   const [shortageValues, setShortageValues] = useState<Record<string, string>>({});
   // The revision whose BOM is being edited.
   const [editingBom, setEditingBom] = useState<{ design: DesignSummary; revision: DesignRevisionSummary } | null>(null);
@@ -350,15 +361,20 @@ export function DesignsClient({
     }
   });
 
+  function resetShortageInput() {
+    setShortageTargetQty(1);
+    setShortageValues({});
+  }
+
   function openDesignDetails(design: DesignSummary) {
-    if (design.id !== selectedDesignId) setShortageValues({});
+    if (design.id !== selectedDesignId) resetShortageInput();
     setSelectedDesignId(design.id);
     setSelectedRevisionId(null);
     writeSelectedRecordParam("selectedDesignId", design.id);
   }
 
   function closeDesignDetails() {
-    setShortageValues({});
+    resetShortageInput();
     setSelectedDesignId(null);
     setSelectedRevisionId(null);
     writeSelectedRecordParam("selectedDesignId", null);
@@ -437,38 +453,53 @@ export function DesignsClient({
         maxSize: 120,
         enableResizing: false,
         cell: ({ row }) =>
-          canWrite ? (
+          canWrite || canCreateBuilds ? (
             <div className="flex justify-end gap-2">
-              <Tooltip label={copy.edit}>
-                <button
-                  aria-label={copy.edit}
-                  className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setDesignDialog({ design: row.original });
-                  }}
-                >
-                  <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                  </svg>
-                </button>
-              </Tooltip>
+              {canWrite ? (
+                <Tooltip label={copy.edit}>
+                  <button
+                    aria-label={copy.edit}
+                    className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setDesignDialog({ design: row.original });
+                    }}
+                  >
+                    <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+                    </svg>
+                  </button>
+                </Tooltip>
+              ) : null}
               <RowActionsMenu
                 actions={[
-                  {
-                    icon: "delete",
-                    label: copy.delete,
-                    destructive: true,
-                    onSelect: () => setDesignPendingDelete(row.original)
-                  }
+                  ...(canCreateBuilds
+                    ? [
+                        {
+                          label: copy.createBuild,
+                          disabled: row.original.revisionCount === 0,
+                          onSelect: () => setNewBuild({ designId: row.original.id })
+                        }
+                      ]
+                    : []),
+                  ...(canWrite
+                    ? [
+                        {
+                          icon: "delete" as const,
+                          label: copy.delete,
+                          destructive: true,
+                          onSelect: () => setDesignPendingDelete(row.original)
+                        }
+                      ]
+                    : [])
                 ]}
               />
             </div>
           ) : null
       })
     ],
-    [copy, canWrite]
+    [copy, canCreateBuilds, canWrite]
   );
 
   const tableColumnOrder = useMemo(() => persistedColumnOrder, [persistedColumnOrder]);
@@ -620,7 +651,24 @@ export function DesignsClient({
         <DetailPanel
           closeLabel={copy.close}
           listKey="designs"
-          actions={canWrite ? [{ label: copy.editDesign, onSelect: () => setDesignDialog({ design: selectedDesign }) }] : []}
+          actions={[
+            ...(canCreateBuilds
+              ? [
+                  {
+                    label: copy.createBuild,
+                    disabled: !shownRevision,
+                    onSelect: () =>
+                      setNewBuild({
+                        designId: selectedDesign.id,
+                        revisionId: shownRevision?.id,
+                        targetQuantity: shortageTargetQty,
+                        parameterValues: shortageValues
+                      })
+                  }
+                ]
+              : []),
+            ...(canWrite ? [{ label: copy.editDesign, onSelect: () => setDesignDialog({ design: selectedDesign }) }] : [])
+          ]}
           mainAction={
             canWrite
               ? {
@@ -661,6 +709,14 @@ export function DesignsClient({
             shortageParameterValues: shortageValues,
             onShortageParameterValuesChange: setShortageValues,
             onAddVariant: () => setIsAddingVariant(true),
+            onBuildVariant: canCreateBuilds
+              ? (variant) =>
+                  setNewBuild({
+                    designId: selectedDesign.id,
+                    revisionId: shownRevision?.id,
+                    parameterValues: typedFromShown(variant.parameterValues)
+                  })
+              : undefined,
             onAddRevision: openRevisionDialog,
             onEditRevision: (revision) => setEditingBom({ design: selectedDesign, revision }),
             onToast: pushToast
@@ -705,6 +761,21 @@ export function DesignsClient({
           workspaceSlug={workspaceSlug}
           onClose={() => setIsAddingVariant(false)}
           onCreated={handleVariantCreated}
+        />
+      ) : null}
+
+      {newBuild ? (
+        <NewBuildDialog
+          canWriteShoppingLists={canWriteShoppingLists}
+          start={newBuild}
+          workspaceSlug={workspaceSlug}
+          onClose={() => setNewBuild(null)}
+          onCreated={(buildId) => {
+            setNewBuild(null);
+            // The next step, choosing the parts, is on the build itself.
+            router.push(`/w/${encodeURIComponent(workspaceSlug)}/builds?selectedBuildId=${encodeURIComponent(buildId)}`);
+          }}
+          onToast={pushToast}
         />
       ) : null}
 

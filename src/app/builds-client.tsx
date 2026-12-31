@@ -20,9 +20,7 @@ import {
   cancelBuildAction,
   closeBuildAction,
   receiveBuildUnitsAction,
-  createBuildAction,
   deleteBuildAction,
-  getBuildCreateOptionsAction,
   getBuildDetailAction,
   reassignDesignatorAssignmentAction,
   searchDesignsForWorkspace,
@@ -35,13 +33,7 @@ import type { MatcherOperator } from "@/server/designs/bomMatcherEvaluation";
 import type { ListPage } from "@/server/pagination";
 import type { StorageLocationListItem } from "@/server/inventory/locationMutations";
 import {
-  closeDialog,
   DeleteConfirmationDialog,
-  DialogActions,
-  DialogBody,
-  DialogShell,
-  LabelWithError,
-  openDialog
 } from "@/app/dialog-shell";
 import { getNextToastId, ToastNotice, type ToastMessage } from "@/app/toast-notice";
 import { EmptyCell } from "@/app/list-table-cell";
@@ -65,10 +57,10 @@ import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { buildTree } from "@/app/tree-picker-utils";
 import { PartLink } from "@/app/entity-links";
 import { DateDisplay } from "@/app/date-display";
+import { NewBuildDialog } from "@/app/new-build-dialog";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { BuildPartSelect, type BuildPartOption } from "@/app/build-part-select";
 import { describeParameterProblem, DetailedRefusal } from "@/app/parameter-problems";
-import { ParameterValueFields } from "@/app/parameter-value-fields";
 import { ShortageAnalysisModal, ShortageStatus, type SubBuildPrefill } from "@/app/shortage-panel";
 import {
   LocationTreeSelect,
@@ -77,15 +69,14 @@ import {
   type LocationTreeSelectCopy
 } from "@/app/location-tree-select";
 import { isErrorCode } from "@/app/page-renewal";
-import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
-import { readTypedValues, typedFromShown } from "@/lib/designParameterValues";
+import { typedFromShown } from "@/lib/designParameterValues";
+import type { NewBuildStart } from "@/lib/newBuildForm";
 import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 
 export type BuildsCopy = {
   configureList: string;
   visibleColumns: string;
   newBuild: string;
-  newBuildTitle: string;
   design: string;
   revision: string;
   targetQuantity: string;
@@ -114,18 +105,11 @@ export type BuildsCopy = {
   cancel: string;
   outputLocation: string;
   outputPart: string;
-  selectDesign: string;
-  selectRevision: string;
-  selectLocation: string;
-  createBuild: string;
   noBuilds: string;
   noBuildsBody: string;
   loadingBuilds: string;
   loadingMoreBuilds: string;
   loadError: string;
-  designRequired: string;
-  revisionRequired: string;
-  targetQuantityRequired: string;
   permissionDenied: string;
   requestFailed: string;
   invalidInput: string;
@@ -255,8 +239,6 @@ function locationTreeSelectCopy(copy: BuildsCopy): LocationTreeSelectCopy {
   };
 }
 
-const inputClass =
-  "mt-1 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-sm text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]";
 const smallSelectClass =
   "h-10 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-2 py-1 text-sm text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)] disabled:opacity-60";
 
@@ -385,7 +367,6 @@ export function BuildsClient({
 }: BuildsClientProps) {
   const queryClient = useQueryClient();
   const filterBarRef = useRef<FilterBarHandle>(null);
-  const createDialogRef = useRef<HTMLDialogElement>(null);
   const nextToastIdRef = useRef(0);
 
   const [selectedBuildId, setSelectedBuildId] = useState<string | null>(
@@ -397,15 +378,8 @@ export function BuildsClient({
   const [buildPendingDeleteId, setBuildPendingDeleteId] = useState<string | null>(null);
   const [toastMessages, setToastMessages] = useState<ToastMessage[]>([]);
 
-  // Create-dialog form state
-  const [formKey, setFormKey] = useState(0);
-  const [formDesignId, setFormDesignId] = useState("");
-  const [formRevisionId, setFormRevisionId] = useState("");
-  const [formTargetQuantity, setFormTargetQuantity] = useState("1");
-  const [formParameterValues, setFormParameterValues] = useState<Record<string, string>>({});
-  const [formOutputLocationId, setFormOutputLocationId] = useState("");
-  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-  const [shortageModalOpen, setShortageModalOpen] = useState(false);
+  // The New build window, and what it is filled in with; null while it is closed.
+  const [newBuild, setNewBuild] = useState<{ start: NewBuildStart | null } | null>(null);
 
   function pushToast(message: string, variant: "success" | "error" = "success") {
     setToastMessages((prev) => [...prev, { id: getNextToastId(nextToastIdRef), message, variant }]);
@@ -528,7 +502,7 @@ export function BuildsClient({
       designIdFilter: filterValues.design || null
     });
 
-  // --- Detail + create options ---
+  // --- Detail ---
 
   const { data: buildDetail, isError: isBuildDetailError } = useQuery({
     queryKey: ["build-detail", workspaceSlug, selectedBuildId],
@@ -540,21 +514,6 @@ export function BuildsClient({
     },
     enabled: Boolean(selectedBuildId)
   });
-
-  const { data: createOptions } = useQuery({
-    queryKey: ["build-options", workspaceSlug],
-    queryFn: async () => {
-      const result = await getBuildCreateOptionsAction({ workspaceSlug });
-      return result.ok ? result.data : null;
-    },
-    enabled: canWrite
-  });
-
-  const outputLocations = useMemo(
-    () => (createOptions?.locations ?? []).filter((location) => !location.isArchived),
-    [createOptions]
-  );
-  const outputLocationTree = useMemo(() => buildTree(outputLocations), [outputLocations]);
 
   function invalidateBuilds() {
     void queryClient.invalidateQueries({ queryKey: ["builds", workspaceSlug] });
@@ -580,25 +539,12 @@ export function BuildsClient({
 
   // --- Mutations ---
 
-  const createMutation = useMutation({
-    mutationFn: async (input: {
-      designRevisionId: string;
-      targetQuantity: number;
-      outputLocationId: string | null;
-      parameterValues: Record<string, string> | undefined;
-    }) => {
-      const result = await createBuildAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
-      return result.data;
-    },
-    onSuccess: (data) => {
-      invalidateBuilds();
-      closeDialog(createDialogRef.current);
-      pushToast(copy.createdToast);
-      openBuildDetails(data.id);
-    },
-    onError: (error) => showRefusal(error)
-  });
+  function handleBuildCreated(buildId: string) {
+    invalidateBuilds();
+    setNewBuild(null);
+    pushToast(copy.createdToast);
+    openBuildDetails(buildId);
+  }
 
   const setAllocationsMutation = useMutation({
     mutationFn: async (input: {
@@ -730,88 +676,6 @@ export function BuildsClient({
     deleteMutation.isPending ||
     assembleMutation.isPending ||
     assembleUnitMutation.isPending;
-
-  // --- Create dialog ---
-
-  const openCreateDialog = useCallback(() => {
-    setFormDesignId("");
-    setFormRevisionId("");
-    setFormTargetQuantity("1");
-    setFormParameterValues({});
-    setFormOutputLocationId("");
-    setFormErrors({});
-    setFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => openDialog(createDialogRef.current));
-  }, []);
-
-  const openCreateDialogPrefilled = useCallback(
-    (prefill: SubBuildPrefill) => {
-      setFormDesignId(prefill.designId);
-      setFormRevisionId(prefill.revisionId);
-      setFormTargetQuantity(String(prefill.targetQuantity));
-      setFormParameterValues(typedFromShown(prefill.parameterValues));
-      const design = createOptions?.designs.find((d) => d.id === prefill.designId) ?? null;
-      setFormOutputLocationId(
-        design
-          ? resolvePreselectedLocationId(
-              design.defaultLocationId,
-              createOptions?.workspaceDefaultLocationId,
-              outputLocations
-            )
-          : ""
-      );
-      setFormErrors({});
-      setFormKey((k) => k + 1);
-      window.requestAnimationFrame(() => openDialog(createDialogRef.current));
-    },
-    [createOptions, outputLocations]
-  );
-
-  const selectedFormDesign = createOptions?.designs.find((d) => d.id === formDesignId) ?? null;
-
-  const formParameters = selectedFormDesign?.parameters ?? [];
-
-  function handleDesignChange(designId: string) {
-    setFormDesignId(designId);
-    setFormParameterValues({});
-    setFormErrors((prev) => ({ ...prev, design: "", revision: "" }));
-    const design = createOptions?.designs.find((d) => d.id === designId) ?? null;
-    // Auto-select the latest revision (revisions are ordered newest-first).
-    setFormRevisionId(design?.revisions[0]?.id ?? "");
-    // Default the output location to the design output part's default location, else the
-    // workspace's (#39).
-    setFormOutputLocationId(
-      design
-        ? resolvePreselectedLocationId(
-            design.defaultLocationId,
-            createOptions?.workspaceDefaultLocationId,
-            outputLocations
-          )
-        : ""
-    );
-  }
-
-  function handleCreateSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const errors: Record<string, string> = {};
-    if (!formDesignId) errors.design = copy.designRequired;
-    if (!formRevisionId) errors.revision = copy.revisionRequired;
-    const target = Number(formTargetQuantity);
-    if (!Number.isInteger(target) || target < 1) errors.targetQuantity = copy.targetQuantityRequired;
-    if (!formOutputLocationId) errors.outputLocation = copy.outputLocationRequired;
-    const { values: parameterValues, refused } = readTypedValues(formParameters, formParameterValues);
-    // What is wrong with a value already stands over its field.
-    if (Object.keys(errors).length > 0 || Object.keys(refused).length > 0) {
-      setFormErrors(errors);
-      return;
-    }
-    createMutation.mutate({
-      designRevisionId: formRevisionId,
-      targetQuantity: target,
-      outputLocationId: formOutputLocationId || null,
-      parameterValues
-    });
-  }
 
   // --- TanStack Table ---
 
@@ -974,7 +838,7 @@ export function BuildsClient({
               <button
                 className="inline-flex min-h-9 items-center rounded-md bg-[var(--color-accent)] px-4 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
                 type="button"
-                onClick={openCreateDialog}
+                onClick={() => setNewBuild({ start: null })}
               >
                 {copy.newBuild}
               </button>
@@ -1042,7 +906,12 @@ export function BuildsClient({
           onCloseBuild={(buildId) => setBuildPendingCloseId(buildId)}
           onDelete={(buildId) => setBuildPendingDeleteId(buildId)}
           onToast={(msg) => pushToast(msg)}
-          onCreateSubBuild={canWrite ? openCreateDialogPrefilled : undefined}
+          onCreateSubBuild={
+            canWrite
+              ? ({ parameterValues, ...prefill }) =>
+                  setNewBuild({ start: { ...prefill, parameterValues: typedFromShown(parameterValues) } })
+              : undefined
+          }
           onClosePanel={closeBuildDetails}
         />
       ) : null}
@@ -1075,127 +944,16 @@ export function BuildsClient({
         }}
       />
 
-      {/* Create build dialog */}
-      <DialogShell
-        ref={createDialogRef}
-        title={copy.newBuildTitle}
-        titleId="build-dialog-title"
-        closeLabel={copy.close}
-        onClose={() => closeDialog(createDialogRef.current)}
-      >
-        <form key={formKey} className="flex min-h-0 flex-1 flex-col" onSubmit={handleCreateSubmit}>
-          <DialogBody>
-            <div className="grid gap-4">
-              <div>
-                <LabelWithError htmlFor="build-design" error={formErrors.design}>
-                  {copy.design}
-                </LabelWithError>
-                <select
-                  id="build-design"
-                  className={inputClass}
-                  value={formDesignId}
-                  onChange={(e) => handleDesignChange(e.target.value)}
-                >
-                  <option value="">{copy.selectDesign}</option>
-                  {createOptions?.designs.map((design) => (
-                    <option key={design.id} value={design.id}>
-                      {design.name} ({design.outputPartCatalogNumber})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <LabelWithError htmlFor="build-revision" error={formErrors.revision}>
-                  {copy.revision}
-                </LabelWithError>
-                <select
-                  id="build-revision"
-                  className={inputClass}
-                  disabled={!selectedFormDesign}
-                  value={formRevisionId}
-                  onChange={(e) => {
-                    setFormRevisionId(e.target.value);
-                    setFormErrors((prev) => ({ ...prev, revision: "" }));
-                  }}
-                >
-                  <option value="">{copy.selectRevision}</option>
-                  {selectedFormDesign?.revisions.map((rev) => (
-                    <option key={rev.id} value={rev.id}>
-                      v{rev.revisionNumber}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <LabelWithError htmlFor="build-target" error={formErrors.targetQuantity}>
-                  {copy.targetQuantity}
-                </LabelWithError>
-                <input
-                  id="build-target"
-                  className={inputClass}
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={formTargetQuantity}
-                  onChange={(e) => {
-                    setFormTargetQuantity(e.target.value);
-                    setFormErrors((prev) => ({ ...prev, targetQuantity: "" }));
-                  }}
-                />
-              </div>
-              <ParameterValueFields
-                idPrefix="build-parameter"
-                parameters={formParameters}
-                typed={formParameterValues}
-                onChange={setFormParameterValues}
-              />
-              <div className="grid gap-1">
-                <LabelWithError htmlFor="build-output-location-button" error={formErrors.outputLocation}>
-                  {copy.outputLocation}
-                </LabelWithError>
-                <LocationTreeSelect
-                  locations={outputLocations}
-                  locationTree={outputLocationTree}
-                  copy={locationTreeSelectCopy(copy)}
-                  name="build-output-location"
-                  selectedId={formOutputLocationId}
-                  onSelectedIdChange={(id) => {
-                    setFormOutputLocationId(id);
-                    setFormErrors((prev) => ({ ...prev, outputLocation: "" }));
-                  }}
-                  clearable={false}
-                  emptyLabel={copy.selectLocation}
-                  className="w-full"
-                  buttonClassName={formLocationSelectButtonClassName}
-                />
-              </div>
-            </div>
-            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
-              <ShortageStatus
-                workspaceSlug={workspaceSlug}
-                revisionId={formRevisionId || null}
-                targetQuantity={Math.max(1, Number.parseInt(formTargetQuantity, 10) || 1)}
-                parameters={formParameters}
-                parameterValues={formParameterValues}
-                onOpen={() => setShortageModalOpen(true)}
-              />
-            </div>
-          </DialogBody>
-          <DialogActions actionLabel={copy.createBuild} disabled={createMutation.isPending} />
-        </form>
-      </DialogShell>
-
-      <ShortageAnalysisModal
-        open={shortageModalOpen}
-        onClose={() => setShortageModalOpen(false)}
-        workspaceSlug={workspaceSlug}
-        revisionId={formRevisionId || null}
-        targetQuantity={Math.max(1, Number.parseInt(formTargetQuantity, 10) || 1)}
-        parameters={formParameters}
-        parameterValues={formParameterValues}
-        canWriteShoppingLists={canWriteShoppingLists}
-        onToast={(msg) => pushToast(msg)}
-      />
+      {newBuild ? (
+        <NewBuildDialog
+          canWriteShoppingLists={canWriteShoppingLists}
+          start={newBuild.start}
+          workspaceSlug={workspaceSlug}
+          onClose={() => setNewBuild(null)}
+          onCreated={handleBuildCreated}
+          onToast={(message) => pushToast(message)}
+        />
+      ) : null}
 
       <ToastNotice
         messages={toastMessages}

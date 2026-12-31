@@ -156,6 +156,13 @@ export function submitForm(save: (formData: FormData) => void) {
   };
 }
 
+/**
+ * The fields of a small dialog, related ones side by side (#853): up to three in a row, a wide one over two
+ * (`sm:col-span-2`), and one under another in a narrow window. Their controls stay in line where a label
+ * takes two lines, as with a reason of a refusal.
+ */
+export const dialogFieldGridClassName = "grid grid-cols-1 items-end gap-4 sm:grid-cols-3";
+
 export function DialogBody({
   children,
   className = "",
