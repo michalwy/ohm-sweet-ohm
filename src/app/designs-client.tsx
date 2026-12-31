@@ -47,6 +47,7 @@ import { useDesignsQuery } from "@/app/use-designs-query";
 import { getDesignDetailTabs, getShownRevision } from "@/app/design-detail-tabs";
 import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
+import type { BomLineMatchesCopy } from "@/app/bom-line-matches";
 import { BomDialog, type BomDialogCopy } from "@/app/bom-dialog";
 import type { FormulaCopy } from "@/app/bom-problems";
 import { DesignDialog, type DesignDialogCopy } from "@/app/design-dialog";
@@ -58,7 +59,7 @@ import { isErrorCode } from "@/app/page-renewal";
 import { typedFromShown } from "@/lib/designParameterValues";
 import type { NewBuildStart } from "@/lib/newBuildForm";
 
-type Copy = PartLifecycleCopy & FormulaCopy & {
+type Copy = PartLifecycleCopy & FormulaCopy & BomLineMatchesCopy & {
   design: DesignDialogCopy;
   variant: DesignVariantDialogCopy;
   /** The words of the BOM's dialog. */

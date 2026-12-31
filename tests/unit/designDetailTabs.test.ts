@@ -122,7 +122,10 @@ describe("getDesignDetailTabs", () => {
     for (const text of ["R1-R4", "Resistors", "Resistance = 10 kΩ", "7"]) {
       assert.ok(html.includes(text), text);
     }
-    assert.doesNotMatch(html, /<button|<input/);
+    // The one button of a line shows its matching parts, and nothing of them is there before it is pressed (#873).
+    assert.equal(html.match(/<button/g)?.length, 1);
+    assert.match(html, /<button aria-expanded="false"[^>]*><span>7<span class="sr-only"> lineMatchesOf</);
+    assert.doesNotMatch(html, /<input|<section|loadingLineMatches/);
   });
 
   test("Revisions: their notes, and which revision is chosen", () => {

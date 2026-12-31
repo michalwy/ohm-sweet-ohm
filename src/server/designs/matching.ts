@@ -30,6 +30,41 @@ export type MatchSpec = {
   requiresDivisible?: boolean;
 };
 
+type MatcherRow = {
+  attributeId: string;
+  operator: MatchSpec["matchers"][number]["operator"];
+  textValue: string | null;
+  numberValue: { toString(): string } | null;
+  quantityBaseValue: { toString(): string } | null;
+  booleanValue: boolean | null;
+  choiceOptionId: string | null;
+  attribute: { type: MatchSpec["matchers"][number]["type"] };
+};
+
+/** What a stored BOM line, or one with the values of a build, is matched by. */
+export function toMatchSpec(row: {
+  pinnedPartId: string | null;
+  categoryId: string | null;
+  quantityPerDesignator: Prisma.Decimal;
+  matchers: MatcherRow[];
+}): MatchSpec {
+  return {
+    pinnedPartId: row.pinnedPartId,
+    categoryId: row.categoryId,
+    requiresDivisible: !row.quantityPerDesignator.isInteger(),
+    matchers: row.matchers.map((matcher) => ({
+      attributeId: matcher.attributeId,
+      type: matcher.attribute.type,
+      operator: matcher.operator,
+      textValue: matcher.textValue,
+      numberValue: matcher.numberValue?.toString() ?? null,
+      quantityBaseValue: matcher.quantityBaseValue?.toString() ?? null,
+      booleanValue: matcher.booleanValue,
+      choiceOptionId: matcher.choiceOptionId
+    }))
+  };
+}
+
 export type MatchingPart = {
   id: string;
   catalogNumber: string;

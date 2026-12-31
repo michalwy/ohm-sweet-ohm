@@ -21,7 +21,7 @@ import { matcherParameterSelect, withParameterValues } from "@/server/designs/pa
 import { buildOutputSelect, getOutputPartId, makesPart } from "@/server/builds/buildOutput";
 import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
 
-import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
+import { findMatchingPartsForSpecs, toMatchSpec } from "./matching";
 
 /**
  * Shortage analysis explodes a Design revision's BOM against current stock for a target
@@ -180,41 +180,6 @@ type OutputDesign = {
   /** What this part of the design is made with: its variant's values (#827). */
   values: Map<string, ParameterValue>;
 };
-
-type MatcherRow = {
-  attributeId: string;
-  operator: MatchSpec["matchers"][number]["operator"];
-  textValue: string | null;
-  numberValue: { toString(): string } | null;
-  quantityBaseValue: { toString(): string } | null;
-  booleanValue: boolean | null;
-  choiceOptionId: string | null;
-  displayValue: string | null;
-  attribute: { type: MatchSpec["matchers"][number]["type"] };
-};
-
-function toMatchSpec(row: {
-  pinnedPartId: string | null;
-  categoryId: string | null;
-  quantityPerDesignator: Prisma.Decimal;
-  matchers: MatcherRow[];
-}): MatchSpec {
-  return {
-    pinnedPartId: row.pinnedPartId,
-    categoryId: row.categoryId,
-    requiresDivisible: !row.quantityPerDesignator.isInteger(),
-    matchers: row.matchers.map((matcher) => ({
-      attributeId: matcher.attributeId,
-      type: matcher.attribute.type,
-      operator: matcher.operator,
-      textValue: matcher.textValue,
-      numberValue: matcher.numberValue?.toString() ?? null,
-      quantityBaseValue: matcher.quantityBaseValue?.toString() ?? null,
-      booleanValue: matcher.booleanValue,
-      choiceOptionId: matcher.choiceOptionId
-    }))
-  };
-}
 
 function procurementItemId(partId: string, candidates: ProcurementCandidate[]): string {
   const candidateIds = candidates.map((candidate) => candidate.partId).sort();

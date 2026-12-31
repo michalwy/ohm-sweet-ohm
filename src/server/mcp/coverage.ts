@@ -130,6 +130,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
         `UI-only helper: the BOM dialog's attribute picker; get_category_attributes answers a category's effective attributes (${UI_HELPER}).`
     },
     previewLineItemMatchesAction: { tool: "preview_bom_line_item_matches" },
+    getLineMatchesAction: { tool: "preview_bom_line_item_matches" },
     analyzeShortageAction: { tool: "analyze_shortage" },
     saveBomAction: { tool: "update_bom_line_item" },
     createBomLineItemAction: { tool: "create_bom_line_item" },
