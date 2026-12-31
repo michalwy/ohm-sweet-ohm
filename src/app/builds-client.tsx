@@ -357,7 +357,7 @@ function DesignCombobox({
           {options.map((d) => (
             <li key={d.id}>
               <button
-                className="w-full px-3 py-2 text-left text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
+                className="w-full px-3 py-2 text-left text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]"
                 type="button"
                 onClick={() => {
                   setQuery("");
@@ -1239,7 +1239,7 @@ type BuildDetailPanelProps = {
 };
 
 const actionButtonClass =
-  "inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-hover)] disabled:cursor-not-allowed disabled:opacity-50";
 const primaryActionClass =
   "inline-flex min-h-8 items-center rounded-md bg-[var(--color-accent)] px-3 py-1 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -2064,7 +2064,7 @@ function AllocationSplitProgressBar({
 }
 
 const removeButtonClass =
-  "inline-flex h-10 items-center rounded-md border border-[var(--color-border-strong)] px-2 text-sm text-[var(--color-text-muted)] transition hover:bg-[var(--color-bg-subtle)] disabled:opacity-50";
+  "inline-flex h-10 items-center rounded-md border border-[var(--color-border-strong)] px-2 text-sm text-[var(--color-text-muted)] transition hover:bg-[var(--color-bg-hover)] disabled:opacity-50";
 
 // Applied to an allocation control whose quantity exceeds available stock.
 const stockErrorBorder = "border-[var(--color-error)] focus:border-[var(--color-error)]";

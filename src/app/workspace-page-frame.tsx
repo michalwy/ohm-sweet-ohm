@@ -90,7 +90,7 @@ function getSettingsLinkClass(isActive: boolean) {
 
   return isActive
     ? `${base} bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)]`
-    : `${base} font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]`;
+    : `${base} font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]`;
 }
 
 function SettingsNav({ workspaceSlug, activePath }: { workspaceSlug: string; activePath: string }) {

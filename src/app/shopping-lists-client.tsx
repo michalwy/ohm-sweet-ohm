@@ -499,7 +499,7 @@ export function ShoppingListsClient({
             <Tooltip label={copy.edit}>
               <button
                 aria-label={copy.edit}
-                className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
+                className="min-h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
                 disabled={!canWrite}
                 type="button"
                 onClick={(e) => {
@@ -719,7 +719,7 @@ export function ShoppingListsClient({
                     return (
                       <button
                         key={order.id}
-                        className={`flex w-full items-center gap-3 border-b border-[var(--color-border)] px-3 py-2.5 text-left text-sm last:border-b-0 transition hover:bg-[var(--color-bg-subtle)] ${isSelected ? "bg-[var(--color-accent-soft)]" : "bg-[var(--color-bg-elevated)]"}`}
+                        className={`flex w-full items-center gap-3 border-b border-[var(--color-border)] px-3 py-2.5 text-left text-sm last:border-b-0 transition hover:bg-[var(--color-bg-hover)] ${isSelected ? "bg-[var(--color-accent-soft)]" : "bg-[var(--color-bg-elevated)]"}`}
                         type="button"
                         onClick={() => setSelectedOrderForConvert(order.id)}
                       >

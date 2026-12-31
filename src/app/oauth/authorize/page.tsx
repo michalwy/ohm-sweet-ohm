@@ -161,7 +161,7 @@ export default async function OAuthAuthorizePage({ searchParams }: AuthorizePage
 
           <div className="flex justify-end gap-2">
             <button
-              className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-4 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+              className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-4 text-sm font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"
               name="decision"
               type="submit"
               value="deny"

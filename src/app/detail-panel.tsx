@@ -31,7 +31,7 @@ const copy = {
 
 const buttonClassName =
   "inline-flex min-h-8 min-w-8 items-center justify-center whitespace-nowrap rounded-md border py-1 text-sm transition focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed";
-const plainButtonClassName = `${buttonClassName} border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] font-medium text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]`;
+const plainButtonClassName = `${buttonClassName} border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] font-medium text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]`;
 const mainButtonClassName = `${buttonClassName} border-transparent bg-[var(--color-accent)] font-semibold text-white hover:brightness-95 disabled:opacity-60`;
 
 const contentClassName = "grid grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4";
@@ -309,6 +309,7 @@ export function DetailPanel({
       className={`flex flex-col ${isFullSize ? "absolute inset-0" : "relative shrink-0"} ${
         height === null ? "invisible" : ""
       }`}
+      data-detail-panel=""
       data-full-size={isFullSize ? "" : undefined}
       style={isFullSize ? undefined : { height: height ?? "45%" }}
     >

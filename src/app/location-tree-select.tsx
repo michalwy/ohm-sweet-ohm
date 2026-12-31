@@ -189,7 +189,7 @@ export function LocationTreeSelect({
               className={`mb-1 min-h-8 w-full rounded-md px-2 py-1 text-left text-sm transition focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] ${
                 activeId === ""
                   ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-accent-soft)]"
-                  : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+                  : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"
               }`}
               role="option"
               type="button"
@@ -294,7 +294,7 @@ function LocationTreeSelectNode({
             className={`grid min-h-9 grid-cols-[1fr_auto] items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] ${
               isActive
                 ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-accent-soft)]"
-                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"
             }`}
             role="option"
             type="button"

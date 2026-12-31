@@ -29,6 +29,7 @@
   --color-bg-page: #f5f7fb;
   --color-bg-elevated: #ffffff;
   --color-bg-subtle: #f8fafc;
+  --color-bg-hover: #f8fafc;
   --color-bg-muted: #f1f5f9;
   --color-bg-strong: #e2e8f0;
   --color-bg-table-header: #e2e8f0;
@@ -69,6 +70,7 @@ html.theme-light {
   --color-bg-page: #f5f7fb;
   --color-bg-elevated: #ffffff;
   --color-bg-subtle: #f8fafc;
+  --color-bg-hover: #f8fafc;
   --color-bg-muted: #f1f5f9;
   --color-bg-strong: #e2e8f0;
   --color-bg-table-header: #e2e8f0;
@@ -105,6 +107,7 @@ html.theme-dark {
   --color-bg-page: #0f172a;
   --color-bg-elevated: #1e293b;
   --color-bg-subtle: #1e293b;
+  --color-bg-hover: #273449;
   --color-bg-muted: #334155;
   --color-bg-strong: #475569;
   --color-bg-table-header: #334155;
@@ -131,6 +134,47 @@ body {
 body {
   margin: 0;
   background: var(--color-bg-page);
+}
+
+/*
+ * The hand over everything that can be clicked (#846): Tailwind leaves a button the arrow. In the base
+ * layer, so a cursor utility on the element still wins. A label shows it where a click on it switches
+ * something, not over a text field's name.
+ */
+@layer base {
+  :is(
+    button,
+    summary,
+    select,
+    [role="button"],
+    [role="menuitem"],
+    [role="option"],
+    [role="tab"],
+    input:is([type="checkbox"], [type="radio"], [type="file"], [type="color"], [type="button"], [type="submit"]),
+    label:has(input:is([type="checkbox"], [type="radio"], [type="file"]):enabled)
+  ):not(:disabled, [aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  ::file-selector-button {
+    cursor: inherit;
+  }
+
+  :enabled::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+  }
+}
+
+/*
+ * Rows answer the mouse in every table of a details panel and of a dialog (#846), as ListTable's do. In
+ * the base layer, so a row with a background of its own (chosen, taken out) keeps it. A table inside a
+ * cell is part of its row. `data-line-more` is a second row that belongs to the one above it.
+ */
+@layer base {
+  :is([data-detail-panel], dialog) tbody > tr:not(td tr):is(:hover, :has(+ [data-line-more]:hover)),
+  :is([data-detail-panel], dialog) tbody > tr:hover + [data-line-more] {
+    background-color: var(--color-bg-hover);
+  }
 }
 
 /*

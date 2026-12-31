@@ -14,7 +14,7 @@ import type { PartProductionBuildItem } from "@/server/builds/builds";
 export type Loaded<Data> = { data: Data | undefined; isLoading: boolean; isError: boolean };
 
 export const tableBarButtonClassName =
-  "inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-8 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] disabled:cursor-not-allowed disabled:opacity-60";
 
 /** The line over a tab's table: what the table shows on the left, the buttons that add to it on the right. */
 export function DetailTableBar({

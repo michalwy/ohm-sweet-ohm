@@ -609,7 +609,7 @@ export function PartCategoriesClient({
         </h2>
         <div className="flex items-center justify-end gap-3 border-b border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-4 py-3">
           <button
-            className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
+            className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
             disabled={!isDatabaseAvailable || !canWriteCategories}
             type="button"
             onClick={openQuickPathDialog}
@@ -617,7 +617,7 @@ export function PartCategoriesClient({
             {copy.quickCreatePath}
           </button>
           <button
-            className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
+            className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"
             disabled={!isDatabaseAvailable || !canWriteCategories}
             type="button"
             onClick={openGlobalAttributesDialog}
@@ -2043,7 +2043,7 @@ function CategoryParentTreeSelect({
                     className={`mb-1 grid min-h-9 w-full grid-cols-[1.75rem_1fr] items-center rounded-md px-2 py-1.5 text-left text-sm transition focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] ${
                       activeCategoryId === ""
                         ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-accent-soft)]"
-                        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+                        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"
                     }`}
                     role="option"
                     type="button"
@@ -2141,7 +2141,7 @@ function CategoryParentTreeSelectNode({
           className={`min-h-9 rounded-md px-2 py-1.5 text-left text-sm transition focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] ${
             isActive
               ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-accent-soft)]"
-              : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+              : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"
           }`}
           role="option"
           type="button"

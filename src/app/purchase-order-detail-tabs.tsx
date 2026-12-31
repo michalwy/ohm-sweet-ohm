@@ -235,7 +235,7 @@ function OrderItemsTab(props: OrderTabProps) {
               )}
             </p>
             <button
-              className="min-h-8 rounded-md border border-amber-300 bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-subtle)] disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-h-8 rounded-md border border-amber-300 bg-[var(--color-bg-elevated)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition hover:bg-[var(--color-bg-hover)] disabled:cursor-not-allowed disabled:opacity-60"
               disabled={!canWrite || props.isConfirmingPrices}
               type="button"
               onClick={props.onConfirmPrices}
@@ -407,7 +407,7 @@ function OrderItemRow({
           {returnableQuantity(item) !== "0" ? (
             <button
               aria-label={`${copy.returnItem}: ${item.partCatalogNumber ?? item.description ?? ""}`}
-              className="min-h-7 whitespace-nowrap rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-subtle)]"
+              className="min-h-7 whitespace-nowrap rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)]"
               type="button"
               onClick={() => input.onReturnItem(item)}
             >

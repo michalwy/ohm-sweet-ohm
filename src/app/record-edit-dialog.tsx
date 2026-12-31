@@ -21,6 +21,11 @@ import { recordEditCopy as copy } from "@/app/record-edit-copy";
 // refused are here; the record's fields, what counts as a change and what a save sends belong to the
 // record (`purchase-order-dialog.tsx`). The tables are made of `line-edit-table.tsx`.
 
+// As wide as the screen allows, and never higher than three fifths of that, so it is not square on a high
+// screen (#846). A narrow window gives it all its height, because three fifths would leave no lines.
+const widthClassName = "w-[min(140rem,calc(100vw-3rem))]";
+const heightClassName = "h-[calc(100vh-2rem)] lg:h-[min(calc(100vh-2rem),max(44rem,calc(min(140rem,100vw-3rem)*0.6)))]";
+
 type RecordEditDialogProps = {
   title: string;
   titleId: string;
@@ -109,11 +114,11 @@ export function RecordEditDialog({
       <DialogShell
         ref={dialogRef}
         closeLabel={closeLabel}
-        heightClassName="h-[calc(100vh-2rem)]"
+        heightClassName={heightClassName}
         title={title}
         titleExtra={state}
         titleId={titleId}
-        widthClassName="w-[min(110rem,calc(100vw-3rem))]"
+        widthClassName={widthClassName}
         onCancel={(event) => {
           event.preventDefault();
           requestClose();

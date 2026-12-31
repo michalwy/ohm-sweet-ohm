@@ -139,7 +139,7 @@ export function TreeSelectPanel({
               className={`mb-1 min-h-8 w-full rounded-md px-2 py-1 text-left text-sm italic transition ${
                 noneIsActive
                   ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)]"
-                  : "text-[var(--color-text-placeholder)] hover:bg-[var(--color-bg-subtle)]"
+                  : "text-[var(--color-text-placeholder)] hover:bg-[var(--color-bg-hover)]"
               }`}
               role="option"
               type="button"

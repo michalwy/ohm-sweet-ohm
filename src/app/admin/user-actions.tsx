@@ -20,7 +20,7 @@ type Mode = "data" | "user" | "permanent";
 const buttonBaseClass =
   "inline-flex min-h-9 items-center justify-center rounded-md border bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-60";
 const destructiveButtonClass = `${buttonBaseClass} border-[var(--color-error-border)] text-[var(--color-error)] hover:bg-[var(--color-error-soft)] focus:ring-[var(--color-error-border)]`;
-const neutralButtonClass = `${buttonBaseClass} border-[var(--color-border-strong)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)] focus:ring-[var(--color-ring)]`;
+const neutralButtonClass = `${buttonBaseClass} border-[var(--color-border-strong)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)] focus:ring-[var(--color-ring)]`;
 
 const titles: Record<Mode, string> = {
   data: copy.deleteDataTitle,

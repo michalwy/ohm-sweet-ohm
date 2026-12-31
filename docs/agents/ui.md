@@ -122,6 +122,11 @@
   `--color-bg-table-header` band, so a table adds no header fill or text colour of its own. A small
   table inside a cell or a form opts out with `data-plain-header`; a table without side padding takes
   `flush-table`; a column heading row that is not a `<thead>` takes `table-header-row`.
+- **The mouse** (#846), all in `src/app/globals.css`: whatever can be clicked shows the hand by itself, a disabled
+  control does not, so no component sets `cursor-pointer` on a button. A clickable element that is none of those
+  (a row with `onClick`) sets it. An `InlineEdit` value keeps the text cursor. A hover background is
+  `--color-bg-hover`, never `--color-bg-subtle`, which is the surface's own colour in the dark theme. Rows of every
+  table in a details panel and in a dialog have it already; a list there that is not a table adds it to its rows.
 - Use the semantic color tokens in `src/app/globals.css` for accent, success, error, warning and
   primary actions instead of hard-coding black action buttons.
 - User-facing copy is English, structured so it can be localized later.
@@ -154,7 +159,8 @@ The large dialog is shared code, used by purchase orders (#805), shopping lists 
 its rules, never a frame of its own**: extend the shared files when one is missing something.
 
 - **`src/app/record-edit-dialog.tsx`**: `RecordEditDialog` is the frame. The header fields and the footer stay,
-  the tables scroll. It opens itself when mounted, says how many changes are not saved, asks before they are
+  the tables scroll. Its width follows the screen and its height is at most three fifths of that (#846), so it is
+  never square on a wide window; no record sets a size of its own. It opens itself when mounted, says how many changes are not saved, asks before they are
   lost (Cancel, ×, Escape), is locked while it saves, and after a refused save leads to the first marked field.
   It has **no `<form>`**, so Enter never saves. `RecordTextField`, `RecordNotesField` and `RecordFixedField` are
   the header's fields.

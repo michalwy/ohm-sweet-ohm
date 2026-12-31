@@ -2468,7 +2468,7 @@ export function PartsListClient({
                                 className={`min-w-0 flex-1 break-words rounded-md border px-3 py-1.5 text-left ${
                                   isChosen
                                     ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)]"
-                                    : "border-[var(--color-border)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
+                                    : "border-[var(--color-border)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]"
                                 }`}
                                 type="button"
                                 onClick={() => {
@@ -3855,7 +3855,7 @@ function PartDetailsFields({
                             className={`w-full rounded-md px-3 py-2 text-left text-sm transition focus:outline-none focus:ring-2 focus:ring-[var(--color-ring-strong)] ${
                               index === activeDigiKeyIndex
                                 ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-text-primary)]"
-                                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+                                : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"
                             }`}
                             role="option"
                             type="button"
@@ -4052,7 +4052,7 @@ function PartDetailsFields({
           </div>
           {replacement.partId ? (
             <button
-              className="rounded-md border border-[var(--color-border-strong)] px-2.5 py-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]"
+              className="rounded-md border border-[var(--color-border-strong)] px-2.5 py-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]"
               type="button"
               onClick={() => onReplacementChange(NO_REPLACEMENT)}
             >
