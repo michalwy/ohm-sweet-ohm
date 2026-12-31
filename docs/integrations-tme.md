@@ -147,10 +147,34 @@ part's catalog number as the dialog does, and for the TME symbols of the product
 - `GET /products/data?country=PL&scope[]=prices&symbols[]=<symbol>`
 
 No `currency` is sent, so TME answers in its default currency for the country. Prices are read
-from `data.elements[].prices.elements[]` (`amount` = from quantity, `price` = net unit price) and
+from `data.elements[].prices.elements[]` (`amount` = from quantity, `price` = unit price) and
 `data.elements[].prices.currency` (falling back to `data.currency`). The request takes up to 50
-symbols. The shape was taken from TME's v2 API documentation as other clients describe it; no
-live answer has been captured yet.
+symbols.
+
+**A price is net or gross, by the TME account the token belongs to** (#875), and each product's
+`prices` says which. The example in TME's own API reference is a gross one:
+
+```json
+{
+  "elements": [{ "amount": 1, "price": 0.647, "special": false }],
+  "tax": { "type": "VAT", "rate": 23 },
+  "currency": "PLN",
+  "type": "GROSS"
+}
+```
+
+- `type` is `NET` or `GROSS`. A net price is saved as it is, a gross one as
+  `price / (1 + tax.rate / 100)`, rounded to the 4 decimals a price is kept with.
+- `tax.rate` is a percentage. The reference declares it as text and shows a number; both are read.
+- Without a known `type`, or gross without a usable `tax.rate`, nothing is saved for the product: the
+  earlier price stays, the part counts as asked, and the case is logged and reported as an error.
+  Neither is ever assumed.
+- No other answer OSO receives says anything about the account or the kind of its prices.
+- What TME answered is not stored, so a price saved before #875 cannot be told to be gross or net. It
+  is replaced the next time TME is asked for the part.
+
+The shape is from TME's API v2 reference (its OpenAPI file, `developers.tme.eu/openapi.json`, read on
+2026-12-31 from a copy another open source project keeps). No live answer has been captured yet.
 
 ## Category Path Enrichment and Cache
 
