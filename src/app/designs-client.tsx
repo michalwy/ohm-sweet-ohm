@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Tooltip } from "@/app/floating";
 import { RowActionsMenu } from "@/app/row-actions-menu";
 import { FilterBar } from "@/app/list-filter-bar";
@@ -18,15 +18,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   addRevisionToDesignAction,
-  createDesignAction,
   deleteDesignAction,
-  getDesignDetailAction,
-  getNextDesignCatalogNumberAction,
-  updateDesignAction
+  getDesignDetailAction
 } from "@/server/designs/designActions";
-import { getPartProductionBuildsForWorkspace } from "@/server/builds/buildActions";
+import { getDesignProductionBuildsForWorkspace } from "@/server/builds/buildActions";
 import type { DesignRevisionSummary, DesignSummary } from "@/server/designs/designs";
 import { getBomLineItemsAction } from "@/server/designs/bomActions";
+import type { DesignVariantSummary } from "@/server/designs/designVariants";
 import type { ListPage } from "@/server/pagination";
 import {
   closeDialog,
@@ -34,8 +32,6 @@ import {
   DialogActions,
   DialogBody,
   DialogShell,
-  ErrorBubble,
-  LabelWithError,
   openDialog
 } from "@/app/dialog-shell";
 import { getNextToastId, ToastNotice, type ToastMessage } from "@/app/toast-notice";
@@ -51,11 +47,16 @@ import { getDesignDetailTabs, getShownRevision } from "@/app/design-detail-tabs"
 import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { BomDialog, type BomDialogCopy } from "@/app/bom-dialog";
+import type { FormulaCopy } from "@/app/bom-problems";
+import { DesignDialog, type DesignDialogCopy } from "@/app/design-dialog";
+import { DesignVariantDialog, type DesignVariantDialogCopy } from "@/app/design-variant-dialog";
 import type { PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { DateDisplay } from "@/app/date-display";
 import { isErrorCode } from "@/app/page-renewal";
 
-type Copy = PartLifecycleCopy & {
+type Copy = PartLifecycleCopy & FormulaCopy & {
+  design: DesignDialogCopy;
+  variant: DesignVariantDialogCopy;
   /** The words of the BOM's dialog. */
   bom: BomDialogCopy;
   bomSavedToast: string;
@@ -65,14 +66,8 @@ type Copy = PartLifecycleCopy & {
   configureList: string;
   visibleColumns: string;
   newDesign: string;
-  newDesignTitle: string;
-  editDesignTitle: string;
   name: string;
-  namePlaceholder: string;
   description: string;
-  descriptionPlaceholder: string;
-  catalogNumber: string;
-  catalogNumberPlaceholder: string;
   outputPart: string;
   revisions: string;
   latestRevision: string;
@@ -85,8 +80,6 @@ type Copy = PartLifecycleCopy & {
   cancelDelete: string;
   confirmDelete: string;
   deleteConfirmationBody: string;
-  createDesign: string;
-  saveChanges: string;
   noDesigns: string;
   noDesignsBody: string;
   loadingDesigns: string;
@@ -111,6 +104,16 @@ type Copy = PartLifecycleCopy & {
   buildsTab: string;
   noProductionBuilds: string;
   shortageTab: string;
+  parameters: string;
+  variantsTab: string;
+  addVariant: string;
+  variantValues: string;
+  variantPart: string;
+  variantStock: string;
+  /** `{part}` is filled in. */
+  variantAddedToast: string;
+  variantExistsToast: string;
+  formulasAtDefaults: string;
   revisionNumber: string;
   revisionNotes: string;
   addRevision: string;
@@ -153,6 +156,7 @@ function getErrorMsg(copy: Copy, error: string): string {
     case "catalog-number-taken": return copy.catalogNumberTaken;
     case "output-part-has-stock": return copy.outputPartHasStock;
     case "output-part-has-inventory-history": return copy.outputPartHasInventoryHistory;
+    case "design-not-found":
     case "not-found": return copy.notFound;
     case "workspace-permission-denied": return copy.permissionDenied;
     case "database-unavailable": return copy.requestFailed;
@@ -171,12 +175,13 @@ export function DesignsClient({
 }: DesignsClientProps) {
   const queryClient = useQueryClient();
   const filterBarRef = useRef<FilterBarHandle>(null);
-  const designDialogRef = useRef<HTMLDialogElement>(null);
   const revisionDialogRef = useRef<HTMLDialogElement>(null);
   const nextToastIdRef = useRef(0);
 
   const [dialogFormKey, setDialogFormKey] = useState(0);
-  const [editingDesign, setEditingDesign] = useState<DesignSummary | null>(null);
+  // The design being edited, or a new one; null while the dialog is closed.
+  const [designDialog, setDesignDialog] = useState<{ design: DesignSummary | null } | null>(null);
+  const [isAddingVariant, setIsAddingVariant] = useState(false);
   const [selectedDesignId, setSelectedDesignId] = useState<string | null>(
     initialSelectedDesignId ?? null
   );
@@ -184,17 +189,13 @@ export function DesignsClient({
   const [toastMessages, setToastMessages] = useState<ToastMessage[]>([]);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
-  // Unified dialog form state
-  const [dialogName, setDialogName] = useState("");
-  const [dialogDescription, setDialogDescription] = useState("");
-  const [dialogCatalogNumber, setDialogCatalogNumber] = useState("");
-  const [dialogErrors, setDialogErrors] = useState<Record<string, string>>({});
-
   const [newRevisionNotes, setNewRevisionNotes] = useState("");
 
   // The revision chosen in the open design, null while none is; the panel then shows the latest.
   const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(null);
   const [shortageTargetQty, setShortageTargetQty] = useState(1);
+  // By symbol, so they are of the open design and go with it.
+  const [shortageValues, setShortageValues] = useState<Record<string, string>>({});
   // The revision whose BOM is being edited.
   const [editingBom, setEditingBom] = useState<{ design: DesignSummary; revision: DesignRevisionSummary } | null>(null);
 
@@ -315,31 +316,49 @@ export function DesignsClient({
     void queryClient.invalidateQueries({ queryKey: ["shortage", workspaceSlug] });
   }
 
+  function handleDesignSaved() {
+    pushToast(designDialog?.design ? copy.updatedToast : copy.createdToast);
+    setDesignDialog(null);
+    void queryClient.invalidateQueries({ queryKey: ["designs", workspaceSlug] });
+    void queryClient.invalidateQueries({ queryKey: ["design-detail", workspaceSlug] });
+    void queryClient.invalidateQueries({ queryKey: ["parts-list", workspaceSlug] });
+    // Both are worked out from the parameters: a formula's fraction leaves only divisible parts.
+    void queryClient.invalidateQueries({ queryKey: ["bom-line-items", workspaceSlug] });
+    void queryClient.invalidateQueries({ queryKey: ["shortage", workspaceSlug] });
+  }
+
+  function handleVariantCreated({ outputPart }: DesignVariantSummary) {
+    const isKnown = selectedDesignDetail?.variants.some((variant) => variant.outputPart.id === outputPart.id);
+    pushToast((isKnown ? copy.variantExistsToast : copy.variantAddedToast).replace("{part}", () => outputPart.catalogNumber));
+    setIsAddingVariant(false);
+    void queryClient.invalidateQueries({ queryKey: ["design-detail", workspaceSlug] });
+    void queryClient.invalidateQueries({ queryKey: ["parts-list", workspaceSlug] });
+  }
+
   // A design opened by its address may not be on the loaded part of the list; its detail will do.
   const selectedDesign = selectedDesignId
     ? (currentDesigns.find((d) => d.id === selectedDesignId) ?? selectedDesignDetail ?? null)
     : null;
 
   const designProductionBuildsQuery = useQuery({
-    queryKey: ["part-production-builds", workspaceSlug, selectedDesign?.outputPart.id],
+    queryKey: ["design-production-builds", workspaceSlug, selectedDesign?.id],
     enabled: Boolean(selectedDesign) && canReadBuilds,
     queryFn: async () => {
-      const result = await getPartProductionBuildsForWorkspace({
-        workspaceSlug,
-        partId: selectedDesign!.outputPart.id
-      });
+      const result = await getDesignProductionBuildsForWorkspace({ workspaceSlug, designId: selectedDesign!.id });
       if (!result.ok) throw new Error(result.error);
       return result.data;
     }
   });
 
   function openDesignDetails(design: DesignSummary) {
+    if (design.id !== selectedDesignId) setShortageValues({});
     setSelectedDesignId(design.id);
     setSelectedRevisionId(null);
     writeSelectedRecordParam("selectedDesignId", design.id);
   }
 
   function closeDesignDetails() {
+    setShortageValues({});
     setSelectedDesignId(null);
     setSelectedRevisionId(null);
     writeSelectedRecordParam("selectedDesignId", null);
@@ -352,24 +371,6 @@ export function DesignsClient({
   }
 
   // --- TanStack Table ---
-
-  const openDesignDialog = useCallback(function openDesignDialog(design?: DesignSummary) {
-    setEditingDesign(design ?? null);
-    setDialogName(design?.name ?? "");
-    setDialogDescription(design?.description ?? "");
-    setDialogCatalogNumber("");
-    setDialogErrors({});
-    setGlobalError(null);
-    setDialogFormKey((k) => k + 1);
-    window.requestAnimationFrame(() => {
-      openDialog(designDialogRef.current);
-      if (!design) {
-        void getNextDesignCatalogNumberAction({ workspaceSlug }).then((result) => {
-          if (result.ok) setDialogCatalogNumber(result.data);
-        });
-      }
-    });
-  }, [workspaceSlug]);
 
   const columns = useMemo(
     () => [
@@ -445,7 +446,7 @@ export function DesignsClient({
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
-                    openDesignDialog(row.original);
+                    setDesignDialog({ design: row.original });
                   }}
                 >
                   <svg aria-hidden="true" className="h-4 w-4" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
@@ -467,7 +468,7 @@ export function DesignsClient({
           ) : null
       })
     ],
-    [copy, canWrite, openDesignDialog]
+    [copy, canWrite]
   );
 
   const tableColumnOrder = useMemo(() => persistedColumnOrder, [persistedColumnOrder]);
@@ -493,57 +494,6 @@ export function DesignsClient({
   });
 
   // --- Mutations ---
-
-  const createMutation = useMutation({
-    mutationFn: async (input: { name: string; description: string; catalogNumber: string }) => {
-      const result = await createDesignAction({
-        workspaceSlug,
-        name: input.name,
-        description: input.description || null,
-        catalogNumber: input.catalogNumber
-      });
-      if (!result.ok) throw new Error(result.error);
-      return result.data;
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["designs", workspaceSlug] });
-      void queryClient.invalidateQueries({ queryKey: ["parts-list", workspaceSlug] });
-      closeDialog(designDialogRef.current);
-      setToastMessages((prev) => [
-        ...prev,
-        { id: getNextToastId(nextToastIdRef), message: copy.createdToast }
-      ]);
-    },
-    onError: (error) => {
-      const msg = error instanceof Error ? error.message.replaceAll("_", "-") : "invalid-input";
-      setGlobalError(getErrorMsg(copy, msg));
-    }
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: async (input: { designId: string; name: string; description: string }) => {
-      const result = await updateDesignAction({
-        workspaceSlug,
-        designId: input.designId,
-        name: input.name,
-        description: input.description || null
-      });
-      if (!result.ok) throw new Error(result.error);
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["designs", workspaceSlug] });
-      void queryClient.invalidateQueries({ queryKey: ["design-detail", workspaceSlug] });
-      closeDialog(designDialogRef.current);
-      setToastMessages((prev) => [
-        ...prev,
-        { id: getNextToastId(nextToastIdRef), message: copy.updatedToast }
-      ]);
-    },
-    onError: (error) => {
-      const msg = error instanceof Error ? error.message.replaceAll("_", "-") : "invalid-input";
-      setDialogErrors({ name: getErrorMsg(copy, msg) });
-    }
-  });
 
   const deleteMutation = useMutation({
     mutationFn: async (designId: string) => {
@@ -586,34 +536,10 @@ export function DesignsClient({
 
   // --- Handlers ---
 
-  function handleDesignSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const errors: Record<string, string> = {};
-    if (!dialogName.trim()) errors.name = copy.nameRequired;
-    if (!editingDesign && !dialogCatalogNumber.trim()) errors.catalogNumber = copy.catalogNumberRequired;
-    if (Object.keys(errors).length > 0) { setDialogErrors(errors); return; }
-    setGlobalError(null);
-    if (editingDesign) {
-      updateMutation.mutate({
-        designId: editingDesign.id,
-        name: dialogName,
-        description: dialogDescription
-      });
-    } else {
-      createMutation.mutate({
-        name: dialogName,
-        description: dialogDescription,
-        catalogNumber: dialogCatalogNumber
-      });
-    }
-  }
-
   function handleAddRevision() {
     if (!selectedDesignId) return;
     addRevisionMutation.mutate({ designId: selectedDesignId, notes: newRevisionNotes });
   }
-
-  const isMutating = createMutation.isPending || updateMutation.isPending;
 
   // --- Render ---
 
@@ -655,7 +581,7 @@ export function DesignsClient({
               <button
                 className="inline-flex min-h-9 items-center rounded-md bg-[var(--color-accent)] px-4 text-sm font-semibold text-white transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
                 type="button"
-                onClick={() => openDesignDialog()}
+                onClick={() => setDesignDialog({ design: null })}
               >
                 {copy.newDesign}
               </button>
@@ -694,7 +620,7 @@ export function DesignsClient({
         <DetailPanel
           closeLabel={copy.close}
           listKey="designs"
-          actions={canWrite ? [{ label: copy.editDesign, onSelect: () => openDesignDialog(selectedDesign) }] : []}
+          actions={canWrite ? [{ label: copy.editDesign, onSelect: () => setDesignDialog({ design: selectedDesign }) }] : []}
           mainAction={
             canWrite
               ? {
@@ -732,6 +658,9 @@ export function DesignsClient({
             canWriteShoppingLists,
             shortageTargetQuantity: shortageTargetQty,
             onShortageTargetQuantityChange: setShortageTargetQty,
+            shortageParameterValues: shortageValues,
+            onShortageParameterValuesChange: setShortageValues,
+            onAddVariant: () => setIsAddingVariant(true),
             onAddRevision: openRevisionDialog,
             onEditRevision: (revision) => setEditingBom({ design: selectedDesign, revision }),
             onToast: pushToast
@@ -755,74 +684,29 @@ export function DesignsClient({
         />
       ) : null}
 
-      {/* Add / edit design dialog */}
-      <DialogShell
-        ref={designDialogRef}
-        title={editingDesign ? copy.editDesignTitle : copy.newDesignTitle}
-        titleId="design-dialog-title"
-        closeLabel={copy.close}
-        onClose={() => closeDialog(designDialogRef.current)}
-      >
-        <form key={dialogFormKey} className="flex min-h-0 flex-1 flex-col" onSubmit={handleDesignSubmit}>
-          <DialogBody>
-            <div className="grid gap-4">
-              {globalError && <ErrorBubble>{globalError}</ErrorBubble>}
-              <div>
-                <LabelWithError htmlFor="design-name" error={dialogErrors.name}>
-                  {copy.name}
-                </LabelWithError>
-                <input
-                  id="design-name"
-                  className="mt-1 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-placeholder)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
-                  placeholder={copy.namePlaceholder}
-                  type="text"
-                  value={dialogName}
-                  onChange={(e) => { setDialogName(e.target.value); setDialogErrors((prev) => ({ ...prev, name: "" })); }}
-                />
-              </div>
-              <div>
-                <label className="text-sm font-medium text-[var(--color-text-primary)]" htmlFor="design-description">
-                  {copy.description}
-                </label>
-                <input
-                  id="design-description"
-                  className="mt-1 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-placeholder)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
-                  placeholder={copy.descriptionPlaceholder}
-                  type="text"
-                  value={dialogDescription}
-                  onChange={(e) => setDialogDescription(e.target.value)}
-                />
-              </div>
-              {editingDesign ? (
-                <div>
-                  <p className="text-sm font-medium text-[var(--color-text-primary)]">{copy.outputPart}</p>
-                  <p className="mt-1 font-mono text-sm text-[var(--color-text-secondary)]">
-                    {editingDesign.outputPart.catalogNumber}
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <LabelWithError htmlFor="design-catalog" error={dialogErrors.catalogNumber}>
-                    {copy.catalogNumber}
-                  </LabelWithError>
-                  <input
-                    id="design-catalog"
-                    className="mt-1 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 font-mono text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-placeholder)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
-                    placeholder={copy.catalogNumberPlaceholder}
-                    type="text"
-                    value={dialogCatalogNumber}
-                    onChange={(e) => { setDialogCatalogNumber(e.target.value); setDialogErrors((prev) => ({ ...prev, catalogNumber: "" })); }}
-                  />
-                </div>
-              )}
-            </div>
-          </DialogBody>
-          <DialogActions
-            actionLabel={editingDesign ? copy.saveChanges : copy.createDesign}
-            disabled={isMutating}
-          />
-        </form>
-      </DialogShell>
+      {designDialog ? (
+        <DesignDialog
+          key={designDialog.design?.id ?? "new"}
+          copy={copy.design}
+          design={designDialog.design}
+          getErrorMessage={(error) => getErrorMsg(copy, error)}
+          workspaceSlug={workspaceSlug}
+          onClose={() => setDesignDialog(null)}
+          onSaved={handleDesignSaved}
+        />
+      ) : null}
+
+      {isAddingVariant && selectedDesignDetail ? (
+        <DesignVariantDialog
+          copy={copy.variant}
+          designId={selectedDesignDetail.id}
+          getErrorMessage={(error) => getErrorMsg(copy, error)}
+          parameters={selectedDesignDetail.parameters}
+          workspaceSlug={workspaceSlug}
+          onClose={() => setIsAddingVariant(false)}
+          onCreated={handleVariantCreated}
+        />
+      ) : null}
 
       {/* Add revision dialog */}
       <DialogShell

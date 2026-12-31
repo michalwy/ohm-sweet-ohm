@@ -21,6 +21,8 @@ export type EditProblem = {
   /** None when it is about the whole line or record. */
   fields: string[];
   code: string;
+  /** What it is about beside its place, where the code alone does not say it. */
+  details?: Record<string, string>;
 };
 
 /** The problems left once one of the fields is typed in again. */
@@ -109,11 +111,12 @@ export function placeRefusals<On extends string>(
   refusals: SaveRefusal<On>[],
   places: Partial<Record<On, LinePlaces>>
 ): EditProblem[] {
-  return refusals.map(({ on, list, index, fields, code }) => ({
+  return refusals.map(({ on, list, index, fields, code, details }) => ({
     line: !list || index === undefined ? null : (places[on]?.[list][index] ?? null),
     // A line's part is no field: the reason stands for the whole line.
     fields: list === "removed" ? [] : fields.filter((field) => field !== "partId"),
-    code
+    code,
+    ...(details && { details })
   }));
 }
 

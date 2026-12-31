@@ -4,7 +4,8 @@
 import { MATCHER_OPERATOR_SYMBOLS, MATCHER_OPERATORS_BY_TYPE, type MatcherOperator } from "@/lib/bomMatcherOperators";
 import { parseDesignatorRange } from "@/lib/designators";
 import { readPlainDecimal } from "@/lib/plainDecimal";
-import { parseFormula } from "@/lib/quantityFormula";
+import { describeDefaults } from "@/lib/designParameterValues";
+import { evaluateFormula, formulaSymbols, parseFormula } from "@/lib/quantityFormula";
 import {
   changedFields,
   compareText,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/recordEdit";
 import type { BomLineItemSummary } from "@/server/designs/bomLineItems";
 import type { BomSaveRefusal, BomSpecInput, SaveBomInput, SeenBomLine } from "@/server/designs/bomSave";
+import type { DesignParameterSummary } from "@/server/designs/designParameters";
 import type { DesignRevisionSummary } from "@/server/designs/designs";
 import type { AttributeListItem } from "@/server/parts/attributeMutations";
 
@@ -51,6 +53,8 @@ export type BomLine = EditedLine<BomLineItemSummary> & { text: LineTexts; spec: 
 /** A revision with its lines, as the dialog reads it. */
 export type BomRecord = {
   revision: Pick<DesignRevisionSummary, "id" | "notes">;
+  /** The design's: what a formula may use (#828). */
+  parameters: DesignParameterSummary[];
   lines: BomLineItemSummary[];
 };
 
@@ -190,18 +194,52 @@ const readPositive = (typed: string) => {
 /** Whether a quantity is one that is worked out from the design's parameters (#826), and not a number. */
 export const isQuantityFormula = (typed: string) => readPlainDecimal(typed) === null && parseFormula(typed) !== null;
 
+/** So many decimals of a quantity are shown; the server works with more. */
+const SHOWN_DECIMALS = 9;
+const roundShown = (quantity: number) => Math.round(quantity * 10 ** SHOWN_DECIMALS) / 10 ** SHOWN_DECIMALS;
+
+export type FormulaAtDefaults =
+  /** `values` are the defaults that the formula uses, as `L=1`; empty when it uses none. */
+  | { quantity: string; values: string }
+  | { code: string; details?: Record<string, string> };
+
 /**
- * How many designators take how much: the formula in brackets, as it was written. For a quantity that is not
- * one piece each.
+ * What a quantity that is not a number comes to at the default values, or why it comes to nothing (#828): the
+ * same codes as the server's. Null for a number, and while there is nothing. A formula that cannot be worked out
+ * at the defaults can be saved all the same, for it may be meant for other values.
  */
-export const describeQuantity = (count: number, each: string) =>
-  `${count} × ${isQuantityFormula(each) ? `(${each.trim()})` : each.trim()}`;
+export function formulaAtDefaults(typed: string, parameters: DesignParameterSummary[]): FormulaAtDefaults | null {
+  if (!typed.trim() || readPlainDecimal(typed) !== null) return null;
+  const formula = parseFormula(typed);
+  if (!formula) return { code: "invalid-quantity-per-designator" };
+  const symbols = formulaSymbols(formula);
+  const used = parameters.filter(({ symbol }) => symbols.delete(symbol));
+  const [unknown] = symbols;
+  if (unknown !== undefined) return { code: "formula-symbol-unknown", details: { symbol: unknown } };
+  try {
+    const defaults = new Map(used.map(({ symbol, defaultValue }) => [symbol, defaultValue]));
+    return { quantity: evaluateFormula(formula, defaults, SHOWN_DECIMALS), values: describeDefaults(used) };
+  } catch (error) {
+    return { code: (error as Error).message };
+  }
+}
+
+/**
+ * How many designators take how much: a formula in brackets, as it was written, with what it comes to for one
+ * unit at the default values. For a quantity that is not one piece each.
+ */
+export function describeQuantity(count: number, each: string, parameters: DesignParameterSummary[]): string {
+  if (!isQuantityFormula(each)) return `${count} × ${each.trim()}`;
+  const result = formulaAtDefaults(each, parameters);
+  const total = result && "quantity" in result ? ` = ${roundShown(count * Number(result.quantity))}` : "";
+  return `${count} × (${each.trim()})${total}`;
+}
 
 /** How much of its part a line takes for one unit built, or null for a formula and while something of it cannot be read. */
 export function quantityPerUnit({ text }: Pick<BomLine, "text">): number | null {
   const count = countDesignators(text.designators);
   const each = readPositive(text.quantityPerDesignator);
-  return count && each ? Math.round(count * each * 1e9) / 1e9 : null;
+  return count && each ? roundShown(count * each) : null;
 }
 
 /** What a line is matched by, in words; empty when by nothing. */
@@ -298,7 +336,7 @@ export function readBomForm(form: BomForm): ReadBomForm {
     }
     const changed = changedLineFields(line);
     if (changed.length === 0) continue;
-    problems.push(...lineProblems(line, changed));
+    problems.push(...lineProblems(line, changed, form.stored?.parameters ?? []));
 
     const typed = {
       designators: line.text.designators.trim(),
@@ -330,9 +368,13 @@ export function readBomForm(form: BomForm): ReadBomForm {
   };
 }
 
-function lineProblems({ key, text, spec }: BomLine, changed: string[]): EditProblem[] {
+/** What of a formula cannot be saved, whatever the values are. */
+const UNSAVABLE = ["invalid-quantity-per-designator", "formula-symbol-unknown"];
+
+function lineProblems({ key, text, spec }: BomLine, changed: string[], parameters: DesignParameterSummary[]): EditProblem[] {
   const problems: EditProblem[] = [];
-  const add = (field: string, code: string) => problems.push({ line: key, fields: [field], code });
+  const add = (field: string, code: string, details?: Record<string, string>) =>
+    problems.push({ line: key, fields: [field], code, ...(details && { details }) });
   if (changed.includes("designators")) {
     try {
       if (parseDesignatorRange(text.designators).quantity === 0) add("designators", "designators-required");
@@ -340,13 +382,13 @@ function lineProblems({ key, text, spec }: BomLine, changed: string[]): EditProb
       add("designators", (error as Error).message);
     }
   }
-  // Whether the design has the parameters of a formula is the server's to say.
-  if (
-    changed.includes("quantityPerDesignator") &&
-    !readPositive(text.quantityPerDesignator) &&
-    !isQuantityFormula(text.quantityPerDesignator)
-  ) {
-    add("quantityPerDesignator", "invalid-quantity-per-designator");
+  if (changed.includes("quantityPerDesignator")) {
+    const formula = formulaAtDefaults(text.quantityPerDesignator, parameters);
+    if (formula && "code" in formula && UNSAVABLE.includes(formula.code)) {
+      add("quantityPerDesignator", formula.code, formula.details);
+    } else if (!formula && !readPositive(text.quantityPerDesignator)) {
+      add("quantityPerDesignator", "invalid-quantity-per-designator");
+    }
   }
   if (changed.includes(SPEC)) {
     for (const row of sentMatchers(spec)) {

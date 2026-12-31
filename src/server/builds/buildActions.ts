@@ -15,6 +15,7 @@ import {
   getBuildCreateOptions,
   getBuildDetail,
   getBuildsForWorkspace,
+  getDesignProductionBuilds,
   getPartBuildAllocations,
   getPartProductionBuilds,
   reassignDesignatorAssignment,
@@ -30,6 +31,7 @@ import {
   type PartBuildAllocationItem,
   type PartProductionBuildItem
 } from "@/server/builds/builds";
+import type { GivenParameterValues } from "@/server/designs/designParameters";
 
 export type BuildActionResult<T> =
   | { ok: true; data: T; submittedAt: number }
@@ -129,6 +131,24 @@ export async function getPartProductionBuildsForWorkspace(input: {
   }
 }
 
+/** The same for a whole design, whatever values its builds have (#828). */
+export async function getDesignProductionBuildsForWorkspace(input: {
+  workspaceSlug: string;
+  designId: string;
+}): Promise<BuildActionResult<PartProductionBuildItem[]>> {
+  try {
+    const context = await getContext(input.workspaceSlug, "builds:read");
+    const items = await getDesignProductionBuilds({
+      userId: context.user.id,
+      workspaceId: context.workspace.id,
+      designId: input.designId
+    });
+    return success(items);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 export async function getBuildDetailAction(input: {
   workspaceSlug: string;
   buildId: string;
@@ -168,6 +188,8 @@ export async function createBuildAction(input: {
   designRevisionId: string;
   targetQuantity: number;
   outputLocationId?: string | null;
+  /** What it is built with, by symbol (#828); a parameter left out has its default. */
+  parameterValues?: GivenParameterValues;
 }): Promise<BuildActionResult<{ id: string }>> {
   try {
     const context = await getContext(input.workspaceSlug, "builds:write");
@@ -177,6 +199,7 @@ export async function createBuildAction(input: {
       designRevisionId: input.designRevisionId,
       targetQuantity: input.targetQuantity,
       outputLocationId: input.outputLocationId,
+      parameterValues: input.parameterValues,
       createdByUserId: context.user.id
     });
     if (!result.ok) throw toRefusal(result);

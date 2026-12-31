@@ -67,7 +67,9 @@ import { PartLink } from "@/app/entity-links";
 import { DateDisplay } from "@/app/date-display";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { BuildPartSelect, type BuildPartOption } from "@/app/build-part-select";
-import { ShortageAnalysisModal, ShortageStatus } from "@/app/shortage-panel";
+import { describeParameterProblem, DetailedRefusal } from "@/app/parameter-problems";
+import { ParameterValueFields } from "@/app/parameter-value-fields";
+import { ShortageAnalysisModal, ShortageStatus, type SubBuildPrefill } from "@/app/shortage-panel";
 import {
   LocationTreeSelect,
   formLocationSelectButtonClassName,
@@ -76,6 +78,7 @@ import {
 } from "@/app/location-tree-select";
 import { isErrorCode } from "@/app/page-renewal";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
+import { readTypedValues, typedFromShown } from "@/lib/designParameterValues";
 import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 
 export type BuildsCopy = {
@@ -205,16 +208,6 @@ type BuildsClientProps = {
 const columnHelper = createColumnHelper<BuildSummary>();
 
 const BUILD_STATES: BuildState[] = ["ALLOCATING", "STARTED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
-
-/** A refused build action, with the refusal's details when it has them (#409). */
-class BuildRefusal extends Error {
-  constructor(
-    code: string,
-    readonly details?: Record<string, string>
-  ) {
-    super(code);
-  }
-}
 
 function getErrorMsg(copy: BuildsCopy, error: string): string {
   switch (error) {
@@ -409,6 +402,7 @@ export function BuildsClient({
   const [formDesignId, setFormDesignId] = useState("");
   const [formRevisionId, setFormRevisionId] = useState("");
   const [formTargetQuantity, setFormTargetQuantity] = useState("1");
+  const [formParameterValues, setFormParameterValues] = useState<Record<string, string>>({});
   const [formOutputLocationId, setFormOutputLocationId] = useState("");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [shortageModalOpen, setShortageModalOpen] = useState(false);
@@ -419,11 +413,11 @@ export function BuildsClient({
 
   function showRefusal(error: unknown) {
     const code = (error as Error).message.replaceAll("_", "-");
-    const details = error instanceof BuildRefusal ? error.details : undefined;
+    const details = error instanceof DetailedRefusal ? error.details : undefined;
     pushToast(
       code === "stock-reserved-by-build"
         ? formatStockReservedMessage(copy.stockReservedByBuild, details)
-        : getErrorMsg(copy, code),
+        : (describeParameterProblem(code, details) ?? getErrorMsg(copy, code)),
       "error"
     );
   }
@@ -591,9 +585,10 @@ export function BuildsClient({
       designRevisionId: string;
       targetQuantity: number;
       outputLocationId: string | null;
+      parameterValues: Record<string, string> | undefined;
     }) => {
       const result = await createBuildAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
       return result.data;
     },
     onSuccess: (data) => {
@@ -614,7 +609,7 @@ export function BuildsClient({
       }[];
     }) => {
       const result = await setBuildAllocationsAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
     },
     onSuccess: invalidateBuilds,
     onError: (error) => showRefusal(error)
@@ -627,7 +622,7 @@ export function BuildsClient({
       sourceLocationId: string | null;
     }) => {
       const result = await reassignDesignatorAssignmentAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
     },
     onSuccess: invalidateBuilds,
     onError: (error) => showRefusal(error)
@@ -641,7 +636,7 @@ export function BuildsClient({
     return {
       mutationFn: async (buildId: string) => {
         const result = await action(buildId);
-        if (!result.ok) throw new BuildRefusal(result.error ?? "invalid-input", result.errorDetails);
+        if (!result.ok) throw new DetailedRefusal(result.error ?? "invalid-input", result.errorDetails);
       },
       onSuccess: invalidateBuilds,
       onError: (error: unknown) => showRefusal(error)
@@ -657,7 +652,7 @@ export function BuildsClient({
   const receiveUnitsMutation = useMutation({
     mutationFn: async (buildId: string) => {
       const result = await receiveBuildUnitsAction({ workspaceSlug, buildId });
-      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
       return result.data;
     },
     onSuccess: (data) => {
@@ -670,7 +665,7 @@ export function BuildsClient({
   const closeMutation = useMutation({
     mutationFn: async (buildId: string) => {
       const result = await closeBuildAction({ workspaceSlug, buildId });
-      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
     },
     onSuccess: () => {
       invalidateBuilds();
@@ -685,7 +680,7 @@ export function BuildsClient({
   const deleteMutation = useMutation({
     mutationFn: async (buildId: string) => {
       const result = await deleteBuildAction({ workspaceSlug, buildId });
-      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
     },
     onSuccess: () => {
       invalidateBuilds();
@@ -708,7 +703,7 @@ export function BuildsClient({
   const assembleMutation = useMutation({
     mutationFn: async (input: { assignmentId: string }) => {
       const result = await assembleDesignatorAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
     },
     onSuccess: invalidateBuilds,
     onError: (error) => showRefusal(error)
@@ -717,7 +712,7 @@ export function BuildsClient({
   const assembleUnitMutation = useMutation({
     mutationFn: async (input: { buildId: string; unitIndex: number }) => {
       const result = await assembleBuildUnitAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new BuildRefusal(result.error, result.errorDetails);
+      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
     },
     onSuccess: invalidateBuilds,
     onError: (error) => showRefusal(error)
@@ -742,6 +737,7 @@ export function BuildsClient({
     setFormDesignId("");
     setFormRevisionId("");
     setFormTargetQuantity("1");
+    setFormParameterValues({});
     setFormOutputLocationId("");
     setFormErrors({});
     setFormKey((k) => k + 1);
@@ -749,10 +745,11 @@ export function BuildsClient({
   }, []);
 
   const openCreateDialogPrefilled = useCallback(
-    (prefill: { designId: string; revisionId: string; targetQuantity: number }) => {
+    (prefill: SubBuildPrefill) => {
       setFormDesignId(prefill.designId);
       setFormRevisionId(prefill.revisionId);
       setFormTargetQuantity(String(prefill.targetQuantity));
+      setFormParameterValues(typedFromShown(prefill.parameterValues));
       const design = createOptions?.designs.find((d) => d.id === prefill.designId) ?? null;
       setFormOutputLocationId(
         design
@@ -772,8 +769,11 @@ export function BuildsClient({
 
   const selectedFormDesign = createOptions?.designs.find((d) => d.id === formDesignId) ?? null;
 
+  const formParameters = selectedFormDesign?.parameters ?? [];
+
   function handleDesignChange(designId: string) {
     setFormDesignId(designId);
+    setFormParameterValues({});
     setFormErrors((prev) => ({ ...prev, design: "", revision: "" }));
     const design = createOptions?.designs.find((d) => d.id === designId) ?? null;
     // Auto-select the latest revision (revisions are ordered newest-first).
@@ -799,14 +799,17 @@ export function BuildsClient({
     const target = Number(formTargetQuantity);
     if (!Number.isInteger(target) || target < 1) errors.targetQuantity = copy.targetQuantityRequired;
     if (!formOutputLocationId) errors.outputLocation = copy.outputLocationRequired;
-    if (Object.keys(errors).length > 0) {
+    const { values: parameterValues, refused } = readTypedValues(formParameters, formParameterValues);
+    // What is wrong with a value already stands over its field.
+    if (Object.keys(errors).length > 0 || Object.keys(refused).length > 0) {
       setFormErrors(errors);
       return;
     }
     createMutation.mutate({
       designRevisionId: formRevisionId,
       targetQuantity: target,
-      outputLocationId: formOutputLocationId || null
+      outputLocationId: formOutputLocationId || null,
+      parameterValues
     });
   }
 
@@ -817,8 +820,14 @@ export function BuildsClient({
       columnHelper.accessor("designName", {
         id: "design",
         header: copy.design,
-        cell: ({ getValue }) => (
-          <span className="font-medium text-[var(--color-text-primary)]">{getValue()}</span>
+        cell: ({ row, getValue }) => (
+          <span className="font-medium text-[var(--color-text-primary)]">
+            {getValue()}
+            {/* No column of its own, which would stay empty wherever no design has parameters. */}
+            {row.original.parameterValues.length > 0 ? (
+              <span className="ml-2 font-normal text-[var(--color-text-muted)]">{row.original.parameterValues.join(", ")}</span>
+            ) : null}
+          </span>
         )
       }),
       columnHelper.accessor((row) => `v${row.revisionNumber}`, {
@@ -1134,6 +1143,12 @@ export function BuildsClient({
                   }}
                 />
               </div>
+              <ParameterValueFields
+                idPrefix="build-parameter"
+                parameters={formParameters}
+                typed={formParameterValues}
+                onChange={setFormParameterValues}
+              />
               <div className="grid gap-1">
                 <LabelWithError htmlFor="build-output-location-button" error={formErrors.outputLocation}>
                   {copy.outputLocation}
@@ -1160,6 +1175,8 @@ export function BuildsClient({
                 workspaceSlug={workspaceSlug}
                 revisionId={formRevisionId || null}
                 targetQuantity={Math.max(1, Number.parseInt(formTargetQuantity, 10) || 1)}
+                parameters={formParameters}
+                parameterValues={formParameterValues}
                 onOpen={() => setShortageModalOpen(true)}
               />
             </div>
@@ -1174,6 +1191,8 @@ export function BuildsClient({
         workspaceSlug={workspaceSlug}
         revisionId={formRevisionId || null}
         targetQuantity={Math.max(1, Number.parseInt(formTargetQuantity, 10) || 1)}
+        parameters={formParameters}
+        parameterValues={formParameterValues}
         canWriteShoppingLists={canWriteShoppingLists}
         onToast={(msg) => pushToast(msg)}
       />
@@ -1195,7 +1214,7 @@ type BuildAllocationsInput = {
 
 type BuildDetailPanelProps = {
   /** What the panel names before the whole build has come. */
-  build: Pick<BuildSummary, "designName" | "revisionNumber" | "state">;
+  build: Pick<BuildSummary, "designName" | "parameterValues" | "revisionNumber" | "state">;
   /** A build action's request is running: its buttons are disabled until it settles. */
   actionPending: boolean;
   canWrite: boolean;
@@ -1216,7 +1235,7 @@ type BuildDetailPanelProps = {
   onClosePanel: () => void;
   onDelete: (buildId: string) => void;
   onToast: (msg: string) => void;
-  onCreateSubBuild?: (prefill: { designId: string; revisionId: string; targetQuantity: number }) => void;
+  onCreateSubBuild?: (prefill: SubBuildPrefill) => void;
 };
 
 const actionButtonClass =
@@ -1315,7 +1334,7 @@ export function BuildDetailPanel({
         {copy.states[namedBuild.state] ?? namedBuild.state}
       </span>
     ),
-    subtitle: `v${namedBuild.revisionNumber}`,
+    subtitle: [`v${namedBuild.revisionNumber}`, namedBuild.parameterValues.join(", ")].filter(Boolean).join(" · "),
     title: namedBuild.designName,
     workspaceSlug,
     onClose: onClosePanel

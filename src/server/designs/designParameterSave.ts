@@ -18,7 +18,7 @@ import { numericArray } from "@/server/db/numericArray";
 
 /** Saving a design's parameters (#826), with what hangs on them: formulas and variants (#827). */
 
-function readParameter(input: DesignParameterInput): Omit<DesignParameterRow, "id"> {
+export function readParameter(input: DesignParameterInput): Omit<DesignParameterRow, "id"> {
   const symbol = input.symbol.trim();
   if (!isParameterSymbol(symbol)) throw new DesignRuleError("invalid-parameter-symbol", { symbol });
   const name = input.name.trim();

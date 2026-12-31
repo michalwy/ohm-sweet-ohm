@@ -12,6 +12,7 @@ import { formatConditionSplit, STOCK_CONDITION_LABELS } from "@/app/stock-condit
 import { StockConditionSelect } from "@/app/stock-condition-select";
 import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 import type { StockCondition } from "@/lib/stockConditions";
+import { describeBuild } from "@/lib/designParameterValues";
 import type { PartBuildAllocationItem, PartProductionBuildItem } from "@/server/builds/builds";
 import type { getPartBalancesForWorkspace } from "@/server/inventory/entryActions";
 import type { AttributeListItem } from "@/server/parts/attributeMutations";
@@ -546,7 +547,7 @@ function PartBuildsTab({
                   <td className="px-3 py-2 align-middle">
                     <BuildLink
                       buildId={entry.buildId}
-                      label={`${entry.designName} r${entry.revisionNumber} ×${entry.targetQuantity}`}
+                      label={describeBuild(entry)}
                     />
                   </td>
                   <td className="px-3 py-2 align-middle">

@@ -104,6 +104,8 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     },
     getPartBuildAllocationsForWorkspace: { tool: "get_part_build_allocations" },
     getPartProductionBuildsForWorkspace: { tool: "get_part_production_builds" },
+    // The same for the parts of all the variants of a design (#828).
+    getDesignProductionBuildsForWorkspace: { tool: "get_part_production_builds" },
     getBuildDetailAction: { tool: "get_build" },
     getBuildCreateOptionsAction: { tool: "get_build_create_options" },
     createBuildAction: { tool: "create_build" },
@@ -140,6 +142,9 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     getNextDesignCatalogNumberAction: {
       excluded: `UI-only helper: the "next number" preview of the design dialog (${UI_HELPER}).`
     },
+    // The app's design dialog (#828); the tools create and update a design with all its parameters.
+    saveDesignAction: { tool: "update_design" },
+    createDesignVariantAction: { tool: "create_design_variant" },
     createDesignAction: { tool: "create_design" },
     updateDesignAction: { tool: "update_design" },
     deleteDesignAction: { tool: "delete_design" },

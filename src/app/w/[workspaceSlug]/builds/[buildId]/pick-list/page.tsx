@@ -76,6 +76,12 @@ export default async function BuildPickListPage({ params }: PickListPageProps) {
             <dt className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">State</dt>
             <dd>{stateLabels[pickList.state]}</dd>
           </div>
+          {pickList.parameterValues.length > 0 ? (
+            <div>
+              <dt className="text-xs uppercase tracking-wide text-[var(--color-text-muted)]">Values</dt>
+              <dd>{pickList.parameterValues.join(", ")}</dd>
+            </div>
+          ) : null}
         </dl>
         <p className="mt-2 text-xs text-[var(--color-text-muted)]">Generated {generatedAt}</p>
       </header>

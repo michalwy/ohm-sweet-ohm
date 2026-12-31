@@ -639,21 +639,39 @@ export type PartProductionBuildItem = {
 };
 
 export async function getPartProductionBuilds({
-  userId,
-  workspaceId,
-  partId
+  partId,
+  ...scope
 }: {
   userId: string;
   workspaceId: string;
   partId: string;
 }): Promise<PartProductionBuildItem[]> {
+  return readProductionBuilds(scope, makesPart([partId]));
+}
+
+/** The builds in production of any variant of a design (#828). */
+export async function getDesignProductionBuilds({
+  designId,
+  ...scope
+}: {
+  userId: string;
+  workspaceId: string;
+  designId: string;
+}): Promise<PartProductionBuildItem[]> {
+  return readProductionBuilds(scope, { designRevision: { designId } });
+}
+
+async function readProductionBuilds(
+  { userId, workspaceId }: { userId: string; workspaceId: string },
+  which: Prisma.BuildWhereInput
+): Promise<PartProductionBuildItem[]> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
 
   const rows = await workspaceDb(workspaceId).build.findMany({
     where: {
       workspaceId,
       state: { in: ["STARTED", "IN_PROGRESS"] },
-      ...makesPart([partId])
+      ...which
     },
     select: {
       id: true,

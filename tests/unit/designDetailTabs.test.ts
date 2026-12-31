@@ -26,7 +26,7 @@ const input: DesignDetailTabsInput = {
   copy: keysAsCopy<DesignDetailTabsCopy>(["buildStates", "lifecycleBadgeLabels", "lifecycleStatusLabels"]),
   workspaceSlug: "bench",
   design,
-  detail: loaded({ ...design, revisions } as unknown as NonNullable<DesignDetailTabsInput["detail"]["data"]>),
+  detail: loaded({ ...design, parameters: [], variants: [], revisions } as unknown as NonNullable<DesignDetailTabsInput["detail"]["data"]>),
   revision: revisions[1] ?? null,
   onSelectRevision: () => {},
   lineItems: loaded([
@@ -57,6 +57,9 @@ const input: DesignDetailTabsInput = {
   canWriteShoppingLists: true,
   shortageTargetQuantity: 12,
   onShortageTargetQuantityChange: () => {},
+  shortageParameterValues: {},
+  onShortageParameterValuesChange: () => {},
+  onAddVariant: () => {},
   onAddRevision: () => {},
   onEditRevision: () => {},
   onToast: () => {}
@@ -124,6 +127,58 @@ describe("getDesignDetailTabs", () => {
 
   test("Shortage: the target quantity", () => {
     assert.match(tabHtml("shortage"), /value="12"/);
+  });
+
+  describe("a design with parameters (#828)", () => {
+    const parameters = [
+      { id: "p-1", name: "Length", symbol: "L", unit: "m", defaultValue: "1", minValue: "0.1", maxValue: "10", allowedValues: [] },
+      { id: "p-2", name: "Wires", symbol: "N", unit: null, defaultValue: "2", minValue: null, maxValue: null, allowedValues: ["2", "3"] }
+    ];
+    const variants = [
+      { outputPart: { id: "part-9", catalogNumber: "DESIGN-0001", currentStock: "4" }, parameterValues: ["L=1", "N=2"] },
+      { outputPart: { id: "part-10", catalogNumber: "DESIGN-0001 L=2 N=2", currentStock: "0" }, parameterValues: ["L=2", "N=2"] }
+    ];
+    const line = input.lineItems.data![0]!;
+    const withParameters: Partial<DesignDetailTabsInput> = {
+      detail: loaded({ ...design, parameters, variants, revisions }),
+      lineItems: loaded([
+        { ...line, id: "line-1", quantity: 1, quantityPerDesignator: "L + 0.02" },
+        { ...line, id: "line-2", quantity: 2, quantityPerDesignator: "L - 5" }
+      ])
+    };
+
+    test("Variants: the parameters, and each set of values with its part and stock", () => {
+      assert.deepEqual(
+        tabs(withParameters).map(({ id, count }) => [id, count]),
+        [["bom", 2], ["revisions", 2], ["variants", 2], ["builds", 1], ["shortage", undefined]]
+      );
+      const html = tabHtml("variants", withParameters);
+      assert.match(html, /Length L \(m\) = 1 \[0\.1–10\]; Wires N = 2 \[2, 3\]/);
+      assert.match(html, /L=1, N=2.*DESIGN-0001.*>4<.*L=2, N=2.*DESIGN-0001 L=2 N=2.*>0</);
+      assert.match(html, /<button[^>]*>addVariant</);
+      assert.doesNotMatch(tabHtml("variants", { ...withParameters, canWrite: false }), /addVariant/);
+    });
+
+    test("BOM: a formula with its result at the defaults, or why it has none", () => {
+      const html = tabHtml("bom", withParameters);
+      assert.match(html, /formulasAtDefaults/);
+      assert.match(html, /1 × \(L \+ 0\.02\) = 1\.02/);
+      assert.match(html, /2 × \(L - 5\)<[^]*formulaNegative/);
+    });
+
+    test("Shortage: a field for each, at its default or as it was typed; what it does not take is said", () => {
+      const html = tabHtml("shortage", withParameters);
+      assert.match(html, /Length L \(m\)<input[^>]*id="shortage-L"[^>]*value="1"/);
+      assert.match(html, /<select[^>]*id="shortage-N".*<option value="2" selected="">2<\/option><option value="3">3/);
+      const refused = tabHtml("shortage", { ...withParameters, shortageParameterValues: { L: "20" } });
+      assert.match(refused, /<input[^>]*aria-invalid="true"[^>]*value="20"/);
+      assert.match(refused, /L goes from 0\.1 to 10\./);
+    });
+  });
+
+  test("without parameters nothing of them is shown (#828)", () => {
+    assert.doesNotMatch(tabHtml("bom"), /formula/);
+    assert.doesNotMatch(tabHtml("shortage"), /shortage-/);
   });
 
   test("loading, a failure and nothing to show are told apart", () => {

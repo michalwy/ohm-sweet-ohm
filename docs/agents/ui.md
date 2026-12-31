@@ -150,7 +150,7 @@ Both go through `useInlineSave` (`src/app/use-inline-save.ts`) and the same call
 
 ## A record with its lines
 
-The large dialog is shared code, used by purchase orders (#805), shopping lists (#808) and BOMs (#809). **A record adds its fields and
+The large dialog is shared code, used by purchase orders (#805), shopping lists (#808), BOMs (#809) and designs (#828). **A record adds its fields and
 its rules, never a frame of its own**: extend the shared files when one is missing something.
 
 - **`src/app/record-edit-dialog.tsx`**: `RecordEditDialog` is the frame. The header fields and the footer stay,
@@ -193,6 +193,17 @@ while the line is as it was saved.
 
 For BOMs they are `bomForm.ts`, `bom-dialog.tsx`, `bom-problems.ts` and `saveBom` (#809). What a line is matched by
 (`bom-spec-editor.tsx`) is one field, `spec`, because its category, pinned part and matchers only mean something together.
+
+For designs they are `designForm.ts`, `design-dialog.tsx`, `design-problems.ts` and `saveDesign` (#828); the lines are the
+design's parameters.
+
+## The values of a design's parameters
+
+Wherever a design is built or analyzed, its parameters have a field each (#828, ADR 0055): `ParameterValueFields` in a
+dialog, `ParameterValueBar` over a table (`src/app/parameter-value-fields.tsx`). Both render nothing for a design without
+parameters. What is typed is kept by the page and read by `readTypedValues` (`src/lib/designParameterValues.ts`), which
+gives the values to send, or what is wrong with them **before** anything is sent; `src/app/parameter-problems.ts` puts
+the server's refusals, with the same codes, into words. A build is named with its values by `describeBuild`.
 
 ## Never `autoFocus` inside a dialog
 

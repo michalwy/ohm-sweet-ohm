@@ -24,11 +24,12 @@ Use **Configure list** to choose which columns are visible; you can also reorder
 
 ### Creating a Design
 
-1. Click **New design**.
+1. Click **New design**. A large window opens.
 2. Enter a name (required).
 3. Optionally enter a description.
 4. The **Output part catalog number** field is pre-filled with a suggested identifier (for example, `DESIGN-0001`). You can change it before saving.
-5. Click **Create design**.
+5. Optionally add [parameters](#parameters).
+6. Click **Create design**.
 
 On creation:
 - The output part is created automatically under a workspace-internal manufacturer. This manufacturer is hidden from the Organizations list and the part form.
@@ -36,9 +37,14 @@ On creation:
 
 ### Editing a Design
 
-Click **Edit** in a design's row, or **Edit design** in its details panel, to change its name and description. The output
-part catalog number is shown but cannot be changed after creation. Its bill of materials has a
-[window of its own](#editing-a-bill-of-materials).
+Click **Edit** in a design's row, or **Edit design** in its details panel, to change its name, its description and its
+[parameters](#parameters) in one window. The output part catalog number is shown but cannot be changed after creation. Its
+bill of materials has a [window of its own](#editing-a-bill-of-materials).
+
+**Save design** saves everything you changed, or nothing when one thing cannot be saved; the reason then stands at the
+field or under the parameter it is about. The window works like that of an order; see
+[Editing An Order](purchasing.md#editing-an-order) for moving with the keyboard, removing with **Keep**, and what happens
+when somebody else changed the design meanwhile.
 
 ### Parameters
 
@@ -51,9 +57,14 @@ They belong to the design, so every revision has the same ones. Each has:
 - a **default value**;
 - optionally the values it may have: a lowest and a highest one, or a list.
 
-A parameter that a formula of any revision uses cannot be removed, and its symbol cannot change, until no formula uses it.
+Parameters are the table in the window that [edits a design](#editing-a-design). **Add parameter** adds a row. Give the
+range in **Minimum** and **Maximum**, either of them alone if you like, or write the values into **Or a list of values**,
+with commas or spaces between them (`0.3, 0.5, 1`). The default value has to be one of the values allowed.
 
-For now parameters are set and read through the [API and MCP](api-and-mcp.md); the app has no screen for them yet.
+A parameter that a formula of any revision uses cannot be removed, and its symbol cannot change, until no formula uses it.
+The window names the BOM line and the revision that stand in the way.
+
+A design without parameters shows nothing about them, except in that window.
 
 ### Variants
 
@@ -65,12 +76,13 @@ part when the variant is made, and are yours to change afterwards.
 - **The design's own part is the variant of the default values** it had when it got its parameters, and keeps its catalog
   number. A design with stock that gets a parameter keeps that part with everything on it, and a build with the default
   values adds to it.
-- A variant is made by its first [build](builds.md#values-of-a-designs-parameters), or before it is ever built through the API
-  and MCP. Values that are equal are one variant: `2` and `2.0` are the same.
+- A variant is made by its first [build](builds.md#values-of-a-designs-parameters), or before it is ever built with **Add
+  variant** on the design's **Variants** tab. Values that are equal are one variant: `2` and `2.0` are the same.
 - **To use a variant in another design**, pin a BOM line to its part. When that part is short, the shortage analysis
   works out what a variant with those values needs, and stock of the design's other variants does not cover it.
 - A variant keeps its values when a default changes. A parameter added later gives every variant there is its default;
-  the catalog numbers they have stay as they are. A parameter that two variants differ in cannot be removed.
+  the catalog numbers they have stay as they are. A parameter that two variants differ in cannot be removed; the window
+  that edits the design names their parts.
 - A variant you do not need is archived like any part.
 - Deleting a design deletes the parts of its variants too. It is refused while any of them has stock or a history.
 
@@ -80,7 +92,9 @@ Click a design row to open its [details panel](index.md#the-details-panel) under
 
 - **BOM** — the [bill of materials](#bill-of-materials) of the selected revision.
 - **Revisions** — the design's description, the catalog number of its **output part**, and its revisions.
-- **Builds** — each Started or In Progress build currently producing this design's output part: build reference (design name, revision, target quantity; click to open that build), state, and the quantity in production. Requires Builds read access.
+- **Variants** — only for a design with [parameters](#parameters): what its parameters are, and each [variant](#variants) with
+  its values, its part and the part's stock. **Add variant** makes one before it is ever built.
+- **Builds** — each Started or In Progress build currently producing this design's output part or that of any of its variants: build reference (design name, the values it is built with, revision, target quantity; click to open that build), state, and the quantity in production. Requires Builds read access.
 - **Shortage** — the [shortage analysis](#shortage-analysis) of the selected revision.
 
 The **BOM** and **Shortage** tabs are of one revision, the same on both. **Revision** at the top of each names it and
@@ -146,7 +160,9 @@ match count, the shortage analysis and the build's candidates.
 #### A Quantity as a Formula
 
 In a design with [parameters](#parameters) the quantity per designator can be a **formula**. A cord whose cable is 2 cm
-longer than the cord itself takes `L + 0.02`, and the BOM shows it as `1 × (L + 0.02)`. A formula has:
+longer than the cord itself takes `L + 0.02`. Type it into **Qty per designator** of the
+[window that edits the BOM](#editing-a-bill-of-materials). Beside it stands at once what the line needs at the parameters'
+default values, and the BOM table shows the same: `1 × (L + 0.02) = 1.02`. A formula has:
 
 - numbers, with a decimal point;
 - the design's parameters, by symbol;
@@ -155,10 +171,12 @@ longer than the cord itself takes `L + 0.02`, and the BOM shows it as `1 × (L +
 
 A result of **0 leaves the line out**. A formula that cannot be read, or that uses a parameter the design does not have, is not
 saved. A result below zero, a division by zero, and a fraction of a pinned part that is not divisible depend on the
-values, so they are reported when the formula is worked out, with the line they are in. The match count of a line and its
-preview take the default values.
+values, so they are reported when the formula is worked out, with the line they are in. When the default values lead below zero
+or divide by zero, the window and the BOM table say so at once, but the formula can be saved: other values may be fine. The match
+count of a line and its preview take the default values.
 
 A [build](builds.md#values-of-a-designs-parameters) works the formulas out when it is created and keeps the quantities.
+
 ### Attribute Matchers
 
 Instead of pointing at a part, a line item holds a set of **attribute matchers**. Each
@@ -216,10 +234,10 @@ The **Shortage** tab of the details panel shows the shortage analysis of the
 selected revision. Enter a **target quantity** (how many units you intend to build) and the
 analysis reports what cannot be fulfilled from current stock.
 
-For a design with [parameters](#parameters) the **Shortage** tab takes their default values. Through the API and MCP you
-can give others; a value outside a parameter's range or list is refused. For a build that exists the analysis takes the
-values the build has. A design used inside another one is worked out for the values of the [variant](#variants) that the
-line takes.
+For a design with [parameters](#parameters) there is a field for each of them beside the target quantity, filled in with its
+default value. Change one and the analysis follows; a value outside the parameter's range or list is refused, and the field
+says why. For a build that exists the analysis takes the values the build has. A design used inside another one is worked
+out for the values of the [variant](#variants) that the line takes, and named with them, such as "via Cord L=2".
 
 - **Available** means only what is physically on hand and not held by another build: a part's
   current stock minus what other builds hold of it — the reservations of started builds and the

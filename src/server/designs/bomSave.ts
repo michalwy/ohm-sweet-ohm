@@ -18,6 +18,7 @@ import {
 } from "@/server/designs/bomLineItems";
 import type { MatcherOperator } from "@/server/designs/bomMatcherEvaluation";
 import { defaultParameterValues, lockParametersOfRevision } from "@/server/designs/designParameters";
+import { ruleDetails } from "@/server/designs/designRuleError";
 import { lineQuantitySelect, readLineQuantity, showLineQuantity } from "@/server/designs/lineQuantities";
 import { lockPartsInIdOrder } from "@/server/inventory/partLocks";
 import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
@@ -197,7 +198,7 @@ type SavePlan = ReturnType<typeof planSave>;
 
 /** Reads and judges everything that was sent against the BOM as it is. */
 function planSave(input: SaveBomInput, state: BomState) {
-  const refusals = new SaveRefusals<On>();
+  const refusals = new SaveRefusals<On>((error) => ruleDetails(error).errorDetails);
   const { added = [], changed = [], removed = [] } = input.lines ?? {};
   const taken = new Set<string>();
   const find = <Named extends { id: string }>(list: "changed" | "removed", named: Named[]) =>

@@ -47,7 +47,8 @@ and **Start** while it is allocating, **Receive finished units** once it is star
 
 1. Open **Builds** and choose **New build**.
 2. Pick a **design** and one of its **revisions**.
-3. Enter the **target quantity** — how many units of the design you intend to produce.
+3. Enter the **target quantity** — how many units of the design you intend to produce. A design with
+   [parameters](#values-of-a-designs-parameters) also has a field for each of them.
 4. Choose an **output location** — where the finished output part will be received on completion.
    This is required; a build cannot be created without one. It is pre-filled with the output part's
    default location, or, when the part has none, the
@@ -71,8 +72,8 @@ its details panel. There the build's own allocations count as available to it, w
 (allocated or reserved) does not, and the analysis names those builds. For any shortage line sourced by a sub-assembly, a **Create build** button appears next to
 the sub-design name in the shortage modal. Clicking it closes the modal and opens the build
 creation dialog pre-filled with the sub-design's latest revision and the unmet quantity as the
-target quantity; the output location is pre-filled as above, otherwise you still need to choose
-one before creating. From then on the analysis shows those units as incoming, and lists under
+target quantity, and, when a [variant](designs.md#variants) is short, with that variant's values; the output
+location is pre-filled as above, otherwise you still need to choose one before creating. From then on the analysis shows those units as incoming, and lists under
 **To acquire** what the new build is itself missing. The resulting
 sub-build is independent — no parent/child link is stored.
 
@@ -88,16 +89,16 @@ suggestion, so a second build planned on the same parts starts without them.
 ### Values Of A Design's Parameters
 
 A build of a design with [parameters](designs.md#parameters) is for **one set of values**, such as `L=2`, given when it is
-created and fixed from then on. A parameter without a value takes its default. The formulas of the BOM are worked out for
+created and fixed from then on. **New build** has a field for each parameter, filled in with its default, and its shortage
+preview follows them. The formulas of the BOM are worked out for
 these values and **frozen** with the build: a later change of a formula or a default does not touch it. A line that comes to 0
 is not in the build, nor does it count towards the largest build allowed. A value that a parameter does not allow, and a formula without a usable result, are refused, and no
 build is created.
 
 The build produces the output part of [these values](designs.md#variants), its **variant**, made with the first build
 that needs it. So stock, planned and in production quantities and the cost per unit are those of cords of that length alone. A
-build shows its output part, whose catalog number names the values (`CORD-0001 L=2`).
-
-For now values are given through the [API and MCP](api-and-mcp.md); a build created in the app takes the defaults.
+build shows its values behind the design's name in the list, under its name in the details panel, and on both printouts.
+Its output part's catalog number names them too (`CORD-0001 L=2`).
 
 ## Build states
 

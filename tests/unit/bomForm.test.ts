@@ -3,12 +3,13 @@ import { describe, test } from "node:test";
 
 import { keysAsCopy } from "./renderDetailTab";
 
-import { describeBomProblem, type BomProblemCopy } from "@/app/bom-problems";
+import { describeBomProblem, describeFormulaProblem, type BomProblemCopy } from "@/app/bom-problems";
 import {
   addBomLine,
   addMatcher,
   countDesignators,
   describeQuantity,
+  formulaAtDefaults,
   isMatchCountCurrent,
   matcherField,
   openBomForm,
@@ -50,7 +51,7 @@ const line = (id: string, change: Partial<BomLineItemSummary> = {}): BomLineItem
   ...change
 });
 const wire = line("b", { designators: "W1", quantityPerDesignator: "0.5", category: null, matchers: [], pinnedPart: pinned("wire") });
-const bom: BomRecord = { revision: { id: "rev-1", notes: "USB-C" }, lines: [line("a"), wire] };
+const bom: BomRecord = { revision: { id: "rev-1", notes: "USB-C" }, parameters: [], lines: [line("a"), wire] };
 const seen = {
   designators: "R1-R4",
   quantityPerDesignator: "1",
@@ -166,28 +167,66 @@ test("how much of its part a line takes for one unit", () => {
   assert.equal(countDesignators("R1, R1"), null);
 });
 
+const length = { id: "p-1", name: "Length", symbol: "L", unit: "m", defaultValue: "1", minValue: "0.1", maxValue: null, allowedValues: [] };
+const wires = { ...length, id: "p-2", name: "Wires", symbol: "N", unit: null, defaultValue: "2", minValue: null };
+
 test("a formula stays as it was written, is never a number, and only one that can be read is saved (#826)", () => {
   const formula = "ceil(L / 0.5) + 1";
-  const stored = { ...bom, lines: [line("a", { quantityPerDesignator: formula })] };
+  const stored = { ...bom, parameters: [length], lines: [line("a", { quantityPerDesignator: formula })] };
   // Another field of the line is changed: the formula is not among what is sent.
   const { input, problems } = readBomForm(setLineField(openBomForm(stored), "a", "notes", "red"));
   assert.deepEqual(problems, []);
   assert.deepEqual(input.lines.changed, [{ id: "a", seen: { ...seen, quantityPerDesignator: formula }, set: { notes: "red" } }]);
 
-  const type = (typed: string) => readBomForm(setLineField(open(), "a", "quantityPerDesignator", typed));
+  const type = (typed: string) => readBomForm(setLineField(openBomForm({ ...bom, parameters: [length] }), "a", "quantityPerDesignator", typed));
   assert.deepEqual(type(" L + 0.02 ").input.lines.changed, [{ id: "a", seen, set: { quantityPerDesignator: "L + 0.02" } }]);
   for (const typed of ["L +", "0,3 + L", "min(L, 2)", "0", "-1"]) {
     assert.deepEqual(type(typed).problems.map(({ code }) => code), ["invalid-quantity-per-designator"], typed);
   }
 
   assert.equal(quantityPerUnit(openBomForm(stored).lines[0]!), null);
-  assert.equal(describeQuantity(4, formula), `4 × (${formula})`);
-  assert.equal(describeQuantity(4, "0.5"), "4 × 0.5");
+  assert.equal(describeQuantity(4, formula, [length]), `4 × (${formula}) = 12`);
+  assert.equal(describeQuantity(4, formula, []), `4 × (${formula})`);
+  assert.equal(describeQuantity(4, "0.5", [length]), "4 × 0.5");
+});
+
+test("what a formula comes to at the default values, or why to nothing (#828)", () => {
+  const work = (typed: string) => formulaAtDefaults(typed, [length, wires]);
+  assert.deepEqual(work("L + 0.02"), { quantity: "1.02", values: "L=1" });
+  assert.deepEqual(work("N * L / 3"), { quantity: "0.666666667", values: "L=1, N=2" });
+  assert.deepEqual(work("ceil(3 / 2)"), { quantity: "2", values: "" });
+  assert.deepEqual(work("N - 2"), { quantity: "0", values: "N=2" });
+  assert.deepEqual(work("L - 3"), { code: "formula-result-negative" });
+  assert.deepEqual(work("1 / (L - 1)"), { code: "formula-division-by-zero" });
+  assert.deepEqual(work("L + x"), { code: "formula-symbol-unknown", details: { symbol: "x" } });
+  assert.deepEqual(work("L +"), { code: "invalid-quantity-per-designator" });
+  for (const number of ["", " ", "2", "0", "-1"]) assert.equal(work(number), null, number);
+});
+
+test("a formula with a parameter that the design does not have is not sent; one without a result at the defaults is", () => {
+  const type = (typed: string) =>
+    readBomForm(setLineField(openBomForm({ ...bom, parameters: [length] }), "a", "quantityPerDesignator", typed));
+  const [problem] = type("L * N").problems;
+  assert.deepEqual(problem, {
+    line: "a",
+    fields: ["quantityPerDesignator"],
+    code: "formula-symbol-unknown",
+    details: { symbol: "N" }
+  });
+  const copy = { ...keysAsCopy<BomProblemCopy>(), formulaSymbolUnknown: "No parameter {symbol}.", quantityPerDesignatorInvalid: "Enter one." };
+  assert.equal(describeBomProblem(problem!, { copy, form: null, getErrorMessage: (code) => code }), "No parameter N.");
+  // The list of matching parts does not know which one it is.
+  assert.equal(describeFormulaProblem({ code: "formula-symbol-unknown" }, copy), "Enter one.");
+
+  const { input, problems } = type("L - 5");
+  assert.deepEqual(problems, []);
+  assert.deepEqual(input.lines.changed[0]?.set, { quantityPerDesignator: "L - 5" });
 });
 
 describe("somebody else changed the BOM meanwhile", () => {
   const theirs: BomRecord = {
     revision: { id: "rev-1", notes: "theirs" },
+    parameters: [],
     lines: [line("a", { designators: "R1-R9", matchers: [{ ...resistance, displayValue: "22 kΩ" }] }), line("c")]
   };
   function typed() {

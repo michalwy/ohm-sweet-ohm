@@ -1,6 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 
 import type { BomDialogCopy } from "@/app/bom-dialog";
+import type { FormulaCopy } from "@/app/bom-problems";
+import type { DesignDialogCopy } from "@/app/design-dialog";
 import { DesignsClient } from "@/app/designs-client";
 import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { requestFailedText } from "@/app/request-failed-copy";
@@ -20,8 +22,58 @@ const specCopy = {
   pinnedPartArchived: "Archived part: matches nothing"
 };
 
+const formulaCopy: FormulaCopy = {
+  quantityPerDesignatorInvalid: "Enter a number greater than zero, or a formula such as L + 0.02 or ceil(L / 0.5).",
+  formulaSymbolUnknown: "This design has no parameter {symbol}.",
+  formulaNegative: "Less than zero at the default values.",
+  formulaDividesByZero: "Divides by zero at the default values.",
+  formulaTooLarge: "Too large a number at the default values."
+};
+
+const designDialogCopy: DesignDialogCopy = {
+  newTitle: "New design",
+  editTitle: "Edit {design}",
+  create: "Create design",
+  save: "Save design",
+  close: "Close",
+  loadError: "Failed to load the design.",
+  name: "Name",
+  namePlaceholder: "USB Hub v2",
+  description: "Description",
+  descriptionPlaceholder: "Optional description",
+  catalogNumber: "Output part catalog number",
+  catalogNumberPlaceholder: "DESIGN-0001",
+  outputPart: "Output part",
+  parameters: "Parameters",
+  parametersHint: "Numbers that change from one build to the next, such as the length of a cable. BOM formulas use their symbols.",
+  noParameters: "No parameters. Every unit of this design is the same.",
+  addParameter: "Add parameter",
+  removeParameter: "Remove parameter",
+  newParameter: "new parameter",
+  parameterFields: {
+    name: "Name",
+    symbol: "Symbol",
+    unit: "Unit",
+    defaultValue: "Default",
+    minValue: "Minimum",
+    maxValue: "Maximum",
+    allowedValues: "Or a list of values"
+  },
+  anyValue: "any",
+  // Why something was refused
+  parameterNameRequired: "Enter a name.",
+  parameterSymbolInvalid: "A symbol starts with a letter, then letters, digits or _, at most 20 characters, and is not ceil.",
+  parameterSymbolTwice: "Another parameter has this symbol.",
+  parameterNotANumber: "Enter a number, for example 1.5.",
+  parameterLimitsInvalid: "Give a range, its minimum not above its maximum, or a list of values, not both.",
+  parameterInUse: "The formula of {designators} in revision {revision} uses it. Change that formula first.",
+  parameterHasVariants: "It tells variants apart, such as {parts}, so it cannot be removed.",
+  designGone: "This design was deleted while you were editing."
+};
+
 const bomDialogCopy: BomDialogCopy = {
   ...specCopy,
+  ...formulaCopy,
   title: "Edit BOM: {design} v{revision}",
   save: "Save BOM",
   close: "Close",
@@ -41,6 +93,8 @@ const bomDialogCopy: BomDialogCopy = {
   matchedBy: "Matched by",
   matches: "Matches",
   lineNotes: "Notes",
+  formulaResult: "= {quantity} at {values}",
+  formulaLeavesOut: "= 0 at {values}: not in such a build",
   // What a line is matched by
   category: "Category (optional)",
   noCategory: "Any category",
@@ -75,8 +129,6 @@ const bomDialogCopy: BomDialogCopy = {
   tooManyDesignators: `A line can have at most ${MAX_DESIGNATORS_PER_LINE.toLocaleString("en")} designators. Split it into several lines.`,
   rangeInvalid: "A range goes from a lower to a higher number of the same letters, for example R5-R10.",
   designatorTwice: "A designator is in this line twice.",
-  quantityPerDesignatorInvalid: "Enter a number greater than zero, or a formula such as L + 0.02 or ceil(L / 0.5).",
-  formulaSymbolUnknown: "The formula uses a parameter that this design does not have.",
   fractionNeedsDivisible: "The pinned part is not divisible: enter a whole number.",
   categoryGone: "This category is no longer in the workspace.",
   pinnedPartGone: "This part is no longer in the workspace.",
@@ -91,17 +143,19 @@ const bomDialogCopy: BomDialogCopy = {
 
 const copy = {
   bom: bomDialogCopy,
+  design: designDialogCopy,
+  variant: {
+    title: "Add variant",
+    hint: "Its part is made now, before the first build, so that another design's BOM line can be pinned to it.",
+    create: "Add variant",
+    close: "Close"
+  },
+  ...formulaCopy,
   configureList: "Configure list",
   visibleColumns: "Visible columns",
   newDesign: "New design",
-  newDesignTitle: "New design",
-  editDesignTitle: "Edit design",
   name: "Name",
-  namePlaceholder: "USB Hub v2",
   description: "Description",
-  descriptionPlaceholder: "Optional description",
-  catalogNumber: "Output part catalog number",
-  catalogNumberPlaceholder: "DESIGN-0001",
   outputPart: "Output part",
   revisions: "Revisions",
   latestRevision: "Latest",
@@ -114,8 +168,6 @@ const copy = {
   cancelDelete: "Cancel",
   confirmDelete: "Delete",
   deleteConfirmationBody: "This will delete the design and its output part. This cannot be undone.",
-  createDesign: "Create design",
-  saveChanges: "Save changes",
   noDesigns: "No designs yet",
   noDesignsBody: "Designs will appear here once created.",
   loadingDesigns: "Loading designs...",
@@ -140,6 +192,15 @@ const copy = {
   buildsTab: "Builds",
   noProductionBuilds: "No builds of this design are in production.",
   shortageTab: "Shortage",
+  parameters: "Parameters",
+  variantsTab: "Variants",
+  addVariant: "Add variant",
+  variantValues: "Values",
+  variantPart: "Part",
+  variantStock: "Stock",
+  variantAddedToast: "Variant added: {part}",
+  variantExistsToast: "These values have their variant already: {part}",
+  formulasAtDefaults: "Formulas are worked out for the default values: {values}",
   revisionNumber: "Revision",
   revisionNotes: "Notes",
   addRevision: "Add revision",

@@ -20,7 +20,11 @@ import {
   openDialog
 } from "@/app/dialog-shell";
 import { Tooltip } from "@/app/floating";
+import { DetailedRefusal, describeRefusal } from "@/app/parameter-problems";
+import { describeRefusedValues, ParameterValueBar } from "@/app/parameter-value-fields";
 import { ShortageToShoppingListDialog } from "@/app/shortage-to-sl-dialog";
+import { readTypedValues, type TypedParameterValues } from "@/lib/designParameterValues";
+import type { DesignParameterSummary } from "@/server/designs/designParameters";
 
 const BOM_OP_TO_FILTER_OP: Record<LineShortageMatcherFilter["operator"], string> = {
   EQ: "eq",
@@ -218,21 +222,39 @@ export function isFulfillable(data: ShortageAnalysis): boolean {
   );
 }
 
-export function useShortageAnalysis(
-  workspaceSlug: string,
-  revisionId: string | null,
-  targetQuantity: number,
-  buildId?: string
-): UseQueryResult<ShortageAnalysis | null> {
+/** What an analysis is of. */
+type ShortageSubject = {
+  workspaceSlug: string;
+  revisionId: string | null;
+  targetQuantity: number;
+  /** The existing build the analysis is for; its own allocations stay available to it (#420), and it has its values. */
+  buildId?: string;
+  /** The parameters of the design, for one that is not built yet, and what was typed for them (#828). */
+  parameters?: DesignParameterSummary[];
+  parameterValues?: TypedParameterValues;
+};
+
+export function useShortageAnalysis({
+  workspaceSlug,
+  revisionId,
+  targetQuantity,
+  buildId,
+  parameters = [],
+  parameterValues: typed = {}
+}: ShortageSubject): UseQueryResult<ShortageAnalysis | null> {
+  const { values: parameterValues, refused } = readTypedValues(parameters, typed);
   const enabled =
-    Boolean(revisionId) && Number.isInteger(targetQuantity) && targetQuantity >= 1;
+    Boolean(revisionId) &&
+    Number.isInteger(targetQuantity) &&
+    targetQuantity >= 1 &&
+    Object.keys(refused).length === 0;
 
   return useQuery<ShortageAnalysis | null>({
-    queryKey: ["shortage", workspaceSlug, revisionId, targetQuantity, buildId ?? null],
+    queryKey: ["shortage", workspaceSlug, revisionId, targetQuantity, buildId ?? null, parameterValues ?? null],
     queryFn: async () => {
       if (!revisionId) return null;
-      const result = await analyzeShortageAction({ workspaceSlug, revisionId, targetQuantity, buildId });
-      if (!result.ok) throw new Error(result.error);
+      const result = await analyzeShortageAction({ workspaceSlug, revisionId, targetQuantity, buildId, parameterValues });
+      if (!result.ok) throw new DetailedRefusal(result.error, result.errorDetails);
       return result.data;
     },
     enabled
@@ -241,7 +263,13 @@ export function useShortageAnalysis(
 
 // --- Result tables (shared by the inline design panel and the modal) ---
 
-type SubBuildPrefill = { designId: string; revisionId: string; targetQuantity: number };
+export type SubBuildPrefill = {
+  designId: string;
+  revisionId: string;
+  targetQuantity: number;
+  /** The values of the variant that is short, `SYMBOL=value` (#828). */
+  parameterValues: string[];
+};
 
 function ShortageResults({
   data,
@@ -340,7 +368,7 @@ function ShortageResults({
                     {!unmatched && line.sourcingDesignName && (
                       <span className="ml-2 inline-flex items-center gap-1.5">
                         <span className="rounded bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-xs text-[var(--color-accent)]">
-                          {copy.viaSubDesign} {line.sourcingDesignName}
+                          {[copy.viaSubDesign, line.sourcingDesignName, ...line.sourcingParameterValues].join(" ")}
                         </span>
                         {onCreateSubBuild && line.sourcingDesignId && line.sourcingLatestRevisionId && line.gapAfterIncomingQty > 0 && (
                           <button
@@ -350,7 +378,8 @@ function ShortageResults({
                               onCreateSubBuild({
                                 designId: line.sourcingDesignId!,
                                 revisionId: line.sourcingLatestRevisionId!,
-                                targetQuantity: line.gapAfterIncomingQty
+                                targetQuantity: line.gapAfterIncomingQty,
+                                parameterValues: line.sourcingParameterValues
                               })
                             }
                           >
@@ -453,6 +482,7 @@ function ShortageResults({
 
 function ShortageBody({
   query,
+  refusedValues,
   revisionId,
   copy,
   workspaceSlug,
@@ -461,6 +491,8 @@ function ShortageBody({
   onCreateSubBuild
 }: {
   query: UseQueryResult<ShortageAnalysis | null>;
+  /** Why there is nothing to analyze with the values typed. */
+  refusedValues: string | null;
   revisionId: string | null;
   copy: ShortagePanelCopy;
   workspaceSlug: string;
@@ -468,12 +500,12 @@ function ShortageBody({
   onToast: (msg: string) => void;
   onCreateSubBuild?: (prefill: SubBuildPrefill) => void;
 }) {
-  const { data, isFetching, isError } = query;
+  const { data, isFetching, isError, error } = query;
   if (!revisionId) {
     return <p className="text-sm text-[var(--color-text-muted)]">{copy.selectRevision}</p>;
   }
-  if (isError) {
-    return <p className="text-sm text-[var(--color-error)]">{copy.error}</p>;
+  if (refusedValues || isError) {
+    return <p className="text-sm text-[var(--color-error)]">{refusedValues ?? describeRefusal(error) ?? copy.error}</p>;
   }
   if (isFetching && !data) {
     return <p className="text-sm text-[var(--color-text-muted)]">{copy.loading}</p>;
@@ -502,13 +534,11 @@ function ShortageBody({
 
 // --- Inline panel (Design revision details) ---
 
-type ShortagePanelProps = {
-  workspaceSlug: string;
+type ShortagePanelProps = Omit<ShortageSubject, "buildId"> & {
   /** Names the revision analyzed, beside the target quantity, and changes it. */
   revisionSelect?: ReactNode;
-  revisionId: string | null;
-  targetQuantity: number;
   onTargetQuantityChange?: (value: number) => void;
+  onParameterValuesChange: (typed: Record<string, string>) => void;
   canWriteShoppingLists: boolean;
   onToast: (msg: string) => void;
   copy?: ShortagePanelCopy;
@@ -519,12 +549,15 @@ export function ShortagePanel({
   revisionSelect,
   revisionId,
   targetQuantity,
+  parameters = [],
+  parameterValues = {},
   onTargetQuantityChange,
+  onParameterValuesChange,
   canWriteShoppingLists,
   onToast,
   copy = DEFAULT_SHORTAGE_COPY
 }: ShortagePanelProps) {
-  const query = useShortageAnalysis(workspaceSlug, revisionId, targetQuantity);
+  const query = useShortageAnalysis({ workspaceSlug, revisionId, targetQuantity, parameters, parameterValues });
 
   return (
     <section className="grid gap-4">
@@ -546,9 +579,16 @@ export function ShortagePanel({
             />
           </label>
         )}
+        <ParameterValueBar
+          idPrefix="shortage"
+          parameters={parameters}
+          typed={parameterValues}
+          onChange={onParameterValuesChange}
+        />
       </div>
       <ShortageBody
         query={query}
+        refusedValues={describeRefusedValues(parameters, parameterValues)}
         revisionId={revisionId}
         copy={copy}
         workspaceSlug={workspaceSlug}
@@ -561,38 +601,23 @@ export function ShortagePanel({
 
 // --- Compact status row (build create dialog) ---
 
-type ShortageStatusProps = {
-  workspaceSlug: string;
-  revisionId: string | null;
-  targetQuantity: number;
-  /** The existing build the analysis is for; its own allocations stay available to it (#420). */
-  buildId?: string;
+type ShortageStatusProps = ShortageSubject & {
   onOpen: () => void;
   copy?: ShortagePanelCopy;
 };
 
-export function ShortageStatus({
-  workspaceSlug,
-  revisionId,
-  targetQuantity,
-  buildId,
-  onOpen,
-  copy = DEFAULT_SHORTAGE_COPY
-}: ShortageStatusProps) {
-  const { data, isFetching, isError } = useShortageAnalysis(
-    workspaceSlug,
-    revisionId,
-    targetQuantity,
-    buildId
-  );
+export function ShortageStatus({ onOpen, copy = DEFAULT_SHORTAGE_COPY, ...subject }: ShortageStatusProps) {
+  const { revisionId, parameters = [], parameterValues = {} } = subject;
+  const { data, isFetching, isError, error } = useShortageAnalysis(subject);
+  const refusedValues = describeRefusedValues(parameters, parameterValues);
 
   let text = copy.statusSelectDesign;
   let toneClass = "text-[var(--color-text-muted)]";
   let dotClass = "bg-[var(--color-text-muted)]";
 
   if (revisionId) {
-    if (isError) {
-      text = copy.error;
+    if (refusedValues || isError) {
+      text = refusedValues ?? describeRefusal(error) ?? copy.error;
       toneClass = "text-[var(--color-error)]";
       dotClass = "bg-[var(--color-error)]";
     } else if (!data || isFetching) {
@@ -615,7 +640,7 @@ export function ShortageStatus({
   }
 
   const hasShortage =
-    Boolean(revisionId) && data != null && !isError && (!isFulfillable(data) || data.requiresIncoming);
+    Boolean(revisionId) && data != null && !refusedValues && !isError && (!isFulfillable(data) || data.requiresIncoming);
 
   return (
     <div className="flex h-9 items-center gap-3">
@@ -638,14 +663,9 @@ export function ShortageStatus({
 
 // --- Full analysis modal ---
 
-type ShortageAnalysisModalProps = {
+type ShortageAnalysisModalProps = ShortageSubject & {
   open: boolean;
   onClose: () => void;
-  workspaceSlug: string;
-  revisionId: string | null;
-  targetQuantity: number;
-  /** The existing build the analysis is for; its own allocations stay available to it (#420). */
-  buildId?: string;
   canWriteShoppingLists: boolean;
   onToast: (msg: string) => void;
   onCreateSubBuild?: (prefill: SubBuildPrefill) => void;
@@ -655,17 +675,15 @@ type ShortageAnalysisModalProps = {
 export function ShortageAnalysisModal({
   open,
   onClose,
-  workspaceSlug,
-  revisionId,
-  targetQuantity,
-  buildId,
   canWriteShoppingLists,
   onToast,
   onCreateSubBuild,
-  copy = DEFAULT_SHORTAGE_COPY
+  copy = DEFAULT_SHORTAGE_COPY,
+  ...subject
 }: ShortageAnalysisModalProps) {
+  const { workspaceSlug, revisionId, parameters = [], parameterValues = {} } = subject;
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const query = useShortageAnalysis(workspaceSlug, revisionId, targetQuantity, buildId);
+  const query = useShortageAnalysis(subject);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -690,6 +708,7 @@ export function ShortageAnalysisModal({
       <DialogBody className="grow">
         <ShortageBody
           query={query}
+          refusedValues={describeRefusedValues(parameters, parameterValues)}
           revisionId={revisionId}
           copy={copy}
           workspaceSlug={workspaceSlug}

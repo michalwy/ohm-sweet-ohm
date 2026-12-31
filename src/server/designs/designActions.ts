@@ -5,7 +5,12 @@ import type { PermissionKey } from "@/server/access-control/permissions";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import { getDefaultPartUnitId } from "@/server/units/defaultUnits";
 import { workspaceDb } from "@/server/db/prisma";
+import type { GivenParameterValues } from "@/server/designs/designParameters";
+import { saveDesign, type DesignSaveRefusal, type SaveDesignInput } from "@/server/designs/designSave";
+import { createDesignVariant, type DesignVariantSummary } from "@/server/designs/designVariants";
 import type { ListPage } from "@/server/pagination";
+import { saveRefused, type SaveActionResult } from "@/server/recordSave";
+import { ruleDetails } from "@/server/designs/designRuleError";
 import {
   addRevisionToDesign,
   createDesign,
@@ -22,7 +27,8 @@ import {
 
 export type DesignActionResult<T> =
   | { ok: true; data: T; submittedAt: number }
-  | { ok: false; error: string; submittedAt: number };
+  /** `errorDetails`: what a refusal of the parameters' rules is about (#828). */
+  | { ok: false; error: string; errorDetails?: Record<string, string>; submittedAt: number };
 
 // --- Queries ---
 
@@ -84,6 +90,45 @@ export async function getNextDesignCatalogNumberAction(input: {
 
 // --- Mutations ---
 
+/** Saves what the design dialog changed on a design and its parameters, or creates one with them (#828). */
+export async function saveDesignAction(input: {
+  workspaceSlug: string;
+  design: SaveDesignInput["design"];
+  parameters?: SaveDesignInput["parameters"];
+}): Promise<SaveActionResult<{ designId: string }, DesignSaveRefusal["on"]>> {
+  try {
+    const { user, workspace } = await getContext(input.workspaceSlug, "designs:write");
+    const data = await saveDesign(
+      { userId: user.id, workspaceId: workspace.id, design: input.design, parameters: input.parameters },
+      async () => ({ workspaceName: workspace.name, unitId: await getUnitOfNewPart(workspace.id) })
+    );
+    return { ok: true, data, submittedAt: Date.now() };
+  } catch (error) {
+    return saveRefused(error, "database-unavailable");
+  }
+}
+
+/** Makes the variant of these values before it is built, or answers the one there is (#828). */
+export async function createDesignVariantAction(input: {
+  workspaceSlug: string;
+  designId: string;
+  parameterValues: GivenParameterValues;
+}): Promise<DesignActionResult<DesignVariantSummary>> {
+  try {
+    const context = await getContext(input.workspaceSlug, "designs:write");
+    return success(
+      await createDesignVariant({
+        userId: context.user.id,
+        workspaceId: context.workspace.id,
+        designId: input.designId,
+        parameterValues: input.parameterValues
+      })
+    );
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 export async function createDesignAction(input: {
   workspaceSlug: string;
   name: string;
@@ -92,8 +137,7 @@ export async function createDesignAction(input: {
 }): Promise<DesignActionResult<{ id: string }>> {
   try {
     const context = await getContext(input.workspaceSlug, "designs:write");
-    const unitId = await getDefaultPartUnitId(workspaceDb(context.workspace.id), context.workspace.id);
-    if (!unitId) throw new Error("no_default_unit");
+    const unitId = await getUnitOfNewPart(context.workspace.id);
     const result = await createDesign({
       userId: context.user.id,
       workspaceId: context.workspace.id,
@@ -192,6 +236,12 @@ export async function updateDesignRevisionAction(input: {
 
 // --- Helpers ---
 
+async function getUnitOfNewPart(workspaceId: string): Promise<string> {
+  const unitId = await getDefaultPartUnitId(workspaceDb(workspaceId), workspaceId);
+  if (!unitId) throw new Error("no_default_unit");
+  return unitId;
+}
+
 async function getContext(workspaceSlug: string, permission: PermissionKey) {
   return getAuthorizedSessionActor(workspaceSlug, permission);
 }
@@ -201,5 +251,5 @@ function success<T>(data: T): DesignActionResult<T> {
 }
 
 function failure(error: unknown): DesignActionResult<never> {
-  return { ok: false, error: toActionErrorCode(error, "database-unavailable"), submittedAt: Date.now() };
+  return { ok: false, error: toActionErrorCode(error, "database-unavailable"), ...ruleDetails(error), submittedAt: Date.now() };
 }
