@@ -656,6 +656,20 @@ export const undoPurchaseOrderReceiptOperation = defineOperation({
   output: purchaseOrderSchema
 });
 
+export const changePurchaseOrderReceiptDateOperation = defineOperation({
+  name: "change_purchase_order_receipt_date",
+  description:
+    "Correct the day a booked delivery arrived (receiptId from the order's receipts), whatever happened to its pieces since. Only dates change: the receipt's, its movements' and the order's receivedAt; costs, exchange rate and stock stay. Not before the order (invalid-received-date-before-order) nor after the day it was entered (invalid-received-date-after-entry); not an undone one (receipt-already-undone).",
+  permission: "purchase-orders:write",
+  input: z.object({
+    orderId: orderIdSchema,
+    receiptId: z.string().min(1),
+    receivedAt: z.iso.datetime({ offset: true }),
+    timeZone: z.string().max(64).nullish().describe("Your IANA time zone, for the days compared. UTC if left out.")
+  }),
+  output: purchaseOrderSchema
+});
+
 export const undoPurchaseOrderReturnOperation = defineOperation({
   name: "undo_purchase_order_return",
   description:

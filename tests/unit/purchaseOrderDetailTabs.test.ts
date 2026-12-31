@@ -19,7 +19,7 @@ const copy = new Proxy({} as PurchaseOrderDetailTabsCopy, {
       case "lifecycleBadgeLabels":
         return keys;
       case "receipts":
-        return { line: "{quantity} × {item}", lineTarget: "to {location}", entered: "entered", undo: "undoReceipt", undone: "undone" };
+        return { line: "{quantity} × {item}", lineTarget: "to {location}", entered: "entered", date: { changeDate: "changeDate" }, undo: "undoReceipt", undone: "undone" };
       case "returns":
         return { summary: "{quantity} × {item}", source: "from {location}", states: keys, undo: "undoReturn", undone: "undone" };
       case "parcels":
@@ -58,6 +58,7 @@ const input: PurchaseOrderDetailTabsInput = {
   onAddCost: nothing,
   onConfirmPrices: nothing,
   onInlineLost: nothing,
+  onReceiptDateChanged: nothing,
   onReceiptUndone: nothing,
   onRemoveCost: nothing,
   onReturnItem: nothing,
@@ -285,7 +286,7 @@ describe("Costs, Receipts and Returns", () => {
 
   test("Receipts and Returns: each entry with its Undo, for somebody who may change orders", () => {
     assert.match(tabHtml("receipts", states.received), /8 × NE555P.*to Drawer A/);
-    assert.deepEqual(buttonNames(tabHtml("receipts", states.received)), ["undoReceipt: 8 × NE555P"]);
+    assert.deepEqual(buttonNames(tabHtml("receipts", states.received)), ["changeDate: 8 × NE555P", "undoReceipt: 8 × NE555P"]);
     assert.match(tabHtml("returns", states.received), /3 × NE555P.*money.*from Drawer A · Ada · bent pins/);
     assert.deepEqual(buttonNames(tabHtml("returns", states.received)), ["undoReturn: 3 × NE555P"]);
 

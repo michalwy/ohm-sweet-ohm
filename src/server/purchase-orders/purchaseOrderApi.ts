@@ -33,6 +33,7 @@ import {
   updateOrderItem,
   updatePurchaseOrder
 } from "@/server/purchase-orders/purchaseOrderMutations";
+import { changeReceiptDate } from "@/server/purchase-orders/purchaseOrderReceiptDate";
 import { undoReceipt } from "@/server/purchase-orders/purchaseOrderReceipts";
 import { undoReturn } from "@/server/purchase-orders/purchaseOrderReturnUndo";
 import { returnItem } from "@/server/purchase-orders/purchaseOrderReturns";
@@ -59,6 +60,7 @@ import {
   saveExchangeRateOperation,
   searchSuppliersOperation,
   updateAdditionalCostOperation,
+  changePurchaseOrderReceiptDateOperation,
   undoPurchaseOrderReceiptOperation,
   undoPurchaseOrderReturnOperation,
   updatePurchaseOrderItemOperation,
@@ -404,6 +406,15 @@ export const undoPurchaseOrderReceiptImplementation = implementOperation(
   undoPurchaseOrderReceiptOperation,
   async (actor, input) => {
     await undoReceipt({ ...input, workspaceId: actor.workspace.id, undoneByUserId: actor.user.id });
+
+    return readPurchaseOrder(actor, input.orderId);
+  }
+);
+
+export const changePurchaseOrderReceiptDateImplementation = implementOperation(
+  changePurchaseOrderReceiptDateOperation,
+  async (actor, input) => {
+    await changeReceiptDate({ ...input, receivedAt: new Date(input.receivedAt), workspaceId: actor.workspace.id });
 
     return readPurchaseOrder(actor, input.orderId);
   }

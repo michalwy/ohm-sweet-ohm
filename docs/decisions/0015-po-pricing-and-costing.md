@@ -497,6 +497,25 @@ enter the oldest first.
 - **The movement history goes by the day a movement happened**, then by entry. Its cursor carries both,
   and one of the previous release still works.
 
+## 2026-12-31: the day of a booked delivery, changed (#850)
+
+A delivery saved with the wrong day can be undone and received again only while nothing was done with its
+pieces. The owner decided that its date can be changed whatever happened to them, because only dates change:
+`changeReceiptDate` (`src/server/purchase-orders/purchaseOrderReceiptDate.ts`).
+
+- **It writes `receivedAt` of the receipt, `occurredAt` of its movements, and the order's received date.**
+  Quantities, costs, averages and the exchange rate stay as booked: the averages follow the order of entry,
+  which does not change, and a rate of another day needs the delivery undone and received again.
+- **Not before the order's day and not after the day it was entered**, both by the calendar day in the
+  caller's time zone. A later hour of the day of entry is the moment of entry, as a later hour of today is
+  now when receiving (reading).
+- **The order's received date** follows its latest standing delivery. An order closed short keeps the day it
+  was closed while its latest delivery has no day given by hand. The day of closing is not stored on its
+  own, so once a delivery's day has replaced it, the order goes on following its deliveries (reading).
+- **Returns entered since keep a copy of the order as it was before them** (`orderBefore`), which undoing
+  them brings back. The received date in that copy is corrected too, from the deliveries that stood then.
+- **An undone delivery is refused** (`receipt-already-undone`): it no longer says when anything arrived.
+
 ## 2026-12-30: pieces of an old delivery that are gone (#789)
 
 Most pieces of an invoice from years ago are no longer there. Receiving them all and taking the surplus out

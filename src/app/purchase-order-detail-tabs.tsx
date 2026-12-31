@@ -134,6 +134,7 @@ export type PurchaseOrderDetailTabsInput = {
   onConfirmPrices: () => void;
   /** A value typed in its place was refused and is gone with the place. */
   onInlineLost: (reason: string) => void;
+  onReceiptDateChanged: () => void;
   onReceiptUndone: () => void;
   onRemoveCost: (cost: PurchaseOrderAdditionalCost) => void;
   onReturnItem: (item: PurchaseOrderItem) => void;
@@ -564,7 +565,16 @@ function OrderCostsTab({ canWrite, copy, onAddCost, onRemoveCost, order, primary
   );
 }
 
-function OrderReceiptsTab({ canWrite, closeLabel, copy, getErrorMessage, onReceiptUndone, order, workspaceSlug }: OrderTabProps) {
+function OrderReceiptsTab({
+  canWrite,
+  closeLabel,
+  copy,
+  getErrorMessage,
+  onReceiptDateChanged,
+  onReceiptUndone,
+  order,
+  workspaceSlug
+}: OrderTabProps) {
   if (order.receipts.length === 0) {
     return <DetailMessage>{order.lockedAfterReceipt ? copy.receiptsNotKept : copy.noReceipts}</DetailMessage>;
   }
@@ -579,6 +589,7 @@ function OrderReceiptsTab({ canWrite, closeLabel, copy, getErrorMessage, onRecei
       orderId={order.id}
       receipts={order.receipts}
       workspaceSlug={workspaceSlug}
+      onDateChanged={onReceiptDateChanged}
       onUndone={onReceiptUndone}
     />
   );

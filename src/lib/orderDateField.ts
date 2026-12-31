@@ -36,3 +36,8 @@ export function orderDateFieldDay(value: string): string {
 export function isSameLocalDay(a: string | Date, b: string | Date): boolean {
   return orderDateFieldDay(toOrderDateFieldValue(a)) === orderDateFieldDay(toOrderDateFieldValue(b));
 }
+
+/** The browser's IANA time zone, whose calendar day picks the exchange rate (#411). */
+export function browserTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}

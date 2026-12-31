@@ -20,8 +20,8 @@ const ADMIN_ONLY = "Instance admins only.";
 const userIdInput = z.string().min(1).max(64).describe("From admin_list_users.");
 
 export const adminUserWorkspaceSchema = z.object({
-  id: z.string().describe("The workspace's id."),
-  name: z.string().describe("The workspace's name."),
+  id: z.string(),
+  name: z.string(),
   slug: z.string().describe("As in its URL /w/<slug>."),
   roles: z.array(z.string()).describe("The user's role names in the workspace, sorted."),
   owner: z.boolean().describe("Whether the user holds the owner role in the workspace."),
@@ -47,8 +47,8 @@ export const adminUserSchema = z.object({
 });
 
 export const workspaceRefSchema = z.object({
-  id: z.string().describe("The workspace's id."),
-  name: z.string().describe("The workspace's name."),
+  id: z.string(),
+  name: z.string(),
   slug: z.string().describe("The workspace's slug.")
 });
 

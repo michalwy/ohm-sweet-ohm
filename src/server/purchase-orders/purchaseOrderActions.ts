@@ -37,6 +37,7 @@ import {
 } from "@/server/purchase-orders/purchaseOrderMutations";
 import { getExchangeRateOperation } from "@/server/purchase-orders/purchaseOrderOperations";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
+import { changeReceiptDate } from "@/server/purchase-orders/purchaseOrderReceiptDate";
 import { undoReceipt } from "@/server/purchase-orders/purchaseOrderReceipts";
 import {
   savePurchaseOrder,
@@ -566,6 +567,30 @@ export async function undoReceiptForWorkspace(input: {
     return { ok: true, submittedAt: Date.now() };
   } catch (error) {
     return undoFailure(error);
+  }
+}
+
+/** Corrects the day a booked delivery arrived (#850). */
+export async function changeReceiptDateForWorkspace(input: {
+  workspaceSlug: string;
+  orderId: string;
+  receiptId: string;
+  /** An ISO instant. */
+  receivedAt: string;
+  timeZone?: string | null;
+}): Promise<PurchaseOrderActionResult<null>> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    await changeReceiptDate({
+      workspaceId: context.workspace.id,
+      orderId: input.orderId,
+      receiptId: input.receiptId,
+      receivedAt: new Date(input.receivedAt),
+      timeZone: input.timeZone
+    });
+    return success(null);
+  } catch (error) {
+    return failure(error);
   }
 }
 

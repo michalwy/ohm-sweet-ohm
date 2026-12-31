@@ -25,8 +25,8 @@ const roleNamesInput = z
   .describe("Role names of the workspace (see roles in admin_get_workspace), e.g. [\"owner\"], [\"editor\"], [\"reader\"].");
 
 export const adminWorkspaceSummarySchema = z.object({
-  id: z.string().describe("The workspace's id."),
-  name: z.string().describe("The workspace's name."),
+  id: z.string(),
+  name: z.string(),
   slug: z.string().describe("As in its URL /w/<slug>."),
   createdAt: z.iso.datetime(),
   state: z

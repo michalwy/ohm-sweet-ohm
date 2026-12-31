@@ -575,6 +575,11 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     locationId: id("receivedLocationId"),
     replacement: true
   })),
+  change_purchase_order_receipt_date: probe(({ id }) => ({
+    orderId: id("undoableOrderId"),
+    receiptId: id("undoableReceiptId"),
+    receivedAt: new Date().toISOString()
+  })),
   undo_purchase_order_receipt: probe(({ id }) => ({ orderId: id("undoableOrderId"), receiptId: id("undoableReceiptId") })),
   undo_purchase_order_return: probe(({ id }) => ({ orderId: id("returnOrderId"), returnId: id("undoableReturnId") })),
   revert_purchase_order_to_draft: probe(({ id }) => ({ orderId: id("orderedOrderId") })),
