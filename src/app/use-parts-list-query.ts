@@ -41,6 +41,7 @@ export function usePartsListQuery({
   const stockQuantityFilter = filterValues["stockQty"] ?? "";
   const lowStockFilter = filterValues["lowStock"] ?? "";
   const lifecycleFilter = toPartLifecycleFilter(filterValues["lifecycle"]);
+  const createdAtFilter = filterValues["createdAt"] ?? "";
   // Archived parts are hidden unless the filter asks for them (#410).
   const archivedFilter = toPartArchivedFilter(filterValues["archived"]);
 
@@ -70,6 +71,7 @@ export function usePartsListQuery({
       stockQuantityFilter,
       lowStockFilter,
       lifecycleFilter,
+      createdAtFilter,
       archivedFilter,
       attributeFilters,
       sorting,
@@ -89,6 +91,7 @@ export function usePartsListQuery({
       !stockQuantityFilter &&
       !lowStockFilter &&
       !lifecycleFilter &&
+      !createdAtFilter &&
       archivedFilter === "active" &&
       Object.keys(attributeFilters).length === 0 &&
       !pinnedId &&
@@ -104,6 +107,7 @@ export function usePartsListQuery({
         stockQuantityFilter: stockQuantityFilter || null,
         lowStockFilter: lowStockFilter || null,
         lifecycleFilter,
+        createdAtFilter: createdAtFilter || null,
         archivedFilter,
         attributeFilters: Object.keys(attributeFilters).length > 0 ? attributeFilters : null,
         sortBy: activeSorting?.id ?? null,
@@ -132,6 +136,7 @@ export function usePartsListQuery({
     Boolean(stockQuantityFilter) ||
     Boolean(lowStockFilter) ||
     lifecycleFilter !== null ||
+    Boolean(createdAtFilter) ||
     archivedFilter !== "active" ||
     Object.keys(attributeFilters).length > 0;
 

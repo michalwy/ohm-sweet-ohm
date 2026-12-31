@@ -209,6 +209,8 @@ type Copy = {
   inProduction: string;
   avgNetCost: string;
   avgGrossCost: string;
+  createdAt: string;
+  filterCreatedAt: string;
   newPartTitle: string;
   newPartBody: string;
   editPartTitle: string;
@@ -635,7 +637,8 @@ export function PartsListClient({
           inProduction: copy.inProduction,
           avgNetCost: copy.avgNetCost,
           avgGrossCost: copy.avgGrossCost,
-          defaultLocation: copy.defaultLocation
+          defaultLocation: copy.defaultLocation,
+          createdAt: copy.createdAt
         },
         workspaceAttributes
       }),
@@ -795,6 +798,13 @@ export function PartsListClient({
         )
       },
       {
+        id: "createdAt",
+        label: copy.filterCreatedAt,
+        type: "date-range",
+        urlParam: "createdAt",
+        defaultVisible: false
+      },
+      {
         // Archived parts are hidden unless this filter asks for them (#410).
         id: "archived",
         label: copy.filterByArchived,
@@ -842,7 +852,7 @@ export function PartsListClient({
     // workspaceAttributes are the actual data deps; including all filter def inline functions would
     // cause re-renders on every render — useMemo stabilizes the array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, copy.filterBelowMinimum, copy.lifecycle, copy.lifecycleAny, copy.lifecycleUnknown, copy.lifecycleStatusLabels, copy.filterByArchived, copy.archivedFilterActive, copy.archivedFilterArchived, copy.archivedFilterAll, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
+    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, copy.filterBelowMinimum, copy.lifecycle, copy.lifecycleAny, copy.lifecycleUnknown, copy.lifecycleStatusLabels, copy.filterCreatedAt, copy.filterByArchived, copy.archivedFilterActive, copy.archivedFilterArchived, copy.archivedFilterAll, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
   );
 
   const {
@@ -1206,6 +1216,7 @@ export function PartsListClient({
       avgNetCost: copy.avgNetCost,
       avgGrossCost: copy.avgGrossCost,
       defaultLocation: copy.defaultLocation,
+      createdAt: copy.createdAt,
       editPart: copy.editPart,
       deletePart: copy.deletePart,
       archivePart: copy.archivePart,

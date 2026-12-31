@@ -15,6 +15,7 @@ import {
   compareNumericDisplayValues,
   compareQuantityDisplayValues
 } from "@/app/parts-list-sort-utils";
+import { DateDisplay } from "@/app/date-display";
 import { EmptyCell } from "@/app/list-table-cell";
 import { BooleanIndicator } from "@/app/boolean-indicator";
 import { PartLifecycleBadge, type PartLifecycleBadgeLabels } from "@/app/part-lifecycle-badge";
@@ -54,6 +55,8 @@ export type PartsListColumnsCopy = PartsListCategoriesCopy & {
   avgNetCost: string;
   avgGrossCost: string;
   defaultLocation: string;
+  /** The parts list has this column; the part picker leaves it out (#872). */
+  createdAt?: string;
   // Full-mode action button labels
   editPart?: string;
   deletePart?: string;
@@ -120,6 +123,7 @@ type BuildColumnDefsOpts = {
     | "avgNetCost"
     | "avgGrossCost"
     | "defaultLocation"
+    | "createdAt"
   >;
   workspaceAttributes: AttributeListItem[];
 };
@@ -299,6 +303,18 @@ export function buildPartsListColumnDefs({
       defaultWidth: 160,
       minWidth: 80
     },
+    ...(copy.createdAt
+      ? [
+          {
+            id: "createdAt",
+            label: copy.createdAt,
+            group: "base" as const,
+            defaultWidth: 160,
+            minWidth: 100,
+            sortable: true
+          }
+        ]
+      : []),
     ...attributeColumnDefs
   ];
 }
@@ -698,6 +714,18 @@ export function buildPartsListColumns(
         );
       }
     }),
+    ...(copy.createdAt
+      ? [
+          columnHelper.accessor("createdAt", {
+            header: copy.createdAt,
+            size: 160,
+            minSize: 100,
+            cell: ({ getValue }) => (
+              <DateDisplay value={getValue()} className="text-[var(--color-text-secondary)]" />
+            )
+          })
+        ]
+      : []),
     ...attributeColumns
   ];
 

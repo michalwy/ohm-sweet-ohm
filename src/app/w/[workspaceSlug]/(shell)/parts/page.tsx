@@ -109,6 +109,8 @@ const copy = {
   inProduction: "In production",
   avgNetCost: "Avg. net cost",
   avgGrossCost: "Avg. gross cost",
+  createdAt: "Created",
+  filterCreatedAt: "Created date",
   newPartTitle: "Add part",
   newPartBody: "Create a new part.",
   editPartTitle: "Edit part",

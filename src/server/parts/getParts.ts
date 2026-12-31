@@ -20,6 +20,7 @@ import {
   shownValueSql,
   type ShownAttributeValue
 } from "@/server/parts/shownAttributeValues";
+import { dateRangeToUtcBounds, deserializeDateRangeFilter } from "@/app/date-range-filter-value";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import type { PartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
@@ -72,6 +73,8 @@ export type PartsListItem = {
   inProductionQuantity: string | null;
   avgNetCost: string | null;
   avgGrossCost: string | null;
+  /** ISO 8601. */
+  createdAt: string;
   attributeValues: PartAttributeValueListItem[];
 };
 
@@ -102,6 +105,8 @@ export type PartsListFilters = {
   lowStockFilter?: string | null;
   /** One lifecycle status, or `PART_LIFECYCLE_UNKNOWN` for parts without one (#628); else no filter. */
   lifecycleFilter?: string | null;
+  /** Serialized DateRangeFilter for the day the part was created, e.g. "after:2026-12-01". */
+  createdAtFilter?: string | null;
   /** Per-attribute filter values keyed by attributeId.
    *  Value format: text string for TEXT, serialized NumericFilter for NUMBER/QUANTITY,
    *  "true"/"false" for BOOLEAN, choiceOptionId or FILTER_NONE_SENTINEL for CHOICE. */
@@ -373,7 +378,8 @@ export async function getPartsListPage(
   } else if (
     activeSortBy === "manufacturerName" ||
     activeSortBy === "catalogNumber" ||
-    activeSortBy === "description"
+    activeSortBy === "description" ||
+    activeSortBy === "createdAt"
   ) {
     page = await getStringFieldSortedPartsListPage({
       field: activeSortBy,
@@ -527,6 +533,7 @@ const partListSelect = {
   minimumStock: true,
   lifecycleStatus: true,
   replacedById: true,
+  createdAt: true,
   manufacturer: {
     select: {
       name: true,
@@ -645,7 +652,8 @@ async function getDecimalFieldSortedPartsListPage({
   };
 }
 
-type StringSortField = "manufacturerName" | "catalogNumber" | "description" | "categories";
+/** The fields whose place in the list a cursor keeps as text; `createdAt` as ISO 8601. */
+type StringSortField = "manufacturerName" | "catalogNumber" | "description" | "categories" | "createdAt";
 
 type StringFieldCursor = {
   value: string | null;
@@ -721,6 +729,8 @@ function getStringFieldOrderBy({
       return [{ manufacturer: { name: sortDirection } }, tiebreak];
     case "catalogNumber":
       return [{ catalogNumber: sortDirection }, tiebreak];
+    case "createdAt":
+      return [{ createdAt: sortDirection }, tiebreak];
     // Nullable column: keep parts without a description grouped at the end
     // regardless of direction so keyset pagination stays consistent.
     case "description":
@@ -742,6 +752,8 @@ async function getStringFieldValue(workspaceId: string, part: SelectedPartListIt
       return part.catalogNumber;
     case "description":
       return part.description;
+    case "createdAt":
+      return part.createdAt.toISOString();
     case "categories":
       return part.primaryCategoryId ? getCategorySortPath(workspaceId, part.primaryCategoryId) : null;
   }
@@ -784,6 +796,16 @@ function getStringFieldCursorWhere({
       OR: [
         { catalogNumber: { [op]: value } },
         { catalogNumber: value, id: { gt: cursor.id } }
+      ]
+    };
+  }
+
+  if (field === "createdAt") {
+    const value = new Date(cursor.value ?? "");
+    return {
+      OR: [
+        { createdAt: { [op]: value } },
+        { createdAt: value, id: { gt: cursor.id } }
       ]
     };
   }
@@ -1105,6 +1127,7 @@ function mapPartListItem({
     // 2 to 4 decimals, as many as the cost needs (#414): 0.0042, not 0.00.
     avgNetCost: part.avgNetCostPrimary ? formatUnitDecimal(part.avgNetCostPrimary) : null,
     avgGrossCost: part.avgGrossCostPrimary ? formatUnitDecimal(part.avgGrossCostPrimary) : null,
+    createdAt: part.createdAt.toISOString(),
     attributeValues
   };
 }
@@ -1388,6 +1411,13 @@ function getPartsListWhere({
     conditions.push({
       lifecycleStatus: lifecycleFilter === PART_LIFECYCLE_UNKNOWN ? null : lifecycleFilter
     });
+  }
+
+  const createdAtFilter = filters.createdAtFilter
+    ? deserializeDateRangeFilter(filters.createdAtFilter)
+    : null;
+  if (createdAtFilter) {
+    conditions.push({ createdAt: dateRangeToUtcBounds(createdAtFilter) });
   }
 
   return {

@@ -401,6 +401,7 @@ async function getPartListItem({
         minimumStock: true,
         lifecycleStatus: true,
         replacedById: true,
+        createdAt: true,
         primaryCategoryId: true,
         secondaryCategoryId: true,
         defaultLocation: {
@@ -476,6 +477,7 @@ async function getPartListItem({
     inProductionQuantity: part.inProductionQty.toString(),
     avgNetCost: null,
     avgGrossCost: null,
+    createdAt: part.createdAt.toISOString(),
     attributeValues
   };
 }
