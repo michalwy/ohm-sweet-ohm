@@ -1,5 +1,7 @@
 "use client";
 
+import { Fragment, useId, useState } from "react";
+
 import { DateDisplay } from "@/app/date-display";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import {
@@ -14,6 +16,7 @@ import {
   type ProductionBuildsCopy
 } from "@/app/detail-tab-content";
 import { Tooltip } from "@/app/floating";
+import { BomLineMatches, BomMatchesButton, type BomLineMatchesCopy } from "@/app/bom-line-matches";
 import { BomLineSpec, type BomLineSpecCopy } from "@/app/bom-line-spec";
 import { EmptyCell } from "@/app/list-table-cell";
 import { describeFormulaProblem, type FormulaCopy } from "@/app/bom-problems";
@@ -31,6 +34,7 @@ import type { DesignVariantSummary } from "@/server/designs/designVariants";
 // materials and the shortage analysis share, and the dialogs.
 
 export type DesignDetailTabsCopy = BomLineSpecCopy &
+  BomLineMatchesCopy &
   FormulaCopy &
   ProductionBuildsCopy & {
     actions: string;
@@ -218,7 +222,7 @@ function DesignBomTab(input: DesignDetailTabsInput) {
       ) : lineItems.data.length === 0 ? (
         <DetailMessage>{copy.noLineItems}</DetailMessage>
       ) : (
-        <BomTable copy={copy} lineItems={lineItems.data} parameters={parameters} />
+        <BomTable copy={copy} lineItems={lineItems.data} parameters={parameters} workspaceSlug={input.workspaceSlug} />
       )}
     </>
   );
@@ -471,12 +475,23 @@ function RevisionsTable({
 function BomTable({
   copy,
   lineItems,
-  parameters
+  parameters,
+  workspaceSlug
 }: {
   copy: DesignDetailTabsCopy;
   lineItems: BomLineItemSummary[];
   parameters: DesignParameterSummary[];
+  workspaceSlug: string;
 }) {
+  const matchesId = useId();
+  const [openLineIds, setOpenLineIds] = useState<ReadonlySet<string>>(new Set());
+
+  function toggle(lineId: string) {
+    const next = new Set(openLineIds);
+    if (!next.delete(lineId)) next.add(lineId);
+    setOpenLineIds(next);
+  }
+
   return (
     <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
       <table className="w-full border-collapse text-sm">
@@ -484,30 +499,60 @@ function BomTable({
           <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
             <th className="px-3 py-2 text-left">{copy.lineItemDesignators}</th>
             <th className="px-3 py-2 text-right">{copy.lineItemQuantity}</th>
+            {/* Before the spec, which takes the free width: after it the button would be far from what it is about. */}
+            <th className="px-3 py-2 text-left">{copy.lineItemMatches}</th>
             <th className="px-3 py-2 text-left">{copy.lineItemSpec}</th>
-            <th className="px-3 py-2 text-right">{copy.lineItemMatches}</th>
           </tr>
         </thead>
         <tbody>
-          {lineItems.map((item) => (
-            <tr key={item.id} className="border-b border-[var(--color-border)] align-top last:border-b-0">
-              <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
-                {item.designators}
-              </td>
-              <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                {item.quantityPerDesignator === "1"
-                  ? item.quantity
-                  : describeQuantity(item.quantity, item.quantityPerDesignator, parameters)}
-                <FormulaProblem copy={copy} line={item} parameters={parameters} />
-              </td>
-              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                <BomLineSpec copy={copy} spec={openLineSpec(item)} />
-              </td>
-              <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                {item.matchCount}
-              </td>
-            </tr>
-          ))}
+          {lineItems.map((item) => {
+            const isOpen = openLineIds.has(item.id);
+            const spec = openLineSpec(item);
+            return (
+              <Fragment key={item.id}>
+                <tr className={`align-top ${isOpen ? "" : "border-b border-[var(--color-border)] last:border-b-0"}`}>
+                  <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
+                    {item.designators}
+                  </td>
+                  <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
+                    {item.quantityPerDesignator === "1"
+                      ? item.quantity
+                      : describeQuantity(item.quantity, item.quantityPerDesignator, parameters)}
+                    <FormulaProblem copy={copy} line={item} parameters={parameters} />
+                  </td>
+                  <td className="px-3 py-1">
+                    <BomMatchesButton
+                      controls={`${matchesId}-${item.id}`}
+                      copy={copy}
+                      count={item.matchCount}
+                      designators={item.designators}
+                      isOpen={isOpen}
+                      onToggle={() => toggle(item.id)}
+                    />
+                  </td>
+                  <td className="px-3 py-2 text-[var(--color-text-secondary)]">
+                    <BomLineSpec copy={copy} spec={spec} />
+                  </td>
+                </tr>
+                {isOpen ? (
+                  <tr className="border-b border-[var(--color-border)] last:border-b-0" id={`${matchesId}-${item.id}`}>
+                    <td className="px-3 pb-3 pt-1" colSpan={4}>
+                      <BomLineMatches
+                        atDefaults={
+                          parameters.length > 0 && usesParameters(spec, item.quantityPerDesignator)
+                            ? describeDefaults(parameters)
+                            : null
+                        }
+                        copy={copy}
+                        line={item}
+                        workspaceSlug={workspaceSlug}
+                      />
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
     </div>

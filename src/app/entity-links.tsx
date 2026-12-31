@@ -139,6 +139,10 @@ function EntityLink({ label, href, onClick, preview }: EntityLinkProps) {
   );
 }
 
+/** The parts page with this part open. */
+export const partHref = (workspaceSlug: string, partId: string) =>
+  `/w/${encodeURIComponent(workspaceSlug)}/parts?selectedPartId=${partId}&pinnedId=${partId}`;
+
 export function PartLink({
   partId,
   name,
@@ -149,7 +153,7 @@ export function PartLink({
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   const workspaceSlug = useWorkspaceSlug();
-  const href = `/w/${encodeURIComponent(workspaceSlug)}/parts?selectedPartId=${partId}&pinnedId=${partId}`;
+  const href = partHref(workspaceSlug, partId);
   return (
     <EntityLink
       label={name}

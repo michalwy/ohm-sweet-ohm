@@ -143,7 +143,24 @@ than fixed pointers to specific parts, so passive components can be substituted 
 inventory while specific components can still be pinned to one exact part.
 
 Choose a revision on the **BOM** tab of the details panel to see its line items. Each line item shows its
-designators, quantity, spec, and the number of inventory parts that currently match.
+designators, quantity, the number of inventory parts that currently match, and its spec.
+
+### The Parts That Match a Line
+
+Click the number in the **Matches** column to see which parts it counts. They open under the line, and several lines can be
+open at once; click the number again to close them.
+
+- Each part is listed with its catalog number, what is **available** of it, its manufacturer and its description. Available is
+  the same as on the parts list: in stock and not reserved for a build. Click the catalog number to open the part.
+- Parts that are available come first, the others after them, each by catalog number.
+- The first ten are listed. **Show more** adds the rest and says how many there are.
+- These are the parts that the shortage analysis and a build take for the line. A line
+  [pinned to a part](#pinning-an-exact-part) lists that part. A line that depends on a [parameter](#parameters) is matched at the
+  default value, and says so.
+- A line that nothing matches has a red **0**, and opening it says so. For a line pinned to an
+  [archived part](#archived-parts) it says that this is why.
+
+What is available is shown only to those who may read the stock of the workspace.
 
 ### Editing a Bill of Materials
 
@@ -259,7 +276,7 @@ and builds work as before. Through the API and MCP the pinned part carries `life
 While a line is open in the [window that edits the BOM](#editing-a-bill-of-materials), the inventory parts that satisfy
 what you have entered are listed beside it, so you can confirm that the line takes the parts you expect before
 saving. A value that cannot be read, such as a unit that does not fit, is named there at once. The BOM
-table also shows the match count of each line item.
+table shows [the parts that match each saved line](#the-parts-that-match-a-line).
 
 > Building and allocating concrete parts to designators is handled by the build flow.
 > See [Builds](builds.md) to turn a revision's bill of materials into a production run. **Create build** in a design's

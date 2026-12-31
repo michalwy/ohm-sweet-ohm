@@ -319,6 +319,9 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
         }
       ]
     },
+    getLineMatchesAction: probe(bomActions.getLineMatchesAction, ({ id }, workspaceSlug) => [
+      { workspaceSlug, lineItemId: id("bomLineId"), limit: 10 }
+    ]),
     analyzeShortageAction: probe(bomActions.analyzeShortageAction, ({ id }, workspaceSlug) => [
       {
         workspaceSlug,

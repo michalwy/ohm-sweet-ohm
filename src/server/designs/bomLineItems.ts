@@ -39,7 +39,7 @@ import {
   isOperatorAllowedForType,
   type MatcherOperator
 } from "./bomMatcherEvaluation";
-import { findMatchingParts, type MatchSpecMatcher, type MatchingPart } from "./matching";
+import { findMatchingParts, toMatchSpec, type MatchSpecMatcher, type MatchingPart } from "./matching";
 
 export type BomMatcherInput = {
   attributeId: string;
@@ -498,21 +498,7 @@ export async function getBomLineItems({
   for (const row of rows) {
     const matches = await findMatchingParts({
       workspaceId,
-      spec: {
-        pinnedPartId: row.pinnedPartId,
-        categoryId: row.category?.id ?? null,
-        matchers: row.matchers.map((matcher) => ({
-          attributeId: matcher.attributeId,
-          type: matcher.attribute.type,
-          operator: matcher.operator,
-          textValue: matcher.textValue,
-          numberValue: matcher.numberValue?.toString() ?? null,
-          quantityBaseValue: matcher.quantityBaseValue?.toString() ?? null,
-          booleanValue: matcher.booleanValue,
-          choiceOptionId: matcher.choiceOptionId
-        })),
-        requiresDivisible: !row.quantityPerDesignator.isInteger()
-      }
+      spec: toMatchSpec({ ...row, categoryId: row.category?.id ?? null })
     });
 
     summaries.push({

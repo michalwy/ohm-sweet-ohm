@@ -20,6 +20,7 @@ import {
 import { saveBom, type BomSaveRefusal, type SaveBomInput } from "@/server/designs/bomSave";
 import type { GivenParameterValues } from "@/server/designs/designParameters";
 import { ruleDetails } from "@/server/designs/designRuleError";
+import { getLineMatches, type LineMatches } from "@/server/designs/lineMatches";
 import { analyzeShortage, type ShortageAnalysis } from "@/server/designs/shortageAnalysis";
 import type { AttributeListItem } from "@/server/parts/attributeMutations";
 import type { MatchingPart } from "@/server/designs/matching";
@@ -105,6 +106,28 @@ export async function previewLineItemMatchesAction(input: {
     });
     if (!result.ok) throw new Error(result.error);
     return success(result.data);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** The parts that match a line as it is saved, read when somebody opens the line in the BOM tab (#873). */
+export async function getLineMatchesAction(input: {
+  workspaceSlug: string;
+  lineItemId: string;
+  /** How many of them. */
+  limit: number;
+}): Promise<BomActionResult<LineMatches>> {
+  try {
+    const context = await getContext(input.workspaceSlug, "designs:read");
+    const matches = await getLineMatches({
+      userId: context.user.id,
+      workspaceId: context.workspace.id,
+      lineItemId: input.lineItemId,
+      limit: input.limit,
+      canReadStock: actorHasPermission(context, "inventory:read")
+    });
+    return success(matches);
   } catch (error) {
     return failure(error);
   }
