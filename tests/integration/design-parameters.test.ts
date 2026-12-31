@@ -294,7 +294,7 @@ describe("through the API", () => {
 
     const created = (await call<Design>("create_design", { name: "Cord", parameters: [LENGTH] })) as Design;
     const { id: parameterId, ...parameter } = created.parameters[0]!;
-    assert.deepEqual(parameter, { ...LENGTH, allowedValues: [] });
+    assert.deepEqual(parameter, { ...LENGTH, attributeId: null, allowedValues: [] });
     const updated = (await call<Design>("update_design", {
       designId: created.id,
       parameters: [{ ...LENGTH, id: parameterId, symbol: "Len" }]

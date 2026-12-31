@@ -24,7 +24,7 @@ const specCopy = {
 
 const formulaCopy: FormulaCopy = {
   quantityPerDesignatorInvalid: "Enter a number greater than zero, or a formula such as L + 0.02 or ceil(L / 0.5).",
-  formulaSymbolUnknown: "This design has no parameter {symbol}.",
+  formulaSymbolUnknown: "This design has no parameter {symbol} that is a number.",
   formulaNegative: "Less than zero at the default values.",
   formulaDividesByZero: "Divides by zero at the default values.",
   formulaTooLarge: "Too large a number at the default values."
@@ -45,7 +45,8 @@ const designDialogCopy: DesignDialogCopy = {
   catalogNumberPlaceholder: "DESIGN-0001",
   outputPart: "Output part",
   parameters: "Parameters",
-  parametersHint: "Numbers that change from one build to the next, such as the length of a cable. BOM formulas use their symbols.",
+  parametersHint:
+    "What changes from one build to the next, such as the length of a cable. BOM formulas use the symbols; with an attribute, matchers can choose parts by the value.",
   noParameters: "No parameters. Every unit of this design is the same.",
   addParameter: "Add parameter",
   removeParameter: "Remove parameter",
@@ -53,6 +54,7 @@ const designDialogCopy: DesignDialogCopy = {
   parameterFields: {
     name: "Name",
     symbol: "Symbol",
+    attributeId: "Attribute",
     unit: "Unit",
     defaultValue: "Default",
     minValue: "Minimum",
@@ -60,13 +62,20 @@ const designDialogCopy: DesignDialogCopy = {
     allowedValues: "Or a list of values"
   },
   anyValue: "any",
+  noAttribute: "None, a number",
+  chooseOption: "Choose…",
+  everyOption: "every option",
   // Why something was refused
   parameterNameRequired: "Enter a name.",
   parameterSymbolInvalid: "A symbol starts with a letter, then letters, digits or _, at most 20 characters, and is not ceil.",
   parameterSymbolTwice: "Another parameter has this symbol.",
   parameterNotANumber: "Enter a number, for example 1.5.",
+  parameterNotAQuantity: "Enter a quantity in {unit}, for example 1.5 {unit}.",
+  parameterOptionRequired: "Choose one of the attribute's options.",
+  attributeGone: "This attribute is no longer in the workspace.",
+  attributeTypeUnfit: "Only a choice, a number or a quantity can be the attribute of a parameter.",
   parameterLimitsInvalid: "Give a range, its minimum not above its maximum, or a list of values, not both.",
-  parameterInUse: "The formula of {designators} in revision {revision} uses it. Change that formula first.",
+  parameterInUse: "The line {designators} in revision {revision} uses it, in its formula or a matcher. Change that line first.",
   parameterHasVariants: "It tells variants apart, such as {parts}, so it cannot be removed.",
   designGone: "This design was deleted while you were editing."
 };
@@ -116,6 +125,9 @@ const bomDialogCopy: BomDialogCopy = {
   matcherOperator: "Comparison",
   matcherValue: "Value",
   chooseAttribute: "Attribute…",
+  matcherCompareWith: "Compare with",
+  fixedValue: "A fixed value",
+  parameterValue: "{name} {symbol} ({value} by default)",
   yes: "Yes",
   no: "No",
   matchingParts: "Matching parts",
@@ -123,6 +135,7 @@ const bomDialogCopy: BomDialogCopy = {
   morePartsMatch: "+{count} more not shown",
   nothingToMatch: "Pin a part or choose a category to see what matches.",
   loadingMatches: "Searching…",
+  matchesAtDefaults: "At the default values: {values}",
   // Why something was refused
   designatorsRequired: "Enter at least one designator, for example R1.",
   designatorInvalid: "Use letters and a number, separated by commas, for example R1, R5-R10.",
@@ -138,6 +151,7 @@ const bomDialogCopy: BomDialogCopy = {
   matcherValueInvalid: "This value cannot be compared with the attribute.",
   matcherUnitInvalid: "This unit does not fit the attribute.",
   matcherChoiceInvalid: "This is not one of the attribute's options.",
+  matcherParameterGone: "The design has no such parameter with the values of this attribute any more.",
   revisionGone: "This revision was deleted while you were editing."
 };
 
@@ -200,7 +214,7 @@ const copy = {
   variantStock: "Stock",
   variantAddedToast: "Variant added: {part}",
   variantExistsToast: "These values have their variant already: {part}",
-  formulasAtDefaults: "Formulas are worked out for the default values: {values}",
+  linesAtDefaults: "Quantities and matches are those of the default values: {values}",
   revisionNumber: "Revision",
   revisionNotes: "Notes",
   addRevision: "Add revision",

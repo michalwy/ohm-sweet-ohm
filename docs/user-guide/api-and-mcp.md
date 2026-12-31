@@ -163,6 +163,11 @@ client for your language. It always describes the version of OSO you are running
   `invalid-parameter-value`, `parameter-value-not-allowed` (with `min` and `max`, or `allowed`), and with the line's
   `lineItemId` and `designators`: `formula-result-negative`, `formula-division-by-zero`, `formula-result-too-large` and
   `fractional-quantity-not-allowed`. A formula that cannot be read is `invalid-quantity-per-designator`.
+- **A parameter can choose the part.** With `attributeId` a parameter has the values of that attribute, a `CHOICE`, a `NUMBER` or a
+  `QUANTITY`; another type is `parameter-attribute-type`. Its values are written and answered as the attribute's are
+  (`C=black`, `R=4.7 kΩ`), and `allowedValues` of a choice lists every option. A matcher of a BOM line has `parameter`, a
+  symbol, in place of `rawValue`; in an answer `displayValue` is then the value of the default, and `matchCount` and the
+  preview count with it. `parameter-attribute-differs` says that the parameter is linked to another attribute.
 - **A build is for one set of values.** `POST /builds` takes `parameterValues` too, and every answer about a build gives them
   back in the same form (an empty list for a design without parameters). Each set of values has an output part of its own, a
   [variant](designs.md#variants); `variants` of `GET /designs/{designId}` lists them with their stock.

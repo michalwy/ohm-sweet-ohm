@@ -37,7 +37,7 @@ const input: DesignDetailTabsInput = {
       quantityPerDesignator: "1",
       pinnedPart: null,
       category: { name: "Resistors" },
-      matchers: [{ id: "m-1", attributeName: "Resistance", operator: "EQ", displayValue: "10 kΩ" }],
+      matchers: [{ id: "m-1", attributeName: "Resistance", operator: "EQ", parameter: null, displayValue: "10 kΩ" }],
       matchCount: 7
     }
   ] as unknown as NonNullable<DesignDetailTabsInput["lineItems"]["data"]>),
@@ -131,8 +131,8 @@ describe("getDesignDetailTabs", () => {
 
   describe("a design with parameters (#828)", () => {
     const parameters = [
-      { id: "p-1", name: "Length", symbol: "L", unit: "m", defaultValue: "1", minValue: "0.1", maxValue: "10", allowedValues: [] },
-      { id: "p-2", name: "Wires", symbol: "N", unit: null, defaultValue: "2", minValue: null, maxValue: null, allowedValues: ["2", "3"] }
+      { id: "p-1", name: "Length", symbol: "L", unit: "m", attributeId: null, attribute: null, defaultValue: "1", minValue: "0.1", maxValue: "10", allowedValues: [] },
+      { id: "p-2", name: "Wires", symbol: "N", unit: null, attributeId: null, attribute: null, defaultValue: "2", minValue: null, maxValue: null, allowedValues: ["2", "3"] }
     ];
     const variants = [
       { outputPart: { id: "part-9", catalogNumber: "DESIGN-0001", currentStock: "4" }, parameterValues: ["L=1", "N=2"] },
@@ -161,9 +161,40 @@ describe("getDesignDetailTabs", () => {
 
     test("BOM: a formula with its result at the defaults, or why it has none", () => {
       const html = tabHtml("bom", withParameters);
-      assert.match(html, /formulasAtDefaults/);
+      assert.match(html, /linesAtDefaults/);
       assert.match(html, /1 × \(L \+ 0\.02\) = 1\.02/);
       assert.match(html, /2 × \(L - 5\)<[^]*formulaNegative/);
+    });
+
+    test("a matcher that compares with a parameter says so, with its default; a choice names its attribute (#829)", () => {
+      const options = ["red", "black"];
+      const colour = {
+        ...parameters[1]!,
+        id: "p-3",
+        name: "Cable colour",
+        symbol: "C",
+        attributeId: "attr-c",
+        attribute: {
+          id: "attr-c",
+          name: "Colour",
+          type: "CHOICE" as const,
+          baseUnitSymbol: null,
+          displayUnitSymbol: null,
+          choiceOptions: options.map((label) => ({ id: label, label }))
+        },
+        defaultValue: "red",
+        allowedValues: options
+      };
+      const matcher = { ...line.matchers[0]!, attributeName: "Colour", parameter: "C", displayValue: "red" };
+      const changed: Partial<DesignDetailTabsInput> = {
+        detail: loaded({ ...design, parameters: [colour], variants, revisions }),
+        lineItems: loaded([{ ...line, matchers: [matcher] }])
+      };
+      const html = tabHtml("bom", changed);
+      assert.match(html, /linesAtDefaults/);
+      assert.match(html, /Colour = C \(red\)/);
+      assert.match(tabHtml("variants", changed), /Cable colour C = red \[Colour\]/);
+      assert.match(tabHtml("shortage", changed), /<select[^>]*id="shortage-C".*<option value="black">black/);
     });
 
     test("Shortage: a field for each, at its default or as it was typed; what it does not take is said", () => {
@@ -177,7 +208,7 @@ describe("getDesignDetailTabs", () => {
   });
 
   test("without parameters nothing of them is shown (#828)", () => {
-    assert.doesNotMatch(tabHtml("bom"), /formula/);
+    assert.doesNotMatch(tabHtml("bom"), /formula|linesAtDefaults/);
     assert.doesNotMatch(tabHtml("shortage"), /shortage-/);
   });
 

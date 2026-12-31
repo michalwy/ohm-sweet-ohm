@@ -217,6 +217,7 @@ export function LineTextCell({
   align,
   children,
   inputMode,
+  isFixed = false,
   placeholder,
   type = "text"
 }: {
@@ -228,6 +229,8 @@ export function LineTextCell({
   /** Under the field. */
   children?: ReactNode;
   inputMode?: "decimal";
+  /** Only its text: another field of the line settles it. */
+  isFixed?: boolean;
   /** What counts while the field is empty; also shown where the line cannot change. */
   placeholder?: string;
   type?: "text" | "date";
@@ -235,7 +238,7 @@ export function LineTextCell({
   const { isReadOnly, attributes } = useLineField(field, label);
   return (
     <td className={`px-2 py-1 align-top ${align === "right" ? "text-right" : ""}`}>
-      {isReadOnly ? (
+      {isReadOnly || isFixed ? (
         <span className="block min-h-8 py-1.5 text-[var(--color-text-secondary)]">{value || placeholder || <EmptyCell />}</span>
       ) : (
         <input
@@ -263,20 +266,24 @@ export function LineSelectCell({
 }: {
   field: string;
   label: string;
-  options: string[];
+  /** Texts, or values that are shown by another name. */
+  options: Array<string | { value: string; label: string }>;
   value: string;
   onValueChange: (value: string) => void;
 }) {
   const { isReadOnly, attributes } = useLineField(field, label);
+  const choices = options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
   return (
     <td className="px-2 py-1 align-top">
       {isReadOnly ? (
-        <span className="block min-h-8 py-1.5 text-[var(--color-text-secondary)]">{value}</span>
+        <span className="block min-h-8 py-1.5 text-[var(--color-text-secondary)]">
+          {choices.find((choice) => choice.value === value)?.label ?? value}
+        </span>
       ) : (
         <select {...attributes} value={value} onChange={(event) => onValueChange(event.target.value)}>
-          {options.map((option) => (
-            <option key={option} value={option}>
-              {option}
+          {choices.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
             </option>
           ))}
         </select>

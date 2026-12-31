@@ -7,26 +7,29 @@ import { describeDesignProblem, type DesignProblemCopy } from "@/app/design-prob
 import {
   addParameter,
   fillCatalogNumber,
+  isParameterFieldOpen,
   newDesignForm,
   openDesignForm,
   readAllowedValues,
   readDesignForm,
   rebaseDesignForm,
   setDesignField,
+  setParameterAttribute,
   setParameterField,
   storedText,
   type DesignForm,
   type DesignRecord,
   type ParameterField
 } from "@/lib/designForm";
+import type { ParameterAttribute } from "@/lib/designParameterValues";
 import { keepLine, placeRefusals, problemsLeft, removeLine, type EditProblem } from "@/lib/recordEdit";
 
 /** What the design's dialog makes of what is typed (#828). */
 
-const seenLength = { name: "Length", symbol: "L", unit: "m", defaultValue: "1", minValue: "0.1", maxValue: "10", allowedValues: [] };
-const seenWires = { name: "Wires", symbol: "N", unit: null, defaultValue: "2", minValue: null, maxValue: null, allowedValues: ["2", "3"] };
-const length = { id: "p-l", ...seenLength };
-const wires = { id: "p-n", ...seenWires };
+const seenLength = { name: "Length", symbol: "L", attributeId: null, unit: "m", defaultValue: "1", minValue: "0.1", maxValue: "10", allowedValues: [] };
+const seenWires = { name: "Wires", symbol: "N", attributeId: null, unit: null, defaultValue: "2", minValue: null, maxValue: null, allowedValues: ["2", "3"] };
+const length = { id: "p-l", ...seenLength, attribute: null };
+const wires = { id: "p-n", ...seenWires, attribute: null };
 const cord: DesignRecord = {
   id: "design-1",
   name: "Cord",
@@ -68,7 +71,9 @@ describe("what a save sends", () => {
       change: { seen: { name: "Cord", description: null }, set: { description: "Mains" } }
     });
     assert.deepEqual(input.parameters, {
-      added: [{ name: "Colours", symbol: "C", unit: null, defaultValue: "1", minValue: null, maxValue: null, allowedValues: ["1", "2"] }],
+      added: [
+        { name: "Colours", symbol: "C", attributeId: null, unit: null, defaultValue: "1", minValue: null, maxValue: null, allowedValues: ["1", "2"] }
+      ],
       changed: [{ id: "p-l", seen: seenLength, set: { defaultValue: "2", maxValue: null } }],
       removed: [{ id: "p-n", seen: seenWires }]
     });
@@ -130,6 +135,100 @@ describe("what is refused before it is sent", () => {
   });
 });
 
+describe("a parameter with the values of an attribute (#829)", () => {
+  const colour: ParameterAttribute = {
+    id: "attr-c",
+    name: "Colour",
+    type: "CHOICE",
+    baseUnitSymbol: null,
+    displayUnitSymbol: null,
+    choiceOptions: [{ id: "o-1", label: "red" }, { id: "o-2", label: "black" }]
+  };
+  const resistance: ParameterAttribute = {
+    ...colour,
+    id: "attr-r",
+    name: "Resistance",
+    type: "QUANTITY",
+    baseUnitSymbol: "Ω",
+    choiceOptions: []
+  };
+  const cable = {
+    ...length,
+    id: "p-c",
+    name: "Cable colour",
+    symbol: "C",
+    unit: null,
+    attributeId: "attr-c",
+    attribute: colour,
+    defaultValue: "red",
+    minValue: null,
+    maxValue: null,
+    allowedValues: ["red", "black"]
+  };
+  const openCable = () => openDesignForm({ ...cord, parameters: [cable] });
+
+  test("another option is a change like any other; the list of options is not one to type", () => {
+    const form = openCable();
+    assert.equal(readDesignForm(form).count, 0);
+    assert.equal(form.parameters[0]!.text.allowedValues, "");
+    const { input, problems } = readDesignForm(type(form, "p-c", { defaultValue: "black" }));
+    assert.deepEqual(problems, []);
+    const [changed] = input.parameters.changed;
+    assert.deepEqual(changed?.set, { defaultValue: "black" });
+    assert.deepEqual([changed?.seen.attributeId, changed?.seen.defaultValue, changed?.seen.allowedValues], ["attr-c", "red", ["red", "black"]]);
+  });
+
+  test("a number that becomes a choice loses its value, its limits and its unit, and an option has to be chosen", () => {
+    const form = setParameterAttribute(open(), "p-l", colour);
+    assert.deepEqual(problemsOf(form), [["p-l", "defaultValue", "parameter-choice-required"]]);
+    assert.deepEqual(readDesignForm(type(form, "p-l", { defaultValue: "red" })).input.parameters.changed[0]?.set, {
+      attributeId: "attr-c",
+      unit: null,
+      defaultValue: "red",
+      minValue: null,
+      maxValue: null
+    });
+    const [line] = form.parameters;
+    assert.deepEqual(
+      (["name", "unit", "defaultValue", "minValue", "maxValue", "allowedValues"] as const).filter((field) => !isParameterFieldOpen(line!, field)),
+      ["unit", "minValue", "maxValue", "allowedValues"]
+    );
+  });
+
+  test("a number that becomes a quantity keeps what was typed, in the attribute's unit", () => {
+    let form = setParameterAttribute(open(), "p-l", resistance);
+    assert.deepEqual(problemsOf(form), []);
+    assert.deepEqual(readDesignForm(form).input.parameters.changed[0]?.set, { attributeId: "attr-r", unit: "Ω" });
+
+    form = type(form, "p-l", { minValue: "100 Ω", maxValue: "10k", defaultValue: "4.7 kΩ" });
+    assert.deepEqual(problemsOf(form), []);
+    assert.deepEqual(problemsOf(type(form, "p-l", { maxValue: "0.05k" })), [["p-l", "minValue,maxValue", "invalid-parameter-limits"]]);
+    assert.deepEqual(problemsOf(type(form, "p-l", { defaultValue: "11k" })), [["p-l", "defaultValue", "parameter-value-not-allowed"]]);
+    const [unreadable] = readDesignForm(type(form, "p-l", { defaultValue: "4.7 V" })).problems;
+    assert.deepEqual(unreadable, { line: "p-l", fields: ["defaultValue"], code: "invalid-parameter-value", details: { unit: "Ω" } });
+
+    const listed = type(form, "p-l", { minValue: "", maxValue: "", allowedValues: "4.7 kΩ, 10 kΩ" });
+    assert.deepEqual(readDesignForm(listed).input.parameters.changed[0]?.set.allowedValues, ["4.7 kΩ", "10 kΩ"]);
+    assert.deepEqual(problemsOf(listed), []);
+  });
+
+  test("a choice that becomes a number starts without a value; the attribute it had can come back", () => {
+    const unlinked = setParameterAttribute(openCable(), "p-c", null);
+    assert.deepEqual(problemsOf(unlinked), [["p-c", "defaultValue", "invalid-parameter-value"]]);
+    const back = type(setParameterAttribute(unlinked, "p-c", colour), "p-c", { defaultValue: "red" });
+    assert.equal(readDesignForm(back).count, 0);
+  });
+
+  test("after somebody else's change, a link that was typed stays, and is named as it is stored", () => {
+    const form = setParameterAttribute(open(), "p-l", resistance);
+    const now = { ...cord, parameters: [{ ...length, name: "Cable", attributeId: "attr-c", attribute: colour }, wires] };
+    const [line] = rebaseDesignForm(form, now).parameters;
+    assert.deepEqual([line!.text.name, line!.attribute?.name], ["Cable", "Resistance"]);
+    assert.deepEqual(storedText(rebaseDesignForm(form, now), "p-l", "attributeId"), { isChanged: true, stored: "Colour" });
+    assert.equal(rebaseDesignForm(open(), now).parameters[0]!.attribute?.name, "Colour");
+  });
+});
+
 describe("a refused save", () => {
   const copy: DesignProblemCopy = Object.assign(Object.create(keysAsCopy<DesignProblemCopy>()), {
     parameterInUse: "{designators} of revision {revision} uses it.",
@@ -163,6 +262,10 @@ describe("a refused save", () => {
     const at = (code: string, details?: Record<string, string>): EditProblem => ({ line: "p-l", fields: ["defaultValue"], code, details });
     assert.equal(say(at("parameter-value-not-allowed", { symbol: "L", value: "20", min: "0.1", max: "10" })), "L goes from 0.1 to 10.");
     assert.equal(say(at("invalid-parameter-value", { symbol: "L" })), "parameterNotANumber");
+    assert.equal(say(at("invalid-parameter-value", { symbol: "L", unit: "Ω" })), "parameterNotAQuantity");
+    assert.equal(say(at("parameter-choice-required")), "parameterOptionRequired");
+    assert.equal(say(at("attribute-not-found")), "attributeGone");
+    assert.equal(say(at("parameter-attribute-type", { symbol: "L" })), "attributeTypeUnfit");
     assert.equal(say(at("invalid-parameter-limits")), "parameterLimitsInvalid");
     assert.equal(say(at("duplicate-parameter-symbol")), "parameterSymbolTwice");
     assert.equal(say({ line: null, fields: ["catalogNumber"], code: "catalog-number-taken" }), "page:catalog-number-taken");

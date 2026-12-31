@@ -55,6 +55,8 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   values that are built with. `quantityPerDesignator` read alone is wrong for a line with a formula: it is the result at
   the defaults. **Which part a build makes comes from `src/server/builds/buildOutput.ts`** (#827), in Prisma and in SQL: never
   reach it through the build's design, for a design with parameters has an output part per variant. A formula is written only under `lockParametersOfRevision`, taken before the revision's lock.
+- **A BOM line's matchers are read with `withParameterValues`** (`src/server/designs/parameterMatchers.ts`, #829, ADR 0055) for
+  a build or an analysis: a stored matcher that compares with a parameter holds the value of the default only.
 - Which stock covers which BOM line (#735, ADR 0024) is decided in one place,
   `src/lib/stockMatching.ts`, for the shortage analysis and the pre-fill of a new build. Neither
   serves lines from stock on its own: a second way would make the two disagree. Only the analysis

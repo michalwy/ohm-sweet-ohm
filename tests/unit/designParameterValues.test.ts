@@ -10,6 +10,7 @@ import { ParameterValueFields } from "@/app/parameter-value-fields";
 import {
   checkParameterValue,
   comparePlainDecimals,
+  defaultNumbers,
   describeBuild,
   describeParameterLimits,
   readTypedValues,
@@ -18,8 +19,8 @@ import {
 
 /** The values a build, an analysis and a new variant send (#828). */
 
-const length = { id: "p-l", name: "Length", symbol: "L", unit: "m", defaultValue: "1", minValue: "0.1", maxValue: "10", allowedValues: [] };
-const wires = { id: "p-n", name: "Wires", symbol: "N", unit: null, defaultValue: "2", minValue: null, maxValue: null, allowedValues: ["2", "3"] };
+const length = { id: "p-l", name: "Length", symbol: "L", unit: "m", attributeId: null, attribute: null, defaultValue: "1", minValue: "0.1", maxValue: "10", allowedValues: [] };
+const wires = { id: "p-n", name: "Wires", symbol: "N", unit: null, attributeId: null, attribute: null, defaultValue: "2", minValue: null, maxValue: null, allowedValues: ["2", "3"] };
 
 describe("what is sent", () => {
   test("nothing for a design without parameters, whatever was typed for the one before", () => {
@@ -56,6 +57,69 @@ test("what a parameter takes, exactly", () => {
   assert.ok(comparePlainDecimals("0.3", "0.30") === 0 && comparePlainDecimals("-1", "0.5") < 0 && comparePlainDecimals("2", "0.5") > 0);
 });
 
+describe("a parameter with the values of an attribute (#829)", () => {
+  const resistance = {
+    ...length,
+    symbol: "R",
+    unit: "Ω",
+    attributeId: "attr-r",
+    attribute: {
+      id: "attr-r",
+      name: "Resistance",
+      type: "QUANTITY" as const,
+      baseUnitSymbol: "Ω",
+      displayUnitSymbol: null,
+      choiceOptions: []
+    },
+    defaultValue: "4.7 kΩ",
+    minValue: "100 Ω",
+    maxValue: "10 kΩ"
+  };
+  const colour = {
+    ...wires,
+    symbol: "C",
+    attributeId: "attr-c",
+    attribute: {
+      id: "attr-c",
+      name: "Colour",
+      type: "CHOICE" as const,
+      baseUnitSymbol: null,
+      displayUnitSymbol: null,
+      choiceOptions: [{ id: "o-1", label: "red" }, { id: "o-2", label: "black" }]
+    },
+    defaultValue: "red",
+    allowedValues: ["red", "black"]
+  };
+
+  test("a quantity is read as the attribute's are, and one without a unit is in the base unit", () => {
+    for (const text of ["4.7 kΩ", "4700", "0.0047 MΩ", "100", "10k"]) assert.equal(checkParameterValue(resistance, text), null, text);
+    assert.deepEqual(checkParameterValue(resistance, "22 kΩ"), {
+      code: "parameter-value-not-allowed",
+      details: { symbol: "R", value: "22 kΩ", min: "100 Ω", max: "10 kΩ" }
+    });
+    const refusal = checkParameterValue(resistance, "2 V")!;
+    assert.equal(describeParameterProblem(refusal.code, refusal.details), "Enter R as a quantity in Ω, for example 1.5 Ω.");
+  });
+
+  test("a choice takes its options, in whatever case", () => {
+    assert.equal(checkParameterValue(colour, " Black "), null);
+    const refusal = checkParameterValue(colour, "green")!;
+    assert.equal(describeParameterProblem(refusal.code, refusal.details), "C takes one of these: red, black.");
+  });
+
+  test("a formula counts a quantity in its base unit, and knows no choice", () => {
+    assert.deepEqual([...defaultNumbers([length, resistance, colour])], [["L", "1"], ["R", "4700"]]);
+  });
+
+  test("the fields: the options to choose from, and a quantity with its unit", () => {
+    const html = renderDetailTab(
+      createElement(ParameterValueFields, { parameters: [resistance, colour], typed: {}, idPrefix: "build", onChange: () => {} })
+    );
+    assert.match(html, /Length R \(Ω\).*100 Ω–10 kΩ.*<input id="build-R"[^>]*inputMode="text"[^>]*value="4\.7 kΩ"/);
+    assert.match(html, /<select id="build-C".*<option value="red" selected="">red<\/option><option value="black">/);
+  });
+});
+
 test("limits in short, and a build's name with its values", () => {
   assert.equal(describeParameterLimits(length), "0.1–10");
   assert.equal(describeParameterLimits({ ...length, maxValue: null }), "≥ 0.1");
@@ -70,6 +134,7 @@ test("limits in short, and a build's name with its values", () => {
 describe("the refusals in words", () => {
   const cases: Array<[string, Record<string, string>, string]> = [
     ["invalid-parameter-value", { symbol: "L" }, "Enter L as a number, for example 1.5."],
+    ["invalid-parameter-value", { symbol: "R", unit: "Ω" }, "Enter R as a quantity in Ω, for example 1.5 Ω."],
     ["parameter-value-not-allowed", { symbol: "L", value: "0", min: "0.1", max: "10" }, "L goes from 0.1 to 10."],
     ["parameter-value-not-allowed", { symbol: "L", value: "0", min: "0.1" }, "L is 0.1 or more."],
     ["parameter-value-not-allowed", { symbol: "L", value: "11", max: "10" }, "L is 10 or less."],

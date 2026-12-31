@@ -5,7 +5,8 @@ import type { PermissionKey } from "@/server/access-control/permissions";
 import { getAuthorizedSessionActor } from "@/server/auth/currentActor";
 import { getDefaultPartUnitId } from "@/server/units/defaultUnits";
 import { workspaceDb } from "@/server/db/prisma";
-import type { GivenParameterValues } from "@/server/designs/designParameters";
+import type { ParameterAttribute } from "@/lib/designParameterValues";
+import { getParameterAttributes, type GivenParameterValues } from "@/server/designs/designParameters";
 import { saveDesign, type DesignSaveRefusal, type SaveDesignInput } from "@/server/designs/designSave";
 import { createDesignVariant, type DesignVariantSummary } from "@/server/designs/designVariants";
 import type { ListPage } from "@/server/pagination";
@@ -83,6 +84,18 @@ export async function getNextDesignCatalogNumberAction(input: {
     const context = await getContext(input.workspaceSlug, "designs:read");
     const catalogNumber = await getNextDesignCatalogNumber(context.workspace.id);
     return success(catalogNumber);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** The attributes that a parameter can be linked to (#829), for the design dialog. */
+export async function getParameterAttributesAction(input: {
+  workspaceSlug: string;
+}): Promise<DesignActionResult<ParameterAttribute[]>> {
+  try {
+    const context = await getContext(input.workspaceSlug, "designs:read");
+    return success(await getParameterAttributes({ userId: context.user.id, workspaceId: context.workspace.id }));
   } catch (error) {
     return failure(error);
   }

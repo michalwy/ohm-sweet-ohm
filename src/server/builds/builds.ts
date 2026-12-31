@@ -52,12 +52,15 @@ import { withBuildHeads } from "@/server/builds/buildHeads";
 import {
   designParameterOrder,
   designParameterSelect,
+  formulaValues,
   resolveParameterValues,
   toParameterSummary,
   type DesignParameterSummary,
-  type GivenParameterValues
+  type GivenParameterValues,
+  type ParameterValues
 } from "@/server/designs/designParameters";
-import { findOrCreateVariant } from "@/server/designs/designVariants";
+import { findOrCreateVariant, variantValues, variantValuesSelect } from "@/server/designs/designVariants";
+import { matcherParameterSelect, withParameterValues } from "@/server/designs/parameterMatchers";
 import { getLineQuantity, lineQuantitySelect } from "@/server/designs/lineQuantities";
 import { isCancellable } from "@/server/builds/buildTransitions";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
@@ -780,11 +783,12 @@ export async function getBuildDetail({
         workspaceId,
         build.lineItems.flatMap(({ sourceBomLineItemId: bomLineItemId, quantityPerDesignator }) =>
           bomLineItemId ? [{ bomLineItemId, quantityPerDesignator }] : []
-        )
+        ),
+        readBuildValues(workspaceId, build.id)
       )
     : new Map<string, BuildMatchCandidate[]>();
   const matchSpecsByLine = showPickers
-    ? await loadLineMatchSpecDisplays(workspaceId, sourceBomLineItemIds)
+    ? await loadLineMatchSpecDisplays(workspaceId, sourceBomLineItemIds, readBuildValues(workspaceId, build.id))
     : new Map<string, BuildLineMatchSpec>();
 
   // Per-part non-zero location balances, so a source-location picker can be narrowed to locations
@@ -1352,7 +1356,8 @@ async function getAllocationWarnings(
  */
 async function loadLineMatchSpecDisplays(
   workspaceId: string,
-  bomLineItemIds: string[]
+  bomLineItemIds: string[],
+  readValues: ReadParameterValues
 ): Promise<Map<string, BuildLineMatchSpec>> {
   const result = new Map<string, BuildLineMatchSpec>();
   if (bomLineItemIds.length === 0) return result;
@@ -1367,13 +1372,14 @@ async function loadLineMatchSpecDisplays(
           attributeId: true,
           operator: true,
           ...shownValueSelect,
-          attribute: { select: { name: true } }
+          ...matcherParameterSelect,
+          attribute: { select: { name: true, type: true } }
         }
       }
     }
   });
 
-  for (const line of bomLines) {
+  for (const line of await withBuildValues(bomLines, readValues)) {
     result.set(line.id, {
       pinnedPart: line.pinnedPart,
       matchers: line.matchers.map((m) => ({
@@ -1391,7 +1397,39 @@ async function loadLineMatchSpecDisplays(
 /** A BOM line as a build takes it: how much each designator needs is the build's, not the BOM's of now (#827). */
 type BuiltLine = { bomLineItemId: string; quantityPerDesignator: Prisma.Decimal };
 
-async function loadLineSpecs(workspaceId: string, lines: BuiltLine[]): Promise<Map<string, MatchSpec>> {
+/** The parameter values a build is made with; asked for only when a line's matcher compares with one (#829). */
+type ReadParameterValues = () => ParameterValues | Promise<ParameterValues>;
+
+/** The values of a build: its variant's, or those of the design's own part for a build that names none. */
+const readBuildValues =
+  (workspaceId: string, buildId: string): ReadParameterValues =>
+  async () => {
+    const build = await workspaceDb(workspaceId).build.findFirstOrThrow({
+      where: { id: buildId, workspaceId },
+      select: {
+        variant: { select: variantValuesSelect },
+        designRevision: { select: { design: { select: { outputPart: { select: { variantOfDesign: { select: variantValuesSelect } } } } } } }
+      }
+    });
+    const variant = build.variant ?? build.designRevision.design.outputPart.variantOfDesign;
+    return variant ? variantValues(variant) : new Map();
+  };
+
+/** BOM lines whose matchers compare with a parameter take the build's value of it. */
+async function withBuildValues<Line extends { matchers: Parameters<typeof withParameterValues>[0] }>(
+  bomLines: Line[],
+  readValues: ReadParameterValues
+): Promise<Line[]> {
+  if (!bomLines.some(({ matchers }) => matchers.some(({ parameter }) => parameter))) return bomLines;
+  const values = await readValues();
+  return bomLines.map((line) => ({ ...line, matchers: withParameterValues(line.matchers, values) }));
+}
+
+async function loadLineSpecs(
+  workspaceId: string,
+  lines: BuiltLine[],
+  readValues: ReadParameterValues
+): Promise<Map<string, MatchSpec>> {
   const result = new Map<string, MatchSpec>();
   if (lines.length === 0) return result;
   const quantities = new Map(lines.map(({ bomLineItemId, quantityPerDesignator }) => [bomLineItemId, quantityPerDesignator]));
@@ -1411,13 +1449,14 @@ async function loadLineSpecs(workspaceId: string, lines: BuiltLine[]): Promise<M
           quantityBaseValue: true,
           booleanValue: true,
           choiceOptionId: true,
+          ...matcherParameterSelect,
           attribute: { select: { type: true } }
         }
       }
     }
   });
 
-  for (const line of bomLines) {
+  for (const line of await withBuildValues(bomLines, readValues)) {
     result.set(line.id, {
       pinnedPartId: line.pinnedPartId,
       categoryId: line.categoryId,
@@ -1445,10 +1484,11 @@ async function loadLineSpecs(workspaceId: string, lines: BuiltLine[]): Promise<M
  */
 async function getMatchCandidatesForLines(
   workspaceId: string,
-  lines: BuiltLine[]
+  lines: BuiltLine[],
+  readValues: ReadParameterValues
 ): Promise<Map<string, BuildMatchCandidate[]>> {
   const result = new Map<string, BuildMatchCandidate[]>();
-  const specs = [...(await loadLineSpecs(workspaceId, lines)).entries()];
+  const specs = [...(await loadLineSpecs(workspaceId, lines, readValues)).entries()];
   const matchesBySpec = await findMatchingPartsForSpecs({
     workspaceId,
     specs: specs.map(([, spec]) => spec)
@@ -1720,7 +1760,7 @@ export async function createBuild({
   // How much each line takes for these values, frozen in the build. One that comes to 0 is not built (#827).
   const values = resolveParameterValues(design.parameters, parameterValues);
   const lines = revision.lineItems.flatMap((line) => {
-    const quantityPerDesignator = getLineQuantity(line, values);
+    const quantityPerDesignator = getLineQuantity(line, formulaValues(values));
     return quantityPerDesignator === null ? [] : [{ ...line, quantityPerDesignator }];
   });
   // A revision without designators gives a build that can only be cancelled (#465).
@@ -1748,7 +1788,8 @@ export async function createBuild({
   // when that part is archived, #431), an unpinned line its matching parts.
   const specs = await loadLineSpecs(
     workspaceId,
-    lines.map(({ id: bomLineItemId, quantityPerDesignator }) => ({ bomLineItemId, quantityPerDesignator }))
+    lines.map(({ id: bomLineItemId, quantityPerDesignator }) => ({ bomLineItemId, quantityPerDesignator })),
+    () => values
   );
   const linesWithSpec = lines.filter((line) => specs.has(line.id));
   const matches = await findMatchingPartsForSpecs({
@@ -1969,7 +2010,7 @@ export async function setBuildLineAllocations({
   const validated = await validateAllocationEntries(workspaceId, entries, line.quantityPerDesignator);
   if ("error" in validated) return { ok: false, error: validated.error };
   const normalizedEntries = validated.entries;
-  const matchError = await assertPartsMatchLines(workspaceId, [
+  const matchError = await assertPartsMatchLines(workspaceId, line.buildId, [
     {
       bomLineItemId: line.sourceBomLineItemId,
       quantityPerDesignator: line.quantityPerDesignator,
@@ -2103,6 +2144,7 @@ export async function setBuildAllocations({
   }
   const matchError = await assertPartsMatchLines(
     workspaceId,
+    buildId,
     normalizedLines.map((line) => {
       const { sourceBomLineItemId, quantityPerDesignator } = buildLineById.get(line.buildLineItemId)!;
       return {
@@ -3001,7 +3043,7 @@ export async function reassignDesignatorAssignment({
     return { ok: false, error: "fractional-quantity-not-allowed" };
   }
 
-  const matchError = await assertPartsMatchLines(workspaceId, [
+  const matchError = await assertPartsMatchLines(workspaceId, assignment.buildLineItem.buildId, [
     {
       bomLineItemId: assignment.buildLineItem.sourceBomLineItemId,
       quantityPerDesignator: assignment.quantity,
@@ -3442,6 +3484,7 @@ async function validateAllocationEntries(
  */
 async function assertPartsMatchLines(
   workspaceId: string,
+  buildId: string,
   lines: { bomLineItemId: string | null; quantityPerDesignator: Prisma.Decimal; partIds: string[] }[]
 ): Promise<"part-does-not-match-spec" | null> {
   const filled = lines.filter((line) => line.partIds.length > 0);
@@ -3449,7 +3492,8 @@ async function assertPartsMatchLines(
     workspaceId,
     filled.flatMap(({ bomLineItemId, quantityPerDesignator }) =>
       bomLineItemId ? [{ bomLineItemId, quantityPerDesignator }] : []
-    )
+    ),
+    readBuildValues(workspaceId, buildId)
   );
   const checked = filled.flatMap((line) => {
     const spec = line.bomLineItemId ? specs.get(line.bomLineItemId) : undefined;

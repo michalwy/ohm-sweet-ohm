@@ -6,12 +6,20 @@ import { workspaceDb } from "@/server/db/prisma";
 import {
   designParameterOrder,
   designParameterSelect,
-  readParameterValue,
+  isChoice,
+  readParameterDecimal,
   toParameterSummary,
   type DesignParameterInput,
+  type DesignParameterRow,
   type DesignParameterSummary
 } from "@/server/designs/designParameters";
-import { readParameter, saveDesignParameters } from "@/server/designs/designParameterSave";
+import {
+  findParameterAttribute,
+  loadParameterAttributes,
+  readParameter,
+  saveDesignParameters,
+  type ParameterAttributes
+} from "@/server/designs/designParameterSave";
 import { DesignRuleError, ruleDetails } from "@/server/designs/designRuleError";
 import { createDesign } from "@/server/designs/designs";
 import {
@@ -35,7 +43,10 @@ import {
  */
 
 type SeenDesign = { name: string; description: string | null };
-export type SeenParameter = Omit<DesignParameterSummary, "id">;
+export type SeenParameter = Omit<DesignParameterSummary, "id" | "attribute" | "attributeId"> & {
+  /** Left out by a page that was open before there was one (#829). */
+  attributeId?: string | null;
+};
 type ParameterFields = Omit<DesignParameterInput, "id">;
 
 export type SaveDesignInput = {
@@ -68,6 +79,7 @@ const PARAMETER_FIELDS = {
   name: (parameter: SeenParameter) => parameter.name,
   symbol: (parameter: SeenParameter) => parameter.symbol,
   unit: (parameter: SeenParameter) => parameter.unit,
+  attributeId: (parameter: SeenParameter) => parameter.attributeId ?? null,
   defaultValue: (parameter: SeenParameter) => parameter.defaultValue,
   minValue: (parameter: SeenParameter) => parameter.minValue,
   maxValue: (parameter: SeenParameter) => parameter.maxValue,
@@ -94,7 +106,11 @@ async function createWhole(
   const added = parameters?.added ?? [];
   if (!design.name.trim()) refusals.add(ON_DESIGN, ["name"], "name-required");
   if (!design.catalogNumber.trim()) refusals.add(ON_DESIGN, ["catalogNumber"], "catalog-number-required");
-  checkParameters(refusals, added.map((fields, index) => ({ fields, place: { on: "parameter", list: "added", index } })));
+  checkParameters(
+    refusals,
+    added.map((fields, index) => ({ fields, place: { on: "parameter", list: "added", index } })),
+    await loadParameterAttributes(workspaceDb(workspaceId), workspaceId, added)
+  );
   refusals.assertNone();
 
   const created = await createDesign({ workspaceId, userId, ...design, ...part, parameters: added });
@@ -129,7 +145,10 @@ async function updateWhole(
       if (stale.length > 0) refusals.add(ON_DESIGN, stale, CHANGED_MEANWHILE);
       if (change.set.name !== undefined && !change.set.name.trim()) refusals.add(ON_DESIGN, ["name"], "name-required");
     }
-    const parameters = planParameters(refusals, input.parameters, design.parameters.map(toParameterSummary));
+    const { added = [], changed = [] } = input.parameters ?? {};
+    const named = [...added, ...changed.map(({ set }) => set), ...design.parameters];
+    const attributes = await loadParameterAttributes(tx, workspaceId, named);
+    const parameters = planParameters(refusals, input.parameters, design.parameters, attributes);
     refusals.assertNone();
 
     if (parameters) await saveParameters(tx, refusals, workspaceId, id, parameters);
@@ -145,16 +164,34 @@ async function updateWhole(
 }
 
 type PlannedParameter = { fields: DesignParameterInput; place: Place | null; stored: DesignParameterSummary | null };
+/**
+ * A stored parameter as if it had been typed. Numbers without a unit, which mean the same whatever the parameter
+ * is linked to next.
+ */
+const asTyped = (row: DesignParameterRow): DesignParameterInput => ({
+  id: row.id,
+  name: row.name,
+  symbol: row.symbol,
+  unit: row.unit,
+  attributeId: row.attributeId,
+  defaultValue: isChoice(row) ? toParameterSummary(row).defaultValue : row.defaultValue.toFixed(),
+  minValue: row.minValue?.toFixed(),
+  maxValue: row.maxValue?.toFixed(),
+  allowedValues: row.allowedValues.map((value) => value.toFixed())
+});
+
 type ParameterPlan = { kept: PlannedParameter[]; removed: Array<{ row: DesignParameterSummary; place: Place }> };
 
 /** All parameters as they will be, in their order; null when nothing about them was sent. */
 function planParameters(
   refusals: SaveRefusals<On>,
   sent: SaveDesignInput["parameters"],
-  stored: DesignParameterSummary[]
+  rows: DesignParameterRow[],
+  attributes: ParameterAttributes
 ): ParameterPlan | null {
   const { added = [], changed = [], removed = [] } = sent ?? {};
   if (added.length + changed.length + removed.length === 0) return null;
+  const stored = rows.map(toParameterSummary);
   const taken = new Set<string>();
   const find = <Named extends { id: string }>(list: "changed" | "removed", named: Named[]) =>
     findNamed(refusals, { on: "parameter", list, notFound: "parameter-not-found" }, stored, named, taken);
@@ -177,11 +214,11 @@ function planParameters(
       .filter(({ id }) => !goneIds.has(id))
       .map((row) => {
         const change = edited.get(row.id);
-        return { fields: { ...row, ...change?.named.set, id: row.id }, place: change?.place ?? null, stored: row };
+        return { fields: { ...asTyped(rows.find(({ id }) => id === row.id)!), ...change?.named.set }, place: change?.place ?? null, stored: row };
       }),
     ...added.map((fields, index) => ({ fields, place: { on: "parameter", list: "added", index } as const, stored: null }))
   ];
-  checkParameters(refusals, kept);
+  checkParameters(refusals, kept, attributes);
   return { kept, removed: gone };
 }
 
@@ -189,12 +226,17 @@ function planParameters(
 const FIELDS_OF_CODE: Record<string, string[]> = {
   "invalid-parameter-symbol": ["symbol"],
   "parameter-name-required": ["name"],
+  "parameter-attribute-type": ["attributeId"],
   "invalid-parameter-value": ["defaultValue"],
   "parameter-value-not-allowed": ["defaultValue"]
 };
 
 /** Every parameter that was sent, on its own, and that no symbol comes twice. One without a place was not sent. */
-function checkParameters(refusals: SaveRefusals<On>, parameters: Array<{ fields: DesignParameterInput; place: Place | null }>) {
+function checkParameters(
+  refusals: SaveRefusals<On>,
+  parameters: Array<{ fields: DesignParameterInput; place: Place | null }>,
+  attributes: ParameterAttributes
+) {
   const bySymbol = new Map<string, Place | null>();
   for (const { fields, place } of parameters) {
     const symbol = fields.symbol.trim();
@@ -203,16 +245,18 @@ function checkParameters(refusals: SaveRefusals<On>, parameters: Array<{ fields:
     bySymbol.set(symbol, place);
     if (!place) continue;
 
+    const attribute = refusals.check(place, ["attributeId"], () => findParameterAttribute(fields, attributes));
+    if (attribute === undefined) continue;
     const limits = { minValue: [fields.minValue], maxValue: [fields.maxValue], allowedValues: fields.allowedValues ?? [] };
     const areRead = Object.entries(limits).map(([field, texts]) =>
       refusals.check(place, [field], () => {
-        for (const text of texts) if (text?.trim()) readParameterValue(text, symbol);
+        for (const text of texts) if (text?.trim() && !isChoice({ attribute })) readParameterDecimal(text, symbol, attribute);
         return true;
       })
     );
     if (areRead.includes(undefined)) continue;
     try {
-      readParameter(fields);
+      readParameter(fields, attributes);
     } catch (error) {
       if (!(error instanceof DesignRuleError)) throw error;
       const given = Object.entries(limits).flatMap(([field, texts]) => (texts.some((text) => text?.trim()) ? [field] : []));

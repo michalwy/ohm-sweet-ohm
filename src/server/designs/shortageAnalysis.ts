@@ -6,15 +6,18 @@ import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission, hasWorkspacePermission } from "@/server/access-control/authorize";
 import { workspaceDb } from "@/server/db/prisma";
 import { createStockMatching, fromStockAmount, toStockAmount, type StockTake } from "@/lib/stockMatching";
-import type { FormulaValues } from "@/lib/quantityFormula";
 import {
   designParameterOrder,
   designParameterSelect,
+  formulaValues,
   resolveParameterValues,
-  type GivenParameterValues
+  type GivenParameterValues,
+  type ParameterValue,
+  type ParameterValues
 } from "@/server/designs/designParameters";
 import { describeValues, valuesByOutputPart, variantValuesSelect } from "@/server/designs/designVariants";
 import { getLineQuantity, lineQuantitySelect } from "@/server/designs/lineQuantities";
+import { matcherParameterSelect, withParameterValues } from "@/server/designs/parameterMatchers";
 import { buildOutputSelect, getOutputPartId, makesPart } from "@/server/builds/buildOutput";
 import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
 
@@ -61,7 +64,8 @@ import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
  *   match a fractional line. The figures are returned as numbers.
  * - A quantity that is a formula (#826, ADR 0055) is worked out for the values the analysis is given,
  *   each design's own: the ones left out, and all of a sub-assembly's, are the defaults. A line that
- *   comes to 0 is not there for them, so it is in no part of the answer.
+ *   comes to 0 is not there for them, so it is in no part of the answer. A matcher that compares with a
+ *   parameter (#829) takes the same values.
  */
 
 export type LineShortageMatcherFilter = {
@@ -170,7 +174,7 @@ type OutputDesign = {
   designName: string;
   latestRevisionId: string | null;
   /** What this part of the design is made with: its variant's values (#827). */
-  values: Map<string, string>;
+  values: Map<string, ParameterValue>;
 };
 
 type MatcherRow = {
@@ -268,6 +272,7 @@ const bomLineSelect = {
       booleanValue: true,
       choiceOptionId: true,
       ...shownValueSelect,
+      ...matcherParameterSelect,
       attribute: { select: { type: true } }
     }
   }
@@ -275,7 +280,7 @@ const bomLineSelect = {
 
 type BomLineRow = Prisma.BomLineItemGetPayload<{ select: typeof bomLineSelect }>;
 
-/** A line and how much of its parts it needs. */
+/** A line, matched for the values it is needed with, and how much of its parts it needs. */
 type LineNeed = {
   row: BomLineRow;
   /** What each designator takes, for the values the line is needed with. */
@@ -687,7 +692,7 @@ export async function analyzeShortage({
   async function explode(
     currentRevisionId: string,
     multiplier: Prisma.Decimal,
-    values: FormulaValues,
+    values: ParameterValues,
     isRoot: boolean,
     visited: Set<string>,
     visitedPath: string[]
@@ -699,9 +704,10 @@ export async function analyzeShortage({
     });
     const servedLines = await serveLines(
       rows.flatMap((row) => {
-        const perDesignator = getLineQuantity(row, values);
+        const perDesignator = getLineQuantity(row, formulaValues(values));
         if (perDesignator === null) return [];
-        return [{ row, perDesignator, required: perDesignator.mul(row.quantity).mul(multiplier) }];
+        const matchers = withParameterValues(row.matchers, values);
+        return [{ row: { ...row, matchers }, perDesignator, required: perDesignator.mul(row.quantity).mul(multiplier) }];
       })
     );
 
@@ -775,8 +781,14 @@ export async function analyzeShortage({
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       select: bomLineSelect
     });
+    const values = outputDesignByPartId.get(build.partId)?.values ?? new Map();
     await sourceRemainders(
-      await serveLines(rows.map((row) => ({ row, ...missingByLine.get(row.id)! }))),
+      await serveLines(
+        rows.map((row) => ({
+          row: { ...row, matchers: withParameterValues(row.matchers, values) },
+          ...missingByLine.get(row.id)!
+        }))
+      ),
       new Set([revision!.design.id, build.designId]),
       [revision!.design.name, build.designName]
     );

@@ -162,7 +162,7 @@ export const createAttributeOperation = defineOperation({
 export const updateAttributeOperation = defineOperation({
   name: "update_attribute",
   description:
-    "Change an attribute. Fields left out keep their value. Its type or base unit cannot change while parts or defaults hold values of it (attribute-shape-in-use). choiceOptions replaces a CHOICE attribute's whole list: options with an id are updated, those without one added, those left out deleted (not one a part uses: choice-option-in-use). allowsSeveralOptions cannot be turned off while a part has several (attribute-several-options-in-use).",
+    "Change an attribute. Fields left out keep their value. Its type or base unit cannot change while parts, defaults or design parameters have its values (attribute-shape-in-use). choiceOptions replaces a CHOICE attribute's whole list: options with an id are updated, those without one added, those left out deleted (not one in use: choice-option-in-use). allowsSeveralOptions cannot be turned off while a part has several (attribute-several-options-in-use).",
   permission: "attributes:write",
   input: z.object({
     attributeId: attributeIdInput,
@@ -193,7 +193,7 @@ export const updateAttributeOperation = defineOperation({
 export const deleteAttributeOperation = defineOperation({
   name: "delete_attribute",
   description:
-    "Delete an attribute from the dictionary. An attribute that parts, categories or the workspace use cannot be deleted (attribute-in-use).",
+    "Delete an attribute from the dictionary. An attribute that parts, categories, design parameters or the workspace use cannot be deleted (attribute-in-use).",
   permission: "attributes:write",
   input: z.object({ attributeId: attributeIdInput }),
   output: z.object({ id: z.string().describe("The deleted attribute's id.") })
@@ -226,7 +226,7 @@ export const updateChoiceOptionOperation = defineOperation({
 export const deleteChoiceOptionOperation = defineOperation({
   name: "delete_attribute_choice_option",
   description:
-    "Delete an option of a CHOICE attribute. An option a part or a default uses cannot be deleted (choice-option-in-use).",
+    "Delete an option of a CHOICE attribute. An option a part, a default or a design uses cannot be deleted (choice-option-in-use).",
   permission: "attributes:write",
   input: z.object({ optionId: optionIdInput }),
   output: z.object({ id: z.string().describe("The deleted option's id.") })

@@ -5,6 +5,7 @@ import type { ParameterRefusal } from "@/lib/designParameterValues";
 
 export const parameterCopy = {
   notANumber: "Enter {symbol} as a number, for example 1.5.",
+  notAQuantity: "Enter {symbol} as a quantity in {unit}, for example 1.5 {unit}.",
   oneOf: "{symbol} takes one of these: {allowed}.",
   between: "{symbol} goes from {min} to {max}.",
   atLeast: "{symbol} is {min} or more.",
@@ -20,7 +21,7 @@ export const parameterCopy = {
 function chooseText(code: string, details: Record<string, string>): string | undefined {
   switch (code) {
     case "invalid-parameter-value":
-      return parameterCopy.notANumber;
+      return details.unit ? parameterCopy.notAQuantity : parameterCopy.notANumber;
     case "parameter-value-not-allowed":
       if (details.allowed) return parameterCopy.oneOf;
       if (details.min && details.max) return parameterCopy.between;

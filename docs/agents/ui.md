@@ -205,6 +205,10 @@ parameters. What is typed is kept by the page and read by `readTypedValues` (`sr
 gives the values to send, or what is wrong with them **before** anything is sent; `src/app/parameter-problems.ts` puts
 the server's refusals, with the same codes, into words. A build is named with its values by `describeBuild`.
 
+A parameter linked to an attribute (#829) has values like the attribute's: read and show them with `readParameterNumber`,
+`findChoice` and `showParameterNumber`, never as plain numbers. Whatever counts parts without a build's values counts at the
+defaults and says so (`usesParameters` in `src/lib/bomForm.ts`).
+
 ## Never `autoFocus` inside a dialog
 
 Inputs and textareas inside a `DialogShell` must **not** use React's `autoFocus` prop. Initial focus

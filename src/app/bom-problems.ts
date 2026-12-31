@@ -29,6 +29,7 @@ export type BomProblemCopy = FormulaCopy & {
   matcherValueInvalid: string;
   matcherUnitInvalid: string;
   matcherChoiceInvalid: string;
+  matcherParameterGone: string;
   revisionGone: string;
 };
 
@@ -50,6 +51,8 @@ const FIELD_REASONS: Record<string, keyof BomProblemCopy> = {
   "invalid-operator-for-type": "matcherValueInvalid",
   "invalid-quantity-unit": "matcherUnitInvalid",
   "invalid-choice-value": "matcherChoiceInvalid",
+  "parameter-not-found": "matcherParameterGone",
+  "parameter-attribute-differs": "matcherParameterGone",
   "revision-not-found": "revisionGone"
 };
 

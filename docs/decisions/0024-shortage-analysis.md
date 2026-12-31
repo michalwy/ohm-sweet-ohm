@@ -7,7 +7,7 @@
 > `candidates` field for shopping-list substitution (issue #166).
 
 > **Extended by [ADR 0055](0055-designs-with-parameters.md)** (#826): the analysis takes values for the design's
-> parameters, and a line whose formula comes to 0 is not in it.
+> parameters, and a line whose formula comes to 0 is not in it. A matcher that compares with a parameter takes its value (#829).
 
 ## Context
 

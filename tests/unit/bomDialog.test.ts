@@ -24,7 +24,7 @@ const resistor = {
   notes: "metal film",
   category: { id: "cat-r", name: "Resistors" },
   pinnedPart: null,
-  matchers: [{ id: "m-1", attributeId: "attr-r", attributeName: "Resistance", operator: "GTE", displayValue: "10 kΩ" }],
+  matchers: [{ id: "m-1", attributeId: "attr-r", attributeName: "Resistance", operator: "GTE", parameter: null, displayValue: "10 kΩ" }],
   matchCount: 7
 } as unknown as BomLineItemSummary;
 const wire = {
@@ -94,7 +94,7 @@ describe("BomDialog", () => {
 
   test("under a formula stands what it comes to at the defaults, or what is wrong with it (#828)", () => {
     const parameters = [
-      { id: "p-1", name: "Length", symbol: "L", unit: "m", defaultValue: "1", minValue: null, maxValue: null, allowedValues: [] }
+      { id: "p-1", name: "Length", symbol: "L", unit: "m", attributeId: null, attribute: null, defaultValue: "1", minValue: null, maxValue: null, allowedValues: [] }
     ];
     const html = (quantityPerDesignator: string) =>
       dialogHtml({ ...bom, parameters, lines: [{ ...wire, quantityPerDesignator }] })
@@ -133,12 +133,20 @@ describe("BomSpecEditor", () => {
     attribute("attr-r", "Resistance", "QUANTITY", { baseUnitSymbol: "Ω" }),
     attribute("attr-m", "Mounting", "CHOICE", { choiceOptions: [{ id: "o-1", label: "SMD" }, { id: "o-2", label: "THT" }] })
   ];
-  const editorHtml = (line: BomLineItemSummary, matches?: Parameters<typeof BomSpecEditor>[0]["matches"], invalid: string[] = []) =>
+  type EditorProps = Parameters<typeof BomSpecEditor>[0];
+  const editorHtml = (
+    line: BomLineItemSummary,
+    matches?: EditorProps["matches"],
+    invalid: string[] = [],
+    parameters: EditorProps["parameters"] = []
+  ) =>
     render(
       createElement(BomSpecEditor, {
         copy: keysAsCopy<BomSpecEditorCopy>(),
         line: line.id,
         spec: openLineSpec(line),
+        parameters,
+        quantity: line.quantityPerDesignator,
         matches,
         invalidFields: new Set(invalid),
         workspaceSlug: "bench",
@@ -148,7 +156,7 @@ describe("BomSpecEditor", () => {
     );
 
   test("a category's matchers, each with the operators and values of its attribute", () => {
-    const mounting = { id: "m-2", attributeId: "attr-m", attributeName: "Mounting", operator: "NEQ", displayValue: "SMD" };
+    const mounting = { id: "m-2", attributeId: "attr-m", attributeName: "Mounting", operator: "NEQ", parameter: null, displayValue: "SMD" };
     const html = editorHtml({ ...resistor, matchers: [...resistor.matchers, mounting] } as BomLineItemSummary, undefined, ["matcher:m-2"]);
     assert.match(html, /aria-label="matcherOperator: Resistance"[^]*?≥[^]*?<\/select>/);
     assert.match(html, /placeholder="matcherValue \(Ω\)"[^>]*value="10 kΩ"/);
@@ -156,6 +164,35 @@ describe("BomSpecEditor", () => {
     assert.match(value, /aria-invalid="true"/);
     assert.match(value, /<option value="SMD" selected="">SMD<\/option><option value="THT">THT<\/option>/);
     assert.match(html, /addMatcher/);
+  });
+
+  test("a matcher can go by a parameter of its attribute, and the count is then one at the defaults (#829)", () => {
+    const parameter = (symbol: string, attributeId: string | null) => ({
+      id: symbol,
+      name: "Load",
+      symbol,
+      unit: "Ω",
+      attributeId,
+      attribute: null,
+      defaultValue: "4.7 kΩ",
+      minValue: null,
+      maxValue: null,
+      allowedValues: []
+    });
+    const parameters = [parameter("R", "attr-r"), parameter("L", null)];
+    const comparedWith = (html: string) => /<select[^>]*aria-label="matcherCompareWith: Resistance"[^>]*>.*?<\/select>/.exec(html)?.[0] ?? "";
+
+    const fixed = editorHtml(resistor, undefined, [], parameters);
+    assert.match(comparedWith(fixed), /<option value="" selected="">fixedValue<\/option><option value="R">parameterValue<\/option><\/select>/);
+    assert.match(fixed, /aria-label="matcherValue: Resistance"/);
+    assert.doesNotMatch(fixed, /matchesAtDefaults/);
+
+    const matcher = { ...resistor.matchers[0]!, parameter: "R", displayValue: "4.7 kΩ" };
+    const linked = editorHtml({ ...resistor, matchers: [matcher] }, undefined, [], parameters);
+    assert.match(comparedWith(linked), /<option value="R" selected="">/);
+    assert.doesNotMatch(linked, /aria-label="matcherValue: Resistance"/);
+    assert.match(linked, /matchesAtDefaults/);
+    assert.equal(comparedWith(editorHtml(resistor, undefined, [], [parameter("L", null)])), "");
   });
 
   test("a pinned part leaves the matchers out, and can be taken off", () => {

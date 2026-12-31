@@ -1,8 +1,13 @@
 // Isomorphic: what the design's dialog (#828) holds of a design and its parameters, what counts as changed, and
 // what it sends to the save of a whole design. No React and no server code here.
 
-import { checkParameterValue, comparePlainDecimals } from "@/lib/designParameterValues";
-import { readPlainDecimal } from "@/lib/plainDecimal";
+import {
+  checkParameterValue,
+  comparePlainDecimals,
+  describeExpected,
+  readParameterNumber,
+  type ParameterAttribute
+} from "@/lib/designParameterValues";
 import { isParameterSymbol } from "@/lib/quantityFormula";
 import {
   changedFields,
@@ -25,11 +30,24 @@ const NEW_DESIGN_FIELDS = [...DESIGN_FIELDS, "catalogNumber"] as const;
 export type DesignField = (typeof NEW_DESIGN_FIELDS)[number];
 type DesignTexts = Record<DesignField, string>;
 
-export const PARAMETER_FIELDS = ["name", "symbol", "unit", "defaultValue", "minValue", "maxValue", "allowedValues"] as const;
+export const PARAMETER_FIELDS = [
+  "name",
+  "symbol",
+  "attributeId",
+  "unit",
+  "defaultValue",
+  "minValue",
+  "maxValue",
+  "allowedValues"
+] as const;
 export type ParameterField = (typeof PARAMETER_FIELDS)[number];
 type ParameterTexts = Record<ParameterField, string>;
 
-export type ParameterLine = EditedLine<DesignParameterSummary> & { text: ParameterTexts };
+export type ParameterLine = EditedLine<DesignParameterSummary> & {
+  text: ParameterTexts;
+  /** What `text.attributeId` names: how the values are read (#829). */
+  attribute: ParameterAttribute | null;
+};
 
 /** A design as the dialog reads it. */
 export type DesignRecord = Pick<DesignDetail, "id" | "name" | "description" | "outputPart" | "parameters">;
@@ -50,12 +68,16 @@ type SaveParameters = Required<NonNullable<SaveDesignInput["parameters"]>>;
 const parameterTexts = (parameter: DesignParameterSummary): ParameterTexts => ({
   name: parameter.name,
   symbol: parameter.symbol,
+  attributeId: parameter.attributeId ?? "",
   unit: parameter.unit ?? "",
   defaultValue: parameter.defaultValue,
   minValue: parameter.minValue ?? "",
   maxValue: parameter.maxValue ?? "",
-  allowedValues: parameter.allowedValues.join(", ")
+  // A choice takes every option there is, so there is no list to change.
+  allowedValues: isChoice(parameter.attribute) ? "" : parameter.allowedValues.join(", ")
 });
+
+const isChoice = (attribute: ParameterAttribute | null) => attribute?.type === "CHOICE";
 
 export function openDesignForm(stored: DesignRecord): DesignForm {
   const text = { name: stored.name, description: stored.description ?? "", catalogNumber: stored.outputPart.catalogNumber };
@@ -67,7 +89,8 @@ export function openDesignForm(stored: DesignRecord): DesignForm {
       key: parameter.id,
       stored: parameter,
       isRemoved: false,
-      text: parameterTexts(parameter)
+      text: parameterTexts(parameter),
+      attribute: parameter.attribute
     })),
     newLines: 0
   };
@@ -102,17 +125,47 @@ export function setParameterField(form: DesignForm, key: string, field: Paramete
   };
 }
 
+/**
+ * Links a parameter to an attribute, or to none (#829). What was typed as numbers stays: it can be read as the
+ * other attribute's. An option cannot be read as anything else, and a choice has no limits and no unit.
+ */
+export function setParameterAttribute(form: DesignForm, key: string, attribute: ParameterAttribute | null): DesignForm {
+  return {
+    ...form,
+    parameters: form.parameters.map((line) => {
+      if (line.key !== key || line.text.attributeId === (attribute?.id ?? "")) return line;
+      const unit = hasOwnUnit(attribute) ? line.text.unit : (attribute?.baseUnitSymbol ?? "");
+      const text = { ...line.text, attributeId: attribute?.id ?? "", unit };
+      const limits = isChoice(attribute) ? { minValue: "", maxValue: "", allowedValues: "" } : {};
+      const value = isChoice(attribute) || isChoice(line.attribute) ? { defaultValue: "" } : {};
+      return { ...line, attribute, text: { ...text, ...limits, ...value } };
+    })
+  };
+}
+
+/** Whether somebody types the unit: a quantity has the attribute's, and a choice none. */
+const hasOwnUnit = (attribute: ParameterAttribute | null) => attribute === null || attribute.type === "NUMBER";
+
+/** Whether a field of a parameter can be typed in; its attribute settles the others. */
+export function isParameterFieldOpen({ attribute }: Pick<ParameterLine, "attribute">, field: ParameterField): boolean {
+  if (field === "unit") return hasOwnUnit(attribute);
+  return !isChoice(attribute) || !["minValue", "maxValue", "allowedValues"].includes(field);
+}
+
 export function addParameter(form: DesignForm): { form: DesignForm; key: string } {
   const key = `new-${form.newLines + 1}`;
-  const text = { name: "", symbol: "", unit: "", defaultValue: "", minValue: "", maxValue: "", allowedValues: "" };
-  const line: ParameterLine = { key, stored: null, isRemoved: false, text };
+  const text = { name: "", symbol: "", attributeId: "", unit: "", defaultValue: "", minValue: "", maxValue: "", allowedValues: "" };
+  const line: ParameterLine = { key, stored: null, isRemoved: false, text, attribute: null };
   return { form: { ...form, parameters: [...form.parameters, line], newLines: form.newLines + 1 }, key };
 }
 
-/** The values of a list. With a semicolon in it only that parts them, so that `0,3; 0,5` is refused and not read as four. */
-export const readAllowedValues = (text: string) =>
+/**
+ * The values of a list. With a semicolon in it only that parts them, so that `0,3; 0,5` is refused and not read
+ * as four; and a space parts no quantities, which have one before their unit.
+ */
+export const readAllowedValues = (text: string, attribute: Pick<ParameterAttribute, "type"> | null = null) =>
   text
-    .split(text.includes(";") ? ";" : /[\s,]+/)
+    .split(text.includes(";") ? ";" : attribute?.type === "QUANTITY" ? "," : /[\s,]+/)
     .map((value) => value.trim())
     .filter(Boolean);
 
@@ -131,19 +184,30 @@ export type ReadDesignForm = {
 const changedParameterFields = (line: ParameterLine): ParameterField[] =>
   line.stored ? changedFields(PARAMETER_FIELDS, line.text, parameterTexts(line.stored)) : [...PARAMETER_FIELDS];
 
-const typedParameter = ({ text }: ParameterLine) => ({
+const typedParameter = ({ text, attribute }: ParameterLine) => ({
   name: text.name.trim(),
   symbol: text.symbol.trim(),
+  attributeId: textOrNull(text.attributeId),
   unit: textOrNull(text.unit),
   defaultValue: text.defaultValue.trim(),
   minValue: textOrNull(text.minValue),
   maxValue: textOrNull(text.maxValue),
-  allowedValues: readAllowedValues(text.allowedValues)
+  allowedValues: readAllowedValues(text.allowedValues, attribute)
 });
 
-const seenParameter = ({ name, symbol, unit, defaultValue, minValue, maxValue, allowedValues }: DesignParameterSummary) => ({
+const seenParameter = ({
   name,
   symbol,
+  attributeId,
+  unit,
+  defaultValue,
+  minValue,
+  maxValue,
+  allowedValues
+}: DesignParameterSummary) => ({
+  name,
+  symbol,
+  attributeId,
   unit,
   defaultValue,
   minValue,
@@ -176,7 +240,7 @@ export function readDesignForm(form: DesignForm): ReadDesignForm {
     }
     symbols.add(typed.symbol);
     if (changed.length === 0) continue;
-    problems.push(...parameterProblems(line.key, typed));
+    problems.push(...parameterProblems(line, typed));
     if (line.stored) {
       const set = Object.fromEntries(changed.map((field) => [field, typed[field]]));
       parameters.changed.push({ id: line.stored.id, seen: seenParameter(line.stored), set });
@@ -210,16 +274,25 @@ export function readDesignForm(form: DesignForm): ReadDesignForm {
 }
 
 /** What is wrong with one parameter, as the server would say it, at every field at once. */
-function parameterProblems(key: string, typed: ReturnType<typeof typedParameter>): EditProblem[] {
+function parameterProblems(
+  { key, attribute }: ParameterLine,
+  typed: ReturnType<typeof typedParameter>
+): EditProblem[] {
   const problems: EditProblem[] = [];
   const add = (fields: ParameterField[], code: string, details?: Record<string, string>) =>
     problems.push({ line: key, fields, code, ...(details && { details }) });
-  const isNumber = (text: string | null) => text === null || readPlainDecimal(text) !== null;
+  const readNumber = (text: string) => readParameterNumber(attribute, text);
+  const isNumber = (text: string | null) => text === null || readNumber(text) !== null;
 
   if (!typed.name) add(["name"], "parameter-name-required");
   if (!isParameterSymbol(typed.symbol)) add(["symbol"], "invalid-parameter-symbol");
 
   const { defaultValue, minValue, maxValue, allowedValues } = typed;
+  if (isChoice(attribute)) {
+    // Whatever is not one of the options reads as nothing chosen.
+    if (checkParameterValue({ ...typed, attribute }, defaultValue)) add(["defaultValue"], "parameter-choice-required");
+    return problems;
+  }
   const unreadable = [
     ...(isNumber(defaultValue) ? [] : ["defaultValue" as const]),
     ...(isNumber(minValue) ? [] : ["minValue" as const]),
@@ -227,16 +300,16 @@ function parameterProblems(key: string, typed: ReturnType<typeof typedParameter>
     ...(allowedValues.every(isNumber) ? [] : ["allowedValues" as const])
   ];
   if (unreadable.length > 0) {
-    add(unreadable, "invalid-parameter-value");
+    add(unreadable, "invalid-parameter-value", attribute?.type === "QUANTITY" ? describeExpected(attribute) : undefined);
     return problems;
   }
 
   if (allowedValues.length > 0 && (minValue !== null || maxValue !== null)) {
     add([...(minValue === null ? [] : ["minValue" as const]), ...(maxValue === null ? [] : ["maxValue" as const]), "allowedValues"], "invalid-parameter-limits");
-  } else if (minValue !== null && maxValue !== null && comparePlainDecimals(maxValue, minValue) < 0) {
+  } else if (minValue !== null && maxValue !== null && comparePlainDecimals(readNumber(maxValue)!, readNumber(minValue)!) < 0) {
     add(["minValue", "maxValue"], "invalid-parameter-limits");
   } else {
-    const refusal = checkParameterValue(typed, defaultValue);
+    const refusal = checkParameterValue({ ...typed, attribute }, defaultValue);
     if (refusal) add(["defaultValue"], refusal.code, refusal.details);
   }
   return problems;
@@ -252,7 +325,14 @@ export function rebaseDesignForm(form: DesignForm, now: DesignRecord): DesignFor
     text: { ...fresh.text, ...pickTexts(form.text, changedFields(DESIGN_FIELDS, form.text, form.opened)) },
     parameters: rebaseLines(form.parameters, fresh.parameters, {
       isEdited: (line) => changedParameterFields(line).length > 0,
-      merge: (typed, line) => ({ ...line, text: { ...line.text, ...pickTexts(typed.text, changedParameterFields(typed)) } })
+      merge: (typed, line) => {
+        const changed = changedParameterFields(typed);
+        return {
+          ...line,
+          text: { ...line.text, ...pickTexts(typed.text, changed) },
+          attribute: changed.includes("attributeId") ? typed.attribute : line.attribute
+        };
+      }
     }),
     newLines: form.newLines
   };
@@ -262,5 +342,7 @@ export function rebaseDesignForm(form: DesignForm, now: DesignRecord): DesignFor
 export function storedText(form: DesignForm, key: string | null, field: string): StoredText {
   if (key === null) return compareText(form.text, form.opened, field);
   const line = form.parameters.find((one) => one.key === key);
-  return line?.stored ? compareText(line.text, parameterTexts(line.stored), field) : { isChanged: true, stored: "" };
+  if (!line?.stored) return { isChanged: true, stored: "" };
+  const compared = compareText(line.text, parameterTexts(line.stored), field);
+  return field === "attributeId" ? { ...compared, stored: line.stored.attribute?.name ?? "" } : compared;
 }

@@ -9,10 +9,12 @@ import {
   addMatcher,
   countDesignators,
   describeQuantity,
+  describeSpec,
   formulaAtDefaults,
   isMatchCountCurrent,
   matcherField,
   openBomForm,
+  parametersOfAttribute,
   placeBomRefusals,
   quantityPerUnit,
   readBomForm,
@@ -25,6 +27,7 @@ import {
   setMatcherAttribute,
   setSpecCategory,
   storedText,
+  usesParameters,
   type BomForm,
   type BomRecord,
   type BomSpec
@@ -36,7 +39,7 @@ import type { BomLineItemSummary } from "@/server/designs/bomLineItems";
 
 const resistors = { id: "cat-r", name: "Resistors" };
 const pinned = (id: string) => ({ id, catalogNumber: `CAT-${id}`, isArchived: false, lifecycleStatus: null });
-const resistance = { id: "m-1", attributeId: "attr-r", attributeName: "Resistance", attributeType: "QUANTITY", operator: "EQ", displayValue: "10 kΩ" } as const;
+const resistance = { id: "m-1", attributeId: "attr-r", attributeName: "Resistance", attributeType: "QUANTITY", operator: "EQ", parameter: null, displayValue: "10 kΩ" } as const;
 const line = (id: string, change: Partial<BomLineItemSummary> = {}): BomLineItemSummary => ({
   id,
   designators: "R1-R4",
@@ -167,8 +170,8 @@ test("how much of its part a line takes for one unit", () => {
   assert.equal(countDesignators("R1, R1"), null);
 });
 
-const length = { id: "p-1", name: "Length", symbol: "L", unit: "m", defaultValue: "1", minValue: "0.1", maxValue: null, allowedValues: [] };
-const wires = { ...length, id: "p-2", name: "Wires", symbol: "N", unit: null, defaultValue: "2", minValue: null };
+const length = { id: "p-1", name: "Length", symbol: "L", unit: "m", attributeId: null, attribute: null, defaultValue: "1", minValue: "0.1", maxValue: null, allowedValues: [] };
+const wires = { ...length, id: "p-2", name: "Wires", symbol: "N", unit: null, attributeId: null, attribute: null, defaultValue: "2", minValue: null };
 
 test("a formula stays as it was written, is never a number, and only one that can be read is saved (#826)", () => {
   const formula = "ceil(L / 0.5) + 1";
@@ -221,6 +224,62 @@ test("a formula with a parameter that the design does not have is not sent; one 
   const { input, problems } = type("L - 5");
   assert.deepEqual(problems, []);
   assert.deepEqual(input.lines.changed[0]?.set, { quantityPerDesignator: "L - 5" });
+});
+
+describe("a matcher that compares with a parameter (#829)", () => {
+  const resistor = {
+    ...length,
+    id: "p-3",
+    name: "Resistance",
+    symbol: "R",
+    unit: "Ω",
+    attributeId: "attr-r",
+    attribute: {
+      id: "attr-r",
+      name: "Resistance",
+      type: "QUANTITY" as const,
+      baseUnitSymbol: "Ω",
+      displayUnitSymbol: null,
+      choiceOptions: []
+    },
+    defaultValue: "4.7 kΩ",
+    minValue: null
+  };
+  const stored = { ...bom, parameters: [length, resistor], lines: [line("a")] };
+  const choose = (form: BomForm) => specify(form, "a", (spec) => setMatcher(spec, "m-1", { parameter: "R", value: "4.7 kΩ" }));
+
+  test("only one with the values of its attribute is offered", () => {
+    assert.deepEqual(parametersOfAttribute(stored.parameters, "attr-r"), [resistor]);
+    assert.deepEqual(parametersOfAttribute(stored.parameters, "attr-m"), []);
+    assert.deepEqual(parametersOfAttribute(stored.parameters, ""), []);
+  });
+
+  test("it sends the symbol in place of a value, says what it stands for, and another attribute takes it off", () => {
+    const form = choose(openBomForm(stored));
+    const { spec, text } = lineOf(form, "a");
+    const { input, problems } = readBomForm(form);
+    assert.deepEqual(problems, []);
+    assert.deepEqual(input.lines.changed[0]?.set.spec?.matchers, [{ attributeId: "attr-r", operator: "EQ", rawValue: "", parameter: "R" }]);
+    assert.equal(describeSpec(spec), "Resistors, Resistance = R (4.7 kΩ)");
+    assert.ok(usesParameters(spec, text.quantityPerDesignator));
+    assert.ok(!usesParameters({ ...spec, pinnedPart: pinned("x") }, "1"), "a pinned part goes by no matcher");
+    const other = setMatcherAttribute(spec, "m-1", { id: "attr-m", name: "Mounting", type: "CHOICE" });
+    assert.equal(other.matchers[0]!.parameter, null);
+  });
+
+  test("another default meanwhile is no change of the line; what was seen names the parameter", () => {
+    const linked = { ...stored, lines: [line("a", { matchers: [{ ...resistance, parameter: "R", displayValue: "4.7 kΩ" }] })] };
+    assert.equal(readBomForm(specify(openBomForm(linked), "a", (spec) => setMatcher(spec, "m-1", { value: "1 kΩ" }))).count, 0);
+    const [changed] = readBomForm(specify(openBomForm(linked), "a", (spec) => setMatcher(spec, "m-1", { parameter: null }))).input.lines.changed;
+    assert.deepEqual(changed?.seen.spec.matchers, [{ attributeId: "attr-r", operator: "EQ", value: "4.7 kΩ", parameter: "R" }]);
+    assert.deepEqual(changed?.set.spec?.matchers, [{ attributeId: "attr-r", operator: "EQ", rawValue: "4.7 kΩ" }]);
+  });
+
+  test("a formula counts a quantity in its base unit, and a choice is no number", () => {
+    assert.deepEqual(formulaAtDefaults("R / 1000", stored.parameters), { quantity: "4.7", values: "R=4.7 kΩ" });
+    const colour = { ...resistor, symbol: "C", attribute: { ...resistor.attribute, type: "CHOICE" as const } };
+    assert.deepEqual(formulaAtDefaults("C", [colour]), { code: "formula-symbol-unknown", details: { symbol: "C" } });
+  });
 });
 
 describe("somebody else changed the BOM meanwhile", () => {

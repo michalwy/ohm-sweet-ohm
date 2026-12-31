@@ -5,7 +5,15 @@ import { Prisma } from "@/generated/prisma/client";
 import { workspaceDb } from "@/server/db/prisma";
 import { parseDesignatorRange } from "@/lib/designators";
 import type { PartLifecycleStatus } from "@/lib/partLifecycle";
-import { defaultParameterValues, lockParametersOfRevision, readParametersOfRevision } from "@/server/designs/designParameters";
+import {
+  defaultFormulaValues,
+  defaultOf,
+  lockParametersOfRevision,
+  readParametersOfRevision,
+  toAttributeColumns,
+  type DesignParameterRow
+} from "@/server/designs/designParameters";
+import { DesignRuleError } from "@/server/designs/designRuleError";
 import {
   isFormulaText,
   lineQuantitySelect,
@@ -36,7 +44,10 @@ import { findMatchingParts, type MatchSpecMatcher, type MatchingPart } from "./m
 export type BomMatcherInput = {
   attributeId: string;
   operator: MatcherOperator;
+  /** Not read when the matcher compares with a parameter. */
   rawValue: string;
+  /** The symbol of the design's parameter to compare with, one linked to this attribute (#829). */
+  parameter?: string | null;
 };
 
 export type BomLineItemInput = {
@@ -60,6 +71,9 @@ export type BomMatcherSummary = {
   attributeName: string;
   attributeType: AttributeValueType;
   operator: MatcherOperator;
+  /** The symbol of the parameter compared with (#829); null for a fixed value. */
+  parameter: string | null;
+  /** The value compared with, which is the default of a parameter. */
   displayValue: string | null;
 };
 
@@ -123,6 +137,8 @@ export type ResolvedMatcher = MatcherValueFields & {
   attributeId: string;
   operator: MatcherOperator;
   type: AttributeValueType;
+  /** The values are then those of its default. */
+  parameterId: string | null;
 };
 
 const matcherAttributeSelect = {
@@ -148,11 +164,33 @@ export async function loadMatcherAttributes(
   return new Map(attributes.map((attribute) => [attribute.id, attribute]));
 }
 
-/** One matcher against its attribute; throws an internal code. */
-export function resolveMatcher(attribute: MatcherAttribute | undefined, matcher: BomMatcherInput): ResolvedMatcher {
+/**
+ * One matcher against its attribute and the design's parameters; throws an internal code. A parameter has to
+ * exist (`parameter-not-found`) and to have the values of that attribute (`parameter-attribute-differs`).
+ */
+export function resolveMatcher(
+  attribute: MatcherAttribute | undefined,
+  matcher: BomMatcherInput,
+  parameters: DesignParameterRow[]
+): ResolvedMatcher {
   if (!attribute) throw new Error("attribute-not-found");
   if (!isOperatorAllowedForType(attribute.type, matcher.operator)) {
     throw new Error("invalid-operator-for-type");
+  }
+  if (matcher.parameter) {
+    const symbol = matcher.parameter;
+    const parameter = parameters.find((one) => one.symbol === symbol);
+    if (!parameter) throw new DesignRuleError("parameter-not-found", { symbol });
+    if (parameter.attributeId !== attribute.id) throw new DesignRuleError("parameter-attribute-differs", { symbol });
+    return {
+      attributeId: attribute.id,
+      operator: matcher.operator,
+      type: attribute.type,
+      parameterId: parameter.id,
+      textValue: null,
+      booleanValue: null,
+      ...toAttributeColumns(attribute.type, defaultOf(parameter))
+    };
   }
   const parsed = parseAttributeValue({
     type: attribute.type,
@@ -165,6 +203,7 @@ export function resolveMatcher(attribute: MatcherAttribute | undefined, matcher:
     attributeId: attribute.id,
     operator: matcher.operator,
     type: attribute.type,
+    parameterId: null,
     ...matcherValueFields(parsed)
   };
 }
@@ -172,12 +211,13 @@ export function resolveMatcher(attribute: MatcherAttribute | undefined, matcher:
 /** What a matcher's row holds, beside its line. */
 export function matcherRow(
   workspaceId: string,
-  { attributeId, operator, textValue, numberValue, quantityBaseValue, booleanValue, choiceOptionId, displayValue }: ResolvedMatcher
+  { attributeId, operator, parameterId, textValue, numberValue, quantityBaseValue, booleanValue, choiceOptionId, displayValue }: ResolvedMatcher
 ) {
   return {
     workspaceId,
     attributeId,
     operator,
+    parameterId,
     textValue,
     numberValue,
     quantityBaseValue,
@@ -188,26 +228,40 @@ export function matcherRow(
 }
 
 /**
- * Validate and normalize matcher inputs against their workspace attributes. Throws an
- * Error with an internal code on the first invalid matcher.
+ * Validate and normalize matcher inputs against their workspace attributes and the design's
+ * parameters. Throws an Error with an internal code on the first invalid matcher.
  */
-async function resolveMatchers(
-  workspaceId: string,
-  matchers: BomMatcherInput[]
-): Promise<ResolvedMatcher[]> {
-  const attributes = await loadMatcherAttributes(
-    workspaceDb(workspaceId),
-    workspaceId,
-    matchers.map((matcher) => matcher.attributeId)
-  );
+function resolveMatchers(
+  matchers: BomMatcherInput[],
+  attributes: Awaited<ReturnType<typeof loadMatcherAttributes>>,
+  parameters: DesignParameterRow[]
+): ResolvedMatcher[] {
   const seen = new Set<string>();
   return matchers.map((matcher) => {
     if (seen.has(matcher.attributeId)) {
       throw new Error("duplicate-matcher-attribute");
     }
     seen.add(matcher.attributeId);
-    return resolveMatcher(attributes.get(matcher.attributeId), matcher);
+    return resolveMatcher(attributes.get(matcher.attributeId), matcher, parameters);
   });
+}
+
+type SpecInput = Pick<BomLineItemInput, "matchers" | "quantityPerDesignator">;
+
+/** Whether a line uses parameters of its design: in the quantity (#826) or in a matcher (#829). */
+const usesParameters = ({ matchers, quantityPerDesignator }: SpecInput) =>
+  isFormulaText(quantityPerDesignator) || matchers.some(({ parameter }) => parameter);
+
+/** What a line's quantity and matchers come to with these parameters. */
+function readSpec(
+  { matchers, quantityPerDesignator }: SpecInput,
+  attributes: Awaited<ReturnType<typeof loadMatcherAttributes>>,
+  parameters: DesignParameterRow[]
+) {
+  return {
+    lineQuantity: readLineQuantity(quantityPerDesignator, defaultFormulaValues(parameters)),
+    matchers: resolveMatchers(matchers, attributes, parameters)
+  };
 }
 
 function resolvedToSpecMatcher(matcher: ResolvedMatcher): MatchSpecMatcher {
@@ -234,7 +288,14 @@ async function validateLineItemReferences(
   workspaceId: string,
   revisionId: string,
   input: BomLineItemInput
-): Promise<{ designators: string[]; quantity: number; lineQuantity: LineQuantity } | { error: string }> {
+): Promise<
+  | (ReturnType<typeof readSpec> & {
+      quantity: number;
+      /** The quantity and the matchers again, in the transaction that writes the line (`lockSpec`). */
+      attributes: Awaited<ReturnType<typeof loadMatcherAttributes>>;
+    })
+  | { error: string }
+> {
   let parsed: { designators: string[]; quantity: number };
   try {
     parsed = parseLineDesignators(input.designators);
@@ -242,10 +303,10 @@ async function validateLineItemReferences(
     return { error: error instanceof Error ? error.message : "invalid-designators" };
   }
 
-  const parameters = isFormulaText(input.quantityPerDesignator)
+  const parameters = usesParameters(input)
     ? await readParametersOfRevision(workspaceDb(workspaceId), workspaceId, revisionId)
     : [];
-  const lineQuantity = readLineQuantity(input.quantityPerDesignator, defaultParameterValues(parameters));
+  const lineQuantity = readLineQuantity(input.quantityPerDesignator, defaultFormulaValues(parameters));
 
   if (input.categoryId) {
     const category = await workspaceDb(workspaceId).partCategory.findFirst({
@@ -267,7 +328,18 @@ async function validateLineItemReferences(
     }
   }
 
-  return { ...parsed, lineQuantity };
+  try {
+    const attributes = await loadMatcherAttributes(
+      workspaceDb(workspaceId),
+      workspaceId,
+      input.matchers.map((matcher) => matcher.attributeId)
+    );
+    const matchers = resolveMatchers(input.matchers, attributes, parameters);
+    return { quantity: parsed.quantity, lineQuantity, attributes, matchers };
+  } catch (error) {
+    if (error instanceof DesignRuleError) throw error;
+    return { error: error instanceof Error ? error.message : "invalid-matcher" };
+  }
 }
 
 /** Whether a number was typed that only a divisible part takes. A formula is judged with values. */
@@ -275,18 +347,18 @@ export const isFractionTyped = ({ quantityPerDesignator, quantityFormula }: Line
   quantityFormula === null && !quantityPerDesignator.isInteger();
 
 /**
- * The quantity again, in the transaction that writes the line, against the parameters as they stay until it
- * ends. Before the lock of the revision or the line; a number needs none of it.
+ * The quantity and the matchers again, in the transaction that writes the line, against the parameters as they
+ * stay until it ends. Before the lock of the revision or the line; a line that uses none needs none of it.
  */
-async function lockLineQuantity(
+async function lockSpec(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   revisionId: string,
-  { quantityPerDesignator: typed }: BomLineItemInput,
-  read: LineQuantity
-): Promise<LineQuantity> {
-  if (read.quantityFormula === null) return read;
-  return readLineQuantity(typed, defaultParameterValues(await lockParametersOfRevision(tx, workspaceId, revisionId)));
+  input: BomLineItemInput,
+  read: ReturnType<typeof readSpec> & { attributes: Awaited<ReturnType<typeof loadMatcherAttributes>> }
+): Promise<ReturnType<typeof readSpec>> {
+  if (!usesParameters(input)) return read;
+  return readSpec(input, read.attributes, await lockParametersOfRevision(tx, workspaceId, revisionId));
 }
 
 /**
@@ -410,6 +482,7 @@ export async function getBomLineItems({
           attributeId: true,
           operator: true,
           ...shownValueSelect,
+          parameter: { select: { symbol: true } },
           textValue: true,
           numberValue: true,
           quantityBaseValue: true,
@@ -457,6 +530,7 @@ export async function getBomLineItems({
         attributeName: matcher.attribute.name,
         attributeType: matcher.attribute.type,
         operator: matcher.operator,
+        parameter: matcher.parameter?.symbol ?? null,
         displayValue: getShownValue(matcher)
       })),
       matchCount: matches.length
@@ -480,19 +554,12 @@ export async function previewLineItemMatches({
     matchers: BomMatcherInput[];
     /** With a fractional amount, only divisible parts match (#418); a formula counts with the default values. */
     quantityPerDesignator?: string | null;
-    /** Whose design's parameters a formula uses (#826). */
+    /** Whose design's parameters a formula or a matcher uses (#826, #829). */
     revisionId?: string | null;
   };
   limit?: number;
 }): Promise<ActionResult<{ count: number; parts: MatchingPart[] }>> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:read" });
-
-  let resolved: ResolvedMatcher[];
-  try {
-    resolved = await resolveMatchers(workspaceId, input.matchers);
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
-  }
 
   if (input.revisionId) {
     const revision = await workspaceDb(workspaceId).designRevision.findFirst({
@@ -502,10 +569,20 @@ export async function previewLineItemMatches({
     if (!revision) return { ok: false, error: "revision-not-found" };
   }
   const parameters =
-    input.revisionId && isFormulaText(input.quantityPerDesignator)
+    input.revisionId && usesParameters(input)
       ? await readParametersOfRevision(workspaceDb(workspaceId), workspaceId, input.revisionId)
       : [];
-  const { quantityPerDesignator } = readLineQuantity(input.quantityPerDesignator, defaultParameterValues(parameters));
+  const { quantityPerDesignator } = readLineQuantity(input.quantityPerDesignator, defaultFormulaValues(parameters));
+
+  let resolved: ResolvedMatcher[];
+  try {
+    const attributeIds = input.matchers.map((matcher) => matcher.attributeId);
+    const attributes = await loadMatcherAttributes(workspaceDb(workspaceId), workspaceId, attributeIds);
+    resolved = resolveMatchers(input.matchers, attributes, parameters);
+  } catch (error) {
+    if (error instanceof DesignRuleError) throw error;
+    return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
+  }
 
   const matches = await findMatchingParts({
     workspaceId,
@@ -544,16 +621,9 @@ export async function createBomLineItem({
   const references = await validateLineItemReferences(workspaceId, revisionId, input);
   if ("error" in references) return { ok: false, error: references.error };
 
-  let resolved: ResolvedMatcher[];
-  try {
-    resolved = await resolveMatchers(workspaceId, input.matchers);
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
-  }
-
   const created = await workspaceDb(workspaceId).$transaction(async (tx) => {
     // The revision first: the save of a whole BOM (`bomSave.ts`) takes its lock before the parts'.
-    const lineQuantity = await lockLineQuantity(tx, workspaceId, revisionId, input, references.lineQuantity);
+    const { lineQuantity, matchers } = await lockSpec(tx, workspaceId, revisionId, input, references);
     await lockRevision(tx, workspaceId, revisionId);
     if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, lineQuantity))) {
       return null;
@@ -570,7 +640,7 @@ export async function createBomLineItem({
         sortOrder: await nextSortOrder(tx, revisionId),
         notes: input.notes?.trim() || null,
         matchers: {
-          create: resolved.map((matcher) => matcherRow(workspaceId, matcher))
+          create: matchers.map((matcher) => matcherRow(workspaceId, matcher))
         }
       },
       select: { id: true }
@@ -603,15 +673,8 @@ export async function updateBomLineItem({
   const references = await validateLineItemReferences(workspaceId, existing.revisionId, input);
   if ("error" in references) return { ok: false, error: references.error };
 
-  let resolved: ResolvedMatcher[];
-  try {
-    resolved = await resolveMatchers(workspaceId, input.matchers);
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
-  }
-
   const saved = await workspaceDb(workspaceId).$transaction(async (tx) => {
-    const lineQuantity = await lockLineQuantity(tx, workspaceId, existing.revisionId, input, references.lineQuantity);
+    const { lineQuantity, matchers } = await lockSpec(tx, workspaceId, existing.revisionId, input, references);
     // The line before its part and its matchers, as the save of a whole BOM (`bomSave.ts`) takes them.
     await tx.$queryRaw`SELECT id FROM "BomLineItem" WHERE id = ${lineItemId} FOR UPDATE`;
     if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, lineQuantity))) {
@@ -628,7 +691,7 @@ export async function updateBomLineItem({
         ...lineQuantity,
         notes: input.notes?.trim() || null,
         matchers: {
-          create: resolved.map((matcher) => matcherRow(workspaceId, matcher))
+          create: matchers.map((matcher) => matcherRow(workspaceId, matcher))
         }
       }
     });

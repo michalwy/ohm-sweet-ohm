@@ -285,6 +285,8 @@ function LineRow({
             invalidFields={new Set(reasons.flatMap(({ fields }) => fields))}
             line={key}
             matches={matches}
+            parameters={parameters}
+            quantity={text.quantityPerDesignator}
             spec={spec}
             workspaceSlug={workspaceSlug}
             onChange={(next, fields) => onChange(setLineSpec(form, key, next), key, fields)}

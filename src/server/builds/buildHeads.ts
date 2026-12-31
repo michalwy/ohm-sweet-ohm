@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { outputJoinsSql, outputPartSql } from "@/server/builds/buildOutput";
+import { toParameterValue } from "@/server/designs/designParameters";
 import { describeValues } from "@/server/designs/designVariants";
 
 /** What a build is known by wherever it is shown: the design and revision, the values it is for, what it makes. */
@@ -28,7 +29,14 @@ export async function withBuildHeads<T extends { id: string }>(
       buildId: string;
       designName: string;
       revisionNumber: number;
-      values: Array<[symbol: string, value: string]> | null;
+      values: Array<{
+        symbol: string;
+        value: string;
+        choiceOptionId: string | null;
+        label: string | null;
+        baseUnitSymbol: string | null;
+        displayUnitSymbol: string | null;
+      }> | null;
       outputPartId: string;
       catalogNumber: string;
     }>
@@ -37,11 +45,17 @@ export async function withBuildHeads<T extends { id: string }>(
       output_part."id" AS "outputPartId", output_part."catalogNumber",
       (
         SELECT jsonb_agg(
-          jsonb_build_array(parameter."symbol", variant_value."value"::text)
+          jsonb_build_object(
+            'symbol', parameter."symbol", 'value', variant_value."value"::text,
+            'choiceOptionId', variant_value."choiceOptionId", 'label', choice."label",
+            'baseUnitSymbol', attribute."baseUnitSymbol", 'displayUnitSymbol', attribute."displayUnitSymbol"
+          )
           ORDER BY parameter."sortOrder", parameter."symbol" COLLATE "C"
         )
         FROM "DesignVariantValue" variant_value
         JOIN "DesignParameter" parameter ON parameter."id" = variant_value."parameterId"
+        LEFT JOIN "Attribute" attribute ON attribute."id" = parameter."attributeId"
+        LEFT JOIN "AttributeChoiceOption" choice ON choice."id" = variant_value."choiceOptionId"
         WHERE variant_value."variantId" = b."variantId"
       ) AS "values"
     FROM "Build" b
@@ -55,7 +69,10 @@ export async function withBuildHeads<T extends { id: string }>(
     if (!row) return [];
     const { designName, revisionNumber, values, outputPartId, catalogNumber } = row;
     const parameterValues = describeValues(
-      (values ?? []).map(([symbol, value]) => [symbol, new Prisma.Decimal(value).toFixed()])
+      (values ?? []).map(({ symbol, value, choiceOptionId, label, ...units }) => [
+        symbol,
+        toParameterValue(units, { value: new Prisma.Decimal(value), choiceOptionId }, label ?? undefined)
+      ])
     );
     return [{ ...build, head: { designName, revisionNumber, parameterValues }, outputPart: { id: outputPartId, catalogNumber } }];
   });

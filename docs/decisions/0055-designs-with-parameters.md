@@ -3,8 +3,8 @@
 **Status:** Accepted
 **Date:** 2026-12-31
 
-Built by #826 (parameters, formulas, the shortage analysis), #827 (builds and variants) and #828 (the screens); a
-parameter that chooses the part is #829. The owner's decisions of 2026-12-31 are recorded in those
+Built by #826 (parameters, formulas, the shortage analysis), #827 (builds and variants) #828 (the screens) and
+#829 (a parameter that chooses the part). The owner's decisions of 2026-12-31 are recorded in those
 issues. A statement marked **(reading)** is this ADR's own and the owner can change it.
 
 ## Context
@@ -18,7 +18,7 @@ every BOM line each length needed a design of its own, copied and kept in step b
 
 A design has any number of parameters, the same for all its revisions: a name, a short symbol, an optional
 unit (shown, never converted), a default, and optionally the values allowed, as a range or as a list
-(`DesignParameter`). They are numbers. Either end of a range may be open **(reading)**.
+(`DesignParameter`). They are numbers, or the values of an attribute (below). Either end of a range may be open **(reading)**.
 
 A symbol is a letter followed by letters, digits or `_`, at most 20 in all; upper and lower case differ
 **(reading)**.
@@ -100,6 +100,40 @@ Readings, which the owner can change:
 - Asking for a variant that exists answers that one.
 - A design whose BOM takes another variant of the same design is reported as a cycle.
 
+### A parameter that chooses the part (#829)
+
+The colour of a cord decides which cable it takes. The owner decided that a parameter may do that, as a second stage. The link
+goes through an **attribute** of the workspace **(reading)**: parts are matched by attributes already (ADR 0020), so a
+parameter that has an attribute's values can stand where a matcher has a fixed one.
+
+- `DesignParameter.attributeId` links a parameter to a choice, a number or a quantity. Text and yes/no attributes are left out
+  **(reading)**: nobody asked for them.
+- Values are typed and shown as the attribute's are. A quantity is stored in its base unit, a number without a unit counts
+  in it, and that is what a formula gets. A choice is stored as its option (`defaultChoiceOptionId`,
+  `DesignVariantValue.choiceOptionId`), so a new label shows everywhere. A formula does not know the symbol of a choice.
+- `BomMatcher.parameterId` makes a matcher compare with a parameter linked to its own attribute, with every operator the
+  attribute's type has. The matcher's own columns hold the default's value, and are kept so when a default changes. They serve
+  what is asked of a line without any values (the match count, the preview, both of which say so), and the release
+  before this one. **Whatever matches a line for a build or an analysis calls `withParameterValues`**
+  (`src/server/designs/parameterMatchers.ts`).
+- A build takes the values of its variant, so the parts it is offered do not change with a default. Nothing more is frozen: a
+  matcher that is edited applies to a build as it did before.
+- A pinned line goes by no matcher, so by no parameter either.
+
+Readings, which the owner can change:
+
+- A choice takes every option of its attribute; a shorter list cannot be given. Its unit is none, and a quantity's is always the
+  attribute's base unit.
+- A number that becomes a choice, or a choice of another attribute, is the old parameter removed and a new one with its
+  symbol, under the rules for both. A number can be linked, linked elsewhere or unlinked while no matcher compares with it.
+- A variant's part gets the values of the linked attributes when it is made, and the parts there are when a parameter is linked
+  later, but only where the part has no value of its own. After that they are the part's, and yours to change. With two
+  parameters of one attribute the first gives the value.
+- An attribute that is linked cannot be deleted or change its type or base unit; an option that is a default or that a variant
+  has cannot be deleted. The attribute is not added to a category: where the parts list shows it follows the category's
+  configuration as ever.
+- A variant's catalog number keeps the label an option had when the variant was made.
+
 ## Consequences
 
 - A revision is still added with an empty BOM, so nothing copies a line. Whatever copies lines one day has to
@@ -109,3 +143,5 @@ Readings, which the owner can change:
   number typed there leaves the formula in place. It does not know `Build.variantId` either: a build of a variant that it
   starts, receives or cancels in those minutes is counted on the design's own part. A variant needs a parameter, which only this
   release can create, so no build that was there before is concerned.
+- That release matches a line that compares with a parameter by the default's value, and shows 0 as the default of a choice.
+  When it saves such a line, the line has the fixed value from then on.

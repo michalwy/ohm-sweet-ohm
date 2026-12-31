@@ -8,6 +8,7 @@ import {
   focusLineField,
   LineEditRow,
   LineEditSection,
+  LineSelectCell,
   LineTextCell,
   type LineColumn,
   type LineReason
@@ -17,22 +18,31 @@ import { useRecordEdit, type RecordRules } from "@/app/use-record-edit";
 import {
   addParameter,
   fillCatalogNumber,
+  isParameterFieldOpen,
   newDesignForm,
   openDesignForm,
   PARAMETER_FIELDS,
   readDesignForm,
   rebaseDesignForm,
   setDesignField,
+  setParameterAttribute,
   setParameterField,
   storedText,
   type DesignField,
   type DesignForm,
   type DesignRecord,
   type ParameterField,
+  type ParameterLine,
   type ReadDesignForm
 } from "@/lib/designForm";
+import type { ParameterAttribute } from "@/lib/designParameterValues";
 import { keepLine, placeRefusals, removeLine } from "@/lib/recordEdit";
-import { getDesignDetailAction, getNextDesignCatalogNumberAction, saveDesignAction } from "@/server/designs/designActions";
+import {
+  getDesignDetailAction,
+  getNextDesignCatalogNumberAction,
+  getParameterAttributesAction,
+  saveDesignAction
+} from "@/server/designs/designActions";
 
 export type DesignDialogCopy = DesignProblemCopy & {
   newTitle: string;
@@ -59,6 +69,10 @@ export type DesignDialogCopy = DesignProblemCopy & {
   parameterFields: Record<ParameterField, string>;
   /** In an empty limit: nothing is refused for it. */
   anyValue: string;
+  noAttribute: string;
+  chooseOption: string;
+  /** In place of a list of values, for a choice. */
+  everyOption: string;
 };
 
 type DesignDialogProps = {
@@ -154,6 +168,7 @@ export function DesignDialog({ copy, design, workspaceSlug, getErrorMessage, onC
         <DesignParameters
           copy={copy}
           form={form}
+          workspaceSlug={workspaceSlug}
           reasons={(line) => edit.reasonsOf(line, copy.parameterFields)}
           onChange={change}
         />
@@ -169,7 +184,8 @@ async function readDesign(workspaceSlug: string, designId: string): Promise<Desi
 }
 
 const COLUMN_WIDTHS: Partial<Record<ParameterField, string>> = {
-  symbol: "w-28",
+  symbol: "w-24",
+  attributeId: "w-48",
   unit: "w-28",
   defaultValue: "w-32",
   minValue: "w-32",
@@ -183,11 +199,13 @@ function DesignParameters({
   copy,
   form,
   reasons,
+  workspaceSlug,
   onChange
 }: {
   copy: DesignDialogCopy;
   form: DesignForm;
   reasons: (line: string) => LineReason[];
+  workspaceSlug: string;
   onChange: (form: DesignForm, line: string | null, fields: string[]) => void;
 }) {
   const columns = PARAMETER_FIELDS.map(
@@ -198,6 +216,14 @@ function DesignParameters({
       className: COLUMN_WIDTHS[field]
     })
   );
+
+  const { data: attributes = NO_ATTRIBUTES } = useQuery({
+    queryKey: ["parameter-attributes", workspaceSlug],
+    queryFn: async () => {
+      const result = await getParameterAttributesAction({ workspaceSlug });
+      return result.ok ? result.data : NO_ATTRIBUTES;
+    }
+  });
 
   function add() {
     const added = addParameter(form);
@@ -220,32 +246,100 @@ function DesignParameters({
       emptyText={copy.noParameters}
       title={copy.parameters}
     >
-      {form.parameters.map(({ key, isRemoved, text }) => (
-        <LineEditRow
-          key={key}
-          columnCount={columns.length}
-          isRemoved={isRemoved}
-          line={key}
-          name={text.name.trim() || text.symbol.trim() || copy.newParameter}
-          reasons={reasons(key)}
-          removeLabel={copy.removeParameter}
-          onKeep={() => onChange({ ...form, parameters: keepLine(form.parameters, key) }, key, [])}
-          onRemove={() => onChange({ ...form, parameters: removeLine(form.parameters, key) }, key, [])}
-        >
-          {PARAMETER_FIELDS.map((field) => (
-            <LineTextCell
-              key={field}
-              align={alignOf(field)}
-              field={field}
-              inputMode={alignOf(field) && "decimal"}
-              label={copy.parameterFields[field]}
-              placeholder={LIMITS.includes(field) ? copy.anyValue : undefined}
-              value={text[field]}
-              onValueChange={(value) => onChange(setParameterField(form, key, field, value), key, [field])}
-            />
-          ))}
-        </LineEditRow>
-      ))}
+      {form.parameters.map((line) => {
+        const { key, isRemoved, text } = line;
+        return (
+          <LineEditRow
+            key={key}
+            columnCount={columns.length}
+            isRemoved={isRemoved}
+            line={key}
+            name={text.name.trim() || text.symbol.trim() || copy.newParameter}
+            reasons={reasons(key)}
+            removeLabel={copy.removeParameter}
+            onKeep={() => onChange({ ...form, parameters: keepLine(form.parameters, key) }, key, [])}
+            onRemove={() => onChange({ ...form, parameters: removeLine(form.parameters, key) }, key, [])}
+          >
+            {PARAMETER_FIELDS.map((field) => (
+              <ParameterCell
+                key={field}
+                attributes={attributes}
+                copy={copy}
+                field={field}
+                line={line}
+                onAttributeChange={(attribute) => onChange(setParameterAttribute(form, key, attribute), key, [...PARAMETER_FIELDS])}
+                onValueChange={(value) => onChange(setParameterField(form, key, field, value), key, [field])}
+              />
+            ))}
+          </LineEditRow>
+        );
+      })}
     </LineEditSection>
+  );
+}
+
+const NO_ATTRIBUTES: ParameterAttribute[] = [];
+
+/** One field of a parameter; what can be typed in depends on the attribute whose values it has (#829). */
+function ParameterCell({
+  attributes,
+  copy,
+  field,
+  line: { text, attribute },
+  onAttributeChange,
+  onValueChange
+}: {
+  attributes: ParameterAttribute[];
+  copy: DesignDialogCopy;
+  field: ParameterField;
+  line: ParameterLine;
+  onAttributeChange: (attribute: ParameterAttribute | null) => void;
+  onValueChange: (value: string) => void;
+}) {
+  const label = copy.parameterFields[field];
+  const value = text[field];
+
+  if (field === "attributeId") {
+    // The one it has is there before the list is read.
+    const offered = attribute && !attributes.some(({ id }) => id === attribute.id) ? [attribute, ...attributes] : attributes;
+    return (
+      <LineSelectCell
+        field={field}
+        label={label}
+        options={[{ value: "", label: copy.noAttribute }, ...offered.map(({ id, name }) => ({ value: id, label: name }))]}
+        value={value}
+        onValueChange={(id) => onAttributeChange(offered.find((one) => one.id === id) ?? null)}
+      />
+    );
+  }
+
+  const isChoice = attribute?.type === "CHOICE";
+  if (field === "defaultValue" && isChoice) {
+    const labels = attribute.choiceOptions.map((option) => option.label);
+    return (
+      <LineSelectCell
+        field={field}
+        label={label}
+        options={[...(labels.includes(value) ? [] : [{ value, label: value || copy.chooseOption }]), ...labels]}
+        value={value}
+        onValueChange={onValueChange}
+      />
+    );
+  }
+
+  const isFixed = !isParameterFieldOpen({ attribute }, field);
+  const emptyLimit = field === "allowedValues" && isChoice ? copy.everyOption : isFixed ? undefined : copy.anyValue;
+  return (
+    <LineTextCell
+      align={alignOf(field)}
+      field={field}
+      // A quantity may have a prefix and its unit, which a keypad of digits does not have.
+      inputMode={attribute?.type === "QUANTITY" ? undefined : alignOf(field) && "decimal"}
+      isFixed={isFixed}
+      label={label}
+      placeholder={LIMITS.includes(field) ? emptyLimit : undefined}
+      value={value}
+      onValueChange={onValueChange}
+    />
   );
 }
