@@ -104,6 +104,9 @@ export type ShortagePanelCopy = {
   lineShortagesHeading: string;
   /** Beside the heading: how many of the lines on-hand stock does not cover. */
   linesShort: string;
+  /** The column of the icons, and what each says. A line that no part fits says why (`noMatches`, `pinnedPartArchived`). */
+  lineState: string;
+  lineStates: Record<LineState, string>;
   designators: string;
   /** What a line asks for: its pinned part, or its category and conditions. */
   part: string;
@@ -153,6 +156,13 @@ export const DEFAULT_SHORTAGE_COPY: ShortagePanelCopy = {
   allInStockViaProduction: "All components can be fulfilled once incoming stock (on order or from another build) arrives, but not from stock on hand yet.",
   lineShortagesHeading: "Line shortages",
   linesShort: "{short} of {total} short now",
+  lineState: "State",
+  lineStates: {
+    covered: "Covered by stock on hand",
+    waiting: "Short now, covered after delivery",
+    short: "Short also after delivery",
+    unmatched: "No matching part"
+  },
   designators: "Designators",
   part: "Part",
   required: "Required",
@@ -294,20 +304,48 @@ export function describeShortageLine(
   ].join(" · ");
 }
 
-/** Whether a line is short also after delivery, waits for incoming stock only, or is covered from stock on hand. */
-export function getShortageTone(
-  line: Pick<LineShortage, "gapQty" | "gapAfterIncomingQty" | "matchCount">
-): "short" | "waiting" | "covered" {
-  if (line.gapAfterIncomingQty > 0 || line.matchCount === 0) return "short";
+type LineState = "covered" | "waiting" | "short" | "unmatched";
+
+/**
+ * Whether stock on hand covers a line, incoming stock will, not even that does, or no part fits it. An archived
+ * pinned part fits nothing.
+ */
+export function getShortageState(line: Pick<LineShortage, "gapQty" | "gapAfterIncomingQty" | "matchCount">): LineState {
+  if (line.matchCount === 0) return "unmatched";
+  if (line.gapAfterIncomingQty > 0) return "short";
   return line.gapQty > 0 ? "waiting" : "covered";
 }
 
-/** The mark at the start of a row, by its tone. A shadow, so that it moves nothing. */
-const ROW_MARK_CLASS = {
-  short: "shadow-[inset_3px_0_0_var(--color-error)]",
-  waiting: "shadow-[inset_3px_0_0_var(--color-warning)]",
-  covered: ""
+/** Each state has a shape of its own, so that it does not rest on the colour: a tick, a clock, "!" and "?". */
+const STATE_ICONS: Record<LineState, { className: string; path: string }> = {
+  covered: {
+    className: "text-[var(--color-success)]",
+    path: "M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.86-9.81a.75.75 0 0 0-1.22-.88l-3.48 4.8-1.88-1.88a.75.75 0 1 0-1.06 1.06l2.5 2.5a.75.75 0 0 0 1.14-.09l4-5.51Z"
+  },
+  waiting: {
+    className: "text-[var(--color-warning)]",
+    path: "M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-13a.75.75 0 0 0-1.5 0v5c0 .41.34.75.75.75h4a.75.75 0 0 0 0-1.5h-3.25V5Z"
+  },
+  short: {
+    className: "text-[var(--color-error)]",
+    path: "M8.49 2.5c.67-1.17 2.35-1.17 3.02 0l6.28 10.87c.67 1.17-.17 2.63-1.51 2.63H3.72c-1.35 0-2.19-1.46-1.51-2.63L8.49 2.5ZM10 6a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 6Zm0 8a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+  },
+  unmatched: {
+    className: "text-[var(--color-error)]",
+    path: "M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM8.94 6.94a.75.75 0 1 1-1.06-1.06 3 3 0 1 1 2.87 5.01v.61a.75.75 0 0 1-1.5 0v-1.25c0-.41.34-.75.75-.75a1.5 1.5 0 1 0-1.06-2.56ZM10 15a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"
+  }
 };
+
+function LineStateIcon({ label, state }: { label: string; state: LineState }) {
+  const { className, path } = STATE_ICONS[state];
+  return (
+    <Tooltip label={label}>
+      <svg aria-label={label} className={`h-5 w-5 ${className}`} fill="currentColor" role="img" viewBox="0 0 20 20">
+        <path clipRule="evenodd" d={path} fillRule="evenodd" />
+      </svg>
+    </Tooltip>
+  );
+}
 
 const badgeClassName = "whitespace-nowrap rounded px-1.5 py-0.5 text-xs";
 const warningBadgeClassName = `${badgeClassName} bg-[var(--color-warning-soft)] text-[var(--color-warning)]`;
@@ -336,8 +374,8 @@ function ShortageLineRow({
   workspaceSlug: string;
   onCreateSubBuild?: (prefill: SubBuildPrefill) => void;
 }) {
-  const tone = getShortageTone(line);
-  const unmatched = line.matchCount === 0;
+  const state = getShortageState(line);
+  const unmatched = state === "unmatched";
   const hasPartsLink = Boolean(line.pinnedPartId ?? line.categoryId) || line.matchers.length > 0;
   const { sourcingDesignId, sourcingDesignName, sourcingLatestRevisionId } = line;
   const flag = line.pinnedPartArchived ? copy.pinnedPartArchived : unmatched ? copy.noMatches : null;
@@ -345,7 +383,10 @@ function ShortageLineRow({
 
   return (
     <tr className="group border-b border-[var(--color-border)] align-top">
-      <td className={`px-3 py-2 font-mono text-[var(--color-text-primary)] ${ROW_MARK_CLASS[tone]}`}>
+      <td className="py-2 pl-3">
+        <LineStateIcon label={flag ?? copy.lineStates[state]} state={state} />
+      </td>
+      <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
         <div className="w-max max-w-48 [overflow-wrap:anywhere]">
           {/* A line breaks after a comma, never inside a range. */}
           {line.designators.split(/(?<=,)/).map((range, index) => (
@@ -417,7 +458,7 @@ function ShortageLineRow({
       <QuantityCell value={line.requiredQty} />
       <QuantityCell value={line.availableQty} />
       <QuantityCell value={line.incomingQty} />
-      <QuantityCell value={line.gapQty} missing={tone === "short" ? "error" : "warning"} />
+      <QuantityCell value={line.gapQty} missing={state === "waiting" ? "warning" : "error"} />
       <QuantityCell value={line.gapAfterIncomingQty} missing="error" />
     </tr>
   );
@@ -469,14 +510,17 @@ export function ShortageResults({
               </p>
               <p className="text-xs text-[var(--color-text-muted)]">
                 {copy.linesShort
-                  .replace("{short}", String(data.lines.filter((line) => getShortageTone(line) !== "covered").length))
+                  .replace("{short}", String(data.lines.filter((line) => getShortageState(line) !== "covered").length))
                   .replace("{total}", String(data.lines.length))}
               </p>
             </div>
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-[var(--color-border)] align-bottom text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-                  <th className="px-3 py-2 text-left">{copy.designators}</th>
+                  <th className="py-2 pl-3 text-left">
+                <span className="sr-only">{copy.lineState}</span>
+              </th>
+              <th className="px-3 py-2 text-left">{copy.designators}</th>
                   <th className="w-full px-3 py-2 text-left">{copy.part}</th>
                   <th className="px-3 py-2 text-right">{copy.required}</th>
                   <th className="px-3 py-2 text-right">{copy.available}</th>

@@ -4,7 +4,7 @@ import { createElement } from "react";
 
 import { renderDetailTab } from "./renderDetailTab";
 
-import { DEFAULT_SHORTAGE_COPY, describeShortageLine, getShortageTone, ShortageResults } from "@/app/shortage-panel";
+import { DEFAULT_SHORTAGE_COPY, describeShortageLine, getShortageState, ShortageResults } from "@/app/shortage-panel";
 import type { LineShortage } from "@/server/designs/shortageAnalysis";
 
 const matcher = {
@@ -62,17 +62,25 @@ describe("the lines of a shortage analysis (#863)", () => {
     assert.match(render([covered]), /Resistors · Resistance ≥ 10 kΩ/);
   });
 
-  test("short after delivery, waiting for incoming stock and covered are three tones", () => {
-    assert.deepEqual([short, waiting, covered].map(getShortageTone), ["short", "waiting", "covered"]);
-    assert.equal(getShortageTone({ ...covered, matchCount: 0 }), "short");
+  test("covered, waiting for incoming stock, short also after delivery and matched by nothing are four states", () => {
+    const unmatched = { ...short, matchCount: 0 };
+    assert.deepEqual([covered, waiting, short, unmatched].map(getShortageState), ["covered", "waiting", "short", "unmatched"]);
   });
 
-  test("only a line that is short is marked, by its tone, and the lines short now are counted", () => {
-    const mark = (tone: string) => new RegExp(`shadow-\\[inset_3px_0_0_var\\(--color-${tone}\\)\\]`);
-    assert.match(render([short]), mark("error"));
-    assert.match(render([waiting]), mark("warning"));
-    assert.doesNotMatch(render([waiting]), mark("error"));
-    assert.doesNotMatch(render([covered]), /shadow-\[inset/);
+  test("every line has the icon of its state, with its name and a shape of its own", () => {
+    const lines = [covered, waiting, short, { ...short, matchCount: 0 }, { ...short, matchCount: 0, pinnedPartArchived: true }];
+    const icons = lines.map((line) => {
+      const [, label, path] = render([line]).match(/<svg aria-label="([^"]*)"[^>]*role="img"[^>]*><path[^>]* d="([^"]*)"/)!;
+      return { label, path };
+    });
+    assert.deepEqual(icons.map(({ label }) => label), [
+      "Covered by stock on hand",
+      "Short now, covered after delivery",
+      "Short also after delivery",
+      "No matching part",
+      "Pinned part is archived"
+    ]);
+    assert.equal(new Set(icons.map(({ path }) => path)).size, 4);
     assert.match(render([short, waiting, covered]), /2 of 3 short now/);
   });
 
