@@ -200,6 +200,115 @@ async function populateWorkspace(workspaceId: string) {
     await tx.shoppingListItem.create({
       data: { shoppingListId: list.id, partId: part.id, quantity: 5 }
     });
+
+    await tx.purchaseOrder.create({
+      data: { workspaceId, supplierId: org.id, items: { create: [{ partId: part.id, quantity: 5 }] } }
+    });
+
+    const choice = await tx.attribute.create({
+      data: { workspaceId, name: "Mounting", normalizedName: "mounting", type: "CHOICE", allowsSeveralOptions: true }
+    });
+    const [smd, tht] = await Promise.all(
+      ["SMD", "THT"].map((label) =>
+        tx.attributeChoiceOption.create({
+          data: { attributeId: choice.id, label, normalizedLabel: label.toLowerCase() }
+        })
+      )
+    );
+    await tx.categoryAttribute.create({
+      data: { workspaceId, categoryId: parentCategory.id, attributeId: choice.id, defaultChoiceOptionId: smd.id }
+    });
+    await tx.workspaceAttribute.create({
+      data: { workspaceId, attributeId: choice.id, defaultChoiceOptionId: smd.id }
+    });
+    const value = await tx.partAttributeValue.create({
+      data: { workspaceId, partId: part.id, attributeId: choice.id, choiceOptionId: smd.id }
+    });
+    await tx.partAttributeFurtherOption.create({
+      data: { workspaceId, partAttributeValueId: value.id, choiceOptionId: tht.id }
+    });
+
+    const [designPart, variantPart] = await Promise.all(
+      ["BOARD", "BOARD M=THT"].map((catalogNumber) =>
+        tx.part.create({ data: { workspaceId, catalogNumber, unitId: unit.id, manufacturerId: org.id } })
+      )
+    );
+    const design = await tx.design.create({
+      data: { workspaceId, name: "Board", outputPartId: designPart.id }
+    });
+    const parameter = await tx.designParameter.create({
+      data: {
+        workspaceId,
+        designId: design.id,
+        name: "Mounting",
+        symbol: "M",
+        defaultValue: 0,
+        attributeId: choice.id,
+        defaultChoiceOptionId: smd.id
+      }
+    });
+    const variant = await tx.designVariant.create({
+      data: { workspaceId, designId: design.id, outputPartId: variantPart.id, valuesKey: "M=THT" }
+    });
+    await tx.designVariantValue.create({
+      data: { workspaceId, variantId: variant.id, parameterId: parameter.id, value: 0, choiceOptionId: tht.id }
+    });
+    const revision = await tx.designRevision.create({
+      data: { workspaceId, designId: design.id, revisionNumber: 1 }
+    });
+    const bomLine = await tx.bomLineItem.create({
+      data: {
+        workspaceId,
+        revisionId: revision.id,
+        categoryId: parentCategory.id,
+        pinnedPartId: part.id,
+        designators: "R1",
+        quantity: 1,
+        matchers: {
+          create: [
+            {
+              workspaceId,
+              attributeId: choice.id,
+              operator: "EQ",
+              choiceOptionId: smd.id,
+              parameterId: parameter.id
+            }
+          ]
+        }
+      }
+    });
+
+    const build = await tx.build.create({
+      data: {
+        workspaceId,
+        designRevisionId: revision.id,
+        variantId: variant.id,
+        outputLocationId: parentLocation.id,
+        targetQuantity: 1
+      }
+    });
+    const buildLine = await tx.buildLineItem.create({
+      data: { workspaceId, buildId: build.id, sourceBomLineItemId: bomLine.id, designators: "R1", designatorCount: 1 }
+    });
+    await tx.buildLineAllocation.create({
+      data: {
+        workspaceId,
+        buildLineItemId: buildLine.id,
+        partId: part.id,
+        sourceLocationId: parentLocation.id,
+        quantity: 1
+      }
+    });
+    await tx.buildDesignatorAssignment.create({
+      data: {
+        workspaceId,
+        buildLineItemId: buildLine.id,
+        designator: "R1",
+        unitIndex: 0,
+        partId: part.id,
+        sourceLocationId: parentLocation.id
+      }
+    });
   });
 }
 
@@ -226,7 +335,7 @@ describe("executeWorkspaceDeletion", () => {
     await assert.doesNotReject(() => executeWorkspaceDeletion(workspaceId, "manual"));
   });
 
-  test("deletes a populated workspace with parts, locations, categories, and inventory", async () => {
+  test("deletes a populated workspace with parts, inventory, orders, designs, and builds", async () => {
     const workspaceId = await createArchivedWorkspace(uniqueSuffix());
     await populateWorkspace(workspaceId);
     await enqueueWorkspaceDeletion(workspaceId, "manual", boss);
