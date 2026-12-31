@@ -259,9 +259,9 @@ const start = async () => {
       const items = [];
       let cursor = null;
 
-      // Newest first, as the app's list picker; at most 10 pages of 100.
+      // The open ones, as in the app's list picker, newest first; at most 10 pages of 100.
       for (let page = 0; page < 10; page += 1) {
-        const result = await host.callTool("list_shopping_lists", { pageSize: 100, ...(cursor ? { cursor } : {}) });
+        const result = await host.callTool("list_shopping_lists", { status: "open", pageSize: 100, ...(cursor ? { cursor } : {}) });
         const error = resultError(result);
 
         if (error) {
@@ -306,7 +306,7 @@ const start = async () => {
 
     if (items.length === 0) {
       return el("span", {}, [
-        el("span", { className: "status" }, "This workspace has no shopping list yet. Create one in OhmSweetOhm or ask for one, then"),
+        el("span", { className: "status" }, "This workspace has no open shopping list. Create one in OhmSweetOhm or ask for one, then"),
         " ",
         reload
       ]);

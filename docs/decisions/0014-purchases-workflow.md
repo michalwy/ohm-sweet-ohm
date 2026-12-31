@@ -23,6 +23,9 @@ Two distinct concepts were identified:
 - A shopping list is workspace-scoped and has a name and optional notes.
 - Shopping list items link to existing parts in the workspace. The UI provides a quick-create path to add a new part inline without leaving the shopping list.
 - Shopping lists have no supplier and no status. They are always in an editable, open state.
+  - Amended 2026-12-31 (#868, the owner): a list whose items are all on orders is **Ordered** and hidden by
+    default, with a filter that shows it; adding a part opens it again. The status is worked out from the items and
+    not stored, so an item that comes off its order opens the list too. The list stays editable in both.
 - The UI shows, per item, whether that item has already been added to a purchase order (tracked via `PurchaseOrderItem.sourceShoppingListItemId`).
 - Selected items from a shopping list can be converted into a purchase order for a chosen supplier. This creates a new purchase order and new purchase order items referencing the source shopping list and source shopping list items via foreign keys.
 

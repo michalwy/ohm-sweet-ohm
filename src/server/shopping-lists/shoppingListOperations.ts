@@ -3,6 +3,7 @@ import { z } from "zod";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
+import { SHOPPING_LIST_STATUSES } from "@/lib/shoppingListStatus";
 import { partLifecycleStatusSchema } from "@/server/parts/partLifecycleSchema";
 
 /**
@@ -31,17 +32,20 @@ const descriptionSchema = z
   .nullable()
   .describe("Trimmed; empty or null clears it.");
 
+const statusSchema = z.enum(SHOPPING_LIST_STATUSES);
+
 export const shoppingListSummarySchema = linkedRecord("shopping-list", z.object({
   id: z.string().describe("The list's id."),
   name: z.string().describe("The list's name."),
-  description: z.string().nullable().describe("The list's description; null when unset."),
-  itemCount: z.number().int().describe("How many items (lines) the list has."),
+  description: z.string().nullable(),
+  status: statusSchema.describe("ordered: it has items and all are on orders."),
+  itemCount: z.number().int(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   createdByName: z
     .string()
     .nullable()
-    .describe("Name of the user who created the list; null when unknown.")
+    .describe("Null when unknown.")
 }));
 
 export const shoppingListItemSchema = z.object({
@@ -52,7 +56,7 @@ export const shoppingListItemSchema = z.object({
   manufacturerName: z.string(),
   partLifecycleStatus: partLifecycleStatusSchema,
   quantity: z.string().describe("How many to buy, as a decimal string."),
-  description: z.string().nullable().describe("The item's note; null when unset."),
+  description: z.string().nullable().describe("The item's note."),
   orderedInPurchaseOrderId: z
     .string()
     .nullable()
@@ -86,7 +90,8 @@ export const shoppingListItemSchema = z.object({
 export const shoppingListSchema = linkedRecord("shopping-list", z.object({
   id: z.string().describe("The list's id."),
   name: z.string().describe("The list's name."),
-  description: z.string().nullable().describe("The list's description; null when unset."),
+  description: z.string().nullable(),
+  status: statusSchema.describe("As in list_shopping_lists."),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   items: z.array(shoppingListItemSchema).describe("The list's items, oldest first."),
@@ -108,7 +113,7 @@ export const shoppingListSchema = linkedRecord("shopping-list", z.object({
 export const listShoppingListsOperation = defineOperation({
   name: "list_shopping_lists",
   description:
-    "List the workspace's shopping lists, one page at a time, optionally filtered by a name search. Each entry has its item count; get_shopping_list returns the items.",
+    "List the workspace's shopping lists, one page at a time. Each entry has its item count; get_shopping_list returns the items.",
   permission: "shopping-lists:read",
   input: z.object({
     ...listPageInputShape,
@@ -123,7 +128,8 @@ export const listShoppingListsOperation = defineOperation({
     searchQuery: z
       .string()
       .nullish()
-      .describe("Only lists whose name contains this text, ignoring case.")
+      .describe("Part of the name, ignoring case."),
+    status: statusSchema.optional()
   }),
   output: listPageOutputSchema(shoppingListSummarySchema)
 });

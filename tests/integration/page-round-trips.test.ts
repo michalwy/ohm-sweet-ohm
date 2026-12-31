@@ -57,7 +57,11 @@ const pages: Record<string, PageReads> = {
     roundTrips: 11,
     read: (actor) => Promise.all([getPurchaseOrders(actor.workspace.id), getStorageLocations(actor.workspace.id)])
   },
-  "shopping lists": { roundTrips: 5, read: (actor) => getShoppingLists(actor.workspace.id) },
+  "shopping lists": {
+    // As the page asks: the open ones, counted beside all (#868).
+    roundTrips: 6,
+    read: (actor) => getShoppingLists(actor.workspace.id, { status: "open" })
+  },
   organizations: { roundTrips: 6, read: (actor) => getOrganizationsForWorkspace(ids(actor)) },
   locations: { roundTrips: 3, read: (actor) => getStorageLocations(actor.workspace.id) },
   "low stock": { roundTrips: 7, read: (actor) => getLowStockPartsPage(actor) }

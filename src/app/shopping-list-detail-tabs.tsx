@@ -78,7 +78,7 @@ export function getShoppingListDetailTabs(input: ShoppingListDetailTabsInput): D
           <DetailField label={copy.created}>
             <DateDisplay value={list.createdAt} />
           </DetailField>
-          {"createdByName" in list && list.createdByName ? (
+          {list.createdByName ? (
             <DetailField label={copy.createdBy}>{list.createdByName}</DetailField>
           ) : null}
         </DetailFields>

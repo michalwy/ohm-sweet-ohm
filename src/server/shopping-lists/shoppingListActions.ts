@@ -42,7 +42,8 @@ export async function getShoppingListsForWorkspace(
       sortDirection: input.sortDirection,
       pinnedId: input.pinnedId,
       searchQuery: input.searchQuery,
-      createdAtFilter: input.createdAtFilter
+      createdAtFilter: input.createdAtFilter,
+      status: input.status
     });
     return success(page);
   } catch (error) {
@@ -79,12 +80,18 @@ export async function getPartShoppingListMembershipForWorkspace(input: {
   }
 }
 
+/** The lists that parts can be added to from elsewhere: an ordered one is finished, so it is left out (#868). */
 export async function getAllShoppingListsForWorkspace(input: {
   workspaceSlug: string;
 }): Promise<ShoppingListActionResult<Array<{ id: string; name: string; itemCount: number }>>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "shopping-lists:read");
-    const page = await getShoppingLists(context.workspace.id, { pageSize: 500, sortBy: "name", sortDirection: "asc" });
+    const page = await getShoppingLists(context.workspace.id, {
+      pageSize: 500,
+      sortBy: "name",
+      sortDirection: "asc",
+      status: "open"
+    });
     return success(page.items.map((sl) => ({ id: sl.id, name: sl.name, itemCount: sl.itemCount })));
   } catch (error) {
     return failure(error);

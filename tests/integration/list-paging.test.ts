@@ -142,7 +142,7 @@ describe("lists lose no rows when paged (#464)", () => {
     }
   });
 
-  test("shopping lists: every sort field, both directions, with one creation time", async () => {
+  test("shopping lists: every sort field, both directions and every status, with one creation time", async () => {
     const scope = await setup("paging-lists");
     const ids: string[] = [];
     for (let index = 0; index < 26; index++) {
@@ -157,14 +157,36 @@ describe("lists lose no rows when paged (#464)", () => {
       ids.push(list.id);
     }
 
+    // Every fourth list is ordered: its one item is on an order (#868).
+    const order = await createPurchaseOrder({ workspaceId: scope.workspaceId, supplierId: scope.supplierIds[0] });
+    const ordered = ids.filter((_, index) => index % 4 === 1);
+    const orderedItems = await prisma.shoppingListItem.findMany({ where: { shoppingListId: { in: ordered } } });
+    await prisma.purchaseOrderItem.createMany({
+      data: orderedItems.map((item) => ({
+        purchaseOrderId: order.id,
+        partId: item.partId,
+        quantity: item.quantity,
+        sourceShoppingListItemId: item.id
+      }))
+    });
+    const byStatus = [
+      { status: null, expected: ids },
+      { status: "open" as const, expected: ids.filter((id) => !ordered.includes(id)) },
+      { status: "ordered" as const, expected: ordered }
+    ];
+
     const sortFields: ShoppingListSortBy[] = ["createdAt", "name", "itemCount"];
     for (const sortBy of sortFields) {
       for (const sortDirection of ["asc", "desc"] as const) {
-        const listed = await walk((cursor) =>
-          getShoppingLists(scope.workspaceId, { sortBy, sortDirection, pageSize: PAGE_SIZE, cursor })
-        );
-        assert.equal(listed.length, 26, `${sortBy} ${sortDirection}: ${listed.length} rows`);
-        assert.deepEqual([...listed].sort(), [...ids].sort(), `${sortBy} ${sortDirection}`);
+        for (const { status, expected } of byStatus) {
+          // Pages small enough that the ordered lists take more than one too.
+          const pageSize = status === "ordered" ? 4 : PAGE_SIZE;
+          const listed = await walk((cursor) =>
+            getShoppingLists(scope.workspaceId, { sortBy, sortDirection, pageSize, cursor, status })
+          );
+          assert.equal(listed.length, expected.length, `${status} ${sortBy} ${sortDirection}: ${listed.length} rows`);
+          assert.deepEqual([...listed].sort(), [...expected].sort(), `${status} ${sortBy} ${sortDirection}`);
+        }
       }
     }
   });
