@@ -17,6 +17,9 @@ build's output location). It can be **Cancelled**, which releases what it holds.
    part's default location and the workspace's locations. Agree with the user on the design,
    the revision, the target quantity and the output location (the output part's default location,
    else the workspace's default location, else ask).
+   A design with `parameters` (a cable's length, say) is built for one set of values, fixed once the
+   build exists: agree on them too, and pass them as `parameterValues` in the next two steps
+   (`["L=2"]`). Each set of values makes an output part of its own.
 3. Optionally check first what is missing with `analyze_shortage`; when parts are short, the
    `buy-design-shortage` skill covers buying them. A shortage does not block creating the build.
 4. Create the build with `create_build`. Its bill of materials is frozen into build lines, each

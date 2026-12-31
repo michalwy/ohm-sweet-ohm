@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import type { StockCondition } from "@/lib/stockConditions";
+import { outputJoinsSql, outputPartSql } from "@/server/builds/buildOutput";
 import { workspaceDb } from "@/server/db/prisma";
 
 /**
@@ -155,6 +156,7 @@ const NUMBER_COLUMNS: ReadonlyArray<{
   { table: "BuildLineItem", columns: ["quantityPerDesignator"], workspace: 't."workspaceId"' },
   { table: "BomLineItem", columns: ["quantityPerDesignator"], workspace: 't."workspaceId"' },
   { table: "DesignParameter", columns: ["defaultValue", "minValue", "maxValue"], workspace: 't."workspaceId"' },
+  { table: "DesignVariantValue", columns: ["value"], workspace: 't."workspaceId"', id: 't."variantId"' },
   {
     table: "PartSupplierPriceBreak",
     columns: ["minQuantity", "unitPrice"],
@@ -342,10 +344,9 @@ export async function getStockIntegrityReport(
           JOIN "PurchaseOrder" o ON o."id" = i."purchaseOrderId"
           WHERE o."status" = 'DRAFT' AND i."partId" IS NOT NULL ${inWorkspace(Prisma.sql`o."workspaceId"`)}
           UNION ALL
-          SELECT d."outputPartId", b."targetQuantity"
+          SELECT ${outputPartSql}, b."targetQuantity"
           FROM "Build" b
-          JOIN "DesignRevision" r ON r."id" = b."designRevisionId"
-          JOIN "Design" d ON d."id" = r."designId"
+          ${outputJoinsSql}
           WHERE b."state" = 'ALLOCATING' ${inWorkspace(Prisma.sql`b."workspaceId"`)}
         ) x
         GROUP BY x."partId"
@@ -368,13 +369,12 @@ export async function getStockIntegrityReport(
         GROUP BY a."partId"
       ),
       in_production AS (
-        SELECT d."outputPartId" AS "partId",
+        SELECT ${outputPartSql} AS "partId",
                SUM(b."targetQuantity" - (SELECT COUNT(*) FROM "BuildUnitReceipt" u WHERE u."buildId" = b."id")) AS q
         FROM "Build" b
-        JOIN "DesignRevision" r ON r."id" = b."designRevisionId"
-        JOIN "Design" d ON d."id" = r."designId"
+        ${outputJoinsSql}
         WHERE b."state" IN ('STARTED', 'IN_PROGRESS') ${inWorkspace(Prisma.sql`b."workspaceId"`)}
-        GROUP BY d."outputPartId"
+        GROUP BY 1
       ),
       drift AS (
         SELECT p."workspaceId", p."id" AS "partId", p."catalogNumber", p."manufacturerId", v.field, v.stored, v.expected

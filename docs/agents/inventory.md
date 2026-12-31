@@ -53,7 +53,8 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   it comes later, is `getLateShares` (`lateShares.ts`, #736).
 - **A BOM line's quantity comes from `getLineQuantity`** (`src/server/designs/lineQuantities.ts`, #826, ADR 0055), for the
   values that are built with. `quantityPerDesignator` read alone is wrong for a line with a formula: it is the result at
-  the defaults. A formula is written only under `lockParametersOfRevision`, taken before the revision's lock.
+  the defaults. **Which part a build makes comes from `src/server/builds/buildOutput.ts`** (#827), in Prisma and in SQL: never
+  reach it through the build's design, for a design with parameters has an output part per variant. A formula is written only under `lockParametersOfRevision`, taken before the revision's lock.
 - Which stock covers which BOM line (#735, ADR 0024) is decided in one place,
   `src/lib/stockMatching.ts`, for the shortage analysis and the pre-fill of a new build. Neither
   serves lines from stock on its own: a second way would make the two disagree. Only the analysis

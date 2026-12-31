@@ -7,7 +7,7 @@ import { getPartDetailTabs, type PartDetailTabsCopy, type PartDetailTabsInput } 
 
 const copy = keysAsCopy<PartDetailTabsCopy>(["lifecycleStatusLabels", "buildStates"]);
 
-const build = { designName: "Bench supply", revisionNumber: 2, targetQuantity: 5, state: "STARTED" as const };
+const build = { designName: "Bench supply", parameterValues: [], revisionNumber: 2, targetQuantity: 5, state: "STARTED" as const };
 
 const input: PartDetailTabsInput = {
   copy,

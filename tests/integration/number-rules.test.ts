@@ -194,6 +194,7 @@ function coveredColumns(rows: Rows): Array<{ table: string; columns: string[]; w
     { table: "BuildLineItem", columns: ["quantityPerDesignator"], where: byId(rows.buildLineId) },
     { table: "BomLineItem", columns: ["quantityPerDesignator"], where: byId(rows.bomLineId) },
     { table: "DesignParameter", columns: ["defaultValue", "minValue", "maxValue"], where: byId(rows.parameterId) },
+    { table: "DesignVariantValue", columns: ["value"], where: Prisma.sql`"parameterId" = ${rows.parameterId}` },
     { table: "PartSupplierPriceBreak", columns: ["minQuantity", "unitPrice"], where: byId(rows.priceBreak.id) },
     { table: "ExchangeRate", columns: ["rate"], where: byId(rows.rate.id) },
     { table: "WorkspaceExchangeRate", columns: ["rate"], where: byId(rows.workspaceRate.id) }

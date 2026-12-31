@@ -10,10 +10,16 @@ import {
   getListPageSize,
   type ListPage
 } from "@/server/pagination";
+import { saveDesignParameters } from "@/server/designs/designParameterSave";
+import {
+  designVariantOrder,
+  designVariantSelect,
+  toVariantSummary,
+  type DesignVariantSummary
+} from "@/server/designs/designVariants";
 import {
   designParameterOrder,
   designParameterSelect,
-  saveDesignParameters,
   toParameterSummary,
   type DesignParameterInput,
   type DesignParameterSummary
@@ -47,6 +53,8 @@ export type DesignSummary = {
 export type DesignDetail = DesignSummary & {
   /** The numbers it is built with, which the formulas of its BOM lines use (#826). */
   parameters: DesignParameterSummary[];
+  /** The sets of values it was built with or prepared for, each with its part (#827); none without parameters. */
+  variants: DesignVariantSummary[];
   revisions: DesignRevisionSummary[];
 };
 
@@ -243,7 +251,8 @@ export async function getDesignDetail({
           updatedAt: true
         }
       },
-      parameters: { orderBy: [...designParameterOrder], select: designParameterSelect }
+      parameters: { orderBy: [...designParameterOrder], select: designParameterSelect },
+      variants: { orderBy: [...designVariantOrder], select: designVariantSelect }
     }
   });
 
@@ -270,6 +279,7 @@ export async function getDesignDetail({
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     parameters: row.parameters.map(toParameterSummary),
+    variants: row.parameters.length > 0 ? row.variants.map(toVariantSummary) : [],
     revisions: row.revisions.map((rev) => ({
       id: rev.id,
       revisionNumber: rev.revisionNumber,
@@ -402,34 +412,29 @@ export async function deleteDesign({
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "designs:write" });
 
-  const design = await workspaceDb(workspaceId).design.findFirst({
-    where: { id: designId, workspaceId },
-    select: {
-      id: true,
-      outputPartId: true,
-      outputPart: {
-        select: {
-          currentStock: true,
-          _count: { select: { inventoryEntries: true } }
-        }
-      }
+  return workspaceDb(workspaceId).$transaction<{ ok: true } | { ok: false; error: string }>(async (tx) => {
+    // No variant is added while this looks at them.
+    await tx.$queryRaw`SELECT id FROM "Design" WHERE id = ${designId} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
+    const design = await tx.design.findFirst({
+      where: { id: designId, workspaceId },
+      select: { outputPartId: true, variants: { select: { outputPartId: true } } }
+    });
+    if (!design) return { ok: false, error: "not_found" };
+
+    // The design's own part and those of its variants (#827).
+    const partIds = [...new Set([design.outputPartId, ...design.variants.map(({ outputPartId }) => outputPartId)])];
+    const used = { workspaceId, id: { in: partIds } };
+    if ((await tx.part.count({ where: { ...used, currentStock: { not: 0 } } })) > 0) {
+      return { ok: false, error: "output_part_has_stock" };
     }
-  });
-  if (!design) return { ok: false, error: "not_found" };
+    if ((await tx.part.count({ where: { ...used, inventoryEntries: { some: {} } } })) > 0) {
+      return { ok: false, error: "output_part_has_inventory_history" };
+    }
 
-  if (!design.outputPart.currentStock.isZero()) {
-    return { ok: false, error: "output_part_has_stock" };
-  }
-  if (design.outputPart._count.inventoryEntries > 0) {
-    return { ok: false, error: "output_part_has_inventory_history" };
-  }
-
-  await workspaceDb(workspaceId).$transaction(async (tx) => {
     await tx.design.delete({ where: { id: designId } });
-    await tx.part.delete({ where: { id: design.outputPartId } });
+    await tx.part.deleteMany({ where: used });
+    return { ok: true };
   });
-
-  return { ok: true };
 }
 
 export async function addRevisionToDesign({

@@ -40,6 +40,25 @@ import {
 } from "@/server/inventory/locationMutations";
 import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
 import { getPartCategories } from "@/server/parts/categories";
+import {
+  buildOutputSelect,
+  getOutputPartId,
+  makesPart,
+  outputJoinsSql,
+  outputPartSql,
+  type BuildOutput
+} from "@/server/builds/buildOutput";
+import { withBuildHeads } from "@/server/builds/buildHeads";
+import {
+  designParameterOrder,
+  designParameterSelect,
+  resolveParameterValues,
+  toParameterSummary,
+  type DesignParameterSummary,
+  type GivenParameterValues
+} from "@/server/designs/designParameters";
+import { findOrCreateVariant } from "@/server/designs/designVariants";
+import { getLineQuantity, lineQuantitySelect } from "@/server/designs/lineQuantities";
 import { isCancellable } from "@/server/builds/buildTransitions";
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
 import { countUse } from "@/server/telemetry/usage";
@@ -50,6 +69,8 @@ export type BuildSummary = {
   id: string;
   designName: string;
   revisionNumber: number;
+  /** The values it is built with, `SYMBOL=value` (#827); none for a design without parameters. */
+  parameterValues: string[];
   outputPartCatalogNumber: string;
   targetQuantity: number;
   state: BuildState;
@@ -179,6 +200,8 @@ export type BuildDetail = {
   designName: string;
   revisionId: string;
   revisionNumber: number;
+  /** The values it is built with, `SYMBOL=value` (#827). */
+  parameterValues: string[];
   targetQuantity: number;
   state: BuildState;
   outputPart: { id: string; catalogNumber: string };
@@ -228,6 +251,7 @@ export type BuildPickList = {
   id: string;
   designName: string;
   revisionNumber: number;
+  parameterValues: string[];
   targetQuantity: number;
   state: BuildState;
   groups: BuildPickListGroup[];
@@ -253,6 +277,7 @@ export type BuildAssemblyList = {
   id: string;
   designName: string;
   revisionNumber: number;
+  parameterValues: string[];
   targetQuantity: number;
   state: BuildState;
   units: BuildAssemblyListUnit[];
@@ -278,17 +303,6 @@ const buildSummarySelect = {
   state: true,
   createdAt: true,
   updatedAt: true,
-  designRevision: {
-    select: {
-      revisionNumber: true,
-      design: {
-        select: {
-          name: true,
-          outputPart: { select: { catalogNumber: true } }
-        }
-      }
-    }
-  },
   lineItems: {
     select: {
       designatorCount: true,
@@ -300,7 +314,17 @@ const buildSummarySelect = {
   }
 } satisfies Prisma.BuildSelect;
 
-function mapBuildSummary(row: Prisma.BuildGetPayload<{ select: typeof buildSummarySelect }>): BuildSummary {
+type BuildSummaryRow = Prisma.BuildGetPayload<{ select: typeof buildSummarySelect }>;
+
+async function toBuildSummaries(db: Prisma.TransactionClient, rows: BuildSummaryRow[]): Promise<BuildSummary[]> {
+  return (await withBuildHeads(db, rows)).map((row) => ({
+    ...row.head,
+    outputPartCatalogNumber: row.outputPart.catalogNumber,
+    ...summarizeProgress(row)
+  }));
+}
+
+function summarizeProgress(row: BuildSummaryRow) {
   let unitsTotal = 0;
   let unitsAllocated = 0;
   let unitsAssembled = 0;
@@ -317,9 +341,6 @@ function mapBuildSummary(row: Prisma.BuildGetPayload<{ select: typeof buildSumma
   }
   return {
     id: row.id,
-    designName: row.designRevision.design.name,
-    revisionNumber: row.designRevision.revisionNumber,
-    outputPartCatalogNumber: row.designRevision.design.outputPart.catalogNumber,
     targetQuantity: row.targetQuantity,
     state: row.state as BuildState,
     unitsTotal,
@@ -378,7 +399,7 @@ async function readBuilds(
     if (!row) {
       return { items: [], nextCursor: null, totalCount, filteredCount: 0 };
     }
-    return { items: [mapBuildSummary(row)], nextCursor: null, totalCount, filteredCount: 1 };
+    return { items: await toBuildSummaries(db, [row]), nextCursor: null, totalCount, filteredCount: 1 };
   }
 
   const whereClauses: Prisma.BuildWhereInput[] = [baseWhere];
@@ -485,7 +506,7 @@ async function readBuilds(
   });
 
   const hasMore = rows.length > limit;
-  const items: BuildSummary[] = rows.slice(0, limit).map(mapBuildSummary);
+  const items = await toBuildSummaries(db, rows.slice(0, limit));
 
   const last = items[items.length - 1];
   const nextCursor =
@@ -502,6 +523,7 @@ export type PartBuildAllocationItem = {
   buildId: string;
   designName: string;
   revisionNumber: number;
+  parameterValues: string[];
   targetQuantity: number;
   state: BuildState;
   allocatedQty: number;
@@ -512,13 +534,7 @@ const partBuildAllocationSelect = {
   id: true,
   targetQuantity: true,
   state: true,
-  createdAt: true,
-  designRevision: {
-    select: {
-      revisionNumber: true,
-      design: { select: { name: true } }
-    }
-  }
+  createdAt: true
 } satisfies Prisma.BuildSelect;
 
 /**
@@ -539,8 +555,9 @@ export async function getPartBuildAllocations({
 }): Promise<PartBuildAllocationItem[]> {
   await authorizeWorkspacePermission({ userId, workspaceId, permission: "builds:read" });
 
+  const db = workspaceDb(workspaceId);
   const [allocatedRows, reservedRows] = await Promise.all([
-    workspaceDb(workspaceId).build.findMany({
+    db.build.findMany({
       where: {
         workspaceId,
         state: "ALLOCATING",
@@ -554,7 +571,7 @@ export async function getPartBuildAllocations({
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }]
     }),
-    workspaceDb(workspaceId).build.findMany({
+    db.build.findMany({
       where: {
         workspaceId,
         state: { in: ["STARTED", "IN_PROGRESS"] },
@@ -570,12 +587,11 @@ export async function getPartBuildAllocations({
     })
   ]);
 
-  const allocatedItems = allocatedRows.map((row) => ({
+  const allocatedItems = (await withBuildHeads(db, allocatedRows)).map((row) => ({
     createdAt: row.createdAt,
     item: {
       buildId: row.id,
-      designName: row.designRevision.design.name,
-      revisionNumber: row.designRevision.revisionNumber,
+      ...row.head,
       targetQuantity: row.targetQuantity,
       state: row.state as BuildState,
       allocatedQty: row.lineItems
@@ -588,12 +604,11 @@ export async function getPartBuildAllocations({
     } satisfies PartBuildAllocationItem
   }));
 
-  const reservedItems = reservedRows.map((row) => ({
+  const reservedItems = (await withBuildHeads(db, reservedRows)).map((row) => ({
     createdAt: row.createdAt,
     item: {
       buildId: row.id,
-      designName: row.designRevision.design.name,
-      revisionNumber: row.designRevision.revisionNumber,
+      ...row.head,
       targetQuantity: row.targetQuantity,
       state: row.state as BuildState,
       allocatedQty: 0,
@@ -617,6 +632,7 @@ export type PartProductionBuildItem = {
   buildId: string;
   designName: string;
   revisionNumber: number;
+  parameterValues: string[];
   targetQuantity: number;
   state: BuildState;
   inProductionQty: number;
@@ -637,28 +653,21 @@ export async function getPartProductionBuilds({
     where: {
       workspaceId,
       state: { in: ["STARTED", "IN_PROGRESS"] },
-      designRevision: { design: { outputPartId: partId } }
+      ...makesPart([partId])
     },
     select: {
       id: true,
       targetQuantity: true,
       state: true,
       createdAt: true,
-      _count: { select: { unitReceipts: true } },
-      designRevision: {
-        select: {
-          revisionNumber: true,
-          design: { select: { name: true } }
-        }
-      }
+      _count: { select: { unitReceipts: true } }
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }]
   });
 
-  return rows.map((row) => ({
+  return (await withBuildHeads(workspaceDb(workspaceId), rows)).map((row) => ({
     buildId: row.id,
-    designName: row.designRevision.design.name,
-    revisionNumber: row.designRevision.revisionNumber,
+    ...row.head,
     targetQuantity: row.targetQuantity,
     state: row.state as BuildState,
     // Units already received (#419) are in stock, no longer in production.
@@ -691,18 +700,7 @@ export async function getBuildDetail({
       createdAt: true,
       outputLocation: { select: { id: true, name: true } },
       unitReceipts: { select: { unitIndex: true } },
-      designRevision: {
-        select: {
-          id: true,
-          revisionNumber: true,
-          design: {
-            select: {
-              name: true,
-              outputPart: { select: { id: true, catalogNumber: true } }
-            }
-          }
-        }
-      },
+      designRevisionId: true,
       lineItems: {
         orderBy: { createdAt: "asc" },
         select: {
@@ -747,7 +745,9 @@ export async function getBuildDetail({
     }
   });
 
-  if (!build) return null;
+  const [headed] = await withBuildHeads(workspaceDb(workspaceId), build ? [build] : []);
+  if (!build || !headed) return null;
+  const { head, outputPart } = headed;
 
   // Candidate parts + per-location balances are needed both while allocating (ALLOCATING) and
   // while assembling (STARTED/IN_PROGRESS), where a designator may be re-assigned to any matching
@@ -758,7 +758,12 @@ export async function getBuildDetail({
     .map((line) => line.sourceBomLineItemId)
     .filter((id): id is string => Boolean(id));
   const candidatesByLine = showPickers
-    ? await getMatchCandidatesForLines(workspaceId, sourceBomLineItemIds)
+    ? await getMatchCandidatesForLines(
+        workspaceId,
+        build.lineItems.flatMap(({ sourceBomLineItemId: bomLineItemId, quantityPerDesignator }) =>
+          bomLineItemId ? [{ bomLineItemId, quantityPerDesignator }] : []
+        )
+      )
     : new Map<string, BuildMatchCandidate[]>();
   const matchSpecsByLine = showPickers
     ? await loadLineMatchSpecDisplays(workspaceId, sourceBomLineItemIds)
@@ -845,7 +850,7 @@ export async function getBuildDetail({
           where: {
             workspaceId,
             buildId: build.id,
-            partId: build.designRevision.design.outputPart.id,
+            partId: outputPart.id,
             entryType: "RECEIPT",
             unitCost: { not: null }
           },
@@ -870,12 +875,11 @@ export async function getBuildDetail({
 
   return {
     id: build.id,
-    designName: build.designRevision.design.name,
-    revisionId: build.designRevision.id,
-    revisionNumber: build.designRevision.revisionNumber,
+    ...head,
+    revisionId: build.designRevisionId,
     targetQuantity: build.targetQuantity,
     state: build.state as BuildState,
-    outputPart: build.designRevision.design.outputPart,
+    outputPart,
     outputLocation: build.outputLocation,
     startedAt: build.startedAt,
     completedAt: build.completedAt,
@@ -977,12 +981,6 @@ async function readBuildPickList(
       id: true,
       targetQuantity: true,
       state: true,
-      designRevision: {
-        select: {
-          revisionNumber: true,
-          design: { select: { name: true } }
-        }
-      },
       lineItems: {
         select: {
           categoryName: true,
@@ -1022,6 +1020,8 @@ async function readBuildPickList(
   if (build.state !== "ALLOCATING" && build.state !== "STARTED" && build.state !== "IN_PROGRESS") {
     return null;
   }
+  const [headed] = await withBuildHeads(db, [build]);
+  if (!headed) return null;
 
   const rawLocations = await getStorageLocations(workspaceId, db);
   const locationPathsById = buildStorageLocationPaths(rawLocations);
@@ -1117,8 +1117,7 @@ async function readBuildPickList(
 
   return {
     id: build.id,
-    designName: build.designRevision.design.name,
-    revisionNumber: build.designRevision.revisionNumber,
+    ...headed.head,
     targetQuantity: build.targetQuantity,
     state: build.state as BuildState,
     groups
@@ -1161,12 +1160,6 @@ async function readBuildAssemblyList(
       id: true,
       targetQuantity: true,
       state: true,
-      designRevision: {
-        select: {
-          revisionNumber: true,
-          design: { select: { name: true } }
-        }
-      },
       lineItems: {
         select: {
           categoryName: true,
@@ -1195,6 +1188,8 @@ async function readBuildAssemblyList(
   if (build.state !== "STARTED" && build.state !== "IN_PROGRESS" && build.state !== "COMPLETED") {
     return null;
   }
+  const [headed] = await withBuildHeads(db, [build]);
+  if (!headed) return null;
 
   const rawLocations = await getStorageLocations(workspaceId, db);
   const locationPathsById = buildStorageLocationPaths(rawLocations);
@@ -1241,8 +1236,7 @@ async function readBuildAssemblyList(
 
   return {
     id: build.id,
-    designName: build.designRevision.design.name,
-    revisionNumber: build.designRevision.revisionNumber,
+    ...headed.head,
     targetQuantity: build.targetQuantity,
     state: build.state as BuildState,
     units
@@ -1376,20 +1370,20 @@ async function loadLineMatchSpecDisplays(
   return result;
 }
 
-async function loadLineSpecs(
-  workspaceId: string,
-  bomLineItemIds: string[]
-): Promise<Map<string, MatchSpec>> {
+/** A BOM line as a build takes it: how much each designator needs is the build's, not the BOM's of now (#827). */
+type BuiltLine = { bomLineItemId: string; quantityPerDesignator: Prisma.Decimal };
+
+async function loadLineSpecs(workspaceId: string, lines: BuiltLine[]): Promise<Map<string, MatchSpec>> {
   const result = new Map<string, MatchSpec>();
-  if (bomLineItemIds.length === 0) return result;
+  if (lines.length === 0) return result;
+  const quantities = new Map(lines.map(({ bomLineItemId, quantityPerDesignator }) => [bomLineItemId, quantityPerDesignator]));
 
   const bomLines = await workspaceDb(workspaceId).bomLineItem.findMany({
-    where: { id: { in: bomLineItemIds }, workspaceId },
+    where: { id: { in: [...quantities.keys()] }, workspaceId },
     select: {
       id: true,
       pinnedPartId: true,
       categoryId: true,
-      quantityPerDesignator: true,
       matchers: {
         select: {
           attributeId: true,
@@ -1410,7 +1404,7 @@ async function loadLineSpecs(
       pinnedPartId: line.pinnedPartId,
       categoryId: line.categoryId,
       // A line used in fractions matches only divisible parts (#418).
-      requiresDivisible: !line.quantityPerDesignator.isInteger(),
+      requiresDivisible: !quantities.get(line.id)!.isInteger(),
       matchers: line.matchers.map((m) => ({
         attributeId: m.attributeId,
         type: m.attribute.type,
@@ -1433,10 +1427,10 @@ async function loadLineSpecs(
  */
 async function getMatchCandidatesForLines(
   workspaceId: string,
-  bomLineItemIds: string[]
+  lines: BuiltLine[]
 ): Promise<Map<string, BuildMatchCandidate[]>> {
   const result = new Map<string, BuildMatchCandidate[]>();
-  const specs = [...(await loadLineSpecs(workspaceId, bomLineItemIds)).entries()];
+  const specs = [...(await loadLineSpecs(workspaceId, lines)).entries()];
   const matchesBySpec = await findMatchingPartsForSpecs({
     workspaceId,
     specs: specs.map(([, spec]) => spec)
@@ -1594,6 +1588,8 @@ export type BuildCreateOptions = {
     name: string;
     outputPartCatalogNumber: string;
     defaultLocationId: string | null;
+    /** What it is built with (#827): `createBuild` takes a value for each, or its default. */
+    parameters: DesignParameterSummary[];
     revisions: { id: string; revisionNumber: number }[];
   }[];
   locations: StorageLocationListItem[];
@@ -1618,6 +1614,7 @@ export async function getBuildCreateOptions({
         id: true,
         name: true,
         outputPart: { select: { catalogNumber: true, defaultLocationId: true } },
+        parameters: { orderBy: [...designParameterOrder], select: designParameterSelect },
         revisions: {
           orderBy: { revisionNumber: "desc" },
           select: { id: true, revisionNumber: true }
@@ -1637,6 +1634,7 @@ export async function getBuildCreateOptions({
       name: design.name,
       outputPartCatalogNumber: design.outputPart.catalogNumber,
       defaultLocationId: design.outputPart.defaultLocationId,
+      parameters: design.parameters.map(toParameterSummary),
       revisions: design.revisions
     })),
     locations,
@@ -1651,6 +1649,7 @@ export async function createBuild({
   workspaceId,
   designRevisionId,
   targetQuantity,
+  parameterValues,
   outputLocationId,
   createdByUserId
 }: {
@@ -1658,6 +1657,8 @@ export async function createBuild({
   workspaceId: string;
   designRevisionId: string;
   targetQuantity: number;
+  /** Values of the design's parameters, by symbol; the default for each one left out (#827). */
+  parameterValues?: GivenParameterValues;
   outputLocationId?: string | null;
   createdByUserId?: string | null;
 }): Promise<ActionResult<{ id: string }>> {
@@ -1675,31 +1676,42 @@ export async function createBuild({
     where: { id: designRevisionId, workspaceId },
     select: {
       id: true,
+      design: {
+        select: {
+          id: true,
+          outputPartId: true,
+          parameters: { orderBy: [...designParameterOrder], select: designParameterSelect }
+        }
+      },
       lineItems: {
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
         select: {
           id: true,
           quantity: true,
           designators: true,
-          quantityPerDesignator: true,
-          quantityFormula: true,
+          ...lineQuantitySelect,
+          pinnedPart: { select: { divisible: true } },
           category: { select: { id: true, name: true } }
         }
       }
     }
   });
   if (!revision) return { ok: false, error: "revision-not-found" };
-  // Never at the default values without a word (#826); a build takes values of its own with #827.
-  if (revision.lineItems.some((line) => line.quantityFormula !== null)) {
-    return { ok: false, error: "formula-build-not-supported" };
-  }
+  const { design } = revision;
+
+  // How much each line takes for these values, frozen in the build. One that comes to 0 is not built (#827).
+  const values = resolveParameterValues(design.parameters, parameterValues);
+  const lines = revision.lineItems.flatMap((line) => {
+    const quantityPerDesignator = getLineQuantity(line, values);
+    return quantityPerDesignator === null ? [] : [{ ...line, quantityPerDesignator }];
+  });
   // A revision without designators gives a build that can only be cancelled (#465).
-  if (revision.lineItems.every((line) => parseDesignatorRange(line.designators).quantity === 0)) {
+  if (lines.every((line) => parseDesignatorRange(line.designators).quantity === 0)) {
     return { ok: false, error: "nothing-to-assemble" };
   }
 
   // A line's stored quantity is the number of its designators.
-  if (isBuildTooLarge(revision.lineItems.map((line) => line.quantity), targetQuantity)) {
+  if (isBuildTooLarge(lines.map((line) => line.quantity), targetQuantity)) {
     return { ok: false, error: "build-too-large" };
   }
 
@@ -1718,9 +1730,9 @@ export async function createBuild({
   // when that part is archived, #431), an unpinned line its matching parts.
   const specs = await loadLineSpecs(
     workspaceId,
-    revision.lineItems.map((line) => line.id)
+    lines.map(({ id: bomLineItemId, quantityPerDesignator }) => ({ bomLineItemId, quantityPerDesignator }))
   );
-  const linesWithSpec = revision.lineItems.filter((line) => specs.has(line.id));
+  const linesWithSpec = lines.filter((line) => specs.has(line.id));
   const matches = await findMatchingPartsForSpecs({
     workspaceId,
     specs: linesWithSpec.map((line) => specs.get(line.id) as MatchSpec)
@@ -1740,22 +1752,30 @@ export async function createBuild({
       const stock = await loadSuggestionStock(tx, workspaceId, [
         ...new Set([...matchIdsByLine.values()].flat())
       ]);
-      const designatorCounts = revision.lineItems.map((line) => parseDesignatorRange(line.designators).quantity);
+      const designatorCounts = lines.map((line) => parseDesignatorRange(line.designators).quantity);
       const suggestions = suggestAllocations(
-        revision.lineItems.map((line, index) => ({
+        lines.map((line, index) => ({
           requiredRows: designatorCounts[index]! * targetQuantity,
           quantityPerDesignator: line.quantityPerDesignator,
           matchIds: matchIdsByLine.get(line.id) ?? []
         })),
         stock
       );
-      const plan = revision.lineItems.map((line, index) => ({
+      const plan = lines.map((line, index) => ({
         line,
         designatorCount: designatorCounts[index]!,
         suggestion: suggestions[index]!
       }));
 
-      // The build is live from creation: the design's output part immediately counts the run toward
+      // The variant of these values, made with its part when this is its first build. The design's row it
+      // locks comes before every part's.
+      const variant =
+        design.parameters.length > 0 || parameterValues
+          ? await findOrCreateVariant(tx, workspaceId, design.id, parameterValues, values)
+          : null;
+      const outputPartId = variant?.outputPartId ?? design.outputPartId;
+
+      // The build is live from creation: its output part immediately counts the run toward
       // `plannedQty`, and any pre-filled entries immediately count toward `Part.allocatedQty`
       // (ADR 0025) — there is no separate "allocate" step to defer this to anymore.
       const allocatedByPart = new Map<string, Prisma.Decimal>();
@@ -1769,18 +1789,19 @@ export async function createBuild({
         data: {
           workspaceId,
           designRevisionId,
+          variantId: variant?.id ?? null,
           targetQuantity,
           outputLocationId: outputLocationId ?? null,
           createdByUserId: createdByUserId ?? null,
           state: "ALLOCATING"
         },
-        select: { id: true, designRevision: { select: { design: { select: { outputPartId: true } } } } }
+        select: { id: true }
       });
 
       // Every part it touches in one statement, in id order (#463), and before the first allocation
       // is written: an allocation's foreign key takes a share of its part's lock, and two requests
       // that each hold a share of a part can neither take the whole lock (#596).
-      await lockParts(tx, workspaceId, [...allocatedByPart.keys(), created.designRevision.design.outputPartId]);
+      await lockParts(tx, workspaceId, [...allocatedByPart.keys(), outputPartId]);
       // The lines' parts were matched before this transaction (#744).
       await assertFractionsStillFit(
         tx,
@@ -1821,7 +1842,7 @@ export async function createBuild({
         await tx.part.update({ where: { id: partId }, data: { allocatedQty: { increment: quantity } } });
       }
       await tx.part.update({
-        where: { id: created.designRevision.design.outputPartId },
+        where: { id: outputPartId },
         data: { plannedQty: { increment: targetQuantity } }
       });
 
@@ -1855,7 +1876,7 @@ export async function deleteBuild({
         id: true,
         state: true,
         targetQuantity: true,
-        designRevision: { select: { design: { select: { outputPartId: true } } } },
+        ...buildOutputSelect,
         lineItems: { select: { allocations: { select: { partId: true, quantity: true } } } }
       }
     });
@@ -1878,9 +1899,9 @@ export async function deleteBuild({
           await tx.part.update({ where: { id: partId }, data: { allocatedQty: { decrement: amount } } });
         }
       }
-      await lockParts(tx, workspaceId, [build.designRevision.design.outputPartId]);
+      await lockParts(tx, workspaceId, [getOutputPartId(build)]);
       await tx.part.update({
-        where: { id: build.designRevision.design.outputPartId },
+        where: { id: getOutputPartId(build) },
         data: { plannedQty: { decrement: build.targetQuantity } }
       });
     }
@@ -1931,7 +1952,11 @@ export async function setBuildLineAllocations({
   if ("error" in validated) return { ok: false, error: validated.error };
   const normalizedEntries = validated.entries;
   const matchError = await assertPartsMatchLines(workspaceId, [
-    { bomLineItemId: line.sourceBomLineItemId, partIds: normalizedEntries.map((entry) => entry.partId) }
+    {
+      bomLineItemId: line.sourceBomLineItemId,
+      quantityPerDesignator: line.quantityPerDesignator,
+      partIds: normalizedEntries.map((entry) => entry.partId)
+    }
   ]);
   if (matchError) return { ok: false, error: matchError };
 
@@ -2060,10 +2085,14 @@ export async function setBuildAllocations({
   }
   const matchError = await assertPartsMatchLines(
     workspaceId,
-    normalizedLines.map((line) => ({
-      bomLineItemId: buildLineById.get(line.buildLineItemId)?.sourceBomLineItemId ?? null,
-      partIds: line.entries.map((entry) => entry.partId)
-    }))
+    normalizedLines.map((line) => {
+      const { sourceBomLineItemId, quantityPerDesignator } = buildLineById.get(line.buildLineItemId)!;
+      return {
+        bomLineItemId: sourceBomLineItemId,
+        quantityPerDesignator,
+        partIds: line.entries.map((entry) => entry.partId)
+      };
+    })
   );
   if (matchError) return { ok: false, error: matchError };
 
@@ -2375,8 +2404,7 @@ type BuildForAssembly = {
   state: BuildState;
   targetQuantity: number;
   outputLocationId: string | null;
-  designRevision: { design: { outputPartId: string } };
-};
+} & BuildOutput;
 
 /**
  * Assemble assignment rows: issue each row's quantity (one piece, or the line's fraction, #418)
@@ -2525,7 +2553,7 @@ async function receiveBuildUnitsWithinTx(
 ): Promise<void> {
   if (unitIndexes.length === 0) return;
 
-  const outputPartId = build.designRevision.design.outputPartId;
+  const outputPartId = getOutputPartId(build);
   const { currency, byUnit } = await getBuildUnitCostsWithinTx(tx, {
     workspaceId,
     buildId: build.id,
@@ -2732,9 +2760,9 @@ export async function closeBuild({
 
       const neverFinished = build.targetQuantity - alreadyReceived - finished.length;
       if (neverFinished > 0) {
-        await lockParts(tx, workspaceId, [build.designRevision.design.outputPartId]);
+        await lockParts(tx, workspaceId, [getOutputPartId(build)]);
         await tx.part.update({
-          where: { id: build.designRevision.design.outputPartId },
+          where: { id: getOutputPartId(build) },
           data: { inProductionQty: { decrement: neverFinished } }
         });
       }
@@ -2888,7 +2916,7 @@ async function loadBuildForAssembly(
       state: true,
       targetQuantity: true,
       outputLocationId: true,
-      designRevision: { select: { design: { select: { outputPartId: true } } } }
+      ...buildOutputSelect
     }
   });
   return { ...build, state: build.state as BuildState };
@@ -2956,7 +2984,11 @@ export async function reassignDesignatorAssignment({
   }
 
   const matchError = await assertPartsMatchLines(workspaceId, [
-    { bomLineItemId: assignment.buildLineItem.sourceBomLineItemId, partIds: [partId] }
+    {
+      bomLineItemId: assignment.buildLineItem.sourceBomLineItemId,
+      quantityPerDesignator: assignment.quantity,
+      partIds: [partId]
+    }
   ]);
   if (matchError) return { ok: false, error: matchError };
 
@@ -3075,7 +3107,7 @@ export async function cancelBuild({
         id: true,
         state: true,
         targetQuantity: true,
-        designRevision: { select: { design: { select: { outputPartId: true } } } },
+        ...buildOutputSelect,
         lineItems: {
           select: {
             allocations: { select: { partId: true, quantity: true } },
@@ -3136,9 +3168,9 @@ export async function cancelBuild({
         ? await tx.buildUnitReceipt.count({ where: { buildId } })
         : 0;
       // The output part may not be among the consumed parts above, so lock/update it separately.
-      await lockParts(tx, workspaceId, [build.designRevision.design.outputPartId]);
+      await lockParts(tx, workspaceId, [getOutputPartId(build)]);
       await tx.part.update({
-        where: { id: build.designRevision.design.outputPartId },
+        where: { id: getOutputPartId(build) },
         data: releasesInProduction
           ? { inProductionQty: { decrement: build.targetQuantity - received } }
           : { plannedQty: { decrement: build.targetQuantity } }
@@ -3252,7 +3284,7 @@ async function loadBuildForTransition(
     select: {
       state: true,
       targetQuantity: true,
-      designRevision: { select: { design: { select: { outputPartId: true } } } },
+      ...buildOutputSelect,
       lineItems: {
         select: {
           id: true,
@@ -3268,7 +3300,7 @@ async function loadBuildForTransition(
   return {
     state: build.state as BuildState,
     targetQuantity: build.targetQuantity,
-    outputPartId: build.designRevision.design.outputPartId,
+    outputPartId: getOutputPartId(build),
     lines: build.lineItems
   };
 }
@@ -3392,12 +3424,14 @@ async function validateAllocationEntries(
  */
 async function assertPartsMatchLines(
   workspaceId: string,
-  lines: { bomLineItemId: string | null; partIds: string[] }[]
+  lines: { bomLineItemId: string | null; quantityPerDesignator: Prisma.Decimal; partIds: string[] }[]
 ): Promise<"part-does-not-match-spec" | null> {
   const filled = lines.filter((line) => line.partIds.length > 0);
   const specs = await loadLineSpecs(
     workspaceId,
-    filled.map((line) => line.bomLineItemId).filter((id): id is string => id !== null)
+    filled.flatMap(({ bomLineItemId, quantityPerDesignator }) =>
+      bomLineItemId ? [{ bomLineItemId, quantityPerDesignator }] : []
+    )
   );
   const checked = filled.flatMap((line) => {
     const spec = line.bomLineItemId ? specs.get(line.bomLineItemId) : undefined;
@@ -3475,10 +3509,9 @@ async function lockBuildParts(tx: Prisma.TransactionClient, workspaceId: string,
     JOIN "BuildLineItem" l ON l.id = al."buildLineItemId"
     WHERE l."buildId" = ${buildId}
     UNION
-    SELECT d."outputPartId"
+    SELECT ${outputPartSql}
     FROM "Build" b
-    JOIN "DesignRevision" r ON r.id = b."designRevisionId"
-    JOIN "Design" d ON d.id = r."designId"
+    ${outputJoinsSql}
     WHERE b.id = ${buildId}
   `;
   await lockParts(tx, workspaceId, rows.map((row) => row.partId));

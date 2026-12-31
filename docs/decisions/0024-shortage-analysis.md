@@ -119,6 +119,9 @@ first, then the still-unmet remainder explodes into that Design's **latest** rev
 procurement list; intermediate sub-assemblies never appear there. A part has one entry per set of
 substitutes (ADR 0025, amended by #750).
 
+A design with parameters has an output part per *variant* (ADR 0055, #827). The matched part says which variant is
+needed: its own stock and its own builds are netted, and the remainder explodes with that variant's values.
+
 ### Sourcing choice and cycle detection
 
 The unmet remainder of a line is sourced from the **first** matching candidate in the

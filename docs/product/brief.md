@@ -34,7 +34,7 @@ Current implemented extension scope beyond the base parts list includes:
 - supplier integration settings (DigiKey and TME) and active provider selection
 - shopping lists (informal lists of parts to buy)
 - purchase orders (formal per-supplier orders with item-level receive flow)
-- designs (recipes for building parts in-house, each with an auto-created output part and a revision history; each revision carries a bill of materials of attribute-based line-item specs that resolve against inventory; a design can have numeric parameters, such as a length, that line quantities are formulas over, see ADR-0055)
+- designs (recipes for building parts in-house, each with an auto-created output part and a revision history; each revision carries a bill of materials of attribute-based line-item specs that resolve against inventory; a design can have numeric parameters, such as a length, that line quantities are formulas over, with an output part for each set of values built, see ADR-0055)
 - builds (production runs of a design revision for a target quantity, advancing through allocating → started → in_progress → completed/cancelled, with per-part allocated/reserved/available stock tracking; allocation is continuously editable and can plan against incoming as well as on-hand stock, see ADR-0025)
 
 Part lifecycle rule (the owner, 2026-12-16, #410): a part with stock or any stock movement history cannot be deleted, only archived; an archived part is hidden from the parts list, search and pickers, keeps its stock and history, and can be unarchived. A part without history can still be deleted.

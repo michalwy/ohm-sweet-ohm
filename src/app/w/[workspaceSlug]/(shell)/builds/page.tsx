@@ -37,7 +37,7 @@ const copy: BuildsCopy = {
   buildTooLarge: `This build is too large. One unit can have at most ${MAX_DESIGNATORS_PER_UNIT.toLocaleString("en")} designators, and all units together ${MAX_DESIGNATORS_PER_BUILD.toLocaleString("en")}. Make several smaller builds.`,
   noUnitsToReceive: "There is no finished unit to receive.",
   nothingToAssemble: "This design revision has no designators, so there is nothing to assemble.",
-  formulaBuildNotSupported: "A quantity in this BOM is a formula. Such a design cannot be built yet.",
+  formulaQuantityRefused: "A formula in this BOM gives no quantity to build with. Check the formulas and the parameters.",
   sourceLocationRequired: "Choose the location to take the part from.",
   createdAt: "Created",
   close: "Close",

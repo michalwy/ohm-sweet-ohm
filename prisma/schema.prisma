@@ -70,6 +70,8 @@ model Part {
   shoppingListItems          ShoppingListItem[]
   purchaseOrderItems         PurchaseOrderItem[]
   assembledByDesign          Design?                     @relation("DesignOutputPart")
+  /// The variant it is the output of (#827); a design's own part is one too once the design has parameters.
+  variantOfDesign            DesignVariant?
   pinnedByBomLineItems       BomLineItem[]               @relation("BomLineItemPinnedPart")
   buildLineAllocations       BuildLineAllocation[]
   buildDesignatorAssignments BuildDesignatorAssignment[]
@@ -118,10 +120,11 @@ model Design {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  workspace  Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  outputPart Part             @relation("DesignOutputPart", fields: [outputPartId], references: [id], onDelete: Restrict)
+  workspace  Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  outputPart Part              @relation("DesignOutputPart", fields: [outputPartId], references: [id], onDelete: Restrict)
   revisions  DesignRevision[]
   parameters DesignParameter[]
+  variants   DesignVariant[]
 
   @@index([workspaceId, name])
   @@index([workspaceId, createdAt])
@@ -146,10 +149,47 @@ model DesignParameter {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  design    Design    @relation(fields: [designId], references: [id], onDelete: Cascade)
+  workspace Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  design    Design               @relation(fields: [designId], references: [id], onDelete: Cascade)
+  values    DesignVariantValue[]
 
   @@unique([designId, symbol])
+  @@index([workspaceId])
+}
+
+/// One set of values a design with parameters is built with, and the part that comes out (#827, ADR 0055):
+/// a 2 m cord has its own stock and cost. A build without a variant makes the design's own part.
+model DesignVariant {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  designId     String
+  outputPartId String   @unique
+  /// Its values in one text, the same for equal ones, so that a set of values has one variant.
+  valuesKey    String
+  createdAt    DateTime @default(now())
+
+  workspace  Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  design     Design               @relation(fields: [designId], references: [id], onDelete: Cascade)
+  outputPart Part                 @relation(fields: [outputPartId], references: [id], onDelete: Restrict)
+  values     DesignVariantValue[]
+  builds     Build[]
+
+  @@unique([designId, valuesKey])
+  @@index([workspaceId])
+}
+
+model DesignVariantValue {
+  variantId   String
+  parameterId String
+  workspaceId String
+  value       Decimal
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  variant   DesignVariant   @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  parameter DesignParameter @relation(fields: [parameterId], references: [id], onDelete: Cascade)
+
+  @@id([variantId, parameterId])
+  @@index([parameterId])
   @@index([workspaceId])
 }
 
@@ -248,6 +288,8 @@ model Build {
   id               String     @id @default(cuid())
   workspaceId      String
   designRevisionId String
+  /// The values it is built with and the part it makes (#827); null for the design's own part.
+  variantId        String?
   outputLocationId String?
   targetQuantity   Int
   state            BuildState @default(ALLOCATING)
@@ -260,6 +302,7 @@ model Build {
 
   workspace        Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   designRevision   DesignRevision     @relation(fields: [designRevisionId], references: [id], onDelete: Restrict)
+  variant          DesignVariant?     @relation(fields: [variantId], references: [id], onDelete: Restrict)
   outputLocation   StorageLocation?   @relation("BuildOutputLocation", fields: [outputLocationId], references: [id], onDelete: Restrict)
   createdByUser    User?              @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
   lineItems        BuildLineItem[]
@@ -270,6 +313,7 @@ model Build {
   @@index([workspaceId, state, createdAt])
   @@index([workspaceId, createdAt])
   @@index([designRevisionId])
+  @@index([variantId])
 }
 
 model BuildLineItem {
@@ -1031,6 +1075,8 @@ model Workspace {
   designs                          Design[]
   designRevisions                  DesignRevision[]
   designParameters                 DesignParameter[]
+  designVariants                   DesignVariant[]
+  designVariantValues              DesignVariantValue[]
   bomLineItems                     BomLineItem[]
   bomMatchers                      BomMatcher[]
   feedbackReports                  FeedbackReport[]

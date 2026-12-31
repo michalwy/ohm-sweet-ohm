@@ -78,6 +78,10 @@ indexes. They are maintained transactionally by build transitions under the exis
 
 ### Planned and in-production quantity (output part)
 
+> **Extended by [ADR 0055](0055-designs-with-parameters.md) (#827).** A build of a design with parameters makes the output
+> part of its *variant*, `build.variant.outputPartId`, and the design's own output part only when it names no variant. Everything this
+> page says of the output part is about that part (`src/server/builds/buildOutput.ts`).
+
 > **Extended by #184.** A Design's output part carries its own denormalized `inProductionQty`,
 > analogous to `onOrderQty` but for stock currently being produced in-house rather than
 > incoming from a supplier. `allocated` builds additionally feed the existing `plannedQty`.

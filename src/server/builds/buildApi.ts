@@ -47,6 +47,7 @@ import {
   type BuildDetail,
   type BuildSummary
 } from "@/server/builds/builds";
+import { readParameterValues } from "@/server/designs/parameterValues";
 import { assertPartBelongsToWorkspace } from "@/server/shopping-lists/shoppingListMutations";
 
 /**
@@ -217,6 +218,7 @@ export const createBuildImplementation = implementOperation(createBuildOperation
       ...scope(actor),
       designRevisionId: input.designRevisionId,
       targetQuantity: input.targetQuantity,
+      parameterValues: readParameterValues(input.parameterValues),
       outputLocationId: input.outputLocationId,
       createdByUserId: actor.user.id
     })

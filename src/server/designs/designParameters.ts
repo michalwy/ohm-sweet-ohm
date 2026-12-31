@@ -1,11 +1,8 @@
 import "server-only";
 
 import type { Prisma } from "@/generated/prisma/client";
-import { formulaSymbols, isParameterSymbol, parseFormula, type FormulaValues } from "@/lib/quantityFormula";
+import type { FormulaValues } from "@/lib/quantityFormula";
 import { DesignRuleError } from "@/server/designs/designRuleError";
-import { defaultLineQuantity } from "@/server/designs/lineQuantities";
-import { createAscendingIds } from "@/server/db/ascendingIds";
-import { numericArray } from "@/server/db/numericArray";
 import { parseDecimalInput } from "@/server/numbers";
 
 /**
@@ -86,7 +83,7 @@ function describeLimits({ minValue, maxValue, allowedValues }: Limits): Record<s
   };
 }
 
-function readValue(text: string, symbol: string): Prisma.Decimal {
+export function readParameterValue(text: string, symbol: string): Prisma.Decimal {
   try {
     return parseDecimalInput(text, "invalid-parameter-value");
   } catch {
@@ -94,7 +91,7 @@ function readValue(text: string, symbol: string): Prisma.Decimal {
   }
 }
 
-function assertAllowed(value: Prisma.Decimal, symbol: string, limits: Limits) {
+export function assertParameterValueAllowed(value: Prisma.Decimal, symbol: string, limits: Limits) {
   if (isAllowed(value, limits)) return;
   throw new DesignRuleError("parameter-value-not-allowed", { symbol, value: value.toFixed(), ...describeLimits(limits) });
 }
@@ -118,8 +115,8 @@ export function resolveParameterValues(
   for (const [symbol, text] of Object.entries(given)) {
     const parameter = bySymbol.get(symbol);
     if (!parameter) throw new DesignRuleError("parameter-not-found", { symbol });
-    const value = readValue(text, symbol);
-    assertAllowed(value, symbol, parameter);
+    const value = readParameterValue(text, symbol);
+    assertParameterValueAllowed(value, symbol, parameter);
     values.set(symbol, value.toFixed());
   }
   return values;
@@ -155,120 +152,4 @@ export async function readParametersOfRevision(
     orderBy: [...designParameterOrder],
     select: designParameterSelect
   });
-}
-
-// --- Saving ---
-
-function readParameter(input: DesignParameterInput): Omit<DesignParameterRow, "id"> {
-  const symbol = input.symbol.trim();
-  if (!isParameterSymbol(symbol)) throw new DesignRuleError("invalid-parameter-symbol", { symbol });
-  const name = input.name.trim();
-  if (!name) throw new DesignRuleError("parameter-name-required", { symbol });
-
-  const readLimit = (text: string | null | undefined) => (text?.trim() ? readValue(text, symbol) : null);
-  const allowedValues = (input.allowedValues ?? [])
-    .map((text) => readValue(text, symbol))
-    .filter((value, index, all) => all.findIndex((other) => other.equals(value)) === index);
-  const minValue = readLimit(input.minValue);
-  const maxValue = readLimit(input.maxValue);
-  if ((allowedValues.length > 0 && (minValue || maxValue)) || (minValue && maxValue?.lessThan(minValue))) {
-    throw new DesignRuleError("invalid-parameter-limits", { symbol });
-  }
-
-  const defaultValue = readValue(input.defaultValue, symbol);
-  assertAllowed(defaultValue, symbol, { minValue, maxValue, allowedValues });
-  return { name, symbol, unit: input.unit?.trim() || null, defaultValue, minValue, maxValue, allowedValues };
-}
-
-/**
- * Makes these the design's parameters, in this order. Run it in the transaction that changes the design.
- * One that is left out goes, unless a formula of any revision uses it, and so does an old symbol
- * (`parameter-in-use`, naming the line).
- */
-export async function saveDesignParameters(
-  tx: Prisma.TransactionClient,
-  workspaceId: string,
-  designId: string,
-  inputs: DesignParameterInput[]
-): Promise<void> {
-  const parameters = inputs.map(readParameter);
-  const symbols = new Set<string>();
-  for (const { symbol } of parameters) {
-    if (symbols.has(symbol)) throw new DesignRuleError("duplicate-parameter-symbol", { symbol });
-    symbols.add(symbol);
-  }
-
-  await tx.$queryRaw`SELECT id FROM "Design" WHERE id = ${designId} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
-  const stored = await tx.designParameter.findMany({ where: { workspaceId, designId }, select: designParameterSelect });
-  const saved = matchStored(inputs.map(({ id }, index) => ({ id, data: parameters[index]! })), stored);
-  const lines = await tx.bomLineItem.findMany({
-    where: { workspaceId, revision: { designId }, quantityFormula: { not: null } },
-    // The refusal names the first line that uses a parameter.
-    orderBy: [{ revision: { revisionNumber: "asc" } }, { sortOrder: "asc" }, { id: "asc" }],
-    select: { id: true, designators: true, quantityFormula: true, revision: { select: { revisionNumber: true } } }
-  });
-
-  const symbolNow = new Map(saved.map(({ row, data }) => [row?.id, data.symbol]));
-  const renamed = stored.filter(({ id, symbol }) => symbolNow.has(id) && symbolNow.get(id) !== symbol);
-  const removed = stored.filter(({ id }) => !symbolNow.has(id));
-  for (const { symbol } of [...removed, ...renamed]) {
-    const line = lines.find(({ quantityFormula }) => usesSymbol(quantityFormula!, symbol));
-    if (line) {
-      const { designators, revision } = line;
-      throw new DesignRuleError("parameter-in-use", { symbol, designators, revision: String(revision.revisionNumber) });
-    }
-  }
-
-  if (removed.length > 0) await tx.designParameter.deleteMany({ where: { id: { in: removed.map(({ id }) => id) } } });
-  // Out of the way first, so that two parameters can change places.
-  for (const { id } of renamed) await tx.designParameter.update({ where: { id }, data: { symbol: `#${id}` } });
-  const ids = createAscendingIds(saved.length);
-  for (const [sortOrder, { row, data }] of saved.entries()) {
-    if (row) await tx.designParameter.update({ where: { id: row.id }, data: { ...data, sortOrder } });
-    else await tx.designParameter.create({ data: { ...data, id: ids[sortOrder]!, workspaceId, designId, sortOrder } });
-  }
-
-  await writeDefaultQuantities(tx, lines, defaultParameterValues(parameters));
-}
-
-/** Which stored parameter each one is: by its id, or by its symbol. */
-function matchStored(
-  parameters: Array<{ id: string | undefined; data: Omit<DesignParameterRow, "id"> }>,
-  stored: DesignParameterRow[]
-) {
-  const byId = new Map(stored.map((row) => [row.id, row]));
-  const named = new Set<string>();
-  for (const { id, data } of parameters) {
-    if (id === undefined) continue;
-    if (!byId.has(id) || named.has(id)) throw new DesignRuleError("parameter-not-found", { symbol: data.symbol });
-    named.add(id);
-  }
-  // No symbol comes twice, so what has no id of its own finds a row that nothing else takes.
-  return parameters.map(({ id, data }) => ({
-    data,
-    row: id === undefined ? stored.find((row) => row.symbol === data.symbol && !named.has(row.id)) : byId.get(id)
-  }));
-}
-
-function usesSymbol(text: string, symbol: string): boolean {
-  const formula = parseFormula(text);
-  return formula !== null && formulaSymbols(formula).has(symbol);
-}
-
-/** Keeps what the lines with a formula hold beside it up to date (`BomLineItem.quantityPerDesignator`). */
-async function writeDefaultQuantities(
-  tx: Prisma.TransactionClient,
-  lines: Array<{ id: string; quantityFormula: string | null }>,
-  defaults: FormulaValues
-) {
-  if (lines.length === 0) return;
-  await tx.$executeRaw`
-    UPDATE "BomLineItem" line
-    SET "quantityPerDesignator" = change.quantity
-    FROM UNNEST(
-      ${lines.map(({ id }) => id)}::text[],
-      ${numericArray(lines.map(({ quantityFormula }) => defaultLineQuantity(parseFormula(quantityFormula!), defaults)))}
-    ) AS change(id, quantity)
-    WHERE line.id = change.id AND line."quantityFormula" IS NOT NULL AND line."quantityPerDesignator" <> change.quantity
-  `;
 }

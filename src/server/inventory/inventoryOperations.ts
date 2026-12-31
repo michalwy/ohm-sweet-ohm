@@ -368,7 +368,7 @@ export const getStockIntegrityReportOperation = defineOperation({
     ),
     unclosedReceivedOrders: integritySection(
       z.object({
-        orderId: z.string().describe("Purchase order id."),
+        orderId: z.string().describe("Order id."),
         orderNumber: z.string().nullable().describe("The order number; null when it has none."),
         supplierName: z.string(),
         status: z.string().describe("The order's status (DRAFT or ORDERED)."),
@@ -403,7 +403,7 @@ export const getStockIntegrityReportOperation = defineOperation({
     orderItemReceipts: integritySection(
       z.object({
         ...integrityPartShape,
-        orderId: z.string().describe("Purchase order id."),
+        orderId: z.string().describe("Order id."),
         orderNumber: z.string().nullable().describe("Order number; null when none."),
         itemId: z.string(),
         received: z.string().describe("Its received quantity."),

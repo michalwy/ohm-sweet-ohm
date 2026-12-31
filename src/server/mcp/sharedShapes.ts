@@ -246,7 +246,7 @@ export type ShapeReference = { pointer: string; shape: SharedShape };
 /** The text of a reference to a shared shape. */
 export function referenceDescription(shape: SharedShape, ownDescription?: string) {
   // Kept short (#415, #691): it is written wherever a shape is referred to, ~100 times in tools/list.
-  const reference = `${shape.noun}: same as ${shape.describedBy}'s ${shape.at ?? "result"}.`;
+  const reference = `Same as ${shape.describedBy}'s ${shape.at ?? "result"}.`;
 
   return ownDescription ? `${ownDescription} ${reference}` : reference;
 }

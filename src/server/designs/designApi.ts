@@ -17,6 +17,7 @@ import {
   analyzeShortageOperation,
   createBomLineItemOperation,
   createDesignOperation,
+  createDesignVariantOperation,
   deleteBomLineItemOperation,
   deleteDesignOperation,
   getDesignOperation,
@@ -39,6 +40,7 @@ import {
   type DesignRevisionSummary,
   type DesignSummary
 } from "@/server/designs/designs";
+import { createDesignVariant } from "@/server/designs/designVariants";
 import { readParameterValues } from "@/server/designs/parameterValues";
 import { analyzeShortage } from "@/server/designs/shortageAnalysis";
 import {
@@ -93,7 +95,7 @@ async function readDesign(actor: WorkspaceActor, designId: string) {
     throw new Error("design-not-found");
   }
 
-  return { ...toSummary(detail), parameters: detail.parameters, revisions: detail.revisions.map(toRevision) };
+  return { ...toSummary(detail), parameters: detail.parameters, variants: detail.variants, revisions: detail.revisions.map(toRevision) };
 }
 
 async function readRevision(actor: WorkspaceActor, revisionId: string) {
@@ -211,6 +213,16 @@ export const updateDesignImplementation = implementOperation(updateDesignOperati
 
   return readDesign(actor, input.designId);
 });
+
+export const createDesignVariantImplementation = implementOperation(
+  createDesignVariantOperation,
+  async (actor, input) =>
+    createDesignVariant({
+      ...scope(actor),
+      designId: input.designId,
+      parameterValues: readParameterValues(input.parameterValues)
+    })
+);
 
 export const deleteDesignImplementation = implementOperation(deleteDesignOperation, async (actor, input) => {
   check(await deleteDesign({ ...scope(actor), designId: input.designId }), "design-not-found");

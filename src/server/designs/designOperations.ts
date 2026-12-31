@@ -39,6 +39,9 @@ export const designRevisionSchema = z.object({
   updatedAt: z.iso.datetime().describe("In UTC.")
 });
 
+/** The same in an answer: of a build, a variant or a sub-assembly. */
+export const shownParameterValuesSchema = z.array(z.string()).describe("Parameter values.");
+
 /** Values of a design's parameters, as `SYMBOL=value` (`parameterValues.ts`): a query string can carry it too. */
 export const parameterValuesSchema = z
   .array(z.string())
@@ -55,7 +58,7 @@ const parameterInputShape = {
   allowedValues: z.array(z.string()).nullish().describe("Instead of a range.")
 };
 
-const designParameterSchema = z.object({
+export const designParameterSchema = z.object({
   id: z.string().describe("Id."),
   name: z.string().describe("Name."),
   symbol: z.string().describe("Symbol."),
@@ -85,9 +88,15 @@ const designSummaryShape = {
 
 export const designSummarySchema = z.object(designSummaryShape);
 
+export const designVariantSchema = z.object({
+  outputPart: designOutputPartSchema.describe("What a build with these values makes; pin a BOM line of another design to it."),
+  parameterValues: shownParameterValuesSchema
+});
+
 export const designSchema = z.object({
   ...designSummaryShape,
   parameters: z.array(designParameterSchema).describe("Numbers it is built with, decimal strings."),
+  variants: z.array(designVariantSchema).describe("The values it has a part for, each with its own stock."),
   revisions: z.array(designRevisionSchema).describe("The design's revisions, oldest first.")
 });
 
@@ -215,12 +224,13 @@ export const shortageAnalysisSchema = z.object({
         sourcingDesignId: z
           .string()
           .nullable()
-          .describe("When the gap is filled by building a sub-assembly: that design's id; else null."),
-        sourcingDesignName: z.string().nullable().describe("That sub-assembly design's name; else null."),
+          .describe("The design to build when a sub-assembly fills the gap; else null."),
+        sourcingDesignName: z.string().nullable().describe("That design's name."),
         sourcingLatestRevisionId: z
           .string()
           .nullable()
-          .describe("The design's newest revision, which the analysis explodes; null when none."),
+          .describe("Its newest revision, the one exploded; null when none."),
+        sourcingParameterValues: z.array(z.string()).describe("What to build it with."),
         matchers: z
           .array(
             z.object({
@@ -339,15 +349,24 @@ export const updateDesignOperation = defineOperation({
     parameters: z
       .array(z.object({ id: z.string().optional().describe("To change its symbol."), ...parameterInputShape }))
       .optional()
-      .describe("All of them: one left out is removed (parameter-in-use while a formula has it).")
+      .describe("All of them: one left out is removed (parameter-in-use while a formula has it, parameter-has-variants while variants differ in it).")
   }),
   output: designSchema
+});
+
+export const createDesignVariantOperation = defineOperation({
+  name: "create_design_variant",
+  description:
+    "Create a design's variant, the output part for these parameter values, before its first build (else create_build makes it), e.g. for another design's BOM. Answers the existing one, if any.",
+  permission: "designs:write",
+  input: z.object({ designId: designIdSchema, parameterValues: parameterValuesSchema }),
+  output: designVariantSchema
 });
 
 export const deleteDesignOperation = defineOperation({
   name: "delete_design",
   description:
-    "Delete a design with its revisions, BOMs and output part. Refused while the output part has stock (output-part-has-stock) or any inventory history (output-part-has-inventory-history).",
+    "Delete a design with its revisions, BOMs and output parts, its variants' too. Refused while one has stock (output-part-has-stock) or any inventory history (output-part-has-inventory-history).",
   permission: "designs:write",
   input: z.object({ designId: designIdSchema }),
   output: z.object({ designId: z.string().describe("The deleted design's id.") })
@@ -423,7 +442,7 @@ export const previewBomLineItemMatchesOperation = defineOperation({
 export const analyzeShortageOperation = defineOperation({
   name: "analyze_shortage",
   description:
-    "What is missing to build a design revision a number of times: per BOM line, required, available, incoming (on order or from another build) and missing, now and after delivery, with the other builds holding the line's parts; and what to buy after delivery. Available is on hand minus what other builds hold. A build still being allocated counts as incoming, and what it is itself short of is to buy too. Stock is pooled over the parts matching a line and shared between lines; a matching part that is another design's output is netted from stock and the rest exploded into that design's newest revision.",
+    "What is missing to build a design revision a number of times: per BOM line, required, available, incoming (on order or from another build) and missing, now and after delivery, with the other builds holding the line's parts; and what to buy after delivery. Available is on hand minus what other builds hold. A build still being allocated counts as incoming, and what it is itself short of is to buy too. Stock is pooled over the parts matching a line and shared between lines; a matching part that is another design's output is netted from stock and the rest exploded into that design's newest revision, with that variant's values.",
   permission: "designs:read",
   input: z.object({
     revisionId: revisionIdSchema,

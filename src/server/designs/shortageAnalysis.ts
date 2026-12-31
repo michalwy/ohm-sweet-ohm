@@ -8,14 +8,14 @@ import { workspaceDb } from "@/server/db/prisma";
 import { createStockMatching, fromStockAmount, toStockAmount, type StockTake } from "@/lib/stockMatching";
 import type { FormulaValues } from "@/lib/quantityFormula";
 import {
-  defaultParameterValues,
   designParameterOrder,
   designParameterSelect,
   resolveParameterValues,
-  type DesignParameterRow,
   type GivenParameterValues
 } from "@/server/designs/designParameters";
+import { describeValues, valuesByOutputPart, variantValuesSelect } from "@/server/designs/designVariants";
 import { getLineQuantity, lineQuantitySelect } from "@/server/designs/lineQuantities";
+import { buildOutputSelect, getOutputPartId, makesPart } from "@/server/builds/buildOutput";
 import { getShownValue, shownValueSelect } from "@/server/parts/attributeValues";
 
 import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
@@ -110,6 +110,8 @@ export type LineShortage = {
   sourcingDesignId: string | null;
   /** Latest revision id of the sourcing design, or null if the design has no revision yet. */
   sourcingLatestRevisionId: string | null;
+  /** The values that sub-assembly is needed with, `SYMBOL=value` (#827). */
+  sourcingParameterValues: string[];
   /** Pinned part id, if this line is pinned to a specific part. Used to navigate to that part's detail directly. */
   pinnedPartId: string | null;
   /** True when the pinned part is archived: archived parts never match, so the line matches nothing (#431). */
@@ -167,7 +169,8 @@ type OutputDesign = {
   designId: string;
   designName: string;
   latestRevisionId: string | null;
-  parameters: DesignParameterRow[];
+  /** What this part of the design is made with: its variant's values (#827). */
+  values: Map<string, string>;
 };
 
 type MatcherRow = {
@@ -301,7 +304,7 @@ export async function analyzeShortage({
   workspaceId: string;
   revisionId: string;
   targetQuantity: number;
-  /** Values of the design's parameters (#826); the defaults for those left out. */
+  /** Values of the design's parameters (#826); for those left out the build's own, else the defaults. */
   parameterValues?: GivenParameterValues;
   /**
    * The build the analysis is for, when it exists already: its own allocations and reservations
@@ -323,10 +326,12 @@ export async function analyzeShortage({
   const showHolders =
     canReadBuilds ?? (await hasWorkspacePermission({ userId, workspaceId, permission: "builds:read" }));
 
+  let builtPartId: string | undefined;
   if (buildId !== undefined) {
     if (!showHolders) throw new Error("workspace-permission-denied");
-    const build = await workspaceDb(workspaceId).build.findFirst({ where: { id: buildId, workspaceId }, select: { id: true } });
+    const build = await workspaceDb(workspaceId).build.findFirst({ where: { id: buildId, workspaceId }, select: buildOutputSelect });
     if (!build) throw new Error("build-not-found");
+    builtPartId = getOutputPartId(build);
   }
 
   const revision = await workspaceDb(workspaceId).designRevision.findFirst({
@@ -348,21 +353,30 @@ export async function analyzeShortage({
         take: 1,
         select: { id: true }
       },
-      parameters: { orderBy: [...designParameterOrder], select: designParameterSelect }
+      parameters: { orderBy: [...designParameterOrder], select: designParameterSelect },
+      variants: { select: { outputPartId: true, ...variantValuesSelect } }
     }
   });
   const values = resolveParameterValues(
     designs.find(({ id }) => id === revision.design.id)?.parameters ?? [],
     parameterValues
   );
+  // By output part: what is pinned or matched says which variant is meant, and so what it is made with.
   const outputDesignByPartId = new Map<string, OutputDesign>();
   for (const design of designs) {
-    outputDesignByPartId.set(design.outputPartId, {
-      designId: design.id,
-      designName: design.name,
-      latestRevisionId: design.revisions[0]?.id ?? null,
-      parameters: design.parameters
-    });
+    for (const [partId, partValues] of valuesByOutputPart(design)) {
+      outputDesignByPartId.set(partId, {
+        designId: design.id,
+        designName: design.name,
+        latestRevisionId: design.revisions[0]?.id ?? null,
+        values: partValues
+      });
+    }
+  }
+
+  const built = builtPartId === undefined ? undefined : outputDesignByPartId.get(builtPartId);
+  if (built?.designId === revision.design.id) {
+    for (const [symbol, value] of built.values) if (parameterValues?.[symbol] === undefined) values.set(symbol, value);
   }
 
   // One shared pool, lazily seeded per part: on hand is what is available — on hand minus what
@@ -455,7 +469,7 @@ export async function analyzeShortage({
         workspaceId,
         ...(buildId ? { id: { not: buildId } } : {}),
         state: { in: activeStates },
-        designRevision: { design: { outputPartId: { in: ids } } }
+        ...makesPart(ids)
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
@@ -463,6 +477,7 @@ export async function analyzeShortage({
         state: true,
         targetQuantity: true,
         _count: { select: { unitReceipts: true } },
+        variant: { select: { outputPartId: true } },
         designRevision: { select: { design: { select: { id: true, name: true, outputPartId: true } } } }
       }
     });
@@ -485,7 +500,7 @@ export async function analyzeShortage({
     const inProduction = new Map<string, number>();
     for (const build of builds) {
       if (build.state === "ALLOCATING") continue;
-      const partId = build.designRevision.design.outputPartId;
+      const partId = getOutputPartId(build);
       const open = build.targetQuantity - build._count.unitReceipts;
       inProduction.set(partId, (inProduction.get(partId) ?? 0) + open);
     }
@@ -493,7 +508,7 @@ export async function analyzeShortage({
       buildId: build.id,
       designId: build.designRevision.design.id,
       designName: build.designRevision.design.name,
-      partId: build.designRevision.design.outputPartId,
+      partId: getOutputPartId(build),
       targetQuantity: build.targetQuantity,
       lines: lineItems
         .filter((line) => line.buildId === build.id)
@@ -711,6 +726,7 @@ export async function analyzeShortage({
           sourcingDesignName: sourcingDesign?.designName ?? null,
           sourcingDesignId: sourcingDesign?.designId ?? null,
           sourcingLatestRevisionId: sourcingDesign?.latestRevisionId ?? null,
+          sourcingParameterValues: describeValues(sourcingDesign?.values ?? []),
           pinnedPartId: row.pinnedPartId,
           pinnedPartArchived: row.pinnedPart?.isArchived ?? false,
           categoryId: row.category?.id ?? null,
@@ -792,7 +808,7 @@ export async function analyzeShortage({
         await explode(
           sourcingDesign.latestRevisionId,
           remaining,
-          defaultParameterValues(sourcingDesign.parameters),
+          sourcingDesign.values,
           false,
           new Set(visited).add(sourcingDesign.designId),
           [...visitedPath, sourcingDesign.designName]

@@ -55,6 +55,25 @@ A parameter that a formula of any revision uses cannot be removed, and its symbo
 
 For now parameters are set and read through the [API and MCP](api-and-mcp.md); the app has no screen for them yet.
 
+### Variants
+
+A 0.3 m cord is not a 2 m one, so **each set of values a design is built with has an output part of its own**, a
+**variant**, with its own stock, average cost, minimum stock and history. Its catalog number is the design's own with the
+values behind it: `CORD-0001 L=2`. The unit, category, description and default location are taken from the design's own
+part when the variant is made, and are yours to change afterwards.
+
+- **The design's own part is the variant of the default values** it had when it got its parameters, and keeps its catalog
+  number. A design with stock that gets a parameter keeps that part with everything on it, and a build with the default
+  values adds to it.
+- A variant is made by its first [build](builds.md#values-of-a-designs-parameters), or before it is ever built through the API
+  and MCP. Values that are equal are one variant: `2` and `2.0` are the same.
+- **To use a variant in another design**, pin a BOM line to its part. When that part is short, the shortage analysis
+  works out what a variant with those values needs, and stock of the design's other variants does not cover it.
+- A variant keeps its values when a default changes. A parameter added later gives every variant there is its default;
+  the catalog numbers they have stay as they are. A parameter that two variants differ in cannot be removed.
+- A variant you do not need is archived like any part.
+- Deleting a design deletes the parts of its variants too. It is refused while any of them has stock or a history.
+
 ### Viewing Design Details
 
 Click a design row to open its [details panel](index.md#the-details-panel) under the list. It has these tabs:
@@ -139,8 +158,7 @@ saved. A result below zero, a division by zero, and a fraction of a pinned part 
 values, so they are reported when the formula is worked out, with the line they are in. The match count of a line and its
 preview take the default values.
 
-> A revision with a formula cannot be [built](builds.md) yet.
-
+A [build](builds.md#values-of-a-designs-parameters) works the formulas out when it is created and keeps the quantities.
 ### Attribute Matchers
 
 Instead of pointing at a part, a line item holds a set of **attribute matchers**. Each
@@ -199,8 +217,9 @@ selected revision. Enter a **target quantity** (how many units you intend to bui
 analysis reports what cannot be fulfilled from current stock.
 
 For a design with [parameters](#parameters) the **Shortage** tab takes their default values. Through the API and MCP you
-can give others; a value outside a parameter's range or list is refused. A design used inside another one is worked out at
-its default values.
+can give others; a value outside a parameter's range or list is refused. For a build that exists the analysis takes the
+values the build has. A design used inside another one is worked out for the values of the [variant](#variants) that the
+line takes.
 
 - **Available** means only what is physically on hand and not held by another build: a part's
   current stock minus what other builds hold of it — the reservations of started builds and the
