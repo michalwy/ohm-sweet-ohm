@@ -101,6 +101,7 @@ export type BuildsCopy = {
   closeBuildConfirmationBody: string;
   unitsReceivedToast: string;
   buildHasNoFinishedUnits: string;
+  buildTooLarge: string;
   noUnitsToReceive: string;
   nothingToAssemble: string;
   sourceLocationRequired: string;
@@ -226,6 +227,7 @@ function getErrorMsg(copy: BuildsCopy, error: string): string {
     case "concurrent-change-try-again": return copy.concurrentChangeTryAgain;
     case "part-does-not-match-spec": return copy.partDoesNotMatchSpec;
     case "build-has-no-finished-units": return copy.buildHasNoFinishedUnits;
+    case "build-too-large": return copy.buildTooLarge;
     case "no-units-to-receive": return copy.noUnitsToReceive;
     case "nothing-to-assemble": return copy.nothingToAssemble;
     case "source-location-required": return copy.sourceLocationRequired;

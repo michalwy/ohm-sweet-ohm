@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineOperation } from "@/server/api/operations";
+import { MCP_CALL_MAX_BYTES } from "@/server/mcp/requestBody";
 
 import {
   FEEDBACK_COMMENT_AUTHORS,
@@ -276,6 +277,8 @@ export const sendFeedbackOperation = defineOperation({
   description:
     "Send feedback to the people who run this OSO instance: a problem, an idea or a question about the app, not about the user's data in it. It goes out in the user's name, with the workspace, marked as sent through MCP. Leave out other people's names, addresses and the like unless the user wants them in. Tell the user what you sent. Follow it with get_my_feedback. Errors: invalid-feedback (empty or too long), feedback-rate-limited (too many in a short time; try later).",
   permission: null,
+  // Files travel as base64, so the size of the call is what bounds them.
+  maxTextLength: MCP_CALL_MAX_BYTES,
   input: z.object({
     kind: z.enum(FEEDBACK_KINDS).describe("What it is: problem, idea or question."),
     message: z

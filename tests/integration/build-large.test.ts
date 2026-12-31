@@ -306,6 +306,37 @@ describe("large builds (#379)", () => {
     assert.deepEqual(large, small, `statements for 60 designators ${JSON.stringify(small)}, for 600 ${JSON.stringify(large)}`);
   });
 
+  test("a build is created and started up to its largest size, and not beyond", async () => {
+    // Two lines of 5,000: the most one unit may have.
+    const board = await createBoard({ lines: 2, designatorsPerLine: 5_000, stockPerPart: 5 });
+    const { workspaceId, userId, revisionId } = board;
+    const create = (targetQuantity: number) =>
+      createBuild({
+        userId,
+        workspaceId,
+        designRevisionId: revisionId,
+        targetQuantity,
+        outputLocationId: board.outputLocationId
+      });
+
+    assert.deepEqual(await create(6), { ok: false, error: "build-too-large" });
+    assert.equal(await prisma.build.count({ where: { workspaceId } }), 0);
+
+    const buildId = await createFullyAllocatedBuild(board, 5);
+    const start = () => startBuild({ userId, workspaceId, buildId });
+    assert.deepEqual(await start(), { ok: false, error: "build-not-fully-allocated" });
+
+    // A larger one, from before there was a limit, stays as it is.
+    await prisma.build.update({ where: { id: buildId }, data: { targetQuantity: 6 } });
+    assert.deepEqual(await start(), { ok: false, error: "build-too-large" });
+    const { state } = await prisma.build.findUniqueOrThrow({ where: { id: buildId }, select: { state: true } });
+    assert.equal(state, "ALLOCATING");
+
+    const line = await createBomLineItem({ userId, workspaceId, revisionId, input: { designators: "R1", matchers: [] } });
+    assert.ok(line.ok, JSON.stringify(line));
+    assert.deepEqual(await create(1), { ok: false, error: "build-too-large" });
+  });
+
   test("assembling one designator still issues one from its own location", async () => {
     const board = await createBoard({ lines: 2, designatorsPerLine: 2, stockPerPart: 5 });
     const { workspaceId, userId } = board;

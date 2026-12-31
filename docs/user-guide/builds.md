@@ -57,6 +57,10 @@ A revision whose BOM has no designators gives nothing to assemble, so OSO refuse
 of it ("nothing to assemble", `nothing-to-assemble`); starting such a build, made before this rule,
 is refused the same way. Add BOM lines to the revision first.
 
+One unit can have at most 10,000 designators, and all units of a build together 50,000 (for example
+250 boards of 200 parts each). A larger build is refused when it is created or started (`build-too-large`):
+make several smaller ones.
+
 Once a revision and target quantity are set, the dialog shows a **shortage preview** — which
 BOM lines cannot be fulfilled from available stock and which parts you would need to acquire or
 sub-build. This is informational and does not block creating the build. See

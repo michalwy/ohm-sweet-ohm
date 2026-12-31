@@ -78,7 +78,13 @@ can load it). `defineOperation` (`src/server/api/operations.ts`) takes:
 - `permission` — the permission key the operation needs, checked on the actor;
 - `input` — a `z.object` of what the caller sends, **never the workspace**; list operations spread
   `listPageInputShape` and return `listPageOutputSchema(item)` (`src/server/api/listSchemas.ts`);
-- `output` — what the operation returns.
+- `output` — what the operation returns;
+- `maxTextLength` — only where files travel as text (`send_feedback`).
+
+A list or a text that needs no limit of its own gets none in its schema: before the schema is read,
+`parseOperationInput` refuses a list or record of more than 5,000 entries and a text of more than 20,000
+characters (`inputBounds.ts`), so the limit is not repeated in every tool's description. What costs more
+than its input is long has a limit in the domain (`src/lib/designators.ts`, `src/lib/buildSize.ts`).
 
 Every field carries `.describe()`. Schemas stay within what JSON Schema can say — no transforms or
 refinements whose meaning the generated schema would lose. From the definition:

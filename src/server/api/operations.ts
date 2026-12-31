@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { PermissionKey } from "@/server/access-control/permissions";
+import { findOversizedInput } from "@/server/api/inputBounds";
 
 /**
  * An operation's machine-readable contract (ADR 0030, #272).
@@ -34,6 +35,8 @@ export type Operation<
   permission: TPermission;
   input: TInput;
   output: TOutput;
+  /** The most characters one text of the input may have, where files travel as text; else `inputBounds.ts`. */
+  maxTextLength?: number;
 };
 
 export function defineOperation<
@@ -76,9 +79,18 @@ export type OperationInputResult<T> =
   | { ok: false; error: OperationError };
 
 export function parseOperationInput<TInput extends z.ZodType>(
-  operation: Pick<Operation<TInput, z.ZodType>, "input">,
+  operation: Pick<Operation<TInput, z.ZodType>, "input" | "maxTextLength">,
   rawInput: unknown
 ): OperationInputResult<z.output<TInput>> {
+  const oversized = findOversizedInput(rawInput, operation.maxTextLength);
+
+  if (oversized) {
+    return {
+      ok: false,
+      error: { code: "invalid-input", message: "The input is larger than an operation takes.", issues: [oversized] }
+    };
+  }
+
   const result = operation.input.safeParse(rawInput);
 
   if (result.success) {
