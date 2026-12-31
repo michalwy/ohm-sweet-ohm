@@ -201,6 +201,7 @@ const copy = {
   invalidInput: "Check the fields and try again.",
   loadingDetails: "Loading...",
   bomTab: "BOM",
+  detailsTab: "Details",
   revisionsTab: "Revisions",
   revisionHint: "The BOM and the shortage analysis are of the revision selected here.",
   buildsTab: "Builds",

@@ -18,7 +18,8 @@ Shopping list items can also be added directly from a Design's **Shortage analys
    description, add its parts, and click **Save list**. The list and its items are created together, and the
    new list opens in the [details panel](index.md#the-details-panel). A list can also be saved with no items.
 3. Click a list row to open its details panel. It has two tabs: **Items**, what is on the list with its
-   [estimated cost](#estimated-cost), and **Details**, the whole description, and when and by whom the list was made.
+   [estimated cost](#estimated-cost), and **Details**, the whole description, and when and by whom the list was made. The list itself shows a description in
+   one line; point at it to read all of it.
 4. **Edit**, in the row or in the panel, opens the same large window with the list in it. **Delete** in the
    **⋯** menu of either removes the list.
 
