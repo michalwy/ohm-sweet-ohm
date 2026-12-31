@@ -13,6 +13,7 @@ import { PgBoss } from "pg-boss";
 import { prisma } from "./ownerPrisma";
 import { workspacePages } from "../../src/app/workspace-pages";
 import { BROWSER_FILE } from "../../src/lib/browserErrorForm";
+import { ATTACHMENT_RESPONSE_HEADERS } from "../../src/server/feedback/feedbackAttachmentPolicy";
 import { feedbackNumber } from "../../src/server/feedback/feedbackNumber";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
 import { usageCountingCopy } from "../../src/app/usage-counting-copy";
@@ -24,7 +25,7 @@ import { createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixt
  * node itself; the worker copies run the worker's own start and clean stop
  * (`fixtures/worker-copy.ts`). The build takes about a minute, so what else needs a production build
  * is here too: how the workspace pages are answered (#578), the reporter's feedback pages (#651),
- * what a page opened before an update relies on (#676), and reports of errors (#657, #658).
+ * what a page opened before an update relies on (#676), the headers of every answer (#843), and reports of errors (#657, #658).
  */
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -561,6 +562,84 @@ describe("the workspace pages of a production build (#578)", () => {
       assert.equal(archived.status, 307);
       assert.equal(archived.headers.get("location"), "/workspaces?notice=workspace-archived");
     }
+  });
+});
+
+describe("what every answer of a production build says to a browser (#843)", () => {
+  const names = [
+    "content-security-policy",
+    "x-frame-options",
+    "x-content-type-options",
+    "referrer-policy",
+    "strict-transport-security"
+  ];
+  const said = (response: Response) => names.map((name) => response.headers.get(name));
+  const everywhere = ["frame-ancestors 'none'", "DENY", "nosniff", "strict-origin-when-cross-origin", null];
+
+  test("no frame, no guessed type, no page's address to other sites; a feedback file keeps its own policy", async () => {
+    const web = await startWeb("web for the headers", databaseUrl);
+    const { owner, workspace } = await createApiTestWorkspace("headers");
+    const cookie = await sessionCookie(owner.id);
+    const open = (path: string, as?: string) =>
+      fetch(`${web.url}${path}`, { redirect: "manual", headers: as ? { cookie: as } : {} });
+    const [style] = (await readdir(`${DIST_DIR}/static`, { recursive: true })).filter((name) => name.endsWith(".css"));
+    assert.ok(style);
+
+    const answers: [path: string, code: number, as?: string][] = [
+      ["/", 307],
+      ["/sign-in", 200],
+      ["/oauth/authorize", 200],
+      [`/w/${workspace.slug}/parts`, 200, cookie],
+      ["/no-such-page", 404],
+      ["/api/version", 200],
+      ["/api/v1/me", 401],
+      ["/.well-known/oauth-authorization-server", 200],
+      ["/icon-192.png", 200],
+      [`/_next/static/${style}`, 200],
+      // Nothing is served there, so no route has headers of its own.
+      ["/admin/feedback/one/attachments/two/three", 404]
+    ];
+
+    for (const [path, code, as] of answers) {
+      const response = await open(path, as);
+
+      assert.equal(response.status, code, path);
+      assert.deepEqual(said(response), everywhere, path);
+    }
+
+    await prisma.user.update({ where: { id: owner.id }, data: { isInstanceAdmin: true } });
+    const report = await prisma.feedbackReport.create({
+      data: {
+        kind: "problem",
+        message: `With a file ${uniqueSuffix()}`,
+        userId: owner.id,
+        appVersion: "dev",
+        context: {},
+        attachments: {
+          create: { fileName: "page.html", contentType: "text/html", size: 2, data: new Uint8Array([1, 2]) }
+        }
+      },
+      include: { attachments: true }
+    });
+    const file = `/admin/feedback/${report.id}/attachments/${report.attachments[0].id}`;
+
+    for (const [as, code] of [[cookie, 200], [undefined, 404]] as const) {
+      const response = await open(file, as);
+
+      assert.equal(response.status, code);
+      assert.deepEqual(said(response), [
+        ATTACHMENT_RESPONSE_HEADERS["Content-Security-Policy"],
+        "DENY",
+        "nosniff",
+        "no-referrer",
+        null
+      ]);
+    }
+
+    assert.match(ATTACHMENT_RESPONSE_HEADERS["Content-Security-Policy"], /default-src 'none'.*frame-ancestors 'none'; sandbox$/);
+
+    web.child.kill("SIGTERM");
+    await web.exited;
   });
 });
 

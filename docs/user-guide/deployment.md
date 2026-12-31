@@ -685,6 +685,34 @@ Any reverse proxy works as long as it meets the three points under
   and forward to the app container by its name on port `3000` — `docker compose ps` in the
   install directory shows the name.
 
+### Security headers
+
+OSO sends a few standard security headers with every answer, so your proxy does not have to add them: no other page can show
+OSO in a frame (`Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`), a file is only taken for the
+type it is sent as (`X-Content-Type-Options`), and a site you follow a link to learns at most the address of your
+installation, not the page (`Referrer-Policy`).
+
+**HTTPS only (HSTS)** is not sent by OSO, because it is a decision about your server's name and not only about OSO: a browser
+that has seen it opens **everything under that name** over HTTPS only, on every port, and remembers it for as long as the header
+says. If every service under the name OSO uses has HTTPS, you can turn it on in the proxy. In Caddy, inside the site block:
+
+```text
+header Strict-Transport-Security "max-age=31536000"
+```
+
+**OSO inside a dashboard.** If you show OSO in a frame of another page, such as a home automation dashboard, allow that page
+in the proxy. In Caddy, with the dashboard's address in place of the example:
+
+```text
+reverse_proxy 127.0.0.1:3000 {
+    header_down -X-Frame-Options
+    header_down Content-Security-Policy "frame-ancestors 'none'" "frame-ancestors https://dashboard.example.com"
+}
+```
+
+The second line changes only that part of the header, so the stricter rules OSO sends with a file attached to feedback stay. Signing in
+works in a frame only when both addresses belong to the same domain, or are the same host with another port.
+
 ### The API and MCP server
 
 The [REST API and MCP server](api-and-mcp.md) are part of the app: `/api/v1` and `/api/mcp` are

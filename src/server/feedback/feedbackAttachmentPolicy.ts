@@ -142,10 +142,14 @@ export function contentDisposition(name: string, inline: boolean): string {
   return `${inline ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-/** Headers every attachment answer carries, so nothing a reporter sent renders as a page of OSO. */
+/**
+ * Headers every attachment answer carries, so nothing a reporter sent renders as a page of OSO. They stand alone:
+ * `next.config.mjs` leaves this address out of the headers of every other answer, which would replace these.
+ */
 export const ATTACHMENT_RESPONSE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+  "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox",
+  "X-Frame-Options": "DENY",
   "Cross-Origin-Resource-Policy": "same-origin",
   "Cache-Control": "private, max-age=300",
   "Referrer-Policy": "no-referrer"

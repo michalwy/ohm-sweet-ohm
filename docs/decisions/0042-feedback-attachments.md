@@ -35,7 +35,8 @@ of body by default, and raising that limit would raise it for every action.
    again when a file is served.
 5. **Every file answer** carries `X-Content-Type-Options: nosniff`, a content security policy with
    `sandbox` and `default-src 'none'`, `Cross-Origin-Resource-Policy: same-origin`, no referrer, and
-   `Cache-Control: private`, so nothing a reporter sent can run as a page of OSO.
+   `Cache-Control: private`, so nothing a reporter sent can run as a page of OSO. The headers of every
+   other answer (`next.config.mjs`, #843) would replace these, so that list leaves this address out.
 6. **Only instance administrators read files**: in the admin panel, at
    `/admin/feedback/<report>/attachments/<file>`, which answers anyone else "not found", and with
    `admin_get_feedback_attachment`, which answers an image as image content and any other file as an
