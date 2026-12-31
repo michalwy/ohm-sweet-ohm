@@ -140,9 +140,9 @@ parameter; `Part status` is not used.
 
 ## Prices (#483)
 
-When a part is opened or its prices are refreshed (at most once a day per part, only for members
-with `parts:write`), OSO searches TME for the part's catalog number as the dialog does, and for the
-TME symbols of the products that are the part, by `symbol` or by `manufacturer_symbols`, asks:
+When a part is opened or its prices are refreshed (on opening at most once a day per part, on a
+refresh at most once a minute, #871; only for members with `parts:write`), OSO searches TME for the
+part's catalog number as the dialog does, and for the TME symbols of the products that are the part, by `symbol` or by `manufacturer_symbols`, asks:
 
 - `GET /products/data?country=PL&scope[]=prices&symbols[]=<symbol>`
 

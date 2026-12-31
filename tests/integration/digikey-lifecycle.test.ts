@@ -10,7 +10,7 @@ import { resolveMemberActor } from "../../src/server/access-control/actor";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
 import { upsertWorkspaceTmeIntegration } from "../../src/server/integrations/tme";
-import { PRICE_CHECK_INTERVAL_MS, refreshPartSupplierPrices } from "../../src/server/parts/supplierPrices";
+import { PRICE_CHECK_INTERVAL_MS, getPartSupplierPricesOnOpen } from "../../src/server/parts/supplierPrices";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 import { prisma } from "./ownerPrisma";
 
@@ -279,7 +279,7 @@ describe("a part's empty lifecycle status from DigiKey (#630)", () => {
     const start = new Date();
 
     products = [product("NE555P", "Active")];
-    const first = await refreshPartSupplierPrices(ws.actor, id, start);
+    const first = await getPartSupplierPricesOnOpen(ws.actor, id, start);
     assert.equal(first.lifecycleStatusFilled, true);
     assert.equal(await status(id), "ACTIVE");
     assert.deepEqual(recorded, dialogSearch("NE555P"));
@@ -287,14 +287,14 @@ describe("a part's empty lifecycle status from DigiKey (#630)", () => {
     // Within 24 hours nothing is asked, even for a part whose status is empty again.
     recorded.length = 0;
     await prisma.part.update({ where: { id }, data: { lifecycleStatus: null } });
-    const soon = await refreshPartSupplierPrices(ws.actor, id, new Date(start.getTime() + 60_000));
+    const soon = await getPartSupplierPricesOnOpen(ws.actor, id, new Date(start.getTime() + 60_000));
     assert.deepEqual([soon.asked, soon.lifecycleStatusFilled, recorded.length], [false, false, 0]);
     assert.equal(await status(id), null);
 
     // DigiKey says obsolete a day later: the status that is set stays.
     await prisma.part.update({ where: { id }, data: { lifecycleStatus: "ACTIVE" } });
     products = [product("NE555P", "Obsolete")];
-    const later = await refreshPartSupplierPrices(ws.actor, id, new Date(start.getTime() + PRICE_CHECK_INTERVAL_MS + 1000));
+    const later = await getPartSupplierPricesOnOpen(ws.actor, id, new Date(start.getTime() + PRICE_CHECK_INTERVAL_MS + 1000));
     assert.deepEqual([later.asked, later.lifecycleStatusFilled], [true, false]);
     assert.equal(await status(id), "ACTIVE");
     assert.deepEqual(recorded, dialogSearch("NE555P"));

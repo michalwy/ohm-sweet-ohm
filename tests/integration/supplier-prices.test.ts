@@ -15,15 +15,20 @@ import { prisma } from "./ownerPrisma";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
 import { upsertWorkspaceTmeIntegration } from "../../src/server/integrations/tme";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
-import { PRICE_CHECK_INTERVAL_MS, refreshPartSupplierPrices } from "../../src/server/parts/supplierPrices";
+import {
+  PRICE_CHECK_INTERVAL_MS,
+  PRICE_REFRESH_INTERVAL_MS,
+  getPartSupplierPricesOnOpen,
+  refreshPartSupplierPrices
+} from "../../src/server/parts/supplierPrices";
 import { resolveMemberActor } from "../../src/server/access-control/actor";
 import { bearer, createApiTestWorkspace, createTestToken, uniqueSuffix } from "./apiFixtures";
 import { uniqueCurrency } from "./currencyCodes";
 
 /**
  * The supplier price list (#421): prices saved from DigiKey's search answer with their date, the
- * owner's request rules (an extra request only on opening or refreshing a part, never twice in
- * 24 hours), prices typed in by hand, and the shopping list's estimate with the cheaper supplier.
+ * owner's request rules (an extra request only on opening a part, never twice in 24 hours, or on
+ * refreshing it, never twice in a minute), prices typed in by hand, and the shopping list's estimate with the cheaper supplier.
  * DigiKey and TME (#483) are a stub of `fetch` that records every request.
  */
 
@@ -164,6 +169,7 @@ type Prices = {
   digikeyCheckedAt: string | null;
   tmeCheckedAt: string | null;
   asked?: boolean;
+  notAskedAgain?: string[];
 };
 
 type ListDetail = {
@@ -346,7 +352,7 @@ describe("supplier price list (#421)", () => {
       // Only another manufacturer's product: nothing, by a search or by opening the part.
       digikeyProducts = [by("STMicroelectronics", 0.1)];
       await search();
-      const opened = await refreshPartSupplierPrices(ws.actor, ws.part.id);
+      const opened = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id);
       assert.equal(opened.asked, true);
       assert.deepEqual(await skus(), []);
 
@@ -391,7 +397,7 @@ describe("supplier price list (#421)", () => {
     assert.equal(recorded.length, 0);
 
     recorded.length = 0;
-    const first = await refreshPartSupplierPrices(ws.actor, ws.part.id, start);
+    const first = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id, start);
     assert.equal(first.asked, true);
     assert.equal(recorded.filter((url) => !url.includes("token")).length, 1);
     assert.equal(first.prices[0]?.breaks.length, 3);
@@ -408,22 +414,22 @@ describe("supplier price list (#421)", () => {
 
     const nextDay = new Date(start.getTime() + PRICE_CHECK_INTERVAL_MS + 1000);
     recorded.length = 0;
-    const later = await refreshPartSupplierPrices(ws.actor, ws.part.id, nextDay);
+    const later = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id, nextDay);
     assert.equal(later.asked, true);
     assert.equal(recorded.filter((url) => !url.includes("token")).length, 1);
     assert.equal(later.prices[0]?.recordedAt, nextDay.toISOString());
 
     // A part DigiKey does not sell is still recorded as asked.
     recorded.length = 0;
-    const unknown = await refreshPartSupplierPrices(ws.actor, ws.other.id, start);
+    const unknown = await getPartSupplierPricesOnOpen(ws.actor, ws.other.id, start);
     assert.equal(unknown.asked, true);
     assert.deepEqual(unknown.prices, []);
     assert.ok(unknown.digikeyCheckedAt);
-    assert.equal((await refreshPartSupplierPrices(ws.actor, ws.other.id, start)).asked, false);
+    assert.equal((await getPartSupplierPricesOnOpen(ws.actor, ws.other.id, start)).asked, false);
 
     const none = await fixture("prices-no-digikey", false);
     recorded.length = 0;
-    const skipped = await refreshPartSupplierPrices(none.actor, none.part.id);
+    const skipped = await getPartSupplierPricesOnOpen(none.actor, none.part.id);
     assert.equal(skipped.asked, false);
     assert.equal(recorded.length, 0);
   });
@@ -556,7 +562,7 @@ describe("supplier price list (#421)", () => {
     const ws = await fixture("prices-estimate");
 
     // DigiKey's breaks come from a lookup; Mouser's are typed in and cheaper from 100 pieces.
-    await refreshPartSupplierPrices(ws.actor, ws.part.id);
+    await getPartSupplierPricesOnOpen(ws.actor, ws.part.id);
     await ok(
       await setPrice(
         request(`${base}/parts/${ws.part.id}/prices`, ws.token, "PUT", {
@@ -673,7 +679,7 @@ describe("TME prices (#483)", () => {
     assert.equal(recorded.length, 0);
 
     recorded.length = 0;
-    const first = await refreshPartSupplierPrices(ws.actor, ws.part.id, start);
+    const first = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id, start);
     assert.equal(first.asked, true);
     assert.ok(!recorded.some((url) => url.includes("digikey.com")), "DigiKey is not set up");
 
@@ -713,13 +719,13 @@ describe("TME prices (#483)", () => {
     assert.equal(first.digikeyCheckedAt, null);
 
     recorded.length = 0;
-    const again = await refreshPartSupplierPrices(ws.actor, ws.part.id, new Date(start.getTime() + 60_000));
+    const again = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id, new Date(start.getTime() + 60_000));
     assert.equal(again.asked, false);
     assert.equal(recorded.length, 0);
 
     // A part TME has no product for is searched, never priced, and still counts as asked.
     recorded.length = 0;
-    const unknown = await refreshPartSupplierPrices(ws.actor, ws.other.id, start);
+    const unknown = await getPartSupplierPricesOnOpen(ws.actor, ws.other.id, start);
     assert.equal(unknown.asked, true);
     assert.deepEqual(unknown.prices, []);
     assert.equal(tmeRequests().filter((url) => url.includes("/products/data")).length, 0);
@@ -727,7 +733,7 @@ describe("TME prices (#483)", () => {
 
     const nextDay = new Date(start.getTime() + PRICE_CHECK_INTERVAL_MS + 1000);
     recorded.length = 0;
-    const later = await refreshPartSupplierPrices(ws.actor, ws.part.id, nextDay);
+    const later = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id, nextDay);
     assert.equal(later.asked, true);
     assert.equal(later.prices[0]?.recordedAt, nextDay.toISOString());
   });
@@ -737,7 +743,7 @@ describe("TME prices (#483)", () => {
     const start = new Date();
 
     recorded.length = 0;
-    const first = await refreshPartSupplierPrices(ws.actor, ws.part.id, start);
+    const first = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id, start);
     assert.equal(first.asked, true);
     assert.deepEqual(
       first.prices.map((entry) => [entry.supplierName, entry.currency]),
@@ -755,7 +761,7 @@ describe("TME prices (#483)", () => {
       data: { checkedAt: new Date(start.getTime() - PRICE_CHECK_INTERVAL_MS - 1000) }
     });
     recorded.length = 0;
-    const second = await refreshPartSupplierPrices(ws.actor, ws.part.id, start);
+    const second = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id, start);
     assert.equal(second.asked, true);
     assert.ok(!recorded.some((url) => url.includes("digikey.com")));
     assert.equal(tmeRequests().filter((url) => url.includes("/products/data")).length, 1);
@@ -770,7 +776,7 @@ describe("TME prices (#483)", () => {
     const start = new Date();
 
     recorded.length = 0;
-    const first = await refreshPartSupplierPrices(ws.actor, part.id, start);
+    const first = await getPartSupplierPricesOnOpen(ws.actor, part.id, start);
     assert.equal(first.asked, true);
 
     // The dialog's search for the part's number, then one price request for the Texas Instruments
@@ -792,7 +798,7 @@ describe("TME prices (#483)", () => {
     // A day later the symbol it was priced by is asked directly, without a search.
     const nextDay = new Date(start.getTime() + PRICE_CHECK_INTERVAL_MS + 1000);
     recorded.length = 0;
-    const later = await refreshPartSupplierPrices(ws.actor, part.id, nextDay);
+    const later = await getPartSupplierPricesOnOpen(ws.actor, part.id, nextDay);
     assert.equal(later.asked, true);
     assert.equal(tmeRequests().filter((url) => url.includes("/products/search")).length, 0);
     assert.deepEqual(
@@ -805,7 +811,7 @@ describe("TME prices (#483)", () => {
     await prisma.partSupplierPrice.updateMany({ where: { partId: part.id }, data: { supplierSku: "LM358DR-OLD" } });
     const dayAfter = new Date(nextDay.getTime() + PRICE_CHECK_INTERVAL_MS + 1000);
     recorded.length = 0;
-    const fallback = await refreshPartSupplierPrices(ws.actor, part.id, dayAfter);
+    const fallback = await getPartSupplierPricesOnOpen(ws.actor, part.id, dayAfter);
     assert.equal(fallback.asked, true);
     assert.deepEqual(
       tmeRequests().map((url) => {
@@ -853,7 +859,7 @@ describe("TME prices (#483)", () => {
     });
 
     recorded.length = 0;
-    const mapped = await refreshPartSupplierPrices(ws.actor, stPart.id, new Date());
+    const mapped = await getPartSupplierPricesOnOpen(ws.actor, stPart.id, new Date());
     assert.deepEqual(
       tmeRequests()
         .filter((url) => url.includes("/products/data"))
@@ -865,10 +871,118 @@ describe("TME prices (#483)", () => {
     // Neither TME manufacturer is Onsemi, and two make an LM358DR: no symbol is the part, so TME is
     // searched but not asked for prices.
     recorded.length = 0;
-    const none = await refreshPartSupplierPrices(ws.actor, onsemiPart.id, new Date());
+    const none = await getPartSupplierPricesOnOpen(ws.actor, onsemiPart.id, new Date());
     assert.equal(none.asked, true);
     assert.deepEqual(none.prices, []);
     assert.equal(tmeRequests().filter((url) => url.includes("/products/search")).length, 1);
     assert.equal(tmeRequests().filter((url) => url.includes("/products/data")).length, 0);
+  });
+});
+
+describe("refreshing prices by hand (#871)", () => {
+  /** How often each supplier was asked for prices; DigiKey's are in its search answer. */
+  const asks = () => ({
+    digikey: recorded.filter((url) => url.includes("digikey.com") && !url.includes("token")).length,
+    tme: recorded.filter((url) => url.startsWith("https://api.tme.eu/products/data")).length
+  });
+
+  test("each supplier is asked again after a minute, not before; opening waits a day from the last ask", async () => {
+    const ws = await fixture("prices-manual-refresh", true, true);
+    const start = new Date();
+    const at = (ms: number) => new Date(start.getTime() + ms);
+
+    recorded.length = 0;
+    const opened = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id, start);
+    assert.deepEqual([opened.asked, opened.notAskedAgain, asks()], [true, [], { digikey: 1, tme: 1 }]);
+
+    recorded.length = 0;
+    const soon = await refreshPartSupplierPrices(ws.actor, ws.part.id, at(PRICE_REFRESH_INTERVAL_MS - 1));
+    assert.deepEqual([soon.asked, soon.notAskedAgain, recorded.length], [false, ["DIGIKEY", "TME"], 0]);
+    assert.equal(soon.digikeyCheckedAt, start.toISOString());
+
+    const refreshedAt = at(PRICE_REFRESH_INTERVAL_MS);
+    const refreshed = await refreshPartSupplierPrices(ws.actor, ws.part.id, refreshedAt);
+    assert.deepEqual([refreshed.asked, refreshed.notAskedAgain, asks()], [true, [], { digikey: 1, tme: 1 }]);
+    assert.deepEqual(
+      refreshed.prices.map((entry) => entry.recordedAt),
+      [refreshedAt.toISOString(), refreshedAt.toISOString()]
+    );
+
+    // The refresh restarted the day: a day after the first ask, opening asks nobody.
+    recorded.length = 0;
+    const nextDay = await getPartSupplierPricesOnOpen(ws.actor, ws.part.id, at(PRICE_CHECK_INTERVAL_MS));
+    assert.deepEqual([nextDay.asked, recorded.length], [false, 0]);
+
+    // One supplier asked a moment ago does not hold back the other.
+    await prisma.partSupplierPriceCheck.update({
+      where: { partId_provider: { partId: ws.part.id, provider: "TME" } },
+      data: { checkedAt: start }
+    });
+    const onlyTme = await refreshPartSupplierPrices(ws.actor, ws.part.id, at(PRICE_REFRESH_INTERVAL_MS + 1));
+    assert.deepEqual([onlyTme.asked, onlyTme.notAskedAgain, asks()], [true, ["DIGIKEY"], { digikey: 0, tme: 1 }]);
+  });
+
+  test("two asks at the same moment send one request to each supplier", async () => {
+    const ws = await fixture("prices-refresh-twice", true, true);
+    const start = new Date();
+
+    for (const now of [start, new Date(start.getTime() + PRICE_REFRESH_INTERVAL_MS)]) {
+      recorded.length = 0;
+      const answers = await Promise.all(
+        [1, 2, 3].map(() => refreshPartSupplierPrices(ws.actor, ws.part.id, now))
+      );
+      assert.deepEqual(asks(), { digikey: 1, tme: 1 });
+      assert.equal(answers.flatMap((answer) => answer.notAskedAgain).length, 4);
+    }
+  });
+
+  test("REST and MCP refresh by the same minute and name the supplier not asked again", async () => {
+    const ws = await fixture("prices-refresh-api", true, true);
+    const minuteAgo = () =>
+      prisma.partSupplierPriceCheck.updateMany({
+        where: { partId: ws.part.id },
+        data: { checkedAt: new Date(Date.now() - PRICE_REFRESH_INTERVAL_MS) }
+      });
+    const rest = async (token = ws.token) =>
+      ok<Prices>(
+        await refreshPrices(
+          request(`${base}/parts/${ws.part.id}/prices/refresh`, token, "POST"),
+          params({ id: ws.part.id })
+        )
+      );
+
+    recorded.length = 0;
+    const first = await rest();
+    assert.deepEqual([first.asked, first.notAskedAgain], [true, []]);
+    const second = await rest();
+    assert.deepEqual([second.asked, second.notAskedAgain], [false, ["DIGIKEY", "TME"]]);
+    assert.deepEqual(asks(), { digikey: 1, tme: 1 });
+
+    // Somebody who may not make a supplier be asked is not told to wait.
+    await minuteAgo();
+    const readOnly = await rest(ws.readOnly);
+    assert.deepEqual([readOnly.asked, readOnly.notAskedAgain], [false, []]);
+    assert.deepEqual(asks(), { digikey: 1, tme: 1 });
+
+    const transport = new StreamableHTTPClientTransport(new URL("http://localhost/api/mcp"), {
+      requestInit: { headers: bearer(ws.token) },
+      fetch: async (input, init) => mcpPost(new Request(input, init))
+    });
+    const client = new Client({ name: "oso-prices-test", version: "1.0.0" });
+    await client.connect(transport);
+    await client.listTools();
+
+    try {
+      const call = async () =>
+        (await client.callTool({ name: "refresh_part_prices", arguments: { id: ws.part.id } }))
+          .structuredContent as Prices;
+      const asked = await call();
+      assert.deepEqual([asked.asked, asked.notAskedAgain], [true, []]);
+      const again = await call();
+      assert.deepEqual([again.asked, again.notAskedAgain], [false, ["DIGIKEY", "TME"]]);
+      assert.deepEqual(asks(), { digikey: 2, tme: 2 });
+    } finally {
+      await client.close();
+    }
   });
 });

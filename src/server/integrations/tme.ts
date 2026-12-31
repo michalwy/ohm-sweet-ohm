@@ -238,7 +238,7 @@ export async function fetchTmeProductParameters(input: {
  * TME symbols (at most 50), in the country the search uses and TME's default currency for it.
  * Answers each symbol's net quantity breaks (`data.elements[].prices.elements[]`: `amount`,
  * `price`) with the currency TME names and the symbol as the supplier SKU; a symbol TME does not
- * price is left out. Sent only by `refreshPartSupplierPrices` under the owner's rules (#421, #483).
+ * price is left out. Sent only by `supplierPrices.ts` under the owner's rules (#421, #483, #871).
  * Never throws: no credentials, a failed request or an unexpected answer give an empty map.
  */
 export async function fetchTmeProductPrices(input: {

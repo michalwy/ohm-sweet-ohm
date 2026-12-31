@@ -49,11 +49,12 @@ export const getPartPricesOperation = defineOperation({
 export const refreshPartPricesOperation = defineOperation({
   name: "refresh_part_prices",
   description:
-    "Ask DigiKey and TME (each when set up) for one part's prices and save them; a supplier is skipped within 24 hours of its last ask, both without parts:write. Returns the price list.",
+    "Ask DigiKey and TME, if set up, for a part's prices and save them: needs parts:write, and a minute since the last ask.",
   permission: "parts:read",
   input: z.object({ id: partId }),
   output: partSupplierPricesSchema.extend({
-    asked: z.boolean().describe("Whether a supplier was asked now.")
+    asked: z.boolean().describe("Whether a supplier was asked now."),
+    notAskedAgain: z.array(z.string()).describe("Asked under a minute ago.")
   })
 });
 

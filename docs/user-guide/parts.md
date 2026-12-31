@@ -107,7 +107,7 @@ DigiKey answers:
 - when you choose a DigiKey suggestion while adding a part, the **Lifecycle** field takes DigiKey's
   status, unless you have already chosen one; you can change it before saving;
 - when a DigiKey search (adding a part, looking up a supplier SKU on an order) names a part you already
-  have, and when you open a part or press **Refresh prices**, at most once a day per part
+  have, and when opening a part or **Refresh prices** asks DigiKey for its prices
   ([Supplier Prices](#supplier-prices)).
 
 A status that is set is never changed, whoever set it: if DigiKey later marks the part obsolete, OSO does
@@ -375,11 +375,14 @@ Prices come in two ways:
   catalog number and its manufacturer: the same name, or a DigiKey manufacturer you matched to it when
   adding parts. When only other manufacturers have a product with that number, no DigiKey price is
   saved, so a part can stay without one. Opening a part on its **Details** tab also asks DigiKey for that
-  part's prices, once it has been open for a moment, and so does **Refresh prices**, but at most once a day per part: within 24 hours
-  of the last ask the stored prices are shown as they are. Only members who may add parts make
+  part's prices, once it has been open for a moment, but at most once a day per part: within 24 hours
+  of the last ask the stored prices are shown as they are. **Refresh prices** asks at any time, as often
+  as you need; only within a minute of the last ask for that part it does not ask again, and says so.
+  A refresh also counts as the day's ask for opening the part. Only members who may add parts make
   DigiKey be asked. Prices are in the currency DigiKey answers in.
 - **From TME.** When TME is set up, opening a part on that tab (or **Refresh prices**) also asks TME, on the
-  same terms: at most once a day per part, and only by members who may add parts. A part already
+  same terms: at most once a day per part when you open it, at any time but a minute apart when you
+  refresh, and only by members who may add parts. The two suppliers are counted separately. A part already
   priced by TME is asked for by the TME symbol it was priced by. Otherwise OSO searches TME for the
   part's catalog number and takes the TME product that is the part: the one whose TME symbol is that
   number, or one whose manufacturer's part number is, made by the part's manufacturer (the same name,

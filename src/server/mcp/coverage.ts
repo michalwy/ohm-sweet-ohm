@@ -238,6 +238,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
   },
   "src/server/parts/supplierPriceActions.ts": {
     getPartPricesOnOpenForWorkspace: { tool: "refresh_part_prices" },
+    refreshPartPricesForWorkspace: { tool: "refresh_part_prices" },
     setPartPriceForWorkspace: { tool: "set_part_price" }
   },
   "src/server/parts/listActions.ts": {

@@ -119,8 +119,11 @@
 - The owner approved price requests on 2026-12-16 (recorded on #421) only under three rules: read
   prices from answers OSO already receives; send an extra request only when one part is opened or
   its prices are refreshed, never in bulk or in the background; and do not ask again while the
-  stored check is younger than 24 hours. `supplierPrices.ts` holds all three
-  (`savePricesFromLookup`, `refreshPartSupplierPrices`, `PartSupplierPriceCheck`). Any other price
+  stored check is younger than 24 hours. **For a manual refresh that is one minute since 2026-12-31**
+  (the owner, #871: `PRICE_REFRESH_INTERVAL_MS`; the button, REST and MCP alike); opening a part keeps
+  the 24 hours. `supplierPrices.ts` holds all three (`savePricesFromLookup`;
+  `getPartSupplierPricesOnOpen` and `refreshPartSupplierPrices`; `PartSupplierPriceCheck`, which
+  `claimCheck` takes in one step, so two asks at once send one request). Any other price
   request, or a change to what is sent, is a guardrail.
 - The extra request is the add-part dialog's DigiKey keyword search for the catalog number (page
   size 10), so DigiKey sees nothing new. Prices are read from
@@ -130,7 +133,7 @@
   `getSupplierProductFinder` (`supplierProductMatch.ts`) finds the product by number **and**
   manufacturer (name or stored matching), for prices and the lifecycle status alike.
 - TME's `/products/search` answer has no prices. The owner extended the rules to TME on 2026-12-17
-  (recorded on #483): on part open or refresh, under the same 24-hour check (per supplier), OSO
+  (recorded on #483): on part open or refresh, under the same checks (per supplier), OSO
   sends the dialog's TME search for the catalog number and then `GET /products/data`
   (`country=PL`, `scope[]=prices`, `symbols[]`; no `currency`, so TME's default for the country) —
   `fetchTmeProductPrices` in `tme.ts`. Prices are read from `data.elements[].prices.elements[]`

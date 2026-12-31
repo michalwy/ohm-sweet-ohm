@@ -31,9 +31,10 @@ DigiKey's search answers carry prices, and OSO saves them to the parts' supplier
 ([Supplier Prices](parts.md#supplier-prices)). They also say whether a part is still made, and OSO fills
 in the [lifecycle status](parts.md#lifecycle-status) of parts that have none. Beyond the searches you make, OSO asks DigiKey for a
 part's prices only when the part is opened or its prices are refreshed, never for many parts at
-once, and not again within 24 hours for the same part. TME's search answers carry no prices, so OSO
+once. Opening a part does not ask again within 24 hours of the last ask for it, **Refresh prices** not
+within a minute. TME's search answers carry no prices, so OSO
 asks TME for prices on the same occasions and under the same limits: when a part is opened or
-refreshed, at most once a day per part, it asks for the prices of the TME symbol the part was last
+refreshed, it asks for the prices of the TME symbol the part was last
 priced by, or else searches TME for the part's catalog number and asks for the prices of the TME
 product that is the part, by TME's symbol or by the manufacturer's part number
 ([Supplier Prices](parts.md#supplier-prices)).

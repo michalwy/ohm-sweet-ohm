@@ -30,16 +30,23 @@ import { reportError } from "@/server/telemetry/telemetry";
  * or TME answers, replacing that supplier's earlier entry.
  *
  * DigiKey and TME are asked for prices only under the owner's rules of 2026-12-16 (recorded on
- * #421, extended to TME on 2026-12-17 in #483): prices are read from the answers OSO already
- * receives; an extra request is sent only when a part is opened or the user asks to refresh its
- * prices, never in bulk; and a part is not asked again within 24 hours (`PartSupplierPriceCheck`,
- * per supplier). For DigiKey the extra request is the same keyword search the add-part dialog
+ * #421, extended to TME on 2026-12-17 in #483) and 2026-12-31 (#871): prices are read from the
+ * answers OSO already receives; an extra request is sent only when a part is opened or the user asks
+ * to refresh its prices, never in bulk; opening a part does not ask a supplier it was asked of within
+ * 24 hours, and a refresh does not within one minute (`PartSupplierPriceCheck`, per supplier). For DigiKey the extra request is the same keyword search the add-part dialog
  * sends, whose answer carries prices. TME's search answer has none, so for TME it is TME's price
  * request (`/products/data`) for the TME symbol the part was last priced by, else the dialog's
  * search followed by the price request for the symbols that match the part (#541).
  */
 
+/** Opening a part asks a supplier again only this long after it was last asked for that part. */
 export const PRICE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A manual refresh asks again only this long after the last ask (the owner, 2026-12-31, #871): a
+ * double click or a looping assistant does not send requests in series.
+ */
+export const PRICE_REFRESH_INTERVAL_MS = 60 * 1000;
 
 export type PriceBreak = { minQuantity: string; unitPrice: string };
 
@@ -61,6 +68,17 @@ export type PartSupplierPrices = {
   digikeyCheckedAt: string | null;
   /** When the part was last asked of TME; null when never. */
   tmeCheckedAt: string | null;
+};
+
+type LookupProvider = keyof typeof LOOKUP_SUPPLIER_NAMES;
+
+export type AskedPartSupplierPrices = PartSupplierPrices & {
+  /** Whether any supplier was asked now. */
+  asked: boolean;
+  /** The suppliers that were not asked because they had been asked for this part too recently. */
+  notAskedAgain: LookupProvider[];
+  /** Whether DigiKey's answer filled in the part's empty lifecycle status (#630). */
+  lifecycleStatusFilled: boolean;
 };
 
 const LOOKUP_SUPPLIER_NAMES = { DIGIKEY: "DigiKey", TME: "TME" } as const;
@@ -188,7 +206,7 @@ export async function setPartSupplierPrice(
  * answer's products: a product is a part when it has the part's catalog number and its manufacturer
  * (`getSupplierProductFinder`); a number that only other manufacturers' products have saves nothing
  * (the owner, 2026-12-25, #708). `onlyPartId` limits it to one part. Each saved part counts as asked
- * for the next 24 hours. Never throws: a lookup's answer stands whether or not its prices could be
+ * now. Never throws: a lookup's answer stands whether or not its prices could be
  * saved.
  */
 export async function savePricesFromLookup(input: {
@@ -256,57 +274,112 @@ export async function savePricesFromLookup(input: {
 }
 
 /**
- * Asks DigiKey and TME for a part's prices when the part is opened or its prices are refreshed
- * (#421, #483): each supplier only when the workspace has it set up and the part was not asked of
- * it within 24 hours. DigiKey gets the add-part dialog's keyword search for the part's catalog
- * number; TME gets its price request for the symbol the part was last priced by, else the dialog's
- * search and then the price request for the TME symbols that are the part (`askTmeForPrices`,
- * #541). Each check is recorded whether or not a price came back, so a part
- * a supplier does not sell is not asked again for a day. Only a member who may add parts
- * (`parts:write`, which a supplier search needs) makes a supplier be asked; for anyone else it
- * reads the stored list. Returns the price list as it stands afterwards; `asked` says whether any
- * supplier was asked, and `lifecycleStatusFilled` whether DigiKey's answer filled in the part's empty
- * lifecycle status (#630).
+ * The price list of a part that is being opened (#421, #483): each supplier is asked unless it was
+ * asked for this part within 24 hours.
  */
-export async function refreshPartSupplierPrices(
+export function getPartSupplierPricesOnOpen(
   actor: WorkspaceActor,
   partId: string,
   now = new Date()
-): Promise<PartSupplierPrices & { asked: boolean; lifecycleStatusFilled: boolean }> {
+): Promise<AskedPartSupplierPrices> {
+  return askSuppliersForPrices(actor, partId, PRICE_CHECK_INTERVAL_MS, now);
+}
+
+/**
+ * A refresh of a part's prices that somebody asked for: "Refresh prices", REST or MCP. Each supplier
+ * is asked unless it was asked for this part within the last minute (#871); `notAskedAgain` names the
+ * ones left out, so the caller can say that their prices are not from now.
+ */
+export function refreshPartSupplierPrices(
+  actor: WorkspaceActor,
+  partId: string,
+  now = new Date()
+): Promise<AskedPartSupplierPrices> {
+  return askSuppliersForPrices(actor, partId, PRICE_REFRESH_INTERVAL_MS, now);
+}
+
+/**
+ * Asks DigiKey and TME for one part's prices: each supplier only when the workspace has it set up and
+ * it was not asked for the part within `intervalMs`. DigiKey gets the add-part dialog's keyword search
+ * for the part's catalog number; TME gets its price request for the symbol the part was last priced
+ * by, else the dialog's search and then the price request for the TME symbols that are the part
+ * (`askTmeForPrices`, #541). Each check is recorded whether or not a price came back, so a part a
+ * supplier does not sell is not asked again on every opening. Only a member who may add parts
+ * (`parts:write`, which a supplier search needs) makes a supplier be asked; for anyone else it reads
+ * the stored list. Returns the price list as it stands afterwards.
+ */
+async function askSuppliersForPrices(
+  actor: WorkspaceActor,
+  partId: string,
+  intervalMs: number,
+  now: Date
+): Promise<AskedPartSupplierPrices> {
   requireActorPermission(actor, "parts:read");
 
   const workspaceId = actor.workspace.id;
   const part = await assertPart(workspaceId, partId);
 
   if (!actorHasPermission(actor, "parts:write")) {
-    return { ...(await getPartSupplierPrices(actor, partId)), asked: false, lifecycleStatusFilled: false };
+    return {
+      ...(await getPartSupplierPrices(actor, partId)),
+      asked: false,
+      notAskedAgain: [],
+      lifecycleStatusFilled: false
+    };
   }
 
-  const [digikey, tme, checks] = await Promise.all([
+  const [digikey, tme] = await Promise.all([
     getWorkspaceDigiKeyIntegration(workspaceId),
-    getWorkspaceTmeIntegration(workspaceId),
-    workspaceDb(workspaceId).partSupplierPriceCheck.findMany({
-      where: { partId },
-      select: { provider: true, checkedAt: true }
-    })
+    getWorkspaceTmeIntegration(workspaceId)
   ]);
-  const due = (provider: "DIGIKEY" | "TME") => {
-    const check = checks.find((row) => row.provider === provider);
-    return !check || now.getTime() - check.checkedAt.getTime() >= PRICE_CHECK_INTERVAL_MS;
-  };
-  const askDigiKey = Boolean(digikey) && due("DIGIKEY");
-  const askTme = Boolean(tme) && due("TME");
-
-  // Recorded before asking, so two opens at once do not both ask.
-  if (askDigiKey) await recordCheck(workspaceId, partId, "DIGIKEY", now);
-  if (askTme) await recordCheck(workspaceId, partId, "TME", now);
+  const [askDigiKey, askTme] = await Promise.all([
+    Boolean(digikey) && claimCheck(workspaceId, partId, "DIGIKEY", intervalMs, now),
+    Boolean(tme) && claimCheck(workspaceId, partId, "TME", intervalMs, now)
+  ]);
+  const notAskedAgain: LookupProvider[] = [];
+  if (digikey && !askDigiKey) notAskedAgain.push("DIGIKEY");
+  if (tme && !askTme) notAskedAgain.push("TME");
 
   const [lifecycleStatusFilled] = await Promise.all([
     askDigiKey ? askDigiKeyForPrices(actor, part, now) : false,
     askTme ? askTmeForPrices(workspaceId, part, now) : null
   ]);
 
-  return { ...(await getPartSupplierPrices(actor, partId)), asked: askDigiKey || askTme, lifecycleStatusFilled };
+  return {
+    ...(await getPartSupplierPrices(actor, partId)),
+    asked: askDigiKey || askTme,
+    notAskedAgain,
+    lifecycleStatusFilled
+  };
+}
+
+/**
+ * Whether the supplier may be asked for the part now, recorded as asked in the same step and before
+ * asking: of two asks at the same moment the database lets one through.
+ */
+async function claimCheck(
+  workspaceId: string,
+  partId: string,
+  provider: LookupProvider,
+  intervalMs: number,
+  now: Date
+): Promise<boolean> {
+  const checks = workspaceDb(workspaceId).partSupplierPriceCheck;
+  const first = await checks.createMany({
+    data: [{ workspaceId, partId, provider, checkedAt: now }],
+    skipDuplicates: true
+  });
+
+  if (first.count > 0) {
+    return true;
+  }
+
+  const again = await checks.updateMany({
+    where: { workspaceId, partId, provider, checkedAt: { lte: new Date(now.getTime() - intervalMs) } },
+    data: { checkedAt: now }
+  });
+
+  return again.count > 0;
 }
 
 /** Saves what DigiKey answers for one part; whether that filled in its empty lifecycle status. */

@@ -921,6 +921,10 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
       supplierPriceActions.getPartPricesOnOpenForWorkspace,
       ({ id }, workspaceSlug) => [{ workspaceSlug, partId: id("partId") }]
     ),
+    refreshPartPricesForWorkspace: probe(
+      supplierPriceActions.refreshPartPricesForWorkspace,
+      ({ id }, workspaceSlug) => [{ workspaceSlug, partId: id("partId") }]
+    ),
     setPartPriceForWorkspace: probe(
       supplierPriceActions.setPartPriceForWorkspace,
       ({ id }, workspaceSlug) => [

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { supplierChecksToShow } from "@/app/supplier-price-checks";
+import { notAskedAgainMessage, supplierChecksToShow } from "@/app/supplier-price-checks";
 
 const ASKED = "2026-12-30T12:00:00.000Z";
 const EARLIER = "2026-12-28T12:00:00.000Z";
@@ -35,4 +35,10 @@ test("each supplier is judged on its own, and one never asked has no line", () =
     tmeCheckedAt: null
   });
   assert.deepEqual(result, { digikeyCheckedAt: null, tmeCheckedAt: null });
+});
+
+test("a refresh says which suppliers were not asked again, and nothing when all were (#871)", () => {
+  assert.equal(notAskedAgainMessage([]), null);
+  assert.match(notAskedAgainMessage(["TME"]) ?? "", /^TME was asked .* and was not asked again\./);
+  assert.match(notAskedAgainMessage(["DIGIKEY", "TME"]) ?? "", /^DigiKey and TME were asked .* and were not asked again\./);
 });
