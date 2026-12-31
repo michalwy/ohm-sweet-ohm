@@ -33,6 +33,7 @@ export function TreeSelectButton({
   buttonId,
   disabled,
   hasSelection,
+  isDialogField,
   selectedLabel,
   onKeyDown,
   onToggle
@@ -45,6 +46,8 @@ export function TreeSelectButton({
   buttonId: string;
   disabled?: boolean;
   hasSelection: boolean;
+  /** A dialog that opens with this field first gives it the focus. */
+  isDialogField?: boolean;
   selectedLabel: string;
   onKeyDown: (event: ReactKeyboardEvent) => void;
   onToggle: () => void;
@@ -54,7 +57,7 @@ export function TreeSelectButton({
       id={buttonId}
       aria-expanded={ariaExpanded}
       aria-haspopup="listbox"
-
+      data-dialog-field={isDialogField || undefined}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledby}
       className={getFieldInputClassName(buttonClassName, Boolean(ariaInvalid))}

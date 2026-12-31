@@ -60,6 +60,8 @@
   `TreeListRow` the row chrome, `getTreeListRowToneClassName` the assignable/organizational colouring,
   `TreeListRowActions` the add-child and edit buttons and the row menu with delete, and `usePersistedTreeExpansion` expansion
   saved in localStorage. A screen supplies only the row content and its domain actions (#15).
+- **A choice from a list that can be long** (designs) uses `SearchSelect` (`src/app/search-select.tsx`, #856), never a plain
+  `<select>`; locations and categories have their tree selects on the same base (`tree-select.tsx`).
 - **Tooltips and hover popovers** are built on `src/app/floating.tsx` (#129, #123): `Tooltip` labels
   an icon-only button — every icon-only row action is wrapped in one, with the same text as its
   `aria-label` and no native `title` — and `HoverPopover` shows richer content, mounted only once it
