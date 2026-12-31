@@ -25,7 +25,8 @@ export function safeReturnPath(value: unknown): string | null {
     return null;
   }
 
-  if (isSignInPath(url.pathname) || url.pathname.startsWith("/api/")) {
+  // Judged as it is given back: reading an address takes its `.` and `..` segments out.
+  if (url.pathname.startsWith("//") || isSignInPath(url.pathname) || url.pathname.startsWith("/api/")) {
     return null;
   }
 
