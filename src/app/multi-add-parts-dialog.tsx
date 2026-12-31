@@ -6,12 +6,12 @@ import type { PartsListItem } from "@/server/parts/getParts";
 import { closeDialog, DialogBody, DialogFooter, DialogPrimaryButton, DialogSecondaryButton, DialogShell, openDialog } from "@/app/dialog-shell";
 import { PartPickerListModal, type PartPickerCopy } from "@/app/part-picker-list-modal";
 
-export type MultiAddToPOCopy = PartPickerCopy & {
+export type MultiAddPartsCopy = PartPickerCopy & {
   pickerTitle: string;
   quantitiesTitle: string;
   part: string;
   quantity: string;
-  /** e.g. "Already on order" — shown in badge; qty is appended automatically. */
+  /** e.g. "Already on order" or "Already on list" — shown in badge; qty is appended automatically. */
   alreadyAdded: string;
   cancel: string;
   back: string;
@@ -19,18 +19,20 @@ export type MultiAddToPOCopy = PartPickerCopy & {
   addItem: string;
 };
 
-type MultiAddToPODialogProps = {
+type MultiAddPartsDialogProps = {
   workspaceSlug: string;
+  /** What the parts are added to: the picker keeps its columns for each. */
+  contextKey: "add-to-po" | "add-to-sl";
   /**
-   * Parts already on this order: partId → its quantity, as it is typed.
-   * Used to show "Already on order · N" badge in step 2 and to mark parts
+   * Parts already on the record: partId → its quantity, as it is typed.
+   * Used to show the `alreadyAdded` badge with it in step 2 and to mark parts
    * in the picker table.
    */
   existingParts: ReadonlyMap<string, string>;
   open: boolean;
-  copy: MultiAddToPOCopy;
+  copy: MultiAddPartsCopy;
   onClose: () => void;
-  /** The chosen parts, for the order's form: nothing is saved here (#805). */
+  /** The chosen parts, for the record's form: nothing is saved here (#805). */
   onAdd: (added: Array<{ part: PartsListItem; quantity: string }>) => void;
 };
 
@@ -41,14 +43,16 @@ function fmtQty(qty: string): string {
   return n % 1 === 0 ? String(Math.round(n)) : n.toString();
 }
 
-export function MultiAddToPODialog({
+/** Chooses several parts and their quantities for a record that is edited in the large dialog. */
+export function MultiAddPartsDialog({
   workspaceSlug,
+  contextKey,
   existingParts,
   open,
   copy,
   onClose,
   onAdd
-}: MultiAddToPODialogProps) {
+}: MultiAddPartsDialogProps) {
   const [step, setStep] = useState<"select" | "quantities">("select");
   const [selectedParts, setSelectedParts] = useState<PartsListItem[]>([]);
   const [quantities, setQuantities] = useState<Map<string, string>>(new Map());
@@ -123,7 +127,7 @@ export function MultiAddToPODialog({
        */}
       <PartPickerListModal
         workspaceSlug={workspaceSlug}
-        contextKey="add-to-po"
+        contextKey={contextKey}
         alreadyAddedPartIds={existingPartIds}
         open={open}
         copy={pickerCopy}
@@ -135,7 +139,7 @@ export function MultiAddToPODialog({
         ref={qtyDialogRef}
         closeLabel={copy.cancel}
         title={copy.quantitiesTitle}
-        titleId="multi-add-po-qty-title"
+        titleId="multi-add-qty-title"
         widthClassName="w-[min(40rem,calc(100vw-3rem))]"
         onClose={handleQtyDialogClose}
         onCancel={(event) => {
@@ -161,7 +165,7 @@ export function MultiAddToPODialog({
               </thead>
               <tbody>
                 {selectedParts.map((part) => {
-                  const onOrderQty = existingParts.get(part.id);
+                  const existingQty = existingParts.get(part.id);
                   return (
                     <tr key={part.id} className="border-b border-[var(--color-border)]">
                       <td className="px-3 py-2 text-[var(--color-text-secondary)]">
@@ -169,9 +173,9 @@ export function MultiAddToPODialog({
                         {part.description ? (
                           <span className="ml-2 text-[var(--color-text-muted)]">{part.description}</span>
                         ) : null}
-                        {onOrderQty !== undefined ? (
+                        {existingQty !== undefined ? (
                           <span className="ml-2 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">
-                            {copy.alreadyAdded} · {fmtQty(onOrderQty)}
+                            {copy.alreadyAdded} · {fmtQty(existingQty)}
                           </span>
                         ) : null}
                       </td>

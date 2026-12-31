@@ -40,6 +40,9 @@ Two distinct concepts were identified:
     no lookup. `lookup_supplier_item` still answers it through the API and MCP.
   - Amended 2026-12-30 (#805, the owner): there is no item dialog any more. An order's fields, items and costs
     are edited together in one large dialog with one save; the preview takes only in-line edits.
+  - Amended 2026-12-31 (#808, the owner's decision of 2026-12-30): shopping lists the same, saved as a whole by
+    `saveShoppingList`. An item's order counts as something the person saw, so an item put on an order while the
+    dialog was open refuses the save once. Editing an item that is on an order changes the list only, as before.
 - Partial receives are supported: each item tracks `receivedQuantity` independently. Receiving items generates one `InventoryEntry` (type: `RECEIPT`) per item received, choosing a target storage location at receive time.
 - An order can be received in multiple sessions until all items are fully received.
 - Amended 2026-12-16 (#408, the owner's answers to audit questions Q1 and Q2):

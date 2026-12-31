@@ -39,7 +39,6 @@ import { getExchangeRateOperation } from "@/server/purchase-orders/purchaseOrder
 import { StockReservedByBuildError } from "@/server/inventory/stockReservedError";
 import { undoReceipt } from "@/server/purchase-orders/purchaseOrderReceipts";
 import {
-  OrderSaveRefusedError,
   savePurchaseOrder,
   type OrderChanges,
   type OrderSaveRefusal,
@@ -56,6 +55,7 @@ import {
   saveManualExchangeRate
 } from "@/server/currency/exchangeRates";
 import type { ListPage } from "@/server/pagination";
+import { saveRefused, type SaveActionResult } from "@/server/recordSave";
 import { getSupplierOrganizationsForWorkspace, type SupplierSummary } from "@/server/organizations/organizations";
 
 export type PurchaseOrderActionResult<T> =
@@ -245,11 +245,6 @@ export async function updatePurchaseOrderForWorkspace(input: {
   }
 }
 
-export type SaveOrderActionResult =
-  | { ok: true; data: { orderId: string }; submittedAt: number }
-  /** `refusals` names every place that was refused; none when it is about no place, as `concurrent-change-try-again`. */
-  | { ok: false; error: string; refusals: OrderSaveRefusal[]; submittedAt: number };
-
 /**
  * Saves everything changed on an order at once, or nothing: its own fields, items and additional costs
  * (#804). Creates it with them when it names no order.
@@ -266,7 +261,7 @@ export async function savePurchaseOrderForWorkspace(input: {
     | Extract<SavePurchaseOrderInput["order"], { create: unknown }>;
   items?: SavePurchaseOrderInput["items"];
   costs?: SavePurchaseOrderInput["costs"];
-}): Promise<SaveOrderActionResult> {
+}): Promise<SaveActionResult<{ orderId: string }, OrderSaveRefusal["on"]>> {
   try {
     const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
     const { order } = input;
@@ -280,8 +275,7 @@ export async function savePurchaseOrderForWorkspace(input: {
     });
     return { ok: true, data, submittedAt: Date.now() };
   } catch (error) {
-    const refusals = error instanceof OrderSaveRefusedError ? error.refusals : [];
-    return { ok: false, error: toActionErrorCode(error, "internal-error"), refusals, submittedAt: Date.now() };
+    return saveRefused(error, "internal-error");
   }
 }
 

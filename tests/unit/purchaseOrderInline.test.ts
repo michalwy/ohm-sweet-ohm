@@ -3,7 +3,8 @@ import { describe, test } from "node:test";
 
 import { describeOrderProblem } from "@/app/purchase-order-problems";
 import { openOrderForm } from "@/lib/purchaseOrderForm";
-import { canEditInline, placeInlineRefusal, readInlineEdit, type InlinePlace } from "@/lib/purchaseOrderInline";
+import { canEditInline, inlineRefusalPlace, readInlineEdit, type InlinePlace } from "@/lib/purchaseOrderInline";
+import { placeInlineRefusal } from "@/lib/recordEdit";
 import type { OrderSaveRefusal } from "@/server/purchase-orders/purchaseOrderSave";
 
 import { draft, part, states, type Order } from "./purchaseOrderFixtures";
@@ -81,7 +82,7 @@ test("an item's values can be edited until anything arrived, the order's until i
 describe("why it was refused", () => {
   const copy = new Proxy({} as Parameters<typeof describeOrderProblem>[1]["copy"], { get: (_, key) => String(key) });
   const say = (place: InlinePlace, refusal: Pick<OrderSaveRefusal, "code" | "fields">, order: Order = draft) =>
-    describeOrderProblem(placeInlineRefusal({ on: "item", list: "changed", index: 0, ...refusal }, place), {
+    describeOrderProblem(placeInlineRefusal(refusal, inlineRefusalPlace(place)), {
       copy,
       form: openOrderForm(order, "PLN"),
       getErrorMessage: (code) => `page: ${code}`

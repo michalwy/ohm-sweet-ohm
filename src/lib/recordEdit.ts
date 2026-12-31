@@ -1,6 +1,8 @@
 // Isomorphic: what the large dialog that edits a record with its lines keeps of them (#805). The dialog
 // itself is `src/app/record-edit-dialog.tsx`; each record adds its own fields and what a save sends.
 
+import type { SaveRefusal } from "@/server/recordSave";
+
 /** A line in the dialog: one that is saved already, or a new one. Its key stays the same while it is open. */
 export type EditedLine<Stored> = {
   key: string;
@@ -8,6 +10,9 @@ export type EditedLine<Stored> = {
   /** A saved line is only marked, so that it can be kept after all, and a refusal has a place to stand. */
   isRemoved: boolean;
 };
+
+/** The part that a line is, as a picker or the record gives it. */
+export type LinePart = { id: string; catalogNumber: string; manufacturerName: string | null; description: string | null };
 
 /** Why the record cannot be saved, at its place: some fields, a whole line, or the record itself. */
 export type EditProblem = {
@@ -68,4 +73,82 @@ export function rebaseLines<Line extends EditedLine<unknown>>(
       return !line.isRemoved && isEdited(line) ? [{ ...line, stored: null }] : [];
     })
   ];
+}
+
+// --- Texts ---
+
+/** What a save sends for a text that may be empty. */
+export const textOrNull = (text: string) => text.trim() || null;
+
+export function pickTexts<Field extends string>(
+  texts: Partial<Record<Field, string>>,
+  fields: readonly Field[]
+): Partial<Record<Field, string>> {
+  return Object.fromEntries(fields.map((field) => [field, texts[field]])) as Partial<Record<Field, string>>;
+}
+
+/** Whether a refused field still differs from what is stored, and what that is. */
+export type StoredText = { isChanged: boolean; stored: string };
+
+export function compareText(typed: Record<string, string>, stored: Record<string, string>, field: string): StoredText {
+  return {
+    isChanged: (typed[field] ?? "").trim() !== (stored[field] ?? "").trim(),
+    stored: stored[field] ?? ""
+  };
+}
+
+// --- A refused save ---
+
+/** The keys of the lines in the lists that are sent, where a refusal points. */
+export type LinePlaces = Record<"added" | "changed" | "removed", string[]>;
+
+export const noLinePlaces = (): LinePlaces => ({ added: [], changed: [], removed: [] });
+
+/** The refusals of a save at the lines and fields they are about. `places` has the lines of each kind. */
+export function placeRefusals<On extends string>(
+  refusals: SaveRefusal<On>[],
+  places: Partial<Record<On, LinePlaces>>
+): EditProblem[] {
+  return refusals.map(({ on, list, index, fields, code }) => ({
+    line: !list || index === undefined ? null : (places[on]?.[list][index] ?? null),
+    // A line's part is no field: the reason stands for the whole line.
+    fields: list === "removed" ? [] : fields.filter((field) => field !== "partId"),
+    code
+  }));
+}
+
+/** The refusals that still stand once the form took the record's values of now. */
+export function problemsLeft(
+  problems: EditProblem[],
+  { lines, storedText }: { lines: EditedLine<unknown>[]; storedText: (line: string | null, field: string) => StoredText }
+): EditProblem[] {
+  const keys = new Set(lines.map(({ key }) => key));
+  return problems.flatMap((problem) => {
+    if (problem.line !== null && !keys.has(problem.line)) return [];
+    if (problem.code !== "changed-meanwhile" || problem.fields.length === 0) return [problem];
+    // Each with its own value of now.
+    return problem.fields
+      .filter((field) => storedText(problem.line, field).isChanged)
+      .map((field) => ({ ...problem, fields: [field] }));
+  });
+}
+
+// --- One value of a preview ---
+
+/** What a text typed into one value of a record does to it as it is now. */
+export type InlineChange<Input> =
+  | { kind: "unchanged" }
+  | { kind: "refused"; problem: EditProblem }
+  | { kind: "save"; input: Input };
+
+/**
+ * Why the save of one value in a preview was refused. When somebody else changed another value that it hangs
+ * on, such as the quantity of a price, it is about the line and not about this field (`aliases` name it too).
+ */
+export function placeInlineRefusal(
+  { code, fields }: Pick<SaveRefusal<string>, "code" | "fields">,
+  { line, field, aliases = [] }: { line: string | null; field: string; aliases?: string[] }
+): EditProblem {
+  const isHere = [field, ...aliases].some((name) => fields.includes(name));
+  return { line, fields: code === "changed-meanwhile" && !isHere ? [] : [field], code };
 }

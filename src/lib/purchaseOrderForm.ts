@@ -10,15 +10,27 @@ import {
   unitPriceFor
 } from "@/lib/purchaseOrderAmounts";
 import { fromOrderDateFieldValue, toOrderDateFieldValue } from "@/lib/orderDateField";
-import { readPlainDecimal, subtractPlainDecimals, toScaledInteger } from "@/lib/plainDecimal";
-import { changedFields, rebaseLines, type EditedLine, type EditProblem } from "@/lib/recordEdit";
+import { addTypedQuantities, readPlainDecimal, toScaledInteger } from "@/lib/plainDecimal";
+import {
+  changedFields,
+  compareText,
+  noLinePlaces,
+  pickTexts,
+  rebaseLines,
+  textOrNull,
+  type EditedLine,
+  type EditProblem,
+  type LinePart,
+  type LinePlaces,
+  type StoredText
+} from "@/lib/recordEdit";
 import { formatUnitAmount } from "@/lib/unitAmount";
 import type {
   PurchaseOrderAdditionalCost,
   PurchaseOrderDetail,
   PurchaseOrderItem
 } from "@/server/purchase-orders/purchaseOrderMutations";
-import type { OrderSaveRefusal, SavePurchaseOrderInput } from "@/server/purchase-orders/purchaseOrderSave";
+import type { SavePurchaseOrderInput } from "@/server/purchase-orders/purchaseOrderSave";
 
 const ORDER_FIELDS = [
   "supplierId",
@@ -45,11 +57,9 @@ type OrderTexts = Record<OrderField, string>;
 type ItemTexts = Record<ItemField, string>;
 type CostTexts = Record<CostField, string>;
 
-type OrderPart = { id: string; catalogNumber: string; manufacturerName: string | null; description: string | null };
-
 export type ItemLine = EditedLine<PurchaseOrderItem> & {
   /** Null for an item that is no part. */
-  part: OrderPart | null;
+  part: LinePart | null;
   text: ItemTexts;
 };
 export type CostLine = EditedLine<PurchaseOrderAdditionalCost> & { text: CostTexts };
@@ -196,7 +206,7 @@ export function newOrderForm({ primaryCurrency, priceEntryMode, taxRate }: NewOr
 /** Defaults of a new order that became known: they fill every field nobody typed in. */
 export function fillDefaults(form: OrderForm, defaults: Partial<OrderTexts>): OrderForm {
   const untyped = (Object.keys(defaults) as OrderField[]).filter((field) => !form.typed.includes(field));
-  return withOrderTexts({ ...form, opened: { ...form.opened, ...defaults } }, pick(defaults, untyped));
+  return withOrderTexts({ ...form, opened: { ...form.opened, ...defaults } }, pickTexts(defaults, untyped));
 }
 
 /** What a supplier's orders start with; null where the supplier does not say. */
@@ -303,20 +313,18 @@ const NO_ITEM_TEXTS: ItemTexts = {
 };
 
 /** A new item at the end: a part, or an item that is none. Its own tax rate stays empty: the order's counts. */
-export function addItem(form: OrderForm, part: OrderPart | null, quantity = "1"): { form: OrderForm; key: string } {
+export function addItem(form: OrderForm, part: LinePart | null, quantity = "1"): { form: OrderForm; key: string } {
   const key = `new-${form.newLines + 1}`;
   const line: ItemLine = { key, stored: null, isRemoved: false, part, text: { ...NO_ITEM_TEXTS, quantity } };
   return { form: { ...form, items: [...form.items, line], newLines: form.newLines + 1 }, key };
 }
 
 /** Several parts at once: one that is on the order already gets more of it, as before #805. */
-export function addParts(form: OrderForm, added: Array<{ part: OrderPart; quantity: string }>): OrderForm {
+export function addParts(form: OrderForm, added: Array<{ part: LinePart; quantity: string }>): OrderForm {
   return added.reduce((current, { part, quantity }) => {
     const line = current.items.find((item) => item.part?.id === part.id && !item.isRemoved);
-    const more = readPlainDecimal(quantity);
-    const before = line && readPlainDecimal(line.text.quantity);
-    if (!line || !more || !before) return addItem(current, part, quantity).form;
-    return setItemField(current, line.key, "quantity", subtractPlainDecimals(before, `-${more}`));
+    const sum = line && addTypedQuantities(line.text.quantity, quantity);
+    return line && sum ? setItemField(current, line.key, "quantity", sum) : addItem(current, part, quantity).form;
   }, form);
 }
 
@@ -447,7 +455,6 @@ export function orderFormTotals(form: OrderForm): OrderFormTotals {
 
 // --- What a save sends ---
 
-type LinePlaces = Record<"added" | "changed" | "removed", string[]>;
 /** The keys of the lines in the lists that are sent, where a refusal points. */
 type SentPlaces = { item: LinePlaces; cost: LinePlaces };
 
@@ -460,14 +467,9 @@ export type ReadOrderForm = {
   problems: EditProblem[];
 };
 
-const orNull = (text: string) => text.trim() || null;
-
 export function readOrderForm(form: OrderForm): ReadOrderForm {
   const problems: EditProblem[] = [];
-  const places: SentPlaces = {
-    item: { added: [], changed: [], removed: [] },
-    cost: { added: [], changed: [], removed: [] }
-  };
+  const places: SentPlaces = { item: noLinePlaces(), cost: noLinePlaces() };
   const orderChanged = changedFields(NEW_ORDER_FIELDS, form.text, form.opened);
   const { order, refused } = form.stored ? readOrderChange(form, form.stored) : readNewOrder(form);
   problems.push(...refused);
@@ -530,13 +532,13 @@ function readNewOrder({ text, opened }: OrderForm): ReadOrder {
   const create: NewOrder["create"] = {
     supplierId: text.supplierId,
     // The next free number as it was shown is given again by the save: another order may have it by then.
-    orderNumber: text.orderNumber.trim() === opened.orderNumber ? null : orNull(text.orderNumber),
-    supplierOrderNumber: orNull(text.supplierOrderNumber),
-    platform: orNull(text.platform),
-    currency: orNull(text.currency),
-    taxRate: orNull(text.taxRate),
+    orderNumber: text.orderNumber.trim() === opened.orderNumber ? null : textOrNull(text.orderNumber),
+    supplierOrderNumber: textOrNull(text.supplierOrderNumber),
+    platform: textOrNull(text.platform),
+    currency: textOrNull(text.currency),
+    taxRate: textOrNull(text.taxRate),
     priceEntryMode: text.priceEntryMode === "gross" ? "gross" : "net",
-    notes: orNull(text.notes)
+    notes: textOrNull(text.notes)
   };
   return { order: { create }, refused };
 }
@@ -561,7 +563,7 @@ function readOrderFields(form: OrderForm, changed: Array<(typeof ORDER_FIELDS)[n
       set.orderedAt = fromOrderDateFieldValue(text.orderedAt);
       if (!set.orderedAt) refuse(field, "order-date-required");
     } else {
-      set[field] = orNull(text[field]);
+      set[field] = textOrNull(text[field]);
       if (field === "taxRate" && effectiveTaxRate(text.taxRate, null) === null) refuse(field, "invalid-tax-rate");
     }
   }
@@ -576,10 +578,10 @@ function readItemFields(form: OrderForm, line: ItemLine, changed: readonly ItemF
   const refuse = (field: ItemField, code: string) => refused.push({ line: line.key, fields: [field], code });
   const texts: Pick<ItemSet, "description" | "supplierSku" | "taxRate" | "notes" | "quantity"> = {};
   for (const field of ["supplierSku", "taxRate", "notes"] as const) {
-    if (changed.includes(field)) texts[field] = orNull(text[field]);
+    if (changed.includes(field)) texts[field] = textOrNull(text[field]);
   }
   if (!line.part && changed.includes("description")) {
-    texts.description = orNull(text.description);
+    texts.description = textOrNull(text.description);
     if (!texts.description) refuse("description", "missing-required-fields");
   }
   if (changed.includes("quantity")) {
@@ -608,7 +610,7 @@ function readCostFields(form: OrderForm, line: CostLine, changed: readonly CostF
     if (!set.label) refuse("label", "missing-required-fields");
   }
   if (changed.includes("taxRate")) {
-    set.taxRate = orNull(text.taxRate);
+    set.taxRate = textOrNull(text.taxRate);
     if (effectiveTaxRate(text.taxRate, null) === null) refuse("taxRate", "invalid-tax-rate");
   }
   if (changed.includes("amount") || changed.includes("currency")) {
@@ -650,16 +652,6 @@ function seenCost({ label, amount, grossAmount, taxRate, entered }: PurchaseOrde
 
 // --- A refused save ---
 
-/** The refusals of a save at the lines and fields they are about. */
-export function placeRefusals(refusals: OrderSaveRefusal[], places: SentPlaces): EditProblem[] {
-  return refusals.map(({ on, list, index, fields, code }) => ({
-    line: on === "order" || !list || index === undefined ? null : (places[on][list][index] ?? null),
-    // A line's part is no field: the reason stands for the whole line.
-    fields: list === "removed" ? [] : fields.filter((field) => field !== "partId"),
-    code
-  }));
-}
-
 /**
  * What was typed, on the order as it is now: after a refusal because somebody else changed it. A field that
  * was typed in stays as typed; every other one takes the order's value of now.
@@ -674,14 +666,14 @@ export function rebaseOrderForm(form: OrderForm, order: PurchaseOrderDetail): Or
 
   return {
     ...now,
-    text: { ...now.text, ...pick(form.text, orderChanged) },
+    text: { ...now.text, ...pickTexts(form.text, orderChanged) },
     supplierName: orderChanged.includes("supplierId") ? form.supplierName : now.supplierName,
     items: rebaseLines(form.items, now.items, {
       isEdited: (line) => itemChanged(line).length > 0,
       merge: (typed, line) => {
         const changed = itemChanged(typed);
         const kept = changed.some(isPriceField) ? [...changed, ...PRICE_FIELDS] : changed;
-        return { ...line, text: { ...line.text, ...pick(typed.text, kept) } };
+        return { ...line, text: { ...line.text, ...pickTexts(typed.text, kept) } };
       }
     }),
     costs: rebaseLines(form.costs, now.costs, {
@@ -689,26 +681,19 @@ export function rebaseOrderForm(form: OrderForm, order: PurchaseOrderDetail): Or
       merge: (typed, line) => {
         const changed = costChanged(typed);
         const kept = AMOUNT_FIELDS.some((field) => changed.includes(field)) ? [...changed, ...AMOUNT_FIELDS] : changed;
-        return { ...line, text: { ...line.text, ...pick(typed.text, kept) } };
+        return { ...line, text: { ...line.text, ...pickTexts(typed.text, kept) } };
       }
     }),
     newLines: form.newLines
   };
 }
 
-/** Whether a refused field still differs from what is stored, and what that is. */
-export function storedText(form: OrderForm, line: string | null, field: string): { isChanged: boolean; stored: string } {
-  const read = (typed: Record<string, string>, stored: Record<string, string>) => ({
-    isChanged: (typed[field] ?? "").trim() !== (stored[field] ?? "").trim(),
-    stored: stored[field] ?? ""
-  });
-  if (line === null) return read(form.text, form.opened);
+/** What is stored now where a field was refused. */
+export function storedText(form: OrderForm, line: string | null, field: string): StoredText {
+  if (line === null) return compareText(form.text, form.opened, field);
+  const isNew = { isChanged: true, stored: "" };
   const item = form.items.find(({ key }) => key === line);
-  if (item) return item.stored ? read(item.text, openedItem(form, item.stored)) : { isChanged: true, stored: "" };
+  if (item) return item.stored ? compareText(item.text, openedItem(form, item.stored), field) : isNew;
   const cost = form.costs.find(({ key }) => key === line);
-  return cost?.stored ? read(cost.text, costTexts(form, cost.stored)) : { isChanged: true, stored: "" };
-}
-
-function pick<Field extends string>(texts: Partial<Record<Field, string>>, fields: readonly Field[]): Partial<Record<Field, string>> {
-  return Object.fromEntries(fields.map((field) => [field, texts[field]])) as Partial<Record<Field, string>>;
+  return cost?.stored ? compareText(cost.text, costTexts(form, cost.stored), field) : isNew;
 }

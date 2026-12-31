@@ -14,16 +14,36 @@ Shopping list items can also be added directly from a Design's **Shortage analys
 ### Creating And Managing Lists
 
 1. Open **Shopping Lists** from the sidebar.
-2. Click **New list**, enter a name and optional notes, and save.
-3. Click a list row to open the [details panel](index.md#the-details-panel) under the list. Use **Edit**, in the row or in the panel, to rename a list or update its notes, and **Delete** in the **⋯** menu of either to remove it.
+2. Click **New list**. A large window opens with nothing in it: give the list a name and, if you like, a
+   description, add its parts, and click **Save list**. The list and its items are created together, and the
+   new list opens in the [details panel](index.md#the-details-panel). A list can also be saved with no items.
+3. Click a list row to open its details panel. It has two tabs: **Items**, what is on the list with its
+   [estimated cost](#estimated-cost), and **Details**, the whole description, and when and by whom the list was made.
+4. **Edit**, in the row or in the panel, opens the same large window with the list in it. **Delete** in the
+   **⋯** menu of either removes the list.
 
-### Adding Items To A List
+### Editing A List
 
-1. Click a list row to open the [details panel](index.md#the-details-panel) under the list. It has two tabs:
-   **Items**, what is on the list with its [estimated cost](#estimated-cost), and **Details**, the whole
-   description, and when and by whom the list was made.
-2. On **Items**, click **Add item**, search for a part by catalog number or description, set a quantity, and save.
-3. Items show an **On order** badge when they have been included in a purchase order. The badge shows the order number (e.g. **On order: #PO-2026-001**) when available, or the supplier name as a fallback.
+The window holds the whole list: its name and description at the top, its items as a table with a field in
+every cell, and the estimated total at the bottom. It works like the window of an order; see
+[Editing An Order](#editing-an-order) for moving with the keyboard, removing with **Keep**, saving everything or
+nothing, and what happens when somebody else changed the list meanwhile.
+
+- **Add a part** by typing its catalog number or description in the field above the items and choosing it. It
+  becomes a new row; enter its quantity and optionally a description. A part that is not
+  [divisible](parts.md) takes a whole quantity.
+- **Estimates** are worked out when the list is saved. Until then a changed or new row says **once saved**, and
+  the total says that it will follow.
+- **An item on an order** has the badge **On order** with the order's number (e.g. **On order: #PO-2026-001**), or
+  the supplier's name where the order has no number. Changing or removing such an item changes the list only, never
+  the order.
+- **When an item was put on an order while the window was open**, nothing is saved at first: the window says on
+  which order the item is now and keeps what you typed. Saving again saves it, on the list only.
+
+**One value at a time**, in the details panel: an item's quantity and description on **Items**, and the list's
+description on **Details**, can be typed over where they stand, as [on an order](#editing-a-single-value). The estimate
+follows at once. Adding and removing items is done in the window. Ticking items and
+[Convert to order](#converting-items-to-a-purchase-order) stay in the panel.
 
 An item whose part is not recommended for new designs, in its last time buy or obsolete shows the part's
 [lifecycle status](parts.md#lifecycle-status) beside it, as it is now. The mark blocks nothing: the part
@@ -32,15 +52,15 @@ can still be listed, and converted to an order. Through the API and MCP each ite
 
 ### Adding Multiple Items At Once
 
-Click **Add multiple items** (next to **Add item** on the **Items** tab) to open the part picker wizard. This is a two-step flow:
+While you edit a list, click **Add multiple items** above its items to open the part picker wizard. This is a two-step flow:
 
 **Step 1 — Select parts.** A full-featured parts list opens in a dialog. You can search, filter by category or manufacturer, sort and resize columns, and configure which columns are visible — the same way as the main parts list. Column layout is saved independently per context (so the shopping list picker and the purchase order picker each remember their own column configuration). Parts already on the list are shown with an **Already on list** badge; you may still select them (the quantity will be merged). Select parts using the checkbox column, then click **Set quantities**.
 
-**Step 2 — Set quantities.** Each selected part appears in a table with a quantity input (default: 1). Parts already on the list are flagged. Click **Add item(s)** to commit.
+**Step 2 — Set quantities.** Each selected part appears in a table with a quantity input (default: 1). Parts already on the list are flagged. Click **Add item(s)** to put them into the list's table. They are saved with the list.
 
 - **Back** returns to step 1 with your selection and any quantities you already entered preserved.
 - If a selected part is already on the list, its existing quantity is incremented rather than creating a duplicate line. A line already put on an order is left as it is: the part gets a new line, which counts as **Planned**.
-- The add is all or nothing: if one part cannot be added, none is. A part named twice (for example by an assistant or an API client) ends as one line holding the sum, and two adds sent at the same moment each add their quantity. **Low Stock**'s and a shortage's **Add to shopping list** work the same way.
+- Through the API and MCP the add is all or nothing: if one part cannot be added, none is. A part named twice ends as one line holding the sum, and two adds sent at the same moment each add their quantity. **Low Stock**'s and a shortage's **Add to shopping list** work the same way.
 
 ### Restocking Parts Below Their Minimum
 

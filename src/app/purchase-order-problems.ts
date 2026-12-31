@@ -31,12 +31,10 @@ export function describeOrderProblem(
   {
     copy,
     form,
-    isCost = false,
     getErrorMessage
   }: {
     copy: PurchaseOrderProblemCopy;
     form: OrderForm | null;
-    isCost?: boolean;
     /** The page's words for an error that is not about a field here. */
     getErrorMessage: (code: string) => string;
   }
@@ -47,7 +45,7 @@ export function describeOrderProblem(
     case "supplier-not-found":
       return copy.supplierGone;
     case "missing-required-fields":
-      return isCost ? copy.labelRequired : field === "quantity" ? copy.quantityRequired : copy.descriptionRequired;
+      return field === "label" ? copy.labelRequired : field === "quantity" ? copy.quantityRequired : copy.descriptionRequired;
     case "invalid-quantity":
       return copy.quantityRequired;
     case "invalid-tax-rate":
@@ -87,16 +85,4 @@ function describeChange(form: OrderForm, line: string | null, field: string): st
   const value =
     field === "supplierId" ? (form.stored?.supplierName ?? stored) : field === "orderedAt" ? stored.replace("T", " ") : stored;
   return recordEditCopy.changedMeanwhile.replace("{value}", () => value || recordEditCopy.emptyValue);
-}
-
-/** The refusals that still stand once the form took the order's values of now. */
-export function problemsLeft(form: OrderForm, problems: EditProblem[]): EditProblem[] {
-  return problems.flatMap((problem) => {
-    if (problem.line !== null && ![...form.items, ...form.costs].some(({ key }) => key === problem.line)) return [];
-    if (problem.code !== "changed-meanwhile" || problem.fields.length === 0) return [problem];
-    // Each with its own value of now.
-    return problem.fields
-      .filter((field) => storedText(form, problem.line, field).isChanged)
-      .map((field) => ({ ...problem, fields: [field] }));
-  });
 }

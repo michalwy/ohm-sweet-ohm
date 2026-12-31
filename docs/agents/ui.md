@@ -145,11 +145,12 @@ answers with the reason of a refusal or null.
 - Where the same place shows one record after another, the content needs a `key` with the record's id.
 
 What a value sends belongs to the record: for orders `src/lib/purchaseOrderInline.ts` and
-`use-purchase-order-inline-save.ts`, which save through the same call as the large dialog, one value at a time.
+`use-purchase-order-inline-save.ts`, for shopping lists `shoppingListForm.ts` and `use-shopping-list-inline-save.ts`.
+Both go through `useInlineSave` (`src/app/use-inline-save.ts`) and the same call as the large dialog, one value at a time.
 
 ## A record with its lines
 
-The large dialog is shared code; purchase orders are the first to use it (#805). **A record adds its fields and
+The large dialog is shared code, used by purchase orders (#805) and shopping lists (#808). **A record adds its fields and
 its rules, never a frame of its own**: extend the shared files when one is missing something.
 
 - **`src/app/record-edit-dialog.tsx`**: `RecordEditDialog` is the frame. The header fields and the footer stay,
@@ -161,9 +162,17 @@ its rules, never a frame of its own**: extend the shared files when one is missi
   a heading that stays), `LineEditRow` a line, `LineTextCell`, `LineSelectCell` and `LineNameCell` its cells.
   Enter goes to the same field one row down and from the last row to `data-line-add`; a saved line that is taken
   out stays struck through with **Keep**; the reasons of a refusal stand under the line and mark their fields.
+  `LinePartCell` and `LineInfoCell` are the cells that are only shown.
+- **`src/app/use-record-edit.ts`**: `useRecordEdit` is the life of the form: it reads the record, opens the form,
+  saves it, places what was refused, and puts the form on the record as it is now after a `changed-meanwhile`. A
+  record passes its `RecordRules`; it writes no effect and no mutation of its own.
+- **`src/app/multi-add-parts-dialog.tsx`**: choosing several parts at once; each record keeps its columns apart.
 - **`src/app/record-edit-copy.ts`**: the words that are the same for every record.
 - **`src/lib/recordEdit.ts`**: what a line and a problem are, and how what was typed is put on the record as it
-  is now after somebody else changed it (`rebaseLines`).
+  is now after somebody else changed it (`rebaseLines`), and where a refusal belongs on the page (`placeRefusals`,
+  `placeInlineRefusal`).
+- **`src/server/recordSave.ts`**: the same for the server: the shape of a refused place, gathering all of them,
+  `staleFields` for what somebody else changed, and the answer an action gives.
 
 **A new record is the same dialog, empty** (#806), created with its lines in one save. The defaults it starts
 with are no unsaved changes, and one that comes later (a chosen supplier's) fills only what nobody typed in.
@@ -176,6 +185,10 @@ The record's own part, for orders:
 - **`src/app/purchase-order-dialog.tsx`** lays the fields out; `purchase-order-problems.ts` puts a refusal into words.
 - The save takes all changes in one call or none, each beside what was seen, and names every refused place
   (`savePurchaseOrder`, ADR 0015, #804). Another record needs a save of this kind first.
+
+For shopping lists the same files are `shoppingListForm.ts`, `shopping-list-dialog.tsx`, `shopping-list-problems.ts` and
+`saveShoppingList` (#808). What the server works out and the browser cannot, such as a line's estimate, is shown only
+while the line is as it was saved.
 
 ## Never `autoFocus` inside a dialog
 

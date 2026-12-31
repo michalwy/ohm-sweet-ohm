@@ -52,6 +52,12 @@ export function subtractPlainDecimals(minuend: string, subtrahend: string): stri
   return difference < 0n ? `-${text}` : text;
 }
 
+/** Two typed quantities together, or null when one of them cannot be read. */
+export function addTypedQuantities(typed: string, more: string): string | null {
+  const [a, b] = [readPlainDecimal(typed), readPlainDecimal(more)];
+  return a === null || b === null ? null : subtractPlainDecimals(a, subtractPlainDecimals("0", b));
+}
+
 export type ScaledInteger = { digits: bigint; scale: number };
 
 /** A plain decimal as a whole number and how many of its digits are decimals, for exact sums and products. */

@@ -5,6 +5,7 @@ import { createContext, useContext, type KeyboardEvent, type ReactNode } from "r
 import { Tooltip } from "@/app/floating";
 import { EmptyCell } from "@/app/list-table-cell";
 import { recordEditCopy } from "@/app/record-edit-copy";
+import type { LinePart } from "@/lib/recordEdit";
 
 // A record's lines with their fields in the cells, for `record-edit-dialog.tsx` (#805): a bar with the
 // number of lines and what adds one, a heading that stays in sight, and rows that say themselves why they
@@ -277,4 +278,31 @@ export function LineSelectCell({
 /** A cell that only says something: which part the line is. */
 export function LineNameCell({ children }: { children: ReactNode }) {
   return <td className="max-w-96 px-2 py-1 align-top">{children}</td>;
+}
+
+/** A cell with what the application works out of the line, in line with its fields. */
+export function LineInfoCell({ align, children }: { align?: "right"; children: ReactNode }) {
+  return (
+    <td className={`px-2 py-2.5 align-top text-[var(--color-text-secondary)] ${align === "right" ? "text-right" : ""}`}>
+      {children}
+    </td>
+  );
+}
+
+/** Which part the line is, on one line. */
+export function LinePartCell({ part, children }: { part: LinePart; children?: ReactNode }) {
+  return (
+    <LineNameCell>
+      <p
+        className="truncate py-1.5"
+        title={[part.catalogNumber, part.manufacturerName, part.description].filter(Boolean).join(" · ")}
+      >
+        <span className="font-medium text-[var(--color-text-primary)]">{part.catalogNumber}</span>
+        <span className="text-[var(--color-text-muted)]">
+          {[" ", part.manufacturerName, part.description && ` · ${part.description}`].filter(Boolean).join("")}
+        </span>
+      </p>
+      {children}
+    </LineNameCell>
+  );
 }
