@@ -101,6 +101,7 @@ export function LineEditRow({
   removeLabel,
   onKeep,
   onRemove,
+  details,
   children
 }: {
   /** The line's key. */
@@ -117,6 +118,8 @@ export function LineEditRow({
   removeLabel: string;
   onKeep: () => void;
   onRemove: () => void;
+  /** What a line has too much of for a cell, under it while a `LineOpenCell` has it open. */
+  details?: ReactNode;
   /** The cells, one for each column. */
   children: ReactNode;
 }) {
@@ -172,6 +175,13 @@ export function LineEditRow({
                 {text}
               </p>
             ))}
+          </td>
+        </tr>
+      ) : null}
+      {details && !isRemoved ? (
+        <tr>
+          <td className="p-0" colSpan={columnCount + 1}>
+            <div className="border-y border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-5 py-3">{details}</div>
           </td>
         </tr>
       ) : null}
@@ -270,6 +280,48 @@ export function LineSelectCell({
             </option>
           ))}
         </select>
+      )}
+    </td>
+  );
+}
+
+/** A cell that opens the line's `details` and says in short what is in them. */
+export function LineOpenCell({
+  field,
+  label,
+  isOpen,
+  onToggle,
+  children
+}: {
+  field: string;
+  label: string;
+  isOpen: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  const { isReadOnly, attributes } = useLineField(field, label);
+  return (
+    <td className="px-2 py-1 align-top">
+      {isReadOnly ? (
+        <div className="min-h-8 py-1.5 text-[var(--color-text-secondary)]">{children}</div>
+      ) : (
+        <button
+          {...attributes}
+          aria-expanded={isOpen}
+          className={`${attributes.className} flex items-start justify-between gap-2 text-left`}
+          type="button"
+          onClick={onToggle}
+        >
+          <span className="min-w-0">{children}</span>
+          <svg
+            aria-hidden="true"
+            className={`mt-0.5 h-4 w-4 shrink-0 text-[var(--color-text-muted)] transition ${isOpen ? "rotate-180" : ""}`}
+            fill="none"
+            viewBox="0 0 20 20"
+          >
+            <path d="m5.5 7.5 4.5 4.5 4.5-4.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+          </svg>
+        </button>
       )}
     </td>
   );

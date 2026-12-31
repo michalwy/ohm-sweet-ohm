@@ -36,8 +36,9 @@ On creation:
 
 ### Editing a Design
 
-Click **Edit** on a design, in its row or in its details panel, to change its name and description. The output part catalog
-number is shown but cannot be changed after creation.
+Click **Edit** in a design's row, or **Edit design** in its details panel, to change its name and description. The output
+part catalog number is shown but cannot be changed after creation. Its bill of materials has a
+[window of its own](#editing-a-bill-of-materials).
 
 ### Viewing Design Details
 
@@ -55,7 +56,8 @@ changes it for both. A design opens on its latest revision.
 
 - Each revision has a revision number (v1, v2, …) and optional notes.
 - To add a new revision, click **Add revision** and optionally enter notes.
-- To edit revision notes, click the edit icon next to a revision.
+- To edit a revision's notes, click the edit icon next to it: they are edited together with its
+  [bill of materials](#editing-a-bill-of-materials).
 - Revision numbers are assigned automatically and cannot be changed.
 - Click a revision row to select it for the **BOM** and **Shortage** tabs; the selected one is highlighted.
 
@@ -68,6 +70,29 @@ inventory while specific components can still be pinned to one exact part.
 
 Choose a revision on the **BOM** tab of the details panel to see its line items. Each line item shows its
 designators, quantity, spec, and the number of inventory parts that currently match.
+
+### Editing a Bill of Materials
+
+Click **Edit BOM** in the details panel. The revision chosen on the **BOM** tab opens in one large window: its notes at
+the top, its lines as a table with a field in every cell. The edit icon next to a revision on the **Revisions** tab opens
+the same window for that revision. The window works like that of an order; see
+[Editing An Order](purchasing.md#editing-an-order) for moving with the keyboard, removing with **Keep**, saving
+everything or nothing, and what happens when somebody else changed the BOM meanwhile.
+
+- **Add line** adds a row at the end. Enter its [designators](#designators-and-quantity) and, when one takes more or less
+  than a piece, the quantity per designator. **Quantity** follows what you type.
+- **Matched by** says in short what the line takes. Click it to open the line: below it you
+  [pin a part](#pinning-an-exact-part), or choose a category and add [attribute matchers](#attribute-matchers), and
+  beside them you see [the parts that match](#live-match-preview). Click it again to close the line; opening another line
+  closes it too.
+- **Matches** is the number of parts that match. For a line you changed it follows what you type.
+- Choosing another category removes the line's matchers, because they compare attributes of the category. A matcher
+  without an attribute is not saved; one without a value has to get one or be removed.
+- **Save BOM** saves the notes and all lines at once. When one line cannot be saved, such as one that names a designator
+  twice or takes half of a part that is not divisible, nothing is saved and the reason stands under that line.
+
+What a line is matched by counts as one value: when somebody else changed any of it while you were changing it too, the
+window shows what it is now, and saving again puts yours in its place.
 
 ### Designators and Quantity
 
@@ -126,9 +151,10 @@ and builds work as before. Through the API and MCP the pinned part carries `life
 
 ### Live Match Preview
 
-While editing a line item, a preview lists the inventory parts that satisfy the current
-spec, so you can confirm the spec resolves to the parts you expect before saving. The BOM
-table also shows a live match count per line item.
+While a line is open in the [window that edits the BOM](#editing-a-bill-of-materials), the inventory parts that satisfy
+what you have entered are listed beside it, so you can confirm that the line takes the parts you expect before
+saving. A value that cannot be read, such as a unit that does not fit, is named there at once. The BOM
+table also shows the match count of each line item.
 
 > Building and allocating concrete parts to designators is handled by the build flow.
 > See [Builds](builds.md) to turn a revision's bill of materials into a production run.

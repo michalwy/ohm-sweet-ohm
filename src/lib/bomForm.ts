@@ -1,0 +1,398 @@
+// Isomorphic: what the large BOM dialog (#809) holds of a revision and its lines, what counts as changed, and
+// what it sends to the save of a whole BOM. No React and no server code here.
+
+import { MATCHER_OPERATOR_SYMBOLS, MATCHER_OPERATORS_BY_TYPE, type MatcherOperator } from "@/lib/bomMatcherOperators";
+import { parseDesignatorRange } from "@/lib/designators";
+import { readPlainDecimal } from "@/lib/plainDecimal";
+import {
+  changedFields,
+  compareText,
+  noLinePlaces,
+  pickTexts,
+  placeRefusals,
+  rebaseLines,
+  textOrNull,
+  type EditedLine,
+  type EditProblem,
+  type LinePlaces,
+  type StoredText
+} from "@/lib/recordEdit";
+import type { BomLineItemSummary } from "@/server/designs/bomLineItems";
+import type { BomSaveRefusal, BomSpecInput, SaveBomInput, SeenBomLine } from "@/server/designs/bomSave";
+import type { DesignRevisionSummary } from "@/server/designs/designs";
+import type { AttributeListItem } from "@/server/parts/attributeMutations";
+
+const LINE_FIELDS = ["designators", "quantityPerDesignator", "notes"] as const;
+export type BomLineField = (typeof LINE_FIELDS)[number];
+/** What a line is matched by, as one field: its parts only mean something together. */
+export const SPEC = "spec";
+
+type LineTexts = Record<BomLineField, string>;
+
+export type BomMatcherRow = {
+  key: string;
+  /** Empty until one is chosen: such a row is not sent. */
+  attributeId: string;
+  attributeName: string;
+  operator: MatcherOperator;
+  value: string;
+};
+
+export type BomSpec = {
+  category: { id: string; name: string } | null;
+  pinnedPart: BomLineItemSummary["pinnedPart"];
+  /** Kept while a part is pinned, though they do not count then. */
+  matchers: BomMatcherRow[];
+};
+
+export type BomLine = EditedLine<BomLineItemSummary> & { text: LineTexts; spec: BomSpec };
+
+/** A revision with its lines, as the dialog reads it. */
+export type BomRecord = {
+  revision: Pick<DesignRevisionSummary, "id" | "notes">;
+  lines: BomLineItemSummary[];
+};
+
+export type BomForm = {
+  /** As it was read. A BOM belongs to a revision that is there, so only a form that nobody read has none. */
+  stored: BomRecord | null;
+  notes: string;
+  lines: BomLine[];
+  /** How many new lines were made, for their keys. */
+  newLines: number;
+};
+
+type SaveLines = Required<NonNullable<SaveBomInput["lines"]>>;
+
+const lineTexts = (line: BomLineItemSummary): LineTexts => ({
+  designators: line.designators,
+  quantityPerDesignator: line.quantityPerDesignator,
+  notes: line.notes ?? ""
+});
+
+/** What a saved line is matched by. */
+export const openLineSpec = ({ category, pinnedPart, matchers }: BomLineItemSummary): BomSpec => ({
+  category,
+  pinnedPart,
+  matchers: matchers.map(({ id, attributeId, attributeName, operator, displayValue }) => ({
+    key: id,
+    attributeId,
+    attributeName,
+    operator,
+    value: displayValue ?? ""
+  }))
+});
+
+export function openBomForm(stored: BomRecord): BomForm {
+  return {
+    stored,
+    notes: stored.revision.notes ?? "",
+    lines: stored.lines.map((line) => ({
+      key: line.id,
+      stored: line,
+      isRemoved: false,
+      text: lineTexts(line),
+      spec: openLineSpec(line)
+    })),
+    newLines: 0
+  };
+}
+
+// --- Typing ---
+
+export function setLineField(form: BomForm, key: string, field: BomLineField, value: string): BomForm {
+  return {
+    ...form,
+    lines: form.lines.map((line) => (line.key === key ? { ...line, text: { ...line.text, [field]: value } } : line))
+  };
+}
+
+export function setLineSpec(form: BomForm, key: string, spec: BomSpec): BomForm {
+  return { ...form, lines: form.lines.map((line) => (line.key === key ? { ...line, spec } : line)) };
+}
+
+export function addBomLine(form: BomForm): { form: BomForm; key: string } {
+  const key = `new-${form.newLines + 1}`;
+  const line: BomLine = {
+    key,
+    stored: null,
+    isRemoved: false,
+    text: { designators: "", quantityPerDesignator: "1", notes: "" },
+    spec: { category: null, pinnedPart: null, matchers: [] }
+  };
+  return { form: { ...form, lines: [...form.lines, line], newLines: form.newLines + 1 }, key };
+}
+
+/** Matchers compare attributes of the category, so another category starts without any. */
+export function setSpecCategory(spec: BomSpec, category: BomSpec["category"]): BomSpec {
+  return category?.id === spec.category?.id ? spec : { ...spec, category, matchers: [] };
+}
+
+export function addMatcher(spec: BomSpec): BomSpec {
+  const taken = new Set(spec.matchers.map(({ key }) => key));
+  let number = spec.matchers.length + 1;
+  while (taken.has(`new-${number}`)) number += 1;
+  const row: BomMatcherRow = { key: `new-${number}`, attributeId: "", attributeName: "", operator: "EQ", value: "" };
+  return { ...spec, matchers: [...spec.matchers, row] };
+}
+
+export function setMatcher(
+  spec: BomSpec,
+  key: string,
+  change: Partial<Pick<BomMatcherRow, "operator" | "value">>
+): BomSpec {
+  return { ...spec, matchers: spec.matchers.map((row) => (row.key === key ? { ...row, ...change } : row)) };
+}
+
+/** Another attribute takes other values, and perhaps not the operator. */
+export function setMatcherAttribute(
+  spec: BomSpec,
+  key: string,
+  attribute: Pick<AttributeListItem, "id" | "name" | "type"> | null
+): BomSpec {
+  const operators = attribute ? MATCHER_OPERATORS_BY_TYPE[attribute.type] : [];
+  return {
+    ...spec,
+    matchers: spec.matchers.map((row) => {
+      if (row.key !== key || row.attributeId === (attribute?.id ?? "")) return row;
+      return {
+        key,
+        attributeId: attribute?.id ?? "",
+        attributeName: attribute?.name ?? "",
+        operator: operators.includes(row.operator) ? row.operator : "EQ",
+        value: ""
+      };
+    })
+  };
+}
+
+export function removeMatcher(spec: BomSpec, key: string): BomSpec {
+  return { ...spec, matchers: spec.matchers.filter((row) => row.key !== key) };
+}
+
+// --- What a line says of itself ---
+
+/** How many designators a text names, or null when it cannot be read. */
+export function countDesignators(text: string): number | null {
+  try {
+    return parseDesignatorRange(text).quantity;
+  } catch {
+    return null;
+  }
+}
+
+const readPositive = (typed: string) => {
+  const amount = Number(readPlainDecimal(typed) ?? 0);
+  return amount > 0 ? amount : null;
+};
+
+/** How much of its part a line takes for one unit built, or null while something of it cannot be read. */
+export function quantityPerUnit({ text }: Pick<BomLine, "text">): number | null {
+  const count = countDesignators(text.designators);
+  const each = readPositive(text.quantityPerDesignator);
+  return count && each ? Math.round(count * each * 1e9) / 1e9 : null;
+}
+
+/** What a line is matched by, in words; empty when by nothing. */
+export function describeSpec({ category, pinnedPart, matchers }: BomSpec): string {
+  if (pinnedPart) return pinnedPart.catalogNumber;
+  return [
+    ...(category ? [category.name] : []),
+    ...matchers
+      .filter((row) => row.attributeId)
+      .map((row) => `${row.attributeName} ${MATCHER_OPERATOR_SYMBOLS[row.operator]} ${row.value}`)
+  ].join(", ");
+}
+
+/** The matchers that are filled in, which is what the preview of matching parts goes by. */
+export function readySpec({ category, pinnedPart, matchers }: BomSpec): BomSpecInput {
+  return {
+    categoryId: category?.id ?? null,
+    pinnedPartId: pinnedPart?.id ?? null,
+    matchers: matchers
+      .filter((row) => row.attributeId && row.value.trim())
+      .map(({ attributeId, operator, value }) => ({ attributeId, operator, rawValue: value.trim() }))
+  };
+}
+
+export const isSpecEmpty = ({ categoryId, pinnedPartId, matchers }: BomSpecInput) =>
+  !categoryId && !pinnedPartId && matchers.length === 0;
+
+// --- What a save sends ---
+
+export type ReadBomForm = {
+  /** How many changes are not saved: the notes are one, and so is each line. */
+  count: number;
+  input: { revision: SaveBomInput["revision"]; lines: SaveLines };
+  /** The keys of the lines in the lists that are sent, where a refusal points. */
+  places: { line: LinePlaces };
+  /** What the save would refuse anyway. The input is sent only without any. */
+  problems: EditProblem[];
+};
+
+/** As one text, whatever order the matchers are in. A row without an attribute says nothing yet. */
+const specText = ({ category, pinnedPart, matchers }: BomSpec) =>
+  JSON.stringify([
+    category?.id ?? null,
+    pinnedPart?.id ?? null,
+    matchers
+      .filter((row) => row.attributeId)
+      .map((row) => JSON.stringify([row.attributeId, row.operator, row.value.trim()]))
+      .sort()
+  ]);
+
+const isSpecChanged = (line: BomLine) => line.stored === null || specText(line.spec) !== specText(openLineSpec(line.stored));
+
+function changedLineFields(line: BomLine): Array<BomLineField | typeof SPEC> {
+  if (!line.stored) return [...LINE_FIELDS, SPEC];
+  return [...changedFields(LINE_FIELDS, line.text, lineTexts(line.stored)), ...(isSpecChanged(line) ? [SPEC] as const : [])];
+}
+
+/** Whether the count of matching parts that was read still stands. A fraction leaves only divisible parts. */
+export function isMatchCountCurrent(line: BomLine): boolean {
+  return !changedLineFields(line).some((field) => field === SPEC || field === "quantityPerDesignator");
+}
+
+/** The name of a matcher's row among the fields that a refusal marks. */
+export const matcherField = (key: string) => `matcher:${key}`;
+
+/** Every field of a line that is about what it is matched by. */
+export const specFields = (spec: BomSpec) => [
+  SPEC,
+  "category",
+  "pinnedPart",
+  ...spec.matchers.map((row) => matcherField(row.key))
+];
+
+/** The rows that are sent. Beside a pinned part they do not count, so one that is not filled in is left out. */
+const sentMatchers = ({ pinnedPart, matchers }: BomSpec) =>
+  matchers.filter((row) => row.attributeId && (!pinnedPart || row.value.trim()));
+
+const sentSpec = (spec: BomSpec): BomSpecInput => ({ ...readySpec(spec), matchers: sentMatchers(spec).map(toMatcherInput) });
+const toMatcherInput = ({ attributeId, operator, value }: BomMatcherRow) => ({ attributeId, operator, rawValue: value.trim() });
+
+export function readBomForm(form: BomForm): ReadBomForm {
+  const problems: EditProblem[] = [];
+  const places = noLinePlaces();
+  const lines: SaveLines = { added: [], changed: [], removed: [] };
+  const seenNotes = form.stored?.revision.notes ?? null;
+  const areNotesChanged = form.notes.trim() !== (seenNotes ?? "").trim();
+
+  for (const line of form.lines) {
+    const { stored, key } = line;
+    if (stored && line.isRemoved) {
+      lines.removed.push({ id: stored.id, seen: seenLine(stored) });
+      places.removed.push(key);
+      continue;
+    }
+    const changed = changedLineFields(line);
+    if (changed.length === 0) continue;
+    problems.push(...lineProblems(line, changed));
+
+    const typed = {
+      designators: line.text.designators.trim(),
+      quantityPerDesignator: line.text.quantityPerDesignator.trim(),
+      notes: textOrNull(line.text.notes),
+      spec: sentSpec(line.spec)
+    };
+    if (stored) {
+      const set = Object.fromEntries(changed.map((field) => [field, typed[field]]));
+      lines.changed.push({ id: stored.id, seen: seenLine(stored), set });
+      places.changed.push(key);
+    } else {
+      lines.added.push(typed);
+      places.added.push(key);
+    }
+  }
+
+  return {
+    count: Object.values(places).reduce((sum, keys) => sum + keys.length, areNotesChanged ? 1 : 0),
+    input: {
+      revision: {
+        id: form.stored?.revision.id ?? "",
+        ...(areNotesChanged && { change: { seen: { notes: seenNotes }, set: { notes: textOrNull(form.notes) } } })
+      },
+      lines
+    },
+    places: { line: places },
+    problems
+  };
+}
+
+function lineProblems({ key, text, spec }: BomLine, changed: string[]): EditProblem[] {
+  const problems: EditProblem[] = [];
+  const add = (field: string, code: string) => problems.push({ line: key, fields: [field], code });
+  if (changed.includes("designators")) {
+    try {
+      if (parseDesignatorRange(text.designators).quantity === 0) add("designators", "designators-required");
+    } catch (error) {
+      add("designators", (error as Error).message);
+    }
+  }
+  if (changed.includes("quantityPerDesignator") && !readPositive(text.quantityPerDesignator)) {
+    add("quantityPerDesignator", "invalid-quantity-per-designator");
+  }
+  if (changed.includes(SPEC)) {
+    for (const row of sentMatchers(spec)) {
+      if (!row.value.trim()) add(matcherField(row.key), "attribute-value-required");
+    }
+  }
+  return problems;
+}
+
+const seenLine = (line: BomLineItemSummary): SeenBomLine => ({
+  designators: line.designators,
+  quantityPerDesignator: line.quantityPerDesignator,
+  notes: line.notes,
+  spec: {
+    categoryId: line.category?.id ?? null,
+    pinnedPartId: line.pinnedPart?.id ?? null,
+    matchers: line.matchers.map(({ attributeId, operator, displayValue }) => ({ attributeId, operator, value: displayValue }))
+  }
+});
+
+// --- A refused save ---
+
+/** The refusals at the lines and fields that were sent; the server names a matcher by its position. */
+export function placeBomRefusals(refusals: BomSaveRefusal[], form: BomForm, places: ReadBomForm["places"]): EditProblem[] {
+  return placeRefusals(refusals, places).map((problem) => {
+    const line = form.lines.find(({ key }) => key === problem.line);
+    if (!line) return problem;
+    const rows = sentMatchers(line.spec);
+    return {
+      ...problem,
+      fields: problem.fields.map((field) => {
+        const row = rows[Number(/^matchers\.(\d+)$/.exec(field)?.[1] ?? NaN)];
+        return row ? matcherField(row.key) : field;
+      })
+    };
+  });
+}
+
+/** What was typed, on the BOM as it is now: after a refusal because somebody else changed it. */
+export function rebaseBomForm(form: BomForm, now: BomRecord): BomForm {
+  const fresh = openBomForm(now);
+  const areNotesTyped = form.notes.trim() !== (form.stored?.revision.notes ?? "").trim();
+  return {
+    ...fresh,
+    notes: areNotesTyped ? form.notes : fresh.notes,
+    lines: rebaseLines(form.lines, fresh.lines, {
+      isEdited: (line) => changedLineFields(line).length > 0,
+      merge: (typed, line) => ({
+        ...line,
+        text: { ...line.text, ...pickTexts(typed.text, changedLineFields(typed).filter((field) => field !== SPEC)) },
+        spec: isSpecChanged(typed) ? typed.spec : line.spec
+      })
+    }),
+    newLines: form.newLines
+  };
+}
+
+/** What is stored now where a field was refused. */
+export function storedText(form: BomForm, key: string | null, field: string): StoredText {
+  if (key === null) return compareText({ notes: form.notes }, { notes: form.stored?.revision.notes ?? "" }, field);
+  const line = form.lines.find((one) => one.key === key);
+  if (!line?.stored) return { isChanged: true, stored: "" };
+  if (field === SPEC) return { isChanged: isSpecChanged(line), stored: describeSpec(openLineSpec(line.stored)) };
+  return compareText(line.text, lineTexts(line.stored), field);
+}

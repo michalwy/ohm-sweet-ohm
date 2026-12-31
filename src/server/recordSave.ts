@@ -4,9 +4,10 @@ import { toActionErrorCode } from "@/server/actionErrors";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
 
 /**
- * What the saves of whole records have in common (#804, #808): a record with its lines is saved at once or
+ * What the saves of whole records have in common (#804, #808, #809): a record with its lines is saved at once or
  * not at all, each change beside what the person saw, and a refused save names every place it was refused
- * at. The records' own rules are in `purchaseOrderSave.ts` and `shoppingListSave.ts`.
+ * at. The records' own rules are in `purchaseOrderSave.ts`, `shoppingListSave.ts` and
+ * `bomSave.ts`.
  */
 
 /** What is saved now is no longer what was seen in the same place. */

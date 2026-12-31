@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import type { BomDialogCopy } from "@/app/bom-dialog";
 import { DesignsClient } from "@/app/designs-client";
 import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { requestFailedText } from "@/app/request-failed-copy";
@@ -12,8 +13,81 @@ import { getDesignsForWorkspace } from "@/server/designs/designs";
 
 export const dynamic = "force-dynamic";
 
-const copy = {
+const specCopy = {
   ...partLifecycleCopy,
+  pinnedLabel: "Pinned",
+  pinnedPartArchived: "Archived part: matches nothing"
+};
+
+const bomDialogCopy: BomDialogCopy = {
+  ...specCopy,
+  title: "Edit BOM: {design} v{revision}",
+  save: "Save BOM",
+  close: "Close",
+  loadError: "Failed to load the BOM.",
+  revisionNotes: "Revision notes",
+  revisionNotesPlaceholder: "What changed in this revision?",
+  // Lines
+  lines: "Lines",
+  noLinesToEdit: "No lines yet.",
+  addLine: "Add line",
+  removeLine: "Remove line",
+  newLine: "new line",
+  designators: "Designators",
+  designatorsPlaceholder: "R1, R3, R5-R10",
+  quantityPerDesignator: "Qty per designator",
+  quantity: "Quantity",
+  matchedBy: "Matched by",
+  matches: "Matches",
+  lineNotes: "Notes",
+  // What a line is matched by
+  category: "Category (optional)",
+  noCategory: "Any category",
+  searchCategories: "Search categories…",
+  noMatchingCategories: "No matching categories",
+  expandCategory: "Expand",
+  collapseCategory: "Collapse",
+  pinnedPart: "Pinned part (optional)",
+  pinnedPartPlaceholder: "Search a part to pin…",
+  pinnedPartHint: "The line takes this part only. Attribute matchers do not count while a part is pinned.",
+  clearPinnedPart: "Clear",
+  loadingParts: "Searching…",
+  noMatchingParts: "No matching parts",
+  matchers: "Attribute matchers",
+  matchersNeedCategory: "Pin a part, or choose a category to add attribute matchers.",
+  addMatcher: "Add matcher",
+  removeMatcher: "Remove matcher",
+  matcherAttribute: "Attribute",
+  matcherOperator: "Comparison",
+  matcherValue: "Value",
+  chooseAttribute: "Attribute…",
+  yes: "Yes",
+  no: "No",
+  matchingParts: "Matching parts",
+  noPartsMatch: "No parts match yet.",
+  morePartsMatch: "+{count} more not shown",
+  nothingToMatch: "Pin a part or choose a category to see what matches.",
+  loadingMatches: "Searching…",
+  // Why something was refused
+  designatorsRequired: "Enter at least one designator, for example R1.",
+  designatorInvalid: "Use letters and a number, separated by commas, for example R1, R5-R10.",
+  rangeInvalid: "A range goes from a lower to a higher number of the same letters, for example R5-R10.",
+  designatorTwice: "A designator is in this line twice.",
+  quantityPerDesignatorInvalid: "Enter a number greater than zero.",
+  fractionNeedsDivisible: "The pinned part is not divisible: enter a whole number.",
+  categoryGone: "This category is no longer in the workspace.",
+  pinnedPartGone: "This part is no longer in the workspace.",
+  attributeGone: "This attribute is no longer in the workspace.",
+  attributeTwice: "This attribute is already in another matcher of the line.",
+  matcherValueRequired: "Enter a value.",
+  matcherValueInvalid: "This value cannot be compared with the attribute.",
+  matcherUnitInvalid: "This unit does not fit the attribute.",
+  matcherChoiceInvalid: "This is not one of the attribute's options.",
+  revisionGone: "This revision was deleted while you were editing."
+};
+
+const copy = {
+  bom: bomDialogCopy,
   configureList: "Configure list",
   visibleColumns: "Visible columns",
   newDesign: "New design",
@@ -70,22 +144,16 @@ const copy = {
   notesPlaceholder: "What changed in this revision?",
   addRevisionConfirm: "Add revision",
   noRevisions: "No revisions yet.",
-  editNotes: "Edit notes",
-  saveNotes: "Save",
-  cancelEdit: "Cancel",
-  addLineItem: "Add line item",
-  noLineItems: "No line items yet.",
+  editRevision: "Edit notes and BOM",
+  editBom: "Edit BOM",
+  editDesign: "Edit design",
+  bomSavedToast: "BOM saved",
+  noLineItems: "No lines yet. Edit the BOM to add them.",
   lineItemDesignators: "Designators",
   lineItemQuantity: "Qty",
   lineItemSpec: "Spec",
   lineItemMatches: "Matches",
-  pinnedLabel: "Pinned",
-  pinnedPartArchived: "Archived part: matches nothing",
-  deleteLineItem: "Delete line item",
-  deleteLineItemBody: "This will remove the line item and its attribute matchers.",
-  lineItemCreatedToast: "Line item added",
-  lineItemUpdatedToast: "Line item updated",
-  lineItemDeletedToast: "Line item removed",
+  ...specCopy,
   productionBuildsColBuild: "Build",
   productionBuildsColState: "State",
   productionBuildsColQty: "In production",

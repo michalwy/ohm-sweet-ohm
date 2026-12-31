@@ -1,0 +1,319 @@
+"use client";
+
+import { useState } from "react";
+
+import { BomLineSpec, type BomLineSpecCopy } from "@/app/bom-line-spec";
+import { describeBomProblem } from "@/app/bom-problems";
+import { BomSpecEditor, type BomSpecEditorCopy } from "@/app/bom-spec-editor";
+import { tableBarButtonClassName } from "@/app/detail-tab-content";
+import {
+  focusLineField,
+  LineEditRow,
+  LineEditSection,
+  LineInfoCell,
+  LineOpenCell,
+  LineTextCell,
+  type LineColumn,
+  type LineReason
+} from "@/app/line-edit-table";
+import { EmptyCell } from "@/app/list-table-cell";
+import { RecordEditDialog, RecordNotesField } from "@/app/record-edit-dialog";
+import { useBomMatches } from "@/app/use-bom-matches";
+import { useRecordEdit, type RecordRules } from "@/app/use-record-edit";
+import {
+  addBomLine,
+  countDesignators,
+  describeSpec,
+  isMatchCountCurrent,
+  matcherField,
+  openBomForm,
+  placeBomRefusals,
+  quantityPerUnit,
+  readBomForm,
+  rebaseBomForm,
+  setLineField,
+  setLineSpec,
+  SPEC,
+  specFields,
+  storedText,
+  type BomForm,
+  type BomLine,
+  type BomLineField,
+  type BomRecord,
+  type ReadBomForm
+} from "@/lib/bomForm";
+import { keepLine, removeLine } from "@/lib/recordEdit";
+import { getBomLineItemsAction, saveBomAction } from "@/server/designs/bomActions";
+import type { BomSaveRefusal } from "@/server/designs/bomSave";
+import { getDesignDetailAction } from "@/server/designs/designActions";
+
+export type BomDialogCopy = BomSpecEditorCopy &
+  BomLineSpecCopy & {
+    /** `{design}` and `{revision}` are filled in. */
+    title: string;
+    save: string;
+    close: string;
+    loadError: string;
+    revisionNotes: string;
+    revisionNotesPlaceholder: string;
+    lines: string;
+    noLinesToEdit: string;
+    addLine: string;
+    removeLine: string;
+    newLine: string;
+    designators: string;
+    designatorsPlaceholder: string;
+    quantityPerDesignator: string;
+    quantity: string;
+    matchedBy: string;
+    matches: string;
+    lineNotes: string;
+  };
+
+type BomDialogProps = {
+  copy: BomDialogCopy;
+  design: { id: string; name: string };
+  revision: { id: string; revisionNumber: number };
+  workspaceSlug: string;
+  /** The page's words for an error that is not about one of the fields here. */
+  getErrorMessage: (error: string) => string;
+  onClose: () => void;
+  onSaved: () => void;
+};
+
+const RULES: RecordRules<BomRecord, BomForm, ReadBomForm> = {
+  open: openBomForm,
+  read: readBomForm,
+  rebase: rebaseBomForm,
+  lines: ({ lines }) => lines,
+  storedText,
+  goneCodes: ["line-item-not-found"]
+};
+
+/**
+ * Edits a whole bill of materials: the notes of its revision and its lines, with one save (#809). What a
+ * line is matched by opens under the line. Mount it while it is open. What is typed is kept in one
+ * `BomForm`; the rules are in `src/lib/bomForm.ts`.
+ */
+export function BomDialog({ copy, design, revision, workspaceSlug, getErrorMessage, onClose, onSaved }: BomDialogProps) {
+  const edit = useRecordEdit({
+    queryKey: ["bom-line-items", workspaceSlug, revision.id, "edit"],
+    readRecord: () => readBom(workspaceSlug, design.id, revision.id),
+    rules: RULES,
+    loadError: copy.loadError,
+    describeProblem: (problem, form) => describeBomProblem(problem, { copy, form, getErrorMessage }),
+    getErrorMessage,
+    onSaved
+  });
+  const { form, change } = edit;
+
+  return (
+    <RecordEditDialog
+      {...edit.dialog}
+      closeLabel={copy.close}
+      fields={
+        form ? (
+          <RecordNotesField
+            error={edit.errorAt("notes")}
+            id="bom-revision-notes"
+            label={copy.revisionNotes}
+            placeholder={copy.revisionNotesPlaceholder}
+            value={form.notes}
+            onValueChange={(notes) => change({ ...form, notes }, null, ["notes"])}
+          />
+        ) : null
+      }
+      saveLabel={copy.save}
+      title={copy.title.replace("{design}", () => design.name).replace("{revision}", String(revision.revisionNumber))}
+      titleId="bom-dialog-title"
+      onClose={onClose}
+      onSave={() =>
+        edit.save(({ input, places }) => ({
+          send: () => saveBomAction({ workspaceSlug, ...input }),
+          place: (refusals) => (form ? placeBomRefusals(refusals as BomSaveRefusal[], form, places) : [])
+        }))
+      }
+    >
+      {form ? (
+        <BomLines
+          copy={copy}
+          form={form}
+          reasons={(line) => edit.reasonsOf(line.key, fieldLabels(copy, line))}
+          workspaceSlug={workspaceSlug}
+          onChange={change}
+        />
+      ) : null}
+    </RecordEditDialog>
+  );
+}
+
+async function readBom(workspaceSlug: string, designId: string, revisionId: string): Promise<BomRecord | null> {
+  const [design, lines] = await Promise.all([
+    getDesignDetailAction({ workspaceSlug, designId }),
+    getBomLineItemsAction({ workspaceSlug, revisionId })
+  ]);
+  if (!design.ok) throw new Error(design.error);
+  if (!lines.ok) throw new Error(lines.error);
+  const revision = design.data?.revisions.find(({ id }) => id === revisionId);
+  return revision ? { revision, lines: lines.data } : null;
+}
+
+const fieldLabels = (copy: BomDialogCopy, line: BomLine): Record<string, string> => ({
+  designators: copy.designators,
+  quantityPerDesignator: copy.quantityPerDesignator,
+  notes: copy.lineNotes,
+  [SPEC]: copy.matchedBy,
+  category: copy.category,
+  pinnedPart: copy.pinnedPart,
+  ...Object.fromEntries(line.spec.matchers.map((row) => [matcherField(row.key), row.attributeName]))
+});
+
+type OnChange = (form: BomForm, line: string | null, fields: string[]) => void;
+
+function BomLines({
+  copy,
+  form,
+  reasons,
+  workspaceSlug,
+  onChange
+}: {
+  copy: BomDialogCopy;
+  form: BomForm;
+  reasons: (line: BomLine) => LineReason[];
+  workspaceSlug: string;
+  onChange: OnChange;
+}) {
+  // One at a time, so that the lines stay a table.
+  const [openLine, setOpenLine] = useState<string | null>(null);
+  const columns: LineColumn[] = [
+    { id: "designators", label: copy.designators, className: "w-72" },
+    { id: "quantityPerDesignator", label: copy.quantityPerDesignator, align: "right", className: "w-40" },
+    { id: "quantity", label: copy.quantity, align: "right", className: "w-32" },
+    { id: "spec", label: copy.matchedBy },
+    { id: "matches", label: copy.matches, align: "right", className: "w-24" },
+    { id: "notes", label: copy.lineNotes, className: "w-72" }
+  ];
+
+  function add() {
+    const added = addBomLine(form);
+    onChange(added.form, added.key, []);
+    setOpenLine(added.key);
+    focusLineField(added.key, "designators");
+  }
+
+  return (
+    <LineEditSection
+      columns={columns}
+      controls={
+        <button className={`${tableBarButtonClassName} ml-auto`} data-line-add="" type="button" onClick={add}>
+          {copy.addLine}
+        </button>
+      }
+      count={form.lines.length}
+      emptyText={copy.noLinesToEdit}
+      title={copy.lines}
+    >
+      {form.lines.map((line) => (
+        <LineRow
+          key={line.key}
+          columnCount={columns.length}
+          copy={copy}
+          form={form}
+          isOpen={openLine === line.key}
+          line={line}
+          reasons={reasons(line)}
+          workspaceSlug={workspaceSlug}
+          onChange={onChange}
+          onToggle={() => setOpenLine(openLine === line.key ? null : line.key)}
+        />
+      ))}
+    </LineEditSection>
+  );
+}
+
+function LineRow({
+  columnCount,
+  copy,
+  form,
+  isOpen,
+  line,
+  reasons,
+  workspaceSlug,
+  onChange,
+  onToggle
+}: {
+  columnCount: number;
+  copy: BomDialogCopy;
+  form: BomForm;
+  isOpen: boolean;
+  line: BomLine;
+  reasons: LineReason[];
+  workspaceSlug: string;
+  onChange: OnChange;
+  onToggle: () => void;
+}) {
+  const { key, spec, stored, text } = line;
+  const isCountCurrent = isMatchCountCurrent(line);
+  const matches = useBomMatches(workspaceSlug, line, !line.isRemoved && (isOpen || !isCountCurrent));
+  const count = isCountCurrent ? stored?.matchCount : matches?.error ? undefined : matches?.count;
+
+  const ofSpec = specFields(spec);
+  const isAboutSpec = (field: string) => ofSpec.includes(field);
+  const cell = (field: BomLineField, label: string) => ({
+    field,
+    label,
+    value: text[field],
+    onValueChange: (value: string) => onChange(setLineField(form, key, field, value), key, [field])
+  });
+
+  return (
+    <LineEditRow
+      columnCount={columnCount}
+      details={
+        isOpen ? (
+          <BomSpecEditor
+            copy={copy}
+            invalidFields={new Set(reasons.flatMap(({ fields }) => fields))}
+            line={key}
+            matches={matches}
+            spec={spec}
+            workspaceSlug={workspaceSlug}
+            onChange={(next, fields) => onChange(setLineSpec(form, key, next), key, fields)}
+          />
+        ) : null
+      }
+      isRemoved={line.isRemoved}
+      line={key}
+      name={text.designators.trim() || copy.newLine}
+      // What is wrong inside marks the cell that opens it.
+      reasons={reasons.map((reason) => (reason.fields.some(isAboutSpec) ? { ...reason, fields: [...reason.fields, SPEC] } : reason))}
+      removeLabel={copy.removeLine}
+      onKeep={() => onChange({ ...form, lines: keepLine(form.lines, key) }, key, [])}
+      onRemove={() => onChange({ ...form, lines: removeLine(form.lines, key) }, key, [])}
+    >
+      <LineTextCell {...cell("designators", copy.designators)} placeholder={copy.designatorsPlaceholder} />
+      <LineTextCell {...cell("quantityPerDesignator", copy.quantityPerDesignator)} align="right" inputMode="decimal" />
+      <LineInfoCell align="right">
+        <LineQuantity line={line} />
+      </LineInfoCell>
+      <LineOpenCell
+        field={SPEC}
+        isOpen={isOpen}
+        label={[copy.matchedBy, describeSpec(spec)].filter(Boolean).join(" ")}
+        onToggle={onToggle}
+      >
+        <BomLineSpec copy={copy} spec={spec} />
+      </LineOpenCell>
+      <LineInfoCell align="right">{count ?? <EmptyCell />}</LineInfoCell>
+      <LineTextCell {...cell("notes", copy.lineNotes)} />
+    </LineEditRow>
+  );
+}
+
+/** How many designators the line has and, where one takes more or less than a piece, how much that is for one unit. */
+function LineQuantity({ line }: { line: BomLine }) {
+  const count = countDesignators(line.text.designators);
+  const total = quantityPerUnit(line);
+  if (!count) return <EmptyCell />;
+  return total === null || total === count ? <>{count}</> : <>{`${count} × ${line.text.quantityPerDesignator.trim()} = ${total}`}</>;
+}

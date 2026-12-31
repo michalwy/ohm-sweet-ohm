@@ -150,7 +150,7 @@ Both go through `useInlineSave` (`src/app/use-inline-save.ts`) and the same call
 
 ## A record with its lines
 
-The large dialog is shared code, used by purchase orders (#805) and shopping lists (#808). **A record adds its fields and
+The large dialog is shared code, used by purchase orders (#805), shopping lists (#808) and BOMs (#809). **A record adds its fields and
 its rules, never a frame of its own**: extend the shared files when one is missing something.
 
 - **`src/app/record-edit-dialog.tsx`**: `RecordEditDialog` is the frame. The header fields and the footer stay,
@@ -162,7 +162,8 @@ its rules, never a frame of its own**: extend the shared files when one is missi
   a heading that stays), `LineEditRow` a line, `LineTextCell`, `LineSelectCell` and `LineNameCell` its cells.
   Enter goes to the same field one row down and from the last row to `data-line-add`; a saved line that is taken
   out stays struck through with **Keep**; the reasons of a refusal stand under the line and mark their fields.
-  `LinePartCell` and `LineInfoCell` are the cells that are only shown.
+  `LinePartCell` and `LineInfoCell` are the cells that are only shown. What is too much for a cell opens under its line:
+  `LineOpenCell` says it in short, `LineEditRow`'s `details` holds it. Never a second dialog on top.
 - **`src/app/use-record-edit.ts`**: `useRecordEdit` is the life of the form: it reads the record, opens the form,
   saves it, places what was refused, and puts the form on the record as it is now after a `changed-meanwhile`. A
   record passes its `RecordRules`; it writes no effect and no mutation of its own.
@@ -189,6 +190,9 @@ The record's own part, for orders:
 For shopping lists the same files are `shoppingListForm.ts`, `shopping-list-dialog.tsx`, `shopping-list-problems.ts` and
 `saveShoppingList` (#808). What the server works out and the browser cannot, such as a line's estimate, is shown only
 while the line is as it was saved.
+
+For BOMs they are `bomForm.ts`, `bom-dialog.tsx`, `bom-problems.ts` and `saveBom` (#809). What a line is matched by
+(`bom-spec-editor.tsx`) is one field, `spec`, because its category, pinned part and matchers only mean something together.
 
 ## Never `autoFocus` inside a dialog
 

@@ -1,7 +1,10 @@
+import { MATCHER_OPERATORS_BY_TYPE, type MatcherOperator } from "@/lib/bomMatcherOperators";
 import {
   normalizeDictionaryName,
   type AttributeValueType
 } from "@/server/parts/attributeValues";
+
+export { MATCHER_OPERATORS_BY_TYPE, type MatcherOperator };
 
 /**
  * Pure evaluation of BOM attribute matchers against part attribute values.
@@ -10,17 +13,6 @@ import {
  * part value are both stored in the same normalized shape as `PartAttributeValue`, so a
  * matcher with `power >= 0.25` is compared as `partValue <operator> matcherValue`.
  */
-
-export type MatcherOperator = "EQ" | "NEQ" | "LT" | "LTE" | "GT" | "GTE";
-
-/** Operators each attribute type accepts. Ordering operators only apply to numbers. */
-export const MATCHER_OPERATORS_BY_TYPE: Record<AttributeValueType, MatcherOperator[]> = {
-  TEXT: ["EQ", "NEQ"],
-  CHOICE: ["EQ", "NEQ"],
-  BOOLEAN: ["EQ", "NEQ"],
-  NUMBER: ["EQ", "NEQ", "LT", "LTE", "GT", "GTE"],
-  QUANTITY: ["EQ", "NEQ", "LT", "LTE", "GT", "GTE"]
-};
 
 export function isOperatorAllowedForType(
   type: AttributeValueType,

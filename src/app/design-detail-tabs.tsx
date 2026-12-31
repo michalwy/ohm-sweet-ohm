@@ -11,8 +11,9 @@ import {
   type ProductionBuildsCopy
 } from "@/app/detail-tab-content";
 import { Tooltip } from "@/app/floating";
+import { BomLineSpec, type BomLineSpecCopy } from "@/app/bom-line-spec";
 import { EmptyCell } from "@/app/list-table-cell";
-import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
+import { openLineSpec } from "@/lib/bomForm";
 import { ShortagePanel } from "@/app/shortage-panel";
 import type { PartProductionBuildItem } from "@/server/builds/builds";
 import type { BomLineItemSummary } from "@/server/designs/bomLineItems";
@@ -21,17 +22,14 @@ import type { DesignDetail, DesignRevisionSummary, DesignSummary } from "@/serve
 // The tabs of the designs' details panel (#803). The page keeps the revision chosen, which the bill of
 // materials and the shortage analysis share, and the dialogs.
 
-export type DesignDetailTabsCopy = PartLifecycleCopy &
+export type DesignDetailTabsCopy = BomLineSpecCopy &
   ProductionBuildsCopy & {
     actions: string;
-    addLineItem: string;
     addRevision: string;
     bomTab: string;
     buildsTab: string;
-    deleteLineItem: string;
     description: string;
-    edit: string;
-    editNotes: string;
+    editRevision: string;
     lineItemDesignators: string;
     lineItemMatches: string;
     lineItemQuantity: string;
@@ -41,8 +39,6 @@ export type DesignDetailTabsCopy = PartLifecycleCopy &
     noProductionBuilds: string;
     noRevisions: string;
     outputPart: string;
-    pinnedLabel: string;
-    pinnedPartArchived: string;
     requestFailed: string;
     revisionHint: string;
     revisionNotes: string;
@@ -68,10 +64,7 @@ export type DesignDetailTabsInput = {
   shortageTargetQuantity: number;
   onShortageTargetQuantityChange: (quantity: number) => void;
   onAddRevision: () => void;
-  onEditRevisionNotes: (revision: DesignRevisionSummary) => void;
-  onAddLineItem: () => void;
-  onEditLineItem: (lineItem: BomLineItemSummary) => void;
-  onDeleteLineItem: (lineItem: BomLineItemSummary) => void;
+  onEditRevision: (revision: DesignRevisionSummary) => void;
   onToast: (message: string) => void;
 };
 
@@ -151,7 +144,7 @@ function RevisionSelect({ copy, detail, revision, onSelectRevision }: DesignDeta
 }
 
 function DesignBomTab(input: DesignDetailTabsInput) {
-  const { copy, canWrite, lineItems } = input;
+  const { copy, lineItems } = input;
   const revisionMessage = getRevisionMessage(input);
 
   if (revisionMessage) {
@@ -160,15 +153,7 @@ function DesignBomTab(input: DesignDetailTabsInput) {
 
   return (
     <>
-      <DetailTableBar
-        actions={
-          canWrite ? (
-            <button className={tableBarButtonClassName} type="button" onClick={input.onAddLineItem}>
-              {copy.addLineItem}
-            </button>
-          ) : null
-        }
-      >
+      <DetailTableBar>
         <RevisionSelect {...input} />
       </DetailTableBar>
       {lineItems.isError ? (
@@ -178,7 +163,7 @@ function DesignBomTab(input: DesignDetailTabsInput) {
       ) : lineItems.data.length === 0 ? (
         <DetailMessage>{copy.noLineItems}</DetailMessage>
       ) : (
-        <BomTable {...input} lineItems={lineItems.data} />
+        <BomTable copy={copy} lineItems={lineItems.data} />
       )}
     </>
   );
@@ -244,7 +229,7 @@ function RevisionsTable({
   copy,
   revision,
   revisions,
-  onEditRevisionNotes,
+  onEditRevision,
   onSelectRevision
 }: DesignDetailTabsInput & { revisions: DesignRevisionSummary[] }) {
   return (
@@ -297,14 +282,14 @@ function RevisionsTable({
                 </td>
                 {canWrite && (
                   <td className="px-3 py-2">
-                    <Tooltip label={copy.editNotes}>
+                    <Tooltip label={copy.editRevision}>
                       <button
-                        aria-label={copy.editNotes}
+                        aria-label={copy.editRevision}
                         className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-secondary)]"
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
-                          onEditRevisionNotes(rev);
+                          onEditRevision(rev);
                         }}
                       >
                         <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
@@ -323,22 +308,7 @@ function RevisionsTable({
   );
 }
 
-const OPERATOR_SYMBOLS: Record<string, string> = {
-  EQ: "=",
-  NEQ: "≠",
-  LT: "<",
-  LTE: "≤",
-  GT: ">",
-  GTE: "≥"
-};
-
-function BomTable({
-  canWrite,
-  copy,
-  lineItems,
-  onDeleteLineItem,
-  onEditLineItem
-}: Omit<DesignDetailTabsInput, "lineItems"> & { lineItems: BomLineItemSummary[] }) {
+function BomTable({ copy, lineItems }: { copy: DesignDetailTabsCopy; lineItems: BomLineItemSummary[] }) {
   return (
     <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
       <table className="w-full border-collapse text-sm">
@@ -348,7 +318,6 @@ function BomTable({
             <th className="px-3 py-2 text-right">{copy.lineItemQuantity}</th>
             <th className="px-3 py-2 text-left">{copy.lineItemSpec}</th>
             <th className="px-3 py-2 text-right">{copy.lineItemMatches}</th>
-            {canWrite && <th className="px-3 py-2 text-left">{copy.actions}</th>}
           </tr>
         </thead>
         <tbody>
@@ -363,76 +332,11 @@ function BomTable({
                   : `${item.quantity} × ${item.quantityPerDesignator}`}
               </td>
               <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                {item.pinnedPart ? (
-                  <span className="inline-flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono">
-                      {copy.pinnedLabel}: {item.pinnedPart.catalogNumber}
-                    </span>
-                    <PartLifecycleBadge
-                      badgeLabels={copy.lifecycleBadgeLabels}
-                      labels={copy.lifecycleStatusLabels}
-                      status={item.pinnedPart.lifecycleStatus}
-                    />
-                    {item.pinnedPart.isArchived ? (
-                      <span className="rounded bg-[var(--color-warning-soft)] px-1.5 py-0.5 text-xs text-[var(--color-warning)]">
-                        {copy.pinnedPartArchived}
-                      </span>
-                    ) : null}
-                  </span>
-                ) : item.matchers.length === 0 ? (
-                  <EmptyCell />
-                ) : (
-                  <span className="flex flex-wrap gap-1">
-                    {item.category ? (
-                      <span className="rounded bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-xs">
-                        {item.category.name}
-                      </span>
-                    ) : null}
-                    {item.matchers.map((matcher) => (
-                      <span
-                        key={matcher.id}
-                        className="rounded bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-xs"
-                      >
-                        {matcher.attributeName} {OPERATOR_SYMBOLS[matcher.operator]}{" "}
-                        {matcher.displayValue}
-                      </span>
-                    ))}
-                  </span>
-                )}
+                <BomLineSpec copy={copy} spec={openLineSpec(item)} />
               </td>
               <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
                 {item.matchCount}
               </td>
-              {canWrite && (
-                <td className="px-3 py-2">
-                  <div className="flex items-center gap-1">
-                    <Tooltip label={copy.edit}>
-                      <button
-                        aria-label={copy.edit}
-                        className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-secondary)]"
-                        type="button"
-                        onClick={() => onEditLineItem(item)}
-                      >
-                        <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                          <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                        </svg>
-                      </button>
-                    </Tooltip>
-                    <Tooltip label={copy.deleteLineItem}>
-                      <button
-                        aria-label={copy.deleteLineItem}
-                        className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-error-soft)] hover:text-[var(--color-error)]"
-                        type="button"
-                        onClick={() => onDeleteLineItem(item)}
-                      >
-                        <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                          <path d="M5 6h10M8 6V4h4v2m-5 0v9m6-9v9M6 6l1 11h6l1-11" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                        </svg>
-                      </button>
-                    </Tooltip>
-                  </div>
-                </td>
-              )}
             </tr>
           ))}
         </tbody>

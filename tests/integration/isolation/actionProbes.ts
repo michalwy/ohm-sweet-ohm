@@ -102,6 +102,7 @@ const ADMIN_REFUSAL = { "not-instance-admin": "the first person is no instance a
 
 /** A probe reads nothing first, so it cannot say what the person saw. */
 const NOTHING_SEEN = {} as never;
+const NO_BOM_LINE_SEEN = { spec: { matchers: [] } } as never;
 const savePurchaseOrder = purchaseOrderActions.savePurchaseOrderForWorkspace;
 const saveShoppingList = shoppingListActions.saveShoppingListForWorkspace;
 
@@ -321,6 +322,37 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
         buildId: id("startedBuildId")
       }
     ]),
+    saveBomAction: {
+      probes: (
+        [
+          // An empty `set` changes nothing that the person would have had to see first.
+          ({ id }) => ({
+            revision: { id: id("revisionId") },
+            lines: {
+              added: [
+                {
+                  designators: "C8",
+                  quantityPerDesignator: "1",
+                  spec: {
+                    categoryId: id("categoryId"),
+                    pinnedPartId: id("partId"),
+                    matchers: [{ attributeId: id("textAttributeId"), operator: "EQ", rawValue: "Isolation" }]
+                  }
+                }
+              ],
+              changed: [{ id: id("bomLineId"), seen: NO_BOM_LINE_SEEN, set: {} }]
+            }
+          }),
+          ({ id }) => ({
+            revision: { id: id("revisionId") },
+            lines: { removed: [{ id: id("bomLineId"), seen: NO_BOM_LINE_SEEN }] }
+          })
+        ] satisfies Array<(context: ProbeContext) => Omit<Parameters<typeof bomActions.saveBomAction>[0], "workspaceSlug">>
+      ).map((input) => ({
+        action: bomActions.saveBomAction,
+        args: (context: ProbeContext, workspaceSlug: string) => [{ workspaceSlug, ...input(context) }]
+      }))
+    },
     createBomLineItemAction: probe(bomActions.createBomLineItemAction, ({ id }, workspaceSlug) => [
       {
         workspaceSlug,
