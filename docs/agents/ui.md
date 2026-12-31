@@ -109,6 +109,9 @@
     are cut to one line, so a long text (a description) stands in a tab as well. The parts panel is the
     pattern: `part-detail-tabs.tsx`. What more than one list's tabs use (the line over a table, a fact with its
     name, a grid of fields that keeps the empty ones, a tab that is one table) is in `detail-tab-content.tsx`: extend it before you copy (#803).
+  - **A list whose rows hold several rows of fields** (the allocations of a build, `BuildLineList` in
+    `builds-client.tsx`, #861) is one grid, and its rows are subgrids of it, so the columns stand in line. It turns
+    into wrapped fields by the width of the list (`@container`), not of the window.
   - **What must stay in sight on every tab** goes into the panel's `summary`, over what scrolls (the figures of a
     build). Keep it to a line or two, because the panel may be low. **A choice that two tabs share** (the
     revision of a design) belongs to the page and is named, and can be changed, on both. What somebody typed or

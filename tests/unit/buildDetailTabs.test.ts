@@ -148,6 +148,34 @@ describe("BuildDetailPanel", () => {
     }
   });
 
+  test("the lines are one list with its columns named once, whatever a line holds (#861)", () => {
+    const spare = { ...part, id: "part-2", catalogNumber: "TLC555" };
+    const allocation = line.allocations[0]!;
+    const splitLine = {
+      ...line,
+      id: "line-2",
+      designators: "U2",
+      matchCandidates: [part, spare],
+      allocations: [allocation, { part: spare, sourceLocation: null, quantity: 1 }]
+    };
+    const empty = { ...line, id: "line-3", designators: "U3", allocations: [] };
+    const lines = [line, splitLine, empty] as unknown as (typeof allocating)["lines"];
+    const { inTab } = split(render({ ...allocating, lines }));
+    const count = (text: string) => inTab.split(text).length - 1;
+
+    for (const heading of ["designators", "categoryAndSpec", "part", "sourceLocation", "quantity"]) {
+      assert.equal(count(`>${heading}<`), 1, heading);
+    }
+    assert.equal(count(">addPartEntry<"), 3);
+    assert.equal(count('aria-label="removeEntry"'), 3);
+    assert.equal(count(">incoming</span>"), 2, "the state, and the location that is not there");
+    assert.match(inTab, /U3.*unassigned/);
+  });
+
+  test("free height stays under a tab's content, not between its rows (#861)", () => {
+    assert.match(render(allocating), /content-start[^"]*"[^>]*role="tabpanel"/);
+  });
+
   test("a started one opens on its units", () => {
     const { inTab } = split(render(started));
     assert.match(inTab, /unit 1/);

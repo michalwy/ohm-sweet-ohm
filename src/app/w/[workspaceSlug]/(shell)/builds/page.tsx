@@ -58,6 +58,8 @@ const copy: BuildsCopy = {
   noLines: "This build has no BOM lines.",
   noUnits: "This build has no units.",
   designators: "Designators",
+  categoryAndSpec: "Category and spec",
+  designatorsAssembled: "Designators assembled",
   part: "Part",
   sourceLocation: "Source location",
   unassigned: "Unassigned",

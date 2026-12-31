@@ -146,12 +146,15 @@ never with internal error text.
 
 ## Allocating parts
 
-While a build is **Allocating**, open it and allocate each line. A line can be **split across
+While a build is **Allocating**, open it and allocate each line. The lines are a list: each shows its
+designators, its category (**spec** opens what a part has to match), the parts it takes with their source
+location and quantity, and how much of it is allocated. In a narrow window the fields of a line stand one
+under another. A line can be **split across
 several parts** — for example 50 resistors met as 20 from one part and 30 from another — and each
 part is drawn from its own **source location**. For each entry you choose the **part** (from the
 parts that match the line's specification **and still have available stock**, each shown with its
 manufacturer and available quantity), the **source location** to consume from, and a **quantity**.
-**Add part** adds another entry, pre-filled with the next best available part, location, and
+**Add part**, at the end of the line, adds another entry, pre-filled with the next best available part, location, and
 quantity to cover what is still unallocated (for this line only; other lines keep their
 allocations); adjust it as needed. The remove button drops an entry.
 
@@ -172,7 +175,7 @@ Each designator of each unit takes the line's **quantity per designator** (froze
 the build is created) from a single part and location, so an entry covers whole designators: its
 quantity is a multiple of the line's quantity per designator. A line of 0.5 m of wire per designator
 for 4 units needs 2 m, allocated as 0.5, 1, 1.5 or 2 m per entry, never 0.75 m. Such a line shows
-its quantity per designator beside its designators.
+its quantity per designator beside its category.
 
 Each line shows its running **Allocated** total against the required quantity. You cannot allocate
 more of a part than is **available** — on hand plus incoming, combined — nor more from a location

@@ -34,7 +34,9 @@ const buttonClassName =
 const plainButtonClassName = `${buttonClassName} border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] font-medium text-[var(--color-text-secondary)] hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)] disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]`;
 const mainButtonClassName = `${buttonClassName} border-transparent bg-[var(--color-accent)] font-semibold text-white hover:brightness-95 disabled:opacity-60`;
 
-const contentClassName = "grid grid-cols-[minmax(0,1fr)] gap-4 px-4 py-4";
+// `content-start`: in a panel higher than its content the free height stays under it. A grid left to itself
+// shares that height out among its rows, which put a gap between a tab's line of text and its list (#861).
+const contentClassName = "grid grid-cols-[minmax(0,1fr)] content-start gap-4 px-4 py-4";
 
 /**
  * The page area that a list and its details panel share. Its children are one `ListSection`, the
