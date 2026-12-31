@@ -158,11 +158,12 @@ export function getTreeListRowToneClassName({
       ? "border-[var(--color-border-hover)] text-[var(--color-text-primary)]"
       : "border-[var(--color-border-strong)] text-[var(--color-text-secondary)]",
     isSelected
-      ? "bg-[var(--color-bg-muted)]"
+      ? "bg-[var(--color-accent-soft)]"
       : isAssignable
         ? "bg-[var(--color-bg-elevated)]"
         : "bg-[var(--color-bg-subtle)]",
-    isInteractive ? "cursor-pointer hover:bg-[var(--color-bg-muted)]" : ""
+    isInteractive ? "cursor-pointer" : "",
+    isInteractive && !isSelected ? "hover:bg-[var(--color-bg-muted)]" : ""
   ].join(" ");
 }
 
