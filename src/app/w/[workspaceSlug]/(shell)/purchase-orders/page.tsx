@@ -263,6 +263,8 @@ const copy = {
   receivedDateRequired: "Enter the date the delivery arrived.",
   receivedDateInFuture: "The received date cannot be in the future.",
   receivedDateBeforeOrder: "The received date cannot be before the day the order was placed.",
+  receivedDateAfterEntry: "The received date cannot be after the day this delivery was entered.",
+  receiptDateChangedToast: "Received date changed",
   costRateDay: "Exchange rate of (optional)",
   costRateDayToday: "Left empty, the rate of today is used.",
   costRateDayKept: "Left empty, the cost keeps the rate it has.",
@@ -321,6 +323,14 @@ const copy = {
     lineTarget: "to {location}, {condition}",
     lineReplacement: "for returned pieces",
     lineGone: "{quantity} no longer in stock",
+    date: {
+      changeDate: "Change date",
+      title: "Change the received date",
+      body: "Entered {date}, so it arrived on that day or before. Only the date changes, here, on the order and in the parts' movement history. Stock, costs and the exchange rate stay as they are.",
+      label: "Received date",
+      required: "Enter the date the delivery arrived.",
+      save: "Save date"
+    },
     undone: "Undone",
     undo: "Undo",
     confirmTitle: "Undo this receipt?",

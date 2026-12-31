@@ -102,7 +102,7 @@ import {
   oppositeAmount,
   overDeliveredQuantity
 } from "@/lib/purchaseOrderAmounts";
-import { fromOrderDateFieldValue, orderDateFieldDay, toOrderDateFieldValue } from "@/lib/orderDateField";
+import { browserTimeZone, fromOrderDateFieldValue, orderDateFieldDay, toOrderDateFieldValue } from "@/lib/orderDateField";
 
 /** Totals (lines, costs, orders) with 2 decimals; unit prices use formatUnitAmount (2 to 4, #414). */
 function roundDisplay(n: number): string {
@@ -251,6 +251,8 @@ type Copy = PurchaseOrderDetailTabsCopy & PurchaseOrderDialogCopy & {
   receivedDateRequired: string;
   receivedDateInFuture: string;
   receivedDateBeforeOrder: string;
+  receivedDateAfterEntry: string;
+  receiptDateChangedToast: string;
   costRateDay: string;
   /** What an empty day means. */
   costRateDayToday: string;
@@ -826,7 +828,7 @@ export function PurchaseOrdersClient({
     writeSelectedRecordParam("selectedOrderId", orderId);
   }
 
-  function handleUndone(orderId: string, message: string) {
+  function showOrderAgain(orderId: string, message: string) {
     addToast(message);
     void refreshDetail(orderId);
     reloadOrders();
@@ -1511,10 +1513,11 @@ export function PurchaseOrdersClient({
               onConfirmPrices: () =>
                 confirmPricesMutation.mutate({ workspaceSlug, orderId: panelOrder.id, pricesChecked: true }),
               onInlineLost: (reason) => addToast(copy.inlineLost.replace("{reason}", () => reason)),
-              onReceiptUndone: () => handleUndone(panelOrder.id, copy.receiptUndoneToast),
+              onReceiptDateChanged: () => showOrderAgain(panelOrder.id, copy.receiptDateChangedToast),
+              onReceiptUndone: () => showOrderAgain(panelOrder.id, copy.receiptUndoneToast),
               onRemoveCost: setCostPendingRemove,
               onReturnItem: setItemToReturn,
-              onReturnUndone: () => handleUndone(panelOrder.id, copy.returnUndoneToast),
+              onReturnUndone: () => showOrderAgain(panelOrder.id, copy.returnUndoneToast),
               onSaveInline: saveInline,
               onSaveParcels: saveParcels
             })}
@@ -2072,11 +2075,6 @@ export function PurchaseOrdersClient({
   );
 }
 
-/** The browser's IANA time zone, whose calendar day picks the exchange rate (#411). */
-function browserTimeZone() {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
-}
-
 function getString(formData: FormData, name: string) {
   const v = formData.get(name);
   return typeof v === "string" ? v.trim() : "";
@@ -2093,6 +2091,8 @@ function getErrorMsg(copy: Copy, error: string) {
   if (error === "order-date-required") return copy.orderDateRequired;
   if (error === "invalid-order-date-in-future") return copy.orderDateInFuture;
   if (error === "invalid-received-date-in-future") return copy.receivedDateInFuture;
+  if (error === "invalid-received-date-after-entry") return copy.receivedDateAfterEntry;
+  if (error === "receipt-already-undone" || error === "purchase-order-receipt-not-found") return copy.receipts.refusals[error] ?? copy.invalidInput;
   if (error === "invalid-received-date-before-order") return copy.receivedDateBeforeOrder;
   if (error === "invalid-rate-date-in-future") return copy.rateDateInFuture;
   if (error === "invalid-gone-quantity") return copy.goneInvalid;

@@ -147,7 +147,8 @@ currency once an item or a cost has a price. Everything else is in six tabs, the
 - **Costs**: the [additional costs](#additional-costs-shipping-customs-handling). One that
   [comes after the delivery](#a-cost-that-comes-after-the-delivery) is added here.
 - **Parcels**: the [tracking numbers](#tracking-parcels) of what is on its way, each a link to its carrier's page.
-- **Receipts**: what was received and when, each delivery with [**Undo**](#undoing-a-receipt).
+- **Receipts**: what was received and when, each delivery with [**Change date**](#changing-a-received-date) and
+  [**Undo**](#undoing-a-receipt).
 - **Returns**: what [went back to the supplier](#returning-items-to-the-supplier), each return with
   [**Undo**](#undoing-a-return).
 
@@ -374,7 +375,7 @@ The order then stands on that day in the order list and in the part's purchase h
 - A generated order number carries the year in which you enter the order. Type another number when you create the order if you want the year of the purchase.
 - An additional cost in **another currency than the order's** still needs a rate for today while the order is a draft, because its amount is shown in the order's currency. Add such a cost after marking the order as ordered.
 - The received date can be neither in the future nor before the day the order was placed. The order's own **Received** date is the day of its latest delivery, also when you enter the deliveries in another order.
-- A received date cannot be edited afterwards: [undo the receipt](#undoing-a-receipt) and receive again.
+- A received date can be [changed afterwards](#changing-a-received-date).
 - Returns, builds and stock-takes always take today's date. A [movement recorded by hand](inventory.md#record-stock-movements) can have a past one.
 - Through the REST API and MCP, send the dates as `orderedAt` (`2024-03-05T12:00:00Z`) when marking the order as ordered and `receivedAt` when receiving, and the pieces that are gone as an item's `goneQuantity`, with your `timeZone` if the day should be judged there and not in UTC.
 
@@ -450,6 +451,17 @@ Partial receives are supported — you can receive in multiple sessions until th
 **More than ordered.** Suppliers sometimes send more than ordered — a full reel or tape length, or free extras. You can receive more than is outstanding: the dialog warns under the quantity before you save, and the API and MCP list the item under `overDeliveries` in their answer. Everything received goes into stock, only what was outstanding leaves **On order**, and the line's cost is spread over every unit received, so the unit cost goes down: 12 received of 10 ordered at a line cost of 10.00 come in at 0.8333 each. Extra units that arrive after the line was already received in full come at no cost, so the line's cost is booked exactly once.
 
 A receive is all or nothing: if any item is refused (for example an archived location, or a fraction of a part counted in whole units), nothing from that save is booked, so you can correct it and save again. If the same receive is sent twice — from two tabs, or by an assistant or API client that retries — the second one sees the first: once the order is received in full it is refused with "already received", but a repeated partial receive is booked again, as more of the item, and is flagged as an over-delivery once it goes past the ordered quantity. An assistant or API client avoids that by sending a `requestId` of its own with the receive: a repeat with the same id receives nothing and answers what the first one did ([request ids](api-and-mcp.md)). The same holds for **Mark as ordered**, **Revert to draft** and deleting an order: a repeated request is refused and changes no quantity.
+
+### Changing A Received Date
+
+A delivery saved with the wrong day, for example an old purchase entered as received today, can be given the right one. Click **Change date** at the entry in the order's **Receipts** tab, set the **Received date** and click **Save date**. It works whatever happened to the pieces since, also when they were moved, used or returned, and on an order that is received or closed.
+
+- Only the date changes: on the entry, in the parts' movement history, and the order's own **Received** date where it follows from it. The stock, the average cost and the exchange rate stay as they were booked, also in a foreign currency.
+- The date can be neither before the day the order was placed nor after the day you entered the delivery. The entry goes on saying when it was entered.
+- The order's **Received** date is the day of its latest delivery. An order [closed short](#closing-an-order-short) keeps the day it was closed until its latest delivery has a date set by hand.
+- A receipt that was undone cannot be changed, and neither can one saved before receipts were listed on the order.
+
+To have the exchange rate of another day, [undo the receipt](#undoing-a-receipt) and receive again.
 
 ### Undoing A Receipt
 

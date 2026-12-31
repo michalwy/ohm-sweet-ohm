@@ -38,9 +38,9 @@ const reporterSchema = feedbackReporterSchema
   .describe("The signed-in reporter; null when the report was sent anonymously or the account was deleted.");
 
 export const feedbackWorkspaceSchema = z.object({
-  id: z.string().describe("The workspace's id."),
+  id: z.string(),
   slug: z.string().describe("As in its URL /w/<slug>."),
-  name: z.string().describe("The workspace's name.")
+  name: z.string()
 });
 
 const workspaceSchema = feedbackWorkspaceSchema

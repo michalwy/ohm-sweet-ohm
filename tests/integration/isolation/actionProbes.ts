@@ -1118,6 +1118,14 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
         locationId: id("receivedLocationId")
       }
     ]),
+    changeReceiptDateForWorkspace: probe(purchaseOrderActions.changeReceiptDateForWorkspace, ({ id }, workspaceSlug) => [
+      {
+        workspaceSlug,
+        orderId: id("undoableOrderId"),
+        receiptId: id("undoableReceiptId"),
+        receivedAt: new Date().toISOString()
+      }
+    ]),
     undoReceiptForWorkspace: probe(purchaseOrderActions.undoReceiptForWorkspace, ({ id }, workspaceSlug) => [
       { workspaceSlug, orderId: id("undoableOrderId"), receiptId: id("undoableReceiptId") }
     ]),

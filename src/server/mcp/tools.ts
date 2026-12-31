@@ -320,6 +320,7 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Receive purchase order items", answerOrderSummary(purchaseOrderApi.receivePurchaseOrderItemsImplementation), { readOnly: false, destructive: false }),
   defineMcpTool("Return purchase order items", answerOrderSummary(purchaseOrderApi.returnPurchaseOrderItemImplementation), { readOnly: false, destructive: false }),
   defineMcpTool("Undo a purchase order receipt", answerOrderSummary(purchaseOrderApi.undoPurchaseOrderReceiptImplementation), { readOnly: false, destructive: true }),
+  defineMcpTool("Change a receipt's date", answerOrderSummary(purchaseOrderApi.changePurchaseOrderReceiptDateImplementation), { readOnly: false, destructive: true, idempotent: true }),
   defineMcpTool("Undo a purchase order return", answerOrderSummary(purchaseOrderApi.undoPurchaseOrderReturnImplementation), { readOnly: false, destructive: true }),
   defineMcpTool("Revert a purchase order to draft", answerOrderSummary(purchaseOrderApi.revertPurchaseOrderToDraftImplementation), { readOnly: false, destructive: true }),
   defineMcpTool("Close a purchase order", answerOrderSummary(purchaseOrderApi.closePurchaseOrderImplementation), { readOnly: false, destructive: true }),

@@ -3773,7 +3773,7 @@ export function assertOrderDate(orderedAt: Date | null): Date {
 }
 
 /** A delivery does not come before its order was placed (#788): neither by the day nor by the moment. */
-function assertNotBeforeOrder(order: { orderedAt: Date | null; rateDay: Date | null }, receivedAt: Date, day: string) {
+export function assertNotBeforeOrder(order: { orderedAt: Date | null; rateDay: Date | null }, receivedAt: Date, day: string) {
   if (order.orderedAt && receivedAt < order.orderedAt && day < orderRateDay(order)) {
     throw new Error("invalid-received-date-before-order");
   }

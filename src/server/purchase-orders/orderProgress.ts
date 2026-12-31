@@ -108,12 +108,19 @@ export async function getGoneByItem(
 export async function getLastDelivery(
   tx: Prisma.TransactionClient,
   input: { workspaceId: string; orderId: string }
-): Promise<{ date: Date; isDateGiven: boolean } | null> {
+): Promise<LastDelivery | null> {
   const receipts = await tx.purchaseOrderReceipt.findMany({
     where: { workspaceId: input.workspaceId, purchaseOrderId: input.orderId, undoneAt: null },
     select: { receivedAt: true, createdAt: true }
   });
+  return lastDelivery(receipts);
+}
+
+export type LastDelivery = { date: Date; isDateGiven: boolean };
+
+/** The latest of these deliveries, by the day each arrived. */
+export function lastDelivery(receipts: Array<{ receivedAt: Date | null; createdAt: Date }>): LastDelivery | null {
   return receipts
     .map(({ receivedAt, createdAt }) => ({ date: receivedAt ?? createdAt, isDateGiven: receivedAt !== null }))
-    .reduce<{ date: Date; isDateGiven: boolean } | null>((last, next) => (last && last.date >= next.date ? last : next), null);
+    .reduce<LastDelivery | null>((last, next) => (last && last.date >= next.date ? last : next), null);
 }

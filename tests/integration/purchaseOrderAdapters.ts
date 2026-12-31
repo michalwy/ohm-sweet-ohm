@@ -10,6 +10,7 @@ import { POST as addItems } from "../../src/app/api/v1/purchase-orders/[orderId]
 import { POST as addItem } from "../../src/app/api/v1/purchase-orders/[orderId]/items/route";
 import { PATCH as updateItem } from "../../src/app/api/v1/purchase-orders/[orderId]/items/[itemId]/route";
 import { POST as receive } from "../../src/app/api/v1/purchase-orders/[orderId]/receive/route";
+import { PATCH as changeReceiptDate } from "../../src/app/api/v1/purchase-orders/[orderId]/receipts/[receiptId]/route";
 import { GET as getOrder, PATCH as updateOrder } from "../../src/app/api/v1/purchase-orders/[orderId]/route";
 import { errorStatusForCode } from "../../src/server/api/errorStatus";
 import { bearer } from "./apiFixtures";
@@ -57,6 +58,7 @@ export type Api = {
   updateCost(orderId: string, costId: string, args: Args): Promise<void>;
   updateOrder(orderId: string, args: Args): Promise<void>;
   receive(orderId: string, args: Args): Promise<void>;
+  changeReceiptDate(orderId: string, receiptId: string, args: Args): Promise<void>;
   /** Records a movement by hand. */
   move(args: Args): Promise<Movement>;
   /** A page of a part's movements, and the cursor of the next one. */
@@ -104,6 +106,7 @@ export async function restApi(token: string): Promise<Api> {
     updateCost: async (orderId, costId, args) => void (await send(updateCost, "PATCH", { orderId, costId }, args)),
     updateOrder: async (orderId, args) => void (await send(updateOrder, "PATCH", { orderId }, args)),
     receive: async (orderId, args) => void (await send(receive, "POST", { orderId }, args)),
+    changeReceiptDate: async (orderId, receiptId, args) => void (await send(changeReceiptDate, "PATCH", { orderId, receiptId }, args)),
     move: (args) => send<Movement>(createMovement, "POST", {}, args),
     movements: async (partId, args = {}) => {
       const response = await listMovements(
@@ -143,6 +146,8 @@ export async function mcpApi(token: string): Promise<Api> {
     updateCost: async (orderId, costId, args) => void (await call("update_purchase_order_cost", { orderId, costId, ...args })),
     updateOrder: async (orderId, args) => void (await call("update_purchase_order", { orderId, ...args })),
     receive: async (orderId, args) => void (await call("receive_purchase_order_items", { orderId, ...args })),
+    changeReceiptDate: async (orderId, receiptId, args) =>
+      void (await call("change_purchase_order_receipt_date", { orderId, receiptId, ...args })),
     move: (args) => call<Movement>("create_inventory_entry", args),
     movements: (partId, { pageSize, ...args } = {}) =>
       call<MovementPage>("list_inventory_entries", { partId, ...args, ...(pageSize ? { pageSize: Number(pageSize) } : {}) }),

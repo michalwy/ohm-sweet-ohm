@@ -60,6 +60,9 @@ Undoing does not look at that day: the rules above, `stockBefore` and the averag
 by the order in which movements were entered. An undone delivery no longer counts for the order's received
 date, which goes back to the latest delivery that stands.
 
+**2026-12-31 (#850): a changed date.** The day of a booked delivery can be changed (ADR 0015). Undoing is
+the same before and after, because it never looked at that day.
+
 **2026-12-30 (#789): pieces that were gone.** A line whose pieces were all gone when it was entered booked no
 movement, so what was used or sent back since does not matter for it. The other rules hold for it too: a
 later delivery of the same item, and a cost added to the order since, are undone first.

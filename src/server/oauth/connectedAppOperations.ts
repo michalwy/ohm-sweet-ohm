@@ -13,8 +13,8 @@ import { OAUTH_GRANT_ACCESS_LEVELS } from "./oauthValues";
  */
 
 const connectedAppWorkspaceSchema = z.object({
-  id: z.string().describe("The workspace's id."),
-  name: z.string().describe("The workspace's name."),
+  id: z.string(),
+  name: z.string(),
   slug: z.string().describe("As in its URL /w/<slug>.")
 });
 

@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { DateDisplay, useDateFormat } from "@/app/date-display";
+import { ReceiptDateDialog, type ReceiptDateCopy } from "@/app/purchase-order-receipt-date-dialog";
 import { UndoDialog, type UndoCopy } from "@/app/purchase-order-undo-dialog";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import { isSameLocalDay } from "@/lib/orderDateField";
@@ -19,15 +20,17 @@ export type PurchaseOrderReceiptsCopy = {
   lineReplacement: string;
   /** `{quantity}` is filled in; said of pieces that were gone when they were entered (#789). */
   lineGone: string;
+  date: ReceiptDateCopy;
 } & UndoCopy;
 
-/** What the order received, delivery by delivery, each with **Undo** (#713, ADR 0052). */
+/** What the order received, delivery by delivery, each with **Undo** (#713, ADR 0052) and a day that can be corrected (#850). */
 export function PurchaseOrderReceipts({
   canWrite,
   closeLabel,
   copy,
   getErrorMessage,
   items,
+  onDateChanged,
   onUndone,
   orderId,
   receipts,
@@ -39,12 +42,14 @@ export function PurchaseOrderReceipts({
   /** The page's message for an error that is not about undoing itself. */
   getErrorMessage: (error: string) => string;
   items: PurchaseOrderItem[];
+  onDateChanged: () => void;
   onUndone: () => void;
   orderId: string;
   receipts: PurchaseOrderReceiptRecord[];
   workspaceSlug: string;
 }) {
   const [receiptToUndo, setReceiptToUndo] = useState<PurchaseOrderReceiptRecord | null>(null);
+  const [receiptToDate, setReceiptToDate] = useState<PurchaseOrderReceiptRecord | null>(null);
   const formatDate = useDateFormat();
   const describe = (line: PurchaseOrderReceiptRecord["lines"][number]) => {
     const item = items.find((candidate) => candidate.id === line.itemId);
@@ -79,14 +84,24 @@ export function PurchaseOrderReceipts({
                 {receipt.authorName ? ` · ${receipt.authorName}` : ""}
               </span>
               {canWrite && !receipt.undoneAt ? (
-                <button
-                  type="button"
-                  aria-label={`${copy.undo}: ${receipt.lines.map(describe).join(", ")}`}
-                  className="text-xs font-medium text-[var(--color-accent)] hover:underline"
-                  onClick={() => setReceiptToUndo(receipt)}
-                >
-                  {copy.undo}
-                </button>
+                <span className="flex shrink-0 gap-3">
+                  {(
+                    [
+                      [copy.date.changeDate, setReceiptToDate],
+                      [copy.undo, setReceiptToUndo]
+                    ] as const
+                  ).map(([label, open]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-label={`${label}: ${receipt.lines.map(describe).join(", ")}`}
+                      className="text-xs font-medium text-[var(--color-accent)] hover:underline"
+                      onClick={() => open(receipt)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </span>
               ) : null}
             </div>
             <ul className={receipt.undoneAt ? "text-[var(--color-text-muted)] line-through" : "text-[var(--color-text-primary)]"}>
@@ -106,6 +121,20 @@ export function PurchaseOrderReceipts({
           </li>
         ))}
       </ul>
+      {receiptToDate ? (
+        <ReceiptDateDialog
+          key={receiptToDate.id}
+          closeLabel={closeLabel}
+          copy={copy.date}
+          getErrorMessage={getErrorMessage}
+          lines={receiptToDate.lines.map(describe)}
+          onChanged={onDateChanged}
+          onClose={() => setReceiptToDate(null)}
+          orderId={orderId}
+          receipt={receiptToDate}
+          workspaceSlug={workspaceSlug}
+        />
+      ) : null}
       {receiptToUndo ? (
         <UndoDialog
           key={receiptToUndo.id}

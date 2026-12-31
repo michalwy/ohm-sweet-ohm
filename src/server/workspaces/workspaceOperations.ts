@@ -29,8 +29,8 @@ export const actorUserSchema = z.object({
 });
 
 export const actorWorkspaceSummarySchema = z.object({
-  id: z.string().describe("The workspace's id."),
-  name: z.string().describe("The workspace's name."),
+  id: z.string(),
+  name: z.string(),
   slug: z.string().describe("As in its URL /w/<slug>.")
 });
 
@@ -70,8 +70,8 @@ export const whoamiOperation = defineOperation({
 const supplierProviderSchema = z.enum(["DIGIKEY", "MOUSER", "TME"]);
 
 export const workspaceDetailsSchema = z.object({
-  id: z.string().describe("The workspace's id."),
-  name: z.string().describe("The workspace's name."),
+  id: z.string(),
+  name: z.string(),
   slug: z.string().describe("As in its URL /w/<slug>."),
   primaryCurrency: z
     .string()
@@ -110,8 +110,8 @@ const workspaceIdInput = z
   .describe("The workspace's id, as list_workspaces returns it.");
 
 export const userWorkspaceSchema = z.object({
-  id: z.string().describe("The workspace's id."),
-  name: z.string().describe("The workspace's name."),
+  id: z.string(),
+  name: z.string(),
   slug: z.string().describe("As in its URL /w/<slug>."),
   primaryCurrency: z.string().describe("ISO 4217 code of the workspace's primary currency."),
   archivedAt: z.iso
