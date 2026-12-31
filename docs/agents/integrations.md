@@ -137,7 +137,11 @@
   sends the dialog's TME search for the catalog number and then `GET /products/data`
   (`country=PL`, `scope[]=prices`, `symbols[]`; no `currency`, so TME's default for the country) —
   `fetchTmeProductPrices` in `tme.ts`. Prices are read from `data.elements[].prices.elements[]`
-  (`amount`, `price`, net) in `prices.currency`.
+  (`amount`, `price`) in `prices.currency`.
+- **A TME price is net or gross by the token's account** (the owner, 2026-12-31, #875): each product's
+  `prices.type` and `prices.tax.rate` say which and at what rate, and `tme.ts` returns net prices. A
+  product whose answer does not say it comes back as `null`: nothing is saved and nothing further is
+  asked. Never assume a kind or a rate. The shape is in `docs/integrations-tme.md`.
 - **Which symbols** (the owner approved the change on 2026-12-17, #541, so parts named by their MPN
   since #534 get TME prices): `askTmeForPrices` first asks `/products/data` alone for the symbol
   the part was last priced by (its TME entry's `supplierSku`); only when TME prices nothing for it,

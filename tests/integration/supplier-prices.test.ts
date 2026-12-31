@@ -13,7 +13,7 @@ import { POST as addItem } from "../../src/app/api/v1/shopping-lists/[listId]/it
 import { Prisma } from "../../src/generated/prisma/client";
 import { prisma } from "./ownerPrisma";
 import { upsertWorkspaceDigiKeyIntegration } from "../../src/server/integrations/digikey";
-import { upsertWorkspaceTmeIntegration } from "../../src/server/integrations/tme";
+import { fetchTmeProductPrices, upsertWorkspaceTmeIntegration } from "../../src/server/integrations/tme";
 import { setWorkspaceActiveSupplierProvider } from "../../src/server/integrations/providerSettings";
 import {
   PRICE_CHECK_INTERVAL_MS,
@@ -72,7 +72,20 @@ const tmePrices: Record<string, Array<{ amount: number; price: number }>> = {
   "LM358DR-ST": [{ amount: 1, price: 2.1 }]
 };
 
-async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
+type TmePriceKind = { type?: unknown; tax?: unknown };
+
+/**
+ * What TME says about its prices beside the breaks (#875): by the account the token belongs to (the
+ * client id the token was asked with), and for one product of it where the test needs that.
+ */
+const tmePriceKinds: Record<string, TmePriceKind> = {};
+
+function tmePriceKind(init: RequestInit | undefined, symbol: string): TmePriceKind {
+  const account = new Headers(init?.headers).get("authorization")?.replace("Bearer token-of-", "") ?? "";
+  return tmePriceKinds[`${account}/${symbol}`] ?? tmePriceKinds[account] ?? { type: "NET", tax: { type: "VAT", rate: 23 } };
+}
+
+async function digikeyStub(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const json = (value: unknown) =>
     new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } });
@@ -88,7 +101,8 @@ async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
   }
 
   if (url.startsWith("https://api.tme.eu/auth/token")) {
-    return json({ access_token: "tme-access-token" });
+    const basic = new Headers(init?.headers).get("authorization")?.replace("Basic ", "") ?? "";
+    return json({ access_token: `token-of-${Buffer.from(basic, "base64").toString("utf8").split(":")[0]}` });
   }
 
   if (url.startsWith("https://api.tme.eu/products/search") && new URL(url).searchParams.get("phrase") === "LM358DR") {
@@ -138,7 +152,7 @@ async function digikeyStub(input: RequestInfo | URL): Promise<Response> {
           .filter((symbol) => symbol in tmePrices)
           .map((symbol) => ({
             symbol,
-            prices: { currency: "PLN", type: "NET", elements: tmePrices[symbol] }
+            prices: { currency: "PLN", ...tmePriceKind(init, symbol), elements: tmePrices[symbol] }
           }))
       }
     });
@@ -211,7 +225,7 @@ async function errorCode(response: Response) {
   return ((await response.json()) as { error: { code: string } }).error.code;
 }
 
-async function fixture(label: string, digikey = true, tme = false) {
+async function fixture(label: string, digikey = true, tme = false, tmeAccount = "tme-client") {
   const { workspace, owner } = await createApiTestWorkspace(label);
   const suffix = uniqueSuffix();
 
@@ -229,7 +243,7 @@ async function fixture(label: string, digikey = true, tme = false) {
   if (tme) {
     await upsertWorkspaceTmeIntegration({
       workspaceId: workspace.id,
-      clientId: "tme-client",
+      clientId: tmeAccount,
       clientSecret: "tme-secret"
     });
   }
@@ -877,6 +891,129 @@ describe("TME prices (#483)", () => {
     assert.equal(tmeRequests().filter((url) => url.includes("/products/search")).length, 1);
     assert.equal(tmeRequests().filter((url) => url.includes("/products/data")).length, 0);
   });
+
+  test("the account decides whether TME answers net or gross; the saved price is net either way (#875)", async () => {
+    // The same product, as an account that sees gross prices and one that sees net ones get it.
+    tmePrices["GROSS-NE555P"] = [
+      { amount: 1, price: 5.7195 },
+      { amount: 10, price: 3.075 },
+      { amount: 100, price: 0.1 }
+    ];
+    tmePrices["NET-NE555P"] = [
+      { amount: 1, price: 4.65 },
+      { amount: 10, price: 2.5 },
+      { amount: 100, price: 0.0813 }
+    ];
+    tmePriceKinds["gross-account"] = { type: "GROSS", tax: { type: "VAT", rate: 23 } };
+    tmePriceKinds["net-account"] = { type: "NET", tax: { type: "VAT", rate: 23 } };
+
+    const breaks = [
+      { minQuantity: "1", unitPrice: "4.6500" },
+      { minQuantity: "10", unitPrice: "2.5000" },
+      { minQuantity: "100", unitPrice: "0.0813" }
+    ];
+
+    for (const [account, symbol] of [
+      ["gross-account", "GROSS-NE555P"],
+      ["net-account", "NET-NE555P"]
+    ]) {
+      const ws = await fixture(`prices-tme-${account}`, false, true, account);
+      await storeTmePrice(ws, symbol);
+      const answered = await refreshPartSupplierPrices(ws.actor, ws.part.id, new Date());
+      assert.deepEqual(answered.prices[0]?.breaks, breaks, account);
+      assert.equal(answered.prices[0]?.currency, "PLN");
+    }
+  });
+
+  test("the tax rate is the answer's own, and the kind is read for each product (#875)", async () => {
+    const ws = await fixture("prices-tme-rates", false, true, "rates-account");
+    const netPrice = async (kind: TmePriceKind) => {
+      tmePriceKinds["rates-account"] = kind;
+      const prices = await fetchTmeProductPrices({ workspaceId: ws.workspace.id, symbols: ["NE555P"] });
+      return prices.get("NE555P")?.breaks[0].unitPrice;
+    };
+
+    // 1.23 for one piece.
+    assert.equal(await netPrice({ type: "GROSS", tax: { type: "VAT", rate: 23 } }), "1");
+    assert.equal(await netPrice({ type: "GROSS", tax: { type: "VAT", rate: "23.00" } }), "1");
+    assert.equal(await netPrice({ type: "GROSS", tax: { type: "VAT", rate: 8 } }), "1.1389");
+    assert.equal(await netPrice({ type: "GROSS", tax: { type: "VAT", rate: 5.5 } }), "1.1659");
+    assert.equal(await netPrice({ type: "GROSS", tax: { type: "RC", rate: 0 } }), "1.23");
+    // A net price is taken as it is, whatever is said about tax.
+    assert.equal(await netPrice({ type: "NET", tax: { type: "VAT", rate: 23 } }), "1.23");
+    assert.equal(await netPrice({ type: "NET" }), "1.23");
+
+    tmePriceKinds["rates-account"] = { type: "NET" };
+    tmePriceKinds["rates-account/LM358DR-TI"] = { type: "GROSS", tax: { type: "VAT", rate: 25 } };
+    tmePriceKinds["rates-account/LM358DR-ST"] = {};
+    const mixed = await fetchTmeProductPrices({
+      workspaceId: ws.workspace.id,
+      symbols: ["NE555P", "LM358DR-TI", "LM358DR-ST"]
+    });
+    assert.equal(mixed.get("NE555P")?.breaks[0].unitPrice, "1.23");
+    assert.equal(mixed.get("LM358DR-TI")?.breaks[0].unitPrice, "2");
+    assert.equal(mixed.get("LM358DR-ST"), null);
+  });
+
+  test("an answer that does not say net or gross, or at what rate, saves nothing and asks no further (#875)", async () => {
+    const unusable: TmePriceKind[] = [
+      {},
+      { type: null },
+      { type: "OTHER", tax: { type: "VAT", rate: 23 } },
+      { type: "GROSS" },
+      { type: "GROSS", tax: { type: "VAT", rate: null } },
+      { type: "GROSS", tax: { type: "VAT", rate: "" } },
+      { type: "GROSS", tax: { type: "VAT", rate: "zw." } },
+      { type: "GROSS", tax: { type: "VAT", rate: -23 } }
+    ];
+    const ws = await fixture("prices-tme-unknown", false, true, "unknown-account");
+    let now = Date.now();
+    const nextDay = () => new Date((now += PRICE_CHECK_INTERVAL_MS + 1000));
+
+    // Never priced before: the search and one price request, as ever, and no price.
+    tmePriceKinds["unknown-account"] = {};
+    recorded.length = 0;
+    const unpriced = await refreshPartSupplierPrices(ws.actor, ws.part.id, nextDay());
+    assert.equal(unpriced.asked, true);
+    assert.deepEqual(unpriced.prices, []);
+    assert.equal(tmeRequests().filter((url) => url.includes("/products/data")).length, 1);
+
+    // Priced before: the earlier price and its date stay, and the part counts as asked.
+    const earlier = await storeTmePrice(ws, "NE555P");
+
+    for (const kind of unusable) {
+      tmePriceKinds["unknown-account"] = kind;
+      recorded.length = 0;
+      const at = nextDay();
+      const answered = await refreshPartSupplierPrices(ws.actor, ws.part.id, at);
+      assert.deepEqual(answered.prices, earlier, JSON.stringify(kind));
+      assert.equal(answered.tmeCheckedAt, at.toISOString());
+      assert.deepEqual(tmeRequests().map((url) => new URL(url).pathname), ["/products/data"], JSON.stringify(kind));
+    }
+  });
+
+  test("a gross price saved before #875 becomes net when TME is next asked, on the part and in a shopping list", async () => {
+    const ws = await fixture("prices-tme-heal", false, true, "heal-account");
+    await prisma.workspace.update({ where: { id: ws.workspace.id }, data: { primaryCurrency: "PLN" } });
+    tmePriceKinds["heal-account"] = { type: "GROSS", tax: { type: "VAT", rate: 23 } };
+    const stored = await storeTmePrice(ws, "NE555P");
+    assert.equal(stored[0].breaks[0].unitPrice, "1.2300", "as TME answered it, gross");
+
+    await refreshPartSupplierPrices(ws.actor, ws.part.id, new Date());
+
+    const read = await ok<Prices>(
+      await getPrices(request(`${base}/parts/${ws.part.id}/prices`, ws.token), params({ id: ws.part.id }))
+    );
+    assert.equal(read.prices.length, 1);
+    assert.deepEqual(
+      read.prices[0].breaks.map((row) => row.unitPrice),
+      ["1.0000", "0.7967", "0.6626"]
+    );
+
+    const list = await shoppingList(ws.token, [{ partId: ws.part.id, quantity: "3" }]);
+    assert.equal(list.items[0].estimateUnitPrice, "1.00");
+    assert.equal(list.estimatedTotal, "3.00");
+  });
 });
 
 describe("refreshing prices by hand (#871)", () => {
@@ -986,3 +1123,31 @@ describe("refreshing prices by hand (#871)", () => {
     }
   });
 });
+
+/** Stores the part's TME entry as a release before #875 did: TME's numbers, whatever their kind. */
+async function storeTmePrice(ws: Awaited<ReturnType<typeof fixture>>, symbol: string) {
+  const supplier = await prisma.organization.create({
+    data: {
+      workspaceId: ws.workspace.id,
+      name: "TME",
+      normalizedName: "tme",
+      roles: { create: [{ role: "supplier" }] }
+    }
+  });
+  await prisma.partSupplierPrice.create({
+    data: {
+      workspaceId: ws.workspace.id,
+      partId: ws.part.id,
+      supplierId: supplier.id,
+      source: "TME",
+      currency: "PLN",
+      supplierSku: symbol,
+      recordedAt: new Date(Date.now() - 2 * PRICE_CHECK_INTERVAL_MS),
+      breaks: { create: tmePrices[symbol].map((row) => ({ minQuantity: row.amount, unitPrice: row.price })) }
+    }
+  });
+  const { prices } = await ok<Prices>(
+    await getPrices(request(`${base}/parts/${ws.part.id}/prices`, ws.token), params({ id: ws.part.id }))
+  );
+  return prices;
+}

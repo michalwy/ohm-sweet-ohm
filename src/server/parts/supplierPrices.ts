@@ -443,6 +443,11 @@ async function askTmeForPrices(
 
       if (found) {
         await savePartPrices(workspaceId, part.id, "TME", found, now);
+      }
+
+      // Priced, but not said to be net or gross (null, #875): the earlier entry stays, and asking
+      // further would not help.
+      if (found !== undefined) {
         return;
       }
     }

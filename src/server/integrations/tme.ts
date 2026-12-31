@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { workspaceDb } from "@/server/db/prisma";
 import { splitAcDcRating } from "@/server/integrations/acDcRatings";
 import type { SupplierCredentials } from "@/server/integrations/credentialEncryption";
@@ -238,14 +238,18 @@ export async function fetchTmeProductParameters(input: {
  * TME symbols (at most 50), in the country the search uses and TME's default currency for it.
  * Answers each symbol's net quantity breaks (`data.elements[].prices.elements[]`: `amount`,
  * `price`) with the currency TME names and the symbol as the supplier SKU; a symbol TME does not
- * price is left out. Sent only by `supplierPrices.ts` under the owner's rules (#421, #483, #871).
- * Never throws: no credentials, a failed request or an unexpected answer give an empty map.
+ * price is left out. TME answers net or gross prices, by the account the credentials belong to, so
+ * each product's `prices.type` is read and a gross price is taken without the tax `prices.tax.rate`
+ * names (#875); a product priced without saying which, or gross without a usable rate, is null:
+ * nothing may be saved for it. Sent only by `supplierPrices.ts` under the owner's rules (#421,
+ * #483, #871). Never throws: no credentials, a failed request or an unexpected answer give an
+ * empty map.
  */
 export async function fetchTmeProductPrices(input: {
   workspaceId: string;
   symbols: string[];
-}): Promise<Map<string, SupplierItemPrices>> {
-  const prices = new Map<string, SupplierItemPrices>();
+}): Promise<Map<string, SupplierItemPrices | null>> {
+  const prices = new Map<string, SupplierItemPrices | null>();
   const symbols = [...new Set(input.symbols.map((symbol) => symbol.trim()).filter(Boolean))].slice(
     0,
     TME_PRODUCT_DATA_MAX_SYMBOLS
@@ -296,14 +300,28 @@ export async function fetchTmeProductPrices(input: {
     }
 
     const wanted = new Map(symbols.map((symbol) => [symbol.toLowerCase(), symbol]));
+    let unknownKinds = 0;
 
     for (const element of Array.isArray(payload.data?.elements) ? payload.data.elements : []) {
       const parsed = parseTmeProductPrices(element, payload.data?.currency);
       const symbol = parsed && wanted.get(parsed.symbol.toLowerCase());
 
-      if (parsed && symbol) {
+      if (!parsed || !symbol) {
+        continue;
+      }
+
+      if (parsed.breaks === null) {
+        unknownKinds += 1;
+        prices.set(symbol, null);
+      } else {
         prices.set(symbol, { currency: parsed.currency, supplierSku: parsed.symbol, breaks: parsed.breaks });
       }
+    }
+
+    if (unknownKinds > 0) {
+      const error = new Error("TME answered prices without saying whether they are net or gross, or at what tax rate");
+      console.error("[tme] Prices not saved:", error.message);
+      reportError(error);
     }
   } catch (error) {
     console.error("[tme] Asking TME for prices failed:", error);
@@ -313,6 +331,7 @@ export async function fetchTmeProductPrices(input: {
   return prices;
 }
 
+/** One product's prices, net; `breaks` is null when the answer does not say how to get net ones. */
 function parseTmeProductPrices(element: unknown, fallbackCurrency: unknown) {
   if (typeof element !== "object" || element === null) {
     return null;
@@ -332,6 +351,7 @@ function parseTmeProductPrices(element: unknown, fallbackCurrency: unknown) {
     return null;
   }
 
+  const toNet = netPriceReader(priceBlock);
   const breaks: SupplierItemPrices["breaks"] = [];
   const seen = new Set<number>();
 
@@ -348,12 +368,34 @@ function parseTmeProductPrices(element: unknown, fallbackCurrency: unknown) {
     }
 
     seen.add(amount);
-    breaks.push({ minQuantity: String(amount), unitPrice: String(price) });
+    breaks.push({ minQuantity: String(amount), unitPrice: toNet ? toNet(price) : "" });
   }
 
   breaks.sort((a, b) => Number(a.minQuantity) - Number(b.minQuantity));
 
-  return breaks.length > 0 ? { symbol, currency, breaks } : null;
+  return breaks.length > 0 ? { symbol, currency, breaks: toNet ? breaks : null } : null;
+}
+
+/**
+ * How a product's prices become net (#875), from what its `prices` say: `type` is `NET` or `GROSS`,
+ * `tax.rate` the percentage a gross price includes (a number, or a number as text). Null when they do
+ * not say it: neither the kind nor the rate is ever assumed.
+ */
+function netPriceReader(priceBlock: Record<string, unknown> | null): ((price: number) => string) | null {
+  const type = typeof priceBlock?.type === "string" ? priceBlock.type.trim().toUpperCase() : "";
+
+  if (type === "NET") {
+    return (price) => String(price);
+  }
+
+  const rate = priceBlock ? toNumber(getNestedValue(priceBlock, "tax.rate")) : null;
+
+  if (type !== "GROSS" || rate === null || rate < 0) {
+    return null;
+  }
+
+  // To the 4 decimals a price is kept with.
+  return (price) => new Prisma.Decimal(price).times(100).div(new Prisma.Decimal(100).plus(rate)).toDecimalPlaces(4).toFixed();
 }
 
 async function fetchTmeAccessToken(clientId: string, clientSecret: string) {

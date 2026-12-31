@@ -37,4 +37,5 @@ asks TME for prices on the same occasions and under the same limits: when a part
 refreshed, it asks for the prices of the TME symbol the part was last
 priced by, or else searches TME for the part's catalog number and asks for the prices of the TME
 product that is the part, by TME's symbol or by the manufacturer's part number
-([Supplier Prices](parts.md#supplier-prices)).
+([Supplier Prices](parts.md#supplier-prices)). Whether TME shows net or gross prices depends on the TME
+account whose credentials you entered; OSO saves net prices either way.

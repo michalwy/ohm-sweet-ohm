@@ -393,7 +393,11 @@ Prices come in two ways:
   or a TME manufacturer you matched to it when adding parts). When several manufacturers have a
   product with that manufacturer's part number and none is the part's, no TME price is saved. The
   prices are saved under the supplier **TME**, with TME's symbol as the supplier's catalog number.
-  Prices are net, in the currency TME answers in for Poland.
+  Prices are in the currency TME answers in for Poland, and always net. Some TME accounts are shown net
+  prices and others gross ones, with VAT; TME's answer says which and at what tax rate, and OSO takes
+  the tax off a gross price before saving it. When an answer does not say it, no price is saved and the
+  earlier one stays. OSO up to version 0.38 saved a gross price as it was: such a price is too high by
+  the VAT until TME is next asked for that part, when the net one replaces it.
 - **By hand.** **Add price** (or the edit button on a row) picks a supplier, a currency, the
   supplier's catalog number and the breaks. Saving replaces that supplier's entry; removing every
   break removes it.
