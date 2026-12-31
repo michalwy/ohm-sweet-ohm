@@ -35,6 +35,7 @@ export type DesignDetailTabsCopy = BomLineSpecCopy &
     addVariant: string;
     bomTab: string;
     buildsTab: string;
+    createBuild: string;
     description: string;
     editRevision: string;
     /** Over a BOM with formulas; `{values}` is filled in. */
@@ -81,6 +82,8 @@ export type DesignDetailTabsInput = {
   shortageParameterValues: TypedParameterValues;
   onShortageParameterValuesChange: (typed: Record<string, string>) => void;
   onAddVariant: () => void;
+  /** Left out for whoever may not create builds. */
+  onBuildVariant?: (variant: DesignVariantSummary) => void;
   onAddRevision: () => void;
   onEditRevision: (revision: DesignRevisionSummary) => void;
   onToast: (message: string) => void;
@@ -249,8 +252,10 @@ function DesignVariantsTab({
   canWrite,
   copy,
   parameters,
+  revision,
   variants,
-  onAddVariant
+  onAddVariant,
+  onBuildVariant
 }: DesignDetailTabsInput & { parameters: DesignParameterSummary[]; variants: DesignVariantSummary[] }) {
   const headClassName =
     "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]";
@@ -282,18 +287,33 @@ function DesignVariantsTab({
               <th className={headClassName}>{copy.variantValues}</th>
               <th className={headClassName}>{copy.variantPart}</th>
               <th className={`${headClassName} text-right`}>{copy.variantStock}</th>
+              {onBuildVariant ? (
+                <th className={headClassName}>
+                  <span className="sr-only">{copy.actions}</span>
+                </th>
+              ) : null}
             </tr>
           </thead>
           <tbody>
-            {variants.map(({ outputPart, parameterValues }) => (
-              <tr key={outputPart.id} className="group border-b border-[var(--color-border)] last:border-b-0">
-                <td className="px-3 py-2 font-medium text-[var(--color-text-primary)]">{parameterValues.join(", ")}</td>
-                <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
-                  <PartLink name={outputPart.catalogNumber} partId={outputPart.id} />
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums text-[var(--color-text-secondary)]">{outputPart.currentStock}</td>
-              </tr>
-            ))}
+            {variants.map((variant) => {
+              const { outputPart, parameterValues } = variant;
+              return (
+                <tr key={outputPart.id} className="group border-b border-[var(--color-border)] last:border-b-0">
+                  <td className="px-3 py-2 font-medium text-[var(--color-text-primary)]">{parameterValues.join(", ")}</td>
+                  <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
+                    <PartLink name={outputPart.catalogNumber} partId={outputPart.id} />
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-[var(--color-text-secondary)]">{outputPart.currentStock}</td>
+                  {onBuildVariant ? (
+                    <td className="w-px whitespace-nowrap px-3 py-1.5">
+                      <button className={tableBarButtonClassName} disabled={!revision} type="button" onClick={() => onBuildVariant(variant)}>
+                        {copy.createBuild}
+                      </button>
+                    </td>
+                  ) : null}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

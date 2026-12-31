@@ -159,6 +159,12 @@ describe("getDesignDetailTabs", () => {
       assert.doesNotMatch(tabHtml("variants", { ...withParameters, canWrite: false }), /addVariant/);
     });
 
+    test("Variants: a build can be started from each, by whoever may create builds (#853)", () => {
+      assert.doesNotMatch(tabHtml("variants", withParameters), /createBuild/);
+      const html = tabHtml("variants", { ...withParameters, canWrite: false, onBuildVariant: () => {} });
+      assert.equal(html.match(/<button[^>]*>createBuild</g)?.length, 2);
+    });
+
     test("BOM: a formula with its result at the defaults, or why it has none", () => {
       const html = tabHtml("bom", withParameters);
       assert.match(html, /linesAtDefaults/);

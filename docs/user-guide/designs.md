@@ -116,7 +116,8 @@ Click a design row to open its [details panel](index.md#the-details-panel) under
 - **BOM** — the [bill of materials](#bill-of-materials) of the selected revision.
 - **Revisions** — the design's description, the catalog number of its **output part**, and its revisions.
 - **Variants** — only for a design with [parameters](#parameters): what its parameters are, and each [variant](#variants) with
-  its values, its part and the part's stock. **Add variant** makes one before it is ever built.
+  its values, its part and the part's stock. **Add variant** makes one before it is ever built, and **Create build** beside a
+  variant starts a build with its values.
 - **Builds** — each Started or In Progress build currently producing this design's output part or that of any of its variants: build reference (design name, the values it is built with, revision, target quantity; click to open that build), state, and the quantity in production. Requires Builds read access.
 - **Shortage** — the [shortage analysis](#shortage-analysis) of the selected revision.
 
@@ -259,7 +260,8 @@ saving. A value that cannot be read, such as a unit that does not fit, is named 
 table also shows the match count of each line item.
 
 > Building and allocating concrete parts to designators is handled by the build flow.
-> See [Builds](builds.md) to turn a revision's bill of materials into a production run.
+> See [Builds](builds.md) to turn a revision's bill of materials into a production run. **Create build** in a design's
+> details panel or in the **⋯** menu of its row [starts one](builds.md#starting-from-a-design).
 
 ## Shortage Analysis
 

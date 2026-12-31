@@ -223,6 +223,7 @@ const copy = {
   addRevisionConfirm: "Add revision",
   noRevisions: "No revisions yet.",
   editRevision: "Edit notes and BOM",
+  createBuild: "Create build",
   editBom: "Edit BOM",
   editDesign: "Edit design",
   bomSavedToast: "BOM saved",
@@ -267,18 +268,20 @@ export default async function DesignsPage({ params, searchParams }: DesignsPageP
     notFound();
   }
 
-  const [initialPage, canWrite, canWriteShoppingLists, canReadBuilds] = await Promise.all([
+  const [initialPage, canWrite, canWriteShoppingLists, canReadBuilds, canWriteBuilds] = await Promise.all([
     getDesignsForWorkspace({
       userId: context.user.id,
       workspaceId: context.workspace.id
     }).catch(() => undefined),
     actorHasPermission(context, "designs:write"),
     actorHasPermission(context, "shopping-lists:write"),
-    actorHasPermission(context, "builds:read")
+    actorHasPermission(context, "builds:read"),
+    actorHasPermission(context, "builds:write")
   ]);
 
   return (
     <DesignsClient
+      canCreateBuilds={canReadBuilds && canWriteBuilds}
       canReadBuilds={canReadBuilds}
       canWrite={canWrite}
       canWriteShoppingLists={canWriteShoppingLists}

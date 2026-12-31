@@ -66,7 +66,7 @@ function ValueInput({
   );
 }
 
-/** One under the other, for a dialog. */
+/** Cells of a dialog's `dialogFieldGridClassName`. */
 export function ParameterValueFields({ parameters, typed, onChange, idPrefix }: FieldsProps) {
   const shown = shownParameterValues(parameters, typed);
   const { refused } = readTypedValues(parameters, typed);
@@ -83,7 +83,7 @@ export function ParameterValueFields({ parameters, typed, onChange, idPrefix }: 
           {limits ? <span className="ml-2 font-normal text-[var(--color-text-muted)]">{limits}</span> : null}
         </LabelWithError>
         <ValueInput
-          className="mt-1 w-full rounded-md px-3 py-2"
+          className="mt-1 h-10 w-full rounded-md px-3"
           id={id}
           isRefused={refusal !== undefined}
           parameter={parameter}
