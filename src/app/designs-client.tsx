@@ -36,7 +36,7 @@ import {
   openDialog
 } from "@/app/dialog-shell";
 import { getNextToastId, ToastNotice, type ToastMessage } from "@/app/toast-notice";
-import { EmptyCell } from "@/app/list-table-cell";
+import { EmptyCell, OneLineCell } from "@/app/list-table-cell";
 import {
   useListTableConfiguration,
   type ListColumnDefinition
@@ -104,6 +104,7 @@ type Copy = PartLifecycleCopy & FormulaCopy & {
   invalidInput: string;
   loadingDetails: string;
   bomTab: string;
+  detailsTab: string;
   revisionsTab: string;
   revisionHint: string;
   buildsTab: string;
@@ -403,14 +404,7 @@ export function DesignsClient({
         size: 320,
         minSize: 140,
         enableSorting: false,
-        cell: ({ getValue }) => {
-          const value = getValue();
-          return value ? (
-            <span className="text-[var(--color-text-secondary)]">{value}</span>
-          ) : (
-            <EmptyCell />
-          );
-        }
+        cell: ({ getValue }) => <OneLineCell value={getValue()} />
       }),
       columnHelper.accessor((row) => row.outputPart.catalogNumber, {
         id: "outputPart",
@@ -691,7 +685,6 @@ export function DesignsClient({
                 ]
               : []
           }
-          subtitle={selectedDesign.description ?? undefined}
           tabs={getDesignDetailTabs({
             copy,
             workspaceSlug,

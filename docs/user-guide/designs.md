@@ -15,7 +15,8 @@ The **Designs** screen lists all designs in the workspace.
 Table columns:
 
 - **Name** — the design name. Sort the list by clicking this column header.
-- **Description** — optional free-text description.
+- **Description** — optional free-text description, cut to one line. Point at it to read all of it, or open the design's
+  **Details** tab.
 - **Output part** — catalog number of the auto-created output part and its current stock.
 - **Revisions** — total revision count and the number of the latest revision.
 - **Created** — creation timestamp.
@@ -114,7 +115,8 @@ part when the variant is made, and are yours to change afterwards.
 Click a design row to open its [details panel](index.md#the-details-panel) under the list. It has these tabs:
 
 - **BOM** — the [bill of materials](#bill-of-materials) of the selected revision.
-- **Revisions** — the design's description, the catalog number of its **output part**, and its revisions.
+- **Details** — the design's whole description, the catalog number of its **output part**, and when it was created.
+- **Revisions** — the design's revisions with their notes.
 - **Variants** — only for a design with [parameters](#parameters): what its parameters are, and each [variant](#variants) with
   its values, its part and the part's stock. **Add variant** makes one before it is ever built, and **Create build** beside a
   variant starts a build with its values.
@@ -122,7 +124,7 @@ Click a design row to open its [details panel](index.md#the-details-panel) under
 - **Shortage** — the [shortage analysis](#shortage-analysis) of the selected revision.
 
 The **BOM** and **Shortage** tabs are of one revision, the same on both. **Revision** at the top of each names it and
-changes it for both. A design opens on its latest revision.
+changes it for both, and the notes of that revision stand under it. A design opens on its latest revision.
 
 #### Revisions
 

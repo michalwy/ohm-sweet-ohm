@@ -19,7 +19,8 @@ const design = {
   id: "design-1",
   name: "Bench supply",
   description: "0 to 30 V, 3 A",
-  outputPart: { id: "part-9", catalogNumber: "DESIGN-0001" }
+  outputPart: { id: "part-9", catalogNumber: "DESIGN-0001" },
+  createdAt: new Date("2026-12-01T10:00:00Z")
 } as unknown as DesignDetailTabsInput["design"];
 
 const input: DesignDetailTabsInput = {
@@ -84,23 +85,36 @@ describe("getShownRevision", () => {
 });
 
 describe("getDesignDetailTabs", () => {
-  test("the BOM, the revisions, the builds and the shortage", () => {
+  test("the BOM, the details, the revisions, the builds and the shortage", () => {
     assert.deepEqual(
       tabs().map(({ id, count }) => [id, count]),
-      [["bom", 1], ["revisions", 2], ["builds", 1], ["shortage", undefined]]
+      [["bom", 1], ["details", undefined], ["revisions", 2], ["builds", 1], ["shortage", undefined]]
     );
   });
 
   test("without the permission to read builds there is no tab for them", () => {
-    assert.deepEqual(tabs({ canReadBuilds: false }).map(({ id }) => id), ["bom", "revisions", "shortage"]);
+    assert.deepEqual(tabs({ canReadBuilds: false }).map(({ id }) => id), ["bom", "details", "revisions", "shortage"]);
   });
 
   test("the revision is named in the BOM and in the shortage analysis, and both can change it", () => {
     for (const id of ["bom", "shortage"]) {
       const html = tabHtml(id);
       assert.match(html, /<option[^>]*>v1<\/option>/, id);
-      assert.match(html, /<option value="rev-2" selected="">v2 · USB-C<\/option>/, id);
+      assert.match(html, /<option value="rev-2" selected="">v2<\/option>/, id);
     }
+  });
+
+  test("the notes of the chosen revision stand whole outside the select, and nothing where it has none (#864)", () => {
+    for (const id of ["bom", "shortage"]) {
+      assert.match(tabHtml(id), /<\/select>[^]*revisionNotes:<\/span> USB-C</, id);
+      assert.doesNotMatch(tabHtml(id, { revision: revisions[0] ?? null }), /revisionNotes|USB-C/, id);
+    }
+  });
+
+  test("Details: the whole description and the output part; an empty description says so (#864)", () => {
+    const html = tabHtml("details");
+    assert.match(html, /description<[^]*0 to 30 V, 3 A[^]*outputPart<[^]*DESIGN-0001/);
+    assert.match(tabHtml("details", { design: { ...design, description: null } }), /description<[^]*no value[^]*DESIGN-0001/);
   });
 
   test("BOM: the lines, and nothing that changes them", () => {
@@ -111,10 +125,8 @@ describe("getDesignDetailTabs", () => {
     assert.doesNotMatch(html, /<button|<input/);
   });
 
-  test("Revisions: the output part, the whole description, and which revision is chosen", () => {
+  test("Revisions: their notes, and which revision is chosen", () => {
     const html = tabHtml("revisions");
-    assert.match(html, /DESIGN-0001/);
-    assert.match(html, /0 to 30 V, 3 A/);
     assert.match(html, /addRevision/);
     assert.equal(html.match(/<button[^>]*aria-label="editRevision"/g)?.length, 2);
     assert.doesNotMatch(tabHtml("revisions", { canWrite: false }), /<button/);
@@ -150,7 +162,7 @@ describe("getDesignDetailTabs", () => {
     test("Variants: the parameters, and each set of values with its part and stock", () => {
       assert.deepEqual(
         tabs(withParameters).map(({ id, count }) => [id, count]),
-        [["bom", 2], ["revisions", 2], ["variants", 2], ["builds", 1], ["shortage", undefined]]
+        [["bom", 2], ["details", undefined], ["revisions", 2], ["variants", 2], ["builds", 1], ["shortage", undefined]]
       );
       const html = tabHtml("variants", withParameters);
       assert.match(html, /Length L \(m\) = 1 \[0\.1–10\]; Wires N = 2 \[2, 3\]/);

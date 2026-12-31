@@ -106,7 +106,8 @@
     tab is; only the open tab is rendered. `flush` lets a tab that is one table reach the panel's edges. A tab
     is never blank: it says that it loads, that it failed or that there is nothing (`DetailMessage`). The tab
     chosen last is kept in localStorage for each list (`oso:<list>-details-panel-tab:<slug>`). Name and subtitle
-    are cut to one line, so a long text (a description) stands in a tab as well. The parts panel is the
+    are cut to one line, so **a description or notes are never the subtitle**: they stand whole in the *Details* tab, the
+    second one (#864). Only a part keeps its description there too, because a catalog number alone says little. The parts panel is the
     pattern: `part-detail-tabs.tsx`. What more than one list's tabs use (the line over a table, a fact with its
     name, a grid of fields that keeps the empty ones, a tab that is one table) is in `detail-tab-content.tsx`: extend it before you copy (#803).
   - **A list whose rows hold several rows of fields** (the allocations of a build, `BuildLineList` in
@@ -117,6 +118,8 @@
     revision of a design) belongs to the page and is named, and can be changed, on both. What somebody typed or
     selected in a tab is kept by the page too, because the tab is gone while another is open. A tab that the
     record's state leaves empty by definition (the units of a build that has not started) is left out.
+- **A free text in a list takes one line** (`OneLineCell` in `list-table-cell.tsx`, #864), so a long description does not
+  make its row higher. **An option of a select names its record and nothing more**; notes stand whole beside or under it.
 - **Filters and buttons above a list take one row** with the list's default filters in a window 1440 px wide
   (#800). `ListPageToolbar` puts the count and *Clear filters* over the buttons for this; a filter shown by
   default stays narrow (about `w-44`), and only the search field grows.

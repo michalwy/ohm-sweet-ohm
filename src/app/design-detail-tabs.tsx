@@ -1,8 +1,11 @@
 "use client";
 
+import { DateDisplay } from "@/app/date-display";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import {
   DetailFact,
+  DetailField,
+  DetailFields,
   DetailTableBar,
   getRowsTab,
   ProductionBuildsTable,
@@ -36,7 +39,9 @@ export type DesignDetailTabsCopy = BomLineSpecCopy &
     bomTab: string;
     buildsTab: string;
     createBuild: string;
+    createdAt: string;
     description: string;
+    detailsTab: string;
     editRevision: string;
     /** Over a BOM with formulas; `{values}` is filled in. */
     linesAtDefaults: string;
@@ -111,6 +116,7 @@ export function getDesignDetailTabs(input: DesignDetailTabsInput): DetailPanelTa
       count: input.revision && !input.lineItems.isError ? input.lineItems.data?.length : undefined,
       content: <DesignBomTab {...input} />
     },
+    { id: "details", label: copy.detailsTab, content: <DesignDetailsTab {...input} /> },
     {
       id: "revisions",
       label: copy.revisionsTab,
@@ -151,26 +157,37 @@ function getRevisionMessage({ copy, detail, revision }: DesignDetailTabsInput): 
   return revision ? null : copy.noRevisions;
 }
 
-/** Names the revision a tab is of, and changes it. */
+/**
+ * Names the revision a tab is of, and changes it. Its notes are under the line that this stands in, whole:
+ * an entry of a select has no room for them (#864). Goes into a flex line that wraps.
+ */
 function RevisionSelect({ copy, detail, revision, onSelectRevision }: DesignDetailTabsInput) {
   if (!detail.data || !revision) return null;
 
   return (
-    <label className="flex min-w-0 items-center gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
-      {copy.revisionNumber}
-      <select
-        className="min-h-8 min-w-0 max-w-md rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-        value={revision.id}
-        onChange={(event) => onSelectRevision(event.target.value)}
-      >
-        {detail.data.revisions.map((option) => (
-          <option key={option.id} value={option.id}>
-            v{option.revisionNumber}
-            {option.notes ? ` · ${option.notes}` : ""}
-          </option>
-        ))}
-      </select>
-    </label>
+    <>
+      <label className="flex min-w-0 items-center gap-2 text-sm font-medium text-[var(--color-text-secondary)]">
+        {copy.revisionNumber}
+        <select
+          className="min-h-8 min-w-20 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+          value={revision.id}
+          onChange={(event) => onSelectRevision(event.target.value)}
+        >
+          {detail.data.revisions.map((option) => (
+            <option key={option.id} value={option.id}>
+              v{option.revisionNumber}
+            </option>
+          ))}
+        </select>
+      </label>
+      {revision.notes ? (
+        <div className="order-last min-w-0 basis-full">
+          <div className="max-w-5xl whitespace-pre-line break-words">
+            <DetailFact label={copy.revisionNotes}>{revision.notes}</DetailFact>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -321,16 +338,28 @@ function DesignVariantsTab({
   );
 }
 
+function DesignDetailsTab({ copy, design }: DesignDetailTabsInput) {
+  return (
+    <DetailFields>
+      <DetailField wide label={copy.description}>
+        {design.description ? <div className="max-w-5xl whitespace-pre-line">{design.description}</div> : null}
+      </DetailField>
+      <DetailField label={copy.outputPart}>
+        <span className="font-mono">{design.outputPart.catalogNumber}</span>
+      </DetailField>
+      <DetailField label={copy.createdAt}>
+        <DateDisplay value={design.createdAt} />
+      </DetailField>
+    </DetailFields>
+  );
+}
+
 function DesignRevisionsTab(input: DesignDetailTabsInput) {
-  const { copy, canWrite, design, detail } = input;
+  const { copy, canWrite, detail } = input;
   const revisions = detail.isError ? undefined : detail.data?.revisions;
 
   return (
     <>
-      {design.description ? <DetailFact label={copy.description}>{design.description}</DetailFact> : null}
-      <DetailFact label={copy.outputPart}>
-        <span className="font-mono">{design.outputPart.catalogNumber}</span>
-      </DetailFact>
       <DetailTableBar
         actions={
           canWrite ? (
@@ -406,7 +435,7 @@ function RevisionsTable({
                 </td>
                 <td className="px-3 py-2">
                   {rev.notes ? (
-                    <span className="text-[var(--color-text-secondary)]">{rev.notes}</span>
+                    <span className="whitespace-pre-line text-[var(--color-text-secondary)]">{rev.notes}</span>
                   ) : (
                     <EmptyCell />
                   )}

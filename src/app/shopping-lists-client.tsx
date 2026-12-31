@@ -53,7 +53,7 @@ import {
 } from "@/app/list-table-config";
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { ListTable } from "@/app/list-table";
-import { EmptyCell } from "@/app/list-table-cell";
+import { EmptyCell, OneLineCell } from "@/app/list-table-cell";
 import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import { getShoppingListDetailTabs, type ShoppingListDetailTabsCopy } from "@/app/shopping-list-detail-tabs";
 import { ShoppingListDialog, type ShoppingListDialogCopy } from "@/app/shopping-list-dialog";
@@ -452,12 +452,7 @@ export function ShoppingListsClient({
         header: copy.description,
         size: 320,
         minSize: 96,
-        cell: ({ getValue }) => {
-          const v = getValue();
-          return v
-            ? <span className="text-[var(--color-text-secondary)]">{v}</span>
-            : <EmptyCell />;
-        }
+        cell: ({ getValue }) => <OneLineCell value={getValue()} />
       }),
       columnHelper.accessor("itemCount", {
         header: copy.items,
@@ -654,7 +649,6 @@ export function ShoppingListsClient({
                 onSelect: () => setListPendingDelete(panelList)
               }
             ]}
-            subtitle={panelList.description ?? undefined}
             tabs={getShoppingListDetailTabs({
               copy,
               list: panelList,

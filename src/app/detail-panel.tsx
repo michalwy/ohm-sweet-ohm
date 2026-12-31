@@ -105,7 +105,7 @@ export type DetailPanelProps = {
   listKey: string;
   workspaceSlug: string;
   title: ReactNode;
-  /** Cut to one line; put a text that matters into the content too. */
+  /** What else names the record, such as its number. Cut to one line, so never a description or notes (#864). */
   subtitle?: string;
   /** The record's state, as a badge beside its name. */
   state?: ReactNode;
