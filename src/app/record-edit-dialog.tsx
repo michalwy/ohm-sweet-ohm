@@ -12,7 +12,9 @@ import {
   focusFirstDialogField,
   getFieldInputClassName,
   LabelWithError,
-  openDialog
+  openDialog,
+  largeDialogHeightClassName,
+  largeDialogWidthClassName
 } from "@/app/dialog-shell";
 import { recordEditCopy as copy } from "@/app/record-edit-copy";
 
@@ -20,11 +22,6 @@ import { recordEditCopy as copy } from "@/app/record-edit-copy";
 // The frame, the counting of changes in words, the question before they are lost and the way to what was
 // refused are here; the record's fields, what counts as a change and what a save sends belong to the
 // record (`purchase-order-dialog.tsx`). The tables are made of `line-edit-table.tsx`.
-
-// As wide as the screen allows, and never higher than three fifths of that, so it is not square on a high
-// screen (#846). A narrow window gives it all its height, because three fifths would leave no lines.
-const widthClassName = "w-[min(140rem,calc(100vw-3rem))]";
-const heightClassName = "h-[calc(100vh-2rem)] lg:h-[min(calc(100vh-2rem),max(44rem,calc(min(140rem,100vw-3rem)*0.6)))]";
 
 type RecordEditDialogProps = {
   title: string;
@@ -114,11 +111,11 @@ export function RecordEditDialog({
       <DialogShell
         ref={dialogRef}
         closeLabel={closeLabel}
-        heightClassName={heightClassName}
+        heightClassName={largeDialogHeightClassName}
         title={title}
         titleExtra={state}
         titleId={titleId}
-        widthClassName={widthClassName}
+        widthClassName={largeDialogWidthClassName}
         onCancel={(event) => {
           event.preventDefault();
           requestClose();

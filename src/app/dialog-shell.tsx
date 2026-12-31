@@ -163,6 +163,15 @@ export function submitForm(save: (formData: FormData) => void) {
  */
 export const dialogFieldGridClassName = "grid grid-cols-1 items-end gap-4 sm:grid-cols-3";
 
+/**
+ * The size of a large dialog, one that holds tables: a record with its lines, the shortage analysis (#863). As
+ * wide as the screen allows, and never higher than three fifths of that, so it is not square on a high screen
+ * (#846). A narrow window gives it all its height, because three fifths would leave no lines.
+ */
+export const largeDialogWidthClassName = "w-[min(140rem,calc(100vw-3rem))]";
+export const largeDialogHeightClassName =
+  "h-[calc(100vh-2rem)] lg:h-[min(calc(100vh-2rem),max(44rem,calc(min(140rem,100vw-3rem)*0.6)))]";
+
 export function DialogBody({
   children,
   className = "",

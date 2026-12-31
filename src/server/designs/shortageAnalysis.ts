@@ -70,6 +70,8 @@ import { findMatchingPartsForSpecs, type MatchSpec } from "./matching";
 
 export type LineShortageMatcherFilter = {
   attributeId: string;
+  /** For the app only, as `LineShortage.pinnedPartCatalogNumber`: the API and MCP answers leave it out (#863). */
+  attributeName: string;
   type: "TEXT" | "NUMBER" | "QUANTITY" | "BOOLEAN" | "CHOICE";
   operator: "EQ" | "NEQ" | "LT" | "LTE" | "GT" | "GTE";
   /** The compared value as it is shown (e.g. "10kΩ", "SMD"). Used for QUANTITY and TEXT. */
@@ -118,6 +120,8 @@ export type LineShortage = {
   sourcingParameterValues: string[];
   /** Pinned part id, if this line is pinned to a specific part. Used to navigate to that part's detail directly. */
   pinnedPartId: string | null;
+  /** What the app names the line by. Not in the schema of the API and MCP answers, so it is not in them (#863). */
+  pinnedPartCatalogNumber: string | null;
   /** True when the pinned part is archived: archived parts never match, so the line matches nothing (#431). */
   pinnedPartArchived: boolean;
   /** Category id for building a categoryId filter URL param. Null if the line has no category scope. */
@@ -260,7 +264,7 @@ const bomLineSelect = {
   quantity: true,
   ...lineQuantitySelect,
   pinnedPartId: true,
-  pinnedPart: { select: { isArchived: true, divisible: true } },
+  pinnedPart: { select: { catalogNumber: true, isArchived: true, divisible: true } },
   category: { select: { id: true, name: true } },
   matchers: {
     select: {
@@ -273,7 +277,7 @@ const bomLineSelect = {
       choiceOptionId: true,
       ...shownValueSelect,
       ...matcherParameterSelect,
-      attribute: { select: { type: true } }
+      attribute: { select: { name: true, type: true } }
     }
   }
 } satisfies Prisma.BomLineItemSelect;
@@ -734,10 +738,12 @@ export async function analyzeShortage({
           sourcingLatestRevisionId: sourcingDesign?.latestRevisionId ?? null,
           sourcingParameterValues: describeValues(sourcingDesign?.values ?? []),
           pinnedPartId: row.pinnedPartId,
+          pinnedPartCatalogNumber: row.pinnedPart?.catalogNumber ?? null,
           pinnedPartArchived: row.pinnedPart?.isArchived ?? false,
           categoryId: row.category?.id ?? null,
           matchers: row.matchers.map((m) => ({
             attributeId: m.attributeId,
+            attributeName: m.attribute.name,
             type: m.attribute.type as LineShortageMatcherFilter["type"],
             operator: m.operator as LineShortageMatcherFilter["operator"],
             displayValue: getShownValue(m),
