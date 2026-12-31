@@ -298,9 +298,10 @@ out for the values of the [variant](#variants) that the line takes, and named wi
   part is used before any incoming stock, so a line is short only when the matching parts
   together cannot cover it. When several lines want the same part, a line that other parts also
   fit takes one of those and leaves the part to the line that needs it; when there is not enough
-  for all of them, the line higher in the bill of materials is covered first. A **red** mark at the start of
-  a row means that the line is still short after delivery, an **amber** one that it only waits for incoming stock, and a covered line
-  has none; above the table you see how many lines are short now. Lines with no matching part are flagged. Lines whose
+  for all of them, the line higher in the bill of materials is covered first. The icon at the start of
+  a row says how the line stands, and hovering over it says so in words: a green tick for a line covered by stock on hand, an
+  amber clock for one that is short now and covered after delivery, a red warning sign for one that is still short then, and a
+  red question mark for one that no part matches; above the table you see how many lines are short now. Lines with no matching part are flagged. Lines whose
   shortage will be resolved by building a sub-assembly show a **"via [Design name]"** badge,
   indicating the shortfall is covered by exploding into that Design's BOM rather than
   purchasing the part. Hover a line row to reveal a navigation icon — click it to open the
