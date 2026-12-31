@@ -150,6 +150,10 @@ action is called by pages of the release before**:
 - **A route handler reads the body of a request through `src/server/boundedBody.ts`** (`/api/mcp` through
   `mcp/requestBody.ts`), also when a library reads it in the end: Next.js limits a server action's body (1 MB), a handler
   sets its own limit. At most 64 KB where people who are not signed in are answered too, 4 MiB in the REST API.
+- **Every answer carries the headers of `next.config.mjs`** (#843): shown in no frame, taken for the type it declares, no
+  page's address to other sites. **They replace what a route handler sets itself**: a route with a stricter policy of its own is
+  left out of their `source` and has a test over HTTP (`tests/integration/replicas.test.ts`), since calling the handler
+  alone does not show it.
 
 In the browser, `useQuery` and `useMutation` bring the rest: repeated reads, a notice for a failed save that
 has no `onError`, a page that renews itself (`src/app/page-renewal.ts`). A call outside them catches its
