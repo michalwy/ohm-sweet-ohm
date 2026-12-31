@@ -1,5 +1,7 @@
 // Isomorphic quantity and number parsing — safe to import from both client and server components.
 
+import { MAX_NUMBER_LENGTH, withoutTrailingZeros } from "@/lib/plainDecimal";
+
 export type ParseQuantityResult =
   | { ok: true; baseValue: string; displayValue: string }
   | { ok: false; error: string };
@@ -63,7 +65,8 @@ export function normalizeWhitespace(value: string) {
 }
 
 export function normalizeDecimalString(value: string) {
-  const match = value.match(/^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))$/);
+  const match =
+    value.length <= MAX_NUMBER_LENGTH ? value.match(/^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))$/) : null;
 
   if (!match) {
     throw new Error("invalid-number-value");
@@ -94,6 +97,8 @@ export function normalizeDecimalString(value: string) {
  * `baseUnitSymbol` must be provided (e.g. "V", "Ω", "F"). `displayUnitSymbol` is the attribute's
  * display unit (#625), one that `normalizeDisplayUnitSymbol` accepted; it changes only the display
  * string, and a number typed alone still counts base units.
+ *
+ * A text of more than `MAX_NUMBER_LENGTH` characters, unit included, is not a quantity.
  */
 export function parseQuantityValue({
   rawValue,
@@ -194,7 +199,10 @@ function parseQuantityValueInternal({
     value: normalizeWhitespace(rawValue),
     isPercentUnit
   });
-  const match = compactValue.match(/^([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*(.*)$/);
+  const match =
+    compactValue.length <= MAX_NUMBER_LENGTH
+      ? compactValue.match(/^([+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*(.*)$/)
+      : null;
 
   if (!match) {
     throw new Error("invalid-quantity-value");
@@ -427,7 +435,7 @@ function trimInsignificantZeroes(value: string) {
 
   if (fractionPart === undefined) return normalizedInteger;
 
-  const normalizedFraction = fractionPart.replace(/0+$/, "");
+  const normalizedFraction = withoutTrailingZeros(fractionPart);
   return normalizedFraction ? `${normalizedInteger}.${normalizedFraction}` : normalizedInteger;
 }
 

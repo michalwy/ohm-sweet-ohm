@@ -100,7 +100,8 @@ Each line item carries one or more **reference designators** entered as a range 
 for example `R1, R3, R5-R10`. The system expands ranges into individual designators and
 derives the **quantity** automatically (`R5-R10` → 6 designators, quantity 6). Designators
 must be unique within a line item; duplicates or overlapping ranges are rejected. Tokens
-in one line may use different prefixes (for example `R1, C2`).
+in one line may use different prefixes (for example `R1, C2`). A line can have at most 5,000
+designators; split a longer one into several lines.
 
 Each line also has a **quantity per designator**, 1 unless you set it: how much of the part each
 designator takes. A wire harness line `W1` with 0.5 m of wire per designator needs 0.5 m per built

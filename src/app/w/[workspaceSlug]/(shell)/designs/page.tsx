@@ -4,6 +4,7 @@ import type { BomDialogCopy } from "@/app/bom-dialog";
 import { DesignsClient } from "@/app/designs-client";
 import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { requestFailedText } from "@/app/request-failed-copy";
+import { MAX_DESIGNATORS_PER_LINE } from "@/lib/designators";
 import { actorHasPermission } from "@/server/access-control/actor";
 import {
   getCurrentSession,
@@ -71,6 +72,7 @@ const bomDialogCopy: BomDialogCopy = {
   // Why something was refused
   designatorsRequired: "Enter at least one designator, for example R1.",
   designatorInvalid: "Use letters and a number, separated by commas, for example R1, R5-R10.",
+  tooManyDesignators: `A line can have at most ${MAX_DESIGNATORS_PER_LINE.toLocaleString("en")} designators. Split it into several lines.`,
   rangeInvalid: "A range goes from a lower to a higher number of the same letters, for example R5-R10.",
   designatorTwice: "A designator is in this line twice.",
   quantityPerDesignatorInvalid: "Enter a number greater than zero.",

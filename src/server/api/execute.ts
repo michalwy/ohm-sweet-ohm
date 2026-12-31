@@ -2,6 +2,8 @@ import "server-only";
 
 import type { z } from "zod";
 
+import { MAX_DESIGNATORS_PER_LINE } from "@/lib/designators";
+
 import {
   actorHasPermission,
   isWorkspaceActor,
@@ -231,6 +233,7 @@ const domainErrorMessages: Record<string, string> = {
   // The files of a report sent over MCP (#644, FEEDBACK_MCP_ATTACHMENTS_MAX_TOTAL_BYTES).
   "feedback-attachments-over-mcp-limit":
     "The files can be at most 6,000,000 bytes together when sent this way, counted before base64. Nothing was saved. Send fewer or smaller files, or attach them in the app's Send feedback dialog.",
+  "too-many-designators": `A BOM line can have at most ${MAX_DESIGNATORS_PER_LINE} designators. Split it into several lines.`,
   // External identity mode (ADR 0045 § 6): a grant is presented only in the browser.
   "workspace-grant-required":
     "This installation creates a workspace only in the browser, with a grant from its sign-in provider; it cannot be created through the API or MCP."

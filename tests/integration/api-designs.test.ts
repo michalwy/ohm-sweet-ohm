@@ -324,6 +324,14 @@ describe("REST /api/v1 designs and BOMs", () => {
     assert.equal(invalid.status, 409);
     assert.equal(await errorCode(invalid), "duplicate-designator");
 
+    const tooMany = await createLine(
+      jsonRequest(`${base}/design-revisions/${revisionId}/bom-lines`, "POST", s.readWrite, { designators: "R1-R5001" }),
+      params({ revisionId })
+    );
+
+    assert.equal(tooMany.status, 400);
+    assert.equal(await errorCode(tooMany), "too-many-designators");
+
     const replaced = await ok<Line>(
       await replaceLine(
         jsonRequest(`${base}/bom-lines/${line.id}`, "PUT", s.readWrite, {
