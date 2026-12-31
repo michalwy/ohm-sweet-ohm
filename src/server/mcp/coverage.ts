@@ -129,6 +129,7 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     },
     previewLineItemMatchesAction: { tool: "preview_bom_line_item_matches" },
     analyzeShortageAction: { tool: "analyze_shortage" },
+    saveBomAction: { tool: "update_bom_line_item" },
     createBomLineItemAction: { tool: "create_bom_line_item" },
     updateBomLineItemAction: { tool: "update_bom_line_item" },
     deleteBomLineItemAction: { tool: "delete_bom_line_item" }

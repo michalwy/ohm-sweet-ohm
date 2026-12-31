@@ -17,9 +17,11 @@ import {
   type BomLineItemSummary,
   type BomMatcherInput
 } from "@/server/designs/bomLineItems";
+import { saveBom, type BomSaveRefusal, type SaveBomInput } from "@/server/designs/bomSave";
 import { analyzeShortage, type ShortageAnalysis } from "@/server/designs/shortageAnalysis";
 import type { AttributeListItem } from "@/server/parts/attributeMutations";
 import type { MatchingPart } from "@/server/designs/matching";
+import { saveRefused, type SaveActionResult } from "@/server/recordSave";
 
 export type BomActionResult<T> =
   | { ok: true; data: T; submittedAt: number }
@@ -126,6 +128,26 @@ export async function analyzeShortageAction(input: {
 }
 
 // --- Mutations ---
+
+/** Saves what the app's BOM dialog changed on a revision, all of it or nothing (#809). */
+export async function saveBomAction(input: {
+  workspaceSlug: string;
+  revision: SaveBomInput["revision"];
+  lines?: SaveBomInput["lines"];
+}): Promise<SaveActionResult<{ revisionId: string }, BomSaveRefusal["on"]>> {
+  try {
+    const context = await getContext(input.workspaceSlug, "designs:write");
+    const data = await saveBom({
+      userId: context.user.id,
+      workspaceId: context.workspace.id,
+      revision: input.revision,
+      lines: input.lines
+    });
+    return { ok: true, data, submittedAt: Date.now() };
+  } catch (error) {
+    return saveRefused(error, "database-unavailable");
+  }
+}
 
 export async function createBomLineItemAction(input: {
   workspaceSlug: string;

@@ -101,6 +101,19 @@ option, also among others, and `≠` that it does not (the owner, 2026-12-30). `
 pinned part directly, or every part in the (optionally category-narrowed) candidate set
 that satisfies **all** matchers.
 
+### Editing (amended 2026-12-31, #809, the owner's decision of 2026-12-30)
+
+A revision's notes and lines are edited together in one large dialog and saved in one operation, `saveBom`
+(`src/server/designs/bomSave.ts`), or not at all. REST and MCP keep the single calls, whose rules it uses.
+
+- As for an order (ADR 0015, *An order saved as a whole*), a change goes with what the person saw, and a field that
+  somebody else changed meanwhile is refused.
+- **What a line is matched by is one value**: a category from one person and matchers from another would match
+  parts that neither chose.
+- A line keeps its id, which builds refer to; its matchers are replaced only when the spec was changed.
+- Designators are still unique within one line only. The same designator in two lines is not refused.
+- Locks: the revision, its lines, then the pinned parts. The single calls take them in the same order.
+
 ### Authorization
 
 The BOM is part of a design, so it reuses the existing `designs:read` / `designs:write`

@@ -22,18 +22,11 @@ import {
   deleteDesignAction,
   getDesignDetailAction,
   getNextDesignCatalogNumberAction,
-  updateDesignAction,
-  updateDesignRevisionAction
+  updateDesignAction
 } from "@/server/designs/designActions";
 import { getPartProductionBuildsForWorkspace } from "@/server/builds/buildActions";
-import type { DesignSummary } from "@/server/designs/designs";
-import {
-  createBomLineItemAction,
-  deleteBomLineItemAction,
-  getBomLineItemsAction,
-  updateBomLineItemAction
-} from "@/server/designs/bomActions";
-import type { BomLineItemInput, BomLineItemSummary } from "@/server/designs/bomLineItems";
+import type { DesignRevisionSummary, DesignSummary } from "@/server/designs/designs";
+import { getBomLineItemsAction } from "@/server/designs/bomActions";
 import type { ListPage } from "@/server/pagination";
 import {
   closeDialog,
@@ -57,12 +50,18 @@ import { useDesignsQuery } from "@/app/use-designs-query";
 import { getDesignDetailTabs, getShownRevision } from "@/app/design-detail-tabs";
 import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
-import { BomLineItemDialog } from "@/app/bom-line-item-dialog";
+import { BomDialog, type BomDialogCopy } from "@/app/bom-dialog";
 import type { PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { DateDisplay } from "@/app/date-display";
 import { isErrorCode } from "@/app/page-renewal";
 
 type Copy = PartLifecycleCopy & {
+  /** The words of the BOM's dialog. */
+  bom: BomDialogCopy;
+  bomSavedToast: string;
+  editBom: string;
+  editDesign: string;
+  editRevision: string;
   configureList: string;
   visibleColumns: string;
   newDesign: string;
@@ -119,10 +118,6 @@ type Copy = PartLifecycleCopy & {
   notesPlaceholder: string;
   addRevisionConfirm: string;
   noRevisions: string;
-  editNotes: string;
-  saveNotes: string;
-  cancelEdit: string;
-  addLineItem: string;
   noLineItems: string;
   lineItemDesignators: string;
   lineItemQuantity: string;
@@ -130,11 +125,6 @@ type Copy = PartLifecycleCopy & {
   lineItemMatches: string;
   pinnedLabel: string;
   pinnedPartArchived: string;
-  deleteLineItem: string;
-  deleteLineItemBody: string;
-  lineItemCreatedToast: string;
-  lineItemUpdatedToast: string;
-  lineItemDeletedToast: string;
   productionBuildsColBuild: string;
   productionBuildsColState: string;
   productionBuildsColQty: string;
@@ -200,18 +190,13 @@ export function DesignsClient({
   const [dialogCatalogNumber, setDialogCatalogNumber] = useState("");
   const [dialogErrors, setDialogErrors] = useState<Record<string, string>>({});
 
-  // Revision state
-  const [editingRevisionId, setEditingRevisionId] = useState<string | null>(null);
-  const [editingRevisionNotes, setEditingRevisionNotes] = useState("");
+  const [newRevisionNotes, setNewRevisionNotes] = useState("");
 
   // The revision chosen in the open design, null while none is; the panel then shows the latest.
   const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(null);
   const [shortageTargetQty, setShortageTargetQty] = useState(1);
-  const [bomDialogOpen, setBomDialogOpen] = useState(false);
-  const [bomDialogKey, setBomDialogKey] = useState(0);
-  const [editingLineItem, setEditingLineItem] = useState<BomLineItemSummary | null>(null);
-  const [bomSaveError, setBomSaveError] = useState<string | null>(null);
-  const [lineItemPendingDelete, setLineItemPendingDelete] = useState<BomLineItemSummary | null>(null);
+  // The revision whose BOM is being edited.
+  const [editingBom, setEditingBom] = useState<{ design: DesignSummary; revision: DesignRevisionSummary } | null>(null);
 
   function pushToast(message: string) {
     setToastMessages((prev) => [...prev, { id: getNextToastId(nextToastIdRef), message }]);
@@ -321,71 +306,13 @@ export function DesignsClient({
     enabled: Boolean(shownRevisionId)
   });
 
-  function invalidateBom() {
-    void queryClient.invalidateQueries({
-      queryKey: ["bom-line-items", workspaceSlug, shownRevisionId]
-    });
-    // The shortage analysis is made from the lines.
+  function handleBomSaved() {
+    setEditingBom(null);
+    pushToast(copy.bomSavedToast);
+    void queryClient.invalidateQueries({ queryKey: ["bom-line-items", workspaceSlug] });
+    // The revisions' notes are in the design's detail, and the shortage analysis is made from the lines.
+    void queryClient.invalidateQueries({ queryKey: ["design-detail", workspaceSlug] });
     void queryClient.invalidateQueries({ queryKey: ["shortage", workspaceSlug] });
-  }
-
-  const createLineItemMutation = useMutation({
-    mutationFn: async (input: BomLineItemInput) => {
-      if (!shownRevisionId) throw new Error("no-revision");
-      const result = await createBomLineItemAction({
-        workspaceSlug,
-        revisionId: shownRevisionId,
-        lineItem: input
-      });
-      if (!result.ok) throw new Error(result.error);
-    },
-    onSuccess: () => {
-      setBomDialogOpen(false);
-      pushToast(copy.lineItemCreatedToast);
-      invalidateBom();
-    },
-    onError: (error) => setBomSaveError(getErrorMsg(copy, (error as Error).message))
-  });
-
-  const updateLineItemMutation = useMutation({
-    mutationFn: async (input: { lineItemId: string; lineItem: BomLineItemInput }) => {
-      const result = await updateBomLineItemAction({ workspaceSlug, ...input });
-      if (!result.ok) throw new Error(result.error);
-    },
-    onSuccess: () => {
-      setBomDialogOpen(false);
-      pushToast(copy.lineItemUpdatedToast);
-      invalidateBom();
-    },
-    onError: (error) => setBomSaveError(getErrorMsg(copy, (error as Error).message))
-  });
-
-  const deleteLineItemMutation = useMutation({
-    mutationFn: async (lineItemId: string) => {
-      const result = await deleteBomLineItemAction({ workspaceSlug, lineItemId });
-      if (!result.ok) throw new Error(result.error);
-    },
-    onSuccess: () => {
-      setLineItemPendingDelete(null);
-      pushToast(copy.lineItemDeletedToast);
-      invalidateBom();
-    }
-  });
-
-  function openLineItemDialog(lineItem: BomLineItemSummary | null) {
-    setEditingLineItem(lineItem);
-    setBomSaveError(null);
-    setBomDialogKey((k) => k + 1);
-    setBomDialogOpen(true);
-  }
-
-  function submitLineItem(input: BomLineItemInput) {
-    setBomSaveError(null);
-    if (editingLineItem) {
-      updateLineItemMutation.mutate({ lineItemId: editingLineItem.id, lineItem: input });
-    } else {
-      createLineItemMutation.mutate(input);
-    }
   }
 
   // A design opened by its address may not be on the loaded part of the list; its detail will do.
@@ -408,21 +335,18 @@ export function DesignsClient({
 
   function openDesignDetails(design: DesignSummary) {
     setSelectedDesignId(design.id);
-    setEditingRevisionId(null);
     setSelectedRevisionId(null);
     writeSelectedRecordParam("selectedDesignId", design.id);
   }
 
   function closeDesignDetails() {
     setSelectedDesignId(null);
-    setEditingRevisionId(null);
     setSelectedRevisionId(null);
     writeSelectedRecordParam("selectedDesignId", null);
   }
 
-  function openRevisionDialog(revisionId: string | null, currentNotes: string | null) {
-    setEditingRevisionId(revisionId);
-    setEditingRevisionNotes(currentNotes ?? "");
+  function openRevisionDialog() {
+    setNewRevisionNotes("");
     setDialogFormKey((k) => k + 1);
     window.requestAnimationFrame(() => openDialog(revisionDialogRef.current));
   }
@@ -660,21 +584,6 @@ export function DesignsClient({
     }
   });
 
-  const updateRevisionNotesMutation = useMutation({
-    mutationFn: async (input: { revisionId: string; notes: string }) => {
-      const result = await updateDesignRevisionAction({
-        workspaceSlug,
-        revisionId: input.revisionId,
-        notes: input.notes || null
-      });
-      if (!result.ok) throw new Error(result.error);
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["design-detail", workspaceSlug, selectedDesignId] });
-      closeDialog(revisionDialogRef.current);
-    }
-  });
-
   // --- Handlers ---
 
   function handleDesignSubmit(e: React.FormEvent) {
@@ -701,11 +610,7 @@ export function DesignsClient({
 
   function handleAddRevision() {
     if (!selectedDesignId) return;
-    addRevisionMutation.mutate({ designId: selectedDesignId, notes: editingRevisionNotes });
-  }
-
-  function handleSaveRevisionNotes(revisionId: string) {
-    updateRevisionNotesMutation.mutate({ revisionId, notes: editingRevisionNotes });
+    addRevisionMutation.mutate({ designId: selectedDesignId, notes: newRevisionNotes });
   }
 
   const isMutating = createMutation.isPending || updateMutation.isPending;
@@ -789,8 +694,16 @@ export function DesignsClient({
         <DetailPanel
           closeLabel={copy.close}
           listKey="designs"
+          actions={canWrite ? [{ label: copy.editDesign, onSelect: () => openDesignDialog(selectedDesign) }] : []}
           mainAction={
-            canWrite ? { label: copy.edit, onSelect: () => openDesignDialog(selectedDesign) } : undefined
+            canWrite
+              ? {
+                  label: copy.editBom,
+                  // Of the revision that the BOM and the shortage analysis show.
+                  disabled: !shownRevision,
+                  onSelect: () => shownRevision && setEditingBom({ design: selectedDesign, revision: shownRevision })
+                }
+              : undefined
           }
           menuActions={
             canWrite
@@ -819,11 +732,8 @@ export function DesignsClient({
             canWriteShoppingLists,
             shortageTargetQuantity: shortageTargetQty,
             onShortageTargetQuantityChange: setShortageTargetQty,
-            onAddRevision: () => openRevisionDialog(null, null),
-            onEditRevisionNotes: (revision) => openRevisionDialog(revision.id, revision.notes),
-            onAddLineItem: () => openLineItemDialog(null),
-            onEditLineItem: openLineItemDialog,
-            onDeleteLineItem: setLineItemPendingDelete,
+            onAddRevision: openRevisionDialog,
+            onEditRevision: (revision) => setEditingBom({ design: selectedDesign, revision }),
             onToast: pushToast
           })}
           title={selectedDesign.name}
@@ -832,32 +742,18 @@ export function DesignsClient({
         />
       ) : null}
 
-      {/* Add / edit BOM line item dialog */}
-      <BomLineItemDialog
-        workspaceSlug={workspaceSlug}
-        open={bomDialogOpen}
-        instanceKey={bomDialogKey}
-        editing={editingLineItem}
-        isSaving={createLineItemMutation.isPending || updateLineItemMutation.isPending}
-        saveError={bomSaveError}
-        onClose={() => setBomDialogOpen(false)}
-        onSubmit={submitLineItem}
-      />
-
-      <DeleteConfirmationDialog
-        body={copy.deleteLineItemBody}
-        cancelLabel={copy.cancelDelete}
-        confirmLabel={copy.confirmDelete}
-        closeLabel={copy.close}
-        deleteLabel={copy.delete}
-        isPending={deleteLineItemMutation.isPending}
-        itemName={lineItemPendingDelete?.designators ?? ""}
-        open={Boolean(lineItemPendingDelete)}
-        onCancel={() => setLineItemPendingDelete(null)}
-        onConfirm={() => {
-          if (lineItemPendingDelete) deleteLineItemMutation.mutate(lineItemPendingDelete.id);
-        }}
-      />
+      {editingBom ? (
+        <BomDialog
+          key={editingBom.revision.id}
+          copy={copy.bom}
+          design={editingBom.design}
+          getErrorMessage={(error) => getErrorMsg(copy, error)}
+          revision={editingBom.revision}
+          workspaceSlug={workspaceSlug}
+          onClose={() => setEditingBom(null)}
+          onSaved={handleBomSaved}
+        />
+      ) : null}
 
       {/* Add / edit design dialog */}
       <DialogShell
@@ -928,10 +824,10 @@ export function DesignsClient({
         </form>
       </DialogShell>
 
-      {/* Add / edit revision dialog */}
+      {/* Add revision dialog */}
       <DialogShell
         ref={revisionDialogRef}
-        title={editingRevisionId ? copy.editNotes : copy.addRevisionTitle}
+        title={copy.addRevisionTitle}
         titleId="revision-dialog-title"
         closeLabel={copy.close}
         onClose={() => closeDialog(revisionDialogRef.current)}
@@ -941,8 +837,7 @@ export function DesignsClient({
           className="flex min-h-0 flex-1 flex-col"
           onSubmit={(e) => {
             e.preventDefault();
-            if (editingRevisionId) handleSaveRevisionNotes(editingRevisionId);
-            else handleAddRevision();
+            handleAddRevision();
           }}
         >
           <DialogBody>
@@ -956,15 +851,15 @@ export function DesignsClient({
                   className="mt-1 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-3 py-2 text-sm text-[var(--color-text-primary)] placeholder-[var(--color-text-placeholder)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
                   placeholder={copy.notesPlaceholder}
                   type="text"
-                  value={editingRevisionNotes}
-                  onChange={(e) => setEditingRevisionNotes(e.target.value)}
+                  value={newRevisionNotes}
+                  onChange={(e) => setNewRevisionNotes(e.target.value)}
                 />
               </div>
             </div>
           </DialogBody>
           <DialogActions
-            actionLabel={editingRevisionId ? copy.saveNotes : copy.addRevisionConfirm}
-            disabled={editingRevisionId ? updateRevisionNotesMutation.isPending : addRevisionMutation.isPending}
+            actionLabel={copy.addRevisionConfirm}
+            disabled={addRevisionMutation.isPending}
           />
         </form>
       </DialogShell>

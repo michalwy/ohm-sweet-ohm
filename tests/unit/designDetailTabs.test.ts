@@ -57,10 +57,7 @@ const input: DesignDetailTabsInput = {
   shortageTargetQuantity: 12,
   onShortageTargetQuantityChange: () => {},
   onAddRevision: () => {},
-  onEditRevisionNotes: () => {},
-  onAddLineItem: () => {},
-  onEditLineItem: () => {},
-  onDeleteLineItem: () => {},
+  onEditRevision: () => {},
   onToast: () => {}
 };
 
@@ -102,12 +99,12 @@ describe("getDesignDetailTabs", () => {
     }
   });
 
-  test("BOM: the lines and what changes them", () => {
+  test("BOM: the lines, and nothing that changes them", () => {
     const html = tabHtml("bom");
-    for (const text of ["R1-R4", "Resistors", "Resistance = 10 kΩ", "7", "addLineItem", "deleteLineItem"]) {
+    for (const text of ["R1-R4", "Resistors", "Resistance = 10 kΩ", "7"]) {
       assert.ok(html.includes(text), text);
     }
-    assert.doesNotMatch(tabHtml("bom", { canWrite: false }), /addLineItem|deleteLineItem/);
+    assert.doesNotMatch(html, /<button|<input/);
   });
 
   test("Revisions: the output part, the whole description, and which revision is chosen", () => {
@@ -115,6 +112,8 @@ describe("getDesignDetailTabs", () => {
     assert.match(html, /DESIGN-0001/);
     assert.match(html, /0 to 30 V, 3 A/);
     assert.match(html, /addRevision/);
+    assert.equal(html.match(/<button[^>]*aria-label="editRevision"/g)?.length, 2);
+    assert.doesNotMatch(tabHtml("revisions", { canWrite: false }), /<button/);
     assert.match(html, /aria-selected="false"[^]*v1[^]*aria-selected="true"[^]*v2[^]*USB-C/);
   });
 

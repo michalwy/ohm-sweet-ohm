@@ -112,11 +112,73 @@ function matcherValueFields(parsed: ParsedAttributeValue): MatcherValueFields {
   }
 }
 
-type ResolvedMatcher = MatcherValueFields & {
+export type ResolvedMatcher = MatcherValueFields & {
   attributeId: string;
   operator: MatcherOperator;
   type: AttributeValueType;
 };
+
+const matcherAttributeSelect = {
+  id: true,
+  type: true,
+  baseUnitSymbol: true,
+  displayUnitSymbol: true,
+  choiceOptions: { select: { id: true, label: true } }
+} as const satisfies Prisma.AttributeSelect;
+type MatcherAttribute = Prisma.AttributeGetPayload<{ select: typeof matcherAttributeSelect }>;
+
+/** The workspace's attributes that matchers name, by id. */
+export async function loadMatcherAttributes(
+  db: Pick<Prisma.TransactionClient, "attribute">,
+  workspaceId: string,
+  attributeIds: string[]
+): Promise<Map<string, MatcherAttribute>> {
+  if (attributeIds.length === 0) return new Map();
+  const attributes = await db.attribute.findMany({
+    where: { workspaceId, id: { in: [...new Set(attributeIds)] } },
+    select: matcherAttributeSelect
+  });
+  return new Map(attributes.map((attribute) => [attribute.id, attribute]));
+}
+
+/** One matcher against its attribute; throws an internal code. */
+export function resolveMatcher(attribute: MatcherAttribute | undefined, matcher: BomMatcherInput): ResolvedMatcher {
+  if (!attribute) throw new Error("attribute-not-found");
+  if (!isOperatorAllowedForType(attribute.type, matcher.operator)) {
+    throw new Error("invalid-operator-for-type");
+  }
+  const parsed = parseAttributeValue({
+    type: attribute.type,
+    rawValue: matcher.rawValue,
+    baseUnitSymbol: attribute.baseUnitSymbol,
+    displayUnitSymbol: attribute.displayUnitSymbol,
+    choiceOptions: attribute.choiceOptions
+  });
+  return {
+    attributeId: attribute.id,
+    operator: matcher.operator,
+    type: attribute.type,
+    ...matcherValueFields(parsed)
+  };
+}
+
+/** What a matcher's row holds, beside its line. */
+export function matcherRow(
+  workspaceId: string,
+  { attributeId, operator, textValue, numberValue, quantityBaseValue, booleanValue, choiceOptionId, displayValue }: ResolvedMatcher
+) {
+  return {
+    workspaceId,
+    attributeId,
+    operator,
+    textValue,
+    numberValue,
+    quantityBaseValue,
+    booleanValue,
+    choiceOptionId,
+    displayValue
+  };
+}
 
 /**
  * Validate and normalize matcher inputs against their workspace attributes. Throws an
@@ -126,47 +188,19 @@ async function resolveMatchers(
   workspaceId: string,
   matchers: BomMatcherInput[]
 ): Promise<ResolvedMatcher[]> {
-  const resolved: ResolvedMatcher[] = [];
+  const attributes = await loadMatcherAttributes(
+    workspaceDb(workspaceId),
+    workspaceId,
+    matchers.map((matcher) => matcher.attributeId)
+  );
   const seen = new Set<string>();
-
-  for (const matcher of matchers) {
+  return matchers.map((matcher) => {
     if (seen.has(matcher.attributeId)) {
       throw new Error("duplicate-matcher-attribute");
     }
     seen.add(matcher.attributeId);
-
-    const attribute = await workspaceDb(workspaceId).attribute.findFirst({
-      where: { id: matcher.attributeId, workspaceId },
-      select: {
-        id: true,
-        type: true,
-        baseUnitSymbol: true,
-        displayUnitSymbol: true,
-        choiceOptions: { select: { id: true, label: true } }
-      }
-    });
-    if (!attribute) throw new Error("attribute-not-found");
-
-    if (!isOperatorAllowedForType(attribute.type, matcher.operator)) {
-      throw new Error("invalid-operator-for-type");
-    }
-
-    const parsed = parseAttributeValue({
-      type: attribute.type,
-      rawValue: matcher.rawValue,
-      baseUnitSymbol: attribute.baseUnitSymbol,
-      displayUnitSymbol: attribute.displayUnitSymbol,
-      choiceOptions: attribute.choiceOptions
-    });
-    resolved.push({
-      attributeId: attribute.id,
-      operator: matcher.operator,
-      type: attribute.type,
-      ...matcherValueFields(parsed)
-    });
-  }
-
-  return resolved;
+    return resolveMatcher(attributes.get(matcher.attributeId), matcher);
+  });
 }
 
 function resolvedToSpecMatcher(matcher: ResolvedMatcher): MatchSpecMatcher {
@@ -200,6 +234,13 @@ export function parseQuantityPerDesignator(
   return value;
 }
 
+/** A line's designators, at least one; throws an internal code. */
+export function parseLineDesignators(text: string) {
+  const parsed = parseDesignatorRange(text);
+  if (parsed.quantity === 0) throw new Error("designators-required");
+  return parsed;
+}
+
 async function validateLineItemReferences(
   workspaceId: string,
   input: BomLineItemInput
@@ -209,11 +250,10 @@ async function validateLineItemReferences(
 > {
   let parsed: { designators: string[]; quantity: number };
   try {
-    parsed = parseDesignatorRange(input.designators);
+    parsed = parseLineDesignators(input.designators);
   } catch (error) {
     return { error: error instanceof Error ? error.message : "invalid-designators" };
   }
-  if (parsed.quantity === 0) return { error: "designators-required" };
 
   const parsedQuantityPerDesignator = parseQuantityPerDesignator(input.quantityPerDesignator);
   if (parsedQuantityPerDesignator && "error" in parsedQuantityPerDesignator) {
@@ -256,6 +296,23 @@ async function pinnedPartStillFits(
 ): Promise<boolean> {
   if (!pinnedPartId || quantityPerDesignator.isInteger()) return true;
   return lockStillDivisible(tx, workspaceId, [pinnedPartId]);
+}
+
+/**
+ * Locks a revision's row until the transaction ends, before its lines and before any part (`partLocks.ts`).
+ * False when it is not one of the workspace's.
+ */
+export async function lockRevision(tx: Prisma.TransactionClient, workspaceId: string, revisionId: string) {
+  const locked = await tx.$queryRaw<unknown[]>`
+    SELECT id FROM "DesignRevision" WHERE id = ${revisionId} AND "workspaceId" = ${workspaceId} FOR UPDATE
+  `;
+  return locked.length > 0;
+}
+
+/** The place of a revision's next line: after its last one. Read under the revision's lock. */
+export async function nextSortOrder(tx: Prisma.TransactionClient, revisionId: string) {
+  const { _max } = await tx.bomLineItem.aggregate({ where: { revisionId }, _max: { sortOrder: true } });
+  return (_max.sortOrder ?? -1) + 1;
 }
 
 // --- Queries ---
@@ -342,6 +399,7 @@ export async function getBomLineItems({
         select: { id: true, catalogNumber: true, isArchived: true, lifecycleStatus: true }
       },
       matchers: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
           attributeId: true,
@@ -478,14 +536,9 @@ export async function createBomLineItem({
     return { ok: false, error: error instanceof Error ? error.message : "invalid-matcher" };
   }
 
-  const last = await workspaceDb(workspaceId).bomLineItem.findFirst({
-    where: { revisionId, workspaceId },
-    orderBy: { sortOrder: "desc" },
-    select: { sortOrder: true }
-  });
-  const sortOrder = (last?.sortOrder ?? -1) + 1;
-
   const created = await workspaceDb(workspaceId).$transaction(async (tx) => {
+    // The revision first: the save of a whole BOM (`bomSave.ts`) takes its lock before the parts'.
+    await lockRevision(tx, workspaceId, revisionId);
     if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, references.quantityPerDesignator))) {
       return null;
     }
@@ -498,20 +551,10 @@ export async function createBomLineItem({
         designators: input.designators.trim(),
         quantity: references.quantity,
         quantityPerDesignator: references.quantityPerDesignator,
-        sortOrder,
+        sortOrder: await nextSortOrder(tx, revisionId),
         notes: input.notes?.trim() || null,
         matchers: {
-          create: resolved.map((matcher) => ({
-            workspaceId,
-            attributeId: matcher.attributeId,
-            operator: matcher.operator,
-            textValue: matcher.textValue,
-            numberValue: matcher.numberValue,
-            quantityBaseValue: matcher.quantityBaseValue,
-            booleanValue: matcher.booleanValue,
-            choiceOptionId: matcher.choiceOptionId,
-            displayValue: matcher.displayValue
-          }))
+          create: resolved.map((matcher) => matcherRow(workspaceId, matcher))
         }
       },
       select: { id: true }
@@ -552,6 +595,8 @@ export async function updateBomLineItem({
   }
 
   const saved = await workspaceDb(workspaceId).$transaction(async (tx) => {
+    // The line before its part and its matchers, as the save of a whole BOM (`bomSave.ts`) takes them.
+    await tx.$queryRaw`SELECT id FROM "BomLineItem" WHERE id = ${lineItemId} FOR UPDATE`;
     if (!(await pinnedPartStillFits(tx, workspaceId, input.pinnedPartId, references.quantityPerDesignator))) {
       return false;
     }
@@ -566,17 +611,7 @@ export async function updateBomLineItem({
         quantityPerDesignator: references.quantityPerDesignator,
         notes: input.notes?.trim() || null,
         matchers: {
-          create: resolved.map((matcher) => ({
-            workspaceId,
-            attributeId: matcher.attributeId,
-            operator: matcher.operator,
-            textValue: matcher.textValue,
-            numberValue: matcher.numberValue,
-            quantityBaseValue: matcher.quantityBaseValue,
-            booleanValue: matcher.booleanValue,
-            choiceOptionId: matcher.choiceOptionId,
-            displayValue: matcher.displayValue
-          }))
+          create: resolved.map((matcher) => matcherRow(workspaceId, matcher))
         }
       }
     });
