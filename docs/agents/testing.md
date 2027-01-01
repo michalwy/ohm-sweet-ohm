@@ -49,6 +49,9 @@ Unit tests must not import Prisma or any server infrastructure — pure logic on
   after them, one at a time; see [`isolation-tests.md`](isolation-tests.md)), use `node:test` (not `@playwright/test`),
   and run against the isolated PostgreSQL service in `docker-compose.e2e.yml` — never the
   development database.
+- **No integration test depends on the time of day.** A file that asks the app for "today" more than once
+  (an exchange rate saved for today, then used) imports `tests/integration/middayClock.ts`, which starts its
+  clock at noon; a run that crosses midnight UTC otherwise asks for the next day (#883).
 - `pnpm test:integration` (`scripts/test-integration.sh`) starts this worktree's own container, runs
   the migration step (`pnpm migrate`: pending migrations, the job queue's tables, the app's
   restricted database role, the stored supplier credentials), and runs the tests. It does **not** reset or re-seed the database; the
