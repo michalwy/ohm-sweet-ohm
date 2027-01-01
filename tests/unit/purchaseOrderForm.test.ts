@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 
 import {
   addCost,
+  addEquipment,
   addItem,
   addParcel,
   addParts,
@@ -15,6 +16,7 @@ import {
   rebaseOrderForm,
   setCostField,
   setItemField,
+  setLineEquipment,
   setOrderField,
   setOrderSupplier,
   setParcelField,
@@ -28,7 +30,7 @@ import {
 } from "@/lib/purchaseOrderForm";
 import { keepLine, placeRefusals, removeLine, withoutProblemsAt } from "@/lib/recordEdit";
 
-import { cost, draft, freeText, otherParcel, parcel, part, states, type Order } from "./purchaseOrderFixtures";
+import { cost, draft, equipmentLine, freeText, otherParcel, parcel, part, states, type Order } from "./purchaseOrderFixtures";
 
 const open = (order: Order = draft) => openOrderForm(order, "PLN");
 
@@ -148,6 +150,29 @@ describe("what a save sends", () => {
       { label: "Duty", taxRate: null, grossAmount: "5", currency: "USD", rateDate: "2026-12-20" }
     ]);
     assert.deepEqual([places.item.added, places.cost.added], [["new-1", "new-2"], ["new-3"]]);
+  });
+
+  test("equipment, new or more of a record, whose name it takes until one is typed (#895)", () => {
+    const added = (form: OrderForm) => readOrderForm(form).input.items.added!.map((line) => [line.isEquipment, line.equipmentId, "description" in line && line.description]);
+    const { form, key } = addEquipment(open());
+    const record = { id: "equipment-9", name: "Probe" };
+
+    assert.deepEqual(readOrderForm(form).problems.map(({ code }) => code), ["missing-required-fields"]);
+    const more = setLineEquipment(form, key, record);
+    assert.deepEqual(added(more), [[true, "equipment-9", "Probe"]]);
+    assert.deepEqual(item(setLineEquipment(more, key, null), key).text.description, "");
+    const named = setLineEquipment(typeItem(form, key, { description: "Probes, set" }), key, record);
+    assert.deepEqual(added(named), [[true, "equipment-9", "Probes, set"]]);
+    assert.deepEqual(added(typeItem(form, key, { description: "Scope" })), [[true, null, "Scope"]]);
+
+    // Counted whole; any other item may be 2.5 metres of something.
+    const problems = (line: string, edited: OrderForm) =>
+      readOrderForm(typeItem(edited, line, { quantity: "2.5" })).problems.map(({ code }) => code);
+    assert.deepEqual(problems(key, more), ["fractional-equipment-quantity"]);
+    const other = addItem(open(), null);
+    assert.deepEqual(problems(other.key, typeItem(other.form, other.key, { description: "Cable" })), []);
+    const saved = open({ ...draft, items: [equipmentLine] });
+    assert.deepEqual(problems(equipmentLine.id, saved), ["fractional-equipment-quantity"]);
   });
 
   test("the day of a rate goes with the currency that has one", () => {

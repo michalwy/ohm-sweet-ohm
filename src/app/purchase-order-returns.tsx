@@ -3,6 +3,8 @@
 import { useState } from "react";
 
 import { DateDisplay } from "@/app/date-display";
+import { EquipmentLink } from "@/app/entity-links";
+import { orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { UndoDialog, type UndoCopy } from "@/app/purchase-order-undo-dialog";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import { getReturnState, type ReturnState } from "@/lib/purchaseOrderReturns";
@@ -51,6 +53,8 @@ export function PurchaseOrderReturns({
       .replace("{quantity}", row.quantity)
       .replace("{item}", () => item?.partCatalogNumber ?? item?.description ?? "");
   };
+  const describeRecord = ({ equipmentName }: PurchaseOrderReturnRecord) =>
+    equipmentName ? [orderEquipmentCopy.undo.restores.replace("{name}", () => equipmentName)] : [];
   const details = (row: PurchaseOrderReturnRecord) =>
     [
       row.locationName && row.condition
@@ -105,6 +109,11 @@ export function PurchaseOrderReturns({
                   .replace("{quantity}", row.quantity)
               )}
             </div>
+            {row.equipmentId && row.equipmentName ? (
+              <div className="group text-xs text-[var(--color-text-secondary)]">
+                {orderEquipmentCopy.equipment}: <EquipmentLink equipmentId={row.equipmentId} name={row.equipmentName} />
+              </div>
+            ) : null}
             <div className="text-xs text-[var(--color-text-muted)]">{details(row)}</div>
           </li>
         ))}
@@ -115,7 +124,7 @@ export function PurchaseOrderReturns({
           closeLabel={closeLabel}
           copy={copy}
           getErrorMessage={getErrorMessage}
-          lines={[describe(returnToUndo)]}
+          lines={[describe(returnToUndo), ...describeRecord(returnToUndo)]}
           onClose={() => setReturnToUndo(null)}
           onUndone={onUndone}
           undo={() => undoReturnForWorkspace({ workspaceSlug, orderId, returnId: returnToUndo.id })}

@@ -203,8 +203,11 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     getEquipmentNamesAction: {
       excluded: `UI-only helper: the category filter's options and the form's suggestions (${UI_HELPER}).`
     },
-    createEquipmentAction: { tool: "create_equipment" },
-    updateEquipmentAction: { tool: "update_equipment" },
+    getEquipmentToAddToAction: {
+      excluded: `UI-only helper: the choice of a record to buy more of or to add to; list_equipment finds them (${UI_HELPER}).`
+    },
+    addEquipmentAction: { tool: "create_equipment" },
+    saveEquipmentAction: { tool: "update_equipment" },
     changeEquipmentStateAction: { tool: "change_equipment_state" },
     deleteEquipmentAction: { tool: "delete_equipment" }
   },

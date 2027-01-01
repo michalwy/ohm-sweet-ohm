@@ -38,7 +38,7 @@ export async function deleteDomainRows(
   await tx.workspaceAttribute.deleteMany({ where: { workspaceId } });
   await tx.categoryAttribute.deleteMany({ where: { workspaceId } });
 
-  // Equipment cascades to its history. It names organizations and locations, which would only be cleared
+  // Equipment cascades to its history and to the pieces of orders in it. It names organizations and locations, which would only be cleared
   // from it, so it goes before both.
   await tx.equipment.deleteMany({ where: { workspaceId } });
 

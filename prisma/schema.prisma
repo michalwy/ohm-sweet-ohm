@@ -523,13 +523,24 @@ model Equipment {
   warrantyEndsOn      DateTime?      @db.Date
   manualUrl           String?
   notes               String?
-  /// The purchase, typed by hand.
+  /// The purchase: typed by hand, or that of the order whose delivery made the record (#895). Such a record
+  /// has no price of its own here: it is worked out from the order (`PurchaseOrderEquipment`).
   supplierId          String?
   purchasedOn         DateTime?      @db.Date
-  /// For one piece, as typed; with a currency exactly when there is a price.
+  /// For one piece, as typed: one of the two below. Alone, it was typed before they were kept, and whether
+  /// it is net or gross is not known. With a currency exactly when there is a price.
   purchasePrice       Decimal?       @db.Decimal(65, 4)
+  purchaseNetPrice    Decimal?       @db.Decimal(65, 4)
+  purchaseGrossPrice  Decimal?       @db.Decimal(65, 4)
+  /// The rate the one that was not typed was worked out with.
+  purchaseTaxRate     Decimal?
   purchaseCurrency    String?
   purchaseOrderNumber String?
+  /// How many times its state or quantity changed: an order compares it to tell whether anything happened to
+  /// the record since (#895).
+  changeCount         Int            @default(0)
+  /// The returned record that the supplier sent this one for (#895).
+  replacesId          String?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
@@ -537,7 +548,14 @@ model Equipment {
   manufacturer Organization?           @relation("EquipmentManufacturer", fields: [manufacturerId], references: [id], onDelete: SetNull)
   supplier     Organization?           @relation("EquipmentSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
   location     StorageLocation?        @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  replaces     Equipment?              @relation("EquipmentReplacement", fields: [replacesId], references: [id], onDelete: SetNull)
+  replacedBy   Equipment[]             @relation("EquipmentReplacement")
   history      EquipmentHistoryEntry[]
+
+  /// The pieces of it that came on orders, the order lines that are to add to it, and its returns.
+  orderPieces  PurchaseOrderEquipment[]
+  orderedMore  PurchaseOrderItem[]
+  orderReturns PurchaseOrderReturn[]
 
   @@index([workspaceId, name])
   @@index([workspaceId, state])
@@ -545,6 +563,7 @@ model Equipment {
   @@index([manufacturerId])
   @@index([supplierId])
   @@index([locationId])
+  @@index([replacesId])
 }
 
 /// One change of a record's state, location or quantity (#893). What did not change is null on both sides;
@@ -1169,6 +1188,7 @@ model Workspace {
   storageLocations                 StorageLocation[]
   equipment                        Equipment[]
   equipmentHistory                 EquipmentHistoryEntry[]
+  purchaseOrderEquipment           PurchaseOrderEquipment[]
   inventoryEntries                 InventoryEntry[]
   partLocationStock                PartLocationStock[]
   partConditionCosts               PartConditionCost[]
@@ -1703,38 +1723,47 @@ model PurchaseOrderCostPart {
 }
 
 model PurchaseOrderItem {
-  id                       String   @id @default(cuid())
+  id                       String    @id @default(cuid())
   purchaseOrderId          String
   partId                   String?
   description              String?
+  /// Workshop equipment (#895, ADR 0056): receiving it makes records, or adds to `equipmentId` where more of
+  /// one is bought. It has no part and keeps its name in `description`, so the release before reads an
+  /// Other item.
+  isEquipment              Boolean   @default(false)
+  equipmentId              String?
+  /// When an Other item became equipment after it had been received (#896); null for any other line.
+  becameEquipmentAt        DateTime?
   sourceShoppingListItemId String?
   quantity                 Decimal
-  receivedQuantity         Decimal  @default(0)
+  receivedQuantity         Decimal   @default(0)
   /// Ordered pieces that will not come (#423): what an order closed short had left undelivered,
   /// written when a return for a replacement opens that order again, so that only the replacement is
   /// on order. 0 on every other item, also of a closed order.
-  undeliveredQuantity      Decimal  @default(0)
+  undeliveredQuantity      Decimal   @default(0)
   supplierSku              String?
-  unitPrice                Decimal? @db.Decimal(65, 4)
+  unitPrice                Decimal?  @db.Decimal(65, 4)
   /// The gross unit price as it was typed, on an order whose prices are entered gross; unitPrice is
   /// worked out from it. Null for a price typed net, and on items priced before #607.
-  unitGrossPrice           Decimal? @db.Decimal(65, 4)
+  unitGrossPrice           Decimal?  @db.Decimal(65, 4)
   /// True while the unit price is an estimate carried over from a shopping list and nobody has
   /// checked it yet (#712).
-  priceEstimated           Boolean  @default(false)
-  lineNetValue             Decimal? @db.Decimal(65, 2)
-  lineGrossValue           Decimal? @db.Decimal(65, 2)
-  lineNetValuePrimary      Decimal? @db.Decimal(65, 2)
-  lineGrossValuePrimary    Decimal? @db.Decimal(65, 2)
+  priceEstimated           Boolean   @default(false)
+  lineNetValue             Decimal?  @db.Decimal(65, 2)
+  lineGrossValue           Decimal?  @db.Decimal(65, 2)
+  lineNetValuePrimary      Decimal?  @db.Decimal(65, 2)
+  lineGrossValuePrimary    Decimal?  @db.Decimal(65, 2)
   currency                 String?
   taxRate                  Decimal?
   notes                    String?
-  createdAt                DateTime @default(now())
-  updatedAt                DateTime @updatedAt
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
-  purchaseOrder          PurchaseOrder     @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
-  part                   Part?             @relation(fields: [partId], references: [id], onDelete: Restrict)
-  sourceShoppingListItem ShoppingListItem? @relation(fields: [sourceShoppingListItemId], references: [id], onDelete: SetNull)
+  purchaseOrder          PurchaseOrder            @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  part                   Part?                    @relation(fields: [partId], references: [id], onDelete: Restrict)
+  sourceShoppingListItem ShoppingListItem?        @relation(fields: [sourceShoppingListItemId], references: [id], onDelete: SetNull)
+  equipment              Equipment?               @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  equipmentPieces        PurchaseOrderEquipment[]
 
   /// The receipts that received this item (#468); receipts booked before #468 name no item.
   inventoryEntries InventoryEntry[]
@@ -1745,6 +1774,38 @@ model PurchaseOrderItem {
   @@index([purchaseOrderId])
   @@index([partId])
   @@index([sourceShoppingListItemId])
+  @@index([equipmentId])
+}
+
+/// Received pieces of an equipment line and the record they are in (#895, ADR 0056). The record's price
+/// follows from these rows. Undoing the delivery removes them.
+model PurchaseOrderEquipment {
+  id                  String   @id @default(cuid())
+  workspaceId         String
+  purchaseOrderItemId String
+  /// What of a delivery they came with; null for pieces received before deliveries were kept (#896).
+  receiptLineId       String?
+  equipmentId         String
+  quantity            Int
+  /// What the record was before the pieces joined it (`EquipmentBefore`); null: it was made for them.
+  equipmentBefore     Json?
+  /// 1 of the order's currency in the primary one on the day they arrived; null when they are the same.
+  exchangeRate        Decimal?
+  /// How much of a piece's price each of them carries: less than 1 where more came than was ordered (#408).
+  priceShare          Decimal  @default(1)
+  /// The record was made afterwards, from pieces that had been received without one (#896).
+  addedLater          Boolean  @default(false)
+  createdAt           DateTime @default(now())
+
+  workspace         Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem         @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
+  receiptLine       PurchaseOrderReceiptLine? @relation(fields: [receiptLineId], references: [id], onDelete: Cascade)
+  equipment         Equipment                 @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([purchaseOrderItemId])
+  @@index([receiptLineId])
+  @@index([equipmentId])
 }
 
 /// One delivery received on an order: everything booked by one "Receive items" (#713, ADR 0052).
@@ -1789,11 +1850,12 @@ model PurchaseOrderReceiptLine {
   /// and when all of them are gone.
   inventoryEntryId      String? @unique
 
-  workspace           Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  receipt             PurchaseOrderReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
-  purchaseOrderItem   PurchaseOrderItem    @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
-  purchaseOrderReturn PurchaseOrderReturn? @relation(fields: [purchaseOrderReturnId], references: [id], onDelete: SetNull)
-  inventoryEntry      InventoryEntry?      @relation(fields: [inventoryEntryId], references: [id], onDelete: SetNull)
+  workspace           Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  receipt             PurchaseOrderReceipt     @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  purchaseOrderItem   PurchaseOrderItem        @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
+  purchaseOrderReturn PurchaseOrderReturn?     @relation(fields: [purchaseOrderReturnId], references: [id], onDelete: SetNull)
+  inventoryEntry      InventoryEntry?          @relation(fields: [inventoryEntryId], references: [id], onDelete: SetNull)
+  equipmentPieces     PurchaseOrderEquipment[]
 
   @@index([workspaceId])
   @@index([receiptId])
@@ -1850,16 +1912,22 @@ model PurchaseOrderReturn {
   /// What the order was just before the return (`OrderBefore`, purchaseOrderReturnUndo.ts). Null on a
   /// return recorded before #748, which cannot be undone.
   orderBefore         Json?
+  /// The equipment record the pieces were in, and what it was just before (`EquipmentBefore`) (#895). Null
+  /// for pieces without a record.
+  equipmentId         String?
+  equipmentBefore     Json?
 
   workspace         Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   purchaseOrderItem PurchaseOrderItem          @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
   createdByUser     User?                      @relation("PurchaseOrderReturnCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   undoneByUser      User?                      @relation("PurchaseOrderReturnUndoneBy", fields: [undoneByUserId], references: [id], onDelete: SetNull)
+  equipment         Equipment?                 @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
   receiptLines      PurchaseOrderReceiptLine[]
   inventoryEntries  InventoryEntry[]
 
   @@index([workspaceId])
   @@index([purchaseOrderItemId])
+  @@index([equipmentId])
 }
 
 /// An OAuth client registered through dynamic client registration (#322, ADR 0031), e.g. a

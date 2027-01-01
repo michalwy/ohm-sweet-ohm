@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { draft, otherParcel, parcel, part, states, whole, type Order } from "./purchaseOrderFixtures";
+import { draft, equipmentLine, equipmentRecords, otherParcel, parcel, part, states, whole, type Order } from "./purchaseOrderFixtures";
 import { renderDetailTab, withoutListControls } from "./renderDetailTab";
 
 import {
@@ -188,6 +188,15 @@ describe("Items", () => {
     });
     assert.match(html, /returnedCount 3.*awaitedCount 3/);
   });
+
+  test("equipment says so, with links to its records or to the one it adds to (#895)", () => {
+    const html = tabHtml("items", { ...states.received, items: [equipmentLine], equipment: equipmentRecords });
+    assert.match(html, /Equipment<.*Bench scope<.*Bench scope \(SN-1\).*Bench scope \(SN-2\)/);
+    assert.doesNotMatch(html, /nonInventoryItem/);
+
+    const more = { ...equipmentLine, equipmentId: "equipment-9", equipmentName: "Probe" };
+    assert.match(tabHtml("items", { ...draft, items: [more] }), /More of Probe/);
+  });
 });
 
 describe("Details", () => {
@@ -293,6 +302,13 @@ describe("Costs, Receipts and Returns", () => {
     for (const id of ["receipts", "returns"]) {
       assert.deepEqual(buttonNames(tabHtml(id, states.received, { canWrite: false })), [], id);
     }
+  });
+
+  test("Receipts and Returns name the equipment records they made or took back (#895)", () => {
+    const order = { ...states.received, equipment: equipmentRecords };
+    assert.match(tabHtml("receipts", order), /Equipment: .*Bench scope \(SN-1\).*Bench scope \(SN-2\)/);
+    const returns = order.returns.map((row) => ({ ...row, equipmentId: "equipment-1", equipmentName: "Bench scope (SN-1)" }));
+    assert.match(tabHtml("returns", { ...order, returns }), /Equipment: .*Bench scope \(SN-1\)/);
   });
 
   test("an order received before receipts were kept does not say that nothing came", () => {

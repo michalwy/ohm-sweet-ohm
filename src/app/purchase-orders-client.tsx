@@ -48,10 +48,12 @@ import {
 } from "@/app/purchase-order-detail-tabs";
 import { InnerList, type InnerListColumn } from "@/app/inner-list";
 import { sortableNumber } from "@/app/inner-list-layout";
+import { orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { ParcelLink } from "@/app/parcel-link";
 import type { SaveParcels } from "@/app/purchase-order-parcels";
 import { describeOrderProblem } from "@/app/purchase-order-problems";
 import { PurchaseOrderDialog, type PurchaseOrderDialogCopy } from "@/app/purchase-order-dialog";
+import { ReceiveEquipmentFields } from "@/app/purchase-order-receive-equipment";
 import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/purchase-order-return-dialog";
 import { describeRefusal } from "@/app/purchase-order-undo-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
@@ -99,6 +101,13 @@ import { DateDisplay } from "@/app/date-display";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
 import { resolvePreselectedLocationId } from "@/lib/defaultLocation";
+import {
+  getReplacedRecord,
+  getReturnableRecords,
+  readReceivedEquipment,
+  startReceivedEquipment,
+  type ReceivedEquipmentTexts
+} from "@/lib/orderEquipment";
 import {
   additionalCostToSave,
   effectiveTaxRate,
@@ -291,9 +300,17 @@ type ReceiveRowState = {
   gone: string;
   locationId: string | null;
   condition: StockCondition;
+  /** What becomes of an equipment line (#895). */
+  equipment: ReceivedEquipmentTexts | null;
 };
 
-const NO_RECEIVE_ROW: ReceiveRowState = { quantity: "", gone: "", locationId: null, condition: RECEIVED_CONDITION };
+const NO_RECEIVE_ROW: ReceiveRowState = {
+  quantity: "",
+  gone: "",
+  locationId: null,
+  condition: RECEIVED_CONDITION,
+  equipment: null
+};
 
 /** Whether every piece of a line is gone, so that none needs a location. */
 const isAllGone = (row: ReceiveRowState) => row.gone.trim() !== "" && Number(row.gone) === Number(row.quantity);
@@ -793,6 +810,7 @@ export function PurchaseOrdersClient({
       }
       closeReceiveDialog();
       addToast(copy.receivedToast);
+      void queryClient.invalidateQueries({ queryKey: ["equipment", workspaceSlug] });
       if (result.data.overDeliveries.length > 0) {
         addToast(copy.overDeliveryToast.replace("{count}", String(result.data.overDeliveries.length)));
       }
@@ -871,14 +889,15 @@ export function PurchaseOrdersClient({
           quantity: remaining,
           gone: "",
           locationId:
-            item.partId === null
+            item.partId === null && !item.isEquipment
               ? ""
               : resolvePreselectedLocationId(
                   item.partDefaultLocationId,
                   workspaceDefaultLocationId,
                   assignableLocations
                 ),
-          condition: RECEIVED_CONDITION
+          condition: RECEIVED_CONDITION,
+          equipment: item.isEquipment ? startReceivedEquipment(detail, item) : null
         });
       }
     }
@@ -946,29 +965,40 @@ export function PurchaseOrdersClient({
 
   // --- Form handlers ---
 
+  /** The pieces of a line that are here: without those that are gone. None while the number is not whole. */
+  function piecesHere(row: ReceiveRowState) {
+    const pieces = Number(row.quantity) - (showGone ? Number(row.gone) : 0);
+    return Number.isInteger(pieces) && pieces > 0 ? pieces : 0;
+  }
+
+  /** What is sent of an equipment line. A replacement for accessories goes back into their record by itself. */
+  function readEquipmentRow(item: PurchaseOrderItem, row: ReceiveRowState) {
+    const replaced = detail ? getReplacedRecord(detail, item) : null;
+    if (replaced) return { ok: true, equipment: null, needsLocation: replaced.isReturned } as const;
+    return readReceivedEquipment(row.equipment ?? startReceivedEquipment({ equipment: [] }, item), piecesHere(row));
+  }
+
   function handleReceiveSubmit() {
     if (!selectedOrderId) return;
-    const itemsToReceive: Array<{
-      itemId: string;
-      quantity: string;
-      goneQuantity: string | null;
-      locationId: string | null;
-      condition: StockCondition | null;
-    }> = [];
+    const itemsToReceive: Parameters<typeof receiveItemsForWorkspace>[0]["items"] = [];
 
     const missingLocations = new Set<string>();
     for (const [itemId, row] of receiveRows) {
       if (!row.quantity.trim() || Number(row.quantity) <= 0) continue;
       const item = unreceived.find((i) => i.id === itemId);
-      const isNonInventory = item?.partId === null || item?.partId === undefined;
+      const isNonInventory = !item || (item.partId === null && !item.isEquipment);
       const gone = !isNonInventory && showGone ? row.gone.trim() : "";
-      if (!isNonInventory && !row.locationId && !(gone && isAllGone(row))) { missingLocations.add(itemId); continue; }
+      const equipment = item?.isEquipment ? readEquipmentRow(item, row) : null;
+      if (equipment && !equipment.ok) { setReceiveFormErrors({ submit: getErrorMsg(copy, equipment.code) }); return; }
+      const needsLocation = equipment ? equipment.needsLocation : !isNonInventory;
+      if (needsLocation && !row.locationId && !(gone && isAllGone(row))) { missingLocations.add(itemId); continue; }
       itemsToReceive.push({
         itemId,
         quantity: row.quantity,
         goneQuantity: gone || null,
         locationId: row.locationId || null,
-        condition: isNonInventory ? null : row.condition
+        condition: item?.partId ? row.condition : null,
+        equipment: equipment?.equipment ?? undefined
       });
     }
 
@@ -1415,7 +1445,9 @@ export function PurchaseOrdersClient({
           return (
             <>
               <div className="font-medium text-[var(--color-text-primary)]">{item.description ?? "—"}</div>
-              <div className="text-xs italic text-[var(--color-text-muted)]">{copy.nonInventoryItem}</div>
+              <div className="text-xs italic text-[var(--color-text-muted)]">
+                {item.isEquipment ? orderEquipmentCopy.equipment : copy.nonInventoryItem}
+              </div>
             </>
           );
         }
@@ -1475,14 +1507,14 @@ export function PurchaseOrdersClient({
       defaultWidth: 116,
       cell: (item) => {
         const row = receiveRows.get(item.id) ?? NO_RECEIVE_ROW;
-        if (item.partId === null) return null;
+        if (item.partId === null && !item.isEquipment) return null;
         return (
           <>
             <input
               type="text"
               inputMode="decimal"
-              aria-label={`${copy.goneQty}: ${item.partCatalogNumber}`}
-              aria-describedby={`receive-stock-${item.id}`}
+              aria-label={`${copy.goneQty}: ${item.partCatalogNumber ?? item.description}`}
+              aria-describedby={item.partId ? `receive-stock-${item.id}` : undefined}
               value={row.gone}
               onChange={(e) => setReceiveRows((prev) => {
                 const next = new Map(prev);
@@ -1491,9 +1523,11 @@ export function PurchaseOrdersClient({
               })}
               className="w-24 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
             />
-            <p id={`receive-stock-${item.id}`} className="mt-1 text-xs text-[var(--color-text-muted)]">
-              {copy.inStockNow.replace("{quantity}", item.partCurrentStock ?? "0")}
-            </p>
+            {item.partId ? (
+              <p id={`receive-stock-${item.id}`} className="mt-1 text-xs text-[var(--color-text-muted)]">
+                {copy.inStockNow.replace("{quantity}", item.partCurrentStock ?? "0")}
+              </p>
+            ) : null}
           </>
         );
       }
@@ -1527,9 +1561,12 @@ export function PurchaseOrdersClient({
       defaultWidth: 140,
       cell: (item) => {
         const row = receiveRows.get(item.id) ?? NO_RECEIVE_ROW;
-        if (item.partId === null) {
+        const equipment = item.isEquipment ? readEquipmentRow(item, row) : null;
+        if (equipment ? equipment.ok && !equipment.needsLocation : item.partId === null) {
           return (
-            <span className="text-sm italic text-[var(--color-text-muted)]">{copy.noInventoryEffect}</span>
+            <span className="text-sm italic text-[var(--color-text-muted)]">
+              {equipment ? orderEquipmentCopy.receive.staysWhereItIs : copy.noInventoryEffect}
+            </span>
           );
         }
         return (
@@ -1559,6 +1596,25 @@ export function PurchaseOrdersClient({
       }
     }
   ];
+
+  /** Under an equipment line of the receive window: what its pieces become (#895). */
+  function renderReceivedEquipment(item: PurchaseOrderItem) {
+    const row = receiveRows.get(item.id);
+    if (!detail || !row?.equipment) return null;
+    return {
+      id: `receive-equipment-${item.id}`,
+      content: (
+        <ReceiveEquipmentFields
+          goesBackInto={getReplacedRecord(detail, item)?.name ?? null}
+          item={item}
+          pieces={piecesHere(row)}
+          texts={row.equipment}
+          workspaceSlug={workspaceSlug}
+          onChange={(equipment) => setReceiveRows((prev) => new Map(prev).set(item.id, { ...row, equipment }))}
+        />
+      )
+    };
+  }
 
   return (
     <>
@@ -1783,6 +1839,7 @@ export function PurchaseOrdersClient({
                   getRowKey={(item) => item.id}
                   label={copy.receiveItemsTitle}
                   listKey="purchase-order-receive"
+                  renderDetails={renderReceivedEquipment}
                   rows={unreceived}
                 />
               )}
@@ -1821,6 +1878,7 @@ export function PurchaseOrdersClient({
           key={itemToReturn.id}
           closeLabel={copy.close}
           copy={copy.returnDialog}
+          equipment={getReturnableRecords(detail, itemToReturn.id)}
           getErrorMessage={(error) => getErrorMsg(copy, error)}
           item={itemToReturn}
           locations={allLocations}
@@ -2150,5 +2208,7 @@ function getErrorMsg(copy: Copy, error: string) {
   if (error === "invalid-received-date-before-order") return copy.receivedDateBeforeOrder;
   if (error === "invalid-rate-date-in-future") return copy.rateDateInFuture;
   if (error === "invalid-gone-quantity") return copy.goneInvalid;
+  const equipmentError = orderEquipmentCopy.errors[error];
+  if (equipmentError) return equipmentError;
   return copy.invalidInput;
 }

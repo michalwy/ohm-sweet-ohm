@@ -16,6 +16,9 @@ export const part: Item = {
   manufacturerName: "Texas Instruments",
   partLifecycleStatus: "NRND",
   description: null,
+  isEquipment: false,
+  equipmentId: null,
+  equipmentName: null,
   sourceShoppingListItemId: null,
   quantity: "20",
   receivedQuantity: "0",
@@ -50,6 +53,18 @@ export const freeText: Item = {
   supplierSku: null,
   partCurrentStock: null
 };
+
+/** A line of equipment, and the two records its delivery made (#895). */
+export const equipmentLine: Item = { ...freeText, id: "item-3", isEquipment: true, description: "Bench scope", quantity: "2" };
+export const equipmentRecords: Order["equipment"] = ["SN-1", "SN-2"].map((serialNumber, index) => ({
+  itemId: equipmentLine.id,
+  receiptId: "receipt-1",
+  equipmentId: `equipment-${index + 1}`,
+  equipmentName: `Bench scope (${serialNumber})`,
+  state: "WORKING",
+  quantity: 1,
+  isNew: true
+}));
 
 export const cost: Cost = {
   id: "cost-1",
@@ -97,7 +112,9 @@ const returned: Return = {
   authorName: "Ada",
   undoneAt: null,
   undoneByName: null,
-  undoable: true
+  undoable: true,
+  equipmentId: null,
+  equipmentName: null
 };
 
 export const draft: Order = {
@@ -131,6 +148,7 @@ export const draft: Order = {
   items: [part, freeText],
   receipts: [],
   returns: [],
+  equipment: [],
   parcels: []
 };
 

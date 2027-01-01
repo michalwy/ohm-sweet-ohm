@@ -6,6 +6,7 @@ import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/d
 import { createInventoryEntryWithinTx } from "@/server/inventory/entryMutations";
 import { readStockStates, storeStockState } from "@/server/inventory/stockState";
 import { getGoneByItem, getOrderReturns, getUndelivered, sumReplacements } from "@/server/purchase-orders/orderProgress";
+import { returnEquipment } from "@/server/purchase-orders/orderEquipment";
 import {
   assertQuantityFitsPart,
   lockOrderParts,
@@ -26,6 +27,11 @@ export type ReturnItemInput = {
    * (`stock-condition-required` where there are several).
    */
   condition?: StockCondition | null;
+  /**
+   * The record the pieces of an equipment line are in (#895). Left out, pieces that have no record, else the
+   * only record they can be in (`equipment-record-required` where there are several).
+   */
+  equipmentId?: string | null;
   /** True when the supplier sends a replacement; else the money comes back. */
   replacement?: boolean | null;
   reason?: string | null;
@@ -77,6 +83,7 @@ export async function returnItem(
       select: {
         id: true,
         partId: true,
+        isEquipment: true,
         quantity: true,
         receivedQuantity: true,
         undeliveredQuantity: true,
@@ -93,9 +100,9 @@ export async function returnItem(
       .reduce((sum, row) => sum.plus(row.quantity), new Prisma.Decimal(0));
     // Pieces that were gone when their delivery was entered cannot go back (#789).
     const gone = (await getGoneByItem(tx, input)).get(item.id) ?? 0;
-    if (returnedBefore.plus(quantity).greaterThan(item.receivedQuantity.minus(gone))) {
-      throw new Error("return-exceeds-received");
-    }
+    const returnable = item.receivedQuantity.minus(gone).minus(returnedBefore);
+    if (quantity.greaterThan(returnable)) throw new Error("return-exceeds-received");
+    if (input.equipmentId && !item.isEquipment) throw new Error("item-not-equipment");
 
     // What this return changes of the order's record when it opens a closed one again (#423).
     const opensClosed = replacement && order.status === "CLOSED";
@@ -117,6 +124,17 @@ export async function returnItem(
     const partIds = item.partId === null ? [] : [item.partId];
     const [stockBefore] = (await readStockStates(tx, { ...input, partIds })).values();
 
+    const fromRecord = item.isEquipment
+      ? await returnEquipment(tx, {
+          workspaceId: input.workspaceId,
+          userId: input.createdByUserId,
+          itemId: item.id,
+          quantity,
+          returnable,
+          equipmentId: input.equipmentId || null,
+          reason
+        })
+      : null;
     const cost = item.partId === null ? null : await getReceivedCost(tx, { ...input, quantity });
     const created = await tx.purchaseOrderReturn.create({
       data: {
@@ -128,6 +146,7 @@ export async function returnItem(
         reason,
         createdByUserId: input.createdByUserId,
         orderBefore,
+        ...fromRecord,
         ...(stockBefore && { stockBefore: storeStockState(stockBefore) })
       },
       select: { id: true }

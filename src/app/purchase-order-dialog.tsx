@@ -18,7 +18,9 @@ import {
   type LineColumn,
   type LineReason
 } from "@/app/line-edit-table";
+import { EquipmentRecordSelect } from "@/app/equipment-record-select";
 import { MultiAddPartsDialog, type MultiAddPartsCopy } from "@/app/multi-add-parts-dialog";
+import { orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { ParcelLink } from "@/app/parcel-link";
 import { PartPickerCombobox } from "@/app/part-picker-combobox";
 import { PurchaseOrderPlatformInput } from "@/app/purchase-order-platform-input";
@@ -37,6 +39,7 @@ import { useRecordEdit, type RecordRules } from "@/app/use-record-edit";
 import { PARCEL_CARRIERS, parcelCarrierName, takesParcels, toParcelCarrier, type ParcelField } from "@/lib/parcels";
 import {
   addCost,
+  addEquipment,
   addItem,
   addParcel,
   addParts,
@@ -53,6 +56,7 @@ import {
   rebaseOrderForm,
   setCostField,
   setItemField,
+  setLineEquipment,
   setOrderField,
   setOrderSupplier,
   setParcelField,
@@ -279,7 +283,7 @@ export function PurchaseOrderDialog({
             <OrderItems
               copy={copy}
               form={form}
-              reasons={(line) => edit.reasonsOf(line, itemFieldLabels(copy, form))}
+              reasons={(line) => edit.reasonsOf(line, { ...itemFieldLabels(copy, form), equipmentId: orderEquipmentCopy.target })}
               workspaceSlug={workspaceSlug}
               onAddSeveral={() => setIsAddingSeveral(true)}
               onChange={change}
@@ -523,10 +527,9 @@ function OrderItems({
     { id: "notes", label: labels.notes, grows: true, defaultWidth: 180, sortBy: textOf("notes") }
   ];
 
-  function add(part: Parameters<typeof addItem>[1]) {
-    const added = addItem(form, part);
+  function add(added: ReturnType<typeof addItem>, field: ItemField) {
     onChange(added.form, added.key, []);
-    focusLineField(added.key, part ? "quantity" : "description");
+    focusLineField(added.key, field);
   }
 
   return (
@@ -547,11 +550,22 @@ function OrderItems({
                 onInputChange={setPartQuery}
                 onSelect={(part) => {
                   setPartQuery("");
-                  add(part);
+                  add(addItem(form, part), "quantity");
                 }}
               />
             </div>
-            <button className={tableBarButtonClassName} type="button" onClick={() => add(null)}>
+            <button
+              className={tableBarButtonClassName}
+              type="button"
+              onClick={() => add(addEquipment(form), "description")}
+            >
+              {orderEquipmentCopy.equipment}
+            </button>
+            <button
+              className={tableBarButtonClassName}
+              type="button"
+              onClick={() => add(addItem(form, null), "description")}
+            >
               {copy.addOtherItem}
             </button>
             <button className={`${tableBarButtonClassName} ml-auto`} type="button" onClick={onAddSeveral}>
@@ -571,6 +585,7 @@ function OrderItems({
           labels={labels}
           line={line}
           reasons={reasons(line.key)}
+          workspaceSlug={workspaceSlug}
           onChange={onChange}
         />
       )}
@@ -588,14 +603,17 @@ function ItemRow({
   labels,
   line,
   reasons,
+  workspaceSlug,
   onChange
 }: Omit<LinesProps, "reasons"> & {
   isOpen: boolean;
   labels: Record<ItemField, string>;
   line: ItemLine;
   reasons: LineReason[];
+  workspaceSlug: string;
 }) {
-  const { key, part, stored } = line;
+  const { equipment, key, part, stored } = line;
+  const kind = equipment ? orderEquipmentCopy.equipment : copy.nonInventoryItem;
   const text = shownItemTexts(form, line);
   const cell = (field: ItemField) => ({
     field,
@@ -611,7 +629,7 @@ function ItemRow({
       isReadOnly={!isOpen}
       isRemoved={line.isRemoved}
       line={key}
-      name={part ? part.catalogNumber : text.description || copy.nonInventoryItem}
+      name={part ? part.catalogNumber : text.description || kind}
       reasons={reasons}
       removeLabel={copy.removeItem}
       onKeep={() => onChange({ ...form, items: keepLine(form.items, key) }, key, [])}
@@ -620,8 +638,34 @@ function ItemRow({
         part: part ? (
           <LinePartCell part={part} />
         ) : (
-          <LineTextCell {...cell("description")} placeholder={isOpen ? copy.itemDescriptionPlaceholder : undefined}>
-            <span className="text-xs text-[var(--color-text-muted)]">{copy.nonInventoryItem}</span>
+          <LineTextCell
+            {...cell("description")}
+            placeholder={
+              isOpen ? (equipment ? orderEquipmentCopy.namePlaceholder : copy.itemDescriptionPlaceholder) : undefined
+            }
+          >
+            {equipment && !stored ? (
+              // What a line buys is fixed once it is saved.
+              <>
+                <span id={`${key}-equipment-label`} className="sr-only">
+                  {orderEquipmentCopy.target}
+                </span>
+                <EquipmentRecordSelect
+                  known={equipment.record}
+                  name={`${key}-equipment`}
+                  none={orderEquipmentCopy.newEquipment}
+                  selectedId={equipment.record?.id ?? ""}
+                  workspaceSlug={workspaceSlug}
+                  onSelect={(record) => onChange(setLineEquipment(form, key, record), key, ["description", "equipmentId"])}
+                />
+              </>
+            ) : (
+              <span className="text-xs text-[var(--color-text-muted)]">
+                {equipment?.record
+                  ? orderEquipmentCopy.moreOf.replace("{name}", () => equipment.record!.name)
+                  : kind}
+              </span>
+            )}
           </LineTextCell>
         ),
         supplierSku: <LineTextCell {...cell("supplierSku")} />,

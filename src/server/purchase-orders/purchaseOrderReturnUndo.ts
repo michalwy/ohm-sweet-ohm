@@ -6,6 +6,7 @@ import { createInventoryEntryWithinTx } from "@/server/inventory/entryMutations"
 import { loadStockState, takesPiecesOut } from "@/server/inventory/stockState";
 import { getPartEvents, restorePartAverages } from "@/server/purchase-orders/averageReplay";
 import { getItemOutstanding, getLastDelivery, getOrderReturns, getUndelivered, sumReplacements } from "@/server/purchase-orders/orderProgress";
+import { undoEquipmentReturn, type EquipmentBefore } from "@/server/purchase-orders/orderEquipment";
 import { lockOrderParts, lockPurchaseOrder } from "@/server/purchase-orders/purchaseOrderMutations";
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 
@@ -13,7 +14,7 @@ import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
  * Taking back a return to a supplier recorded by mistake, as long as nothing followed it (the owner,
  * 2026-12-30, #748; ADR 0050). As undoing a delivery does (`purchaseOrderReceipts.ts`, ADR 0052),
  * {@link undoReturn} books a movement against the return's own, works the part's averages out again
- * from what they were before it, and puts the order back.
+ * from what they were before it, puts the equipment record back (`orderEquipment.ts`), and puts the order back.
  */
 
 /** What `returnItem` writes down of the order just before a return (`PurchaseOrderReturn.orderBefore`). */
@@ -34,6 +35,8 @@ const returnSelect = {
   awaitedQuantity: true,
   stockBefore: true,
   orderBefore: true,
+  equipmentId: true,
+  equipmentBefore: true,
   purchaseOrderItem: {
     select: { id: true, partId: true, description: true, part: { select: { catalogNumber: true } } }
   },
@@ -71,6 +74,15 @@ export async function undoReturn(input: OrderRef & { returnId: string; undoneByU
 
     await assertNothingFollowed(tx, input, row);
     await bringPiecesBack(tx, input, row);
+    if (row.equipmentId && row.equipmentBefore) {
+      await undoEquipmentReturn(tx, {
+        workspaceId,
+        userId: undoneByUserId,
+        equipmentId: row.equipmentId,
+        before: row.equipmentBefore as EquipmentBefore,
+        item: itemName(row)
+      });
+    }
 
     await tx.purchaseOrderReturn.update({
       where: { id: row.id },

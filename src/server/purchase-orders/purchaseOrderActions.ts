@@ -300,6 +300,8 @@ export async function addOrderItemForWorkspace(input: {
   orderId: string;
   partId?: string | null;
   description?: string | null;
+  isEquipment?: boolean;
+  equipmentId?: string | null;
   quantity: string;
   supplierSku?: string | null;
   unitPrice?: string | null;
@@ -317,6 +319,8 @@ export async function addOrderItemForWorkspace(input: {
       orderId: input.orderId,
       partId: input.partId,
       description: input.description,
+      isEquipment: input.isEquipment,
+      equipmentId: input.equipmentId,
       quantity: input.quantity,
       supplierSku: input.supplierSku,
       unitPrice: input.unitPrice,

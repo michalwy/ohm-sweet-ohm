@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { CURRENCIES } from "@/app/currencies";
-import { EQUIPMENT_STATES, SETTABLE_EQUIPMENT_STATES } from "@/lib/equipment";
+import { EQUIPMENT_STATES, MAX_WARRANTY_MONTHS, SETTABLE_EQUIPMENT_STATES } from "@/lib/equipment";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { defineOperation } from "@/server/api/operations";
 
@@ -17,8 +17,6 @@ const CURRENCY_CODES = CURRENCIES.map((currency) => currency.code) as [
   ...(typeof CURRENCIES)[number]["code"][]
 ];
 
-/** Fifty years. A lifetime warranty is an end date far away. */
-const MAX_WARRANTY_MONTHS = 600;
 /** What PostgreSQL's INTEGER holds. */
 const MAX_QUANTITY = 2_147_483_647;
 
@@ -35,10 +33,18 @@ const purchaseSchema = z.object({
   supplierId: z.string().nullable(),
   supplierName: z.string().nullable(),
   purchasedOn: z.string().nullable(),
-  price: z.string().nullable().describe("For one piece, as typed."),
+  netPrice: z.string().nullable().describe("For one piece; from an order, with its share of the additional costs."),
+  grossPrice: z.string().nullable(),
+  taxRate: z.string().nullable().describe("Percent, of a typed price."),
+  unmarkedPrice: z.string().nullable().describe("Typed before net and gross were kept: which one is not known."),
   currency: z.string().nullable(),
-  orderNumber: z.string().nullable()
+  netPricePrimary: z.string().nullable().describe("In the primary currency; only from an order."),
+  grossPricePrimary: z.string().nullable(),
+  orderNumber: z.string().nullable(),
+  purchaseOrderId: z.string().nullable().describe("The order it came on; null when typed by hand.")
 });
+
+const otherRecordSchema = z.object({ id: z.string(), name: z.string(), serialNumber: z.string().nullable() });
 
 export const equipmentSchema = z.object({
   id: z.string(),
@@ -114,7 +120,26 @@ export const getEquipmentOperation = defineOperation({
     equipment: equipmentSchema,
     history: z
       .array(historyEntrySchema)
-      .describe("What an entry did not change is null on both sides; the first has only the new side.")
+      .describe("What an entry did not change is null on both sides; the first has only the new side."),
+    orders: z
+      .array(
+        z.object({
+          purchaseOrderId: z.string(),
+          orderNumber: z.string().nullable(),
+          supplierName: z.string(),
+          receivedAt: z.string().nullable(),
+          quantity: z.number().int(),
+          isReplacement: z.boolean(),
+          netPrice: z.string().nullable(),
+          grossPrice: z.string().nullable(),
+          currency: z.string().nullable(),
+          netPricePrimary: z.string().nullable(),
+          grossPricePrimary: z.string().nullable()
+        })
+      )
+      .describe("Its pieces that came on purchase orders, oldest first."),
+    replaces: otherRecordSchema.nullable().describe("The returned record it was sent for."),
+    replacedBy: z.array(otherRecordSchema)
   })
 });
 
@@ -139,12 +164,15 @@ const writableFields = {
     .object({
       supplierId: optionalText("A supplier organization."),
       purchasedOn: daySchema.nullable().optional().describe("The day it was bought or delivered."),
-      price: optionalText("For one piece, a decimal string; needs a currency."),
+      netPrice: optionalText("For one piece: this or grossPrice, with a currency. The other follows from taxRate."),
+      grossPrice: optionalText(),
+      taxRate: optionalText("Percent; when omitted, the supplier's default, else the workspace's."),
       currency: z.enum(CURRENCY_CODES).nullable().optional(),
       orderNumber: optionalText()
     })
     .nullable()
     .optional()
+    .describe("Refused for a record that an order made (purchase-from-order).")
 };
 
 export const createEquipmentOperation = defineOperation({
@@ -189,7 +217,7 @@ export const changeEquipmentStateOperation = defineOperation({
 export const deleteEquipmentOperation = defineOperation({
   name: "delete_equipment",
   description:
-    "Delete an equipment record with its history, e.g. one made by mistake. What was sold or scrapped is kept on record with change_equipment_state instead.",
+    "Delete an equipment record with its history, e.g. one made by mistake; not one with pieces from an order (equipment-from-order). What was sold or scrapped is kept on record with change_equipment_state instead.",
   permission: "equipment:write",
   input: z.object({ id: idSchema }),
   output: z.object({ id: z.string() })

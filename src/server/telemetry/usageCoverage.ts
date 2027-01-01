@@ -178,5 +178,6 @@ export const actionUsage: Record<string, UsageCoverage> = {
   getPurchaseOrderPlatformsForWorkspace: "reading",
   findSupplierToAddForWorkspace: "reading",
   countWarrantiesEndingSoonAction: "reading",
-  getEquipmentNamesAction: "reading"
+  getEquipmentNamesAction: "reading",
+  getEquipmentToAddToAction: "reading"
 };

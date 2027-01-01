@@ -206,6 +206,8 @@ export const addPurchaseOrderItemImplementation = implementOperation(
       orderId: input.orderId,
       partId: input.partId,
       description: input.description,
+      isEquipment: input.isEquipment,
+      equipmentId: input.equipmentId,
       quantity: input.quantity,
       supplierSku: input.supplierSku,
       unitPrice: netUnitPriceSent(input),

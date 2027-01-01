@@ -69,7 +69,8 @@ What the owner's decisions left open **(reading)**:
   replacements that never came.
 - **Money back changes nothing on the order**: its totals stay what was ordered.
 - **A return is final**, as a receipt was then. *Replaced by the owner's decision of 2026-12-30, below.*
-- **A free-text item can be returned** too; it is not in stock, so nothing moves.
+- **A free-text item can be returned** too; it is not in stock, so nothing moves. Of an equipment item (#895) the record
+  goes back: ADR 0056.
 - **The permission is that of receiving**, `purchase-orders:write`.
 
 The migrations only add: a table with its row-level security policy, two columns, and later one more

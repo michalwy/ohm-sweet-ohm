@@ -3,14 +3,14 @@
 **Status:** Accepted
 **Date:** 2027-01-01
 
-Built by #893 (records, API and MCP) and #894 (the page); equipment lines on purchase orders #895. The owner's decisions of
+Built by #893 (records, API and MCP), #894 (the page) and #895 (equipment lines on purchase orders). The owner's decisions of
 2027-01-01 are recorded in those issues.
 
 ## Context
 
 A workshop also has tools: oscilloscopes, meters, soldering irons, and their probes and tips. The owner wants to know
 what there is, where it lies, who has it, until when the warranty runs and what it cost. Until now OSO knew parts only,
-and a tool could appear no further than as an "Other item" on a purchase order, which leaves nothing behind once received.
+and a tool could appear at most as an "Other item" on a purchase order, which leaves nothing behind once received.
 
 ## Decision
 
@@ -33,9 +33,17 @@ on a purchase order (#895), and only undoing that return takes it back. Lent equ
 given and, for a state, the day it happened. Changes of other fields write none. Entries are never edited, and go only
 with the record. Whom something was lent to stays there after it is back.
 
-**The purchase** is typed by hand: supplier, day, price for one piece with its currency, order number. A price is kept as
-typed, without saying whether it is net or gross. Since it says what was bought where and for how much, it is given only to those who may read
+**The purchase** is typed by hand or comes from a purchase order (below): supplier, day, price for one piece with its
+currency, order number. Since it says what was bought where and for how much, it is given only to those who may read
 purchase orders; to anyone else it is null.
+
+**The price is net and gross** (#895, as on orders: ADR 0015). One of the two is typed, which one is offered first follows
+the supplier's price entry mode, else the workspace's; the other is worked out with the tax rate, which is the supplier's
+default, else the workspace's, unless another is given. `purchasePrice` stays the amount that was typed, and
+`purchaseNetPrice` and `purchaseGrossPrice` stand beside it. **A price typed before #895 says neither.** It is kept and shown as
+"net or gross not recorded" until somebody types it again: filling in a guess would put a number into the record that nobody
+entered. It is recognised by having no net and gross beside it, or none that equals it, which is what the release before
+leaves when it changes a price while both run.
 
 **Warranty** is its last day, null when unknown. Months can be sent instead and are counted from the day of purchase or
 delivery; only the day they give is kept, so a later change of the purchase date does not move it.
@@ -56,6 +64,45 @@ whatever names one in equipment holds that row until it commits.
 
 **Permissions** are `equipment:read` and `equipment:write`, given to the built-in roles by what they already may do: reading to *reader*
 and *editor*, writing to *editor*. The migration adds them to the roles that exist.
+
+## Equipment on purchase orders (#895)
+
+**A third kind of order line.** An equipment line has no part; its name is in `description` and `isEquipment` is true, and
+`equipmentId` may name the record that more is bought of. Its quantity is whole. To everything that counts parts, and to the
+release before, it is an Other item: prices, totals, additional costs and the order's status treat it as one, and no stock,
+average cost or shopping list knows it.
+
+**Receiving makes the records.** For each line of a delivery: a record for each piece (the default, at most 50 at once), one
+record with the quantity, or more of a record there is. The first two need a location and take serial numbers and a
+warranty, counted from the day the delivery arrived. A record that is added to keeps its place, number and warranty, and
+has to be `WORKING`. Pieces that are gone by now (#789) make none.
+
+**`PurchaseOrderEquipment` joins received pieces to their record**: how many, the delivery's line, the rate of its day, and
+in `equipmentBefore` what the record was before (null: it was made for them). It is the one place from which the order's view,
+the record's purchase, returns and undoing are worked out, so they cannot disagree.
+
+**The price follows the order** and is never copied: the line's price with its share of the additional costs, also of a
+cost that is added later, net and gross, in the order's currency and, at the delivery's rate, in the primary one. So such a record's
+purchase cannot be typed over (`purchase-from-order`). Supplier and order number are fixed on an order once anything was
+received; they and the day are copied to the record, for filters and sorting, and a changed day of receipt is carried over. A record typed
+by hand keeps its own purchase when an order adds to it, and lists the order beside it.
+
+**Undoing a receipt** deletes the records it made and takes off what it added. It is refused (`receipt-equipment-changed`,
+naming the record) once the state or the quantity of one was changed since, also when it was changed back: somebody said
+something about it that would be lost or wrong. `Equipment.changeCount` counts such changes. Moving, renaming, a serial number or a
+warranty is no reason: a mistaken delivery is put away before the mistake is seen.
+
+**A return** names the record when the line has several. A device, or all pieces of an accessory, becomes `RETURNED`; of some
+pieces the quantity goes down. A broken or lent device can go back; one that is sold or retired cannot. **A
+replacement** for a device is a new record with its own number and warranty, and the two are linked; accessories come back into their
+record, which is `WORKING` again when all of it had gone. Undoing the return puts the record back as it was, and is refused
+once it changed since (`return-equipment-changed`).
+
+**A record with pieces of an order is not deleted** (`equipment-from-order`): the order would say that it has received something
+that is nowhere. It is retired, or the receipt is undone.
+
+**Permissions.** Receiving, returning and undoing need `purchase-orders:write` alone, although they write records: whoever books a delivery in says what
+came. An order names its records to everyone who reads orders.
 
 ## Not included
 

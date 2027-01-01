@@ -48,7 +48,11 @@ export default async function EquipmentPage({ params, searchParams }: EquipmentP
       initialPage={initialPage}
       initialSelectedId={resolvedSearchParams?.selectedEquipmentId}
       locations={locations}
-      primaryCurrency={context.workspace.primaryCurrency}
+      priceDefaults={{
+        currency: context.workspace.primaryCurrency,
+        priceMode: context.workspace.defaultPriceEntryMode === "gross" ? "gross" : "net",
+        taxRate: context.workspace.defaultTaxRate?.toString() ?? null
+      }}
       workspaceSlug={workspaceSlug}
     />
   );

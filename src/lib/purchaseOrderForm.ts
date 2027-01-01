@@ -65,6 +65,8 @@ export type ParcelTexts = Record<ParcelField, string>;
 export type ItemLine = EditedLine<PurchaseOrderItem> & {
   /** Null for an item that is no part. */
   part: LinePart | null;
+  /** Of an equipment item (#895), the record that more is bought of; null for new equipment. */
+  equipment: { record: { id: string; name: string } | null } | null;
   text: ItemTexts;
 };
 export type CostLine = EditedLine<PurchaseOrderAdditionalCost> & { text: CostTexts };
@@ -198,6 +200,9 @@ export function openOrderForm(order: PurchaseOrderDetail, primaryCurrency: strin
               manufacturerName: item.manufacturerName,
               description: item.partDescription
             },
+      equipment: item.isEquipment
+        ? { record: item.equipmentId && item.equipmentName ? { id: item.equipmentId, name: item.equipmentName } : null }
+        : null,
       text: openedItem(form, item)
     })),
     costs: order.additionalCosts.map((cost) => ({
@@ -363,8 +368,31 @@ const NO_ITEM_TEXTS: ItemTexts = {
 /** A new item at the end: a part, or an item that is none. Its own tax rate stays empty: the order's counts. */
 export function addItem(form: OrderForm, part: LinePart | null, quantity = "1"): { form: OrderForm; key: string } {
   const key = `new-${form.newLines + 1}`;
-  const line: ItemLine = { key, stored: null, isRemoved: false, part, text: { ...NO_ITEM_TEXTS, quantity } };
+  const line: ItemLine = { key, stored: null, isRemoved: false, part, equipment: null, text: { ...NO_ITEM_TEXTS, quantity } };
   return { form: { ...form, items: [...form.items, line], newLines: form.newLines + 1 }, key };
+}
+
+/** A new item that is workshop equipment (#895): a new one, until a record is chosen. */
+export function addEquipment(form: OrderForm): { form: OrderForm; key: string } {
+  const added = addItem(form, null);
+  return { ...added, form: setLineEquipment(added.form, added.key, null) };
+}
+
+/** Of which record a new equipment line buys more. Its name follows, unless another one was typed. */
+export function setLineEquipment(form: OrderForm, key: string, record: { id: string; name: string } | null): OrderForm {
+  return {
+    ...form,
+    items: form.items.map((line) => {
+      if (line.key !== key) return line;
+      const { description } = line.text;
+      const isTyped = description.trim() !== "" && description !== line.equipment?.record?.name;
+      return {
+        ...line,
+        equipment: { record },
+        text: { ...line.text, description: isTyped ? description : (record?.name ?? "") }
+      };
+    })
+  };
 }
 
 /** Several parts at once: one that is on the order already gets more of it, as before #805. */
@@ -551,7 +579,7 @@ export function readOrderForm(form: OrderForm): ReadOrderForm {
       input.items.changed!.push({ id: stored.id, seen: seenItem(stored), set: { ...texts, ...prices } });
       places.item.changed.push(key);
     } else {
-      input.items.added!.push({ ...texts, ...prices, quantity: line.text.quantity.trim(), partId: line.part?.id ?? null });
+      input.items.added!.push({ ...texts, ...prices, quantity: line.text.quantity.trim(), partId: line.part?.id ?? null, ...newEquipment(line) });
       places.item.added.push(key);
     }
   }
@@ -598,6 +626,9 @@ export function readOrderForm(form: OrderForm): ReadOrderForm {
   const lines = Object.values(places).flatMap((lists) => Object.values(lists));
   return { count: lines.reduce((sum, keys) => sum + keys.length, orderChanged.length), input, places, problems };
 }
+
+const newEquipment = ({ equipment }: ItemLine) =>
+  equipment ? { isEquipment: true, equipmentId: equipment.record?.id ?? null } : {};
 
 type ReadOrder = { order: SaveInput["order"]; refused: EditProblem[] };
 
@@ -662,7 +693,9 @@ function readItemFields(form: OrderForm, line: ItemLine, changed: readonly ItemF
   }
   if (changed.includes("quantity")) {
     texts.quantity = text.quantity.trim();
-    if (!(Number(readPlainDecimal(text.quantity) ?? 0) > 0)) refuse("quantity", "invalid-quantity");
+    const quantity = Number(readPlainDecimal(text.quantity) ?? 0);
+    if (!(quantity > 0)) refuse("quantity", "invalid-quantity");
+    else if (line.equipment && !Number.isInteger(quantity)) refuse("quantity", "fractional-equipment-quantity");
   }
   if (changed.includes("taxRate") && effectiveTaxRate(text.taxRate, null) === null) refuse("taxRate", "invalid-tax-rate");
 

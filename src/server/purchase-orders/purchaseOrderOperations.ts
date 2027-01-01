@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { linkedRecord } from "@/server/api/recordLinks";
+import { EQUIPMENT_STATES, MAX_WARRANTY_MONTHS } from "@/lib/equipment";
+import { EQUIPMENT_RECORDS_CHOICES, MAX_NEW_EQUIPMENT_RECORDS } from "@/lib/orderEquipment";
 import { PARCEL_CARRIERS } from "@/lib/parcels";
 import { STOCK_CONDITIONS } from "@/lib/stockConditions";
 import { defineOperation } from "@/server/api/operations";
@@ -115,12 +117,15 @@ export const purchaseOrderSummarySchema = linkedRecord("purchase-order", z.objec
 
 export const purchaseOrderItemSchema = z.object({
   id: z.string(),
-  partId: z.string().nullable().describe("The part bought; null for a free-text item."),
+  partId: z.string().nullable().describe("The part bought; null for a free-text or equipment item."),
   partCatalogNumber: z.string().nullable(),
   partDescription: z.string().nullable(),
   manufacturerName: z.string().nullable(),
   partLifecycleStatus: partLifecycleStatusSchema,
-  description: z.string().nullable().describe("A free-text item's description."),
+  description: z.string().nullable().describe("A free-text or equipment item's."),
+  isEquipment: z.boolean().describe("Workshop equipment: receiving makes equipment records of it."),
+  equipmentId: z.string().nullable().describe("The equipment record that more is bought of."),
+  equipmentName: z.string().nullable(),
   sourceShoppingListItemId: z
     .string()
     .nullable()
@@ -160,6 +165,8 @@ const purchaseOrderReturnSchema = z.object({
   reason: z.string().nullable(),
   locationName: z.string().nullable().describe("Where they were taken from."),
   condition: z.enum(STOCK_CONDITIONS).nullable(),
+  equipmentId: z.string().nullable().describe("The equipment record they were taken from."),
+  equipmentName: z.string().nullable(),
   createdAt: z.iso.datetime(),
   authorName: z.string().nullable(),
   undoneAt: z.iso.datetime().nullable().describe("Null while the return stands."),
@@ -221,6 +228,16 @@ const newParcelSchema = z.object({
   trackingUrl: z.string().nullish().describe("For OTHER: its http(s) tracking page. Ignored for the rest, worked out from the number.")
 });
 
+const orderEquipmentSchema = z.object({
+  itemId: z.string(),
+  receiptId: z.string().nullable(),
+  equipmentId: z.string(),
+  equipmentName: z.string(),
+  state: z.enum(EQUIPMENT_STATES),
+  quantity: z.number().int().describe("How many pieces of the item went into the record."),
+  isNew: z.boolean().describe("The record was made for them.")
+});
+
 export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   id: z.string(),
   supplierId: z.string(),
@@ -261,6 +278,7 @@ export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
   items: z.array(purchaseOrderItemSchema).describe("Oldest first."),
   receipts: z.array(purchaseOrderReceiptSchema).describe("Deliveries, in the order entered; see undo_purchase_order_receipt."),
   returns: z.array(purchaseOrderReturnSchema).describe("What went back to the supplier, oldest first."),
+  equipment: z.array(orderEquipmentSchema).describe("The equipment records that received items went into."),
   parcels: z.array(parcelSchema)
 }));
 
@@ -285,8 +303,10 @@ const itemPriceFields = {
 };
 
 const newItemFields = {
-  partId: partIdSchema.nullish().describe("The part to buy; leave out for a free-text item."),
-  description: optionalText("A free-text item's description; needed when there is no partId.").optional(),
+  partId: partIdSchema.nullish().describe("The part to buy; leave out for a free-text or equipment item."),
+  description: optionalText("A free-text or equipment item's name; needed without partId and equipmentId.").optional(),
+  isEquipment: z.boolean().optional().describe("Workshop equipment, in whole pieces: receiving makes records of it."),
+  equipmentId: z.string().nullish().describe("The equipment record to buy more of, e.g. more of the same probes."),
   quantity: quantitySchema,
   ...itemPriceFields
 };
@@ -295,6 +315,8 @@ const newItemFields = {
 const newItemOfSeveralSchema = z.object({
   partId: z.string().min(1).nullish(),
   description: z.string().nullish(),
+  isEquipment: z.boolean().optional(),
+  equipmentId: z.string().nullish(),
   quantity: z.string().regex(DECIMAL_PATTERN),
   supplierSku: z.string().nullish(),
   unitPrice: z.string().regex(DECIMAL_PATTERN).nullish(),
@@ -441,7 +463,7 @@ export const deletePurchaseOrderOperation = defineOperation({
 export const addPurchaseOrderItemOperation = defineOperation({
   name: "add_purchase_order_item",
   description:
-    "Add one item to a draft purchase order, or to an ordered one with nothing received yet (else order-locked-after-receipt): a part (partId), or a free-text item (description). For several, use add_purchase_order_items.",
+    "Add one item to a draft purchase order, or to an ordered one with nothing received yet (else order-locked-after-receipt): a part (partId), workshop equipment (isEquipment or equipmentId), or a free-text item (description). For several, use add_purchase_order_items.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -481,7 +503,7 @@ export const updatePurchaseOrderItemOperation = defineOperation({
     orderId: orderIdSchema,
     itemId: itemIdSchema,
     quantity: quantitySchema.optional(),
-    description: optionalText("A free-text item's description.").optional(),
+    description: optionalText("A free-text or equipment item's name.").optional(),
     ...itemPriceFields
   }),
   output: purchaseOrderSchema
@@ -569,7 +591,7 @@ export const markPurchaseOrderOrderedOperation = defineOperation({
 export const receivePurchaseOrderItemsOperation = defineOperation({
   name: "receive_purchase_order_items",
   description:
-    "Receive items of an ordered purchase order, in full or in part, into locations: each becomes a stock receipt with its unit cost (including its share of additional costs). A quantity over the outstanding one all goes into stock, spreads the line's cost over every unit and is listed in overDeliveries. When all is received the order becomes RECEIVED.",
+    "Receive items of an ordered purchase order, in full or in part, into locations: each becomes a stock receipt with its unit cost (including its share of additional costs). A quantity over the outstanding one all goes into stock, spreads the line's cost over every unit and is listed in overDeliveries. Equipment becomes equipment records instead of stock. When all is received the order becomes RECEIVED.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,
@@ -589,9 +611,24 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
             .string()
             .nullable()
             .describe(
-              "Where to put a part item (not archived): usually its partDefaultLocationId, else the workspace's defaultLocationId (get_workspace); null only for a free-text item or when all are gone."
+              "Where to put a part item or new equipment records (not archived): usually its partDefaultLocationId, else the workspace's defaultLocationId (get_workspace); null only for a free-text item, for EXISTING or when all are gone."
             ),
-          condition: z.enum(STOCK_CONDITIONS).nullish().describe("The pieces' condition; NEW when omitted.")
+          condition: z.enum(STOCK_CONDITIONS).nullish().describe("The pieces' condition; NEW when omitted."),
+          equipment: z
+            .object({
+              records: z
+                .enum(EQUIPMENT_RECORDS_CHOICES)
+                .nullish()
+                .describe(
+                  `EACH: a record for each piece (at most ${MAX_NEW_EQUIPMENT_RECORDS}), for devices; ONE: one record with the quantity, for small accessories; EXISTING: adds to a record, which keeps its location. Omitted: EXISTING when the item or equipmentId names one, else EACH.`
+                ),
+              equipmentId: z.string().nullish().describe("The record for EXISTING, if not the item's."),
+              serialNumbers: z.array(z.string().nullable()).nullish().describe("Of the new records, in order."),
+              warrantyMonths: z.number().int().min(1).max(MAX_WARRANTY_MONTHS).nullish().describe("From the day it arrived; or warrantyEndsOn."),
+              warrantyEndsOn: z.iso.date().nullish()
+            })
+            .nullish()
+            .describe("Only for an equipment item (item-not-equipment).")
         })
       )
       .min(1)
@@ -635,11 +672,15 @@ export const returnPurchaseOrderItemOperation = defineOperation({
     orderId: orderIdSchema,
     itemId: itemIdSchema,
     quantity: quantitySchema,
-    locationId: z.string().nullish().describe("Where the pieces are now; only a free-text item needs none."),
+    locationId: z.string().nullish().describe("Where the pieces are now; only for a part."),
     condition: z
       .enum(STOCK_CONDITIONS)
       .nullish()
       .describe("Their condition; needed when the location holds several (stock-condition-required)."),
+    equipmentId: z
+      .string()
+      .nullish()
+      .describe("The equipment record they are in; needed when the item's pieces are in several. All of it back: RETURNED."),
     replacement: z.boolean().optional().describe("true: a replacement comes; false or omitted: the money comes back."),
     reason: z.string().nullish(),
     requestId: requestIdSchema
@@ -650,7 +691,7 @@ export const returnPurchaseOrderItemOperation = defineOperation({
 export const undoPurchaseOrderReceiptOperation = defineOperation({
   name: "undo_purchase_order_receipt",
   description:
-    "Undo a delivery received by mistake (receiptId from the order's receipts), whole: its pieces leave stock, average costs are as without it, and the order is ORDERED again. Refused once pieces of a part were taken out of stock since (receipt-pieces-used), are not where it put them (receipt-pieces-moved) its item was received again (receipt-followed-by-receipt) or a cost was added (receipt-followed-by-cost).",
+    "Undo a delivery received by mistake (receiptId from the order's receipts), whole: its pieces leave stock, average costs are as without it, and the order is ORDERED again. Refused once pieces of a part were taken out of stock since (receipt-pieces-used), are not where it put them (receipt-pieces-moved) its item was received again (receipt-followed-by-receipt) or a cost was added (receipt-followed-by-cost). Equipment records it made are deleted and quantities it added are taken off; refused once their state or quantity changed (receipt-equipment-changed).",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, receiptId: z.string().min(1) }),
   output: purchaseOrderSchema
@@ -673,7 +714,7 @@ export const changePurchaseOrderReceiptDateOperation = defineOperation({
 export const undoPurchaseOrderReturnOperation = defineOperation({
   name: "undo_purchase_order_return",
   description:
-    "Undo a return recorded by mistake (returnId from the order's returns), whole: its pieces are back where they were, the average cost and the order as without it. Refused once pieces of the part were taken out of stock since (return-pieces-used), its item was received (return-followed-by-receipt) or returned (return-followed-by-return) again, or a cost was added (return-followed-by-cost).",
+    "Undo a return recorded by mistake (returnId from the order's returns), whole: its pieces are back where they were, the average cost and the order as without it. Refused once pieces of the part were taken out of stock since (return-pieces-used), its item was received (return-followed-by-receipt) or returned (return-followed-by-return) again, a cost was added (return-followed-by-cost), or the equipment record changed (return-equipment-changed).",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, returnId: z.string().min(1) }),
   output: purchaseOrderSchema

@@ -160,7 +160,7 @@ names the supplier, the order number and the status, and shows the order's **gro
 currency once an item or a cost has a price. Everything else is in six tabs, the same for every order; a tab with nothing in it says so.
 
 - **Items**: each item's part, manufacturer, description, supplier SKU, quantity ordered, unit price, tax
-  rate, line total and received quantity. An item that is not a part shows **Other item** and its
+  rate, line total and received quantity. An item that is not a part shows **Other item**, or **Equipment** with links to its records, and its
   description. Some values can be [typed over here](#editing-a-single-value), and prices
   [taken from a shopping list](#estimated-prices-on-the-order) are checked here.
 - **Details**: every field of the order, among them the supplier's order number, the platform, the order
@@ -341,13 +341,33 @@ parts list, and add a part's price by hand. It needs the right to change organiz
 ### Adding Items
 
 1. [Edit the order](#editing-an-order).
-2. In the field above the items, type a part's catalog number or description and choose it. It becomes a new row: enter a quantity, and optionally a supplier SKU, a price (net or gross depending on the PO's price entry mode), a tax rate of its own and a note. For something that is not a part, click **Other item** and describe it. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. The **Supplier SKU** is the supplier's own number for the item; you can correct or clear it later in its cell.
+2. In the field above the items, type a part's catalog number or description and choose it. It becomes a new row: enter a quantity, and optionally a supplier SKU, a price (net or gross depending on the PO's price entry mode), a tax rate of its own and a note. For a tool or an instrument, click [**Equipment**](#ordering-equipment). For something that is neither, click **Other item** and describe it. A part that is not [divisible](parts.md) takes a whole quantity, here and on shopping lists (including the restock and shortage adds); a fraction is refused. A free-text line takes any quantity and always has a description: an edit that clears it is refused. The **Supplier SKU** is the supplier's own number for the item; you can correct or clear it later in its cell.
 3. Save the order.
 
 An item whose part is not recommended for new designs, in its last time buy or obsolete shows the part's
 [lifecycle status](parts.md#lifecycle-status) beside it, as it is now. The mark blocks nothing: the part
 can still be ordered. Through the API and MCP each item carries it as
 `partLifecycleStatus`.
+
+### Ordering Equipment
+
+Tools, instruments and their accessories are [equipment](equipment.md), not parts. Order them as such, and receiving them makes their records:
+
+1. [Edit the order](#editing-an-order) and click **Equipment** above its items.
+2. Leave **New equipment** and type a name, or choose the record you buy more of, for example further probes of a kind you have.
+3. Enter a whole quantity and the price, and save. Whether a line is equipment, and of which record it buys more, cannot be changed
+   afterwards: remove the line and add it again.
+
+When it arrives, [receive it](#receiving-items) like everything else. Under each line of equipment, choose what the pieces become:
+
+- **A record for each piece**: for devices. Enter the serial number of each. At most 50 at once.
+- **One record with the quantity**: for small accessories that are all alike.
+- **Add to a record there is**: its quantity goes up; it keeps its place, its serial number and its warranty. It has to be **Working**.
+
+New records need a location, and can get a warranty: its length in months, counted from the received date, or its last day.
+Supplier, order, day and price come from the order, the price with its share of the [additional costs](#additional-costs-shipping-customs-handling).
+
+Equipment never counts as stock and changes no part's average cost. Shopping lists hold only parts.
 
 ### Adding Multiple Items At Once
 
@@ -492,6 +512,7 @@ A delivery saved by mistake, on the wrong order or in the wrong quantity, can be
 - The [average cost](inventory.md) becomes what it would be without the receipt, also when other deliveries came since.
 - The order waits for the pieces again. One that was already received in full or closed is **Ordered** again, and waits for everything it has not received, including replacements that closing it gave up. If the order was closed more than once, what an earlier closing gave up stays given up.
 - Nothing is erased: the entry stays, marked **Undone**, and the part's movement history shows the receipt and an **ISSUE** whose **Source** says *Receipt undone*.
+- [Equipment](#ordering-equipment) records that the receipt made are deleted, and what it added to a record is taken off. The question before you confirm names them.
 
 A whole receipt is undone, not a part of it. To correct a quantity, undo it and receive again.
 
@@ -502,6 +523,7 @@ Sometimes a receipt can no longer be undone. OSO then changes nothing and says w
 - **A started build has reserved them.**
 - **The same item was received again later.** Undo the later receipt first. "Later" always means entered later, whatever date the receipts carry.
 - **An additional cost was added after it.** [Remove that cost](#a-cost-that-comes-after-the-delivery) first.
+- **The state or the quantity of its equipment was changed since**, for example it was lent, broke or was sold, also when that was changed back. Moving it to another location is no obstacle.
 
 Receipts saved before this function came to OSO are not listed and cannot be undone. When an order has only such receipts, the tab says so.
 
@@ -521,6 +543,17 @@ The **Received** quantity does not change; what was returned, and what is still 
 **Cost.** The pieces leave stock at the price they came in at, with their share of the order's [additional costs](#additional-costs-shipping-customs-handling), not at the average. Example: 10 pieces at 4.00 and 10 at 8.00 have an average cost of 6.00; when the ten at 8.00 go back, the average is 4.00 again. If the item came in several receipts at different costs, their average is used. A cost [added after the delivery](#a-cost-that-comes-after-the-delivery) goes back with the pieces that carry it, each with its whole share. The average never goes below zero.
 
 The order's totals stay what was ordered. OSO does not track the parcel or the refund. If the replacement never comes, [close the order](#closing-an-order-short). A return recorded by mistake can be [undone](#undoing-a-return).
+
+### Returning Equipment
+
+Equipment goes back with the same **Return**. When the item became several records, choose which one goes back.
+
+- A device, or the last pieces of an accessory, becomes **Returned** and leaves its location. Of an accessory with a quantity, the quantity goes down.
+- It can go back also when it is broken, in repair or lent; not when it was sold or retired.
+- **A replacement** for a device gets a record of its own when you receive it, with its own serial number and warranty, and the two
+  records link to each other. Replacements of accessories go back into the record they were returned from.
+
+[Undoing the return](#undoing-a-return) puts the record back as it was, unless its state or quantity was changed since.
 
 ### Undoing A Return
 

@@ -46,9 +46,15 @@ type Equipment = {
     supplierId: string | null;
     supplierName: string | null;
     purchasedOn: string | null;
-    price: string | null;
+    netPrice: string | null;
+    grossPrice: string | null;
+    taxRate: string | null;
+    unmarkedPrice: string | null;
     currency: string | null;
+    netPricePrimary: string | null;
+    grossPricePrimary: string | null;
     orderNumber: string | null;
+    purchaseOrderId: string | null;
   } | null;
 };
 type HistoryEntry = Record<string, string | number | null>;
@@ -134,7 +140,8 @@ describe("equipment over REST", () => {
         purchase: {
           supplierId: supplier.id,
           purchasedOn: "2026-02-28",
-          price: "1599.90",
+          grossPrice: "1599.90",
+          taxRate: "23",
           currency: "PLN",
           orderNumber: "A-17"
         }
@@ -151,9 +158,15 @@ describe("equipment over REST", () => {
       supplierId: supplier.id,
       supplierName: "Meter Shop",
       purchasedOn: "2026-02-28",
-      price: "1599.9",
+      netPrice: "1300.7317",
+      grossPrice: "1599.90",
+      taxRate: "23",
+      unmarkedPrice: null,
       currency: "PLN",
-      orderNumber: "A-17"
+      netPricePrimary: null,
+      grossPricePrimary: null,
+      orderNumber: "A-17",
+      purchaseOrderId: null
     });
     assert.ok(
       await prisma.organizationRole.findFirst({
@@ -231,15 +244,15 @@ describe("equipment over REST", () => {
         manufacturerName: "Weller",
         model: "WE1010",
         warrantyEndsOn: "2028-01-01",
-        purchase: { supplierId: supplier.id, price: "500", currency: "PLN" }
+        purchase: { supplierId: supplier.id, netPrice: "500", currency: "PLN" }
       })
     );
 
     const changed = await ok<Equipment>(calls.update(id, { model: " ", purchase: { purchasedOn: "2026-01-31" } }));
     assert.deepEqual([changed.model, changed.manufacturerName, changed.warrantyEndsOn], [null, "Weller", "2028-01-01"]);
     assert.deepEqual(
-      [changed.purchase?.price, changed.purchase?.supplierId, changed.purchase?.purchasedOn],
-      ["500", supplier.id, "2026-01-31"]
+      [changed.purchase?.netPrice, changed.purchase?.supplierId, changed.purchase?.purchasedOn],
+      ["500.00", supplier.id, "2026-01-31"]
     );
 
     // The months count from the day already on record.
@@ -249,6 +262,56 @@ describe("equipment over REST", () => {
     );
     assert.deepEqual([cleared.purchase, cleared.warrantyEndsOn, cleared.manufacturerName], [null, null, null]);
     assert.equal((await ok<{ history: HistoryEntry[] }>(calls.get(id))).history.length, 1, "no change of state, place or count");
+  });
+
+  test("a price is net or gross, and the other follows from the tax rate: the one sent, the supplier's or the workspace's", async () => {
+    const { calls, addSupplier, workspaceId } = await setup("eq-tax");
+    const supplier = await addSupplier("Taxed");
+    const plain = await addSupplier("Plain");
+    await prisma.organization.update({ where: { id: supplier.id }, data: { defaultTaxRate: 8 } });
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { defaultTaxRate: 23 } });
+    const prices = ({ purchase }: Equipment) => [purchase?.netPrice, purchase?.grossPrice, purchase?.taxRate];
+    const buy = async (purchase: Body) =>
+      ok<Equipment>(calls.create({ name: "Meter", purchase: { currency: "EUR", ...purchase } }));
+
+    assert.deepEqual(prices(await buy({ netPrice: "100", supplierId: supplier.id })), ["100.00", "108.00", "8"]);
+    assert.deepEqual(prices(await buy({ netPrice: "100", supplierId: plain.id })), ["100.00", "123.00", "23"]);
+    assert.deepEqual(prices(await buy({ grossPrice: "123" })), ["100.00", "123.00", "23"]);
+    assert.deepEqual(prices(await buy({ grossPrice: "123", taxRate: "" })), ["123.00", "123.00", null]);
+
+    // A new rate alone keeps the price that was typed.
+    const { id } = await buy({ grossPrice: "54", taxRate: "8" });
+    assert.deepEqual(prices(await ok(calls.update(id, { purchase: { taxRate: "23" } }))), ["43.9024", "54.00", "23"]);
+    assert.deepEqual(prices(await ok(calls.update(id, { purchase: { netPrice: "50" } }))), ["50.00", "61.50", "23"]);
+    assert.equal((await ok<Equipment>(calls.update(id, { purchase: { netPrice: null, currency: null } }))).purchase, null);
+
+    const both = { netPrice: "1", grossPrice: "1.23", currency: "EUR" };
+    await refused(calls.create({ name: "x", purchase: both }), 400, "invalid-net-and-gross-amounts");
+    await refused(calls.create({ name: "x", purchase: { taxRate: "23" } }), 400, "purchase-price-required");
+    await refused(calls.update(id, { purchase: { netPrice: "1", currency: "EUR", taxRate: "-1" } }), 400, "invalid-tax-rate");
+  });
+
+  test("a price from before net and gross were told apart stays as it is, until it is typed again", async () => {
+    const { calls, workspaceId } = await setup("eq-unmarked");
+    // As the release before wrote it.
+    const { id } = await prisma.equipment.create({
+      data: { workspaceId, name: "Old", purchasePrice: "500", purchaseCurrency: "PLN" }
+    });
+    const read = async () => (await ok<{ equipment: Equipment }>(calls.get(id))).equipment.purchase!;
+    const prices = (purchase: NonNullable<Equipment["purchase"]>) =>
+      [purchase.unmarkedPrice, purchase.netPrice, purchase.grossPrice, purchase.taxRate];
+
+    assert.deepEqual(prices(await read()), ["500", null, null, null]);
+    await ok(calls.update(id, { purchase: { purchasedOn: "2026-01-31" } }));
+    assert.deepEqual(prices(await read()), ["500", null, null, null]);
+    // A rate alone cannot say which of the two it is.
+    await refused(calls.update(id, { purchase: { taxRate: "23" } }), 400, "purchase-price-required");
+    await ok(calls.update(id, { purchase: { grossPrice: "500", taxRate: "25" } }));
+    assert.deepEqual(prices(await read()), [null, "400.00", "500.00", "25"]);
+
+    // The release before changes the price alone while both run: then neither is known again.
+    await prisma.equipment.update({ where: { id }, data: { purchasePrice: "450" } });
+    assert.deepEqual(prices(await read()), ["450", null, null, null]);
   });
 
   test("what cannot be right is refused with a code of its own", async () => {
@@ -264,10 +327,10 @@ describe("equipment over REST", () => {
     await refused(calls.create({ name: "x", locationId: archived.id }), 409, "location-archived");
     await refused(calls.create({ name: "x", locationId: "none" }), 404, "location-not-found");
     await refused(calls.create({ name: "x", purchase: { supplierId: "none" } }), 404, "supplier-not-found");
-    await refused(calls.create({ name: "x", purchase: { price: "5" } }), 400, "purchase-currency-required");
+    await refused(calls.create({ name: "x", purchase: { netPrice: "5" } }), 400, "purchase-currency-required");
     await refused(calls.create({ name: "x", purchase: { currency: "EUR" } }), 400, "purchase-price-required");
-    await refused(calls.create({ name: "x", purchase: { price: "-5", currency: "EUR" } }), 400, "invalid-purchase-price");
-    await refused(calls.create({ name: "x", purchase: { price: "5,50", currency: "EUR" } }), 400, "invalid-purchase-price");
+    await refused(calls.create({ name: "x", purchase: { netPrice: "-5", currency: "EUR" } }), 400, "invalid-purchase-price");
+    await refused(calls.create({ name: "x", purchase: { netPrice: "5,50", currency: "EUR" } }), 400, "invalid-purchase-price");
     await refused(calls.create({ name: "x", warrantyMonths: 12 }), 400, "purchase-date-required");
     await refused(
       calls.create({ name: "x", warrantyMonths: 12, warrantyEndsOn: "2028-01-01", purchase: { purchasedOn: "2026-01-01" } }),
@@ -351,7 +414,7 @@ describe("who may see and change equipment", () => {
 
   test("reading and writing are two permissions, and the purchase needs that of purchase orders", async () => {
     const { calls, owner, workspaceId } = await setup("eq-rights");
-    const { id } = await ok<Equipment>(calls.create({ name: "Meter", purchase: { price: "10", currency: "EUR" } }));
+    const { id } = await ok<Equipment>(calls.create({ name: "Meter", purchase: { netPrice: "10", currency: "EUR" } }));
     const reader = api(await tokenWith(owner.id, workspaceId, ["equipment:read"]));
     const writer = api(await tokenWith(owner.id, workspaceId, ["equipment:write"]));
     const buyer = api(await tokenWith(owner.id, workspaceId, ["equipment:read", "purchase-orders:read"]));
@@ -371,7 +434,7 @@ describe("who may see and change equipment", () => {
     assert.equal((await ok<{ equipment: Equipment }>(reader.get(id))).equipment.purchase, null);
     assert.equal((await ok<Page>(reader.list())).items[0].purchase, null);
     assert.equal((await ok<Equipment>(writer.update(id, { name: "Meter 2" }))).purchase, null);
-    assert.equal((await ok<{ equipment: Equipment }>(buyer.get(id))).equipment.purchase?.price, "10");
+    assert.equal((await ok<{ equipment: Equipment }>(buyer.get(id))).equipment.purchase?.netPrice, "10.00");
   });
 
   test("the migration gives the roles that exist already their rights, and no role of the owner's making", async () => {
@@ -487,6 +550,11 @@ describe("the database holds the same rules", () => {
       /value-not-a-number|Equipment_numbers_not_nan/
     );
     await assert.rejects(add({ purchasePrice: 1 }), /Equipment_price_with_currency/);
+    await assert.rejects(
+      add({ purchasePrice: 1, purchaseNetPrice: 1, purchaseCurrency: "EUR" }),
+      /Equipment_net_with_gross/
+    );
+    await assert.rejects(add({ purchaseNetPrice: 1, purchaseGrossPrice: 1 }), /Equipment_net_with_price/);
     await assert.rejects(add({ state: "LENT" }), /Equipment_lent_to_somebody/);
     await assert.rejects(add({ lentTo: "Alex" }), /Equipment_lent_to_somebody/);
     await assert.rejects(add({ state: "SOLD", locationId: shelf.id }), /Equipment_gone_holds_no_location/);
