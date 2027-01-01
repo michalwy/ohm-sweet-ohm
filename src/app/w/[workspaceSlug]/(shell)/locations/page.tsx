@@ -186,13 +186,14 @@ export default async function LocationsPage({ params, searchParams }: LocationsP
     isDatabaseAvailable = false;
   }
 
-  const [canWriteLocations, canReadInventory, canWriteInventory] = isDatabaseAvailable
+  const [canWriteLocations, canReadInventory, canWriteInventory, canReadEquipment] = isDatabaseAvailable
     ? [
         actorHasPermission(context, "locations:write"),
         actorHasPermission(context, "inventory:read"),
-        actorHasPermission(context, "inventory:write")
+        actorHasPermission(context, "inventory:write"),
+        actorHasPermission(context, "equipment:read")
       ]
-    : [false, false, false];
+    : [false, false, false, false];
 
   return (
     <>
@@ -203,6 +204,7 @@ export default async function LocationsPage({ params, searchParams }: LocationsP
       ) : null}
 
       <LocationsClient
+        canReadEquipment={canReadEquipment}
         canReadInventory={canReadInventory}
         canWriteInventory={canWriteInventory}
         canWriteLocations={canWriteLocations}

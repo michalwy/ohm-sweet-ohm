@@ -4,6 +4,7 @@ import * as buildActions from "../../../src/server/builds/buildActions";
 import * as bomActions from "../../../src/server/designs/bomActions";
 import * as designActions from "../../../src/server/designs/designActions";
 import * as entityPreviewActions from "../../../src/server/entity-previews/entityPreviewActions";
+import * as equipmentActions from "../../../src/server/equipment/equipmentActions";
 import * as feedbackActions from "../../../src/server/feedback/feedbackActions";
 import * as myFeedbackActions from "../../../src/server/feedback/myFeedbackActions";
 import * as digikeyActions from "../../../src/server/integrations/digikeyActions";
@@ -641,6 +642,45 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
   "src/server/oauth/connectedAppActions.ts": {
     disconnectConnectedAppAction: userProbe(connectedAppActions.disconnectConnectedAppAction, ({ id }) => [
       id("connectedAppId")
+    ])
+  },
+  "src/server/equipment/equipmentActions.ts": {
+    getEquipmentPageAction: probe(equipmentActions.getEquipmentPageAction, ({ id }, workspaceSlug) => [
+      { workspaceSlug, locationId: id("locationId"), includeSublocations: true, sortBy: "location" as const }
+    ]),
+    getEquipmentDetailAction: probe(equipmentActions.getEquipmentDetailAction, ({ id }, workspaceSlug) => [
+      { workspaceSlug, id: id("equipmentId") }
+    ]),
+    getEquipmentAtLocationAction: probe(equipmentActions.getEquipmentAtLocationAction, ({ id }, workspaceSlug) => [
+      { workspaceSlug, locationId: id("locationId"), includeSublocations: true }
+    ]),
+    countWarrantiesEndingSoonAction: probe(equipmentActions.countWarrantiesEndingSoonAction, (_c, workspaceSlug) => [
+      { workspaceSlug, today: "2027-01-01" }
+    ]),
+    getEquipmentNamesAction: probe(equipmentActions.getEquipmentNamesAction, (_c, workspaceSlug) => [
+      { workspaceSlug }
+    ]),
+    createEquipmentAction: probe(equipmentActions.createEquipmentAction, ({ id, fresh }, workspaceSlug) => [
+      {
+        workspaceSlug,
+        name: fresh("Scope"),
+        locationId: id("locationId"),
+        purchase: { supplierId: id("supplierId") }
+      }
+    ]),
+    updateEquipmentAction: probe(equipmentActions.updateEquipmentAction, ({ id }, workspaceSlug) => [
+      {
+        workspaceSlug,
+        id: id("equipmentId"),
+        locationId: id("locationId"),
+        purchase: { supplierId: id("supplierId") }
+      }
+    ]),
+    changeEquipmentStateAction: probe(equipmentActions.changeEquipmentStateAction, ({ id, fresh }, workspaceSlug) => [
+      { workspaceSlug, id: id("equipmentId"), state: "LENT" as const, lentTo: fresh("Friend") }
+    ]),
+    deleteEquipmentAction: probe(equipmentActions.deleteEquipmentAction, ({ id }, workspaceSlug) => [
+      { workspaceSlug, id: id("equipmentId") }
     ])
   },
   "src/server/organizations/organizationActions.ts": {

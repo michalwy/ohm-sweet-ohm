@@ -35,3 +35,57 @@ export function addMonthsToDay(day: string, months: number): string {
   lastOfMonth.setUTCDate(Math.min(dayOfMonth, lastOfMonth.getUTCDate()));
   return lastOfMonth.toISOString().slice(0, 10);
 }
+
+/** What the equipment list shows until somebody chooses other states: all that is still in the workshop. */
+export const EQUIPMENT_START_STATES = EQUIPMENT_STATES.filter((state) => !isEquipmentGone(state));
+
+/** How many days before its end a warranty is reported as ending soon (#894). */
+export const WARRANTY_SOON_DAYS = 60;
+
+/** The day that many days after a day, both `YYYY-MM-DD`. */
+export function addDaysToDay(day: string, days: number): string {
+  const [year, month, dayOfMonth] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, dayOfMonth + days)).toISOString().slice(0, 10);
+}
+
+/** The first and the last day on which a warranty that ends counts as ending soon, both included. */
+export const warrantySoonRange = (today: string) => ({ from: today, to: addDaysToDay(today, WARRANTY_SOON_DAYS) });
+
+/** What a warranty of equipment that is still here says today: it ends soon, it has ended, or nothing. */
+export function warrantyNotice(
+  { state, warrantyEndsOn }: { state: EquipmentState; warrantyEndsOn: string | null },
+  today: string
+): "ends-soon" | "ended" | null {
+  if (!warrantyEndsOn || isEquipmentGone(state)) return null;
+  const { from, to } = warrantySoonRange(today);
+  if (warrantyEndsOn < from) return "ended";
+  return warrantyEndsOn <= to ? "ends-soon" : null;
+}
+
+/** What the page can sort its list by. Nothing to sort by stands last, up and down. */
+export const EQUIPMENT_SORT_FIELDS = [
+  "name",
+  "category",
+  "manufacturer",
+  "model",
+  "serialNumber",
+  "quantity",
+  "state",
+  "lentTo",
+  "lentUntil",
+  "location",
+  "warrantyEndsOn",
+  "supplier",
+  "purchasedOn",
+  "orderNumber",
+  "createdAt"
+] as const;
+
+export type EquipmentSortField = (typeof EQUIPMENT_SORT_FIELDS)[number];
+
+/** Of them, what belongs to the purchase, which not everybody may read. */
+export const EQUIPMENT_PURCHASE_SORT_FIELDS: readonly EquipmentSortField[] = ["supplier", "purchasedOn", "orderNumber"];
+
+/** What the page's filters can ask to be missing. */
+export const EQUIPMENT_OPTIONAL_FIELDS = ["category", "locationId", "warrantyEndsOn"] as const;
+export type EquipmentOptionalField = (typeof EQUIPMENT_OPTIONAL_FIELDS)[number];

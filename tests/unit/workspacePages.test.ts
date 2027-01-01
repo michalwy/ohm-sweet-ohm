@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 
 import {
   findWorkspacePage,
+  getHiddenPages,
   isSettingsPage,
   SETTINGS_ENTRY_PATH,
   workspaceNavGroups,
@@ -38,12 +39,17 @@ describe("the pages of a workspace", () => {
     assert.deepEqual(
       workspaceNavGroups.map((group) => [group.label, group.pages.map((path) => workspacePages[path].label)]),
       [
-        ["Inventory", ["Parts", "Storage Locations", "Low Stock", "Stock Value"]],
+        ["Inventory", ["Parts", "Storage Locations", "Equipment", "Low Stock", "Stock Value"]],
         ["Production", ["Designs", "Builds"]],
         ["Purchases", ["Shopping Lists", "Purchase Orders", "Organizations"]],
         ["Dictionaries", ["Part categories", "Attributes", "Units"]]
       ]
     );
+  });
+
+  test("a page that needs a right is hidden from who has none, and only that page (#894)", () => {
+    assert.deepEqual(getHiddenPages(() => true), []);
+    assert.deepEqual(getHiddenPages((permission) => permission !== "equipment:read"), ["equipment"]);
   });
 
   test("the settings are the workspace's and the person's, all behind one link (#75)", () => {

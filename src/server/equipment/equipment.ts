@@ -1,7 +1,17 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { addMonthsToDay, GONE_EQUIPMENT_STATES, isEquipmentGone, type EquipmentState } from "@/lib/equipment";
+import { sortInnerListRows, type SortValue } from "@/app/inner-list-layout";
+import {
+  addMonthsToDay,
+  EQUIPMENT_STATES,
+  GONE_EQUIPMENT_STATES,
+  isEquipmentGone,
+  warrantySoonRange,
+  type EquipmentOptionalField,
+  type EquipmentSortField,
+  type EquipmentState
+} from "@/lib/equipment";
 import { getLocationSubtreeIds } from "@/lib/locationTree";
 import { readWebLink } from "@/lib/webLink";
 import { assertDay, calendarDay, dayToDate } from "@/server/currency/exchangeRates";
@@ -97,8 +107,13 @@ export type EquipmentFilters = {
   locationId?: string | null;
   includeSublocations?: boolean;
   warrantyEndsBefore?: string | null;
+  /** Today, where only what has a warranty ending soon is asked for (#894); what is gone is never among it. */
+  warrantyEndsSoonAsOf?: string | null;
+  /** Only what has nothing in these fields. */
+  without?: EquipmentOptionalField[];
 };
 
+type OffsetCursor = { offset: number };
 type NameCursor = { name: string; id: string };
 
 export async function listEquipment(
@@ -106,6 +121,7 @@ export async function listEquipment(
     workspaceId: string;
     cursor?: string | null;
     pageSize?: number | null;
+    sortBy?: EquipmentSortField | null;
     sortDir?: "asc" | "desc";
   }
 ): Promise<ListPage<EquipmentRecord>> {
@@ -113,6 +129,9 @@ export async function listEquipment(
   const limit = getListPageSize(input.pageSize);
   const after = decodeListCursor<NameCursor>(input.cursor);
   const beyond = sortDir === "asc" ? "gt" : "lt";
+
+  const { sortBy } = input;
+  if (sortBy && sortBy !== "name") return listEquipmentSorted({ ...input, sortBy, sortDir, limit });
 
   return readWorkspace(workspaceId, async (db) => {
     const locations = await getStorageLocations(workspaceId, db);
@@ -136,6 +155,122 @@ export async function listEquipment(
       nextCursor: rows.length > limit && last ? encodeListCursor<NameCursor>({ name: last.name, id: last.id }) : null,
       totalCount,
       filteredCount
+    };
+  });
+}
+
+const SORT_VALUES: Record<EquipmentSortField, (record: EquipmentRecord) => SortValue> = {
+  name: (record) => record.name,
+  category: (record) => record.category,
+  manufacturer: (record) => record.manufacturerName,
+  model: (record) => record.model,
+  serialNumber: (record) => record.serialNumber,
+  quantity: (record) => record.quantity,
+  state: (record) => EQUIPMENT_STATES.indexOf(record.state),
+  lentTo: (record) => record.lentTo,
+  lentUntil: (record) => record.lentUntil,
+  location: (record) => record.locationPath,
+  warrantyEndsOn: (record) => record.warrantyEndsOn,
+  supplier: (record) => record.purchase?.supplierName,
+  purchasedOn: (record) => record.purchase?.purchasedOn,
+  orderNumber: (record) => record.purchase?.orderNumber,
+  createdAt: (record) => record.createdAt
+};
+
+/**
+ * The list in another order than by name (#894). All matching records are read and sorted here, because a
+ * location's path is not in the database and most of these fields may be empty; a workshop has hundreds of
+ * tools, not the tens of thousands a stock of parts may have.
+ */
+async function listEquipmentSorted(
+  input: EquipmentFilters & {
+    workspaceId: string;
+    cursor?: string | null;
+    sortBy: EquipmentSortField;
+    sortDir: "asc" | "desc";
+    limit: number;
+  }
+): Promise<ListPage<EquipmentRecord>> {
+  const { workspaceId, sortBy, limit } = input;
+  const { records, totalCount } = await readWorkspace(workspaceId, async (db) => {
+    const locations = await getStorageLocations(workspaceId, db);
+    const rows = await db.equipment.findMany({
+      where: { AND: [{ workspaceId }, ...filterClauses(input, locations)] },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: equipmentSelect
+    });
+    const paths = buildStorageLocationPaths(locations);
+
+    return {
+      records: rows.map((row) => toRecord(row, paths)),
+      totalCount: await db.equipment.count({ where: { workspaceId } })
+    };
+  });
+  const sorted = sortInnerListRows(
+    records,
+    [{ id: sortBy, sortBy: SORT_VALUES[sortBy] }],
+    [{ id: sortBy, desc: input.sortDir === "desc" }]
+  );
+  const end = (decodeListCursor<OffsetCursor>(input.cursor)?.offset ?? 0) + limit;
+
+  return {
+    items: sorted.slice(end - limit, end),
+    nextCursor: sorted.length > end ? encodeListCursor<OffsetCursor>({ offset: end }) : null,
+    totalCount,
+    filteredCount: records.length
+  };
+}
+
+/** A warranty that ends soon, of equipment that is still here: the one rule of the menu's number and the filter (#894). */
+function warrantySoonClause(today: string): Prisma.EquipmentWhereInput {
+  const { from, to } = warrantySoonRange(today);
+  return { warrantyEndsOn: { gte: readDay(from), lte: readDay(to) }, state: { notIn: [...GONE_EQUIPMENT_STATES] } };
+}
+
+/** How many records have a warranty that ends soon. `today` is the person's own day. */
+export async function countWarrantiesEndingSoon({ workspaceId, today }: { workspaceId: string; today: string }) {
+  assertDay(today);
+  return workspaceDb(workspaceId).equipment.count({ where: { workspaceId, ...warrantySoonClause(today) } });
+}
+
+/** All equipment kept in a location, by name (#894). */
+export async function getEquipmentAtLocation(input: {
+  workspaceId: string;
+  locationId: string;
+  includeSublocations?: boolean;
+}): Promise<EquipmentRecord[]> {
+  const { workspaceId } = input;
+  return readWorkspace(workspaceId, async (db) => {
+    const locations = await getStorageLocations(workspaceId, db);
+    const rows = await db.equipment.findMany({
+      where: { AND: [{ workspaceId }, ...filterClauses({ ...input, states: [...EQUIPMENT_STATES] }, locations)] },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: equipmentSelect
+    });
+    const paths = buildStorageLocationPaths(locations);
+    return rows.map((row) => toRecord(row, paths));
+  });
+}
+
+/** Names the form suggests: the categories in use, each once however its letters are written, and the manufacturers. */
+export async function getEquipmentNames(workspaceId: string): Promise<{ categories: string[]; manufacturers: string[] }> {
+  return readWorkspace(workspaceId, async (db) => {
+    const used = await db.equipment.findMany({
+      where: { workspaceId, category: { not: null } },
+      distinct: ["category"],
+      orderBy: { category: "asc" },
+      select: { category: true }
+    });
+    const manufacturers = await db.organization.findMany({
+      where: { workspaceId, isInternal: false, roles: { some: { role: ORGANIZATION_ROLE_MANUFACTURER } } },
+      orderBy: { name: "asc" },
+      select: { name: true }
+    });
+    const categories = new Map(used.map(({ category }) => [category!.toLowerCase(), category!]));
+
+    return {
+      categories: [...categories.values()].sort((a, b) => a.localeCompare(b, "en")),
+      manufacturers: manufacturers.map(({ name }) => name)
     };
   });
 }
@@ -177,6 +312,11 @@ function filterClauses(
   if (input.warrantyEndsBefore) {
     clauses.push({ warrantyEndsOn: { lt: readDay(input.warrantyEndsBefore) } });
   }
+  if (input.warrantyEndsSoonAsOf) {
+    assertDay(input.warrantyEndsSoonAsOf);
+    clauses.push(warrantySoonClause(input.warrantyEndsSoonAsOf));
+  }
+  for (const field of input.without ?? []) clauses.push({ [field]: null });
   return clauses;
 }
 

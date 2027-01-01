@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { getHiddenPages } from "@/app/workspace-pages";
 import { WorkspaceShell } from "@/app/workspace-shell";
+import { actorHasPermission } from "@/server/access-control/actor";
 import { getCurrentWorkspaceContextBySlug } from "@/server/auth/currentContext";
 
 /**
@@ -25,6 +27,7 @@ export default async function WorkspaceShellLayout({
 
   return (
     <WorkspaceShell
+      hiddenPages={getHiddenPages((permission) => actorHasPermission(context, permission))}
       userEmail={context.user.email}
       userId={context.user.id}
       workspaceName={context.workspace.name}

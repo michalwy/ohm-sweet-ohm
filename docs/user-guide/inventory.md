@@ -18,7 +18,7 @@ Archived location behavior:
 - archived locations cannot be used as source or destination in new stock movements
 - if an archived location still has stock, it remains visible in part stock breakdown with an archived marker
 - archiving is blocked while a location has non-zero stock; move or adjust stock to zero first
-- it is blocked too while [equipment](api-and-mcp.md#equipment) is kept there; move the equipment first
+- it is blocked too while [equipment](equipment.md) is kept there; move the equipment first
 - archiving, or making the location organizational, is also blocked while a build that is not
   completed or cancelled takes parts from the location or puts its output there; complete or cancel
   the build, or change its locations, first
@@ -33,7 +33,7 @@ Deleting a location is meant for one created by mistake. It is refused with "loc
 (`location-in-use`) while anything still refers to it: a part or the workspace naming it as default
 location, a stock movement into or out of it, or a build in any state — including completed and
 cancelled ones — naming it as its output location or as the source of an allocation or a
-designator, or the history of a piece of [equipment](api-and-mcp.md#equipment) that was once kept there. A location with sublocations is refused too, and so
+designator, or the history of a piece of [equipment](equipment.md) that was once kept there. A location with sublocations is refused too, and so
 is one where equipment is kept. Archive a location you no longer use
 instead; its history stays.
 
@@ -86,12 +86,16 @@ Generating needs permission to manage locations.
 ## See What a Location Holds
 
 Click a location in the **Locations** tree to open its [details panel](index.md#the-details-panel)
-under the list. It has no tabs, only the stock: **Stored parts** lists every
+under the list. It has two tabs, each with a number that says how many entries it has.
+
+**Stored parts** lists every
 part with non-zero stock held directly in that location, showing the part's catalog number (with a
 link to the part), manufacturer and description, and its **Stock** and **Available** quantities
-there — the same per-location figures as the part's **Stock** tab.
+there — the same per-location figures as the part's **Stock** tab. **Equipment** lists the
+[equipment](equipment.md) kept there, each with a link to its record. Equipment that is lent is listed too, because this is
+where it comes back to.
 
-Turn on **Include sublocations** to also list stock held anywhere below the location. Each part then
+Turn on **Include sublocations** to also list what is held anywhere below the location, in both tabs. Each part then
 gets one row per location that holds it, with a **Location** column giving the path below the opened
 location (for example `Drawer 1 / Bin 3`); stock held directly in the opened location is listed
 first. This is how you see the contents of an organizational location, which never holds stock
@@ -99,7 +103,8 @@ itself.
 
 **Add child**, **Edit** and, in the **⋯** menu, **Delete** do the same as in the location's row.
 
-The panel needs permission to read inventory. The selected location is kept in the page URL, so the
+**Stored parts** needs permission to read inventory and **Equipment** permission to read equipment. A tab you may not
+read is not there, and with neither permission the panel does not open. The selected location is kept in the page URL, so the
 view can be bookmarked or shared.
 
 ## Stock-take of a Location

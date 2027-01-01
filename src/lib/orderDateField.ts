@@ -41,3 +41,6 @@ export function isSameLocalDay(a: string | Date, b: string | Date): boolean {
 export function browserTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
+
+/** Today (YYYY-MM-DD) on the user's own calendar. */
+export const localToday = () => orderDateFieldDay(toOrderDateFieldValue(new Date()));

@@ -9,6 +9,7 @@ import { getBuildPickList, getBuildsForWorkspace } from "../../src/server/builds
 import { prisma as appPrisma } from "../../src/server/db/prisma";
 import { getDesignsForWorkspace } from "../../src/server/designs/designs";
 import { countFeedbackWaitingOnReporter } from "../../src/server/feedback/feedbackConversation";
+import { countWarrantiesEndingSoon, listEquipment } from "../../src/server/equipment/equipment";
 import { getStorageLocations } from "../../src/server/inventory/locationMutations";
 import { getOrganizationsForWorkspace } from "../../src/server/organizations/organizations";
 import { getEffectivePartCategoryAttributes } from "../../src/server/parts/attributes";
@@ -64,6 +65,11 @@ const pages: Record<string, PageReads> = {
   },
   organizations: { roundTrips: 6, read: (actor) => getOrganizationsForWorkspace(ids(actor)) },
   locations: { roundTrips: 3, read: (actor) => getStorageLocations(actor.workspace.id) },
+  equipment: {
+    roundTrips: 11,
+    read: (actor) =>
+      Promise.all([listEquipment({ workspaceId: actor.workspace.id }), getStorageLocations(actor.workspace.id)])
+  },
   "low stock": { roundTrips: 7, read: (actor) => getLowStockPartsPage(actor) }
 };
 
@@ -138,6 +144,14 @@ describe("round trips of a page's reads (#579)", () => {
     } finally {
       process.env.OSO_FEEDBACK_ENABLED = "1";
     }
+  });
+
+  test("the menu's number of ending warranties takes no more than one read (#894)", async () => {
+    const { roundTrips } = await countQueries(() =>
+      countWarrantiesEndingSoon({ workspaceId: side.ids.workspaceId, today: "2027-01-01" })
+    );
+
+    assert.ok(roundTrips <= 3, `${roundTrips} round trips`);
   });
 
   test("one read takes three, and nobody waits for the last: its COMMIT", async () => {

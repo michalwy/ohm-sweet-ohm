@@ -32,5 +32,16 @@ export const sidebarIconButtonClass = `${controlClass} h-9 w-9 shrink-0 justify-
 /** An entry of the account menu: a full row in the collapsed sidebar too. */
 export const sidebarMenuItemClass = `${rowClass} ${quietItemClass}`;
 
+/** A number that asks for attention beside an item (#654, #894); the two below say where it stands. */
+export const sidebarCountClass =
+  "inline-flex shrink-0 items-center justify-center rounded-full border border-[var(--color-warning-border)] bg-[var(--color-warning-soft)] px-1 font-semibold tabular-nums text-[var(--color-warning)]";
+/** On the corner of an item that is its icon alone. */
+export const sidebarIconCountClass = `${sidebarCountClass} absolute right-0 top-0 h-4 min-w-4 text-[10px]`;
+/** At the end of a row, and on the icon's corner while the sidebar is collapsed. */
+export const sidebarRowCountClass = `${sidebarCountClass} ml-auto h-5 min-w-5 text-xs sidebar-collapsed:absolute sidebar-collapsed:right-0 sidebar-collapsed:top-0 sidebar-collapsed:h-4 sidebar-collapsed:min-w-4 sidebar-collapsed:text-[10px]`;
+
+/** More is only "a lot". */
+export const sidebarCountText = (count: number) => (count > 99 ? "99+" : String(count));
+
 /** The text of an item. */
 export const sidebarLabelClass = "min-w-0 truncate sidebar-collapsed:sr-only";
