@@ -5,6 +5,7 @@ import type { FormulaCopy } from "@/app/bom-problems";
 import type { DesignDialogCopy } from "@/app/design-dialog";
 import { DesignsClient } from "@/app/designs-client";
 import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
+import { partsListColumnLabels } from "@/app/parts-list-column-labels";
 import { requestFailedText } from "@/app/request-failed-copy";
 import { MAX_DESIGNATORS_PER_LINE } from "@/lib/designators";
 import { actorHasPermission } from "@/server/access-control/actor";
@@ -242,10 +243,7 @@ const copy = {
   loadingLineMatches: "Loading parts…",
   lineMatchesError: "Failed to load the matching parts.",
   moreLineMatches: "Show more ({count} left)",
-  matchCatalogNumber: "Catalog number",
-  matchAvailable: "Available",
-  matchManufacturer: "Manufacturer",
-  matchDescription: "Description",
+  matchColumns: partsListColumnLabels,
   ...specCopy,
   productionBuildsColBuild: "Build",
   productionBuildsColState: "State",

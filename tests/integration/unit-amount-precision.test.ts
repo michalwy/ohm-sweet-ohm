@@ -58,7 +58,7 @@ type Fixture = Awaited<ReturnType<typeof createFixture>>;
 
 async function listedCosts(f: Fixture, partId: string) {
   const page = await getPartsListPage(
-    { user: { id: f.userId }, workspace: { id: f.workspaceId, primaryCurrency: "EUR" } },
+    { user: { id: f.userId }, workspace: { id: f.workspaceId } },
     { searchQuery: f.suffix, pageSize: 50 }
   );
   const row = page.items.find((item) => item.id === partId);

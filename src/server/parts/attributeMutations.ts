@@ -74,6 +74,9 @@ export async function getWorkspaceAttributes(
   });
 }
 
+/** The attributes as the columns of a list of parts need them. */
+export type AttributeColumn = Pick<AttributeListItem, "id" | "name" | "type">;
+
 export type AttributeListSortField = "name" | "type" | "baseUnit" | "description";
 
 type AttributesOffsetCursor = {

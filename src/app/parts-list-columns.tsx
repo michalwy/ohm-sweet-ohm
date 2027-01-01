@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-table";
 
 import type { PartsListItem } from "@/server/parts/getParts";
-import type { AttributeListItem } from "@/server/parts/attributeMutations";
+import type { AttributeColumn, AttributeListItem } from "@/server/parts/attributeMutations";
 import { Tooltip } from "@/app/floating";
 import { RowActionsMenu } from "@/app/row-actions-menu";
 import { attributeColumnFlags, partValueColumnFlags } from "@/app/list-column-align";
@@ -23,7 +23,7 @@ import type { PartLifecycleStatus } from "@/lib/partLifecycle";
 
 // A stock/quantity column shows nothing for an absent value *or* a numeric zero, so an empty
 // shelf reads as blank rather than a noisy "0".
-function nonZeroQuantity(value: string | null): string | null {
+export function nonZeroQuantity(value: string | null): string | null {
   if (!value) return null;
   const numeric = Number(value);
   return Number.isFinite(numeric) && numeric === 0 ? null : value;
@@ -80,7 +80,7 @@ export function PartCategoriesSummary({
   part
 }: {
   copy: PartsListCategoriesCopy;
-  part: PartsListItem;
+  part: Pick<PartsListItem, "primaryCategoryPath" | "secondaryCategoryPath">;
 }) {
   if (!part.primaryCategoryPath && !part.secondaryCategoryPath) {
     return <span className="text-[var(--color-text-placeholder)]">{copy.noCategory}</span>;
@@ -99,33 +99,45 @@ export function PartCategoriesSummary({
   );
 }
 
+/** The mark of a part that a design makes. */
+export function AssembledBadge() {
+  return (
+    <span className="inline-flex items-center rounded-full bg-[var(--color-accent-soft)] px-2 py-0.5 text-xs font-medium text-[var(--color-accent)]">
+      Assembled
+    </span>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Column definition metadata (for useListTableConfiguration)
 // ---------------------------------------------------------------------------
 
+/** The labels of the columns. */
+export type PartsListColumnLabels = Pick<
+  PartsListColumnsCopy,
+  | "categories"
+  | "manufacturer"
+  | "catalogNumber"
+  | "description"
+  | "value"
+  | "source"
+  | "stock"
+  | "reserved"
+  | "allocated"
+  | "available"
+  | "balance"
+  | "planned"
+  | "onOrder"
+  | "inProduction"
+  | "avgNetCost"
+  | "avgGrossCost"
+  | "defaultLocation"
+  | "createdAt"
+>;
+
 type BuildColumnDefsOpts = {
-  copy: Pick<
-    PartsListColumnsCopy,
-    | "categories"
-    | "manufacturer"
-    | "catalogNumber"
-    | "description"
-    | "value"
-    | "source"
-    | "stock"
-    | "reserved"
-    | "allocated"
-    | "available"
-    | "balance"
-    | "planned"
-    | "onOrder"
-    | "inProduction"
-    | "avgNetCost"
-    | "avgGrossCost"
-    | "defaultLocation"
-    | "createdAt"
-  >;
-  workspaceAttributes: AttributeListItem[];
+  copy: PartsListColumnLabels;
+  workspaceAttributes: AttributeColumn[];
 };
 
 export function buildPartsListColumnDefs({
@@ -487,13 +499,7 @@ export function buildPartsListColumns(
       minSize: 80,
       enableSorting: false,
       cell: ({ getValue }) =>
-        getValue() ? (
-          <span className="inline-flex items-center rounded-full bg-[var(--color-accent-soft)] px-2 py-0.5 text-xs font-medium text-[var(--color-accent)]">
-            Assembled
-          </span>
-        ) : (
-          <EmptyCell />
-        )
+        getValue() ? <AssembledBadge /> : <EmptyCell />
     }),
     columnHelper.accessor("currentStock", {
       header: () => (

@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { partLifecycleCopy } from "@/app/part-lifecycle-badge";
+import { partsListColumnLabels } from "@/app/parts-list-column-labels";
 import { PartsListClient } from "@/app/parts-list-client";
 import { requestFailedText } from "@/app/request-failed-copy";
 import { workspacePages } from "@/app/workspace-pages";
@@ -16,6 +17,7 @@ import { getPartFormData } from "@/server/parts/partFormData";
 export const dynamic = "force-dynamic";
 
 const copy = {
+  ...partsListColumnLabels,
   title: workspacePages.parts.title,
   detailsTab: "Details",
   attributesTab: "Attributes",
@@ -24,20 +26,14 @@ const copy = {
   units: "Units",
   locations: "Locations",
   settingsIntegrations: "Integrations",
-  catalogNumber: "Catalog number",
-  description: "Description",
-  value: "Value",
   attributeValues: "Attribute values",
   primaryAttributes: "Primary attributes",
   secondaryPrimaryAttributes: "Secondary primary attributes",
   primaryCategoryAttributes: "Primary category attributes",
   secondaryCategoryAttributes: "Secondary category attributes",
-  categories: "Categories",
   primaryCategory: "Primary category",
   secondaryCategory: "Secondary category",
-  noCategory: "No category",
   noSecondaryCategory: "No secondary category",
-  manufacturer: "Manufacturer",
   unit: "Unit",
   unitPlaceholder: "Choose a unit",
   missingUnit: "Choose a unit.",
@@ -97,18 +93,6 @@ const copy = {
   resetListConfiguration: "Reset defaults",
   filteredPartsSummary: "{visible} of {total} parts",
   actions: "Actions",
-  source: "Source",
-  stock: "Stock",
-  reserved: "Reserved",
-  allocated: "Allocated",
-  available: "Available",
-  balance: "Balance",
-  planned: "Planned",
-  onOrder: "On order",
-  inProduction: "In production",
-  avgNetCost: "Avg. net cost",
-  avgGrossCost: "Avg. gross cost",
-  createdAt: "Created",
   filterCreatedAt: "Created date",
   newPartTitle: "Add part",
   newPartBody: "Create a new part.",
@@ -150,7 +134,6 @@ const copy = {
   noMatchingCategories: "No matching categories",
   expandCategory: "Expand",
   collapseCategory: "Collapse",
-  defaultLocation: "Default location",
   chooseDefaultLocation: "Choose a default location",
   chooseLocation: "Choose a location",
   searchLocations: "Search locations",

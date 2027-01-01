@@ -128,7 +128,8 @@
   - Each column says its `id`, `label`, `defaultWidth` and `cell`, and `sortBy` unless there is nothing to sort by (a
     number in a text through `sortableNumber`). The one that `grows` takes the free width until somebody sets one.
   - All rows are there at once, so the list sorts them itself. The order in which you give them is the one it
-    opens with.
+    opens with. A list that has only the first of its rows says `comesSorted` in place of `sortBy`, and asks the server
+    for the order in `settings.sorting` (the matches under a BOM line, #886).
   - **A column that this person or record does not have says `isAbsent`.** Left out of the array, it loses its
     remembered settings.
   - What can be done with a row is the `end` column, which stays last beside the button that chooses the columns;

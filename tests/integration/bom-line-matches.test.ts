@@ -1,10 +1,15 @@
+// Must come first: it installs the query-counting client the app's Prisma module then uses.
+import { countQueries } from "./queryCounter";
+
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { createBomLineItem, getBomLineItems, type BomLineItemInput } from "../../src/server/designs/bomLineItems";
+import type { PermissionKey } from "../../src/server/access-control/permissions";
 import { getLineMatches } from "../../src/server/designs/lineMatches";
 import { createAttribute } from "../../src/server/parts/attributeMutations";
 import { createPartCategory } from "../../src/server/parts/categories";
+import { getPartsListPage } from "../../src/server/parts/getParts";
 import { setup } from "./designParameterFixtures";
 import { prisma } from "./ownerPrisma";
 
@@ -51,11 +56,12 @@ async function workshop(label: string) {
     matchers: [{ attributeId: colour.id, operator: "EQ" as const, rawValue, parameter }]
   });
   const matches = (lineItemId: string, change: Partial<Parameters<typeof getLineMatches>[0]> = {}) =>
-    getLineMatches({ ...scope, lineItemId, limit: 10, canReadStock: true, ...change });
+    getLineMatches({ ...scope, lineItemId, limit: 10, can: () => true, ...change });
 
-  return { ...f, category, parts, revisionId, line, is, matches };
+  return { ...f, category, colour, parts, revisionId, line, is, matches };
 }
 
+const without = (...denied: PermissionKey[]) => ({ can: (permission: PermissionKey) => !denied.includes(permission) });
 const names = ({ parts }: Awaited<ReturnType<typeof getLineMatches>>) => parts.map((part) => part.catalogNumber);
 
 describe("getLineMatches", () => {
@@ -122,9 +128,142 @@ describe("getLineMatches", () => {
 
   test("without the right to read the stock neither a quantity nor the order tells of it", async () => {
     const w = await workshop("no-stock");
-    const matches = await w.matches(await w.line("W1", { categoryId: w.category.id }), { canReadStock: false });
+    const matches = await w.matches(await w.line("W1", { categoryId: w.category.id }), without("inventory:read"));
     assert.deepEqual(names(matches), ["A-BLACK", "B-BLACK", "C-WHITE", "D-WHITE"]);
     assert.ok(matches.parts.every((part) => part.available === null));
+    assert.ok(matches.parts.every((part) => part.details !== null));
+    // Nor does asking for the order of a figure.
+    const sorted = await w.matches(await w.line("W2", { categoryId: w.category.id }), {
+      ...without("inventory:read"),
+      sort: { columnId: "currentStock", desc: true }
+    });
+    assert.deepEqual(names(sorted), ["A-BLACK", "B-BLACK", "C-WHITE", "D-WHITE"]);
+  });
+
+  test("without the right to read the parts there is only what the list had before it (#886)", async () => {
+    const w = await workshop("no-parts");
+    const lineId = await w.line("W1", { categoryId: w.category.id });
+    const { parts } = await w.matches(lineId, { ...without("parts:read"), sort: { columnId: "catalogNumber", desc: true } });
+    assert.deepEqual(parts.map((part) => part.catalogNumber), ["B-BLACK", "D-WHITE", "A-BLACK", "C-WHITE"]);
+    assert.ok(parts.every((part) => Object.keys(part.stock).length === 0 && part.details === null && part.available !== null));
+  });
+
+  test("each figure needs the right that the parts list asks for it (#886)", async () => {
+    const w = await workshop("rights");
+    await prisma.part.update({ where: { id: w.parts["A-BLACK"] }, data: { onOrderQty: 3 } });
+    const lineId = await w.line("W1", { categoryId: w.category.id });
+    const figures = async (...denied: PermissionKey[]) => {
+      const { parts } = await w.matches(lineId, without(...denied));
+      return Object.keys(parts[0]!.stock).sort();
+    };
+    const all = await figures();
+    const missing = async (permission: PermissionKey) => {
+      const left = await figures(permission);
+      return all.filter((figure) => !left.includes(figure));
+    };
+
+    assert.equal(all.length, 9);
+    assert.deepEqual(await missing("shopping-lists:read"), ["plannedQuantity"]);
+    assert.deepEqual(await missing("purchase-orders:read"), ["balanceQuantity", "onOrderQuantity"]);
+    assert.deepEqual(await missing("builds:read"), ["balanceQuantity", "inProductionQuantity"]);
+    assert.deepEqual(await missing("inventory:read"), [
+      "allocatedQuantity",
+      "avgGrossCost",
+      "avgNetCost",
+      "balanceQuantity",
+      "currentStock",
+      "reservedQuantity"
+    ]);
+    // The order does not tell of it either.
+    const sorted = { sort: { columnId: "onOrderQuantity", desc: true }, limit: 1 };
+    assert.deepEqual(names(await w.matches(lineId, sorted)), ["A-BLACK"]);
+    assert.deepEqual(names(await w.matches(lineId, { ...sorted, ...without("purchase-orders:read") })), ["B-BLACK"]);
+  });
+
+  test("the figures and the columns of a part are those of the parts list (#886)", async () => {
+    const w = await workshop("figures");
+    const id = w.parts["B-BLACK"];
+    await prisma.part.update({
+      where: { id },
+      data: {
+        reservedQty: 2,
+        allocatedQty: 1,
+        plannedQty: 7,
+        onOrderQty: 30,
+        inProductionQty: 4,
+        avgNetCostPrimary: "0.0042",
+        avgGrossCostPrimary: "0.0052",
+        defaultLocationId: w.locationId,
+        lifecycleStatus: "NRND"
+      }
+    });
+    await prisma.partCategory.update({ where: { id: w.category.id }, data: { valueAttributeId: w.colour.id } });
+    await prisma.categoryAttribute.create({
+      data: { workspaceId: w.workspaceId, categoryId: w.category.id, attributeId: w.colour.id, sortOrder: 0 }
+    });
+
+    const { parts } = await w.matches(await w.line("W1", { categoryId: w.category.id }));
+    const list = await getPartsListPage({ user: { id: w.scope.userId }, workspace: { id: w.workspaceId } }, {});
+    for (const part of parts) {
+      const listed = list.items.find((item) => item.id === part.id);
+      const shown = { ...part.stock, ...part.details };
+      assert.ok(listed && Object.keys(shown).length === 17, part.catalogNumber);
+      for (const [key, value] of Object.entries(shown)) {
+        assert.deepEqual(value, listed[key as keyof typeof listed], `${part.catalogNumber} ${key}`);
+      }
+      assert.equal(part.available?.quantity, listed.availableQuantity);
+    }
+
+    const shown = parts.find((part) => part.id === id);
+    assert.deepEqual(
+      [shown?.stock?.onOrderQuantity, shown?.stock?.plannedQuantity, shown?.stock?.avgNetCost, shown?.available?.quantity],
+      ["30", "7", "0.0042", "10"]
+    );
+    assert.deepEqual(
+      [shown?.details?.valueDisplayValue, shown?.details?.primaryCategoryPath, shown?.details?.defaultLocationName, shown?.details?.lifecycleStatus],
+      ["black", "Cables", "Shelf", "NRND"]
+    );
+  });
+
+  test("a chosen column puts all of them in order, also those that are not listed (#886)", async () => {
+    const w = await workshop("sorted");
+    await prisma.part.update({ where: { id: w.parts["C-WHITE"] }, data: { onOrderQty: 9 } });
+    await prisma.part.update({ where: { id: w.parts["A-BLACK"] }, data: { onOrderQty: 3 } });
+    const lineId = await w.line("W1", { categoryId: w.category.id });
+    const sorted = async (columnId: string, desc: boolean, limit: number) => {
+      const matches = await w.matches(lineId, { limit, sort: { columnId, desc } });
+      assert.equal(matches.count, 4);
+      return names(matches);
+    };
+
+    assert.deepEqual(await sorted("onOrderQuantity", true, 2), ["C-WHITE", "A-BLACK"]);
+    assert.deepEqual(await sorted("catalogNumber", true, 3), ["D-WHITE", "C-WHITE", "B-BLACK"]);
+    assert.deepEqual(new Set(await sorted(`attribute:${w.colour.id}`, true, 2)), new Set(["C-WHITE", "D-WHITE"]));
+    // A column that is not there, or no longer, leaves the list's own order.
+    for (const columnId of ["attribute:gone", "unheardOf"]) {
+      assert.deepEqual(await sorted(columnId, true, 2), ["B-BLACK", "D-WHITE"], columnId);
+    }
+    // More than a page of the parts list.
+    for (let index = 0; index < 105; index += 1) {
+      await prisma.part.update({ where: { id: await w.part(`Z-${index}`, false) }, data: { primaryCategoryId: w.category.id } });
+    }
+    assert.equal((await w.matches(lineId, { limit: 200, sort: { columnId: "catalogNumber", desc: false } })).parts.length, 109);
+    assert.equal((await w.matches(lineId, { limit: 200 })).parts.length, 109);
+  });
+
+  test("as many queries for many parts as for few (#886)", async () => {
+    const w = await workshop("queries");
+    const lineId = await w.line("W1", { categoryId: w.category.id });
+    const count = async () => [
+      (await countQueries(() => w.matches(lineId, { limit: 50 }))).queries,
+      (await countQueries(() => w.matches(lineId, { limit: 50, sort: { columnId: "onOrderQuantity", desc: true } }))).queries
+    ];
+    const few = await count();
+    for (let index = 0; index < 20; index += 1) {
+      await prisma.part.update({ where: { id: await w.part(`Z-${index}`, false, 1) }, data: { primaryCategoryId: w.category.id } });
+    }
+    assert.equal((await w.matches(lineId, { limit: 50 })).parts.length, 24);
+    assert.deepEqual(await count(), few);
   });
 
   test("a line of another workspace is not found", async () => {

@@ -117,6 +117,8 @@ export async function getLineMatchesAction(input: {
   lineItemId: string;
   /** How many of them. */
   limit: number;
+  /** The column of the parts list they are in the order of; left out, those in stock come first (#886). */
+  sort?: { columnId: string; desc: boolean } | null;
 }): Promise<BomActionResult<LineMatches>> {
   try {
     const context = await getContext(input.workspaceSlug, "designs:read");
@@ -125,7 +127,8 @@ export async function getLineMatchesAction(input: {
       workspaceId: context.workspace.id,
       lineItemId: input.lineItemId,
       limit: input.limit,
-      canReadStock: actorHasPermission(context, "inventory:read")
+      sort: input.sort,
+      can: (permission) => actorHasPermission(context, permission)
     });
     return success(matches);
   } catch (error) {

@@ -150,9 +150,14 @@ designators, quantity, the number of inventory parts that currently match, and i
 Click the number in the **Matches** column to see which parts it counts. They open under the line, and several lines can be
 open at once; click the number again to close them.
 
-- Each part is listed with its catalog number, what is **available** of it, its manufacturer and its description. Available is
-  the same as on the parts list: in stock and not reserved for a build. Click the catalog number to open the part.
-- Parts that are available come first, the others after them, each by catalog number.
+- Each part is listed with its catalog number, what is **available** of it, how much is **on order** and **planned**, its
+  manufacturer and its description. Click the catalog number to open the part.
+- The button at the end of the heading offers the other columns of the parts list: the rest of the stock figures, the
+  average costs, value, categories, source, default location, the day the part was created and every attribute. They mean
+  the same as [on the parts list](parts.md#work-with-parts). All lines of every BOM share the choice, and your browser
+  remembers it.
+- Parts that are available come first, the others after them, each by catalog number. Click a heading to sort by it
+  instead: that puts all the matching parts in order, also those that are not listed yet.
 - The first ten are listed. **Show more** adds the rest and says how many there are.
 - These are the parts that the shortage analysis and a build take for the line. A line
   [pinned to a part](#pinning-an-exact-part) lists that part. A line that depends on a [parameter](#parameters) is matched at the
@@ -160,7 +165,8 @@ open at once; click the number again to close them.
 - A line that nothing matches has a red **0**, and opening it says so. For a line pinned to an
   [archived part](#archived-parts) it says that this is why.
 
-What is available is shown only to those who may read the stock of the workspace.
+A figure that you may not read has no column: what is in stock needs the right to read the inventory, **On order** to read
+purchase orders, **Planned** to read shopping lists and **In production** to read builds.
 
 ### Editing a Bill of Materials
 
