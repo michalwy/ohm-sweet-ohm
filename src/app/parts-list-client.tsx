@@ -101,7 +101,6 @@ import {
   type CategoryTreeItem
 } from "@/app/parts-category-tree-select";
 import { readSupplierChoice, type SupplierValuePart } from "@/server/integrations/supplierChoiceValues";
-import type { PartFigure } from "@/server/parts/partFigurePermissions";
 import { getPartBalancesForWorkspace } from "@/server/inventory/entryActions";
 import type { StockCondition } from "@/lib/stockConditions";
 import { getLocationsForWorkspace } from "@/server/inventory/locationActions";
@@ -509,8 +508,6 @@ type PartsListClientProps = {
   initialPage: ListPage<PartsListItem>;
   workspaceSlug: string;
   activeSupplierProvider: SupplierProviderKey | null;
-  /** The columns that this person gets no figures for. */
-  unreadableFigures: PartFigure[];
   canReadInventory: boolean;
   canWriteInventory: boolean;
   canReadShoppingLists: boolean;
@@ -539,7 +536,6 @@ export function PartsListClient({
   initialPage,
   workspaceSlug,
   activeSupplierProvider,
-  unreadableFigures,
   canReadInventory,
   canWriteInventory,
   canReadShoppingLists,
@@ -646,10 +642,9 @@ export function PartsListClient({
           defaultLocation: copy.defaultLocation,
           createdAt: copy.createdAt
         },
-        unreadableFigures,
         workspaceAttributes
       }),
-    [copy, unreadableFigures, workspaceAttributes]
+    [copy, workspaceAttributes]
   );
   const fixedListColumnIds = useMemo(() => ["actions"], []);
   const {
@@ -1235,7 +1230,6 @@ export function PartsListClient({
       addToPurchaseOrder: copy.addToPurchaseOrder,
       addToShoppingList: copy.addToShoppingList
     },
-    unreadableFigures,
     workspaceAttributes,
     isDatabaseAvailable,
     isDeletePending: deletePartMutation.isPending,
@@ -1256,7 +1250,6 @@ export function PartsListClient({
     handleSetPartArchived,
     isDatabaseAvailable,
     openPartDialog,
-    unreadableFigures,
     workspaceAttributes
   ]);
   const tableColumnOrder = useMemo(

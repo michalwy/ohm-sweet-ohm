@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { createBomLineItem, getBomLineItems, type BomLineItemInput } from "../../src/server/designs/bomLineItems";
-import { PERMISSIONS, type PermissionKey } from "../../src/server/access-control/permissions";
+import type { PermissionKey } from "../../src/server/access-control/permissions";
 import { getLineMatches } from "../../src/server/designs/lineMatches";
 import { createAttribute } from "../../src/server/parts/attributeMutations";
 import { createPartCategory } from "../../src/server/parts/categories";
@@ -56,14 +56,12 @@ async function workshop(label: string) {
     matchers: [{ attributeId: colour.id, operator: "EQ" as const, rawValue, parameter }]
   });
   const matches = (lineItemId: string, change: Partial<Parameters<typeof getLineMatches>[0]> = {}) =>
-    getLineMatches({ ...scope, lineItemId, limit: 10, permissions: new Set(["admin"] as const), ...change });
+    getLineMatches({ ...scope, lineItemId, limit: 10, can: () => true, ...change });
 
   return { ...f, category, colour, parts, revisionId, line, is, matches };
 }
 
-const without = (...denied: PermissionKey[]) => ({
-  permissions: new Set(PERMISSIONS.filter((permission) => permission !== "admin" && !denied.includes(permission)))
-});
+const without = (...denied: PermissionKey[]) => ({ can: (permission: PermissionKey) => !denied.includes(permission) });
 const names = ({ parts }: Awaited<ReturnType<typeof getLineMatches>>) => parts.map((part) => part.catalogNumber);
 
 describe("getLineMatches", () => {
@@ -150,7 +148,7 @@ describe("getLineMatches", () => {
     assert.ok(parts.every((part) => Object.keys(part.stock).length === 0 && part.details === null && part.available !== null));
   });
 
-  test("each figure needs the right that the parts list asks for it (#886)", async () => {
+  test("what is in stock needs the right to read it, the other figures only the parts, as on the parts list (#886, #898)", async () => {
     const w = await workshop("rights");
     await prisma.part.update({ where: { id: w.parts["A-BLACK"] }, data: { onOrderQty: 3 } });
     const lineId = await w.line("W1", { categoryId: w.category.id });
@@ -165,21 +163,20 @@ describe("getLineMatches", () => {
     };
 
     assert.equal(all.length, 9);
-    assert.deepEqual(await missing("shopping-lists:read"), ["plannedQuantity"]);
-    assert.deepEqual(await missing("purchase-orders:read"), ["balanceQuantity", "onOrderQuantity"]);
-    assert.deepEqual(await missing("builds:read"), ["balanceQuantity", "inProductionQuantity"]);
+    assert.deepEqual(await missing("shopping-lists:read"), []);
+    assert.deepEqual(await missing("purchase-orders:read"), []);
+    assert.deepEqual(await missing("builds:read"), []);
     assert.deepEqual(await missing("inventory:read"), [
       "allocatedQuantity",
-      "avgGrossCost",
-      "avgNetCost",
       "balanceQuantity",
       "currentStock",
       "reservedQuantity"
     ]);
     // The order does not tell of it either.
-    const sorted = { sort: { columnId: "onOrderQuantity", desc: true }, limit: 1 };
-    assert.deepEqual(names(await w.matches(lineId, sorted)), ["A-BLACK"]);
-    assert.deepEqual(names(await w.matches(lineId, { ...sorted, ...without("purchase-orders:read") })), ["B-BLACK"]);
+    await prisma.part.update({ where: { id: w.parts["C-WHITE"] }, data: { currentStock: 99 } });
+    const sorted = { sort: { columnId: "currentStock", desc: true }, limit: 1 };
+    assert.deepEqual(names(await w.matches(lineId, sorted)), ["C-WHITE"]);
+    assert.deepEqual(names(await w.matches(lineId, { ...sorted, ...without("inventory:read") })), ["A-BLACK"]);
   });
 
   test("the figures and the columns of a part are those of the parts list (#886)", async () => {
@@ -205,7 +202,7 @@ describe("getLineMatches", () => {
     });
 
     const { parts } = await w.matches(await w.line("W1", { categoryId: w.category.id }));
-    const list = await getPartsListPage({ user: { id: w.scope.userId }, workspace: { id: w.workspaceId }, permissions: new Set(["admin"] as const) }, {});
+    const list = await getPartsListPage({ user: { id: w.scope.userId }, workspace: { id: w.workspaceId } }, {});
     for (const part of parts) {
       const listed = list.items.find((item) => item.id === part.id);
       const shown = { ...part.stock, ...part.details };

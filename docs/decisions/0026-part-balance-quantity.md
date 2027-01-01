@@ -45,6 +45,9 @@ silently drops a term would misrepresent the figure, so it is shown only when th
 holds **all three** read permissions; otherwise it is omitted entirely, same as any other
 gated column.
 
+*Amended by #210 (2026-07-06), confirmed by the owner on 2027-01-01 (#898):* the parts-list column needs `parts:read`
+only, as every quantity and cost column there. The value in the details panel still needs all three.
+
 ## Consequences
 
 - No new write sites in `src/server/builds/builds.ts` or

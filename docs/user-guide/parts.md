@@ -20,12 +20,13 @@ The **Created** column shows when each part was added. Click its header to sort 
 
 Several optional columns can be enabled via **Configure list**:
 
-- **Planned** — total quantity of this part currently on shopping lists (items not yet linked to a purchase order), on draft purchase orders (with each order line's own quantity, also when the line came from a shopping list and was changed afterwards), and — for a Design's output part — the target quantity of any builds in the Allocating state (planned to be produced but not yet started). Requires Shopping Lists read access. Hidden by default.
-- **On order** — total quantity in purchase orders that have been submitted to a supplier and are not received yet (each line's ordered quantity minus what was received). Requires Purchase Orders read access. Hidden by default.
-- **In production** — for a Design's output part, the total quantity currently being assembled across active builds (builds in Started or In Progress state). Requires Builds read access. Hidden by default.
-- **Balance** — a single at-a-glance figure combining everything already in motion, net of what's already earmarked: `Available + On order + In production − Allocated`. Requires Inventory, Purchase Orders, and Builds read access (all three); the column is omitted entirely if any is missing, since a partial figure would be misleading. Hidden by default. Also shown on the part details panel when those same permissions are held.
+- **Planned** — total quantity of this part currently on shopping lists (items not yet linked to a purchase order), on draft purchase orders (with each order line's own quantity, also when the line came from a shopping list and was changed afterwards), and — for a Design's output part — the target quantity of any builds in the Allocating state (planned to be produced but not yet started). Hidden by default.
+- **On order** — total quantity in purchase orders that have been submitted to a supplier and are not received yet (each line's ordered quantity minus what was received). Hidden by default.
+- **In production** — for a Design's output part, the total quantity currently being assembled across active builds (builds in Started or In Progress state). Hidden by default.
+- **Balance** — a single at-a-glance figure combining everything already in motion, net of what's already earmarked: `Available + On order + In production − Allocated`. Hidden by default. Also shown on the part details panel, there to those with Inventory, Purchase Orders, and Builds read access (all three).
+- **Avg. net cost** and **Avg. gross cost** — the [average cost](purchasing.md#pricing-and-currencies) of the part's stock. Hidden by default.
 
-A column whose read access you do not have is not in the list, in the part picker or in **Configure list**, and the list is not sorted by it.
+Every stock and cost column of the parts list and of the part picker needs Parts read access only, as does the same figure through the API and MCP. So do Low Stock and the **Below minimum stock** filter.
 
 All of these columns support sorting with cursor-based pagination so they work efficiently across large datasets.
 

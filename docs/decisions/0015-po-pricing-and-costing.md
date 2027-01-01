@@ -108,7 +108,7 @@ Once any item on the order has `receivedQuantity > 0`, the additional costs ther
 
 ### Average Part Cost
 
-A new **Avg. cost** column is available in the parts list (hidden by default, requires Purchase Orders read access). It shows the weighted-average net unit cost in the workspace primary currency:
+A new **Avg. cost** column is available in the parts list (hidden by default; Parts read access is enough since #210, see *Amendments*, 2027-01-01). It shows the weighted-average net unit cost in the workspace primary currency:
 
 ```
 avgCost = Σ(quantity × unitCostPrimary) / Σ(quantity)
@@ -566,3 +566,9 @@ creates an order with its items and costs. REST and MCP keep the single calls.
   without React, so tests cover it. An item whose quantity and prices nobody typed in sends no price, and so
   keeps the one it has (#590, #746). The totals while typing repeat the server's rounding, to the cent; only a
   cost in another currency waits for the save, because the server knows its rate.
+
+## 2027-01-01: who sees the average costs of a part (#210, #898)
+
+Since #210 (2026-07-06) every quantity and cost column of the parts list needs `parts:read` only: they are facts about a
+part, not actions in the other areas. The text above still asked for Purchase Orders read access. Asked again on
+2027-01-01, the owner kept the rule of #210. The same holds for REST, MCP, sorting and the part picker.

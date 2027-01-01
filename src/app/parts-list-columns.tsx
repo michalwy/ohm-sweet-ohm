@@ -6,7 +6,6 @@ import {
 } from "@tanstack/react-table";
 
 import type { PartsListItem } from "@/server/parts/getParts";
-import type { PartFigure } from "@/server/parts/partFigurePermissions";
 import type { AttributeColumn, AttributeListItem } from "@/server/parts/attributeMutations";
 import { Tooltip } from "@/app/floating";
 import { RowActionsMenu } from "@/app/row-actions-menu";
@@ -139,15 +138,10 @@ export type PartsListColumnLabels = Pick<
 type BuildColumnDefsOpts = {
   copy: PartsListColumnLabels;
   workspaceAttributes: AttributeColumn[];
-  /** The columns left out, because the person gets no figures for them. */
-  unreadableFigures?: readonly PartFigure[];
 };
-
-const isUnreadable = (figures: readonly PartFigure[], columnId: unknown) => figures.some((figure) => figure === columnId);
 
 export function buildPartsListColumnDefs({
   copy,
-  unreadableFigures = [],
   workspaceAttributes
 }: BuildColumnDefsOpts): ListColumnDefinition[] {
   const attributeColumnDefs: ListColumnDefinition[] = workspaceAttributes.map(
@@ -163,7 +157,7 @@ export function buildPartsListColumnDefs({
     })
   );
 
-  const columnDefs: ListColumnDefinition[] = [
+  return [
     {
       id: "categories",
       label: copy.categories,
@@ -335,8 +329,6 @@ export function buildPartsListColumnDefs({
       : []),
     ...attributeColumnDefs
   ];
-
-  return columnDefs.filter(({ id }) => !isUnreadable(unreadableFigures, id));
 }
 
 // ---------------------------------------------------------------------------
@@ -346,7 +338,6 @@ export function buildPartsListColumnDefs({
 type CommonOpts = {
   copy: PartsListColumnsCopy;
   workspaceAttributes: AttributeListItem[];
-  unreadableFigures: readonly PartFigure[];
 };
 
 type FullModeOpts = CommonOpts & {
@@ -427,7 +418,7 @@ export function buildPartsListColumns(
   );
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const allDataColumns: ColumnDef<PartsListItem, any>[] = [
+  const dataColumns: ColumnDef<PartsListItem, any>[] = [
     columnHelper.display({
       id: "categories",
       header: copy.categories,
@@ -743,9 +734,6 @@ export function buildPartsListColumns(
       : []),
     ...attributeColumns
   ];
-  const dataColumns = allDataColumns.filter(
-    (column) => !("accessorKey" in column && isUnreadable(opts.unreadableFigures, column.accessorKey))
-  );
 
   if (opts.mode === "picker") {
     const { selectedPartIds, alreadyAddedPartIds, onToggle } = opts;
