@@ -45,6 +45,13 @@ export function sortInnerListRows<Row>(
     .map(({ row }) => row);
 }
 
+/** The rows in the order of `keys`; those it does not name are new and come last, in their own order. */
+export function keepInnerListOrder<Row>(rows: Row[], keys: readonly string[], getRowKey: (row: Row) => string): Row[] {
+  const places = new Map(keys.map((key, index) => [key, index]));
+  const placeOf = (row: Row) => places.get(getRowKey(row)) ?? keys.length;
+  return [...rows].sort((left, right) => placeOf(left) - placeOf(right));
+}
+
 /** The width of a column that says none, and the least one of a column that takes what is free. */
 export const INNER_LIST_COLUMN_WIDTH = 160;
 

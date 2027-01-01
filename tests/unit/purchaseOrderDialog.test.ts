@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { draft, freeText, otherParcel, parcel, part, states, type Order } from "./purchaseOrderFixtures";
-import { keysAsCopy } from "./renderDetailTab";
+import { keysAsCopy, renderDetailTab } from "./renderDetailTab";
 
 import { LineEditRow, LineTextCell } from "@/app/line-edit-table";
 import { PurchaseOrderDialog, type PurchaseOrderDialogCopy } from "@/app/purchase-order-dialog";
@@ -23,22 +23,19 @@ function dialogHtml(order: Order | null, isRead = true) {
   const client = new QueryClient();
   if (order === null) client.setQueryData(["next-order-number", "bench"], "PO-2026-007");
   else if (isRead) client.setQueryData(["purchase-order-detail", "bench", order.id, "edit"], order);
-  return renderToStaticMarkup(
-    createElement(
-      QueryClientProvider,
-      { client },
-      createElement(PurchaseOrderDialog, {
-        copy,
-        order,
-        defaults: { primaryCurrency: "PLN", priceEntryMode: "net", taxRate: "23" },
-        state: order?.status,
-        workspaceSlug: "bench",
-        getErrorMessage: (error) => error,
-        onClose: nothing,
-        onRateRequired: nothing,
-        onSaved: nothing
-      })
-    )
+  return renderDetailTab(
+    createElement(PurchaseOrderDialog, {
+      copy,
+      order,
+      defaults: { primaryCurrency: "PLN", priceEntryMode: "net", taxRate: "23" },
+      state: order?.status,
+      workspaceSlug: "bench",
+      getErrorMessage: (error) => error,
+      onClose: nothing,
+      onRateRequired: nothing,
+      onSaved: nothing
+    }),
+    client
   );
 }
 
@@ -162,16 +159,18 @@ describe("a line that was refused", () => {
         {
           line: "item-1",
           name: "NE555P",
-          columnCount: 2,
           isRemoved,
           reasons: [{ fields: ["quantity"], text: "Quantity: a whole one" }],
           removeLabel: "Remove",
           onKeep: nothing,
-          onRemove: nothing
-        } as Omit<LineEditRowProps, "children"> as LineEditRowProps,
-        ["quantity", "notes"].map((field) =>
-          createElement(LineTextCell, { key: field, field, label: field, value: "1.5", onValueChange: nothing })
-        )
+          onRemove: nothing,
+          cells: Object.fromEntries(
+            ["quantity", "notes"].map((field) => [
+              field,
+              createElement(LineTextCell, { key: field, field, label: field, value: "1.5", onValueChange: nothing })
+            ])
+          )
+        } satisfies LineEditRowProps
       )
     );
 

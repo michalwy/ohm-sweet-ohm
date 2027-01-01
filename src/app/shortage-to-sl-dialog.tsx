@@ -13,6 +13,8 @@ import {
   closeDialog,
   openDialog
 } from "@/app/dialog-shell";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
 import {
   ShoppingListTargetFields,
   useShoppingListTarget,
@@ -148,6 +150,67 @@ export function ShortageToShoppingListDialog({
     });
   }
 
+  /** The part chosen for an item, which is its own until a substitute is. */
+  const chosenPart = (item: ProcurementItem) => {
+    const chosenId = rows.get(item.id)?.selectedPartId;
+    return candidatesByItem.get(item.id)?.find(({ partId }) => partId === chosenId) ?? item;
+  };
+  const columns: InnerListColumn<ProcurementItem>[] = [
+    {
+      id: "catalogNumber",
+      label: copy.catalogNumber,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 220,
+      cellClassName: "font-medium text-[var(--color-text-primary)]",
+      sortBy: (item) => chosenPart(item).catalogNumber,
+      cell: (item) => {
+        const candidates = candidatesByItem.get(item.id) ?? [];
+        if (candidates.length <= 1) return chosenPart(item).catalogNumber;
+        return (
+          <select
+            aria-label={copy.substitutePart}
+            className="min-h-8 max-w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none"
+            value={rows.get(item.id)?.selectedPartId ?? item.partId}
+            onChange={(e) => updateRow(item.id, { selectedPartId: e.target.value })}
+          >
+            {candidates.map((candidate) => (
+              <option key={candidate.partId} value={candidate.partId}>
+                {candidate.catalogNumber} — {candidate.manufacturerName}
+              </option>
+            ))}
+          </select>
+        );
+      }
+    },
+    {
+      id: "manufacturer",
+      label: copy.manufacturer,
+      defaultWidth: 180,
+      sortBy: (item) => chosenPart(item).manufacturerName,
+      cell: (item) => chosenPart(item).manufacturerName
+    },
+    {
+      id: "quantity",
+      label: copy.quantity,
+      isAlwaysShown: true,
+      align: "right",
+      defaultWidth: 120,
+      sortBy: (item) => sortableNumber(rows.get(item.id)?.quantity),
+      cell: (item) => (
+        <input
+          aria-label={`${copy.quantity}: ${chosenPart(item).catalogNumber}`}
+          className="w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-right text-sm text-[var(--color-text-primary)] focus:border-[var(--color-action-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-action-primary)]"
+          type="number"
+          min="0"
+          step="any"
+          value={rows.get(item.id)?.quantity ?? ""}
+          onChange={(e) => updateRow(item.id, { quantity: e.target.value })}
+        />
+      )
+    }
+  ];
+
   return (
     <DialogShell
       ref={dialogRef}
@@ -166,68 +229,14 @@ export function ShortageToShoppingListDialog({
         }}
       >
         <DialogBody className="grid gap-4">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg-subtle)]">
-                <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">
-                  {copy.catalogNumber}
-                </th>
-                <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">
-                  {copy.manufacturer}
-                </th>
-                <th className="w-28 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">
-                  {copy.quantity}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {procurement.map((item) => {
-                const row = rows.get(item.id);
-                const candidates = candidatesByItem.get(item.id) ?? [];
-                const selected =
-                  candidates.find((c) => c.partId === row?.selectedPartId) ?? {
-                    partId: item.partId,
-                    catalogNumber: item.catalogNumber,
-                    manufacturerName: item.manufacturerName
-                  };
-                return (
-                  <tr key={item.id} className="border-b border-[var(--color-border)]">
-                    <td className="px-3 py-2 font-medium text-[var(--color-text-primary)]">
-                      {candidates.length > 1 ? (
-                        <select
-                          aria-label={copy.substitutePart}
-                          className="min-h-8 rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none"
-                          value={row?.selectedPartId ?? item.partId}
-                          onChange={(e) => updateRow(item.id, { selectedPartId: e.target.value })}
-                        >
-                          {candidates.map((candidate) => (
-                            <option key={candidate.partId} value={candidate.partId}>
-                              {candidate.catalogNumber} — {candidate.manufacturerName}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        selected.catalogNumber
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                      {selected.manufacturerName}
-                    </td>
-                    <td className="px-3 py-2">
-                      <input
-                        className="w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-right text-sm text-[var(--color-text-primary)] focus:border-[var(--color-action-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-action-primary)]"
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={row?.quantity ?? ""}
-                        onChange={(e) => updateRow(item.id, { quantity: e.target.value })}
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <InnerList
+            isTypedIn
+            columns={columns}
+            getRowKey={(item) => item.id}
+            label={copy.dialogTitle}
+            listKey="shortage-to-shopping-list"
+            rows={procurement}
+          />
 
           {target.isLoading ? (
             <p className="text-sm text-[var(--color-text-muted)]">{copy.loadingLabel}</p>

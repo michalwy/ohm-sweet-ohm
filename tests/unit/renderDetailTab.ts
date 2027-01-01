@@ -19,10 +19,11 @@ export const keysAsCopy = <Copy extends object>(nested: string[] = []) =>
       nested.includes(String(key)) ? new Proxy({}, { get: (_target, name) => name }) : key
   });
 
-export function renderDetailTab(content: ReactNode) {
+/** `client` is for a test that says what was read already. */
+export function renderDetailTab(content: ReactNode, client = new QueryClient()) {
   const workspace = { workspaceSlug: "bench", children: content };
   return renderToStaticMarkup(
-    createElement(QueryClientProvider, { client: new QueryClient() }, createElement(WorkspaceProvider, workspace))
+    createElement(QueryClientProvider, { client }, createElement(WorkspaceProvider, workspace))
   );
 }
 

@@ -1,8 +1,16 @@
 "use client";
 
-import { createContext, useContext, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useContext, type KeyboardEvent, type ReactNode } from "react";
 
 import { Tooltip } from "@/app/floating";
+import {
+  InnerListHead,
+  useInnerListColumns,
+  useInnerListRows,
+  useInnerListSettings,
+  type InnerListColumnBase
+} from "@/app/inner-list";
+import { getInnerListLayout, type SortValue } from "@/app/inner-list-layout";
 import { EmptyCell } from "@/app/list-table-cell";
 import { recordEditCopy } from "@/app/record-edit-copy";
 import type { LinePart } from "@/lib/recordEdit";
@@ -11,50 +19,83 @@ import type { LinePart } from "@/lib/recordEdit";
 // number of lines and what adds one, a heading that stays in sight, and rows that say themselves why they
 // were refused. Enter goes to the same field of the row below, Tab to the next field.
 
-export type LineColumn = { id: string; label: string; align?: "right"; className?: string };
+export type LineColumn<Line> = InnerListColumnBase & {
+  /** What the lines are sorted by; left out, the column does not sort. */
+  sortBy?: (line: Line) => SortValue;
+};
 
-export function LineEditSection({
+/** Room for the button that takes a line out, or keeps it. */
+const END_WIDTH = 84;
+
+/** The columns shown, in their order, for the rows; null where there is no section around them, which shows all. */
+const LineColumnsContext = createContext<{ ids: string[]; hasFiller: boolean } | null>(null);
+
+export function LineEditSection<Line extends { key: string }>({
   title,
-  count,
+  listKey,
   controls,
   columns,
   emptyText,
-  children
+  lines,
+  renderLine
 }: {
   title: string;
-  count: number;
+  /** Names the list in what this browser remembers of its columns and its order (#30). */
+  listKey: string;
   /** What adds a line. The place Enter goes to from the last row carries `data-line-add`. */
   controls?: ReactNode;
-  columns: LineColumn[];
+  columns: LineColumn<Line>[];
   /** Shown while there is no line. */
   emptyText: string;
-  /** `LineEditRow`s. */
-  children: ReactNode;
+  /** In the order they are saved in, which sorting them here does not change. */
+  lines: Line[];
+  /** A `LineEditRow`. */
+  renderLine: (line: Line) => ReactNode;
 }) {
+  const settings = useInnerListSettings(listKey, columns);
+  const { table, visibleColumns } = useInnerListColumns(settings, columns);
+  const layout = getInnerListLayout(visibleColumns, settings.columnSizing, END_WIDTH);
+  const sortedLines = useInnerListRows({
+    columns,
+    getRowKey: ({ key }) => key,
+    isTypedIn: true,
+    rows: lines,
+    sorting: settings.sorting
+  });
+
   return (
     <section aria-label={title} className="border-t border-[var(--color-border)] first:border-t-0" onKeyDown={goToRowBelow}>
       <div className="sticky left-0 top-0 z-20 flex h-14 items-center gap-4 border-b border-[var(--color-border)] bg-[var(--color-bg-elevated)] px-5">
         <h3 className="shrink-0 text-sm font-semibold text-[var(--color-text-primary)]">
-          {title} <span className="ml-1 font-normal text-[var(--color-text-muted)]">{count}</span>
+          {title} <span className="ml-1 font-normal text-[var(--color-text-muted)]">{lines.length}</span>
         </h3>
         {controls}
       </div>
-      {count > 0 ? (
-        <table className="w-full min-w-[60rem] text-left text-sm [&_td:first-child]:pl-5 [&_th:first-child]:pl-5">
-          <thead className="sticky top-14 z-10 text-[var(--color-text-secondary)]">
-            <tr>
-              {columns.map(({ id, label, align, className = "" }) => (
-                <th
-                  key={id}
-                  className={`whitespace-nowrap px-2 py-1.5 font-semibold ${align === "right" ? "text-right" : ""} ${className}`}
-                >
-                  {label}
-                </th>
+      {lines.length > 0 ? (
+        <table
+          data-inner-list
+          aria-label={title}
+          className="w-full table-fixed text-left text-sm [&>tbody>tr>td:first-child]:pl-5"
+          style={{ minWidth: layout.minWidth }}
+        >
+          <InnerListHead
+            columns={columns}
+            edgeClassName="first:pl-5"
+            endWidth={END_WIDTH}
+            isSortable={(column) => column.sortBy !== undefined}
+            label={title}
+            layout={layout}
+            settings={settings}
+            stickyClassName="top-14"
+            table={table}
+          />
+          <tbody>
+            <LineColumnsContext.Provider value={{ ids: visibleColumns.map(({ id }) => id), hasFiller: layout.hasFiller }}>
+              {sortedLines.map((line) => (
+                <Fragment key={line.key}>{renderLine(line)}</Fragment>
               ))}
-              <th className="w-20 px-2 py-1.5" />
-            </tr>
-          </thead>
-          <tbody>{children}</tbody>
+            </LineColumnsContext.Provider>
+          </tbody>
         </table>
       ) : (
         <p className="px-5 py-4 text-sm text-[var(--color-text-muted)]">{emptyText}</p>
@@ -94,7 +135,6 @@ export type LineReason = { fields: string[]; text: string };
 export function LineEditRow({
   line,
   name,
-  columnCount,
   isReadOnly = false,
   isRemoved,
   reasons,
@@ -102,14 +142,12 @@ export function LineEditRow({
   onKeep,
   onRemove,
   details,
-  children
+  cells
 }: {
   /** The line's key. */
   line: string;
   /** What a screen reader calls the line in the name of each of its fields. */
   name: string;
-  /** Of the table, without the one of the remove button. */
-  columnCount: number;
   isReadOnly?: boolean;
   /** Taken out: struck through until the save, and it can be kept after all. */
   isRemoved: boolean;
@@ -120,9 +158,12 @@ export function LineEditRow({
   onRemove: () => void;
   /** What a line has too much of for a cell, under it while a `LineOpenCell` has it open. */
   details?: ReactNode;
-  /** The cells, one for each column. */
-  children: ReactNode;
+  /** The cells by the id of their column; the section has them in the order, and of the columns, that are shown. */
+  cells: Record<string, ReactNode>;
 }) {
+  const columns = useContext(LineColumnsContext);
+  const columnIds = columns?.ids ?? Object.keys(cells);
+  const cellCount = columnIds.length + (columns?.hasFiller ? 1 : 0) + 1;
   const invalidFields = new Set(reasons.flatMap(({ fields }) => fields));
 
   return (
@@ -133,8 +174,11 @@ export function LineEditRow({
         }`}
         data-line={line}
       >
-        {children}
-        <td className="whitespace-nowrap py-1.5 pl-2 pr-5 text-right align-top">
+        {columnIds.map((id) => (
+          <Fragment key={id}>{cells[id] ?? <td />}</Fragment>
+        ))}
+        {columns?.hasFiller ? <td className="p-0" /> : null}
+        <td className="sticky right-0 z-[1] whitespace-nowrap bg-inherit py-1.5 pl-2 pr-5 text-right align-top">
           {isReadOnly ? null : isRemoved ? (
             <button
               aria-label={`${recordEditCopy.keepLine}: ${name}`}
@@ -168,7 +212,7 @@ export function LineEditRow({
       </tr>
       {isRemoved || reasons.length > 0 ? (
         <tr className={isRemoved ? "bg-[var(--color-bg-subtle)]" : ""} data-line-more="">
-          <td className="px-2 pb-1.5 text-xs" colSpan={columnCount + 1}>
+          <td className="px-2 pb-1.5 text-xs" colSpan={cellCount}>
             {isRemoved ? <span className="text-[var(--color-text-muted)]">{recordEditCopy.lineRemoved}</span> : null}
             {reasons.map(({ text }) => (
               <p key={text} className="font-medium text-[var(--color-error)]" data-line-reason="" tabIndex={-1}>
@@ -180,7 +224,7 @@ export function LineEditRow({
       ) : null}
       {details && !isRemoved ? (
         <tr>
-          <td className="p-0" colSpan={columnCount + 1}>
+          <td className="p-0" colSpan={cellCount}>
             <div className="border-y border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-5 py-3">{details}</div>
           </td>
         </tr>
@@ -336,7 +380,7 @@ export function LineOpenCell({
 
 /** A cell that only says something: which part the line is. */
 export function LineNameCell({ children }: { children: ReactNode }) {
-  return <td className="max-w-96 px-2 py-1.5 align-top">{children}</td>;
+  return <td className="px-2 py-1.5 align-top">{children}</td>;
 }
 
 /** A cell with what the application works out of the line, in line with its fields. */

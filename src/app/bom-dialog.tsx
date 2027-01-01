@@ -193,13 +193,40 @@ function BomLines({
 }) {
   // One at a time, so that the lines stay a table.
   const [openLine, setOpenLine] = useState<string | null>(null);
-  const columns: LineColumn[] = [
-    { id: "designators", label: copy.designators, className: "w-72" },
-    { id: "quantityPerDesignator", label: copy.quantityPerDesignator, align: "right", className: "w-56" },
-    { id: "quantity", label: copy.quantity, align: "right", className: "w-44" },
-    { id: "spec", label: copy.matchedBy },
-    { id: "matches", label: copy.matches, align: "right", className: "w-24" },
-    { id: "notes", label: copy.lineNotes, className: "w-72 2xl:w-[22%]" }
+  const columns: LineColumn<BomLine>[] = [
+    {
+      id: "designators",
+      label: copy.designators,
+      isAlwaysShown: true,
+      defaultWidth: 220,
+      sortBy: (line) => line.text.designators
+    },
+    {
+      id: "quantityPerDesignator",
+      label: copy.quantityPerDesignator,
+      isAlwaysShown: true,
+      align: "right",
+      defaultWidth: 190,
+      sortBy: (line) => line.text.quantityPerDesignator
+    },
+    {
+      id: "quantity",
+      label: copy.quantity,
+      align: "right",
+      defaultWidth: 140,
+      sortBy: (line) => countDesignators(line.text.designators)
+    },
+    {
+      id: "spec",
+      label: copy.matchedBy,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 260,
+      sortBy: (line) => describeSpec(line.spec)
+    },
+    // As it was saved: what the typed lines match is counted row by row.
+    { id: "matches", label: copy.matches, align: "right", defaultWidth: 96, sortBy: (line) => line.stored?.matchCount },
+    { id: "notes", label: copy.lineNotes, grows: true, defaultWidth: 190, sortBy: (line) => line.text.notes }
   ];
 
   function add() {
@@ -217,14 +244,11 @@ function BomLines({
           {copy.addLine}
         </button>
       }
-      count={form.lines.length}
       emptyText={copy.noLinesToEdit}
-      title={copy.lines}
-    >
-      {form.lines.map((line) => (
+      lines={form.lines}
+      listKey="design-edit-bom"
+      renderLine={(line) => (
         <LineRow
-          key={line.key}
-          columnCount={columns.length}
           copy={copy}
           form={form}
           isOpen={openLine === line.key}
@@ -234,13 +258,13 @@ function BomLines({
           onChange={onChange}
           onToggle={() => setOpenLine(openLine === line.key ? null : line.key)}
         />
-      ))}
-    </LineEditSection>
+      )}
+      title={copy.lines}
+    />
   );
 }
 
 function LineRow({
-  columnCount,
   copy,
   form,
   isOpen,
@@ -250,7 +274,6 @@ function LineRow({
   onChange,
   onToggle
 }: {
-  columnCount: number;
   copy: BomDialogCopy;
   form: BomForm;
   isOpen: boolean;
@@ -277,7 +300,6 @@ function LineRow({
 
   return (
     <LineEditRow
-      columnCount={columnCount}
       details={
         isOpen ? (
           <BomSpecEditor
@@ -301,28 +323,35 @@ function LineRow({
       removeLabel={copy.removeLine}
       onKeep={() => onChange({ ...form, lines: keepLine(form.lines, key) }, key, [])}
       onRemove={() => onChange({ ...form, lines: removeLine(form.lines, key) }, key, [])}
-    >
-      <LineTextCell {...cell("designators", copy.designators)} placeholder={copy.designatorsPlaceholder} />
-      <LineTextCell {...cell("quantityPerDesignator", copy.quantityPerDesignator)} align="right">
-        {/* A refused save says it under the line. */}
-        {line.isRemoved || reasons.some(({ fields }) => fields.includes("quantityPerDesignator")) ? null : (
-          <FormulaResult copy={copy} parameters={parameters} typed={text.quantityPerDesignator} />
-        )}
-      </LineTextCell>
-      <LineInfoCell align="right">
-        <LineQuantity line={line} parameters={parameters} />
-      </LineInfoCell>
-      <LineOpenCell
-        field={SPEC}
-        isOpen={isOpen}
-        label={[copy.matchedBy, describeSpec(spec)].filter(Boolean).join(" ")}
-        onToggle={onToggle}
-      >
-        <BomLineSpec copy={copy} spec={spec} />
-      </LineOpenCell>
-      <LineInfoCell align="right">{count ?? <EmptyCell />}</LineInfoCell>
-      <LineTextCell {...cell("notes", copy.lineNotes)} />
-    </LineEditRow>
+      cells={{
+        designators: <LineTextCell {...cell("designators", copy.designators)} placeholder={copy.designatorsPlaceholder} />,
+        quantityPerDesignator: (
+          <LineTextCell {...cell("quantityPerDesignator", copy.quantityPerDesignator)} align="right">
+            {/* A refused save says it under the line. */}
+            {line.isRemoved || reasons.some(({ fields }) => fields.includes("quantityPerDesignator")) ? null : (
+              <FormulaResult copy={copy} parameters={parameters} typed={text.quantityPerDesignator} />
+            )}
+          </LineTextCell>
+        ),
+        quantity: (
+          <LineInfoCell align="right">
+            <LineQuantity line={line} parameters={parameters} />
+          </LineInfoCell>
+        ),
+        spec: (
+          <LineOpenCell
+            field={SPEC}
+            isOpen={isOpen}
+            label={[copy.matchedBy, describeSpec(spec)].filter(Boolean).join(" ")}
+            onToggle={onToggle}
+          >
+            <BomLineSpec copy={copy} spec={spec} />
+          </LineOpenCell>
+        ),
+        matches: <LineInfoCell align="right">{count ?? <EmptyCell />}</LineInfoCell>,
+        notes: <LineTextCell {...cell("notes", copy.lineNotes)} />
+      }}
+    />
   );
 }
 

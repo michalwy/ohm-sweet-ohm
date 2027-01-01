@@ -50,6 +50,7 @@ import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import {
   useListTableConfiguration
 } from "@/app/list-table-config";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import {
   getNextToastId,
@@ -2510,132 +2511,16 @@ export function PartsListClient({
                     </div>
                   ) : null}
                 </div>
-                <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-                  <table className="w-full table-fixed text-left text-sm">
-                    <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                      <tr>
-                        <th className="px-3 py-2 font-semibold">{copy.sourceAttributeLabel}</th>
-                        <th className="px-3 py-2 font-semibold">{copy.sourceValueLabel}</th>
-                        <th className="px-3 py-2 font-semibold">{copy.targetAttributeLabel}</th>
-                        <th className="px-3 py-2 font-semibold">{copy.targetValueLabel}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {matchingState.rows.map((row, rowIndex) => {
-                        const availableAttributes = getMatchingAttributes(matchingState);
-                        const selectedAttribute = availableAttributes.find(
-                          (attribute) => attribute.id === row.targetAttributeId
-                        );
-                        const canEditTargetValue = Boolean(selectedAttribute);
-
-                        return (
-                          <tr key={`${row.sourceAttributeKey}-${rowIndex}`} className="border-t border-[var(--color-border)]">
-                            <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="min-w-0 break-words">{row.sourceAttribute}</span>
-                                {row.savedTarget ? (
-                                  <ForgetMatchingButton
-                                    copy={copy}
-                                    onClick={() => void forgetMatchingRow(rowIndex)}
-                                  />
-                                ) : null}
-                              </div>
-                            </td>
-                            <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">{row.sourceValue}</td>
-                            <td className="px-3 py-2">
-                              <select
-                                className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
-                                value={row.targetAttributeId}
-                                onChange={(event) =>
-                                  handleMatchingTargetAttributeChange(
-                                    rowIndex,
-                                    event.currentTarget.value
-                                  )
-                                }
-                              >
-                                <option value="">{copy.noAttribute}</option>
-                                <option value={MATCHING_IGNORE}>{copy.ignoreAttribute}</option>
-                                {availableAttributes.map((attribute) => (
-                                  <option key={attribute.id} value={attribute.id}>
-                                    {attribute.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="px-3 py-2">
-                              {canEditTargetValue && selectedAttribute ? (
-                                allowsSeveralOptions(selectedAttribute) ? (
-                                  <MatchingOptionPicks
-                                    attribute={selectedAttribute}
-                                    copy={copy}
-                                    row={row}
-                                    onForget={(sourceValue) => void forgetMatchingValue(rowIndex, sourceValue)}
-                                    onPick={(valueIndex, label) =>
-                                      handleMatchingPickedOptionChange(rowIndex, valueIndex, label)
-                                    }
-                                  />
-                                ) : selectedAttribute.type === "BOOLEAN" ? (
-                                  <select
-                                    className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
-                                    value={row.targetValue}
-                                    onChange={(event) =>
-                                      handleMatchingTargetValueChange(
-                                        rowIndex,
-                                        event.currentTarget.value
-                                      )
-                                    }
-                                  >
-                                    <option value="">-</option>
-                                    <option value="Yes">Yes</option>
-                                    <option value="No">No</option>
-                                  </select>
-                                ) : selectedAttribute.type === "CHOICE" ? (
-                                  <select
-                                    className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
-                                    value={row.targetValue}
-                                    onChange={(event) =>
-                                      handleMatchingTargetValueChange(
-                                        rowIndex,
-                                        event.currentTarget.value
-                                      )
-                                    }
-                                  >
-                                    <option value="">-</option>
-                                    {selectedAttribute.choiceOptions.map((choiceOption) => (
-                                      <option key={choiceOption.id} value={choiceOption.label}>
-                                        {choiceOption.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ) : (
-                                  <input
-                                    className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
-                                    type={selectedAttribute.type === "NUMBER" ? "number" : "text"}
-                                    value={row.targetValue}
-                                    onChange={(event) =>
-                                      handleMatchingTargetValueChange(
-                                        rowIndex,
-                                        event.currentTarget.value
-                                      )
-                                    }
-                                  />
-                                )
-                              ) : null}
-                              {selectedAttribute && !allowsSeveralOptions(selectedAttribute) && getRememberedOption(row) ? (
-                                <div className="mt-1 flex justify-end">
-                                  <ForgetMatchingButton
-                                    copy={copy}
-                                    onClick={() => void forgetMatchingValue(rowIndex, row.sourceValue)}
-                                  />
-                                </div>
-                              ) : null}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <MatchingRowsList
+                  attributes={getMatchingAttributes(matchingState)}
+                  copy={copy}
+                  rows={matchingState.rows}
+                  onForgetRow={(rowIndex) => void forgetMatchingRow(rowIndex)}
+                  onForgetValue={(rowIndex, sourceValue) => void forgetMatchingValue(rowIndex, sourceValue)}
+                  onPickOption={handleMatchingPickedOptionChange}
+                  onTargetAttributeChange={handleMatchingTargetAttributeChange}
+                  onTargetValueChange={handleMatchingTargetValueChange}
+                />
               </div>
             </DialogBody>
             <DialogFooter className="items-center justify-between gap-3">
@@ -3026,6 +2911,179 @@ function applySuggestedTargetAttributes({
       ...getMatchingTarget(row, availableAttributes.get(targetAttributeId))
     };
   });
+}
+
+/** The attributes of a supplier's part, each with the one of ours and the value it becomes. */
+function MatchingRowsList({
+  attributes,
+  copy,
+  rows,
+  onForgetRow,
+  onForgetValue,
+  onPickOption,
+  onTargetAttributeChange,
+  onTargetValueChange
+}: {
+  attributes: AttributeListItem[];
+  copy: Copy;
+  rows: MatchingRow[];
+  onForgetRow: (rowIndex: number) => void;
+  onForgetValue: (rowIndex: number, sourceValue: string) => void;
+  onPickOption: (rowIndex: number, valueIndex: number, label: string) => void;
+  onTargetAttributeChange: (rowIndex: number, attributeId: string) => void;
+  onTargetValueChange: (rowIndex: number, value: string) => void;
+}) {
+  const attributeOf = (row: MatchingRow) => attributes.find((attribute) => attribute.id === row.targetAttributeId);
+  // With its place in the list, by which it is changed.
+  const columns: InnerListColumn<{ row: MatchingRow; rowIndex: number }>[] = [
+    {
+      id: "sourceAttribute",
+      label: copy.sourceAttributeLabel,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 150,
+      sortBy: ({ row }) => row.sourceAttribute,
+      cell: ({ row, rowIndex }) => (
+        <div className="flex items-center justify-between gap-2">
+          <span className="min-w-0 break-words">{row.sourceAttribute}</span>
+          {row.savedTarget ? (
+            <ForgetMatchingButton
+              copy={copy}
+              onClick={() => onForgetRow(rowIndex)}
+            />
+          ) : null}
+        </div>
+      )
+    },
+    {
+      id: "sourceValue",
+      label: copy.sourceValueLabel,
+      grows: true,
+      defaultWidth: 130,
+      cellClassName: "font-mono text-[var(--color-text-primary)]",
+      sortBy: ({ row }) => row.sourceValue,
+      cell: ({ row }) => row.sourceValue
+    },
+    {
+      id: "targetAttribute",
+      label: copy.targetAttributeLabel,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 160,
+      sortBy: ({ row }) => attributeOf(row)?.name,
+      cell: ({ row, rowIndex }) => (
+        <select
+          className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
+          value={row.targetAttributeId}
+          onChange={(event) =>
+            onTargetAttributeChange(
+              rowIndex,
+              event.currentTarget.value
+            )
+          }
+        >
+          <option value="">{copy.noAttribute}</option>
+          <option value={MATCHING_IGNORE}>{copy.ignoreAttribute}</option>
+          {attributes.map((attribute) => (
+            <option key={attribute.id} value={attribute.id}>
+              {attribute.name}
+            </option>
+          ))}
+        </select>
+      )
+    },
+    {
+      id: "targetValue",
+      label: copy.targetValueLabel,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 160,
+      cell: ({ row, rowIndex }) => {
+        const selectedAttribute = attributeOf(row);
+        return (
+          <>
+            {selectedAttribute ? (
+              allowsSeveralOptions(selectedAttribute) ? (
+                <MatchingOptionPicks
+                  attribute={selectedAttribute}
+                  copy={copy}
+                  row={row}
+                  onForget={(sourceValue) => onForgetValue(rowIndex, sourceValue)}
+                  onPick={(valueIndex, label) =>
+                    onPickOption(rowIndex, valueIndex, label)
+                  }
+                />
+              ) : selectedAttribute.type === "BOOLEAN" ? (
+                <select
+                  className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
+                  value={row.targetValue}
+                  onChange={(event) =>
+                    onTargetValueChange(
+                      rowIndex,
+                      event.currentTarget.value
+                    )
+                  }
+                >
+                  <option value="">-</option>
+                  <option value="Yes">Yes</option>
+                  <option value="No">No</option>
+                </select>
+              ) : selectedAttribute.type === "CHOICE" ? (
+                <select
+                  className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
+                  value={row.targetValue}
+                  onChange={(event) =>
+                    onTargetValueChange(
+                      rowIndex,
+                      event.currentTarget.value
+                    )
+                  }
+                >
+                  <option value="">-</option>
+                  {selectedAttribute.choiceOptions.map((choiceOption) => (
+                    <option key={choiceOption.id} value={choiceOption.label}>
+                      {choiceOption.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="min-h-9 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)]"
+                  type={selectedAttribute.type === "NUMBER" ? "number" : "text"}
+                  value={row.targetValue}
+                  onChange={(event) =>
+                    onTargetValueChange(
+                      rowIndex,
+                      event.currentTarget.value
+                    )
+                  }
+                />
+              )
+            ) : null}
+            {selectedAttribute && !allowsSeveralOptions(selectedAttribute) && getRememberedOption(row) ? (
+              <div className="mt-1 flex justify-end">
+                <ForgetMatchingButton
+                  copy={copy}
+                  onClick={() => onForgetValue(rowIndex, row.sourceValue)}
+                />
+              </div>
+            ) : null}
+          </>
+        );
+      }
+    }
+  ];
+
+  return (
+    <InnerList
+      isTypedIn
+      columns={columns}
+      getRowKey={({ row, rowIndex }) => `${row.sourceAttributeKey}-${rowIndex}`}
+      label={copy.matchingDialogTitle}
+      listKey="part-import-matching"
+      rows={rows.map((row, rowIndex) => ({ row, rowIndex }))}
+    />
+  );
 }
 
 type MatchingTarget = Pick<MatchingRow, "targetValue" | "pickedOptions">;

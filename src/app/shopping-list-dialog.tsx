@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { tableBarButtonClassName, tableBarFieldClassName } from "@/app/detail-tab-content";
+import { sortableNumber } from "@/app/inner-list-layout";
 import {
   focusLineField,
   LineEditRow,
@@ -223,11 +224,37 @@ function ListItems({
   onChange: OnChange;
 }) {
   const [partQuery, setPartQuery] = useState("");
-  const columns: LineColumn[] = [
-    { id: "part", label: copy.part, className: "w-2/5" },
-    { id: "quantity", label: copy.quantity, align: "right", className: "w-32" },
-    { id: "estimate", label: copy.estimate, align: "right", className: "w-44" },
-    { id: "description", label: copy.description }
+  const columns: LineColumn<ListItemLine>[] = [
+    {
+      id: "part",
+      label: copy.part,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 300,
+      sortBy: (line) => line.part.catalogNumber
+    },
+    {
+      id: "quantity",
+      label: copy.quantity,
+      isAlwaysShown: true,
+      align: "right",
+      defaultWidth: 128,
+      sortBy: (line) => sortableNumber(line.text.quantity)
+    },
+    {
+      id: "estimate",
+      label: copy.estimate,
+      align: "right",
+      defaultWidth: 176,
+      sortBy: (line) => sortableNumber(line.stored?.estimateLineCost)
+    },
+    {
+      id: "description",
+      label: copy.description,
+      grows: true,
+      defaultWidth: 240,
+      sortBy: (line) => line.text.description
+    }
   ];
 
   function add(part: LinePart) {
@@ -262,34 +289,24 @@ function ListItems({
           </button>
         </>
       }
-      count={form.items.length}
       emptyText={copy.noItemsToEdit}
+      lines={form.items}
+      listKey="shopping-list-edit-items"
+      renderLine={(line) => (
+        <ItemRow copy={copy} form={form} line={line} reasons={reasons(line.key)} onChange={onChange} />
+      )}
       title={copy.listItems}
-    >
-      {form.items.map((line) => (
-        <ItemRow
-          key={line.key}
-          columnCount={columns.length}
-          copy={copy}
-          form={form}
-          line={line}
-          reasons={reasons(line.key)}
-          onChange={onChange}
-        />
-      ))}
-    </LineEditSection>
+    />
   );
 }
 
 function ItemRow({
-  columnCount,
   copy,
   form,
   line,
   reasons,
   onChange
 }: {
-  columnCount: number;
   copy: ShoppingListDialogCopy;
   form: ShoppingListForm;
   line: ListItemLine;
@@ -307,7 +324,6 @@ function ItemRow({
 
   return (
     <LineEditRow
-      columnCount={columnCount}
       isRemoved={line.isRemoved}
       line={key}
       name={part.catalogNumber}
@@ -315,18 +331,21 @@ function ItemRow({
       removeLabel={copy.removeItem}
       onKeep={() => onChange({ ...form, items: keepLine(form.items, key) }, key, [])}
       onRemove={() => onChange({ ...form, items: removeLine(form.items, key) }, key, [])}
-    >
-      <LinePartCell part={part}>{stored ? <ItemOrderBadge copy={copy} item={stored} /> : null}</LinePartCell>
-      <LineTextCell {...cell("quantity")} align="right" inputMode="decimal" />
-      <LineInfoCell align="right">
-        {stored && (stored.orderedInPurchaseOrderId || isEstimateCurrent(line)) ? (
-          <ItemEstimate copy={copy} item={stored} primaryCurrency={form.stored?.primaryCurrency ?? ""} />
-        ) : (
-          <span className="text-xs text-[var(--color-text-muted)]">{copy.estimatedOnSave}</span>
-        )}
-      </LineInfoCell>
-      <LineTextCell {...cell("description")} />
-    </LineEditRow>
+      cells={{
+        part: <LinePartCell part={part}>{stored ? <ItemOrderBadge copy={copy} item={stored} /> : null}</LinePartCell>,
+        quantity: <LineTextCell {...cell("quantity")} align="right" inputMode="decimal" />,
+        estimate: (
+          <LineInfoCell align="right">
+            {stored && (stored.orderedInPurchaseOrderId || isEstimateCurrent(line)) ? (
+              <ItemEstimate copy={copy} item={stored} primaryCurrency={form.stored?.primaryCurrency ?? ""} />
+            ) : (
+              <span className="text-xs text-[var(--color-text-muted)]">{copy.estimatedOnSave}</span>
+            )}
+          </LineInfoCell>
+        ),
+        description: <LineTextCell {...cell("description")} />
+      }}
+    />
   );
 }
 

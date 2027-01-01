@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CURRENCIES } from "@/app/currencies";
 import { tableBarButtonClassName, tableBarFieldClassName } from "@/app/detail-tab-content";
 import { LabelWithError } from "@/app/dialog-shell";
+import { sortableNumber } from "@/app/inner-list-layout";
 import {
   focusLineField,
   LineEditRow,
@@ -503,14 +504,23 @@ function OrderItems({
   const [partQuery, setPartQuery] = useState("");
   const isOpen = isOrderOpen(form.stored);
   const labels = itemFieldLabels(copy, form);
-  const columns: LineColumn[] = [
-    { id: "part", label: copy.part },
-    { id: "supplierSku", label: labels.supplierSku, className: "w-44" },
-    { id: "quantity", label: labels.quantity, align: "right", className: "w-28" },
-    { id: "unitPrice", label: labels.unitPrice, align: "right", className: "w-36" },
-    { id: "taxRate", label: labels.taxRate, align: "right", className: "w-24" },
-    { id: "lineTotal", label: labels.lineTotal, align: "right", className: "w-36" },
-    { id: "notes", label: labels.notes, className: "w-56 2xl:w-[22%]" }
+  const textOf = (field: ItemField) => (line: ItemLine) => shownItemTexts(form, line)[field];
+  const numberOf = (field: ItemField) => (line: ItemLine) => sortableNumber(shownItemTexts(form, line)[field]);
+  const columns: LineColumn<ItemLine>[] = [
+    {
+      id: "part",
+      label: copy.part,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 260,
+      sortBy: (line) => line.part?.catalogNumber ?? line.text.description
+    },
+    { id: "supplierSku", label: labels.supplierSku, defaultWidth: 160, sortBy: textOf("supplierSku") },
+    { id: "quantity", label: labels.quantity, isAlwaysShown: true, align: "right", defaultWidth: 104, sortBy: numberOf("quantity") },
+    { id: "unitPrice", label: labels.unitPrice, align: "right", defaultWidth: 136, sortBy: numberOf("unitPrice") },
+    { id: "taxRate", label: labels.taxRate, align: "right", defaultWidth: 92, sortBy: numberOf("taxRate") },
+    { id: "lineTotal", label: labels.lineTotal, align: "right", defaultWidth: 136, sortBy: numberOf("lineTotal") },
+    { id: "notes", label: labels.notes, grows: true, defaultWidth: 180, sortBy: textOf("notes") }
   ];
 
   function add(part: Parameters<typeof addItem>[1]) {
@@ -550,14 +560,11 @@ function OrderItems({
           </>
         ) : null
       }
-      count={form.items.length}
       emptyText={copy.noItemsToEdit}
-      title={copy.items}
-    >
-      {form.items.map((line) => (
+      lines={form.items}
+      listKey="purchase-order-edit-items"
+      renderLine={(line) => (
         <ItemRow
-          key={line.key}
-          columnCount={columns.length}
           copy={copy}
           form={form}
           isOpen={isOpen}
@@ -566,15 +573,15 @@ function OrderItems({
           reasons={reasons(line.key)}
           onChange={onChange}
         />
-      ))}
-    </LineEditSection>
+      )}
+      title={copy.items}
+    />
   );
 }
 
 const PRICE_FIELDS: ItemField[] = ["quantity", "unitPrice", "lineTotal"];
 
 function ItemRow({
-  columnCount,
   copy,
   form,
   isOpen,
@@ -583,7 +590,6 @@ function ItemRow({
   reasons,
   onChange
 }: Omit<LinesProps, "reasons"> & {
-  columnCount: number;
   isOpen: boolean;
   labels: Record<ItemField, string>;
   line: ItemLine;
@@ -602,7 +608,6 @@ function ItemRow({
 
   return (
     <LineEditRow
-      columnCount={columnCount}
       isReadOnly={!isOpen}
       isRemoved={line.isRemoved}
       line={key}
@@ -611,39 +616,58 @@ function ItemRow({
       removeLabel={copy.removeItem}
       onKeep={() => onChange({ ...form, items: keepLine(form.items, key) }, key, [])}
       onRemove={() => onChange({ ...form, items: removeLine(form.items, key) }, key, [])}
-    >
-      {part ? (
-        <LinePartCell part={part} />
-      ) : (
-        <LineTextCell {...cell("description")} placeholder={isOpen ? copy.itemDescriptionPlaceholder : undefined}>
-          <span className="text-xs text-[var(--color-text-muted)]">{copy.nonInventoryItem}</span>
-        </LineTextCell>
-      )}
-      <LineTextCell {...cell("supplierSku")} />
-      <LineTextCell {...cell("quantity")} align="right" inputMode="decimal" />
-      <LineTextCell {...cell("unitPrice")} align="right" inputMode="decimal">
-        {isPriceKept && stored.priceEstimated ? (
-          <span className="text-xs text-[var(--color-warning)]" title={copy.priceEstimatedHelp}>
-            {copy.priceEstimated}
-          </span>
-        ) : null}
-      </LineTextCell>
-      <LineTextCell {...cell("taxRate")} align="right" inputMode="decimal" placeholder={form.text.taxRate.trim() || "0"} />
-      <LineTextCell {...cell("lineTotal")} align="right" inputMode="decimal" />
-      <LineTextCell {...cell("notes")} />
-    </LineEditRow>
+      cells={{
+        part: part ? (
+          <LinePartCell part={part} />
+        ) : (
+          <LineTextCell {...cell("description")} placeholder={isOpen ? copy.itemDescriptionPlaceholder : undefined}>
+            <span className="text-xs text-[var(--color-text-muted)]">{copy.nonInventoryItem}</span>
+          </LineTextCell>
+        ),
+        supplierSku: <LineTextCell {...cell("supplierSku")} />,
+        quantity: <LineTextCell {...cell("quantity")} align="right" inputMode="decimal" />,
+        unitPrice: (
+          <LineTextCell {...cell("unitPrice")} align="right" inputMode="decimal">
+            {isPriceKept && stored.priceEstimated ? (
+              <span className="text-xs text-[var(--color-warning)]" title={copy.priceEstimatedHelp}>
+                {copy.priceEstimated}
+              </span>
+            ) : null}
+          </LineTextCell>
+        ),
+        taxRate: (
+          <LineTextCell {...cell("taxRate")} align="right" inputMode="decimal" placeholder={form.text.taxRate.trim() || "0"} />
+        ),
+        lineTotal: <LineTextCell {...cell("lineTotal")} align="right" inputMode="decimal" />,
+        notes: <LineTextCell {...cell("notes")} />
+      }}
+    />
   );
 }
 
 function OrderCosts({ copy, form, reasons, onChange }: LinesProps) {
   const isOpen = isOrderOpen(form.stored);
   const labels = costFieldLabels(copy, form);
-  const columns: LineColumn[] = [
-    { id: "label", label: labels.label },
-    { id: "taxRate", label: labels.taxRate, align: "right", className: "w-24" },
-    { id: "currency", label: labels.currency, className: "w-28" },
-    { id: "rateDate", label: labels.rateDate, className: "w-56" },
-    { id: "amount", label: labels.amount, align: "right", className: "w-36" }
+  const textOf = (field: CostField) => (line: CostLine) => line.text[field];
+  const columns: LineColumn<CostLine>[] = [
+    { id: "label", label: labels.label, isAlwaysShown: true, grows: true, defaultWidth: 260, sortBy: textOf("label") },
+    {
+      id: "taxRate",
+      label: labels.taxRate,
+      align: "right",
+      defaultWidth: 92,
+      sortBy: (line) => sortableNumber(line.text.taxRate)
+    },
+    { id: "currency", label: labels.currency, defaultWidth: 112, sortBy: textOf("currency") },
+    { id: "rateDate", label: labels.rateDate, defaultWidth: 224 },
+    {
+      id: "amount",
+      label: labels.amount,
+      isAlwaysShown: true,
+      align: "right",
+      defaultWidth: 144,
+      sortBy: (line) => sortableNumber(line.text.amount)
+    }
   ];
 
   return (
@@ -665,14 +689,11 @@ function OrderCosts({ copy, form, reasons, onChange }: LinesProps) {
           </button>
         ) : null
       }
-      count={form.costs.length}
       emptyText={copy.additionalCostsEmpty}
-      title={copy.additionalCosts}
-    >
-      {form.costs.map((line) => (
+      lines={form.costs}
+      listKey="purchase-order-edit-costs"
+      renderLine={(line) => (
         <CostRow
-          key={line.key}
-          columnCount={columns.length}
           copy={copy}
           form={form}
           isOpen={isOpen}
@@ -681,13 +702,13 @@ function OrderCosts({ copy, form, reasons, onChange }: LinesProps) {
           reasons={reasons(line.key)}
           onChange={onChange}
         />
-      ))}
-    </LineEditSection>
+      )}
+      title={copy.additionalCosts}
+    />
   );
 }
 
 function CostRow({
-  columnCount,
   copy,
   form,
   isOpen,
@@ -696,7 +717,6 @@ function CostRow({
   reasons,
   onChange
 }: Omit<LinesProps, "reasons"> & {
-  columnCount: number;
   isOpen: boolean;
   labels: Record<CostField, string>;
   line: CostLine;
@@ -714,7 +734,6 @@ function CostRow({
 
   return (
     <LineEditRow
-      columnCount={columnCount}
       isReadOnly={!isOpen}
       isRemoved={line.isRemoved}
       line={key}
@@ -723,25 +742,29 @@ function CostRow({
       removeLabel={copy.removeCost}
       onKeep={() => onChange({ ...form, costs: keepLine(form.costs, key) }, key, [])}
       onRemove={() => onChange({ ...form, costs: removeLine(form.costs, key) }, key, [])}
-    >
-      <LineTextCell {...cell("label")} placeholder={isOpen ? copy.costLabelPlaceholder : undefined} />
-      <LineTextCell {...cell("taxRate")} align="right" inputMode="decimal" placeholder={form.text.taxRate.trim() || "0"} />
-      {/* The order's and the cost's own may be codes the list does not have. */}
-      <LineSelectCell
-        {...cell("currency")}
-        options={[...new Set([orderCurrency(form), text.currency, ...CURRENCIES.map(({ code }) => code)])]}
-      />
-      {isOpen && hasOwnRate(form, text.currency) ? (
-        <LineTextCell {...cell("rateDate")} type="date">
-          <span className="text-xs text-[var(--color-text-muted)]">
-            {keepsRate ? copy.costRateDayKept : copy.costRateDayToday}
-          </span>
-        </LineTextCell>
-      ) : (
-        <td />
-      )}
-      <LineTextCell {...cell("amount")} align="right" inputMode="decimal" />
-    </LineEditRow>
+      cells={{
+        label: <LineTextCell {...cell("label")} placeholder={isOpen ? copy.costLabelPlaceholder : undefined} />,
+        taxRate: (
+          <LineTextCell {...cell("taxRate")} align="right" inputMode="decimal" placeholder={form.text.taxRate.trim() || "0"} />
+        ),
+        // The order's and the cost's own may be codes the list does not have.
+        currency: (
+          <LineSelectCell
+            {...cell("currency")}
+            options={[...new Set([orderCurrency(form), text.currency, ...CURRENCIES.map(({ code }) => code)])]}
+          />
+        ),
+        rateDate:
+          isOpen && hasOwnRate(form, text.currency) ? (
+            <LineTextCell {...cell("rateDate")} type="date">
+              <span className="text-xs text-[var(--color-text-muted)]">
+                {keepsRate ? copy.costRateDayKept : copy.costRateDayToday}
+              </span>
+            </LineTextCell>
+          ) : null,
+        amount: <LineTextCell {...cell("amount")} align="right" inputMode="decimal" />
+      }}
+    />
   );
 }
 
@@ -749,10 +772,22 @@ function CostRow({
 function OrderParcels({ copy, form, reasons, onChange }: LinesProps) {
   const canChange = form.stored !== null && takesParcels(form.stored.status);
   const labels = parcelFieldLabels(copy);
-  const columns: LineColumn[] = [
-    { id: "carrier", label: labels.carrier, className: "w-60" },
-    { id: "trackingNumber", label: labels.trackingNumber, className: "w-80" },
-    { id: "trackingUrl", label: labels.trackingUrl }
+  const columns: LineColumn<ParcelLine>[] = [
+    {
+      id: "carrier",
+      label: labels.carrier,
+      isAlwaysShown: true,
+      defaultWidth: 240,
+      sortBy: (line) => parcelCarrierName(toParcelCarrier(line.text.carrier))
+    },
+    {
+      id: "trackingNumber",
+      label: labels.trackingNumber,
+      isAlwaysShown: true,
+      defaultWidth: 320,
+      sortBy: (line) => line.text.trackingNumber
+    },
+    { id: "trackingUrl", label: labels.trackingUrl, grows: true, defaultWidth: 240 }
   ];
 
   return (
@@ -774,14 +809,11 @@ function OrderParcels({ copy, form, reasons, onChange }: LinesProps) {
           </button>
         ) : null
       }
-      count={form.parcels.length}
       emptyText={copy.parcels.none}
-      title={copy.parcels.title}
-    >
-      {form.parcels.map((line) => (
+      lines={form.parcels}
+      listKey="purchase-order-edit-parcels"
+      renderLine={(line) => (
         <ParcelRow
-          key={line.key}
-          columnCount={columns.length}
           copy={copy}
           form={form}
           isOpen={canChange}
@@ -790,13 +822,13 @@ function OrderParcels({ copy, form, reasons, onChange }: LinesProps) {
           reasons={reasons(line.key)}
           onChange={onChange}
         />
-      ))}
-    </LineEditSection>
+      )}
+      title={copy.parcels.title}
+    />
   );
 }
 
 function ParcelRow({
-  columnCount,
   copy,
   form,
   isOpen,
@@ -805,7 +837,6 @@ function ParcelRow({
   reasons,
   onChange
 }: Omit<LinesProps, "reasons"> & {
-  columnCount: number;
   isOpen: boolean;
   labels: Record<ParcelField, string>;
   line: ParcelLine;
@@ -824,7 +855,6 @@ function ParcelRow({
 
   return (
     <LineEditRow
-      columnCount={columnCount}
       isReadOnly={!isOpen}
       isRemoved={line.isRemoved}
       line={key}
@@ -833,22 +863,26 @@ function ParcelRow({
       removeLabel={copy.parcels.remove}
       onKeep={() => onChange({ ...form, parcels: keepLine(form.parcels, key) }, key, [])}
       onRemove={() => onChange({ ...form, parcels: removeLine(form.parcels, key) }, key, [])}
-    >
-      <LineSelectCell
-        {...cell("carrier")}
-        options={PARCEL_CARRIERS.map((carrier) => ({ value: carrier, label: parcelCarrierName(carrier) }))}
-      />
-      <LineTextCell {...cell("trackingNumber")} />
-      {text.carrier === "OTHER" ? (
-        <LineTextCell {...cell("trackingUrl")} placeholder={isOpen ? copy.parcels.trackingLinkPlaceholder : undefined} />
-      ) : (
-        <LineInfoCell>
-          {link ? (
-            <ParcelLink noNumberLabel="" parcel={{ trackingNumber: copy.parcels.trackingPage, trackingUrl: link }} />
-          ) : null}
-        </LineInfoCell>
-      )}
-    </LineEditRow>
+      cells={{
+        carrier: (
+          <LineSelectCell
+            {...cell("carrier")}
+            options={PARCEL_CARRIERS.map((carrier) => ({ value: carrier, label: parcelCarrierName(carrier) }))}
+          />
+        ),
+        trackingNumber: <LineTextCell {...cell("trackingNumber")} />,
+        trackingUrl:
+          text.carrier === "OTHER" ? (
+            <LineTextCell {...cell("trackingUrl")} placeholder={isOpen ? copy.parcels.trackingLinkPlaceholder : undefined} />
+          ) : (
+            <LineInfoCell>
+              {link ? (
+                <ParcelLink noNumberLabel="" parcel={{ trackingNumber: copy.parcels.trackingPage, trackingUrl: link }} />
+              ) : null}
+            </LineInfoCell>
+          )
+      }}
+    />
   );
 }
 

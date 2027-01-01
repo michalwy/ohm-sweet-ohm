@@ -59,6 +59,8 @@ export function InnerListColumnsMenu({
   }
 
   function handleKeyDown(event: KeyboardEvent) {
+    // In a form, Enter in a box would send it.
+    if (open && event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
     if (!open || event.key !== "Escape") return;
     // The key is spent: the panel or the dialog around the list stays open.
     event.preventDefault();

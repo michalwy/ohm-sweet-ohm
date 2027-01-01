@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 import type { PartsListItem } from "@/server/parts/getParts";
 import { closeDialog, DialogBody, DialogFooter, DialogPrimaryButton, DialogSecondaryButton, DialogShell, openDialog } from "@/app/dialog-shell";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
+import { EmptyCell } from "@/app/list-table-cell";
 import { PartPickerListModal, type PartPickerCopy } from "@/app/part-picker-list-modal";
 
 export type MultiAddPartsCopy = PartPickerCopy & {
@@ -119,6 +122,59 @@ export function MultiAddPartsDialog({
   const existingPartIds = new Set(existingParts.keys());
   const pickerCopy: PartPickerCopy = { ...copy, title: copy.pickerTitle };
 
+  const columns: InnerListColumn<PartsListItem>[] = [
+    {
+      id: "part",
+      label: copy.part,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 180,
+      cellClassName: "font-medium",
+      sortBy: (part) => part.catalogNumber,
+      cell: (part) => {
+        const existingQty = existingParts.get(part.id);
+        return (
+          <>
+            {part.catalogNumber}
+            {existingQty !== undefined ? (
+              <span className="ml-2 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">
+                {copy.alreadyAdded} · {fmtQty(existingQty)}
+              </span>
+            ) : null}
+          </>
+        );
+      }
+    },
+    {
+      id: "description",
+      label: copy.description,
+      grows: true,
+      defaultWidth: 180,
+      cellClassName: "text-[var(--color-text-muted)]",
+      sortBy: (part) => part.description,
+      cell: (part) => part.description ?? <EmptyCell />
+    },
+    {
+      id: "quantity",
+      label: copy.quantity,
+      isAlwaysShown: true,
+      align: "right",
+      defaultWidth: 112,
+      sortBy: (part) => sortableNumber(quantities.get(part.id) ?? "1"),
+      cell: (part) => (
+        <input
+          aria-label={`${copy.quantity}: ${part.catalogNumber}`}
+          className="w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-right text-sm text-[var(--color-text-primary)] focus:border-[var(--color-action-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-action-primary)]"
+          type="number"
+          min="0.001"
+          step="any"
+          value={quantities.get(part.id) ?? "1"}
+          onChange={(e) => setQuantities((prev) => new Map(prev).set(part.id, e.target.value))}
+        />
+      )
+    }
+  ];
+
   return (
     <>
       {/*
@@ -156,46 +212,14 @@ export function MultiAddPartsDialog({
           }}
         >
           <DialogBody>
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg-subtle)]">
-                  <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">{copy.part}</th>
-                  <th className="w-28 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{copy.quantity}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selectedParts.map((part) => {
-                  const existingQty = existingParts.get(part.id);
-                  return (
-                    <tr key={part.id} className="border-b border-[var(--color-border)]">
-                      <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                        <span className="font-medium">{part.catalogNumber}</span>
-                        {part.description ? (
-                          <span className="ml-2 text-[var(--color-text-muted)]">{part.description}</span>
-                        ) : null}
-                        {existingQty !== undefined ? (
-                          <span className="ml-2 inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">
-                            {copy.alreadyAdded} · {fmtQty(existingQty)}
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="px-3 py-2">
-                        <input
-                          className="w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-right text-sm text-[var(--color-text-primary)] focus:border-[var(--color-action-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-action-primary)]"
-                          type="number"
-                          min="0.001"
-                          step="any"
-                          value={quantities.get(part.id) ?? "1"}
-                          onChange={(e) =>
-                            setQuantities((prev) => new Map(prev).set(part.id, e.target.value))
-                          }
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <InnerList
+              isTypedIn
+              columns={columns}
+              getRowKey={(part) => part.id}
+              label={copy.quantitiesTitle}
+              listKey={`${contextKey}-quantities`}
+              rows={selectedParts}
+            />
           </DialogBody>
           <DialogFooter className="items-center justify-between gap-3">
             <DialogSecondaryButton onClick={handleClose}>
