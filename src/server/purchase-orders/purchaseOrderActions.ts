@@ -49,6 +49,8 @@ import {
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 import { undoReturn } from "@/server/purchase-orders/purchaseOrderReturnUndo";
 import { returnItem, type ReturnItemInput } from "@/server/purchase-orders/purchaseOrderReturns";
+import { addReceivedToEquipment, undoAddReceivedToEquipment } from "@/server/purchase-orders/receivedToEquipment";
+import type { ReceivedEquipmentInput } from "@/server/purchase-orders/orderEquipment";
 import {
   assertDay,
   ExchangeRateUnavailableError,
@@ -611,6 +613,52 @@ export async function undoReturnForWorkspace(input: {
       orderId: input.orderId,
       returnId: input.returnId,
       undoneByUserId: context.user.id
+    });
+    return { ok: true, submittedAt: Date.now() };
+  } catch (error) {
+    return undoFailure(error);
+  }
+}
+
+/** Makes equipment records of an item's pieces that were received without one (#896). */
+export async function addReceivedToEquipmentForWorkspace(input: {
+  workspaceSlug: string;
+  orderId: string;
+  itemId: string;
+  equipment: ReceivedEquipmentInput;
+  locationId: string | null;
+  timeZone?: string | null;
+}): Promise<PurchaseOrderActionResult<null>> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    await addReceivedToEquipment({
+      ...input.equipment,
+      workspaceId: context.workspace.id,
+      orderId: input.orderId,
+      itemId: input.itemId,
+      userId: context.user.id,
+      locationId: input.locationId,
+      timeZone: input.timeZone
+    });
+    return success(null);
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/** Takes that back while nothing happened to the records (#896). */
+export async function undoAddReceivedToEquipmentForWorkspace(input: {
+  workspaceSlug: string;
+  orderId: string;
+  itemId: string;
+}): Promise<UndoActionResult> {
+  try {
+    const context = await getAuthorizedContext(input.workspaceSlug, "purchase-orders:write");
+    await undoAddReceivedToEquipment({
+      workspaceId: context.workspace.id,
+      orderId: input.orderId,
+      itemId: input.itemId,
+      userId: context.user.id
     });
     return { ok: true, submittedAt: Date.now() };
   } catch (error) {

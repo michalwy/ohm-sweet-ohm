@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { DateDisplay, useDateFormat } from "@/app/date-display";
 import { EquipmentLink } from "@/app/entity-links";
-import { orderEquipmentCopy } from "@/app/order-equipment-copy";
+import { describeTakenBack, orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { ReceiptDateDialog, type ReceiptDateCopy } from "@/app/purchase-order-receipt-date-dialog";
 import { UndoDialog, type UndoCopy } from "@/app/purchase-order-undo-dialog";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
@@ -69,11 +69,7 @@ export function PurchaseOrderReceipts({
   const piecesOf = (receipt: PurchaseOrderReceiptRecord) => equipment.filter(({ receiptId }) => receiptId === receipt.id);
   const describeUndo = (receipt: PurchaseOrderReceiptRecord) => [
     ...receipt.lines.map(describe),
-    ...piecesOf(receipt).map(({ equipmentName, isNew, quantity }) =>
-      (isNew ? orderEquipmentCopy.undo.deletes : orderEquipmentCopy.undo.takesOff)
-        .replace("{quantity}", String(quantity))
-        .replace("{name}", () => equipmentName)
-    )
+    ...describeTakenBack(piecesOf(receipt))
   ];
   const target = (line: PurchaseOrderReceiptRecord["lines"][number]) =>
     [

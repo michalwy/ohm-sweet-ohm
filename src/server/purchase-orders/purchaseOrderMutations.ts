@@ -148,6 +148,8 @@ export type PurchaseOrderEquipmentPieces = {
   quantity: number;
   /** The record was made for them; false: they were added to one that was there. */
   isNew: boolean;
+  /** They were received without a record and got it afterwards (#896). */
+  addedLater: boolean;
 };
 
 /** Received pieces of an item sent back to the supplier (#423). */
@@ -773,6 +775,7 @@ export async function getPurchaseOrderDetail(
             select: {
               quantity: true,
               equipmentBefore: true,
+              addedLater: true,
               receiptLine: { select: { receiptId: true } },
               equipment: { select: { id: true, name: true, serialNumber: true, state: true } }
             }
@@ -965,14 +968,15 @@ export async function getPurchaseOrderDetail(
       equipmentName: row.equipment && equipmentLabel(row.equipment)
     })),
     equipment: order.items.flatMap((item) =>
-      item.equipmentPieces.map(({ equipment, equipmentBefore, quantity, receiptLine }) => ({
+      item.equipmentPieces.map(({ addedLater, equipment, equipmentBefore, quantity, receiptLine }) => ({
         itemId: item.id,
         receiptId: receiptLine?.receiptId ?? null,
         equipmentId: equipment.id,
         equipmentName: equipmentLabel(equipment),
         state: equipment.state,
         quantity,
-        isNew: equipmentBefore === null
+        isNew: equipmentBefore === null,
+        addedLater
       }))
     ),
     parcels: order.parcels.map(parcelAsRead)
@@ -2532,7 +2536,6 @@ export async function receiveItems(input: {
     const equipment = await planReceivedEquipment(tx, {
       workspaceId: input.workspaceId,
       order: orderPricing,
-      day: receiptDay,
       items: receipts
         .filter(({ orderItem }) => orderItem.isEquipment)
         .map(({ orderItem, lots, locationId, equipment: details }) => ({
@@ -2544,9 +2547,10 @@ export async function receiveItems(input: {
             returnId,
             quantity: qty,
             covered,
-            gone
-          })),
-          getRate: () => getOrderedCost(orderItem).rate?.rate ?? null
+            gone,
+            day: receiptDay,
+            getRate: () => getOrderedCost(orderItem).rate?.rate ?? null
+          }))
         }))
     });
     await assertReceiptLocations(tx, {

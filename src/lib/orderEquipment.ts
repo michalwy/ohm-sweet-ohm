@@ -1,4 +1,5 @@
 import { isEquipmentGone, MAX_WARRANTY_MONTHS } from "@/lib/equipment";
+import { returnableQuantity } from "@/lib/purchaseOrderReturns";
 import type {
   PurchaseOrderEquipmentPieces,
   PurchaseOrderReturnRecord
@@ -131,3 +132,32 @@ export function getReturnableRecords({ equipment, returns }: OrderRecords, itemI
   }
   return [...records.values()].filter(({ quantity }) => quantity > 0);
 }
+
+/**
+ * How many received pieces of an item have no record and could get one (#896): all of an Other item's that were
+ * not returned, and what the release before received of an equipment line. 0 for a part, and where they are not whole.
+ */
+export function countPiecesWithoutRecord(
+  { equipment, returns }: OrderRecords,
+  item: {
+    id: string;
+    partId: string | null;
+    quantity: string;
+    receivedQuantity: string;
+    returnedQuantity: string;
+    goneQuantity: string;
+  }
+): number {
+  if (item.partId !== null || !Number.isInteger(Number(item.quantity))) return 0;
+  const inRecords = equipment.reduce((sum, row) => (row.itemId === item.id ? sum + row.quantity : sum), 0);
+  const returned = returns.reduce(
+    (sum, row) => (row.itemId === item.id && row.undoneAt === null && row.equipmentId ? sum + Number(row.quantity) : sum),
+    0
+  );
+  const pieces = Number(returnableQuantity(item)) - inRecords + returned;
+  return Number.isInteger(pieces) && pieces > 0 ? pieces : 0;
+}
+
+/** The records that {@link countPiecesWithoutRecord}'s pieces of an item went into afterwards. */
+export const getRecordsAddedLater = ({ equipment }: Pick<OrderRecords, "equipment">, itemId: string) =>
+  equipment.filter((row) => row.itemId === itemId && row.addedLater);

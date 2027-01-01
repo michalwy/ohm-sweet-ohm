@@ -110,6 +110,8 @@ export const operationUsage: Record<string, UsageCoverage> = {
   undo_purchase_order_receipt: "adjusts-counted",
   change_purchase_order_receipt_date: "adjusts-counted",
   undo_purchase_order_return: "adjusts-counted",
+  add_received_item_to_equipment: "adjusts-counted",
+  undo_add_received_item_to_equipment: "adjusts-counted",
   revert_purchase_order_to_draft: "adjusts-counted",
   close_purchase_order: "adjusts-counted",
   cancel_purchase_order: "adjusts-counted",

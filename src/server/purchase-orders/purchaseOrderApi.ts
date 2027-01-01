@@ -37,10 +37,12 @@ import { changeReceiptDate } from "@/server/purchase-orders/purchaseOrderReceipt
 import { undoReceipt } from "@/server/purchase-orders/purchaseOrderReceipts";
 import { undoReturn } from "@/server/purchase-orders/purchaseOrderReturnUndo";
 import { returnItem } from "@/server/purchase-orders/purchaseOrderReturns";
+import { addReceivedToEquipment, undoAddReceivedToEquipment } from "@/server/purchase-orders/receivedToEquipment";
 import {
   addAdditionalCostOperation,
   addPurchaseOrderItemOperation,
   addPurchaseOrderItemsOperation,
+  addReceivedItemToEquipmentOperation,
   createPurchaseOrderOperation,
   deleteAdditionalCostOperation,
   deletePurchaseOrderOperation,
@@ -62,6 +64,7 @@ import {
   updateAdditionalCostOperation,
   changePurchaseOrderReceiptDateOperation,
   undoPurchaseOrderReceiptOperation,
+  undoAddReceivedItemToEquipmentOperation,
   undoPurchaseOrderReturnOperation,
   updatePurchaseOrderItemOperation,
   updatePurchaseOrderOperation
@@ -426,6 +429,29 @@ export const undoPurchaseOrderReturnImplementation = implementOperation(
   undoPurchaseOrderReturnOperation,
   async (actor, input) => {
     await undoReturn({ ...input, workspaceId: actor.workspace.id, undoneByUserId: actor.user.id });
+
+    return readPurchaseOrder(actor, input.orderId);
+  }
+);
+
+export const addReceivedItemToEquipmentImplementation = implementOperation(
+  addReceivedItemToEquipmentOperation,
+  async (actor, input) => {
+    await addReceivedToEquipment({
+      ...input,
+      locationId: input.locationId ?? null,
+      workspaceId: actor.workspace.id,
+      userId: actor.user.id
+    });
+
+    return readPurchaseOrder(actor, input.orderId);
+  }
+);
+
+export const undoAddReceivedItemToEquipmentImplementation = implementOperation(
+  undoAddReceivedItemToEquipmentOperation,
+  async (actor, input) => {
+    await undoAddReceivedToEquipment({ ...input, workspaceId: actor.workspace.id, userId: actor.user.id });
 
     return readPurchaseOrder(actor, input.orderId);
   }

@@ -38,6 +38,11 @@ export type UndoRefusalDetails = {
  * - `return-cannot-be-undone`: it was recorded before #748, or the part's stock no longer follows from
  *   its movements.
  *
+ * Taking back what was added to equipment after it had been received (#896, ADR 0056):
+ *
+ * - `added-equipment-changed`: the state or the quantity of a record it made or added to changed since.
+ * - `equipment-received-since`: more of the line was received as equipment since; that delivery is undone first.
+ *
  * Removing an additional cost that was added after a receipt (#714, ADR 0015):
  *
  * - `cost-followed-by-receipt`: more of the order was received since; that delivery is undone first.
@@ -59,6 +64,8 @@ export class UndoRefusedError extends Error {
       | "return-pieces-used"
       | "return-equipment-changed"
       | "return-cannot-be-undone"
+      | "added-equipment-changed"
+      | "equipment-received-since"
       | "cost-followed-by-receipt"
       | "cost-pieces-used"
       | "cost-cannot-be-removed",
