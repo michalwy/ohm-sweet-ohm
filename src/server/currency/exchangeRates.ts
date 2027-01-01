@@ -64,7 +64,9 @@ export function calendarDay(date: Date, timeZone?: string | null): string {
 
 /** A real calendar day written `YYYY-MM-DD` (`invalid-date` otherwise). */
 export function assertDay(day: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || dayToDate(day).toISOString().slice(0, 10) !== day) {
+  // A thirteenth month makes no date at all, a thirtieth of February one of March.
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(day) ? dayToDate(day) : null;
+  if (!date || Number.isNaN(date.getTime()) || dateToDay(date) !== day) {
     throw new Error("invalid-date");
   }
 }

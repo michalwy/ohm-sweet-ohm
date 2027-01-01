@@ -474,12 +474,110 @@ model StorageLocation {
   buildAllocationSources BuildLineAllocation[]       @relation("BuildAllocationSourceLocation")
   buildDesignatorSources BuildDesignatorAssignment[] @relation("BuildDesignatorSourceLocation")
   buildOutputs           Build[]                     @relation("BuildOutputLocation")
+  equipment              Equipment[]
+  equipmentMovedFrom     EquipmentHistoryEntry[]     @relation("EquipmentHistoryFromLocation")
+  equipmentMovedTo       EquipmentHistoryEntry[]     @relation("EquipmentHistoryToLocation")
 
   @@unique([workspaceId, parentId, normalizedName])
   @@index([workspaceId, parentId])
   @@index([workspaceId, isArchived])
   @@index([workspaceId, isAssignable])
   @@index([workspaceId, name])
+}
+
+/// What became of a tool (#893, ADR 0056). The last three are gone from the workshop: such a record holds
+/// no location and is left out of a list unless asked for. RETURNED is set by a return on a purchase
+/// order only.
+enum EquipmentState {
+  WORKING
+  BROKEN
+  IN_REPAIR
+  LENT
+  SOLD
+  RETIRED
+  RETURNED
+}
+
+/// A tool of the workshop, or several alike accessories kept as one record with a quantity (#893,
+/// ADR 0056). Not a part: it has no stock, no average cost and no place in a BOM or a build.
+///
+/// The organizations and the location are SET NULL so that the release before this table can still delete a
+/// workspace's rows; while it runs, the app itself refuses to delete any that equipment names.
+model Equipment {
+  id                  String         @id @default(cuid())
+  workspaceId         String
+  name                String
+  manufacturerId      String?
+  model               String?
+  /// Free text, suggested from those used before; not a part category.
+  category            String?
+  serialNumber        String?
+  /// Whole pieces, at least 1; one state for all of them.
+  quantity            Int            @default(1)
+  state               EquipmentState @default(WORKING)
+  locationId          String?
+  /// Set exactly while it is LENT.
+  lentTo              String?
+  lentUntil           DateTime?      @db.Date
+  /// The last day of the warranty; null when unknown.
+  warrantyEndsOn      DateTime?      @db.Date
+  manualUrl           String?
+  notes               String?
+  /// The purchase, typed by hand.
+  supplierId          String?
+  purchasedOn         DateTime?      @db.Date
+  /// For one piece, as typed; with a currency exactly when there is a price.
+  purchasePrice       Decimal?       @db.Decimal(65, 4)
+  purchaseCurrency    String?
+  purchaseOrderNumber String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  workspace    Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  manufacturer Organization?           @relation("EquipmentManufacturer", fields: [manufacturerId], references: [id], onDelete: SetNull)
+  supplier     Organization?           @relation("EquipmentSupplier", fields: [supplierId], references: [id], onDelete: SetNull)
+  location     StorageLocation?        @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  history      EquipmentHistoryEntry[]
+
+  @@index([workspaceId, name])
+  @@index([workspaceId, state])
+  @@index([workspaceId, warrantyEndsOn])
+  @@index([manufacturerId])
+  @@index([supplierId])
+  @@index([locationId])
+}
+
+/// One change of a record's state, location or quantity (#893). What did not change is null on both sides;
+/// the first entry has only the new side.
+model EquipmentHistoryEntry {
+  id              String          @id @default(cuid())
+  workspaceId     String
+  equipmentId     String
+  fromState       EquipmentState?
+  toState         EquipmentState?
+  fromLocationId  String?
+  toLocationId    String?
+  fromQuantity    Int?
+  toQuantity      Int?
+  /// To whom and until when, on an entry that lends it.
+  lentTo          String?
+  lentUntil       DateTime?       @db.Date
+  note            String?
+  /// The day it happened, where one was given; null: the day it was entered, `createdAt`.
+  occurredOn      DateTime?       @db.Date
+  createdByUserId String?
+  createdAt       DateTime        @default(now())
+
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  equipment     Equipment        @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+  fromLocation  StorageLocation? @relation("EquipmentHistoryFromLocation", fields: [fromLocationId], references: [id], onDelete: SetNull)
+  toLocation    StorageLocation? @relation("EquipmentHistoryToLocation", fields: [toLocationId], references: [id], onDelete: SetNull)
+  createdByUser User?            @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([equipmentId, createdAt])
+  @@index([fromLocationId])
+  @@index([toLocationId])
 }
 
 enum InventoryEntryType {
@@ -707,6 +805,8 @@ model Organization {
   purchaseOrders                   PurchaseOrder[]                   @relation("PurchaseOrderSupplier")
   supplierManufacturerMappingStats SupplierManufacturerMappingStat[]
   partPrices                       PartSupplierPrice[]
+  equipmentManufactured            Equipment[]                       @relation("EquipmentManufacturer")
+  equipmentSupplied                Equipment[]                       @relation("EquipmentSupplier")
 
   @@unique([workspaceId, normalizedName])
   @@index([workspaceId, name])
@@ -902,6 +1002,7 @@ model User {
   purchaseOrderReceiptsCreated PurchaseOrderReceipt[]  @relation("PurchaseOrderReceiptCreatedBy")
   purchaseOrderReceiptsUndone  PurchaseOrderReceipt[]  @relation("PurchaseOrderReceiptUndoneBy")
   buildsCreated                Build[]
+  equipmentChanges             EquipmentHistoryEntry[]
   apiTokens                    ApiToken[]
   oauthGrants                  OAuthGrant[]
   feedbackReports              FeedbackReport[]
@@ -1066,6 +1167,8 @@ model Workspace {
   attributes                       Attribute[]
   units                            Unit[]
   storageLocations                 StorageLocation[]
+  equipment                        Equipment[]
+  equipmentHistory                 EquipmentHistoryEntry[]
   inventoryEntries                 InventoryEntry[]
   partLocationStock                PartLocationStock[]
   partConditionCosts               PartConditionCost[]

@@ -1,0 +1,525 @@
+import "server-only";
+
+import { Prisma } from "@/generated/prisma/client";
+import { addMonthsToDay, GONE_EQUIPMENT_STATES, isEquipmentGone, type EquipmentState } from "@/lib/equipment";
+import { getLocationSubtreeIds } from "@/lib/locationTree";
+import { readWebLink } from "@/lib/webLink";
+import { assertDay, calendarDay, dayToDate } from "@/server/currency/exchangeRates";
+import { readWorkspace, workspaceDb } from "@/server/db/prisma";
+import { assertMovementLocations } from "@/server/inventory/entryMutations";
+import { buildStorageLocationPaths, getStorageLocations } from "@/server/inventory/locationMutations";
+import { parseDecimalInput } from "@/server/numbers";
+import { ensureOrganizationWithRole, ORGANIZATION_ROLE_MANUFACTURER } from "@/server/organizations/organizations";
+import { decodeListCursor, encodeListCursor, getListPageSize, type ListPage } from "@/server/pagination";
+
+/**
+ * Workshop equipment (#893, ADR 0056): its records and the history of their state, location and quantity.
+ * Permissions are the callers' (`executeOperation`).
+ *
+ * A change locks the record's row first and a location's second, so two changes of one record follow each
+ * other. Its location is locked as a stock movement locks it (`assertMovementLocations`), so archiving or
+ * deleting one (`locationMutations.ts`) and moving equipment into it never both succeed.
+ */
+
+const equipmentSelect = {
+  id: true,
+  name: true,
+  manufacturerId: true,
+  manufacturer: { select: { name: true } },
+  model: true,
+  category: true,
+  serialNumber: true,
+  quantity: true,
+  state: true,
+  lentTo: true,
+  lentUntil: true,
+  locationId: true,
+  warrantyEndsOn: true,
+  manualUrl: true,
+  notes: true,
+  supplierId: true,
+  supplier: { select: { name: true } },
+  purchasedOn: true,
+  purchasePrice: true,
+  purchaseCurrency: true,
+  purchaseOrderNumber: true,
+  createdAt: true,
+  updatedAt: true
+} satisfies Prisma.EquipmentSelect;
+
+type EquipmentRow = Prisma.EquipmentGetPayload<{ select: typeof equipmentSelect }>;
+export type EquipmentRecord = ReturnType<typeof toRecord>;
+
+const toDay = (date: Date | null) => date?.toISOString().slice(0, 10) ?? null;
+const toDate = (day: string | null) => (day ? readDay(day) : null);
+
+function readDay(day: string) {
+  assertDay(day);
+  return dayToDate(day);
+}
+
+/** What an optional text field keeps: trimmed, null when nothing is left; undefined when it was not sent. */
+const readText = (typed: string | null | undefined) => (typed === undefined ? undefined : typed?.trim() || null);
+/** One line, as names are kept: repeated spaces become one. */
+const readLine = (typed: string | null | undefined) => readText(typed?.replace(/\s+/g, " ") ?? typed);
+
+function toRecord(row: EquipmentRow, paths: Map<string, string>) {
+  const { manufacturer, supplier, supplierId, purchasedOn, purchasePrice, purchaseCurrency, purchaseOrderNumber, ...own } =
+    row;
+  const purchase = {
+    supplierId,
+    supplierName: supplier?.name ?? null,
+    purchasedOn: toDay(purchasedOn),
+    price: purchasePrice?.toString() ?? null,
+    currency: purchaseCurrency,
+    orderNumber: purchaseOrderNumber
+  };
+
+  return {
+    ...own,
+    manufacturerName: manufacturer?.name ?? null,
+    lentUntil: toDay(row.lentUntil),
+    locationPath: pathOf(paths, row.locationId),
+    warrantyEndsOn: toDay(row.warrantyEndsOn),
+    purchase: Object.values(purchase).some((value) => value !== null) ? purchase : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString()
+  };
+}
+
+const pathOf = (paths: Map<string, string>, locationId: string | null) =>
+  locationId ? (paths.get(locationId) ?? null) : null;
+
+export type EquipmentFilters = {
+  searchQuery?: string | null;
+  states?: EquipmentState[];
+  category?: string | null;
+  locationId?: string | null;
+  includeSublocations?: boolean;
+  warrantyEndsBefore?: string | null;
+};
+
+type NameCursor = { name: string; id: string };
+
+export async function listEquipment(
+  input: EquipmentFilters & {
+    workspaceId: string;
+    cursor?: string | null;
+    pageSize?: number | null;
+    sortDir?: "asc" | "desc";
+  }
+): Promise<ListPage<EquipmentRecord>> {
+  const { workspaceId, sortDir = "asc" } = input;
+  const limit = getListPageSize(input.pageSize);
+  const after = decodeListCursor<NameCursor>(input.cursor);
+  const beyond = sortDir === "asc" ? "gt" : "lt";
+
+  return readWorkspace(workspaceId, async (db) => {
+    const locations = await getStorageLocations(workspaceId, db);
+    const where = { AND: [{ workspaceId }, ...filterClauses(input, locations)] };
+    const totalCount = await db.equipment.count({ where: { workspaceId } });
+    const filteredCount = await db.equipment.count({ where });
+    const rows = await db.equipment.findMany({
+      where: after
+        ? { AND: [where, { OR: [{ name: { [beyond]: after.name } }, { name: after.name, id: { [beyond]: after.id } }] }] }
+        : where,
+      orderBy: [{ name: sortDir }, { id: sortDir }],
+      take: limit + 1,
+      select: equipmentSelect
+    });
+
+    const paths = buildStorageLocationPaths(locations);
+    const items = rows.slice(0, limit).map((row) => toRecord(row, paths));
+    const last = items.at(-1);
+    return {
+      items,
+      nextCursor: rows.length > limit && last ? encodeListCursor<NameCursor>({ name: last.name, id: last.id }) : null,
+      totalCount,
+      filteredCount
+    };
+  });
+}
+
+function filterClauses(
+  input: EquipmentFilters,
+  locations: Array<{ id: string; parentId: string | null }>
+): Prisma.EquipmentWhereInput[] {
+  const clauses: Prisma.EquipmentWhereInput[] = [
+    input.states ? { state: { in: input.states } } : { state: { notIn: [...GONE_EQUIPMENT_STATES] } }
+  ];
+  const text = input.searchQuery?.trim();
+  if (text) {
+    const contains = { contains: text, mode: "insensitive" as const };
+    clauses.push({
+      OR: [
+        { name: contains },
+        { manufacturer: { name: contains } },
+        { model: contains },
+        { serialNumber: contains },
+        { category: contains },
+        { notes: contains }
+      ]
+    });
+  }
+  const category = readLine(input.category);
+  if (category) {
+    // Compared as a pattern (ILIKE), in which these three would stand for other characters.
+    clauses.push({ category: { equals: category.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" } });
+  }
+  if (input.locationId) {
+    if (!locations.some(({ id }) => id === input.locationId)) throw new Error("location-not-found");
+    clauses.push({
+      locationId: {
+        in: input.includeSublocations ? getLocationSubtreeIds(locations, input.locationId) : [input.locationId]
+      }
+    });
+  }
+  if (input.warrantyEndsBefore) {
+    clauses.push({ warrantyEndsOn: { lt: readDay(input.warrantyEndsBefore) } });
+  }
+  return clauses;
+}
+
+/** One record as the operations return it. */
+export async function getEquipment(input: { workspaceId: string; id: string }): Promise<EquipmentRecord> {
+  return readWorkspace(input.workspaceId, async (db) => {
+    const row = await db.equipment.findFirst({ where: input, select: equipmentSelect });
+    if (!row) throw new Error("equipment-not-found");
+
+    return toRecord(row, buildStorageLocationPaths(await getStorageLocations(input.workspaceId, db)));
+  });
+}
+
+/** One record with its whole history, newest first: by the day it happened, then by when it was entered. */
+export async function getEquipmentWithHistory(input: { workspaceId: string; id: string }) {
+  return readWorkspace(input.workspaceId, async (db) => {
+    const row = await db.equipment.findFirst({
+      where: input,
+      select: {
+        ...equipmentSelect,
+        history: {
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          include: { createdByUser: { select: { name: true } } }
+        }
+      }
+    });
+    if (!row) throw new Error("equipment-not-found");
+
+    const { history, ...equipment } = row;
+    const paths = buildStorageLocationPaths(await getStorageLocations(input.workspaceId, db));
+    const entries = history.map((entry) => ({
+      id: entry.id,
+      happenedOn: toDay(entry.occurredOn),
+      recordedAt: entry.createdAt.toISOString(),
+      authorName: entry.createdByUser?.name ?? null,
+      fromState: entry.fromState,
+      toState: entry.toState,
+      lentTo: entry.lentTo,
+      lentUntil: toDay(entry.lentUntil),
+      fromLocationId: entry.fromLocationId,
+      fromLocationPath: pathOf(paths, entry.fromLocationId),
+      toLocationId: entry.toLocationId,
+      toLocationPath: pathOf(paths, entry.toLocationId),
+      fromQuantity: entry.fromQuantity,
+      toQuantity: entry.toQuantity,
+      note: entry.note
+    }));
+    const dayOf = (entry: (typeof entries)[number]) => entry.happenedOn ?? entry.recordedAt.slice(0, 10);
+
+    return {
+      equipment: toRecord(equipment, paths),
+      // Sorting is stable: entries of one day stay in the order they were entered.
+      history: entries.sort((a, b) => dayOf(b).localeCompare(dayOf(a)))
+    };
+  });
+}
+
+type PurchaseInput = {
+  supplierId?: string | null;
+  purchasedOn?: string | null;
+  price?: string | null;
+  currency?: string | null;
+  orderNumber?: string | null;
+};
+
+/** What create and update share: a field that is undefined was not sent. */
+export type EquipmentFields = {
+  manufacturerName?: string | null;
+  model?: string | null;
+  category?: string | null;
+  serialNumber?: string | null;
+  quantity?: number;
+  locationId?: string | null;
+  warrantyEndsOn?: string | null;
+  warrantyMonths?: number;
+  manualUrl?: string | null;
+  notes?: string | null;
+  purchase?: PurchaseInput | null;
+};
+
+type StoredPurchase = Pick<
+  EquipmentRow,
+  "supplierId" | "purchasedOn" | "purchasePrice" | "purchaseCurrency" | "purchaseOrderNumber"
+>;
+
+const NO_PURCHASE: StoredPurchase = {
+  supplierId: null,
+  purchasedOn: null,
+  purchasePrice: null,
+  purchaseCurrency: null,
+  purchaseOrderNumber: null
+};
+
+function readPurchase(sent: PurchaseInput | null | undefined, stored: StoredPurchase): StoredPurchase {
+  if (sent === null) return NO_PURCHASE;
+
+  const { supplierId, purchasedOn, purchasePrice, purchaseCurrency, purchaseOrderNumber } = stored;
+  const purchase = { supplierId, purchasedOn, purchasePrice, purchaseCurrency, purchaseOrderNumber };
+  if (!sent) return purchase;
+  if (sent.supplierId !== undefined) purchase.supplierId = readText(sent.supplierId) ?? null;
+  if (sent.purchasedOn !== undefined) purchase.purchasedOn = toDate(sent.purchasedOn);
+  if (sent.orderNumber !== undefined) purchase.purchaseOrderNumber = readLine(sent.orderNumber) ?? null;
+  if (sent.currency !== undefined) purchase.purchaseCurrency = sent.currency;
+  if (sent.price !== undefined) {
+    const price = readText(sent.price);
+    purchase.purchasePrice = price ? parseDecimalInput(price, "invalid-purchase-price", 4) : null;
+    if (purchase.purchasePrice?.isNegative()) throw new Error("invalid-purchase-price");
+  }
+  if (purchase.purchasePrice && !purchase.purchaseCurrency) throw new Error("purchase-currency-required");
+  if (purchase.purchaseCurrency && !purchase.purchasePrice) throw new Error("purchase-price-required");
+  return purchase;
+}
+
+/** The fields without a history, as they are to be stored beside `stored`; the manufacturer is by its name. */
+function readDetails(sent: EquipmentFields & { name?: string }, stored: StoredPurchase) {
+  const name = readLine(sent.name);
+  if (name === null) throw new Error("equipment-name-required");
+  const manualLink = readText(sent.manualUrl);
+  const manualUrl = manualLink ? readWebLink(manualLink) : manualLink;
+  if (manualLink && !manualUrl) throw new Error("invalid-manual-url");
+
+  const purchase = readPurchase(sent.purchase, stored);
+
+  return {
+    name,
+    model: readLine(sent.model),
+    category: readLine(sent.category),
+    serialNumber: readLine(sent.serialNumber),
+    notes: readText(sent.notes),
+    manualUrl,
+    warrantyEndsOn: readWarranty(sent, purchase.purchasedOn),
+    ...purchase
+  };
+}
+
+/** Only the end is kept: a date typed later for the purchase does not move it. */
+function readWarranty(sent: EquipmentFields, purchasedOn: Date | null): Date | null | undefined {
+  if (sent.warrantyMonths === undefined) {
+    return sent.warrantyEndsOn === undefined ? undefined : toDate(sent.warrantyEndsOn);
+  }
+  if (sent.warrantyEndsOn) throw new Error("invalid-warranty");
+  const from = toDay(purchasedOn);
+  if (!from) throw new Error("purchase-date-required");
+  return dayToDate(addMonthsToDay(from, sent.warrantyMonths));
+}
+
+/** The manufacturer's id for a name: undefined when it was not sent, null when it is cleared. */
+async function findManufacturer(workspaceId: string, typed: string | null | undefined) {
+  const name = readLine(typed);
+  if (!name) return name;
+  return (await ensureOrganizationWithRole({ workspaceId, name, role: ORGANIZATION_ROLE_MANUFACTURER })).id;
+}
+
+/**
+ * The organizations a record is about to name, held so that none is deleted before the change commits
+ * (`deleteOrganizationForWorkspace` locks the row and then counts the equipment).
+ */
+async function assertOrganizations(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  { manufacturerId, supplierId }: { manufacturerId?: string | null; supplierId?: string | null }
+) {
+  const ids = [...new Set([manufacturerId, supplierId].filter((id) => id != null))];
+  if (ids.length === 0) return;
+
+  const found = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "Organization"
+    WHERE "workspaceId" = ${workspaceId} AND NOT "isInternal" AND id IN (${Prisma.join(ids)})
+    ORDER BY id
+    FOR SHARE
+  `;
+  const has = (id: string | null | undefined) => id == null || found.some((organization) => organization.id === id);
+  if (!has(supplierId)) throw new Error("supplier-not-found");
+  if (!has(manufacturerId)) throw new Error("manufacturer-not-found");
+}
+
+export async function createEquipment(
+  input: EquipmentFields & { workspaceId: string; userId: string; name: string }
+): Promise<{ id: string }> {
+  const { workspaceId } = input;
+  const details = readDetails(input, NO_PURCHASE);
+  const locationId = readText(input.locationId) ?? null;
+  const quantity = input.quantity ?? 1;
+  const manufacturerId = await findManufacturer(workspaceId, input.manufacturerName);
+
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
+    await assertOrganizations(tx, workspaceId, { manufacturerId, supplierId: details.supplierId });
+    await assertMovementLocations(tx, { workspaceId, locationIds: locationId ? [locationId] : [] });
+
+    return tx.equipment.create({
+      data: {
+        ...details,
+        name: details.name!,
+        workspaceId,
+        manufacturerId,
+        quantity,
+        locationId,
+        history: {
+          create: {
+            workspaceId,
+            toState: "WORKING",
+            toLocationId: locationId,
+            toQuantity: quantity,
+            createdByUserId: input.userId
+          }
+        }
+      },
+      select: { id: true }
+    });
+  });
+}
+
+/** The record as it is now, held until the change of it commits. */
+async function lockEquipment(tx: Prisma.TransactionClient, input: { workspaceId: string; id: string }) {
+  const { id, workspaceId } = input;
+  await tx.$queryRaw`
+    SELECT id FROM "Equipment" WHERE id = ${id} AND "workspaceId" = ${workspaceId} FOR UPDATE
+  `;
+  const current = await tx.equipment.findFirst({ where: { id, workspaceId }, select: equipmentSelect });
+  if (!current) throw new Error("equipment-not-found");
+  return current;
+}
+
+export async function updateEquipment(
+  input: EquipmentFields & {
+    workspaceId: string;
+    userId: string;
+    id: string;
+    name?: string;
+    changeNote?: string | null;
+  }
+): Promise<void> {
+  const { workspaceId, id } = input;
+  const note = readText(input.changeNote) ?? null;
+  // Checked before the manufacturer may be created, so that a change that is refused leaves nothing behind.
+  await assertUpdatable(input);
+  const manufacturerId = await findManufacturer(workspaceId, input.manufacturerName);
+
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
+    const current = await lockEquipment(tx, input);
+    const details = readDetails(input, current);
+    const locationId = readText(input.locationId) ?? (input.locationId === undefined ? current.locationId : null);
+    const quantity = input.quantity ?? current.quantity;
+    const moves = locationId !== current.locationId;
+    const counts = quantity !== current.quantity;
+
+    if (note && !moves && !counts) throw new Error("note-without-change");
+    if (moves && locationId) {
+      if (isEquipmentGone(current.state)) throw new Error("equipment-is-gone");
+      await assertMovementLocations(tx, { workspaceId, locationIds: [locationId] });
+    }
+    await assertOrganizations(tx, workspaceId, {
+      manufacturerId,
+      supplierId: details.supplierId === current.supplierId ? null : details.supplierId
+    });
+
+    await tx.equipment.update({ where: { id }, data: { ...details, manufacturerId, quantity, locationId } });
+    if (moves || counts) {
+      await tx.equipmentHistoryEntry.create({
+        data: {
+          workspaceId,
+          equipmentId: id,
+          ...(moves && { fromLocationId: current.locationId, toLocationId: locationId }),
+          ...(counts && { fromQuantity: current.quantity, toQuantity: quantity }),
+          note,
+          createdByUserId: input.userId
+        }
+      });
+    }
+  });
+}
+
+async function assertUpdatable(input: EquipmentFields & { workspaceId: string; id: string; name?: string }) {
+  const { workspaceId, id } = input;
+  const stored = await workspaceDb(workspaceId).equipment.findFirst({
+    where: { id, workspaceId },
+    select: equipmentSelect
+  });
+  if (!stored) throw new Error("equipment-not-found");
+  readDetails(input, stored);
+}
+
+const HALF_DAY_MS = 12 * 60 * 60 * 1000;
+const FOURTEEN_HOURS_MS = 14 * 60 * 60 * 1000;
+
+export async function changeEquipmentState(input: {
+  workspaceId: string;
+  userId: string;
+  id: string;
+  state: Exclude<EquipmentState, "RETURNED">;
+  lentTo?: string | null;
+  lentUntil?: string | null;
+  happenedOn?: string | null;
+  changeNote?: string | null;
+}): Promise<void> {
+  const { workspaceId, id, state } = input;
+  const lentTo = readLine(input.lentTo) ?? null;
+  const lentUntil = input.lentUntil ?? null;
+  const happenedOn = input.happenedOn ?? null;
+  const [lentUntilDate, occurredOn] = [toDate(lentUntil), toDate(happenedOn)];
+  // The caller's own day is not known here: it is at most fourteen hours ahead of UTC and twelve behind.
+  const now = Date.now();
+  if (happenedOn && happenedOn > calendarDay(new Date(now + FOURTEEN_HOURS_MS))) {
+    throw new Error("invalid-date-in-future");
+  }
+  if (state === "LENT") {
+    if (!lentTo) throw new Error("lent-to-required");
+    if (lentUntil && lentUntil < (happenedOn ?? calendarDay(new Date(now - HALF_DAY_MS)))) {
+      throw new Error("invalid-lent-until");
+    }
+  } else if (lentTo || lentUntil) {
+    throw new Error("invalid-lent-details");
+  }
+
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
+    const current = await lockEquipment(tx, input);
+    if (current.state === "RETURNED") throw new Error("equipment-returned");
+    const lendsAnew = state === "LENT" && (lentTo !== current.lentTo || lentUntil !== toDay(current.lentUntil));
+    if (state === current.state && !lendsAnew) throw new Error("equipment-already-in-state");
+
+    const leaves = isEquipmentGone(state) && current.locationId !== null;
+    const lent = { lentTo, lentUntil: lentUntilDate };
+    await tx.equipment.update({
+      where: { id },
+      data: { state, ...lent, ...(leaves && { locationId: null }) }
+    });
+    await tx.equipmentHistoryEntry.create({
+      data: {
+        workspaceId,
+        equipmentId: id,
+        fromState: current.state,
+        toState: state,
+        ...lent,
+        ...(leaves && { fromLocationId: current.locationId }),
+        note: readText(input.changeNote) ?? null,
+        occurredOn,
+        createdByUserId: input.userId
+      }
+    });
+  });
+}
+
+export async function deleteEquipment({ workspaceId, id }: { workspaceId: string; id: string }): Promise<void> {
+  const { count } = await workspaceDb(workspaceId).equipment.deleteMany({ where: { id, workspaceId } });
+  if (count === 0) throw new Error("equipment-not-found");
+}

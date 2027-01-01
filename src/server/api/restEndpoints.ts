@@ -46,6 +46,14 @@ import {
   updateDesignRevisionOperation
 } from "@/server/designs/designOperations";
 import {
+  changeEquipmentStateOperation,
+  createEquipmentOperation,
+  deleteEquipmentOperation,
+  getEquipmentOperation,
+  listEquipmentOperation,
+  updateEquipmentOperation
+} from "@/server/equipment/equipmentOperations";
+import {
   deleteSupplierMatchingsOperation,
   getSupplierIntegrationsOperation,
   getSupplierMatchingSuggestionsOperation,
@@ -271,6 +279,13 @@ export const restEndpoints: RestEndpoint[] = [
     tag: "Organizations",
     operation: deleteOrganizationOperation
   },
+  // Workshop equipment (#893)
+  { method: "get", path: "/equipment", summary: "List equipment", tag: "Equipment", operation: listEquipmentOperation },
+  { method: "post", path: "/equipment", summary: "Record equipment", tag: "Equipment", operation: createEquipmentOperation },
+  { method: "get", path: "/equipment/{id}", summary: "Get an equipment record with its history", tag: "Equipment", operation: getEquipmentOperation },
+  { method: "patch", path: "/equipment/{id}", summary: "Update an equipment record", tag: "Equipment", operation: updateEquipmentOperation },
+  { method: "delete", path: "/equipment/{id}", summary: "Delete an equipment record", tag: "Equipment", operation: deleteEquipmentOperation },
+  { method: "post", path: "/equipment/{id}/state", summary: "Change the state of equipment", tag: "Equipment", operation: changeEquipmentStateOperation },
   // Part categories (#278)
   { method: "get", path: "/part-categories", summary: "The category tree", tag: "Part categories", operation: getPartCategoryTreeOperation },
   { method: "post", path: "/part-categories", summary: "Create a category", tag: "Part categories", operation: createPartCategoryOperation },

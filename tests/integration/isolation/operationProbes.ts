@@ -495,6 +495,23 @@ export const operationIsolation: Record<string, OperationIsolation> = {
       }
     ]
   })),
+  list_equipment: probes(
+    { input: () => ({ states: ["WORKING", "LENT"] }) },
+    { input: ({ id }) => ({ locationId: id("locationId"), includeSublocations: true }) }
+  ),
+  get_equipment: probe(({ id }) => ({ id: id("equipmentId") })),
+  create_equipment: probe(({ id, fresh }) => ({
+    name: fresh("Scope"),
+    locationId: id("locationId"),
+    purchase: { supplierId: id("supplierId") }
+  })),
+  update_equipment: probe(({ id }) => ({
+    id: id("equipmentId"),
+    locationId: id("locationId"),
+    purchase: { supplierId: id("supplierId") }
+  })),
+  change_equipment_state: probe(({ id, fresh }) => ({ id: id("equipmentId"), state: "LENT", lentTo: fresh("Friend") })),
+  delete_equipment: probe(({ id }) => ({ id: id("equipmentId") })),
   get_location_stock: probe(({ id }) => ({ id: id("locationId"), includeSublocations: true })),
   post_stock_take: probes(
     {

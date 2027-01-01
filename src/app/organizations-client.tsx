@@ -82,6 +82,7 @@ type Copy = {
   nameTaken: string;
   referencedByParts: string;
   referencedByPurchaseOrders: string;
+  referencedByEquipment: string;
   notFound: string;
   permissionDenied: string;
   requestFailed: string;
@@ -131,6 +132,7 @@ function getErrorMsg(copy: Copy, error: string): string {
     case "name-taken": return copy.nameTaken;
     case "referenced-by-parts": return copy.referencedByParts;
     case "referenced-by-purchase-orders": return copy.referencedByPurchaseOrders;
+    case "referenced-by-equipment": return copy.referencedByEquipment;
     case "not-found": return copy.notFound;
     case "permission-denied": return copy.permissionDenied;
     case "database-unavailable": return copy.requestFailed;

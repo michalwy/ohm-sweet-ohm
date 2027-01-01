@@ -78,6 +78,8 @@ export type WorkspaceIds = {
   connectedAppId: string;
   /** A pending invitation to the workspace (#58), with one role. */
   invitationId: string;
+  /** A piece of equipment kept in the second location (#893). */
+  equipmentId: string;
 };
 
 export type IsolationSide = {
@@ -461,6 +463,13 @@ export async function createIsolationSide(
     note: `Isolation receipt ${marker}`,
     requestId: `isolation-${marker}`
   });
+  const equipment = await runAs<{ id: string }>(actor, "create_equipment", {
+    name: `Isolation scope ${marker}`,
+    manufacturerName: `Isolation maker ${marker}`,
+    serialNumber: `SN-${marker}`,
+    locationId: location2.id,
+    purchase: { supplierId: supplier.id, price: "100", currency: "EUR", orderNumber: `SO-${marker}` }
+  });
 
   await runAs(actor, "send_feedback", {
     kind: "idea",
@@ -551,7 +560,8 @@ export async function createIsolationSide(
       attachmentId: feedback.attachments[0].id,
       tokenId: apiToken.token.id,
       connectedAppId: app.grantId,
-      invitationId: invited.invitation.id
+      invitationId: invited.invitation.id,
+      equipmentId: equipment.id
     }
   };
 }

@@ -43,6 +43,8 @@ const copy = {
     "This organization is used as a manufacturer on one or more parts and cannot be deleted.",
   referencedByPurchaseOrders:
     "This organization is used as a supplier on one or more purchase orders and cannot be deleted.",
+  referencedByEquipment:
+    "This organization is the manufacturer or the supplier of workshop equipment and cannot be deleted.",
   notFound: "Organization not found.",
   permissionDenied: "You do not have permission to perform this action.",
   requestFailed: requestFailedText,

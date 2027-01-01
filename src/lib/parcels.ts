@@ -2,6 +2,8 @@
 // parcel, and what of a typed parcel can be saved. Nothing here or on the server asks a carrier anything:
 // a link is only opened by the person.
 
+import { readWebLink } from "@/lib/webLink";
+
 /**
  * The carriers, the last one for any other. `page` is the carrier's public tracking page with the number in
  * its address; for a carrier whose page takes none it would give the page alone. A new carrier is a line here
@@ -49,9 +51,8 @@ export function parcelLink({ carrier, trackingNumber, trackingUrl }: ParcelField
   return trackingNumber ? page(encodeURIComponent(trackingNumber)) : null;
 }
 
-/** Far above any carrier's numbers and links. */
+/** Far above any carrier's numbers. */
 const MAX_NUMBER_LENGTH = 100;
-const MAX_LINK_LENGTH = 2000;
 
 export type ParcelInput = { carrier: string; trackingNumber?: string | null; trackingUrl?: string | null };
 export type ParcelField = keyof ParcelFields;
@@ -75,21 +76,13 @@ export function readParcel(
       ? { ok: true, parcel: { carrier, trackingNumber, trackingUrl: null } }
       : { ok: false, field: "trackingNumber", code: "missing-tracking-number" };
   }
-  const trackingUrl = readLink(sent.trackingUrl ?? "");
+  const trackingUrl = readWebLink(sent.trackingUrl ?? "");
   return trackingUrl
     ? { ok: true, parcel: { carrier, trackingNumber, trackingUrl } }
     : { ok: false, field: "trackingUrl", code: "invalid-tracking-url" };
 }
 
 export const cleanTrackingNumber = (typed: string) => typed.replace(/\s+/g, "");
-
-/** An address of the web. Any other kind could run a script or open a program when it is clicked. */
-function readLink(typed: string): string | null {
-  const text = typed.trim();
-  if (text.length > MAX_LINK_LENGTH || !URL.canParse(text)) return null;
-  const { protocol, href } = new URL(text);
-  return protocol === "http:" || protocol === "https:" ? href : null;
-}
 
 export const isSameParcel = (a: ParcelFields, b: ParcelFields) =>
   a.carrier === b.carrier && a.trackingNumber === b.trackingNumber && a.trackingUrl === b.trackingUrl;

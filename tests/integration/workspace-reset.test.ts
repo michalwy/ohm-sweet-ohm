@@ -96,6 +96,17 @@ async function addMinimalDomainData(workspaceId: string, unitId: string) {
     await tx.shoppingListItem.create({
       data: { shoppingListId: list.id, partId: part.id, quantity: 2 }
     });
+
+    await tx.equipment.create({
+      data: {
+        workspaceId,
+        name: "Scope",
+        manufacturerId: org.id,
+        supplierId: org.id,
+        locationId: location.id,
+        history: { create: { workspaceId, toState: "WORKING", toLocationId: location.id, toQuantity: 1 } }
+      }
+    });
   });
 }
 
@@ -234,6 +245,8 @@ describe("wipeDomainData", () => {
     assert.equal(await prisma.inventoryEntry.count({ where: { workspaceId } }), 0, "inventory entries should be gone");
     assert.equal(await prisma.organization.count({ where: { workspaceId } }), 0, "organizations should be gone");
     assert.equal(await prisma.shoppingList.count({ where: { workspaceId } }), 0, "shopping lists should be gone");
+    assert.equal(await prisma.equipment.count({ where: { workspaceId } }), 0, "equipment should be gone");
+    assert.equal(await prisma.equipmentHistoryEntry.count({ where: { workspaceId } }), 0, "its history should be gone");
     assert.equal(await prisma.unit.count({ where: { workspaceId } }), 0, "units should be gone");
   });
 
