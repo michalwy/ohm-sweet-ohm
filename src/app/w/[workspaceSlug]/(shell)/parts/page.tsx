@@ -12,7 +12,6 @@ import {
 } from "@/server/auth/currentContext";
 import { supplierProviderToKey } from "@/server/integrations/providerSettings";
 import { getPartsList } from "@/server/parts/getParts";
-import { getUnreadablePartFigures } from "@/server/parts/partFigurePermissions";
 import { getPartFormData } from "@/server/parts/partFormData";
 
 export const dynamic = "force-dynamic";
@@ -428,7 +427,6 @@ export default async function PartsPage({
         units={formData?.units ?? []}
         globalWorkspaceAttributesForMatching={formData?.globalWorkspaceAttributesForMatching ?? []}
         initialPage={page}
-        unreadableFigures={getUnreadablePartFigures(context)}
         workspaceSlug={workspaceSlug}
         activeSupplierProvider={
           activeSupplierProvider && actorHasPermission(context, "parts:write")

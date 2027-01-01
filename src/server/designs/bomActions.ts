@@ -128,7 +128,7 @@ export async function getLineMatchesAction(input: {
       lineItemId: input.lineItemId,
       limit: input.limit,
       sort: input.sort,
-      permissions: context.permissions
+      can: (permission) => actorHasPermission(context, permission)
     });
     return success(matches);
   } catch (error) {

@@ -29,6 +29,8 @@ and **Start** while it is allocating, **Receive finished units** once it is star
 
 ## Stock terms
 
+A build shows all of these for its parts to everyone with the `builds:read` permission.
+
 - **On hand** — the stock you physically have (the Stock column on the parts list).
 - **Incoming** — stock that isn't on hand yet but is on its way: on order from a supplier, or being
   produced by another started build. A build can plan against incoming stock, but cannot **start**

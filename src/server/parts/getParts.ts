@@ -2,7 +2,6 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
-import type { EffectivePermissions } from "@/server/access-control/effectivePermissions";
 import { readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { getPartCategories } from "@/server/parts/categories";
@@ -23,7 +22,6 @@ import {
 } from "@/server/parts/shownAttributeValues";
 import { dateRangeToUtcBounds, deserializeDateRangeFilter } from "@/app/date-range-filter-value";
 import { deserializeNumericFilter } from "@/app/numeric-filter-value";
-import { getUnreadablePartFigures, withoutPartFigures } from "@/server/parts/partFigurePermissions";
 import type { PartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
   PART_LIFECYCLE_UNKNOWN,
@@ -134,7 +132,6 @@ type WorkspaceContext = {
   workspace: {
     id: string;
   };
-  permissions: EffectivePermissions;
 };
 
 export async function getPartsList(
@@ -170,25 +167,11 @@ type DecimalFieldCursor = {
 };
 
 /**
- * A page of the parts list. A figure that the reader has no right to is null, and the list is not sorted by it.
- * `only` is for another list of parts that shows and sorts them as this one does, such as those that match a BOM
- * line (#886): the first `limit` of the parts it names.
+ * A page of the parts list. `only` is for another list of parts that shows and sorts them as this one does, such as
+ * those that match a BOM line (#886): the first `limit` of the parts it names.
  */
 export async function getPartsListPage(
   context: WorkspaceContext,
-  input: PartsListPageInput,
-  only?: { partIds: string[]; limit: number }
-): Promise<ListPage<PartsListItem>> {
-  const unreadable = getUnreadablePartFigures(context);
-  const sortBy = input.sortBy?.trim() ?? "";
-  const isSortReadable = !unreadable.some((figure) => figure === sortBy);
-  const page = await readPartsListPage(context, { ...input, sortBy: isSortReadable ? sortBy : null }, only);
-
-  return { ...page, items: page.items.map((item) => withoutPartFigures(item, unreadable)) };
-}
-
-async function readPartsListPage(
-  context: Pick<WorkspaceContext, "user" | "workspace">,
   input: PartsListPageInput,
   only?: { partIds: string[]; limit: number }
 ): Promise<ListPage<PartsListItem>> {

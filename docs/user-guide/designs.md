@@ -154,7 +154,8 @@ open at once; click the number again to close them.
   manufacturer and its description. Click the catalog number to open the part.
 - The button at the end of the heading offers the other columns of the parts list: the rest of the stock figures, the
   average costs, value, categories, source, default location, the day the part was created and every attribute. They mean
-  the same as [on the parts list](parts.md#work-with-parts). All lines of every BOM share the choice, and your browser
+  the same as [on the parts list](parts.md#work-with-parts). What is available, in stock, reserved or allocated, and the
+  balance, need permission to read inventory here. All lines of every BOM share the choice, and your browser
   remembers it.
 - Parts that are available come first, the others after them, each by catalog number. Click a heading to sort by it
   instead: that puts all the matching parts in order, also those that are not listed yet.
@@ -314,6 +315,7 @@ out for the values of the [variant](#variants) that the line takes, and named wi
   parts: each build is named with its design and revision, and how many it holds (allocated or
   reserved). You need permission to read builds to see the names; without it the numbers are the
   same.
+- Permission to read designs is enough for the analysis with all its quantities.
 - **Line shortages** lists each BOM line with what it asks for in **Part** (the part it is pinned to, or its category and
   attribute conditions, for the parameter values of the analysis), and its **Required**, **Available**, **Incoming**,
   **Short now** and **Short after delivery** quantities. The required quantity is

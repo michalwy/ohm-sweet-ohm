@@ -59,10 +59,9 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   a build or an analysis: a stored matcher that compares with a parameter holds the value of the default only.
 - **The parts that a stored BOM line takes** are always `toMatchSpec` and `findMatchingPartsForSpecs` (`src/server/designs/matching.ts`):
   the count in the BOM tab, the list under it (`lineMatches.ts`, #873) and the shortage analysis agree because of it. That list shows the
-  columns of the parts list, read through `getPartsListPage` (#886), each figure for whoever may read what it is made of.
-- **Who reads planned, on order, in production and balance of a part** is `PART_FIGURE_PERMISSIONS`
-  (`src/server/parts/partFigurePermissions.ts`, #890), and the user guide's `parts.md` says the same. `getPartsListPage` takes the actor,
-  gives null for a figure the actor may not read and does not sort by it; a part read another way goes through `withoutPartFigures`.
+  columns of the parts list, read through `getPartsListPage` (#886), with the same rights, except that what is in stock there is for those with `inventory:read` (#873).
+- **Every quantity and cost column of the parts list needs `parts:read` only** (#210, confirmed by the owner 2027-01-01, #898), also over
+  REST and MCP and for sorting. It is a decision, not a missing check; `parts-list-sort.test.ts` guards it.
 - Which stock covers which BOM line (#735, ADR 0024) is decided in one place,
   `src/lib/stockMatching.ts`, for the shortage analysis and the pre-fill of a new build. Neither
   serves lines from stock on its own: a second way would make the two disagree. Only the analysis

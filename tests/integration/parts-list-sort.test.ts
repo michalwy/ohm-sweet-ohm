@@ -3,7 +3,6 @@ import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
 import { prisma } from "./ownerPrisma";
-import type { EffectivePermissions } from "../../src/server/access-control/effectivePermissions";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
 import {
   ensureDefaultUnitsForWorkspace,
@@ -114,7 +113,7 @@ async function createPart(input: {
 
 // Walk every page through the cursor and return the flattened catalogNumbers.
 async function collectAllPages(
-  context: { user: { id: string }; workspace: { id: string }; permissions: EffectivePermissions },
+  context: { user: { id: string }; workspace: { id: string; primaryCurrency: string } },
   sortBy: string,
   sortDirection: "asc" | "desc",
   pageSize: number
@@ -143,7 +142,7 @@ describe("parts list DB-level string sorting", () => {
   test("sorts by category path page by page; parts without a category come last", async () => {
     const suffix = uniqueSuffix();
     const { workspaceId, userId, unitId, manufacturerId } = await createTestWorkspace(suffix);
-    const context = { user: { id: userId }, workspace: { id: workspaceId }, permissions: new Set(["admin"] as const) };
+    const context = { user: { id: userId }, workspace: { id: workspaceId, primaryCurrency: "USD" } };
     const category = (name: string) =>
       createPartCategory({ workspaceId, parentId: null, name, isAssignable: true });
     const resistors = await category("Resistors");
@@ -179,8 +178,7 @@ describe("parts list DB-level string sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId },
-      permissions: new Set(["admin"] as const)
+      workspace: { id: workspaceId, primaryCurrency: "EUR" }
     };
 
     // Lowercase, number-free descriptions so the ordering is unambiguous under
@@ -226,8 +224,7 @@ describe("parts list DB-level string sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId },
-      permissions: new Set(["admin"] as const)
+      workspace: { id: workspaceId, primaryCurrency: "EUR" }
     };
 
     // Zero-padded so lexical (DB collation) and numeric ordering agree, keeping
@@ -256,7 +253,7 @@ describe("parts list by creation date", () => {
   test("sorts by createdAt across pages, parts of the same moment included, and filters by it", async () => {
     const suffix = uniqueSuffix();
     const { workspaceId, userId, unitId, manufacturerId } = await createTestWorkspace(suffix);
-    const context = { user: { id: userId }, workspace: { id: workspaceId }, permissions: new Set(["admin"] as const) };
+    const context = { user: { id: userId }, workspace: { id: workspaceId, primaryCurrency: "EUR" } };
     // C, D and E were created at the same moment, as an import does it.
     const createdAt: Record<string, string> = {
       B: "2026-03-01T10:00:00.001Z",
@@ -298,8 +295,7 @@ describe("parts list DB-level reserved/allocated/available sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId },
-      permissions: new Set(["admin"] as const)
+      workspace: { id: workspaceId, primaryCurrency: "EUR" }
     };
 
     const rows: Array<{ catalogNumber: string; reservedQty: number }> = [
@@ -335,8 +331,7 @@ describe("parts list DB-level reserved/allocated/available sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId },
-      permissions: new Set(["admin"] as const)
+      workspace: { id: workspaceId, primaryCurrency: "EUR" }
     };
 
     const rows: Array<{ catalogNumber: string; allocatedQty: number }> = [
@@ -371,8 +366,7 @@ describe("parts list DB-level reserved/allocated/available sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId },
-      permissions: new Set(["admin"] as const)
+      workspace: { id: workspaceId, primaryCurrency: "EUR" }
     };
 
     // availableQty = currentStock - reservedQty: P01..P05 → 10, 20, 30, 40, 50.
@@ -413,8 +407,7 @@ describe("parts list DB-level reserved/allocated/available sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId },
-      permissions: new Set(["admin"] as const)
+      workspace: { id: workspaceId, primaryCurrency: "EUR" }
     };
 
     // balanceQty = (currentStock - reservedQty) + onOrderQty + inProductionQty - allocatedQty.
@@ -467,8 +460,7 @@ describe("parts list quantity columns with only parts:read", () => {
     );
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId },
-      permissions: new Set(["admin"] as const)
+      workspace: { id: workspaceId, primaryCurrency: "EUR" }
     };
 
     await createPart({
@@ -508,5 +500,21 @@ describe("parts list quantity columns with only parts:read", () => {
       ["P01"],
       "sorting by balanceQuantity is not blocked either"
     );
+
+    // The same rule for the average costs and the other figures (#210, #898): the second part comes first by each.
+    await createPart({ id: `${suffix}-P02`, workspaceId, unitId, manufacturerId, catalogNumber: "P02", description: null });
+    await prisma.part.update({
+      where: { id: `${suffix}-P01` },
+      data: { avgNetCostPrimary: "0.1", avgGrossCostPrimary: "0.2" }
+    });
+    await prisma.part.update({
+      where: { id: `${suffix}-P02` },
+      data: { plannedQty: 7, onOrderQty: 30, inProductionQty: 40, avgNetCostPrimary: "0.5", avgGrossCostPrimary: "0.6" }
+    });
+    const priced = (await getPartsListPage(context, {})).items.find((part) => part.catalogNumber === "P02");
+    assert.deepEqual([priced?.plannedQuantity, priced?.avgNetCost, priced?.avgGrossCost], ["7", "0.50", "0.60"]);
+    for (const figure of ["plannedQuantity", "onOrderQuantity", "inProductionQuantity", "balanceQuantity", "avgNetCost", "avgGrossCost"]) {
+      assert.deepEqual(await collectAllPages(context, figure, "desc", 5), ["P02", "P01"], figure);
+    }
   });
 });
