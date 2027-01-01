@@ -27,6 +27,7 @@ import type { DesignRevisionSummary, DesignSummary } from "@/server/designs/desi
 import { getBomLineItemsAction } from "@/server/designs/bomActions";
 import type { DesignVariantSummary } from "@/server/designs/designVariants";
 import type { ListPage } from "@/server/pagination";
+import { getAttributeDictionaryForWorkspace } from "@/server/parts/attributeActions";
 import {
   closeDialog,
   DeleteConfirmationDialog,
@@ -324,6 +325,17 @@ export function DesignsClient({
       return result.data;
     },
     enabled: Boolean(shownRevisionId)
+  });
+
+  // Columns of the parts that match a line (#886).
+  const attributesQuery = useQuery({
+    queryKey: ["attribute-columns", workspaceSlug],
+    queryFn: async () => {
+      const result = await getAttributeDictionaryForWorkspace(workspaceSlug);
+      if (!result.ok) throw new Error(result.error);
+      return result.data.map(({ id, name, type }) => ({ id, name, type }));
+    },
+    enabled: Boolean(selectedDesignId)
   });
 
   function handleBomSaved() {
@@ -696,6 +708,7 @@ export function DesignsClient({
           }
           tabs={getDesignDetailTabs({
             copy,
+            attributes: attributesQuery,
             workspaceSlug,
             design: selectedDesign,
             detail: designDetailQuery,

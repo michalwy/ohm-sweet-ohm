@@ -24,7 +24,8 @@ const design = {
 } as unknown as DesignDetailTabsInput["design"];
 
 const input: DesignDetailTabsInput = {
-  copy: keysAsCopy<DesignDetailTabsCopy>(["buildStates", "lifecycleBadgeLabels", "lifecycleStatusLabels"]),
+  copy: keysAsCopy<DesignDetailTabsCopy>(["buildStates", "lifecycleBadgeLabels", "lifecycleStatusLabels", "matchColumns"]),
+  attributes: loaded([]),
   workspaceSlug: "bench",
   design,
   detail: loaded({ ...design, parameters: [], variants: [], revisions } as unknown as NonNullable<DesignDetailTabsInput["detail"]["data"]>),

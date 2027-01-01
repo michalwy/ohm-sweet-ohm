@@ -53,6 +53,8 @@ export type InnerListColumn<Row> = InnerListColumnBase & {
   cellTitle?: (row: Row) => string | undefined;
   /** What the rows are sorted by; left out, the column does not sort. */
   sortBy?: (row: Row) => SortValue;
+  /** In place of `sortBy`, where the list has only the first of its rows: they come in the order of the sorting chosen. */
+  comesSorted?: boolean;
 };
 
 export type InnerListSettings = UseListTableConfigurationResult;
@@ -316,7 +318,7 @@ export function InnerListTable<Row>({
         columns={columns}
         edgeClassName={edgeClassName}
         endWidth={endWidth}
-        isSortable={(column) => column.sortBy !== undefined}
+        isSortable={(column) => column.sortBy !== undefined || column.comesSorted === true}
         label={label}
         layout={layout}
         lead={lead}

@@ -31,6 +31,7 @@ import type { BomLineItemSummary } from "@/server/designs/bomLineItems";
 import type { DesignParameterSummary } from "@/server/designs/designParameters";
 import type { DesignDetail, DesignRevisionSummary, DesignSummary } from "@/server/designs/designs";
 import type { DesignVariantSummary } from "@/server/designs/designVariants";
+import type { AttributeColumn } from "@/server/parts/attributeMutations";
 
 // The tabs of the designs' details panel (#803). The page keeps the revision chosen, which the bill of
 // materials and the shortage analysis share, and the dialogs.
@@ -75,6 +76,8 @@ export type DesignDetailTabsCopy = BomLineSpecCopy &
 
 export type DesignDetailTabsInput = {
   copy: DesignDetailTabsCopy;
+  /** The attributes of the workspace: columns of the parts that match a line (#886). */
+  attributes: Loaded<AttributeColumn[]>;
   workspaceSlug: string;
   /** The design as the page has it, there before its revisions are. */
   design: DesignSummary;
@@ -197,8 +200,10 @@ function RevisionSelect({ copy, detail, revision, onSelectRevision }: DesignDeta
   );
 }
 
+const NO_ATTRIBUTES: AttributeColumn[] = [];
+
 function DesignBomTab(input: DesignDetailTabsInput) {
-  const { copy, detail, lineItems } = input;
+  const { attributes, copy, detail, lineItems } = input;
   const parameters = detail.data?.parameters ?? [];
   const dependsOnValues = lineItems.data?.some((line) => usesParameters(openLineSpec(line), line.quantityPerDesignator)) ?? false;
   const revisionMessage = getRevisionMessage(input);
@@ -219,12 +224,18 @@ function DesignBomTab(input: DesignDetailTabsInput) {
       </DetailTableBar>
       {lineItems.isError ? (
         <DetailMessage>{copy.requestFailed}</DetailMessage>
-      ) : !lineItems.data ? (
+      ) : !lineItems.data || (!attributes.data && !attributes.isError) ? (
         <DetailMessage>{copy.loadingDetails}</DetailMessage>
       ) : lineItems.data.length === 0 ? (
         <DetailMessage>{copy.noLineItems}</DetailMessage>
       ) : (
-        <BomTable copy={copy} lineItems={lineItems.data} parameters={parameters} workspaceSlug={input.workspaceSlug} />
+        <BomTable
+          attributes={attributes.data ?? NO_ATTRIBUTES}
+          copy={copy}
+          lineItems={lineItems.data}
+          parameters={parameters}
+          workspaceSlug={input.workspaceSlug}
+        />
       )}
     </>
   );
@@ -477,11 +488,13 @@ function RevisionsTable({
 }
 
 function BomTable({
+  attributes,
   copy,
   lineItems,
   parameters,
   workspaceSlug
 }: {
+  attributes: AttributeColumn[];
   copy: DesignDetailTabsCopy;
   lineItems: BomLineItemSummary[];
   parameters: DesignParameterSummary[];
@@ -490,7 +503,7 @@ function BomTable({
   const matchesId = useId();
   const [openLineIds, setOpenLineIds] = useState<ReadonlySet<string>>(new Set());
   // One for the matches of every line: set up under one, they are set up under all.
-  const matchesSettings = useMatchListSettings(copy);
+  const matchesSettings = useMatchListSettings(copy, attributes);
 
   function toggle(lineId: string) {
     const next = new Set(openLineIds);
@@ -569,6 +582,7 @@ function BomTable({
                       ? describeDefaults(parameters)
                       : null
                   }
+                  attributes={attributes}
                   copy={copy}
                   line={item}
                   settings={matchesSettings}

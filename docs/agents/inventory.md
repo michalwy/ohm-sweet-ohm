@@ -58,7 +58,8 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
 - **A BOM line's matchers are read with `withParameterValues`** (`src/server/designs/parameterMatchers.ts`, #829, ADR 0055) for
   a build or an analysis: a stored matcher that compares with a parameter holds the value of the default only.
 - **The parts that a stored BOM line takes** are always `toMatchSpec` and `findMatchingPartsForSpecs` (`src/server/designs/matching.ts`):
-  the count in the BOM tab, the list under it (`lineMatches.ts`, #873) and the shortage analysis agree because of it.
+  the count in the BOM tab, the list under it (`lineMatches.ts`, #873) and the shortage analysis agree because of it. That list shows the
+  columns of the parts list, read through `getPartsListPage` (#886), each figure for whoever may read what it is made of.
 - Which stock covers which BOM line (#735, ADR 0024) is decided in one place,
   `src/lib/stockMatching.ts`, for the shortage analysis and the pre-fill of a new build. Neither
   serves lines from stock on its own: a second way would make the two disagree. Only the analysis

@@ -131,7 +131,6 @@ type WorkspaceContext = {
   };
   workspace: {
     id: string;
-    primaryCurrency: string;
   };
 };
 
@@ -167,11 +166,16 @@ type DecimalFieldCursor = {
   id: string;
 };
 
+/**
+ * A page of the parts list. `only` is for another list of parts that shows and sorts them as this one does, such as
+ * those that match a BOM line (#886): the first `limit` of the parts it names.
+ */
 export async function getPartsListPage(
   context: WorkspaceContext,
-  input: PartsListPageInput
+  input: PartsListPageInput,
+  only?: { partIds: string[]; limit: number }
 ): Promise<ListPage<PartsListItem>> {
-  const pageSize = getListPageSize(input.pageSize);
+  const pageSize = only?.limit ?? getListPageSize(input.pageSize);
   const { categories, totalCount } = await readWorkspace(context.workspace.id, async (db) => {
     await authorizeWorkspacePermission({
       userId: context.user.id,
@@ -259,8 +263,8 @@ export async function getPartsListPage(
     attributeFilters: input.attributeFilters ?? {}
   });
   const baseWhere: Prisma.PartWhereInput =
-    attributeFilterConditions.length > 0
-      ? { AND: [baseWhereBase, ...attributeFilterConditions] }
+    attributeFilterConditions.length > 0 || only
+      ? { AND: [baseWhereBase, ...attributeFilterConditions, ...(only ? [{ id: { in: only.partIds } }] : [])] }
       : baseWhereBase;
   const activeSortBy = input.sortBy?.trim() ?? "";
   const activeSortDirection: PartsListSortDirection =
