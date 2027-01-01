@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useId, useState } from "react";
+import { useId, useState } from "react";
 
 import { DateDisplay } from "@/app/date-display";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
@@ -16,8 +16,10 @@ import {
   type ProductionBuildsCopy
 } from "@/app/detail-tab-content";
 import { Tooltip } from "@/app/floating";
-import { BomLineMatches, BomMatchesButton, type BomLineMatchesCopy } from "@/app/bom-line-matches";
+import { BomLineMatches, BomMatchesButton, useMatchListSettings, type BomLineMatchesCopy } from "@/app/bom-line-matches";
 import { BomLineSpec, type BomLineSpecCopy } from "@/app/bom-line-spec";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
 import { EmptyCell } from "@/app/list-table-cell";
 import { describeFormulaProblem, type FormulaCopy } from "@/app/bom-problems";
 import { PartLink } from "@/app/entity-links";
@@ -144,7 +146,7 @@ export function getDesignDetailTabs(input: DesignDetailTabsInput): DetailPanelTa
       id: "builds",
       label: copy.buildsTab,
       ...getRowsTab(copy, input.productionBuilds, copy.noProductionBuilds, (rows) => (
-        <ProductionBuildsTable flush copy={copy} rows={rows} />
+        <ProductionBuildsTable flush copy={copy} label={copy.buildsTab} listKey="design-production-builds" rows={rows} />
       ))
     });
   }
@@ -278,8 +280,36 @@ function DesignVariantsTab({
   onAddVariant,
   onBuildVariant
 }: DesignDetailTabsInput & { parameters: DesignParameterSummary[]; variants: DesignVariantSummary[] }) {
-  const headClassName =
-    "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]";
+  const columns: InnerListColumn<DesignVariantSummary>[] = [
+    {
+      id: "values",
+      label: copy.variantValues,
+      grows: true,
+      defaultWidth: 200,
+      cellClassName: "font-medium text-[var(--color-text-primary)]",
+      sortBy: ({ parameterValues }) => parameterValues.join(", "),
+      cell: ({ parameterValues }) => parameterValues.join(", ")
+    },
+    {
+      id: "part",
+      label: copy.variantPart,
+      grows: true,
+      defaultWidth: 200,
+      cellClassName: "font-mono text-[var(--color-text-primary)]",
+      sortBy: ({ outputPart }) => outputPart.catalogNumber,
+      cell: ({ outputPart }) => <PartLink name={outputPart.catalogNumber} partId={outputPart.id} />
+    },
+    {
+      id: "stock",
+      label: copy.variantStock,
+      align: "right",
+      defaultWidth: 120,
+      cellClassName: "tabular-nums",
+      sortBy: ({ outputPart }) => sortableNumber(outputPart.currentStock),
+      cell: ({ outputPart }) => outputPart.currentStock
+    }
+  ];
+
   return (
     <>
       <DetailFact label={copy.parameters}>
@@ -301,43 +331,30 @@ function DesignVariantsTab({
           ) : null
         }
       />
-      <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-[var(--color-border)]">
-              <th className={headClassName}>{copy.variantValues}</th>
-              <th className={headClassName}>{copy.variantPart}</th>
-              <th className={`${headClassName} text-right`}>{copy.variantStock}</th>
-              {onBuildVariant ? (
-                <th className={headClassName}>
-                  <span className="sr-only">{copy.actions}</span>
-                </th>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody>
-            {variants.map((variant) => {
-              const { outputPart, parameterValues } = variant;
-              return (
-                <tr key={outputPart.id} className="group border-b border-[var(--color-border)] last:border-b-0">
-                  <td className="px-3 py-2 font-medium text-[var(--color-text-primary)]">{parameterValues.join(", ")}</td>
-                  <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
-                    <PartLink name={outputPart.catalogNumber} partId={outputPart.id} />
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums text-[var(--color-text-secondary)]">{outputPart.currentStock}</td>
-                  {onBuildVariant ? (
-                    <td className="w-px whitespace-nowrap px-3 py-1.5">
-                      <button className={tableBarButtonClassName} disabled={!revision} type="button" onClick={() => onBuildVariant(variant)}>
-                        {copy.createBuild}
-                      </button>
-                    </td>
-                  ) : null}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <InnerList
+        columns={columns}
+        end={
+          onBuildVariant
+            ? {
+                width: 130,
+                cell: (variant) => (
+                  <button
+                    className={`${tableBarButtonClassName} whitespace-nowrap`}
+                    disabled={!revision}
+                    type="button"
+                    onClick={() => onBuildVariant(variant)}
+                  >
+                    {copy.createBuild}
+                  </button>
+                )
+              }
+            : undefined
+        }
+        getRowKey={({ outputPart }) => outputPart.id}
+        label={copy.variantsTab}
+        listKey="design-variants"
+        rows={variants}
+      />
     </>
   );
 }
@@ -396,79 +413,66 @@ function RevisionsTable({
   onEditRevision,
   onSelectRevision
 }: DesignDetailTabsInput & { revisions: DesignRevisionSummary[] }) {
+  const columns: InnerListColumn<DesignRevisionSummary>[] = [
+    {
+      id: "revision",
+      label: copy.revisionNumber,
+      defaultWidth: 110,
+      cellClassName: "font-medium text-[var(--color-text-primary)] group-aria-selected:text-[var(--color-accent)]",
+      sortBy: ({ revisionNumber }) => revisionNumber,
+      cell: ({ revisionNumber }) => `v${revisionNumber}`
+    },
+    {
+      id: "notes",
+      label: copy.revisionNotes,
+      grows: true,
+      defaultWidth: 240,
+      sortBy: ({ notes }) => notes,
+      cell: ({ notes }) => (notes ? <span className="whitespace-pre-line">{notes}</span> : <EmptyCell />)
+    }
+  ];
+
   return (
-    <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-[var(--color-border)]">
-            <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-              {copy.revisionNumber}
-            </th>
-            <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-              {copy.revisionNotes}
-            </th>
-            {canWrite && (
-              <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-                {copy.actions}
-              </th>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {revisions.map((rev) => {
-            const isSelected = revision?.id === rev.id;
-            return (
-              <tr
-                key={rev.id}
-                aria-selected={isSelected}
-                className={`cursor-pointer border-b border-[var(--color-border)] last:border-b-0 ${
-                  isSelected
-                    ? "bg-[var(--color-accent-soft)]"
-                    : "hover:bg-[var(--color-bg-hover)]"
-                }`}
-                onClick={() => onSelectRevision(rev.id)}
-              >
-                <td
-                  className={`py-2 pr-3 font-medium ${
-                    isSelected
-                      ? "border-l-2 border-[var(--color-accent)] pl-2.5 text-[var(--color-accent)]"
-                      : "border-l-2 border-transparent pl-3 text-[var(--color-text-primary)]"
-                  }`}
-                >
-                  v{rev.revisionNumber}
-                </td>
-                <td className="px-3 py-2">
-                  {rev.notes ? (
-                    <span className="whitespace-pre-line text-[var(--color-text-secondary)]">{rev.notes}</span>
-                  ) : (
-                    <EmptyCell />
-                  )}
-                </td>
-                {canWrite && (
-                  <td className="px-3 py-2">
-                    <Tooltip label={copy.editRevision}>
-                      <button
-                        aria-label={copy.editRevision}
-                        className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-secondary)]"
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onEditRevision(rev);
-                        }}
-                      >
-                        <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                          <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
-                        </svg>
-                      </button>
-                    </Tooltip>
-                  </td>
-                )}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <InnerList
+      columns={columns}
+      end={
+        canWrite
+          ? {
+              width: 56,
+              cell: (rev) => (
+                <Tooltip label={copy.editRevision}>
+                  <button
+                    aria-label={copy.editRevision}
+                    className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-secondary)]"
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onEditRevision(rev);
+                    }}
+                  >
+                    <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M13.9 3.3a1.5 1.5 0 0 1 2.1 0l.7.7a1.5 1.5 0 0 1 0 2.1l-8.4 8.4-3.3.8.8-3.3 8.4-8.4Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+                    </svg>
+                  </button>
+                </Tooltip>
+              )
+            }
+          : undefined
+      }
+      getRowKey={(rev) => rev.id}
+      getRowProps={(rev) => {
+        const isSelected = revision?.id === rev.id;
+        return {
+          // A shadow and not a border, which would take width from the first column of a fixed table.
+          className: isSelected ? "bg-[var(--color-accent-soft)] shadow-[inset_2px_0_0_var(--color-accent)]" : "",
+          isSelected,
+          onClick: () => onSelectRevision(rev.id)
+        };
+      }}
+      label={copy.revisionsTab}
+      listKey="design-revisions"
+      rows={revisions}
+    />
   );
 }
 
@@ -485,6 +489,8 @@ function BomTable({
 }) {
   const matchesId = useId();
   const [openLineIds, setOpenLineIds] = useState<ReadonlySet<string>>(new Set());
+  // One for the matches of every line: set up under one, they are set up under all.
+  const matchesSettings = useMatchListSettings(copy);
 
   function toggle(lineId: string) {
     const next = new Set(openLineIds);
@@ -492,69 +498,87 @@ function BomTable({
     setOpenLineIds(next);
   }
 
+  const columns: InnerListColumn<BomLineItemSummary>[] = [
+    {
+      id: "designators",
+      label: copy.lineItemDesignators,
+      defaultWidth: 220,
+      cellClassName: "font-mono text-[var(--color-text-primary)]",
+      sortBy: ({ designators }) => designators,
+      cell: ({ designators }) => designators
+    },
+    {
+      id: "quantity",
+      label: copy.lineItemQuantity,
+      align: "right",
+      defaultWidth: 130,
+      sortBy: ({ quantity }) => quantity,
+      cell: (item) => (
+        <>
+          {item.quantityPerDesignator === "1"
+            ? item.quantity
+            : describeQuantity(item.quantity, item.quantityPerDesignator, parameters)}
+          <FormulaProblem copy={copy} line={item} parameters={parameters} />
+        </>
+      )
+    },
+    // Before the spec, which takes the free width: after it the button would be far from what it is about.
+    {
+      id: "matches",
+      label: copy.lineItemMatches,
+      defaultWidth: 110,
+      sortBy: ({ matchCount }) => matchCount,
+      cell: (item) => (
+        // As high as the text beside it.
+        <div className="-my-1">
+          <BomMatchesButton
+            controls={`${matchesId}-${item.id}`}
+            copy={copy}
+            count={item.matchCount}
+            designators={item.designators}
+            isOpen={openLineIds.has(item.id)}
+            onToggle={() => toggle(item.id)}
+          />
+        </div>
+      )
+    },
+    {
+      id: "spec",
+      label: copy.lineItemSpec,
+      grows: true,
+      defaultWidth: 280,
+      cell: (item) => <BomLineSpec copy={copy} spec={openLineSpec(item)} />
+    }
+  ];
+
   return (
-    <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-            <th className="px-3 py-2 text-left">{copy.lineItemDesignators}</th>
-            <th className="px-3 py-2 text-right">{copy.lineItemQuantity}</th>
-            {/* Before the spec, which takes the free width: after it the button would be far from what it is about. */}
-            <th className="px-3 py-2 text-left">{copy.lineItemMatches}</th>
-            <th className="px-3 py-2 text-left">{copy.lineItemSpec}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lineItems.map((item) => {
-            const isOpen = openLineIds.has(item.id);
-            const spec = openLineSpec(item);
-            return (
-              <Fragment key={item.id}>
-                <tr className={`align-top ${isOpen ? "" : "border-b border-[var(--color-border)] last:border-b-0"}`}>
-                  <td className="px-3 py-2 font-mono text-[var(--color-text-primary)]">
-                    {item.designators}
-                  </td>
-                  <td className="px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                    {item.quantityPerDesignator === "1"
-                      ? item.quantity
-                      : describeQuantity(item.quantity, item.quantityPerDesignator, parameters)}
-                    <FormulaProblem copy={copy} line={item} parameters={parameters} />
-                  </td>
-                  <td className="px-3 py-1">
-                    <BomMatchesButton
-                      controls={`${matchesId}-${item.id}`}
-                      copy={copy}
-                      count={item.matchCount}
-                      designators={item.designators}
-                      isOpen={isOpen}
-                      onToggle={() => toggle(item.id)}
-                    />
-                  </td>
-                  <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                    <BomLineSpec copy={copy} spec={spec} />
-                  </td>
-                </tr>
-                {isOpen ? (
-                  <tr className="border-b border-[var(--color-border)] last:border-b-0" id={`${matchesId}-${item.id}`}>
-                    <td className="px-3 pb-3 pt-1" colSpan={4}>
-                      <BomLineMatches
-                        atDefaults={
-                          parameters.length > 0 && usesParameters(spec, item.quantityPerDesignator)
-                            ? describeDefaults(parameters)
-                            : null
-                        }
-                        copy={copy}
-                        line={item}
-                        workspaceSlug={workspaceSlug}
-                      />
-                    </td>
-                  </tr>
-                ) : null}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <InnerList
+      alignTop
+      columns={columns}
+      getRowKey={({ id }) => id}
+      label={copy.bomTab}
+      listKey="design-bom"
+      renderDetails={(item) =>
+        openLineIds.has(item.id)
+          ? {
+              id: `${matchesId}-${item.id}`,
+              content: (
+                <BomLineMatches
+                  atDefaults={
+                    parameters.length > 0 && usesParameters(openLineSpec(item), item.quantityPerDesignator)
+                      ? describeDefaults(parameters)
+                      : null
+                  }
+                  copy={copy}
+                  line={item}
+                  settings={matchesSettings}
+                  workspaceSlug={workspaceSlug}
+                />
+              )
+            }
+          : null
+      }
+      rows={lineItems}
+    />
   );
 }

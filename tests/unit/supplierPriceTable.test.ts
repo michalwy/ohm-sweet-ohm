@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+
+import { renderDetailTab, withoutListControls } from "./renderDetailTab";
 
 import { SupplierPriceTable } from "@/app/supplier-price-table";
 import type { PartSupplierPriceEntry } from "@/server/parts/supplierPrices";
@@ -23,7 +24,7 @@ function entry(id: string, currency: string): PartSupplierPriceEntry {
 }
 
 function render(prices: PartSupplierPriceEntry[]) {
-  return renderToStaticMarkup(createElement(SupplierPriceTable, { prices, canWrite: false, onEdit: () => {} }));
+  return renderDetailTab(createElement(SupplierPriceTable, { prices, canWrite: false, onEdit: () => {} }));
 }
 
 const count = (html: string, text: string) => html.split(text).length - 1;
@@ -56,7 +57,7 @@ test("a long list shows three breaks and offers the rest; hiding a single one is
 
   const short = render([withBreaks(4)]);
   assert.equal(count(short, "1.0000"), 4);
-  assert.doesNotMatch(short, /<button/);
+  assert.doesNotMatch(withoutListControls(short), /<button/);
 
   assert.equal(count(render([withBreaks(5)]), "1.0000"), 3);
 });

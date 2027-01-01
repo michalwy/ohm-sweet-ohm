@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { draft, otherParcel, parcel, part, states, whole, type Order } from "./purchaseOrderFixtures";
-import { renderDetailTab } from "./renderDetailTab";
+import { renderDetailTab, withoutListControls } from "./renderDetailTab";
 
 import {
   getPurchaseOrderDetailTabs,
@@ -75,7 +75,7 @@ function tabHtml(id: string, order: Order | undefined, change: Partial<PurchaseO
 
 /** The name of every button, in order. */
 const buttonNames = (html: string) =>
-  [...html.matchAll(/<button([^>]*)>(.*?)<\/button>/g)].map(
+  [...withoutListControls(html).matchAll(/<button([^>]*)>(.*?)<\/button>/g)].map(
     ([, attributes = "", content = ""]) => /aria-label="([^"]*)"/.exec(attributes)?.[1] ?? content
   );
 
@@ -119,7 +119,7 @@ describe("getPurchaseOrderDetailTabs", () => {
 describe("Items", () => {
   test("the manufacturer, the description and the supplier SKU have columns of their own", () => {
     const html = tabHtml("items", draft);
-    const headings = [...html.matchAll(/<th(?: [^>]*)?>(.*?)<\/th>/g)].map(([, text]) => text);
+    const headings = [...html.matchAll(/<th(?: [^>]*)?>(.*?)<\/th>/g)].map(([, heading = ""]) => heading.replace(/<[^>]*>/g, ""));
 
     assert.deepEqual(headings.slice(0, 9), [
       "part", "manufacturer", "itemDescription", "supplierSku", "quantity", "grossUnitPrice", "taxRateShort", "grossLineTotal", "received"

@@ -87,6 +87,7 @@ export function FloatingLayer({
   anchorRef,
   children,
   className,
+  isInPlace = false,
   open,
   role = "tooltip",
   side
@@ -94,6 +95,11 @@ export function FloatingLayer({
   anchorRef: RefObject<HTMLElement | null>;
   children: ReactNode;
   className: string;
+  /**
+   * Where the element stands on the page, not at the end of it. For a layer with controls that may open in a
+   * modal dialog: everything outside of that is out of reach.
+   */
+  isInPlace?: boolean;
   open: boolean;
   role?: "tooltip" | "presentation";
   side: FloatingSide;
@@ -137,7 +143,7 @@ export function FloatingLayer({
 
   if (!open || typeof document === "undefined") return null;
 
-  return createPortal(
+  const layer = (
     <div
       ref={layerRef}
       popover="manual"
@@ -148,9 +154,9 @@ export function FloatingLayer({
       onClick={(event) => event.stopPropagation()}
     >
       {children}
-    </div>,
-    document.body
+    </div>
   );
+  return isInPlace ? layer : createPortal(layer, document.body);
 }
 
 function isFocusVisible(target: EventTarget) {

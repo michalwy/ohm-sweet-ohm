@@ -5,6 +5,8 @@ import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import { DetailField, DetailFields, DetailTableBar, tableBarButtonClassName, type Loaded } from "@/app/detail-tab-content";
 import { PartLink } from "@/app/entity-links";
 import { InlineEdit } from "@/app/inline-edit";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
 import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { ItemEstimate, ItemOrderBadge, type ShoppingListItemCellsCopy } from "@/app/shopping-list-item-cells";
 import type { SaveListInline } from "@/app/use-shopping-list-inline-save";
@@ -160,72 +162,93 @@ function ShoppingListItemsTable({ input, detail }: { input: ShoppingListDetailTa
   const selectableIds = detail.items.filter((item) => !item.orderedInPurchaseOrderId).map((item) => item.id);
   const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selectedItemIds.has(id));
 
+  const columns: InnerListColumn<ShoppingListItem>[] = [
+    {
+      id: "part",
+      label: copy.part,
+      grows: true,
+      defaultWidth: 260,
+      sortBy: (item) => item.partCatalogNumber,
+      cell: (item) => (
+        <>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-[var(--color-text-primary)]">
+              <PartLink partId={item.partId} name={item.partCatalogNumber} />
+            </span>
+            <span className="text-[var(--color-text-muted)]">{item.manufacturerName}</span>
+            <PartLifecycleBadge
+              badgeLabels={copy.lifecycleBadgeLabels}
+              labels={copy.lifecycleStatusLabels}
+              status={item.partLifecycleStatus}
+            />
+            <ItemOrderBadge copy={copy} item={item} />
+          </div>
+          {item.partDescription ? (
+            <p className="text-xs text-[var(--color-text-muted)]">{item.partDescription}</p>
+          ) : null}
+        </>
+      )
+    },
+    {
+      id: "quantity",
+      label: copy.quantity,
+      align: "right",
+      defaultWidth: 110,
+      sortBy: (item) => sortableNumber(item.quantity),
+      cell: (item) => (
+        <InlineEdit {...inline(item, "quantity", copy.quantity)} align="right" inputMode="decimal" value={item.quantity} />
+      )
+    },
+    {
+      id: "estimate",
+      label: copy.estimate,
+      align: "right",
+      defaultWidth: 180,
+      sortBy: (item) => sortableNumber(item.estimateLineCost),
+      cell: (item) => <ItemEstimate copy={copy} item={item} primaryCurrency={detail.primaryCurrency} />
+    },
+    {
+      id: "description",
+      label: copy.description,
+      grows: true,
+      defaultWidth: 200,
+      sortBy: (item) => item.description,
+      cell: (item) => <InlineEdit {...inline(item, "description", copy.description)} value={item.description ?? ""} />
+    }
+  ];
+
   return (
-    <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-      <table className="w-full border-collapse text-left text-sm">
-        <thead>
-          <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg-subtle)]">
-            <th className="w-8 px-3 py-2">
-              <input
-                ref={(checkbox) => {
-                  if (checkbox) checkbox.indeterminate = !allSelected && selectableIds.some((id) => selectedItemIds.has(id));
-                }}
-                aria-label="Select all items"
-                checked={allSelected}
-                disabled={selectableIds.length === 0}
-                type="checkbox"
-                onChange={() => onToggleItems(selectableIds, !allSelected)}
-              />
-            </th>
-            <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">{copy.part}</th>
-            <th className="w-20 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{copy.quantity}</th>
-            <th className="w-28 px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{copy.estimate}</th>
-            <th className="px-3 py-2 font-semibold text-[var(--color-text-secondary)]">{copy.description}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {detail.items.map((item) => (
-            <tr key={item.id} className="group border-b border-[var(--color-border)] last:border-b-0">
-              <td className="px-3 py-2">
-                <input
-                  aria-label={`Select ${item.partCatalogNumber}`}
-                  checked={selectedItemIds.has(item.id)}
-                  disabled={Boolean(item.orderedInPurchaseOrderId)}
-                  title={item.orderedInPurchaseOrderId ? copy.alreadyOnOrder : undefined}
-                  type="checkbox"
-                  onChange={() => onToggleItems([item.id], !selectedItemIds.has(item.id))}
-                />
-              </td>
-              <td className="px-3 py-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-medium text-[var(--color-text-primary)]">
-                    <PartLink partId={item.partId} name={item.partCatalogNumber} />
-                  </span>
-                  <span className="text-[var(--color-text-muted)]">{item.manufacturerName}</span>
-                  <PartLifecycleBadge
-                    badgeLabels={copy.lifecycleBadgeLabels}
-                    labels={copy.lifecycleStatusLabels}
-                    status={item.partLifecycleStatus}
-                  />
-                  <ItemOrderBadge copy={copy} item={item} />
-                </div>
-                {item.partDescription ? (
-                  <p className="text-xs text-[var(--color-text-muted)]">{item.partDescription}</p>
-                ) : null}
-              </td>
-              <td className="w-20 px-3 py-2 text-[var(--color-text-secondary)]">
-                <InlineEdit {...inline(item, "quantity", copy.quantity)} align="right" inputMode="decimal" value={item.quantity} />
-              </td>
-              <td className="w-28 px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                <ItemEstimate copy={copy} item={item} primaryCurrency={detail.primaryCurrency} />
-              </td>
-              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                <InlineEdit {...inline(item, "description", copy.description)} value={item.description ?? ""} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <InnerList
+      columns={columns}
+      getRowKey={(item) => item.id}
+      label={copy.listItems}
+      lead={{
+        width: 40,
+        heading: (
+          <input
+            ref={(checkbox) => {
+              if (checkbox) checkbox.indeterminate = !allSelected && selectableIds.some((id) => selectedItemIds.has(id));
+            }}
+            aria-label="Select all items"
+            checked={allSelected}
+            disabled={selectableIds.length === 0}
+            type="checkbox"
+            onChange={() => onToggleItems(selectableIds, !allSelected)}
+          />
+        ),
+        cell: (item) => (
+          <input
+            aria-label={`Select ${item.partCatalogNumber}`}
+            checked={selectedItemIds.has(item.id)}
+            disabled={Boolean(item.orderedInPurchaseOrderId)}
+            title={item.orderedInPurchaseOrderId ? copy.alreadyOnOrder : undefined}
+            type="checkbox"
+            onChange={() => onToggleItems([item.id], !selectedItemIds.has(item.id))}
+          />
+        )
+      }}
+      listKey="shopping-list-items"
+      rows={detail.items}
+    />
   );
 }

@@ -269,6 +269,10 @@ type ListTableHeaderCellProps = {
   setIsResizingColumn: (v: boolean) => void;
   /** Extra className appended to the <th> element (e.g. sticky positioning). */
   className?: string;
+  /** The column takes the free width of its table until somebody sets one (`inner-list.tsx`). */
+  isWidthFree?: boolean;
+  /** Before the width is dragged: how wide the column is drawn, which for a free one only the page knows. */
+  onResizeStart?: (columnId: string, drawnWidth: number) => void;
   // Drag-and-drop — omit to disable
   draggedColumnId?: string | null;
   onStartDrag?: (columnId: string) => void;
@@ -284,6 +288,8 @@ export function ListTableHeaderCell({
   setColumnWidth,
   setIsResizingColumn,
   className,
+  isWidthFree = false,
+  onResizeStart,
   draggedColumnId,
   onStartDrag,
   onDropOnto,
@@ -307,7 +313,7 @@ export function ListTableHeaderCell({
       key={header.id}
       draggable={dragEnabled && !isResizingColumn}
       className={`relative border-b border-[var(--color-border)] px-2 py-2.5 text-xs font-semibold text-[var(--color-text-secondary)] ${alignClass}${className ? ` ${className}` : ""}`}
-      style={{ width: header.getSize() }}
+      style={isWidthFree ? undefined : { width: header.getSize() }}
       onDragStart={(e) => {
         if (!dragEnabled) return;
         if (isResizingColumn) { e.preventDefault(); return; }
@@ -361,11 +367,13 @@ export function ListTableHeaderCell({
           }
           onMouseDown={(e) => {
             e.stopPropagation();
+            onResizeStart?.(columnId, e.currentTarget.parentElement?.offsetWidth ?? 0);
             setIsResizingColumn(true);
             header.getResizeHandler()(e);
           }}
           onTouchStart={(e) => {
             e.stopPropagation();
+            onResizeStart?.(columnId, e.currentTarget.parentElement?.offsetWidth ?? 0);
             setIsResizingColumn(true);
             header.getResizeHandler()(e);
           }}
@@ -377,7 +385,8 @@ export function ListTableHeaderCell({
   );
 }
 
-function ColumnCheckbox({
+/** One column in the choice of columns. */
+export function ColumnCheckbox({
   column,
   columnVisibility,
   setColumnVisible

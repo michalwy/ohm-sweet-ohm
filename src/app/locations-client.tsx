@@ -17,10 +17,13 @@ import {
   updateLocationForWorkspace
 } from "@/server/inventory/locationActions";
 import type { StorageLocationListItem } from "@/server/inventory/locationMutations";
+import type { LocationStockItem } from "@/server/inventory/locationStock";
 import { formatConditionSplit } from "@/app/stock-condition-copy";
 import { getLocationStockForWorkspace } from "@/server/inventory/entryActions";
 import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import { PartLink } from "@/app/entity-links";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
 import { nextRowIndex } from "@/app/list-table-keys";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { useOpenRecord } from "@/app/use-open-record";
@@ -949,6 +952,60 @@ function LocationStockSection({
   });
   const messageClassName =
     "rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]";
+  const columns: InnerListColumn<LocationStockItem>[] = [
+    {
+      id: "part",
+      label: copy.part,
+      grows: true,
+      defaultWidth: 180,
+      sortBy: (row) => row.catalogNumber,
+      cell: (row) => (
+        <>
+          <div className="font-medium text-[var(--color-text-primary)]">
+            <PartLink partId={row.partId} name={row.catalogNumber} />
+          </div>
+          <div className="text-xs text-[var(--color-text-muted)]">{row.manufacturerName}</div>
+          {row.description ? <div className="text-xs">{row.description}</div> : null}
+        </>
+      )
+    },
+    {
+      id: "location",
+      label: copy.location,
+      defaultWidth: 160,
+      // Without the sublocations every row is of the location itself.
+      isAbsent: !includeSublocations,
+      sortBy: (row) => row.locationPath,
+      cell: (row) => row.locationPath
+    },
+    {
+      id: "stock",
+      label: copy.stock,
+      align: "right",
+      defaultWidth: 90,
+      cellClassName: "font-semibold text-[var(--color-text-primary)]",
+      sortBy: (row) => sortableNumber(row.quantity),
+      cell: (row) => (
+        <>
+          {row.quantity}
+          {formatConditionSplit(row.conditions) ? (
+            <div className="text-xs font-normal text-[var(--color-text-secondary)]">
+              {formatConditionSplit(row.conditions)}
+            </div>
+          ) : null}
+        </>
+      )
+    },
+    {
+      id: "available",
+      label: copy.available,
+      align: "right",
+      defaultWidth: 90,
+      cellClassName: "font-semibold text-[var(--color-text-primary)]",
+      sortBy: (row) => sortableNumber(row.availableQuantity),
+      cell: (row) => row.availableQuantity
+    }
+  ];
 
   return (
     <section className="grid gap-2">
@@ -976,58 +1033,14 @@ function LocationStockSection({
           {includeSublocations ? copy.noStoredPartsWithSublocations : copy.noStoredParts}
         </p>
       ) : (
-        <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-              <tr>
-                <th className="px-3 py-2 font-semibold">{copy.part}</th>
-                {includeSublocations ? (
-                  <th className="px-3 py-2 font-semibold">{copy.location}</th>
-                ) : null}
-                <th className="px-3 py-2 text-right font-semibold">{copy.stock}</th>
-                <th className="px-3 py-2 text-right font-semibold">{copy.available}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(stockQuery.data ?? []).map((row) => (
-                <tr
-                  key={`${row.partId}:${row.locationId}`}
-                  className="group border-t border-[var(--color-border)] align-top"
-                >
-                  <td className="px-3 py-2">
-                    <div className="font-medium text-[var(--color-text-primary)]">
-                      <PartLink partId={row.partId} name={row.catalogNumber} />
-                    </div>
-                    <div className="text-xs text-[var(--color-text-muted)]">
-                      {row.manufacturerName}
-                    </div>
-                    {row.description ? (
-                      <div className="text-xs text-[var(--color-text-secondary)]">
-                        {row.description}
-                      </div>
-                    ) : null}
-                  </td>
-                  {includeSublocations ? (
-                    <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                      {row.locationPath}
-                    </td>
-                  ) : null}
-                  <td className="px-3 py-2 text-right font-semibold text-[var(--color-text-primary)]">
-                    {row.quantity}
-                    {formatConditionSplit(row.conditions) ? (
-                      <div className="text-xs font-normal text-[var(--color-text-secondary)]">
-                        {formatConditionSplit(row.conditions)}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2 text-right font-semibold text-[var(--color-text-primary)]">
-                    {row.availableQuantity}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <InnerList
+          alignTop
+          columns={columns}
+          getRowKey={(row) => `${row.partId}:${row.locationId}`}
+          label={copy.storedParts}
+          listKey="location-stock"
+          rows={stockQuery.data ?? []}
+        />
       )}
     </section>
   );

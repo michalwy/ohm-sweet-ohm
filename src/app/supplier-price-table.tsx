@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { DateTimeDisplay } from "@/app/date-display";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
 import { supplierProductPage } from "@/lib/supplierProductPage";
 import type { PartSupplierPriceEntry } from "@/server/parts/supplierPrices";
 
@@ -13,6 +14,7 @@ import type { PartSupplierPriceEntry } from "@/server/parts/supplierPrices";
  */
 
 const copy = {
+  list: "Supplier prices",
   supplier: "Supplier",
   breaks: "Price breaks",
   recorded: "Recorded",
@@ -40,48 +42,64 @@ export function SupplierPriceTable({
     ? prices[0]?.currency
     : undefined;
 
+  const columns: InnerListColumn<PartSupplierPriceEntry>[] = [
+    {
+      id: "supplier",
+      label: copy.supplier,
+      grows: true,
+      defaultWidth: 120,
+      sortBy: (entry) => entry.supplierName,
+      cell: (entry) => (
+        <>
+          {entry.supplierName}
+          <SupplierNumber entry={entry} />
+          {canWrite ? (
+            <button
+              className="block text-xs text-[var(--color-action-primary)] hover:underline"
+              type="button"
+              onClick={() => onEdit(entry)}
+            >
+              {copy.edit}
+            </button>
+          ) : null}
+        </>
+      )
+    },
+    {
+      id: "breaks",
+      label: copy.breaks,
+      heading: sharedCurrency ? `${copy.breaks} (${sharedCurrency})` : undefined,
+      grows: true,
+      defaultWidth: 130,
+      cellClassName: "text-[var(--color-text-primary)]",
+      cell: (entry) => <PriceBreaks currency={sharedCurrency ? null : entry.currency} breaks={entry.breaks} />
+    },
+    {
+      id: "recorded",
+      label: copy.recorded,
+      grows: true,
+      defaultWidth: 110,
+      sortBy: (entry) => entry.recordedAt,
+      cell: (entry) => (
+        <>
+          <DateTimeDisplay relative value={entry.recordedAt} />
+          {entry.source === "MANUAL" ? (
+            <span className="block text-xs text-[var(--color-text-muted)]">{copy.manual}</span>
+          ) : null}
+        </>
+      )
+    }
+  ];
+
   return (
-    <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-      <table className="w-full table-fixed text-left text-sm">
-        <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-          <tr>
-            <th className="px-3 py-2 font-semibold">{copy.supplier}</th>
-            <th className="px-3 py-2 font-semibold">
-              {sharedCurrency ? `${copy.breaks} (${sharedCurrency})` : copy.breaks}
-            </th>
-            <th className="px-3 py-2 font-semibold">{copy.recorded}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {prices.map((entry) => (
-            <tr className="border-t border-[var(--color-border)] align-top" key={entry.id}>
-              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                {entry.supplierName}
-                <SupplierNumber entry={entry} />
-                {canWrite ? (
-                  <button
-                    className="block text-xs text-[var(--color-action-primary)] hover:underline"
-                    type="button"
-                    onClick={() => onEdit(entry)}
-                  >
-                    {copy.edit}
-                  </button>
-                ) : null}
-              </td>
-              <td className="px-3 py-2 text-[var(--color-text-primary)]">
-                <PriceBreaks currency={sharedCurrency ? null : entry.currency} breaks={entry.breaks} />
-              </td>
-              <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                <DateTimeDisplay relative value={entry.recordedAt} />
-                {entry.source === "MANUAL" ? (
-                  <span className="block text-xs text-[var(--color-text-muted)]">{copy.manual}</span>
-                ) : null}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <InnerList
+      alignTop
+      columns={columns}
+      getRowKey={(entry) => entry.id}
+      label={copy.list}
+      listKey="part-supplier-prices"
+      rows={prices}
+    />
   );
 }
 

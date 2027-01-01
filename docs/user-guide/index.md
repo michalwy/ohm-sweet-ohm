@@ -105,6 +105,11 @@ have room for their columns.
   entries the tab has. A storage location holds one thing, its stock, so it has no tabs. Your browser remembers for each list the tab you chose last, so the next record opens
   on the same one. With the keyboard, **←**, **→**, **Home** and **End** go from tab to tab. A tab you have no
   permission for is not there.
+- **Arrange the lists in it as you arrange the main ones.** Click a heading to sort by it: once up, twice down,
+  the third time back to the list's own order. Drag a heading to move the column and its right edge to change the
+  width; a double click on that edge gives the first width back. The small table icon at the right end of the headings chooses which
+  columns are shown. Your browser remembers all of it for each list and workspace, so the next part, order or
+  design opens the same way. What has no value is always last.
 - **Change its height** by dragging its upper edge. The list always keeps a few rows and the panel its
   first lines. Your browser remembers the height for each list; in a lower window the panel is lower, and
   gets its height back with the window.

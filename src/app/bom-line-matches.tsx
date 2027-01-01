@@ -6,6 +6,8 @@ import { useState } from "react";
 import { tableBarButtonClassName } from "@/app/detail-tab-content";
 import { partHref } from "@/app/entity-links";
 import { Tooltip } from "@/app/floating";
+import { InnerListTable, useInnerListSettings, type InnerListColumn, type InnerListSettings } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
 import { EmptyCell, OneLineCell } from "@/app/list-table-cell";
 import { getLineMatchesAction } from "@/server/designs/bomActions";
 import type { BomLineItemSummary } from "@/server/designs/bomLineItems";
@@ -87,12 +89,14 @@ export function BomLineMatches({
   atDefaults,
   copy,
   line,
+  settings,
   workspaceSlug
 }: {
   /** The default values the parts are matched at; null for a line without parameters. */
   atDefaults: string | null;
   copy: BomLineMatchesCopy;
   line: Pick<BomLineItemSummary, "id" | "pinnedPart">;
+  settings: InnerListSettings;
   workspaceSlug: string;
 }) {
   const [limit, setLimit] = useState(FIRST_MATCHES);
@@ -118,6 +122,7 @@ export function BomLineMatches({
         <MatchTable
           copy={copy}
           matches={data}
+          settings={settings}
           workspaceSlug={workspaceSlug}
           onShowMore={() => setLimit(data.parts.length + MORE_MATCHES)}
         />
@@ -136,66 +141,86 @@ export function BomLineMatches({
   );
 }
 
-const headClassName = "whitespace-nowrap px-3 py-1.5 text-left font-medium";
+type Match = LineMatches["parts"][number];
+
+/** `hasStock` is false for whoever may not read the stock: they get no column for it. */
+function getMatchColumns(copy: BomLineMatchesCopy, workspaceSlug: string, hasStock: boolean): InnerListColumn<Match>[] {
+  return [
+    {
+      id: "catalogNumber",
+      label: copy.matchCatalogNumber,
+      defaultWidth: 200,
+      cellClassName: "font-mono",
+      sortBy: (part) => part.catalogNumber,
+      cell: (part) => (
+        <a
+          className="text-[var(--color-accent)] underline-offset-2 hover:underline"
+          href={partHref(workspaceSlug, part.id)}
+        >
+          {part.catalogNumber}
+        </a>
+      )
+    },
+    {
+      id: "available",
+      label: copy.matchAvailable,
+      align: "right",
+      defaultWidth: 110,
+      isAbsent: !hasStock,
+      sortBy: (part) => (part.available ? sortableNumber(part.available.quantity) : null),
+      cell: (part) => <AvailableQuantity available={part.available} />
+    },
+    {
+      id: "manufacturer",
+      label: copy.matchManufacturer,
+      defaultWidth: 160,
+      sortBy: (part) => part.manufacturerName,
+      cell: (part) => part.manufacturerName ?? <EmptyCell />
+    },
+    {
+      id: "description",
+      label: copy.matchDescription,
+      grows: true,
+      defaultWidth: 220,
+      sortBy: (part) => part.description,
+      cell: (part) => <OneLineCell value={part.description} />
+    }
+  ];
+}
+
+/** The settings that the matches of all lines of a BOM share. */
+export function useMatchListSettings(copy: BomLineMatchesCopy): InnerListSettings {
+  return useInnerListSettings("bom-line-matches", getMatchColumns(copy, "", true));
+}
 
 export function MatchTable({
   copy,
   matches: { count, parts },
+  settings,
   workspaceSlug,
   onShowMore
 }: {
   copy: BomLineMatchesCopy;
   matches: LineMatches;
+  settings: InnerListSettings;
   workspaceSlug: string;
   onShowMore: () => void;
 }) {
-  // Whoever may not read the stock gets no column for it.
-  const hasStock = parts.some((part) => part.available);
-
   return (
-    <div className="overflow-hidden rounded border border-[var(--color-border)] bg-[var(--color-bg-elevated)]">
-      <table className="w-full border-collapse text-sm">
-        <thead data-plain-header className="text-xs text-[var(--color-text-muted)]">
-          <tr className="border-b border-[var(--color-border)]">
-            <th className={headClassName}>{copy.matchCatalogNumber}</th>
-            {hasStock ? <th className={`${headClassName} text-right`}>{copy.matchAvailable}</th> : null}
-            <th className={headClassName}>{copy.matchManufacturer}</th>
-            <th className={`${headClassName} w-full`}>{copy.matchDescription}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {parts.map((part) => (
-            <tr key={part.id} className="border-b border-[var(--color-border)] last:border-b-0">
-              <td className="whitespace-nowrap px-3 py-1.5 font-mono">
-                <a
-                  className="text-[var(--color-accent)] underline-offset-2 hover:underline"
-                  href={partHref(workspaceSlug, part.id)}
-                >
-                  {part.catalogNumber}
-                </a>
-              </td>
-              {hasStock ? (
-                <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">
-                  <AvailableQuantity available={part.available} />
-                </td>
-              ) : null}
-              <td className="whitespace-nowrap px-3 py-1.5 text-[var(--color-text-secondary)]">{part.manufacturerName}</td>
-              {/* As wide as what is left, so that a long description does not push the others together. */}
-              <td className="w-full max-w-0 px-3 py-1.5">
-                <OneLineCell value={part.description} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <>
+      <InnerListTable
+        columns={getMatchColumns(copy, workspaceSlug, parts.some((part) => part.available))}
+        getRowKey={(part) => part.id}
+        label={copy.lineMatches}
+        rows={parts}
+        settings={settings}
+      />
       {count > parts.length ? (
-        <div className="border-t border-[var(--color-border)] px-3 py-2">
-          <button className={tableBarButtonClassName} type="button" onClick={onShowMore}>
-            {copy.moreLineMatches.replace("{count}", String(count - parts.length))}
-          </button>
-        </div>
+        <button className={`${tableBarButtonClassName} justify-self-start`} type="button" onClick={onShowMore}>
+          {copy.moreLineMatches.replace("{count}", String(count - parts.length))}
+        </button>
       ) : null}
-    </div>
+    </>
   );
 }
 
