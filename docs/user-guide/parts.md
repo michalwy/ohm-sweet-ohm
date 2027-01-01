@@ -367,6 +367,10 @@ The list shows each break on its own row, the quantity on the left and the price
 currency is named in the column heading, or above each supplier's breaks when suppliers use
 different currencies. A long list shows its first three breaks; **Show more** opens the rest.
 
+The supplier's catalog number of a DigiKey or TME price is a link (↗) that opens the part in that supplier's
+shop, in a new tab: at TME the product's page, or the search when its symbol holds unusual characters; at
+DigiKey the search for that number. Other suppliers' numbers are plain text.
+
 Prices come in two ways:
 
 - **From DigiKey.** When DigiKey is set up in [Integrations](integrations.md), every DigiKey search

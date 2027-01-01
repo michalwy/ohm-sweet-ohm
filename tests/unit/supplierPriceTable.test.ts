@@ -60,3 +60,16 @@ test("a long list shows three breaks and offers the rest; hiding a single one is
 
   assert.equal(count(render([withBreaks(5)]), "1.0000"), 3);
 });
+
+test("a DigiKey or TME number is a link that opens outside the app; another supplier's is plain text (#876)", () => {
+  const html = render([
+    { ...entry("a", "PLN"), source: "TME", supplierSku: "1N5817-E3/54" },
+    { ...entry("b", "PLN"), supplierSku: "595-NE555P" }
+  ]);
+
+  assert.equal(count(html, "<a "), 1);
+  assert.match(html, /<a [^>]*href="https:\/\/www\.tme\.eu\/pl\/details\/1n5817-e3_54\/"[^>]*>1N5817-E3\/54/);
+  assert.match(html, /<a [^>]*rel="noopener noreferrer"[^>]*target="_blank"/);
+  assert.match(html, /opens the supplier&#x27;s page in a new tab/);
+  assert.match(html, /<span[^>]*>595-NE555P<\/span>/);
+});
