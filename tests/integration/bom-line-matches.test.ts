@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { createBomLineItem, getBomLineItems, type BomLineItemInput } from "../../src/server/designs/bomLineItems";
-import type { PermissionKey } from "../../src/server/access-control/permissions";
+import { PERMISSIONS, type PermissionKey } from "../../src/server/access-control/permissions";
 import { getLineMatches } from "../../src/server/designs/lineMatches";
 import { createAttribute } from "../../src/server/parts/attributeMutations";
 import { createPartCategory } from "../../src/server/parts/categories";
@@ -56,12 +56,14 @@ async function workshop(label: string) {
     matchers: [{ attributeId: colour.id, operator: "EQ" as const, rawValue, parameter }]
   });
   const matches = (lineItemId: string, change: Partial<Parameters<typeof getLineMatches>[0]> = {}) =>
-    getLineMatches({ ...scope, lineItemId, limit: 10, can: () => true, ...change });
+    getLineMatches({ ...scope, lineItemId, limit: 10, permissions: new Set(["admin"] as const), ...change });
 
   return { ...f, category, colour, parts, revisionId, line, is, matches };
 }
 
-const without = (...denied: PermissionKey[]) => ({ can: (permission: PermissionKey) => !denied.includes(permission) });
+const without = (...denied: PermissionKey[]) => ({
+  permissions: new Set(PERMISSIONS.filter((permission) => permission !== "admin" && !denied.includes(permission)))
+});
 const names = ({ parts }: Awaited<ReturnType<typeof getLineMatches>>) => parts.map((part) => part.catalogNumber);
 
 describe("getLineMatches", () => {
@@ -203,7 +205,7 @@ describe("getLineMatches", () => {
     });
 
     const { parts } = await w.matches(await w.line("W1", { categoryId: w.category.id }));
-    const list = await getPartsListPage({ user: { id: w.scope.userId }, workspace: { id: w.workspaceId } }, {});
+    const list = await getPartsListPage({ user: { id: w.scope.userId }, workspace: { id: w.workspaceId }, permissions: new Set(["admin"] as const) }, {});
     for (const part of parts) {
       const listed = list.items.find((item) => item.id === part.id);
       const shown = { ...part.stock, ...part.details };

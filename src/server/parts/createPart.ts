@@ -2,6 +2,7 @@
 
 
 import { toActionErrorCode } from "@/server/actionErrors";
+import type { WorkspaceActor } from "@/server/access-control/actor";
 import { resolveWorkspaceActor } from "@/server/auth/currentActor";
 import { workspaceDb } from "@/server/db/prisma";
 import { getPartCategories } from "@/server/parts/categories";
@@ -10,6 +11,7 @@ import {
   type PartsListItem
 } from "@/server/parts/getParts";
 import { getEffectivePartCategoryAttributes } from "@/server/parts/attributes";
+import { getUnreadablePartFigures, withoutPartFigures } from "@/server/parts/partFigurePermissions";
 import { readShownAttributeValues } from "@/server/parts/shownAttributeValues";
 import {
   createPartForActor,
@@ -77,7 +79,7 @@ export async function createPart(
       supplierMatching: getSupplierMatchingPayload(formData)
     });
 
-    return await getPartResult(id, context.workspace.id);
+    return await getPartResult(id, context);
   } catch (error) {
     return getPartFormFailure(error);
   }
@@ -109,7 +111,7 @@ export async function updatePart(
         formData.has("confirmUnitChange") && getRequiredFormValue(formData, "confirmUnitChange") === "true"
     });
 
-    return await getPartResult(id, context.workspace.id);
+    return await getPartResult(id, context);
   } catch (error) {
     return getPartFormFailure(error);
   }
@@ -167,7 +169,7 @@ export async function setPartArchived(formData: FormData): Promise<PartMutationR
 
     await setPartArchivedForActor(context, id, isArchived === "true");
 
-    return await getPartResult(id, context.workspace.id);
+    return await getPartResult(id, context);
   } catch (error) {
     return getFormErrorState(getPartFormError(error));
   }
@@ -220,10 +222,12 @@ function getPartFormError(error: unknown) {
   return toActionErrorCode(error, "database-unavailable");
 }
 
-async function getPartResult(id: string, workspaceId: string) {
-  const part = await getPartListItem({ id, workspaceId });
+async function getPartResult(id: string, actor: WorkspaceActor) {
+  const part = await getPartListItem({ id, workspaceId: actor.workspace.id });
 
-  return part ? getFormSuccessState(part) : getFormErrorState("database-unavailable");
+  return part
+    ? getFormSuccessState(withoutPartFigures(part, getUnreadablePartFigures(actor)))
+    : getFormErrorState("database-unavailable");
 }
 
 /** "true" or "false"; anything else (or nothing) leaves the setting to its default. */

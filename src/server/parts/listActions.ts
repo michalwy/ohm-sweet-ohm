@@ -7,6 +7,7 @@ import {
   type PartsListPageInput
 } from "@/server/parts/getParts";
 import type { PartsListItem } from "@/server/parts/getParts";
+import { getUnreadablePartFigures, type PartFigure } from "@/server/parts/partFigurePermissions";
 import type { ListPage } from "@/server/pagination";
 import {
   getPartCategories,
@@ -15,7 +16,13 @@ import {
 import { getManufacturerSuggestionsForPartForm } from "@/server/organizations/organizations";
 
 export type PartsListFilterDataResult =
-  | { ok: true; categories: PartCategoryListItem[]; manufacturerNames: string[] }
+  | {
+      ok: true;
+      categories: PartCategoryListItem[];
+      manufacturerNames: string[];
+      /** The columns that this person gets no figures for. */
+      unreadableFigures: PartFigure[];
+    }
   | { ok: false; error: string };
 
 export async function getPartsListFilterDataForWorkspace(input: {
@@ -42,7 +49,8 @@ export async function getPartsListFilterDataForWorkspace(input: {
     return {
       ok: true,
       categories,
-      manufacturerNames: manufacturers.map((m) => m.name)
+      manufacturerNames: manufacturers.map((m) => m.name),
+      unreadableFigures: getUnreadablePartFigures(context)
     };
   } catch {
     return { ok: false, error: "database-unavailable" };

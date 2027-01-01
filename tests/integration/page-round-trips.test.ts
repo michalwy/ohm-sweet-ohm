@@ -155,7 +155,7 @@ describe("round trips of a page's reads (#579)", () => {
 
 describe("what shares a transaction keeps its rules (#579)", () => {
   test("a refused permission ends the transaction before the reads it protects", async () => {
-    const stranger = { user: { id: "nobody" }, workspace: side.actor.workspace };
+    const stranger = { user: { id: "nobody" }, workspace: side.actor.workspace, permissions: side.actor.permissions };
     const { roundTrips } = await countQueries(() =>
       assert.rejects(getPartsListPage(stranger, {}), /workspace-permission-denied/)
     );
