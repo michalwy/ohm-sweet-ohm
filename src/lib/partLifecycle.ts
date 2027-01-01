@@ -1,3 +1,5 @@
+import { readFilterChoices } from "@/lib/filterChoices";
+
 /**
  * A part's lifecycle status (#628, the owner's decision of 2026-12-25): whether its manufacturer
  * still makes it. One fixed list, one status per part, set by hand or, while empty, filled in from
@@ -20,9 +22,9 @@ export function isPartLifecycleStatus(value: unknown): value is PartLifecycleSta
   return PART_LIFECYCLE_STATUSES.some((status) => status === value);
 }
 
-/** A URL or form value as a lifecycle filter; anything else is no filter. */
-export function toPartLifecycleFilter(value: string | null | undefined): PartLifecycleFilter | null {
-  return partLifecycleFilters.find((filter) => filter === value) ?? null;
+/** A filter's text as the lifecycle statuses it chooses (#881); none when it names none, which is no filter. */
+export function toPartLifecycleFilters(value: string | null | undefined): PartLifecycleFilter[] {
+  return readFilterChoices(value, partLifecycleFilters);
 }
 
 /** Whether the status is one to notice before the part is designed in or ordered. */

@@ -18,5 +18,6 @@ describe("the status of a shopping list (#868)", () => {
 
     assert.equal(toShoppingListStatusFilter("ordered"), "ordered");
     assert.equal(toShoppingListStatusFilter("all"), "all");
+    assert.equal(toShoppingListStatusFilter("open,ordered"), "all");
   });
 });

@@ -25,7 +25,7 @@ import { deserializeNumericFilter } from "@/app/numeric-filter-value";
 import type { PartArchivedFilter } from "@/server/parts/partArchivedFilters";
 import {
   PART_LIFECYCLE_UNKNOWN,
-  toPartLifecycleFilter,
+  toPartLifecycleFilters,
   type PartLifecycleStatus
 } from "@/lib/partLifecycle";
 import { parseNumberValue, parseQuantityValue } from "@/lib/quantityParsing";
@@ -103,7 +103,10 @@ export type PartsListFilters = {
    * parts that are not (no minimum, or at or above it); anything else: no filter.
    */
   lowStockFilter?: string | null;
-  /** One lifecycle status, or `PART_LIFECYCLE_UNKNOWN` for parts without one (#628); else no filter. */
+  /**
+   * Lifecycle statuses with a comma between them, `PART_LIFECYCLE_UNKNOWN` for parts without one (#628, #881);
+   * else no filter.
+   */
   lifecycleFilter?: string | null;
   /** Serialized DateRangeFilter for the day the part was created, e.g. "after:2026-12-01". */
   createdAtFilter?: string | null;
@@ -1406,10 +1409,13 @@ function getPartsListWhere({
     conditions.push({ OR: [{ lowStockGapQty: null }, { lowStockGapQty: { lte: 0 } }] });
   }
 
-  const lifecycleFilter = toPartLifecycleFilter(filters.lifecycleFilter);
-  if (lifecycleFilter) {
+  const lifecycleFilters = toPartLifecycleFilters(filters.lifecycleFilter);
+  if (lifecycleFilters.length > 0) {
     conditions.push({
-      lifecycleStatus: lifecycleFilter === PART_LIFECYCLE_UNKNOWN ? null : lifecycleFilter
+      OR: [
+        { lifecycleStatus: { in: lifecycleFilters.filter((filter) => filter !== PART_LIFECYCLE_UNKNOWN) } },
+        ...(lifecycleFilters.includes(PART_LIFECYCLE_UNKNOWN) ? [{ lifecycleStatus: null }] : [])
+      ]
     });
   }
 

@@ -47,7 +47,7 @@ export async function getBuildsPageForWorkspace(input: {
   sortBy?: BuildSortBy;
   sortDir?: "asc" | "desc";
   searchQuery?: string | null;
-  stateFilter?: BuildState | null;
+  stateFilter?: BuildState | BuildState[] | null;
   createdAtFilter?: string | null;
   designIdFilter?: string | null;
 }): Promise<BuildActionResult<ListPage<BuildSummary>>> {

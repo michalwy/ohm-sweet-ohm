@@ -13,24 +13,28 @@ export type { BuildSummary };
 
 type UseBuildsQueryOpts = {
   workspaceSlug: string;
+  /** When false nothing is read. */
+  enabled: boolean;
   initialPage?: ListPage<BuildSummary>;
   /** Pre-filter the list to a single build (set when navigating here via an entity link). */
   pinnedId?: string | null;
   sorting?: SortingState;
   searchQuery?: string | null;
-  stateFilter?: BuildState | null;
+  /** None means all. */
+  stateFilter: BuildState[];
   createdAtFilter?: string | null;
   designIdFilter?: string | null;
 };
 
-export function useBuildsQuery({ workspaceSlug, initialPage, pinnedId, sorting, searchQuery, stateFilter, createdAtFilter, designIdFilter }: UseBuildsQueryOpts) {
+export function useBuildsQuery({ workspaceSlug, enabled, initialPage, pinnedId, sorting, searchQuery, stateFilter, createdAtFilter, designIdFilter }: UseBuildsQueryOpts) {
   const sortBy = sorting?.[0]?.id as BuildSortBy | undefined;
   const sortDir = sorting?.[0] ? (sorting[0].desc ? "desc" : "asc") : undefined;
 
   const query = useListPages({
     queryKey: ["builds", workspaceSlug, { pinnedId, sortBy, sortDir, search: searchQuery, state: stateFilter, createdAt: createdAtFilter, design: designIdFilter }],
+    enabled,
     serverPage: initialPage,
-    isPlainList: !pinnedId && !sortBy && !searchQuery && !stateFilter && !createdAtFilter && !designIdFilter,
+    isPlainList: !pinnedId && !sortBy && !searchQuery && stateFilter.length === 0 && !createdAtFilter && !designIdFilter,
     readPage: async (cursor) => {
       const result = await getBuildsPageForWorkspace({
         workspaceSlug,

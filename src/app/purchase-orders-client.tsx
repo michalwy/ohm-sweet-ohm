@@ -9,7 +9,8 @@ import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
-import { useDebouncedValue } from "@/app/use-debounced-value";
+import { isAmongRecords, NO_VALUE_CHOICE } from "@/app/filter-values";
+import { NoMatchesState } from "@/app/no-matches-state";
 import { useListPages } from "@/app/use-list-pages";
 import {
   createColumnHelper,
@@ -102,6 +103,7 @@ import {
   oppositeAmount,
   overDeliveredQuantity
 } from "@/lib/purchaseOrderAmounts";
+import { readFilterChoices } from "@/lib/filterChoices";
 import { browserTimeZone, fromOrderDateFieldValue, orderDateFieldDay, toOrderDateFieldValue } from "@/lib/orderDateField";
 
 /** Totals (lines, costs, orders) with 2 decimals; unit prices use formatUnitAmount (2 to 4, #414). */
@@ -294,6 +296,28 @@ const NO_RECEIVE_ROW: ReceiveRowState = { quantity: "", gone: "", locationId: nu
 /** Whether every piece of a line is gone, so that none needs a location. */
 const isAllGone = (row: ReceiveRowState) => row.gone.trim() !== "" && Number(row.gone) === Number(row.quantity);
 
+/** In the order an order goes through them. */
+const ORDER_STATUSES: PurchaseOrderStatusValue[] = ["DRAFT", "ORDERED", "RECEIVED", "CLOSED", "CANCELLED"];
+
+const ORDER_STATUS_LABELS = {
+  DRAFT: "statusDraft",
+  ORDERED: "statusOrdered",
+  RECEIVED: "statusReceived",
+  CLOSED: "statusClosed",
+  CANCELLED: "statusCancelled"
+} as const;
+
+function useAllSuppliers(workspaceSlug: string) {
+  return useQuery({
+    queryKey: ["supplier-search", workspaceSlug, ""],
+    queryFn: async () => {
+      const result = await searchSupplierOrganizationsForWorkspace({ workspaceSlug, searchQuery: undefined });
+      return result.ok ? result.data : [];
+    },
+    staleTime: 30_000
+  });
+}
+
 function SupplierFilterControl({
   value,
   onChange,
@@ -310,14 +334,7 @@ function SupplierFilterControl({
   // Last-selected name stored locally to avoid flicker before allSuppliers resolves
   const [lastSelectedName, setLastSelectedName] = useState<string | null>(null);
 
-  const { data: allSuppliers } = useQuery({
-    queryKey: ["supplier-search", workspaceSlug, ""],
-    queryFn: async () => {
-      const result = await searchSupplierOrganizationsForWorkspace({ workspaceSlug, searchQuery: undefined });
-      return result.ok ? result.data : [];
-    },
-    staleTime: 30_000,
-  });
+  const { data: allSuppliers } = useAllSuppliers(workspaceSlug);
 
   const resolvedName = value
     ? (allSuppliers?.find((s) => s.id === value)?.name ?? lastSelectedName ?? value)
@@ -349,6 +366,7 @@ function SupplierFilterControl({
       <SupplierPickerCombobox
         workspaceSlug={workspaceSlug}
         inputId="supplier-filter"
+        isCompact
         placeholder={copy.chooseSupplier}
         noItemsLabel={copy.noSuppliers}
         loadingLabel={copy.loadingSuppliers}
@@ -472,7 +490,8 @@ export function PurchaseOrdersClient({
 
   // --- Filters ---
 
-  const { data: platforms } = usePurchaseOrderPlatforms(workspaceSlug);
+  const { data: platforms, isFetching: isReadingPlatforms } = usePurchaseOrderPlatforms(workspaceSlug);
+  const { data: suppliers, isFetching: isReadingSuppliers } = useAllSuppliers(workspaceSlug);
 
   const poFilterDefs = useMemo<FilterDefinition[]>(
     () => [
@@ -482,21 +501,16 @@ export function PurchaseOrdersClient({
         type: "text",
         urlParam: "q",
         debounceMs: 300,
+        isRemembered: false,
         alwaysVisible: true
       },
       {
         id: "status",
         label: copy.filterStatus,
-        type: "choice",
+        type: "multi-choice",
         urlParam: "status",
         defaultVisible: true,
-        choiceOptions: [
-          { id: "DRAFT", label: copy.statusDraft },
-          { id: "ORDERED", label: copy.statusOrdered },
-          { id: "RECEIVED", label: copy.statusReceived },
-          { id: "CLOSED", label: copy.statusClosed },
-          { id: "CANCELLED", label: copy.statusCancelled }
-        ]
+        choiceOptions: ORDER_STATUSES.map((status) => ({ id: status, label: copy[ORDER_STATUS_LABELS[status]] }))
       },
       {
         id: "supplier",
@@ -504,6 +518,7 @@ export function PurchaseOrdersClient({
         type: "select",
         urlParam: "supplier",
         defaultVisible: true,
+        isKnownValue: (value) => isAmongRecords(suppliers, isReadingSuppliers, (supplier) => supplier.id === value),
         renderControl: ({ value, onChange, disabled: controlDisabled }) => (
           <SupplierFilterControl
             value={value}
@@ -520,7 +535,14 @@ export function PurchaseOrdersClient({
         type: "choice",
         urlParam: "platform",
         defaultVisible: false,
-        choiceOptions: (platforms ?? []).map((platform) => ({ id: platform, label: platform }))
+        choiceOptions: (platforms ?? []).map((platform) => ({ id: platform, label: platform })),
+        isKnownValue: (value) =>
+          value === NO_VALUE_CHOICE ||
+          isAmongRecords(
+            platforms,
+            isReadingPlatforms,
+            (platform) => platform.toLocaleLowerCase("en") === value.toLocaleLowerCase("en")
+          )
       },
       {
         id: "orderedAt",
@@ -544,12 +566,11 @@ export function PurchaseOrdersClient({
         defaultVisible: false
       }
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copy.searchOrders, copy.filterStatus, copy.statusDraft, copy.statusOrdered, copy.statusReceived, copy.filterSupplier, copy.filterPlatform, copy.filterOrderedAt, copy.filterReceivedAt, copy.filterTotalValue, platforms, workspaceSlug]
+    [copy, platforms, isReadingPlatforms, suppliers, isReadingSuppliers, workspaceSlug]
   );
 
-  const { filterValues, setFilterValue, clearFilterValues, hasActiveFilters } =
-    useFilterUrlState(poFilterDefs);
+  const { filterValues, settledFilterValues, areFiltersLoaded, setFilterValue, clearFilterValues, hasActiveFilters } =
+    useFilterUrlState(poFilterDefs, "purchase-orders");
 
   const { filterVisibility, filterOrder, configurableFilters, setFilterVisible, setFilterOrder } =
     useListFilterConfiguration({
@@ -557,25 +578,15 @@ export function PurchaseOrdersClient({
       filters: poFilterDefs
     });
 
-  const debouncedSearch = useDebouncedValue(filterValues.search ?? "", 300);
-
   // --- Orders data ---
 
   const activeSorting = sorting[0] ?? null;
 
-  const orderFilters = {
-    search: debouncedSearch,
-    status: filterValues.status,
-    supplier: filterValues.supplier,
-    platform: filterValues.platform,
-    orderedAt: filterValues.orderedAt,
-    receivedAt: filterValues.receivedAt,
-    totalValue: filterValues.totalValue
-  };
+  const orderFilters = settledFilterValues;
 
   const ordersQuery = useListPages({
     queryKey: ["purchase-orders", workspaceSlug, { sorting, pinnedOrderId, ...orderFilters }],
-    enabled: isOrderConfigLoaded,
+    enabled: isOrderConfigLoaded && areFiltersLoaded,
     serverPage: initialPage,
     isPlainList: sorting.length === 0 && !pinnedOrderId && !Object.values(orderFilters).some(Boolean),
     readPage: async (cursor) => {
@@ -585,13 +596,13 @@ export function PurchaseOrdersClient({
         sortBy: (activeSorting?.id ?? null) as PurchaseOrderSortBy | null,
         sortDirection: activeSorting ? (activeSorting.desc ? "desc" : "asc") : null,
         pinnedId: pinnedOrderId,
-        searchQuery: debouncedSearch || null,
-        statusFilter: (filterValues.status || null) as PurchaseOrderStatusValue | null,
-        supplierIdFilter: filterValues.supplier || null,
-        platformFilter: filterValues.platform || null,
-        orderedAtFilter: filterValues.orderedAt || null,
-        receivedAtFilter: filterValues.receivedAt || null,
-        totalNetValueFilter: filterValues.totalValue || null
+        searchQuery: orderFilters.search || null,
+        statusFilter: readFilterChoices(orderFilters.status, ORDER_STATUSES),
+        supplierIdFilter: orderFilters.supplier || null,
+        platformFilter: orderFilters.platform || null,
+        orderedAtFilter: orderFilters.orderedAt || null,
+        receivedAtFilter: orderFilters.receivedAt || null,
+        totalNetValueFilter: orderFilters.totalValue || null
       });
       if (!result.ok) throw new Error(result.error);
       return result.data;
@@ -1044,11 +1055,7 @@ export function PurchaseOrdersClient({
     addAdditionalCostMutation.isPending;
 
   function statusLabel(status: PurchaseOrderStatusValue) {
-    if (status === "DRAFT") return copy.statusDraft;
-    if (status === "ORDERED") return copy.statusOrdered;
-    if (status === "CLOSED") return copy.statusClosed;
-    if (status === "CANCELLED") return copy.statusCancelled;
-    return copy.statusReceived;
+    return copy[ORDER_STATUS_LABELS[status]];
   }
 
   function isOrderDeleteDisabled(order: ShownOrder) {
@@ -1468,7 +1475,13 @@ export function PurchaseOrdersClient({
             loadMore={() => void ordersQuery.fetchNextPage()}
             loadingLabel={copy.loadingOrders}
             loadingMoreLabel={copy.loadingMoreOrders}
-            emptyState={<p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.noOrders}</p>}
+            emptyState={
+              hasActiveFilters && ordersQuery.data?.pages[0]?.totalCount ? (
+                <NoMatchesState onClearFilters={clearFilterValues} />
+              ) : (
+                <p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.noOrders}</p>
+              )
+            }
             errorState={<p className="px-4 py-10 text-sm text-[var(--color-error)]">{copy.loadError}</p>}
             onRowClick={(order) => openOrderDetails(order.id)}
             openRowId={(detail ?? selectedOrder)?.id ?? null}

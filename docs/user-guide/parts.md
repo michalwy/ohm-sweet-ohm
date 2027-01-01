@@ -127,8 +127,8 @@ shows the status in full. The same mark stands beside the part on a
 purchase orders; it always shows the status the part has now. The mark is information only: such a part
 can still be used in BOMs, builds, shopping lists and purchase orders.
 
-The parts list's **Lifecycle** filter (one of the optional filters) shows the parts with one status, or
-those whose status is **Unknown**. Through the API and MCP it is the part's `lifecycleStatus`:
+The parts list's **Lifecycle** filter (one of the optional filters) shows the parts with one status or
+several, also those whose status is **Unknown**. Through the API and MCP it is the part's `lifecycleStatus`:
 `ACTIVE`, `NRND`, `LAST_TIME_BUY`, `OBSOLETE`, or `null` for unknown.
 
 ### Replacement part
@@ -159,7 +159,7 @@ The filter bar above the parts list lets you narrow down which parts are shown.
 - **Default location**, **Current stock**, **Below minimum stock**, **Lifecycle** and **Created date** (from a day, until a day, or between two; those days included) are optional filters — enable them via the **Configure filters** button.
 - The order of visible filters can be changed by dragging items in the **Configure filters** panel.
 - Filter configuration (which filters are shown and in what order) is saved per browser, so it persists across page reloads.
-- Active filter values are reflected in the URL, making filtered views deep-linkable and navigable with the browser back/forward buttons.
+- Active filter values are reflected in the URL, making filtered views deep-linkable and navigable with the browser back/forward buttons. They are [remembered](index.md#working-with-lists) for the next time you open the list, except the search.
 - Click **Clear filters** to reset all active filter values at once.
 
 #### Tree Filters (Category and Default Location)
@@ -218,7 +218,7 @@ Every workspace attribute can be filtered independently. All attribute filters a
 - **Boolean attributes** — three-way select: **Any** (no filter), **Yes**, **No**.
 - **Choice attributes** — select a specific option from the attribute's defined values, or **No value** to show only parts where that attribute has not been set. For an attribute that [allows several options](#several-options-of-a-choice-attribute), an option finds every part that has it, alone or among others.
 
-Attribute filter values are reflected in the URL and persist across page reloads.
+Attribute filter values are reflected in the URL and remembered like the others.
 
 ### Adding A Part
 

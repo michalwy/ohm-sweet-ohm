@@ -8,13 +8,13 @@ import { getPartsListPageForWorkspace } from "@/server/parts/listActions";
 import type { PartsListItem } from "@/server/parts/getParts";
 import type { ListPage } from "@/server/pagination";
 import type { FilterValues } from "@/app/use-filter-url-state";
-import { useDebouncedValue } from "@/app/use-debounced-value";
 import { toPartArchivedFilter } from "@/server/parts/partArchivedFilters";
-import { toPartLifecycleFilter } from "@/lib/partLifecycle";
+import { toPartLifecycleFilters } from "@/lib/partLifecycle";
 
 export type PartsListQueryOpts = {
   workspaceSlug: string;
   sorting: SortingState;
+  /** As settled: each change here is a request. */
   filterValues: FilterValues;
   /** The first page of the plain list, read by the server. Missing when it could not be read. */
   initialPage?: ListPage<PartsListItem>;
@@ -40,7 +40,7 @@ export function usePartsListQuery({
   const locationFilterId = filterValues["location"] ?? "";
   const stockQuantityFilter = filterValues["stockQty"] ?? "";
   const lowStockFilter = filterValues["lowStock"] ?? "";
-  const lifecycleFilter = toPartLifecycleFilter(filterValues["lifecycle"]);
+  const lifecycleFilter = toPartLifecycleFilters(filterValues["lifecycle"]).join(",");
   const createdAtFilter = filterValues["createdAt"] ?? "";
   // Archived parts are hidden unless the filter asks for them (#410).
   const archivedFilter = toPartArchivedFilter(filterValues["archived"]);
@@ -55,18 +55,15 @@ export function usePartsListQuery({
     return result;
   }, [filterValues]);
 
-  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
-  const debouncedManufacturerFilter = useDebouncedValue(manufacturerFilter, 300);
-
   const activeSorting = sorting[0] ?? null;
 
   const partsQueryKey = [
     "parts-list",
     workspaceSlug,
     {
-      searchQuery: debouncedSearchQuery,
+      searchQuery,
       categoryFilterId,
-      manufacturerFilter: debouncedManufacturerFilter,
+      manufacturerFilter,
       locationFilterId,
       stockQuantityFilter,
       lowStockFilter,
@@ -84,9 +81,9 @@ export function usePartsListQuery({
     enabled,
     serverPage: initialPage,
     isPlainList:
-      !debouncedSearchQuery &&
+      !searchQuery &&
       !categoryFilterId &&
-      !debouncedManufacturerFilter &&
+      !manufacturerFilter &&
       !locationFilterId &&
       !stockQuantityFilter &&
       !lowStockFilter &&
@@ -100,13 +97,13 @@ export function usePartsListQuery({
       const result = await getPartsListPageForWorkspace({
         workspaceSlug,
         cursor,
-        searchQuery: debouncedSearchQuery,
+        searchQuery,
         categoryFilterId,
-        manufacturerFilter: debouncedManufacturerFilter,
+        manufacturerFilter,
         locationFilterId: locationFilterId || null,
         stockQuantityFilter: stockQuantityFilter || null,
         lowStockFilter: lowStockFilter || null,
-        lifecycleFilter,
+        lifecycleFilter: lifecycleFilter || null,
         createdAtFilter: createdAtFilter || null,
         archivedFilter,
         attributeFilters: Object.keys(attributeFilters).length > 0 ? attributeFilters : null,
@@ -135,13 +132,13 @@ export function usePartsListQuery({
     Boolean(locationFilterId) ||
     Boolean(stockQuantityFilter) ||
     Boolean(lowStockFilter) ||
-    lifecycleFilter !== null ||
+    Boolean(lifecycleFilter) ||
     Boolean(createdAtFilter) ||
     archivedFilter !== "active" ||
     Object.keys(attributeFilters).length > 0;
 
-  const partsCounts = partsQuery.data?.pages[0] ??
-    initialPage ?? { totalCount: 0, filteredCount: 0, items: [], nextCursor: null };
+  // Missing until the list is there: the counts of the whole list would be wrong for a filtered one.
+  const partsCounts = partsQuery.data?.pages[0];
 
   function clearPinnedId() {
     setPinnedId(null);

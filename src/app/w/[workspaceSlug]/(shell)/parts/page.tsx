@@ -52,7 +52,6 @@ const copy = {
   lifecycle: "Lifecycle",
   lifecycleHint: "Whether the manufacturer still makes the part. It marks the part and blocks nothing.",
   lifecycleUnknown: "Unknown",
-  lifecycleAny: "Any",
   invalidLifecycleStatus: "Choose a lifecycle status from the list.",
   ...partLifecycleCopy,
   replacedBy: "Replaced by",
@@ -269,8 +268,6 @@ const copy = {
   invalidDefaultLocation: "Choose a valid, non-archived location as the default.",
   emptyTitle: "No parts yet",
   emptyBody: "Parts will appear here once they exist.",
-  noMatchingPartsTitle: "No matching parts",
-  noMatchingPartsBody: "Adjust the search or filters to show more parts.",
   loadingParts: "Loading parts...",
   loadingMoreParts: "Loading more parts...",
   locationsAndStock: "Locations and stock",
@@ -436,6 +433,7 @@ export default async function PartsPage({
       <PartsListClient
         copy={copy}
         isDatabaseAvailable={isDatabaseAvailable}
+        isFormDataRead={formData !== null}
         partDialogOpen={partDialogOpen}
         partEditDialog={partEditDialog}
         partCategories={formData?.partCategories ?? []}

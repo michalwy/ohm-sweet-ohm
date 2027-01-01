@@ -8,7 +8,7 @@ import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
-import { useDebouncedValue } from "@/app/use-debounced-value";
+import { NoMatchesState } from "@/app/no-matches-state";
 import { useListPages } from "@/app/use-list-pages";
 import {
   createColumnHelper,
@@ -62,7 +62,7 @@ import { writeSelectedRecordParam } from "@/app/selected-record-url";
 import { CreatePurchaseOrderDialog } from "@/app/create-purchase-order-dialog";
 import { PinnedFilterBanner } from "@/app/pinned-filter-banner";
 import { DateDisplay } from "@/app/date-display";
-import { toShoppingListStatusFilter, type ShoppingListStatus } from "@/lib/shoppingListStatus";
+import { SHOPPING_LIST_START_STATUSES, toShoppingListStatusFilter, type ShoppingListStatus } from "@/lib/shoppingListStatus";
 
 
 type Copy = ShoppingListDetailTabsCopy & ShoppingListDialogCopy & {
@@ -76,7 +76,6 @@ type Copy = ShoppingListDetailTabsCopy & ShoppingListDialogCopy & {
   deleteList: string;
   noLists: string;
   noOpenLists: string;
-  noMatchingLists: string;
   pinnedFilterLabel: string;
   clearPinnedFilter: string;
   loadError: string;
@@ -122,7 +121,6 @@ type Copy = ShoppingListDetailTabsCopy & ShoppingListDialogCopy & {
   status: string;
   statusOpen: string;
   statusOrdered: string;
-  statusAll: string;
 };
 
 type ShoppingListsClientProps = {
@@ -223,30 +221,21 @@ export function ShoppingListsClient({
         type: "text",
         urlParam: "q",
         debounceMs: 300,
+        isRemembered: false,
         alwaysVisible: true
       },
       {
         // A list with nothing left to buy is hidden unless this filter asks for it (#868).
         id: "status",
         label: copy.status,
-        type: "select",
+        type: "multi-choice",
         urlParam: "status",
         defaultVisible: true,
-        renderControl: ({ value, onChange, disabled }) => (
-          <label className="grid gap-1.5 text-sm font-medium text-[var(--color-text-secondary)]">
-            {copy.status}
-            <select
-              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-              disabled={disabled ?? false}
-              value={toShoppingListStatusFilter(value) === "open" ? "" : toShoppingListStatusFilter(value)}
-              onChange={(event) => onChange(event.currentTarget.value)}
-            >
-              <option value="">{copy.statusOpen}</option>
-              <option value="ordered">{copy.statusOrdered}</option>
-              <option value="all">{copy.statusAll}</option>
-            </select>
-          </label>
-        )
+        startChoices: SHOPPING_LIST_START_STATUSES,
+        choiceOptions: [
+          { id: "open", label: copy.statusOpen },
+          { id: "ordered", label: copy.statusOrdered }
+        ]
       },
       {
         id: "createdAt",
@@ -256,11 +245,11 @@ export function ShoppingListsClient({
         defaultVisible: true
       }
     ],
-    [copy.searchLists, copy.filterCreatedAt, copy.status, copy.statusOpen, copy.statusOrdered, copy.statusAll]
+    [copy.searchLists, copy.filterCreatedAt, copy.status, copy.statusOpen, copy.statusOrdered]
   );
 
-  const { filterValues, setFilterValue, clearFilterValues, hasActiveFilters } =
-    useFilterUrlState(slFilterDefs);
+  const { filterValues, settledFilterValues, areFiltersLoaded, setFilterValue, clearFilterValues, hasActiveFilters } =
+    useFilterUrlState(slFilterDefs, "shopping-lists");
 
   const { filterVisibility, filterOrder, configurableFilters, setFilterVisible, setFilterOrder } =
     useListFilterConfiguration({
@@ -268,19 +257,19 @@ export function ShoppingListsClient({
       filters: slFilterDefs
     });
 
-  const debouncedSearch = useDebouncedValue(filterValues.search ?? "", 300);
-  const statusFilter = toShoppingListStatusFilter(filterValues.status);
+  const statusFilter = toShoppingListStatusFilter(settledFilterValues.status);
+  const { search: searchQuery, createdAt: createdAtFilter } = settledFilterValues;
 
   // --- Lists data ---
 
   const activeSorting = sorting[0] ?? null;
 
   const listsQuery = useListPages({
-    queryKey: ["shopping-lists", workspaceSlug, { sorting, pinnedListId, search: debouncedSearch, createdAt: filterValues.createdAt, status: statusFilter }],
-    enabled: isListConfigLoaded,
+    queryKey: ["shopping-lists", workspaceSlug, { sorting, pinnedListId, search: searchQuery, createdAt: createdAtFilter, status: statusFilter }],
+    enabled: isListConfigLoaded && areFiltersLoaded,
     serverPage: initialPage,
     isPlainList:
-      sorting.length === 0 && !pinnedListId && !debouncedSearch && !filterValues.createdAt && statusFilter === "open",
+      sorting.length === 0 && !pinnedListId && !searchQuery && !createdAtFilter && statusFilter === "open",
     readPage: async (cursor) => {
       const result = await getShoppingListsForWorkspace({
         workspaceSlug,
@@ -288,8 +277,8 @@ export function ShoppingListsClient({
         sortBy: (activeSorting?.id ?? null) as ShoppingListSortBy | null,
         sortDirection: activeSorting ? (activeSorting.desc ? "desc" : "asc") : null,
         pinnedId: pinnedListId,
-        searchQuery: debouncedSearch || null,
-        createdAtFilter: filterValues.createdAt || null,
+        searchQuery: searchQuery || null,
+        createdAtFilter: createdAtFilter || null,
         status: statusFilter === "all" ? null : statusFilter
       });
       if (!result.ok) throw new Error(result.error);
@@ -590,10 +579,7 @@ export function ShoppingListsClient({
     getCoreRowModel: getCoreRowModel()
   });
 
-  function getEmptyText() {
-    if (!listsQuery.data?.pages[0]?.totalCount) return copy.noLists;
-    return hasActiveFilters ? copy.noMatchingLists : copy.noOpenLists;
-  }
+  const hasLists = Boolean(listsQuery.data?.pages[0]?.totalCount);
 
   return (
     <>
@@ -670,7 +656,15 @@ export function ShoppingListsClient({
             loadMore={() => void listsQuery.fetchNextPage()}
             loadingLabel={copy.loadingLists}
             loadingMoreLabel={copy.loadingMoreLists}
-            emptyState={<p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{getEmptyText()}</p>}
+            emptyState={
+              hasActiveFilters && hasLists ? (
+                <NoMatchesState onClearFilters={clearFilterValues} />
+              ) : (
+                <p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">
+                  {hasLists ? copy.noOpenLists : copy.noLists}
+                </p>
+              )
+            }
             errorState={<p className="px-4 py-10 text-sm text-[var(--color-error)]">{copy.loadError}</p>}
             onRowClick={(list) => openListDetails(list.id)}
             openRowId={panelList?.id ?? null}

@@ -65,7 +65,8 @@ export function NumericFilterControl({
 
   // Track the last value we emitted so we can distinguish external prop changes
   // (e.g. "clear all" or URL navigation) from echoes of our own onChange calls.
-  const lastEmittedRef = useRef(value);
+  // Empty at first, as the fields are: a control that comes with a value shows it.
+  const lastEmittedRef = useRef("");
 
   useEffect(() => {
     if (value === lastEmittedRef.current) return;

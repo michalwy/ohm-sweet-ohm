@@ -8,7 +8,7 @@ import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
-import { useDebouncedValue } from "@/app/use-debounced-value";
+import { NoMatchesState } from "@/app/no-matches-state";
 import { useListPages } from "@/app/use-list-pages";
 import { PurchaseOrderPlatformInput } from "@/app/purchase-order-platform-input";
 import { CURRENCIES } from "@/app/currencies";
@@ -198,6 +198,7 @@ export function OrganizationsClient({
         type: "text",
         urlParam: "q",
         debounceMs: 300,
+        isRemembered: false,
         alwaysVisible: true
       },
       {
@@ -215,8 +216,8 @@ export function OrganizationsClient({
     [copy.searchOrganizations, copy.filterRole, copy.roleManufacturer, copy.roleSupplier]
   );
 
-  const { filterValues, setFilterValue, clearFilterValues, hasActiveFilters } =
-    useFilterUrlState(orgFilterDefs);
+  const { filterValues, settledFilterValues, areFiltersLoaded, setFilterValue, clearFilterValues, hasActiveFilters } =
+    useFilterUrlState(orgFilterDefs, "organizations");
 
   const { filterVisibility, filterOrder, configurableFilters, setFilterVisible, setFilterOrder } =
     useListFilterConfiguration({
@@ -224,24 +225,23 @@ export function OrganizationsClient({
       filters: orgFilterDefs
     });
 
-  const debouncedSearch = useDebouncedValue(filterValues.search ?? "", 300);
-
   // --- Data ---
 
   const activeSorting = sorting[0] ?? null;
   const sortDir = activeSorting?.desc ? "desc" : "asc";
 
   const orgsQuery = useListPages({
-    queryKey: ["organizations", workspaceSlug, { sorting, search: debouncedSearch, role: filterValues.role }],
+    queryKey: ["organizations", workspaceSlug, { sorting, search: settledFilterValues.search, role: settledFilterValues.role }],
+    enabled: isConfigLoaded && areFiltersLoaded,
     serverPage: initialPage,
-    isPlainList: sorting.length === 0 && !debouncedSearch && !filterValues.role,
+    isPlainList: sorting.length === 0 && !settledFilterValues.search && !settledFilterValues.role,
     readPage: async (cursor) => {
       const result = await getOrganizationsPageForWorkspace({
         workspaceSlug,
         cursor,
         sortDir,
-        searchQuery: debouncedSearch || null,
-        roleFilter: filterValues.role || null
+        searchQuery: settledFilterValues.search || null,
+        roleFilter: settledFilterValues.role || null
       });
       if (!result.ok) throw new Error(result.error);
       return result.data;
@@ -524,7 +524,13 @@ export function OrganizationsClient({
           loadMore={() => void orgsQuery.fetchNextPage()}
           loadingLabel={copy.loadingOrganizations}
           loadingMoreLabel={copy.loadingMore}
-          emptyState={<p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.noOrganizations}</p>}
+          emptyState={
+            hasActiveFilters && orgsQuery.data?.pages[0]?.totalCount ? (
+              <NoMatchesState onClearFilters={clearFilterValues} />
+            ) : (
+              <p className="px-4 py-10 text-sm text-[var(--color-text-muted)]">{copy.noOrganizations}</p>
+            )
+          }
           errorState={<p className="px-4 py-10 text-sm text-[var(--color-error)]">{copy.loadError}</p>}
           setColumnOrder={setColumnOrder}
         />

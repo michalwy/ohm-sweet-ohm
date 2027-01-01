@@ -27,7 +27,6 @@ import {
   PART_LIFECYCLE_STATUSES,
   PART_LIFECYCLE_UNKNOWN,
   isPartLifecycleWarning,
-  toPartLifecycleFilter,
   type PartLifecycleStatus
 } from "@/lib/partLifecycle";
 import { PartLifecycleBadge, type PartLifecycleBadgeLabels } from "@/app/part-lifecycle-badge";
@@ -85,6 +84,8 @@ import { usePageRenewal } from "@/app/page-renewal-provider";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import type { FilterDefinition } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
+import { NoMatchesState } from "@/app/no-matches-state";
+import { TREE_SELECT_NONE_ID } from "@/app/tree-select";
 import { FilterBar } from "@/app/list-filter-bar";
 import type { FilterBarHandle } from "@/app/list-filter-bar";
 import { buildPartsListColumnDefs, buildPartsListColumns } from "@/app/parts-list-columns";
@@ -326,7 +327,6 @@ type Copy = {
   lifecycle: string;
   lifecycleHint: string;
   lifecycleUnknown: string;
-  lifecycleAny: string;
   invalidLifecycleStatus: string;
   lifecycleStatusLabels: Record<PartLifecycleStatus, string>;
   lifecycleBadgeLabels: PartLifecycleBadgeLabels;
@@ -351,8 +351,6 @@ type Copy = {
   invalidDefaultLocation: string;
   emptyTitle: string;
   emptyBody: string;
-  noMatchingPartsTitle: string;
-  noMatchingPartsBody: string;
   loadingParts: string;
   loadingMoreParts: string;
   requestFailed: string;
@@ -495,6 +493,8 @@ const MATCHING_IGNORE = "ignore";
 type PartsListClientProps = {
   copy: Copy;
   isDatabaseAvailable: boolean;
+  /** Whether the categories, locations, manufacturers and attributes could be read: empty ones say nothing else. */
+  isFormDataRead: boolean;
   partDialogOpen: boolean;
   partEditDialog?: string;
   partCategories: PartCategoryListItem[];
@@ -522,6 +522,7 @@ type PartsListClientProps = {
 export function PartsListClient({
   copy,
   isDatabaseAvailable,
+  isFormDataRead,
   partDialogOpen,
   partEditDialog,
   partCategories,
@@ -674,6 +675,7 @@ export function PartsListClient({
         type: "text",
         urlParam: "q",
         debounceMs: 300,
+        isRemembered: false,
         alwaysVisible: true
       },
       {
@@ -682,6 +684,9 @@ export function PartsListClient({
         type: "tree",
         urlParam: "categoryId",
         defaultVisible: true,
+        isKnownValue: (value) =>
+          value === TREE_SELECT_NONE_ID ||
+          (isFormDataRead ? partCategories.some((category) => category.id === value) : undefined),
         renderControl: ({ value, onChange, disabled: controlDisabled }) =>
           partCategories.length > 0 ? (
             <div className="w-44">
@@ -709,6 +714,13 @@ export function PartsListClient({
         urlParam: "manufacturer",
         debounceMs: 300,
         defaultVisible: true,
+        // A part of a name is enough for the filter.
+        isKnownValue: (value) =>
+          isFormDataRead
+            ? currentManufacturerSuggestions.some(({ name }) =>
+                name.toLocaleLowerCase("en").includes(value.trim().toLocaleLowerCase("en"))
+              )
+            : undefined,
         renderControl: ({ value, onChange, disabled: controlDisabled }) => (
           <div className="w-44">
             <ManufacturerAutocomplete
@@ -732,6 +744,9 @@ export function PartsListClient({
         type: "tree",
         urlParam: "locationId",
         defaultVisible: false,
+        isKnownValue: (value) =>
+          value === TREE_SELECT_NONE_ID ||
+          (isFormDataRead ? locations.some((location) => location.id === value) : undefined),
         renderControl: ({ value, onChange, disabled: controlDisabled }) =>
           locations.length > 0 ? (
             <div className="grid w-56 gap-1.5">
@@ -774,28 +789,13 @@ export function PartsListClient({
         // Whether the manufacturer still makes the part, or that it is not known (#628).
         id: "lifecycle",
         label: copy.lifecycle,
-        type: "select",
+        type: "multi-choice",
         urlParam: "lifecycle",
         defaultVisible: false,
-        renderControl: ({ value, onChange, disabled: controlDisabled }) => (
-          <label className="grid gap-1.5 text-sm font-medium text-[var(--color-text-secondary)]">
-            {copy.lifecycle}
-            <select
-              className="min-h-9 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-              disabled={controlDisabled ?? false}
-              value={toPartLifecycleFilter(value) ?? ""}
-              onChange={(event) => onChange(event.currentTarget.value)}
-            >
-              <option value="">{copy.lifecycleAny}</option>
-              {PART_LIFECYCLE_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {copy.lifecycleStatusLabels[status]}
-                </option>
-              ))}
-              <option value={PART_LIFECYCLE_UNKNOWN}>{copy.lifecycleUnknown}</option>
-            </select>
-          </label>
-        )
+        choiceOptions: [
+          ...PART_LIFECYCLE_STATUSES.map((status) => ({ id: status, label: copy.lifecycleStatusLabels[status] })),
+          { id: PART_LIFECYCLE_UNKNOWN, label: copy.lifecycleUnknown }
+        ]
       },
       {
         id: "createdAt",
@@ -852,15 +852,17 @@ export function PartsListClient({
     // workspaceAttributes are the actual data deps; including all filter def inline functions would
     // cause re-renders on every render — useMemo stabilizes the array.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, copy.filterBelowMinimum, copy.lifecycle, copy.lifecycleAny, copy.lifecycleUnknown, copy.lifecycleStatusLabels, copy.filterCreatedAt, copy.filterByArchived, copy.archivedFilterActive, copy.archivedFilterArchived, copy.archivedFilterAll, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
+    [copy.searchParts, copy.filterByCategory, copy.allCategories, copy.noCategoryFilter, copy.filterByManufacturer, copy.allManufacturers, copy.noMatchingManufacturers, copy.filterByLocation, copy.allLocations, copy.noDefaultLocation, copy.filterByStock, copy.filterBelowMinimum, copy.lifecycle, copy.lifecycleUnknown, copy.lifecycleStatusLabels, copy.filterCreatedAt, copy.filterByArchived, copy.archivedFilterActive, copy.archivedFilterArchived, copy.archivedFilterAll, isFormDataRead, partCategories, categoryTree, currentManufacturerSuggestions, locations, locationTree, workspaceAttributes]
   );
 
   const {
     filterValues,
+    settledFilterValues,
+    areFiltersLoaded,
     setFilterValue,
     clearFilterValues,
     hasActiveFilters: filterHasActiveFilters
-  } = useFilterUrlState(partsFilterDefs);
+  } = useFilterUrlState(partsFilterDefs, "parts");
 
   const {
     filterVisibility,
@@ -888,9 +890,9 @@ export function PartsListClient({
   } = usePartsListQuery({
     workspaceSlug,
     sorting,
-    filterValues,
+    filterValues: settledFilterValues,
     initialPage: isDatabaseAvailable ? initialPage : undefined,
-    enabled: isDatabaseAvailable && isListConfigurationLoaded,
+    enabled: isDatabaseAvailable && isListConfigurationLoaded && areFiltersLoaded,
     initialPinnedId: initialPinnedId
   });
 
@@ -1991,12 +1993,12 @@ export function PartsListClient({
             configurableColumns={configurableColumns}
             configureListLabel={copy.configureList}
             onConfigureFilters={() => filterBarRef.current?.openConfigure()}
-            filteredCount={partsCounts.filteredCount}
+            filteredCount={partsCounts?.filteredCount}
             formatCount={(visible, total) =>
               formatFilteredPartsSummary(copy, { visible, total })
             }
             hasActiveFilters={hasActiveFilters || filterHasActiveFilters}
-            totalCount={partsCounts.totalCount}
+            totalCount={partsCounts?.totalCount}
             visibleColumnsLabel={copy.visibleColumns}
             setColumnVisible={setColumnVisible}
             onClearFilters={clearFilterValues}
@@ -2053,14 +2055,14 @@ export function PartsListClient({
             loadingLabel={copy.loadingParts}
             loadingMoreLabel={copy.loadingMoreParts}
             emptyState={
-              <div className="px-4 py-10">
-                <p className="text-base font-medium text-[var(--color-text-primary)]">
-                  {hasActiveFilters ? copy.noMatchingPartsTitle : copy.emptyTitle}
-                </p>
-                <p className="mt-2 max-w-xl text-sm leading-6 text-[var(--color-text-muted)]">
-                  {hasActiveFilters ? copy.noMatchingPartsBody : copy.emptyBody}
-                </p>
-              </div>
+              hasActiveFilters && partsCounts?.totalCount ? (
+                <NoMatchesState onClearFilters={clearFilterValues} />
+              ) : (
+                <div className="px-4 py-10">
+                  <p className="text-base font-medium text-[var(--color-text-primary)]">{copy.emptyTitle}</p>
+                  <p className="mt-2 max-w-xl text-sm leading-6 text-[var(--color-text-muted)]">{copy.emptyBody}</p>
+                </div>
+              )
             }
             errorState={
               <p className="p-6 text-sm text-[var(--color-text-muted)]">

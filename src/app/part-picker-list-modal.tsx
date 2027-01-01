@@ -9,6 +9,7 @@ import { getPartsListFilterDataForWorkspace } from "@/server/parts/listActions";
 import { useListTableConfiguration } from "@/app/list-table-config";
 import { ListPageToolbar } from "@/app/list-page-toolbar";
 import { DialogBody, DialogFooter, DialogPrimaryButton, DialogSecondaryButton, DialogShell, closeDialog, openDialog } from "@/app/dialog-shell";
+import { useDebouncedValue } from "@/app/use-debounced-value";
 import { usePartsListQuery } from "@/app/use-parts-list-query";
 import { PartsListFilters, type PartsListFiltersCopy } from "@/app/parts-list-filters";
 import { buildPartsListColumnDefs, buildPartsListColumns, type PartsListColumnsCopy } from "@/app/parts-list-columns";
@@ -143,9 +144,12 @@ export function PartPickerListModal({
   const [categoryFilterId, setCategoryFilterId] = useState("");
   const [manufacturerFilter, setManufacturerFilter] = useState("");
 
+  const settledSearchQuery = useDebouncedValue(searchQuery, 300);
+  const settledManufacturerFilter = useDebouncedValue(manufacturerFilter, 300);
+
   const pickerFilterValues = useMemo(
-    () => ({ search: searchQuery, category: categoryFilterId, manufacturer: manufacturerFilter }),
-    [searchQuery, categoryFilterId, manufacturerFilter]
+    () => ({ search: settledSearchQuery, category: categoryFilterId, manufacturer: settledManufacturerFilter }),
+    [settledSearchQuery, categoryFilterId, settledManufacturerFilter]
   );
 
   function clearFilters() {
@@ -253,12 +257,12 @@ export function PartPickerListModal({
             columnVisibility={columnVisibility}
             configurableColumns={configurableColumns}
             configureListLabel={copy.configureList}
-            filteredCount={partsCounts.filteredCount}
+            filteredCount={partsCounts?.filteredCount}
             formatCount={(visible, total) =>
               formatFilteredPartsSummary(copy, { visible, total })
             }
             hasActiveFilters={hasActiveFilters}
-            totalCount={partsCounts.totalCount}
+            totalCount={partsCounts?.totalCount}
             visibleColumnsLabel={copy.visibleColumns}
             setColumnVisible={setColumnVisible}
             onClearFilters={clearFilters}

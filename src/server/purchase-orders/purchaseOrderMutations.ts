@@ -14,6 +14,7 @@ import { receiveQuantitiesWithinTx } from "@/server/inventory/receiveQuantities"
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
+import { toFilterList } from "@/lib/filterChoices";
 import { cleanTrackingNumber, type ParcelInput } from "@/lib/parcels";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
@@ -282,7 +283,8 @@ export type PurchaseOrdersPageInput = {
   sortDirection?: PurchaseOrderSortDirection | null;
   pinnedId?: string | null;
   searchQuery?: string | null;
-  statusFilter?: PurchaseOrderStatusValue | null;
+  /** Orders in any of these statuses (#881); none means all. */
+  statusFilter?: PurchaseOrderStatusValue | PurchaseOrderStatusValue[] | null;
   supplierIdFilter?: string | null;
   /** Only orders through this platform, ignoring case (#435). */
   platformFilter?: string | null;
@@ -441,8 +443,9 @@ async function readPurchaseOrders(
       ]
     });
   }
-  if (input.statusFilter) {
-    whereClauses.push({ status: input.statusFilter });
+  const statuses = toFilterList(input.statusFilter);
+  if (statuses.length > 0) {
+    whereClauses.push({ status: { in: statuses } });
   }
   if (input.supplierIdFilter) {
     whereClauses.push({ supplierId: input.supplierIdFilter });

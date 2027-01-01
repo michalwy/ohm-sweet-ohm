@@ -78,6 +78,13 @@ If you are setting up a new workspace, this sequence usually works best:
   the same on every one of them; see [The Details Panel](#the-details-panel).
 - **Filters and buttons.** The filters a list starts with stand in one row with its buttons; more filters
   take more rows. Where a list shows its number of records, it stands above the buttons with **Clear filters**.
+- **Several at once.** A list's **Status** filter (**State** for builds, **Lifecycle** for parts) opens a list to tick.
+  Tick one or several, and the list shows the records with any of them; **All** unticks them.
+- **A list remembers its filters.** When you open it again, the filters you used last are set, for you, in this
+  workspace and in this browser. The search is not kept. A filter in use has a coloured frame and is always
+  shown, even if you took it off the bar in **Configure filters**. **Clear filters** is remembered too. A link that
+  names a filter or a record shows just that and changes nothing you had; a remembered supplier, category or other
+  record that has been deleted is left out.
 - **What you changed is in every list you open next**: an order made from a shopping list is in the
   purchase orders at once. A change made elsewhere, by Claude, over the API or by another person, shows
   when you open the list, or after a moment away when you come back to the window; a list you are looking at

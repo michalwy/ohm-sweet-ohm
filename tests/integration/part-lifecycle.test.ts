@@ -129,6 +129,13 @@ describe("a part's lifecycle status (#628)", () => {
       assert.deepEqual(ids(((await response.json()) as PartsPage).items), [id], filter);
     }
 
+    // Several at once (#881), a part without a status among them or not.
+    for (const filters of [["ACTIVE", "OBSOLETE"], ["NRND", "__none__"]]) {
+      const onScreen = await screenList({ lifecycleFilter: filters.join(",") });
+      const expected = filters.map((filter) => byStatus.get(filter)).sort();
+      assert.deepEqual([ids(onScreen.items).sort(), onScreen.filteredCount, onScreen.totalCount], [expected, 2, 5], filters.join());
+    }
+
     assert.equal((await screenList()).items.length, 5);
     // An address someone edited by hand is no filter on the screen, and an error over REST.
     assert.equal((await screenList({ lifecycleFilter: "RETIRED" })).items.length, 5);

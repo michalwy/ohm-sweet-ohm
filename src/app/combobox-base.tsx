@@ -15,6 +15,8 @@ type ComboboxBaseProps<T extends ComboboxBaseItem> = {
   inputName?: string;
   /** Override the default input className entirely. */
   inputClassName?: string;
+  /** As high as the other fields of a filter bar; for the default className. */
+  isCompact?: boolean;
   /** Sets aria-invalid on the input. */
   inputAriaInvalid?: boolean;
   /** When false, the dropdown won't open (e.g. when an item is already selected). Default: true. */
@@ -41,6 +43,7 @@ export function ComboboxBase<T extends ComboboxBaseItem>({
   disabled,
   inputName,
   inputClassName,
+  isCompact = false,
   inputAriaInvalid,
   openGate = true,
   items,
@@ -202,7 +205,7 @@ export function ComboboxBase<T extends ComboboxBaseItem>({
         aria-activedescendant={isOpen && items[activeIndex] ? `${inputId}-option-${items[activeIndex].id}` : undefined}
         type="text"
         value={inputValue}
-        className={inputClassName ?? "min-h-10 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]"}
+        className={inputClassName ?? `${isCompact ? "min-h-9" : "min-h-10"} w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)]`}
         onChange={(e) => {
           onInputChange(e.target.value);
           openDropdown();
