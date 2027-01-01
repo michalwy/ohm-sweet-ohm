@@ -2,6 +2,7 @@
 import { countQueries, queryCountingPrisma } from "./queryCounter";
 // Before anything that imports `next/headers`.
 import "./isolation/nextRuntime";
+import "./middayClock";
 
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
