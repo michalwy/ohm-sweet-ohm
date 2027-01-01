@@ -122,7 +122,7 @@ describe("search and sorting in every language (#584)", () => {
           walk(
             (cursor) =>
               getPartsListPage(
-                { workspace: { id: workspaceId }, user: { id: userId } },
+                { workspace: { id: workspaceId }, user: { id: userId }, permissions: new Set(["admin"] as const) },
                 { cursor, pageSize: 2, sortBy, sortDirection: direction }
               ),
             (part) => part.manufacturerName

@@ -120,6 +120,10 @@ client for your language. It always describes the version of OSO you are running
   back as `?cursor=<nextCursor>` to get the next page. There are no more pages when it is `null`.
   Without a `pageSize`, a REST list gives 50 items and an MCP list tool 15, so that a page fits
   what an assistant reads at once; either may ask for up to 100.
+- **Some figures of a part need their own permission.** `plannedQuantity` needs `shopping-lists:read`,
+  `onOrderQuantity` `purchase-orders:read`, `inProductionQuantity` `builds:read`, and `balanceQuantity` needs
+  `inventory:read`, `purchase-orders:read` and `builds:read`. Without it the figure is `null`, and
+  sorting the parts by it leaves them in their usual order.
 - **A build comes a page of lines at a time.** `GET /builds/{buildId}` (`get_build`) answers the
   build's header, each unit's progress and one page of its lines, paged the same way (`pageSize`,
   `cursor`, `nextCursor`, with `lineCount` lines in all). Its `view` is `compact` unless you ask

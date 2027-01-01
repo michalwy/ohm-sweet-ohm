@@ -1,10 +1,12 @@
 import "server-only";
 
 import { authorizeWorkspacePermission } from "@/server/access-control/authorize";
+import { permissionSetGrants, type EffectivePermissions } from "@/server/access-control/effectivePermissions";
 import type { PermissionKey } from "@/server/access-control/permissions";
 import { readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { lineQuantitySelect } from "@/server/designs/lineQuantities";
 import { getPartsListPage, type PartsListItem } from "@/server/parts/getParts";
+import { PART_FIGURE_PERMISSIONS } from "@/server/parts/partFigurePermissions";
 
 import { findMatchingParts, toMatchSpec, type MatchingPart } from "./matching";
 
@@ -16,10 +18,7 @@ const STOCK_FIGURES = {
   currentStock: ["inventory:read"],
   reservedQuantity: ["inventory:read"],
   allocatedQuantity: ["inventory:read"],
-  plannedQuantity: ["shopping-lists:read"],
-  onOrderQuantity: ["purchase-orders:read"],
-  inProductionQuantity: ["builds:read"],
-  balanceQuantity: ["inventory:read", "purchase-orders:read", "builds:read"],
+  ...PART_FIGURE_PERMISSIONS,
   avgNetCost: ["inventory:read"],
   avgGrossCost: ["inventory:read"]
 } as const satisfies Partial<Record<keyof PartsListItem, PermissionKey[]>>;
@@ -80,7 +79,7 @@ export async function getLineMatches({
   lineItemId,
   limit,
   sort = null,
-  can
+  permissions
 }: {
   userId: string;
   workspaceId: string;
@@ -88,8 +87,9 @@ export async function getLineMatches({
   limit: number;
   sort?: LineMatchSort | null;
   /** What the person may read. */
-  can: (permission: PermissionKey) => boolean;
+  permissions: EffectivePermissions;
 }): Promise<LineMatches> {
+  const can = (permission: PermissionKey) => permissionSetGrants(permissions, permission);
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("invalid-limit");
 
   const line = await readWorkspace(workspaceId, async (db) => {
@@ -138,7 +138,7 @@ export async function getLineMatches({
   const readItems = async (parts: MatchingPart[], sortedBy?: LineMatchSort) => {
     if (!canReadParts || parts.length === 0) return [];
     const { items } = await getPartsListPage(
-      { user: { id: userId }, workspace: { id: workspaceId } },
+      { user: { id: userId }, workspace: { id: workspaceId }, permissions },
       sortedBy ? { sortBy: sortedBy.columnId, sortDirection: sortedBy.desc ? "desc" : "asc" } : {},
       { partIds: parts.map((part) => part.id), limit }
     );

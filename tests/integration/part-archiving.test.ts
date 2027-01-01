@@ -233,7 +233,7 @@ describe("archiving a part (#410)", () => {
 
     // Pickers read the same list page as the UI's parts list, with its default filter.
     const picker = await getPartsListPage(
-      { user: { id: owner.id }, workspace: { id: workspace.id } },
+      { user: { id: owner.id }, workspace: { id: workspace.id }, permissions: new Set(["admin"] as const) },
       { searchQuery: suffix, pageSize: 12 }
     );
     assert.deepEqual(picker.items.map((part) => part.id), [kept.id]);

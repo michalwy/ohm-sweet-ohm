@@ -5,6 +5,7 @@ import { getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
 
 import type { PartsListItem } from "@/server/parts/getParts";
+import type { PartFigure } from "@/server/parts/partFigurePermissions";
 import { getPartsListFilterDataForWorkspace } from "@/server/parts/listActions";
 import { useListTableConfiguration } from "@/app/list-table-config";
 import { ListPageToolbar } from "@/app/list-page-toolbar";
@@ -69,6 +70,8 @@ type PartPickerListModalProps = {
   onConfirm: (selectedParts: PartsListItem[]) => void;
 };
 
+const NO_FIGURES: PartFigure[] = [];
+
 export function PartPickerListModal({
   workspaceSlug,
   contextKey,
@@ -102,6 +105,7 @@ export function PartPickerListModal({
   });
 
   const partCategories = filterDataQuery.data?.categories ?? [];
+  const unreadableFigures = filterDataQuery.data?.unreadableFigures ?? NO_FIGURES;
   const manufacturerOptions = useMemo(
     (): ManufacturerSuggestion[] =>
       (filterDataQuery.data?.manufacturerNames ?? []).map((name) => ({
@@ -115,9 +119,10 @@ export function PartPickerListModal({
     () =>
       buildPartsListColumnDefs({
         copy,
+        unreadableFigures,
         workspaceAttributes: []
       }),
-    [copy]
+    [copy, unreadableFigures]
   );
   const fixedListColumnIds = useMemo(() => [] as string[], []);
   const {
@@ -190,13 +195,14 @@ export function PartPickerListModal({
       buildPartsListColumns({
         mode: "picker",
         copy,
+        unreadableFigures,
         workspaceAttributes: [],
         selectedPartIds,
         alreadyAddedPartIds,
         onToggle: handleToggle
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [copy, selectedPartIds, alreadyAddedPartIds]
+    [copy, unreadableFigures, selectedPartIds, alreadyAddedPartIds]
   );
 
   // "select" is not part of the persisted config (it's picker-only), so pin it first explicitly.

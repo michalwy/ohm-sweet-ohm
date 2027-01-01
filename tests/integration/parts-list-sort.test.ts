@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { randomBytes } from "node:crypto";
 
 import { prisma } from "./ownerPrisma";
+import type { EffectivePermissions } from "../../src/server/access-control/effectivePermissions";
 import { ensurePermissions } from "../../src/server/workspaces/createWorkspace";
 import {
   ensureDefaultUnitsForWorkspace,
@@ -113,7 +114,7 @@ async function createPart(input: {
 
 // Walk every page through the cursor and return the flattened catalogNumbers.
 async function collectAllPages(
-  context: { user: { id: string }; workspace: { id: string; primaryCurrency: string } },
+  context: { user: { id: string }; workspace: { id: string }; permissions: EffectivePermissions },
   sortBy: string,
   sortDirection: "asc" | "desc",
   pageSize: number
@@ -142,7 +143,7 @@ describe("parts list DB-level string sorting", () => {
   test("sorts by category path page by page; parts without a category come last", async () => {
     const suffix = uniqueSuffix();
     const { workspaceId, userId, unitId, manufacturerId } = await createTestWorkspace(suffix);
-    const context = { user: { id: userId }, workspace: { id: workspaceId, primaryCurrency: "USD" } };
+    const context = { user: { id: userId }, workspace: { id: workspaceId }, permissions: new Set(["admin"] as const) };
     const category = (name: string) =>
       createPartCategory({ workspaceId, parentId: null, name, isAssignable: true });
     const resistors = await category("Resistors");
@@ -178,7 +179,8 @@ describe("parts list DB-level string sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId, primaryCurrency: "EUR" }
+      workspace: { id: workspaceId },
+      permissions: new Set(["admin"] as const)
     };
 
     // Lowercase, number-free descriptions so the ordering is unambiguous under
@@ -224,7 +226,8 @@ describe("parts list DB-level string sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId, primaryCurrency: "EUR" }
+      workspace: { id: workspaceId },
+      permissions: new Set(["admin"] as const)
     };
 
     // Zero-padded so lexical (DB collation) and numeric ordering agree, keeping
@@ -253,7 +256,7 @@ describe("parts list by creation date", () => {
   test("sorts by createdAt across pages, parts of the same moment included, and filters by it", async () => {
     const suffix = uniqueSuffix();
     const { workspaceId, userId, unitId, manufacturerId } = await createTestWorkspace(suffix);
-    const context = { user: { id: userId }, workspace: { id: workspaceId, primaryCurrency: "EUR" } };
+    const context = { user: { id: userId }, workspace: { id: workspaceId }, permissions: new Set(["admin"] as const) };
     // C, D and E were created at the same moment, as an import does it.
     const createdAt: Record<string, string> = {
       B: "2026-03-01T10:00:00.001Z",
@@ -295,7 +298,8 @@ describe("parts list DB-level reserved/allocated/available sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId, primaryCurrency: "EUR" }
+      workspace: { id: workspaceId },
+      permissions: new Set(["admin"] as const)
     };
 
     const rows: Array<{ catalogNumber: string; reservedQty: number }> = [
@@ -331,7 +335,8 @@ describe("parts list DB-level reserved/allocated/available sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId, primaryCurrency: "EUR" }
+      workspace: { id: workspaceId },
+      permissions: new Set(["admin"] as const)
     };
 
     const rows: Array<{ catalogNumber: string; allocatedQty: number }> = [
@@ -366,7 +371,8 @@ describe("parts list DB-level reserved/allocated/available sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId, primaryCurrency: "EUR" }
+      workspace: { id: workspaceId },
+      permissions: new Set(["admin"] as const)
     };
 
     // availableQty = currentStock - reservedQty: P01..P05 → 10, 20, 30, 40, 50.
@@ -407,7 +413,8 @@ describe("parts list DB-level reserved/allocated/available sorting", () => {
       await createTestWorkspace(suffix);
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId, primaryCurrency: "EUR" }
+      workspace: { id: workspaceId },
+      permissions: new Set(["admin"] as const)
     };
 
     // balanceQty = (currentStock - reservedQty) + onOrderQty + inProductionQty - allocatedQty.
@@ -460,7 +467,8 @@ describe("parts list quantity columns with only parts:read", () => {
     );
     const context = {
       user: { id: userId },
-      workspace: { id: workspaceId, primaryCurrency: "EUR" }
+      workspace: { id: workspaceId },
+      permissions: new Set(["admin"] as const)
     };
 
     await createPart({

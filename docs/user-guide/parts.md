@@ -25,6 +25,8 @@ Several optional columns can be enabled via **Configure list**:
 - **In production** — for a Design's output part, the total quantity currently being assembled across active builds (builds in Started or In Progress state). Requires Builds read access. Hidden by default.
 - **Balance** — a single at-a-glance figure combining everything already in motion, net of what's already earmarked: `Available + On order + In production − Allocated`. Requires Inventory, Purchase Orders, and Builds read access (all three); the column is omitted entirely if any is missing, since a partial figure would be misleading. Hidden by default. Also shown on the part details panel when those same permissions are held.
 
+A column whose read access you do not have is not in the list, in the part picker or in **Configure list**, and the list is not sorted by it.
+
 All of these columns support sorting with cursor-based pagination so they work efficiently across large datasets.
 
 The **Value** column and every column for a **Quantity** attribute (e.g. `10 kΩ`, `100 nF`) are centered, header and cells, so measured values are easy to scan down the column. The same holds in the part picker and in the **Value** column of the attribute table on the part details panel.
