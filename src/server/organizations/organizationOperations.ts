@@ -153,7 +153,7 @@ export const updateOrganizationOperation = defineOperation({
 export const deleteOrganizationOperation = defineOperation({
   name: "delete_organization",
   description:
-    "Delete an organization. Refused while any part names it as manufacturer (referenced-by-parts) or any purchase order names it as supplier (referenced-by-purchase-orders).",
+    "Delete an organization. Refused while any part names it as manufacturer (referenced-by-parts) or any purchase order names it as supplier (referenced-by-purchase-orders), or equipment names it as either (referenced-by-equipment).",
   permission: "organizations:write",
   input: z.object({ id: organizationIdSchema }),
   output: z.object({ id: z.string().describe("The deleted organization's id.") })

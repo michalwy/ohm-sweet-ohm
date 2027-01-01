@@ -187,6 +187,7 @@ export async function updateStorageLocation(input: {
 
     if (becomesOrganizational || becomesArchived) {
       await assertLocationHasZeroStock(tx, input.workspaceId, input.locationId);
+      await assertLocationHasNoEquipment(tx, input.workspaceId, input.locationId);
     }
 
     // Archived and organizational locations take no new movements (ADR 0013), so a build that will
@@ -272,6 +273,20 @@ async function assertLocationHasZeroStock(
   }
 }
 
+/**
+ * Equipment kept there (#893). What was sold, retired or returned holds no location, so its record does not
+ * stand in the way.
+ */
+async function assertLocationHasNoEquipment(
+  db: Prisma.TransactionClient,
+  workspaceId: string,
+  locationId: string
+) {
+  if (await db.equipment.findFirst({ where: { workspaceId, locationId }, select: { id: true } })) {
+    throw new Error("location-has-equipment");
+  }
+}
+
 /** Build states in which a build will still move stock from or into its locations. */
 const ACTIVE_BUILD_STATES = ["ALLOCATING", "STARTED", "IN_PROGRESS"] as const;
 
@@ -328,7 +343,8 @@ export async function deleteStorageLocation(input: {
       partDefaultsCount,
       workspaceDefaultsCount,
       inventoryUsageCount,
-      buildUsageCount
+      buildUsageCount,
+      equipmentHistoryCount
     ] = await Promise.all([
         tx.storageLocation.count({
           where: {
@@ -356,18 +372,28 @@ export async function deleteStorageLocation(input: {
         }),
         // A build in any state that names the location, as its output or as the source of an
         // allocation or a designator, keeps it (#465): the database would refuse the delete anyway.
-        countBuildReferences(tx, input.workspaceId, input.locationId)
+        countBuildReferences(tx, input.workspaceId, input.locationId),
+        // Where equipment once was stays readable in its history, as with stock movements (#893).
+        tx.equipmentHistoryEntry.count({
+          where: {
+            workspaceId: input.workspaceId,
+            OR: [{ fromLocationId: input.locationId }, { toLocationId: input.locationId }]
+          }
+        })
       ]);
 
     if (childrenCount > 0) {
       throw new Error("location-has-children");
     }
 
+    await assertLocationHasNoEquipment(tx, input.workspaceId, input.locationId);
+
     if (
       partDefaultsCount > 0 ||
       workspaceDefaultsCount > 0 ||
       inventoryUsageCount > 0 ||
-      buildUsageCount > 0
+      buildUsageCount > 0 ||
+      equipmentHistoryCount > 0
     ) {
       throw new Error("location-in-use");
     }

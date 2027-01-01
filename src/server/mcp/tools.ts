@@ -33,6 +33,7 @@ import {
 } from "@/server/organizations/organizationApi";
 import * as buildApi from "@/server/builds/buildApi";
 import * as designApi from "@/server/designs/designApi";
+import * as equipmentApi from "@/server/equipment/equipmentApi";
 import * as supplierApi from "@/server/integrations/supplierApi";
 import * as attributeApi from "@/server/parts/attributeApi";
 import * as categoryApi from "@/server/parts/categoryApi";
@@ -286,6 +287,13 @@ export const mcpTools: McpTool[] = [
     destructive: false,
     idempotent: true
   }),
+  // Workshop equipment (#893)
+  defineMcpTool("List equipment", equipmentApi.listEquipmentImplementation, { readOnly: true }),
+  defineMcpTool("Get an equipment record with its history", equipmentApi.getEquipmentImplementation, { readOnly: true }),
+  defineMcpTool("Record equipment", equipmentApi.createEquipmentImplementation, { readOnly: false, destructive: false }),
+  defineMcpTool("Update an equipment record", equipmentApi.updateEquipmentImplementation, { readOnly: false, destructive: true, idempotent: true }),
+  defineMcpTool("Change the state of equipment", equipmentApi.changeEquipmentStateImplementation, { readOnly: false, destructive: false }),
+  defineMcpTool("Delete an equipment record", equipmentApi.deleteEquipmentImplementation, { readOnly: false, destructive: true }),
   defineMcpTool("Stock stored at a location", getLocationStockImplementation, { readOnly: true }),
   defineMcpTool("Stock-take of a location", postStockTakeImplementation, {
     readOnly: false,

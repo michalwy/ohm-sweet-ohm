@@ -18,6 +18,7 @@ Archived location behavior:
 - archived locations cannot be used as source or destination in new stock movements
 - if an archived location still has stock, it remains visible in part stock breakdown with an archived marker
 - archiving is blocked while a location has non-zero stock; move or adjust stock to zero first
+- it is blocked too while [equipment](api-and-mcp.md#equipment) is kept there; move the equipment first
 - archiving, or making the location organizational, is also blocked while a build that is not
   completed or cancelled takes parts from the location or puts its output there; complete or cancel
   the build, or change its locations, first
@@ -32,7 +33,8 @@ Deleting a location is meant for one created by mistake. It is refused with "loc
 (`location-in-use`) while anything still refers to it: a part or the workspace naming it as default
 location, a stock movement into or out of it, or a build in any state — including completed and
 cancelled ones — naming it as its output location or as the source of an allocation or a
-designator. A location with sublocations is refused too. Archive a location you no longer use
+designator, or the history of a piece of [equipment](api-and-mcp.md#equipment) that was once kept there. A location with sublocations is refused too, and so
+is one where equipment is kept. Archive a location you no longer use
 instead; its history stays.
 
 ## Workspace Default Location

@@ -107,7 +107,9 @@ const copy = {
   actions: "Actions",
   invalidInput: "Check the location fields and try again.",
   duplicateLocationName: "A sibling location with this name already exists.",
-  locationInUse: "This location is used by a part, a movement or a build and cannot be deleted.",
+  locationInUse:
+    "This location is used by a part, a movement or a build, or named in the history of equipment, and cannot be deleted.",
+  locationHasEquipment: "Equipment is kept in this location. Move it somewhere else first.",
   locationHasChildren: "Delete child locations before deleting this location.",
   locationHasStock:
     "This location still has stock. Move or adjust stock to zero before archiving it or making it organizational.",

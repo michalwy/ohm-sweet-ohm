@@ -15,6 +15,7 @@ import {
   designRevisionSchema,
   designSchema
 } from "@/server/designs/designOperations";
+import { equipmentSchema } from "@/server/equipment/equipmentOperations";
 import {
   feedbackAttachmentSchema,
   feedbackCommentSchema,
@@ -179,6 +180,7 @@ export const sharedShapes: readonly SharedShape[] = [
   { noun: "The workspace's settings", describedBy: "get_workspace", schema: workspaceDetailsSchema },
   { noun: "An organization", describedBy: "get_organization", schema: organizationSchema },
   { noun: "A storage location", describedBy: "get_location", schema: locationSchema },
+  { noun: "An equipment record", describedBy: "list_equipment", at: "items[]", schema: equipmentSchema },
   {
     noun: "A part category",
     describedBy: "get_part_category_tree",

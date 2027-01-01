@@ -30,7 +30,7 @@ Use the pencil icon on any row to open the edit dialog. You can rename the organ
 
 ## Deleting An Organization
 
-Open the **⋯** menu on any row and choose **Delete**. An organization cannot be deleted if it is still referenced by parts (as a manufacturer) or by purchase orders (as a supplier). Remove those references first.
+Open the **⋯** menu on any row and choose **Delete**. An organization cannot be deleted if it is still referenced by parts (as a manufacturer), by purchase orders (as a supplier) or by workshop equipment (as either). Remove those references first.
 
 > **Note:** Organizations with the **Manufacturer** role are also created automatically when you type a new manufacturer name in the part form. You can then open the organization in the Organizations screen to assign the Supplier role if the same company also sells parts to you.
 

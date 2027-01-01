@@ -412,27 +412,44 @@ export async function deleteOrganizationForWorkspace({
     permission: "organizations:write"
   });
 
-  const org = await workspaceDb(workspaceId).organization.findUnique({
-    where: { id },
-    select: {
-      workspaceId: true,
-      isInternal: true,
-      _count: { select: { manufacturedParts: true, purchaseOrders: true } }
+  return workspaceDb(workspaceId).$transaction(async (tx) => {
+    // Locked before it is counted (#893): the database would clear the name from equipment instead of
+    // refusing, and equipment that is being saved holds the row `FOR SHARE` until it commits.
+    await tx.$queryRaw`
+      SELECT id FROM "Organization" WHERE id = ${id} AND "workspaceId" = ${workspaceId} FOR UPDATE
+    `;
+    const org = await tx.organization.findUnique({
+      where: { id },
+      select: {
+        workspaceId: true,
+        isInternal: true,
+        _count: {
+          select: {
+            manufacturedParts: true,
+            purchaseOrders: true,
+            equipmentManufactured: true,
+            equipmentSupplied: true
+          }
+        }
+      }
+    });
+
+    if (!org || org.workspaceId !== workspaceId || org.isInternal) {
+      return { ok: false, error: "not_found" };
     }
+    if (org._count.manufacturedParts > 0) {
+      return { ok: false, error: "referenced_by_parts" };
+    }
+    if (org._count.purchaseOrders > 0) {
+      return { ok: false, error: "referenced_by_purchase_orders" };
+    }
+    if (org._count.equipmentManufactured + org._count.equipmentSupplied > 0) {
+      return { ok: false, error: "referenced_by_equipment" };
+    }
+
+    await tx.organization.delete({ where: { id } });
+    return { ok: true };
   });
-
-  if (!org || org.workspaceId !== workspaceId || org.isInternal) {
-    return { ok: false, error: "not_found" };
-  }
-  if (org._count.manufacturedParts > 0) {
-    return { ok: false, error: "referenced_by_parts" };
-  }
-  if (org._count.purchaseOrders > 0) {
-    return { ok: false, error: "referenced_by_purchase_orders" };
-  }
-
-  await workspaceDb(workspaceId).organization.delete({ where: { id } });
-  return { ok: true };
 }
 
 export type SupplierSummary = {

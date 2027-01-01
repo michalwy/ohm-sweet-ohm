@@ -56,6 +56,8 @@ export const STOCK_RULE_CONSTRAINTS: Readonly<Record<string, string>> = {
   PartSupplierPriceBreak_numbers_not_nan: VALUE_NOT_A_NUMBER,
   ExchangeRate_numbers_not_nan: VALUE_NOT_A_NUMBER,
   WorkspaceExchangeRate_numbers_not_nan: VALUE_NOT_A_NUMBER,
+  Equipment_numbers_not_nan: VALUE_NOT_A_NUMBER,
+  Equipment_price_not_negative: AMOUNT_BELOW_ZERO,
   InventoryEntry_quantity_not_zero: MOVEMENT_QUANTITY_ZERO,
   PurchaseOrderItem_quantity_positive: QUANTITY_NOT_POSITIVE,
   ShoppingListItem_quantity_positive: QUANTITY_NOT_POSITIVE,

@@ -38,6 +38,10 @@ export async function deleteDomainRows(
   await tx.workspaceAttribute.deleteMany({ where: { workspaceId } });
   await tx.categoryAttribute.deleteMany({ where: { workspaceId } });
 
+  // Equipment cascades to its history. It names organizations and locations, which would only be cleared
+  // from it, so it goes before both.
+  await tx.equipment.deleteMany({ where: { workspaceId } });
+
   // Part RESTRICT-references Unit and Organization
   await tx.part.deleteMany({ where: { workspaceId } });
 

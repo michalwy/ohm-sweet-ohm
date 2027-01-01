@@ -30,7 +30,9 @@ export const PERMISSIONS = [
   "designs:read",
   "designs:write",
   "builds:read",
-  "builds:write"
+  "builds:write",
+  "equipment:read",
+  "equipment:write"
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];
@@ -65,7 +67,9 @@ export const permissionDescriptions: Record<PermissionKey, string> = {
   "designs:write": "Create, update, and delete designs and revisions in a workspace.",
   "builds:read": "Read builds and their allocation/assembly state in a workspace.",
   "builds:write":
-    "Create builds and advance their state (allocate, start, assemble, complete, cancel) in a workspace."
+    "Create builds and advance their state (allocate, start, assemble, complete, cancel) in a workspace.",
+  "equipment:read": "Read workshop equipment and its history in a workspace.",
+  "equipment:write": "Create, update, and delete workshop equipment in a workspace."
 };
 
 export const defaultWorkspaceRoles = [
@@ -89,7 +93,8 @@ export const defaultWorkspaceRoles = [
       "shopping-lists:read",
       "purchase-orders:read",
       "designs:read",
-      "builds:read"
+      "builds:read",
+      "equipment:read"
     ]
   },
   {
@@ -122,7 +127,9 @@ export const defaultWorkspaceRoles = [
       "designs:read",
       "designs:write",
       "builds:read",
-      "builds:write"
+      "builds:write",
+      "equipment:read",
+      "equipment:write"
     ]
   }
 ] as const satisfies ReadonlyArray<{

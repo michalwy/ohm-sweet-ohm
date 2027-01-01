@@ -82,7 +82,7 @@ export const createLocationOperation = defineOperation({
 export const updateLocationOperation = defineOperation({
   name: "update_location",
   description:
-    "Rename a storage location, move it under another parent (null: the top level), change whether it holds stock, or archive/unarchive it. Only the fields sent change. Archiving it or making it organizational is refused while it has stock (location-has-stock) or an open build uses it as output or source (location-used-by-active-build).",
+    "Rename a storage location, move it under another parent (null: the top level), change whether it holds stock, or archive/unarchive it. Only the fields sent change. Archiving it or making it organizational is refused while it has stock (location-has-stock) or equipment (location-has-equipment), or an open build uses it as output or source (location-used-by-active-build).",
   permission: "locations:write",
   input: z.object({
     id: locationIdSchema,
@@ -100,7 +100,7 @@ export const updateLocationOperation = defineOperation({
 export const deleteLocationOperation = defineOperation({
   name: "delete_location",
   description:
-    "Delete a storage location. Refused while it has child locations (location-has-children), or while any part or the workspace uses it as default location or any stock movement names it (location-in-use) — archive it instead.",
+    "Delete a storage location. Refused while it has child locations (location-has-children) or equipment (location-has-equipment), or while any part or the workspace uses it as default location or any stock movement or equipment history names it (location-in-use) — archive it instead.",
   permission: "locations:write",
   input: z.object({ id: locationIdSchema }),
   output: z.object({ id: z.string().describe("The deleted location's id.") })

@@ -278,7 +278,10 @@ async function callRest(
 
   if (endpoint.method === "get") {
     for (const [key, value] of Object.entries(rest)) {
-      url.searchParams.set(key, typeof value === "string" ? value : JSON.stringify(value));
+      // A list is the parameter repeated (`readQueryInput`).
+      for (const one of Array.isArray(value) ? value : [value]) {
+        url.searchParams.append(key, typeof one === "string" ? one : JSON.stringify(one));
+      }
     }
   } else {
     headers["content-type"] = "application/json";

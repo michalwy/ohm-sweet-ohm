@@ -16,6 +16,7 @@ export const NO_EVENT = {
   setting: "A setting of the workspace, a member or a connection",
   administration: "An act of the instance's administrator, not use of a workspace",
   account: "Belongs to a person's account, and use is never counted by person",
+  equipment: "Workshop equipment is not counted: whether it should be is for the owner to say (#893)",
   reading: "Changes nothing: a page reads with it"
 } as const;
 
@@ -67,6 +68,11 @@ export const operationUsage: Record<string, UsageCoverage> = {
   update_location: "dictionary",
   delete_location: "dictionary",
   generate_locations: "dictionary",
+
+  create_equipment: "equipment",
+  update_equipment: "equipment",
+  change_equipment_state: "equipment",
+  delete_equipment: "equipment",
 
   create_part: ["part_created"],
   create_part_from_supplier: ["part_created"],
