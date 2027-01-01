@@ -84,6 +84,10 @@ export type WorkspaceIds = {
   equipmentOrderId: string;
   equipmentItemId: string;
   orderEquipmentId: string;
+  /** Two received Other items, of which the second was added to equipment (#896). */
+  olderOrderId: string;
+  olderItemId: string;
+  addedItemId: string;
 };
 
 export type IsolationSide = {
@@ -495,8 +499,28 @@ export async function createIsolationSide(
       }
     ]
   });
+  const olderOrder = await runAs<{ id: string }>(actor, "create_purchase_order", { supplierId: supplier.id });
+  const olderItemIds: string[] = [];
+  for (const description of [`Isolation iron ${marker}`, `Isolation supply ${marker}`]) {
+    const { itemId } = await runAs<{ itemId: string }>(actor, "add_purchase_order_item", {
+      orderId: olderOrder.id,
+      description,
+      quantity: "1"
+    });
+    olderItemIds.push(itemId);
+  }
+  await runAs(actor, "mark_purchase_order_ordered", { orderId: olderOrder.id });
+  await runAs(actor, "receive_purchase_order_items", {
+    orderId: olderOrder.id,
+    items: olderItemIds.map((itemId) => ({ itemId, quantity: "1", locationId: null }))
+  });
+  await runAs(actor, "add_received_item_to_equipment", {
+    orderId: olderOrder.id,
+    itemId: olderItemIds[1],
+    locationId: location2.id
+  });
   const pieces = await prisma.purchaseOrderEquipment.findFirstOrThrow({
-    where: { workspaceId },
+    where: { workspaceId, purchaseOrderItemId: equipmentItemId },
     select: { equipmentId: true }
   });
 
@@ -593,7 +617,10 @@ export async function createIsolationSide(
       equipmentId: equipment.id,
       equipmentOrderId: equipmentOrder.id,
       equipmentItemId,
-      orderEquipmentId: pieces.equipmentId
+      orderEquipmentId: pieces.equipmentId,
+      olderOrderId: olderOrder.id,
+      olderItemId: olderItemIds[0]!,
+      addedItemId: olderItemIds[1]!
     }
   };
 }

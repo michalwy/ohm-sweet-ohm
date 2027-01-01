@@ -235,7 +235,8 @@ const orderEquipmentSchema = z.object({
   equipmentName: z.string(),
   state: z.enum(EQUIPMENT_STATES),
   quantity: z.number().int().describe("How many pieces of the item went into the record."),
-  isNew: z.boolean().describe("The record was made for them.")
+  isNew: z.boolean().describe("The record was made for them."),
+  addedLater: z.boolean().describe("By add_received_item_to_equipment.")
 });
 
 export const purchaseOrderSchema = linkedRecord("purchase-order", z.object({
@@ -588,6 +589,20 @@ export const markPurchaseOrderOrderedOperation = defineOperation({
   output: purchaseOrderSchema
 });
 
+/** What becomes of an equipment item's pieces. */
+const equipmentRecordsShape = {
+  records: z
+    .enum(EQUIPMENT_RECORDS_CHOICES)
+    .nullish()
+    .describe(
+      `EACH: a record for each piece (at most ${MAX_NEW_EQUIPMENT_RECORDS}), for devices; ONE: one record with the quantity, for small accessories; EXISTING: adds to a record, which keeps its location. Omitted: EXISTING when the item or equipmentId names one, else EACH.`
+    ),
+  equipmentId: z.string().nullish().describe("The record for EXISTING, if not the item's."),
+  serialNumbers: z.array(z.string().nullable()).nullish().describe("Of the new records, in order."),
+  warrantyMonths: z.number().int().min(1).max(MAX_WARRANTY_MONTHS).nullish().describe("From the day it arrived; or warrantyEndsOn."),
+  warrantyEndsOn: z.iso.date().nullish()
+};
+
 export const receivePurchaseOrderItemsOperation = defineOperation({
   name: "receive_purchase_order_items",
   description:
@@ -615,18 +630,7 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
             ),
           condition: z.enum(STOCK_CONDITIONS).nullish().describe("The pieces' condition; NEW when omitted."),
           equipment: z
-            .object({
-              records: z
-                .enum(EQUIPMENT_RECORDS_CHOICES)
-                .nullish()
-                .describe(
-                  `EACH: a record for each piece (at most ${MAX_NEW_EQUIPMENT_RECORDS}), for devices; ONE: one record with the quantity, for small accessories; EXISTING: adds to a record, which keeps its location. Omitted: EXISTING when the item or equipmentId names one, else EACH.`
-                ),
-              equipmentId: z.string().nullish().describe("The record for EXISTING, if not the item's."),
-              serialNumbers: z.array(z.string().nullable()).nullish().describe("Of the new records, in order."),
-              warrantyMonths: z.number().int().min(1).max(MAX_WARRANTY_MONTHS).nullish().describe("From the day it arrived; or warrantyEndsOn."),
-              warrantyEndsOn: z.iso.date().nullish()
-            })
+            .object(equipmentRecordsShape)
             .nullish()
             .describe("Only for an equipment item (item-not-equipment).")
         })
@@ -685,6 +689,30 @@ export const returnPurchaseOrderItemOperation = defineOperation({
     reason: z.string().nullish(),
     requestId: requestIdSchema
   }),
+  output: purchaseOrderSchema
+});
+
+export const addReceivedItemToEquipmentOperation = defineOperation({
+  name: "add_received_item_to_equipment",
+  description:
+    "Make equipment records of what was already received without one: a free-text item of an old order, or equipment received without records. All its received pieces that were not returned get the order's supplier, price and delivery date; the order's figures and status stay. The item is equipment from then on. Refused when none are left (no-pieces-without-record).",
+  permission: "purchase-orders:write",
+  input: z.object({
+    orderId: orderIdSchema,
+    itemId: itemIdSchema,
+    ...equipmentRecordsShape,
+    locationId: z.string().nullish().describe("Where new records are; not for EXISTING."),
+    timeZone: z.string().max(64).nullish().describe("Your IANA time zone, for the deliveries' days. UTC if left out.")
+  }),
+  output: purchaseOrderSchema
+});
+
+export const undoAddReceivedItemToEquipmentOperation = defineOperation({
+  name: "undo_add_received_item_to_equipment",
+  description:
+    "Undo add_received_item_to_equipment: its records are deleted or as before, and the item is a free-text one again. Refused once their state or quantity changed (added-equipment-changed) or more of it was received as equipment (equipment-received-since).",
+  permission: "purchase-orders:write",
+  input: z.object({ orderId: orderIdSchema, itemId: itemIdSchema }),
   output: purchaseOrderSchema
 });
 

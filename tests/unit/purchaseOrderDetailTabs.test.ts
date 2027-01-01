@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { draft, equipmentLine, equipmentRecords, otherParcel, parcel, part, states, whole, type Order } from "./purchaseOrderFixtures";
+import { draft, equipmentLine, equipmentRecords, freeText, otherParcel, parcel, part, states, whole, type Order } from "./purchaseOrderFixtures";
 import { renderDetailTab, withoutListControls } from "./renderDetailTab";
 
 import {
@@ -61,6 +61,8 @@ const input: PurchaseOrderDetailTabsInput = {
   onReceiptDateChanged: nothing,
   onReceiptUndone: nothing,
   onRemoveCost: nothing,
+  onAddToEquipment: nothing,
+  onAddToEquipmentUndone: nothing,
   onReturnItem: nothing,
   onReturnUndone: nothing,
   onSaveInline: async () => null,
@@ -145,6 +147,31 @@ describe("Items", () => {
     assert.deepEqual(itemButtons(states.closed), ["returnItem: NE555P"]);
     assert.deepEqual(itemButtons(states.cancelled), []);
     assert.deepEqual(itemButtons(states.received, false), []);
+  });
+
+  test("what was received without a record is added to equipment, and that is undone (#896)", () => {
+    const itemButtons = (order: Order, canWrite = true) =>
+      buttonNames(tabHtml("items", order, { canWrite })).filter((name) => !/^Go to |: .*, /.test(name));
+    const received = { ...freeText, receivedQuantity: "20" };
+    const bought = { ...states.received, items: [received], equipment: [] };
+    const both = ["Add to equipment: Oscilloscope probe", "returnItem: Oscilloscope probe"];
+    assert.deepEqual(itemButtons(bought), both);
+    assert.deepEqual(itemButtons({ ...states.closed, items: [received] }), both);
+    assert.deepEqual(itemButtons({ ...states.partlyReceived, items: [{ ...received, receivedQuantity: "1" }] }), both);
+    assert.deepEqual(itemButtons(bought, false), []);
+    assert.deepEqual(itemButtons({ ...bought, items: [{ ...received, quantity: "2.5" }] }), ["returnItem: Oscilloscope probe"]);
+
+    const line = { ...equipmentLine, receivedQuantity: "2" };
+    const inRecords = { ...states.received, items: [line], equipment: equipmentRecords };
+    assert.deepEqual(itemButtons(inRecords), ["returnItem: Bench scope"]);
+    const later = equipmentRecords.map((row) => ({ ...row, addedLater: true }));
+    assert.deepEqual(itemButtons({ ...inRecords, equipment: later }), ["Undo adding: Bench scope", "returnItem: Bench scope"]);
+    // One of two was received by the release before, without a record.
+    assert.deepEqual(itemButtons({ ...inRecords, equipment: [later[0]!] }), [
+      "Add to equipment: Bench scope",
+      "Undo adding: Bench scope",
+      "returnItem: Bench scope"
+    ]);
   });
 
   test("the SKU, the quantity and the prices are edited in their cells until anything arrived (#807)", () => {

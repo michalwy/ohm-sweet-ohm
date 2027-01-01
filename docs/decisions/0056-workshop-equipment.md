@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2027-01-01
 
-Built by #893 (records, API and MCP), #894 (the page) and #895 (equipment lines on purchase orders). The owner's decisions of
+Built by #893 (records, API and MCP), #894 (the page), #895 (equipment lines on purchase orders) and #896 (records from older orders). The owner's decisions of
 2027-01-01 are recorded in those issues.
 
 ## Context
@@ -103,6 +103,26 @@ that is nowhere. It is retired, or the receipt is undone.
 
 **Permissions.** Receiving, returning and undoing need `purchase-orders:write` alone, although they write records: whoever books a delivery in says what
 came. An order names its records to everyone who reads orders.
+
+## Records for what was received without one (#896)
+
+**An Other item becomes an equipment line** after it was received, so that what was bought before #895 is not typed again. Its
+received pieces become what a delivery of an equipment line makes, each with the day, the price and the rate of the
+delivery it came with. The order's figures do not change: only the line's kind does, and `becameEquipmentAt` says since when. The same
+gives records to an equipment line that the release before received.
+
+**Which pieces.** All that were received, less those that were gone, went back or have a record. Where some went back, nobody
+wrote down which: a return takes the oldest that were there when it was booked (`unrecordedPieces.ts`). Once no piece is left without a
+record there is nothing to do (`no-pieces-without-record`), and the order's lock makes that hold for two requests at once.
+
+**One record for several deliveries** takes its day and its warranty from the first; its later pieces are kept as added to it,
+so each delivery can still be undone. Pieces that no delivery names (before ADR 0052) are of the day the order was received.
+
+**The rate** is the one that the delivery was booked at, if a part came with it, since it may have been typed; else that day's.
+
+**Taking it back** deletes the records or puts them back as they were, and the line is an Other item again. It is refused
+as undoing a receipt is (`added-equipment-changed`), and while the line has records that a later delivery made
+(`equipment-received-since`).
 
 ## Not included
 

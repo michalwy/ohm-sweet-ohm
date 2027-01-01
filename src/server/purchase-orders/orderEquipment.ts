@@ -173,21 +173,26 @@ export type ReceivedEquipmentInput = {
 };
 
 type ReceivedLot = {
-  receiptLineId: string;
+  /** Null for pieces received before deliveries were kept (#896). */
+  receiptLineId: string | null;
   /** The return whose replacements these are; null for ordered pieces. */
   returnId: string | null;
   quantity: Prisma.Decimal;
   covered: Prisma.Decimal;
   gone: Prisma.Decimal;
+  /** The day they arrived, `YYYY-MM-DD`. */
+  day: string;
+  /** That day's rate for the order's currency; null where that is the primary one. Asked only where it counts. */
+  getRate: () => Prisma.Decimal | null;
 };
 
 export type ReceivedEquipmentItem = {
   item: { id: string; description: string | null; equipmentId: string | null };
   input: ReceivedEquipmentInput;
   locationId: string | null;
+  /** Oldest first. */
   lots: ReceivedLot[];
-  /** The day's rate for the order's currency; null where that is the primary one. Asked only where it counts. */
-  getRate: () => Prisma.Decimal | null;
+  /** They were received without a record (#896); then ONE is one record for all the deliveries. */
   addedLater?: boolean;
 };
 
@@ -212,8 +217,6 @@ export async function planReceivedEquipment(
   input: {
     workspaceId: string;
     order: { supplierId: string; orderNumber: string | null };
-    /** The day the delivery arrived, `YYYY-MM-DD`. */
-    day: string;
     items: ReceivedEquipmentItem[];
   }
 ): Promise<EquipmentPlan> {
@@ -245,7 +248,8 @@ export async function planReceivedEquipment(
     const record = target && held.get(target);
     if (target && !record) throw new Error("equipment-not-found");
     const serialNumbers = (details.serialNumbers ?? []).map((serial) => serial?.replace(/\s+/g, " ").trim() || null);
-    const warrantyEndsOn = readWarranty(details, input.day);
+    const hasWarranty = Boolean(details.warrantyMonths || details.warrantyEndsOn);
+    let onlyRecord: EquipmentPlan["created"][number] | null = null;
     let newRecords = 0;
     let needsLocation = false;
 
@@ -259,7 +263,7 @@ export async function planReceivedEquipment(
         purchaseOrderItemId: item.id,
         receiptLineId: lot.receiptLineId,
         // A replacement costs what the piece it is for did, whatever day it comes on (ADR 0050).
-        exchangeRate: source ? source.exchangeRate : received.getRate(),
+        exchangeRate: source ? source.exchangeRate : lot.getRate(),
         priceShare: share.mul(source?.priceShare ?? ONE).toDecimalPlaces(PRECISION),
         addedLater: received.addedLater ?? false
       };
@@ -284,13 +288,23 @@ export async function planReceivedEquipment(
         continue;
       }
 
-      needsLocation = true;
       const together = details.records === "ONE";
+      if (together && onlyRecord && !replaced) {
+        // A later delivery of the same pack: it joins what the first one made, so each can be undone.
+        const before = newRecordBefore(onlyRecord);
+        onlyRecord.quantity = before.quantity + here;
+        onlyRecord.changeCount = before.changeCount + 1;
+        plan.history.push({ equipmentId: onlyRecord.id, fromQuantity: before.quantity, toQuantity: onlyRecord.quantity });
+        plan.pieces.push({ ...pieces, equipmentId: onlyRecord.id, quantity: here, equipmentBefore: before });
+        continue;
+      }
+
+      needsLocation = true;
       const count = together ? 1 : here;
       if (newRecords + count > MAX_NEW_EQUIPMENT_RECORDS) throw new Error("too-many-equipment-records");
       for (const [index, id] of newIds.splice(0, count).entries()) {
         const quantity = together ? here : 1;
-        plan.created.push({
+        const created = {
           id,
           name: replaced?.name ?? item.description!.replace(/\s+/g, " "),
           manufacturerId: replaced?.manufacturerId ?? null,
@@ -300,13 +314,15 @@ export async function planReceivedEquipment(
           serialNumber: serialNumbers[newRecords] ?? null,
           quantity,
           locationId: received.locationId,
-          warrantyEndsOn,
+          warrantyEndsOn: readWarranty(details, lot.day),
           supplierId: input.order.supplierId,
-          purchasedOn: dayToDate(input.day),
+          purchasedOn: dayToDate(lot.day),
           purchaseOrderNumber: input.order.orderNumber,
           // More pieces than were awaited replace nothing.
           replacesId: replaced && (together || lot.covered.greaterThan(index)) ? replaced.id : null
-        });
+        };
+        plan.created.push(created);
+        if (together && received.addedLater) onlyRecord ??= created;
         plan.history.push({ equipmentId: id, toState: "WORKING", toLocationId: received.locationId, toQuantity: quantity });
         plan.pieces.push({ ...pieces, equipmentId: id, quantity });
         newRecords += 1;
@@ -314,13 +330,23 @@ export async function planReceivedEquipment(
     }
 
     if (serialNumbers.slice(newRecords).some(Boolean)) throw new Error("invalid-serial-numbers");
-    if (warrantyEndsOn && newRecords === 0) throw new Error("invalid-warranty");
+    if (hasWarranty && newRecords === 0) throw new Error("invalid-warranty");
     if (needsLocation) plan.locationIds.push(received.locationId);
   }
   if ([...joined].some(({ quantity }) => quantity > MAX_QUANTITY)) throw new Error("invalid-quantity");
   plan.joined = [...joined];
   return plan;
 }
+
+/** What a record that is being made is so far. */
+const newRecordBefore = ({ quantity, locationId, changeCount }: EquipmentPlan["created"][number]): EquipmentBefore => ({
+  state: "WORKING",
+  quantity: quantity ?? 1,
+  locationId: locationId ?? null,
+  lentTo: null,
+  lentUntil: null,
+  changeCount: changeCount ?? 0
+});
 
 /** What PostgreSQL's INTEGER holds. */
 const MAX_QUANTITY = 2_147_483_647;
@@ -425,7 +451,12 @@ const writeHistory = (tx: Tx, { workspaceId, userId }: { workspaceId: string; us
  */
 export async function takeBackEquipment(
   tx: Tx,
-  input: { workspaceId: string; userId: string; where: Prisma.PurchaseOrderEquipmentWhereInput }
+  input: {
+    workspaceId: string;
+    userId: string;
+    where: Prisma.PurchaseOrderEquipmentWhereInput;
+    refusal?: "receipt-equipment-changed" | "added-equipment-changed";
+  }
 ) {
   const { workspaceId, where } = input;
   const rows = await tx.purchaseOrderEquipment.findMany({
@@ -448,7 +479,7 @@ export async function takeBackEquipment(
     const record = held.get(row.equipmentId)!;
     const before = beforeOf(row);
     if (record.changeCount !== (before ? before.changeCount + 1 : 0)) {
-      throw new UndoRefusedError("receipt-equipment-changed", {
+      throw new UndoRefusedError(input.refusal ?? "receipt-equipment-changed", {
         item: row.purchaseOrderItem.description ?? "",
         equipment: equipmentLabel(record)
       });

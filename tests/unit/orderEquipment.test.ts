@@ -6,8 +6,10 @@ import { equipmentLine, equipmentRecords } from "./purchaseOrderFixtures";
 import { renderDetailTab } from "./renderDetailTab";
 
 import { ReceiveEquipmentFields } from "@/app/purchase-order-receive-equipment";
+import { describeTakenBack } from "@/app/order-equipment-copy";
 import {
   countNewRecords,
+  countPiecesWithoutRecord,
   getReplacedRecord,
   getReturnableRecords,
   MAX_NEW_EQUIPMENT_RECORDS,
@@ -148,5 +150,35 @@ describe("returns of equipment (#895)", () => {
     // A device gets a new record, with a number and a warranty of its own.
     const device = { ...back, equipmentId: scope!.equipmentId, quantity: "1", awaitedQuantity: "1" };
     assert.equal(into([device], equipmentRecords, "1"), null);
+  });
+});
+
+describe("pieces that were received without a record (#896)", () => {
+  const received = { ...equipmentLine, quantity: "5", receivedQuantity: "5" };
+  const count = (changed: Partial<typeof received> = {}, returns: Array<typeof back> = [], equipment = equipmentRecords) =>
+    countPiecesWithoutRecord({ equipment, returns }, { ...received, ...changed });
+
+  test("they are what came, less what is gone, went back or is in a record", () => {
+    assert.equal(count({}, [], []), 5);
+    assert.equal(count(), 3);
+    assert.equal(count({ receivedQuantity: "2" }), 0);
+    assert.equal(count({ goneQuantity: "1", returnedQuantity: "1" }), 1);
+    // A piece that went back from its record was not one without.
+    const fromRecord = { ...back, equipmentId: "equipment-1", quantity: "1" };
+    assert.equal(count({ returnedQuantity: "1" }, [fromRecord]), 3);
+    assert.equal(count({ returnedQuantity: "1" }, [{ ...fromRecord, equipmentId: null }]), 2);
+    assert.equal(count({}, [{ ...fromRecord, undoneAt: "2027-01-01T00:00:00.000Z" }]), 3);
+  });
+
+  test("a part has none, and neither has what is not counted whole", () => {
+    assert.equal(count({ partId: "part-1" }, [], []), 0);
+    assert.equal(count({ quantity: "5.5" }, [], []), 0);
+    assert.equal(count({ receivedQuantity: "2.5" }, [], []), 0);
+  });
+
+  test("a record made of several deliveries is named once when it goes", () => {
+    const pack = { equipmentId: "pack", equipmentName: "Probe", quantity: 2 };
+    assert.deepEqual(describeTakenBack([{ ...pack, isNew: true }, { ...pack, isNew: false }]), ["Deletes the record Probe"]);
+    assert.deepEqual(describeTakenBack([{ ...pack, isNew: false }]), ["Takes 2 off the record Probe"]);
   });
 });

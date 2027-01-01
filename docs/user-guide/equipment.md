@@ -14,7 +14,8 @@ Equipment is not a [part](parts.md). It never counts as stock, and no design, bu
 - **Small accessories that are all alike**, such as ten probes, can be one record with a **Quantity**. They then
   share one place and one state: when you lend the record, all of them are lent.
 
-Equipment you order gets its record when you [receive the order](purchasing.md#ordering-equipment). What you have already, you add here.
+Equipment you order gets its record when you [receive the order](purchasing.md#ordering-equipment). For what stands on an older order, [make the record
+from that order](purchasing.md#equipment-you-bought-earlier). Everything else you have already, you add here.
 
 ## Add And Edit Equipment
 
@@ -65,7 +66,8 @@ If you sold or retired something by mistake, **Change state** brings it back; th
 
 **Delete**, in the **⋯** menu, removes the record together with its history. It is meant for a record made by mistake;
 what you sold or scrapped is better kept as **Sold** or **Retired**. Equipment that came on a purchase order is not deleted:
-retire it, or [undo the receipt](purchasing.md#undoing-a-receipt) if it was the mistake.
+retire it, or [undo the receipt](purchasing.md#undoing-a-receipt) if it was the mistake. A record
+[made from an older order](purchasing.md#equipment-you-bought-earlier) goes with **Undo adding** there.
 
 ## The Details Panel
 

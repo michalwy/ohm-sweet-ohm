@@ -175,7 +175,7 @@ const refusals: Record<string, EquipmentRefusal> = {
   "invalid-tax-rate": { field: "taxRate", text: "Not a valid tax rate." },
   "purchase-from-order": { text: "Its purchase follows the order it came on. Change it there." },
   "equipment-from-order": {
-    text: "It came on a purchase order, so it is not deleted. Retire it, or undo the receipt on the order."
+    text: "It came on a purchase order, so it is not deleted. Retire it, or undo the receipt or the adding on the order."
   },
   "invalid-purchase-price": { field: "price", text: "Enter 0 or more, at most 4 decimals." },
   "supplier-not-found": { field: "supplierId", text: "It no longer exists. Choose again." },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { DateDisplay } from "@/app/date-display";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
@@ -10,7 +10,7 @@ import { InlineEdit } from "@/app/inline-edit";
 import { InnerList, type InnerListColumn } from "@/app/inner-list";
 import { sortableNumber } from "@/app/inner-list-layout";
 import { EmptyCell } from "@/app/list-table-cell";
-import { orderEquipmentCopy } from "@/app/order-equipment-copy";
+import { describeTakenBack, orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
 import {
@@ -20,8 +20,10 @@ import {
 } from "@/app/purchase-order-parcels";
 import { PurchaseOrderReceipts, type PurchaseOrderReceiptsCopy } from "@/app/purchase-order-receipts";
 import { PurchaseOrderReturns, type PurchaseOrderReturnsCopy } from "@/app/purchase-order-returns";
+import { UndoDialog } from "@/app/purchase-order-undo-dialog";
 import { RemoveLineButton } from "@/app/remove-line-button";
 import type { SaveInline } from "@/app/use-purchase-order-inline-save";
+import { countPiecesWithoutRecord, getRecordsAddedLater } from "@/lib/orderEquipment";
 import {
   effectiveTaxRate,
   outstandingQuantity,
@@ -30,6 +32,7 @@ import {
 } from "@/lib/purchaseOrderAmounts";
 import { canEditInline, type InlineItemField, type InlineOrderField } from "@/lib/purchaseOrderInline";
 import { returnableQuantity } from "@/lib/purchaseOrderReturns";
+import { undoAddReceivedToEquipmentForWorkspace } from "@/server/purchase-orders/purchaseOrderActions";
 import type {
   PurchaseOrderAdditionalCost,
   PurchaseOrderDetail,
@@ -140,6 +143,9 @@ export type PurchaseOrderDetailTabsInput = {
   onReceiptDateChanged: () => void;
   onReceiptUndone: () => void;
   onRemoveCost: (cost: PurchaseOrderAdditionalCost) => void;
+  /** Makes records of what was received without one (#896). */
+  onAddToEquipment: (item: PurchaseOrderItem) => void;
+  onAddToEquipmentUndone: () => void;
   onReturnItem: (item: PurchaseOrderItem) => void;
   onReturnUndone: () => void;
   onSaveInline: SaveInline;
@@ -263,6 +269,21 @@ function OrderItemsTable({
   showReturns,
   ...input
 }: OrderTabProps & { isGrossMode: boolean; showReturns: boolean }) {
+  const [itemToTakeBack, setItemToTakeBack] = useState<PurchaseOrderItem | null>(null);
+  const isReceivable = order.status !== "DRAFT" && order.status !== "CANCELLED";
+  const canAdd = (item: PurchaseOrderItem) => canWrite && isReceivable && countPiecesWithoutRecord(order, item) > 0;
+  const canTakeBack = (item: PurchaseOrderItem) => canWrite && getRecordsAddedLater(order, item.id).length > 0;
+  const hasEquipmentAction = order.items.some((item) => canAdd(item) || canTakeBack(item));
+  const action = (item: PurchaseOrderItem, label: string, onClick: () => void) => (
+    <button
+      aria-label={`${label}: ${item.partCatalogNumber ?? item.description ?? ""}`}
+      className="min-h-7 whitespace-nowrap rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)]"
+      type="button"
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  );
   // All that was ordered came, and no replacement is awaited (#423).
   const isFullyReceived = (item: PurchaseOrderItem) =>
     outstandingQuantity(item) === "0" && item.outstandingQuantity === "0";
@@ -427,34 +448,57 @@ function OrderItemsTable({
   ];
 
   return (
-    <InnerList
-      flush
-      columns={columns}
-      end={
-        showReturns
-          ? {
-              width: 90,
-              cell: (item) =>
-                returnableQuantity(item) !== "0" ? (
-                  <button
-                    aria-label={`${copy.returnItem}: ${item.partCatalogNumber ?? item.description ?? ""}`}
-                    className="min-h-7 whitespace-nowrap rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)]"
-                    type="button"
-                    onClick={() => input.onReturnItem(item)}
-                  >
-                    {copy.returnItem}
-                  </button>
-                ) : null
-            }
-          : undefined
-      }
-      getRowKey={(item) => item.id}
-      // The Return button at the end stays as clear as it is usable.
-      getRowProps={(item) => ({ className: isFullyReceived(item) ? "[&>td:not(:last-child)]:opacity-60" : "" })}
-      label={copy.items}
-      listKey="purchase-order-items"
-      rows={order.items}
-    />
+    <>
+      <InnerList
+        flush
+        columns={columns}
+        end={
+          showReturns || hasEquipmentAction
+            ? {
+                width: hasEquipmentAction ? 146 : 90,
+                cell: (item) => (
+                  <div className="flex flex-col items-end gap-1">
+                    {canAdd(item)
+                      ? action(item, orderEquipmentCopy.add.action, () => input.onAddToEquipment(item))
+                      : null}
+                    {canTakeBack(item)
+                      ? action(item, orderEquipmentCopy.takeBack.undo, () => setItemToTakeBack(item))
+                      : null}
+                    {showReturns && returnableQuantity(item) !== "0"
+                      ? action(item, copy.returnItem, () => input.onReturnItem(item))
+                      : null}
+                  </div>
+                )
+              }
+            : undefined
+        }
+        getRowKey={(item) => item.id}
+        // The buttons at the end stay as clear as they are usable.
+        getRowProps={(item) => ({ className: isFullyReceived(item) ? "[&>td:not(:last-child)]:opacity-60" : "" })}
+        label={copy.items}
+        listKey="purchase-order-items"
+        rows={order.items}
+      />
+      {itemToTakeBack ? (
+        <UndoDialog
+          key={itemToTakeBack.id}
+          closeLabel={input.closeLabel}
+          copy={orderEquipmentCopy.takeBack}
+          getErrorMessage={input.getErrorMessage}
+          lines={describeTakenBack(getRecordsAddedLater(order, itemToTakeBack.id))}
+          onClose={() => setItemToTakeBack(null)}
+          onUndone={input.onAddToEquipmentUndone}
+          undo={() =>
+            undoAddReceivedToEquipmentForWorkspace({
+              workspaceSlug: input.workspaceSlug,
+              orderId: order.id,
+              itemId: itemToTakeBack.id
+            })
+          }
+          workspaceSlug={input.workspaceSlug}
+        />
+      ) : null}
+    </>
   );
 }
 

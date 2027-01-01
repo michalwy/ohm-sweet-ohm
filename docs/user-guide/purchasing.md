@@ -369,6 +369,29 @@ Supplier, order, day and price come from the order, the price with its share of 
 
 Equipment never counts as stock and changes no part's average cost. Shopping lists hold only parts.
 
+### Equipment You Bought Earlier
+
+Orders from before OSO knew equipment hold your instruments as **Other item**. Make their records from there instead of typing
+the purchase again:
+
+1. Open the order in the details panel. It can be **Received**, **Closed**, or **Ordered** with a part of it received.
+2. In **Items**, click **Add to equipment** at the item.
+3. Choose what its pieces become, as for [new equipment](#ordering-equipment), and where they are. Confirm with **Add to equipment**.
+
+The records get the supplier, the price and the day of the delivery they came with. A warranty in months counts from that day. The order
+keeps its quantities, prices, costs and status; the item is **Equipment** from then on, so a [return](#returning-equipment) and
+what is still to come work as for any other equipment.
+
+- All received pieces get a record, except those you returned and those that were [no longer there](#entering-past-purchases).
+- If you typed a record for the same instrument before, delete that one first. Adding to it would count the piece twice.
+- An item of a fraction, such as 2.5 m of cable, cannot be equipment.
+
+**Undo adding**, in the same place, deletes these records, takes off what was added to one, and makes the item an **Other item** again. It is
+refused once the state or the quantity of one of the records was changed, or more of the item was received since.
+
+An item that is **Equipment** already has **Add to equipment** too when some of its pieces came without a record, which can happen
+while OSO is being updated.
+
 ### Adding Multiple Items At Once
 
 While you [edit an order](#editing-an-order), click **Add multiple items** above its items to open the part picker wizard. This is a two-step flow:

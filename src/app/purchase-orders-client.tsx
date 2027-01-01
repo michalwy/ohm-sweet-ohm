@@ -54,6 +54,7 @@ import type { SaveParcels } from "@/app/purchase-order-parcels";
 import { describeOrderProblem } from "@/app/purchase-order-problems";
 import { PurchaseOrderDialog, type PurchaseOrderDialogCopy } from "@/app/purchase-order-dialog";
 import { ReceiveEquipmentFields } from "@/app/purchase-order-receive-equipment";
+import { PurchaseOrderAddEquipmentDialog } from "@/app/purchase-order-add-equipment-dialog";
 import { PurchaseOrderReturnDialog, type PurchaseOrderReturnCopy } from "@/app/purchase-order-return-dialog";
 import { describeRefusal } from "@/app/purchase-order-undo-dialog";
 import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
@@ -439,6 +440,7 @@ export function PurchaseOrdersClient({
   const [receivedDate, setReceivedDate] = useState({ value: "", prefilled: "" });
   const [receiveDialogOpen, setReceiveDialogOpen] = useState(false);
   const [itemToReturn, setItemToReturn] = useState<PurchaseOrderItem | null>(null);
+  const [itemToAdd, setItemToAdd] = useState<PurchaseOrderItem | null>(null);
   const [receiveRows, setReceiveRows] = useState<Map<string, ReceiveRowState>>(new Map());
   const [receiveFormErrors, setReceiveFormErrors] = useState<Record<string, string>>({});
   const [receiveMissingLocationIds, setReceiveMissingLocationIds] = useState<Set<string>>(new Set());
@@ -1745,6 +1747,8 @@ export function PurchaseOrdersClient({
               onReceiptDateChanged: () => showOrderAgain(panelOrder.id, copy.receiptDateChangedToast),
               onReceiptUndone: () => showOrderAgain(panelOrder.id, copy.receiptUndoneToast),
               onRemoveCost: setCostPendingRemove,
+              onAddToEquipment: setItemToAdd,
+              onAddToEquipmentUndone: () => showOrderAgain(panelOrder.id, orderEquipmentCopy.takeBack.undoneToast),
               onReturnItem: setItemToReturn,
               onReturnUndone: () => showOrderAgain(panelOrder.id, copy.returnUndoneToast),
               onSaveInline: saveInline,
@@ -1890,6 +1894,22 @@ export function PurchaseOrdersClient({
             void refreshDetail(detail.id);
             reloadOrders();
           }}
+        />
+      ) : null}
+
+      {itemToAdd && detail ? (
+        <PurchaseOrderAddEquipmentDialog
+          key={itemToAdd.id}
+          closeLabel={copy.close}
+          getErrorMessage={(error) => getErrorMsg(copy, error)}
+          item={itemToAdd}
+          locationCopy={copy}
+          locations={allLocations}
+          order={detail}
+          workspaceSlug={workspaceSlug}
+          onAdded={() => showOrderAgain(detail.id, orderEquipmentCopy.add.addedToast)}
+          onClose={() => setItemToAdd(null)}
+          onRateRequired={openRateDialog}
         />
       ) : null}
 

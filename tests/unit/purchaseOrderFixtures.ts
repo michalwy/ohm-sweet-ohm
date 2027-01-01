@@ -63,7 +63,8 @@ export const equipmentRecords: Order["equipment"] = ["SN-1", "SN-2"].map((serial
   equipmentName: `Bench scope (${serialNumber})`,
   state: "WORKING",
   quantity: 1,
-  isNew: true
+  isNew: true,
+  addedLater: false
 }));
 
 export const cost: Cost = {

@@ -295,6 +295,8 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     undoReceiptForWorkspace: { tool: "undo_purchase_order_receipt" },
     changeReceiptDateForWorkspace: { tool: "change_purchase_order_receipt_date" },
     undoReturnForWorkspace: { tool: "undo_purchase_order_return" },
+    addReceivedToEquipmentForWorkspace: { tool: "add_received_item_to_equipment" },
+    undoAddReceivedToEquipmentForWorkspace: { tool: "undo_add_received_item_to_equipment" },
     revertOrderToDraftForWorkspace: { tool: "revert_purchase_order_to_draft" },
     closeOrderForWorkspace: { tool: "close_purchase_order" },
     cancelOrderForWorkspace: { tool: "cancel_purchase_order" },

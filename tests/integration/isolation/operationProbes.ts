@@ -632,6 +632,11 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   })),
   undo_purchase_order_receipt: probe(({ id }) => ({ orderId: id("undoableOrderId"), receiptId: id("undoableReceiptId") })),
   undo_purchase_order_return: probe(({ id }) => ({ orderId: id("returnOrderId"), returnId: id("undoableReturnId") })),
+  add_received_item_to_equipment: probes(
+    { input: ({ id }) => ({ orderId: id("olderOrderId"), itemId: id("olderItemId"), locationId: id("locationId") }) },
+    { input: ({ id }) => ({ orderId: id("olderOrderId"), itemId: id("olderItemId"), equipmentId: id("equipmentId") }) }
+  ),
+  undo_add_received_item_to_equipment: probe(({ id }) => ({ orderId: id("olderOrderId"), itemId: id("addedItemId") })),
   revert_purchase_order_to_draft: probe(({ id }) => ({ orderId: id("orderedOrderId") })),
   close_purchase_order: probe(({ id }) => ({ orderId: id("orderedOrderId") })),
   cancel_purchase_order: probe(({ id }) => ({ orderId: id("orderedOrderId") })),
