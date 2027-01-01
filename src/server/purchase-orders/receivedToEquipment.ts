@@ -8,6 +8,7 @@ import {
 } from "@/server/currency/exchangeRates";
 import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
 import { assertReceiptLocations } from "@/server/inventory/entryMutations";
+import { MissingLocationError } from "@/server/purchase-orders/missingLocation";
 import {
   assertEquipmentQuantity,
   planReceivedEquipment,
@@ -138,6 +139,11 @@ export async function addReceivedToEquipment(
         }
       ]
     });
+    if (plan.unplacedItemIds.length > 0) {
+      throw new MissingLocationError([
+        { path: "locationId", message: "Send locationId: the storage location where the new equipment records are kept." }
+      ]);
+    }
     await assertReceiptLocations(tx, { workspaceId, locationIds: plan.locationIds });
     await writeReceivedEquipment(tx, input, plan);
     if (!item.isEquipment) {

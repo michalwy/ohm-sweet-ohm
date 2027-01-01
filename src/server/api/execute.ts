@@ -177,11 +177,18 @@ export function toOperationFailure(error: unknown): OperationFailure {
     status: errorStatusForCode(code),
     error: {
       code,
-      message: describeDomainError(code),
+      message: getPublicMessage(error) ?? describeDomainError(code),
       ...(issues ? { issues } : {}),
       ...(details ? { details } : {})
     }
   };
+}
+
+/** What a domain error says for itself where its code alone does not tell what to send (#906). */
+function getPublicMessage(error: unknown): string | null {
+  return error instanceof Error && "publicMessage" in error && typeof error.publicMessage === "string"
+    ? error.publicMessage
+    : null;
 }
 
 /** A domain error's `issues`: the input fields it refuses, e.g. `InvalidAttributeValueError`'s (#624). */

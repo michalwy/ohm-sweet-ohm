@@ -10,6 +10,7 @@ import type { WorkspaceActor } from "@/server/access-control/actor";
 import type { InputIssue } from "@/server/api/operations";
 import { createAscendingIds } from "@/server/db/ascendingIds";
 import { assertReceiptLocations } from "@/server/inventory/entryMutations";
+import { MissingLocationError } from "@/server/purchase-orders/missingLocation";
 import { receiveQuantitiesWithinTx } from "@/server/inventory/receiveQuantities";
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
@@ -2553,6 +2554,15 @@ export async function receiveItems(input: {
           }))
         }))
     });
+    // Named by their place in the call, which is the order of `receipts` (#906).
+    const unplaced = receipts.flatMap(({ orderItem, bringsStock, locationId }, index) => {
+      const isRecord = equipment.unplacedItemIds.includes(orderItem.id);
+      if (!isRecord && !(bringsStock && !locationId)) return [];
+      const what = isRecord ? "the new equipment records are kept" : "the part goes";
+      const path = `items.${index}.locationId`;
+      return [{ path, message: `Send ${path} (item ${orderItem.id}): the storage location where ${what}.` }];
+    });
+    if (unplaced.length > 0) throw new MissingLocationError(unplaced);
     await assertReceiptLocations(tx, {
       workspaceId: input.workspaceId,
       locationIds: [
