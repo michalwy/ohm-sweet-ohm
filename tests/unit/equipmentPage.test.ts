@@ -12,6 +12,7 @@ import { SidebarPageLink } from "@/app/sidebar-page-link";
 import { addDaysToDay, warrantyNotice, warrantySoonRange } from "@/lib/equipment";
 import {
   changeEquipmentForm,
+  fillPriceDefaults,
   findEquipmentProblems,
   leavesItsPlace,
   movesOrCounts,
@@ -22,6 +23,7 @@ import {
   readNewEquipment
 } from "@/lib/equipmentForm";
 import type { EquipmentRecord } from "@/server/equipment/equipment";
+import type { EquipmentDetail } from "@/server/equipment/equipmentActions";
 
 const scope: EquipmentRecord = {
   id: "equipment-1",
@@ -44,9 +46,15 @@ const scope: EquipmentRecord = {
     supplierId: "organization-2",
     supplierName: "Meter Shop",
     purchasedOn: "2025-02-01",
-    price: "1499",
+    netPrice: "1218.6992",
+    grossPrice: "1499.00",
+    taxRate: "23",
+    unmarkedPrice: null,
     currency: "PLN",
-    orderNumber: "A-17"
+    netPricePrimary: null,
+    grossPricePrimary: null,
+    orderNumber: "A-17",
+    purchaseOrderId: null
   },
   createdAt: "2026-12-01T10:00:00.000Z",
   updatedAt: "2026-12-01T10:00:00.000Z"
@@ -69,6 +77,8 @@ const entry = {
   note: null
 };
 const TODAY = "2027-01-01";
+const gross = { currency: "EUR", priceMode: "gross" as const, taxRate: "23" };
+const net = { currency: "PLN", priceMode: "net" as const, taxRate: null };
 
 describe("a warranty that ends soon (#894)", () => {
   test("it is from today to the sixtieth day, both included", () => {
@@ -109,10 +119,10 @@ describe("a warranty that ends soon (#894)", () => {
 });
 
 describe("the form of a record (#894)", () => {
-  const opened = openEquipmentForm(scope, "EUR");
+  const opened = openEquipmentForm(scope, gross);
 
   test("a new record sends what was filled in, and a currency only with a price", () => {
-    const form = { ...openEquipmentForm(null, "PLN"), name: " Meter ", category: "Meters" };
+    const form = { ...openEquipmentForm(null, net), name: " Meter ", category: "Meters" };
 
     assert.deepEqual(readNewEquipment(form, true), {
       name: "Meter",
@@ -129,7 +139,8 @@ describe("the form of a record (#894)", () => {
     assert.deepEqual(readNewEquipment({ ...form, price: "12.50" }, true).purchase, {
       supplierId: null,
       purchasedOn: null,
-      price: "12.50",
+      netPrice: "12.50",
+      taxRate: null,
       currency: "PLN",
       orderNumber: null
     });
@@ -140,14 +151,51 @@ describe("the form of a record (#894)", () => {
     assert.deepEqual(readEquipmentChanges(opened, opened, true), {});
     assert.deepEqual(readEquipmentChanges(opened, { ...opened, model: "", price: "1400" }, true), {
       model: null,
-      purchase: { price: "1400" }
+      purchase: { grossPrice: "1400" }
     });
     assert.deepEqual(readEquipmentChanges(opened, { ...opened, price: "" }, true), {
-      purchase: { price: null, currency: null }
+      purchase: { netPrice: null, taxRate: null, currency: null }
     });
     // Somebody who may not see the purchase has an empty form for it, and a save must not clear it.
-    const hidden = openEquipmentForm({ ...scope, purchase: null }, "EUR");
+    const hidden = openEquipmentForm({ ...scope, purchase: null }, gross);
     assert.deepEqual(readEquipmentChanges(hidden, { ...hidden, name: "Scope" }, false), { name: "Scope" });
+  });
+
+  test("a price is typed net or gross as the supplier's or the workspace's default says, and sent as that one", () => {
+    assert.deepEqual([opened.price, opened.priceMode, opened.taxRate], ["1499.00", "gross", "23"]);
+    const asNet = openEquipmentForm(scope, net);
+    assert.deepEqual([asNet.price, asNet.priceMode, asNet.taxRate], ["1218.6992", "net", "23"]);
+    const change = (changed: Partial<typeof opened>) => readEquipmentChanges(opened, { ...opened, ...changed }, true);
+    assert.deepEqual(change({ priceMode: "net" }), { purchase: { netPrice: "1499.00" } });
+    // The amount in the form is the one that stays.
+    assert.deepEqual(change({ taxRate: "8" }), { purchase: { grossPrice: "1499.00", taxRate: "8" } });
+
+    const empty = openEquipmentForm(null, net);
+    const supplier = { currency: "USD", priceMode: "gross" as const, taxRate: "19" };
+    const filled = fillPriceDefaults(empty, supplier);
+    assert.deepEqual([filled.currency, filled.priceMode, filled.taxRate], ["USD", "gross", "19"]);
+    // A supplier without defaults changes nothing, and none changes what is typed.
+    assert.deepEqual(fillPriceDefaults(empty, { currency: undefined, taxRate: null }), empty);
+    const typed = { ...empty, price: "5" };
+    assert.deepEqual(fillPriceDefaults(typed, supplier), typed);
+  });
+
+  test("an old price of which nobody knows whether it is net or gross stays so until it is typed again (#895)", () => {
+    const old = { ...scope.purchase!, netPrice: null, grossPrice: null, taxRate: null, unmarkedPrice: "1499" };
+    const form = openEquipmentForm({ ...scope, purchase: old }, gross);
+
+    assert.deepEqual([form.price, form.priceMode], ["1499", ""]);
+    const problems = (changed: Partial<typeof form>) => findEquipmentProblems({ ...form, ...changed }, form);
+    assert.deepEqual(problems({ name: "Scope" }), []);
+    assert.deepEqual(readEquipmentChanges(form, { ...form, name: "Scope" }, true), { name: "Scope" });
+    assert.deepEqual(problems({ price: "1400" }), ["priceMode"]);
+    assert.deepEqual(problems({ priceMode: "net" }), []);
+    assert.deepEqual(readEquipmentChanges(form, { ...form, priceMode: "gross" }, true), {
+      purchase: { grossPrice: "1499", taxRate: "23" }
+    });
+    assert.deepEqual(readEquipmentChanges(form, { ...form, price: "" }, true), {
+      purchase: { netPrice: null, currency: null }
+    });
   });
 
   test("the note goes with a new location or quantity, and with nothing else", () => {
@@ -173,7 +221,7 @@ describe("the form of a record (#894)", () => {
   });
 
   test("what cannot be sent is named", () => {
-    const empty = openEquipmentForm(null, "PLN");
+    const empty = openEquipmentForm(null, net);
 
     assert.deepEqual(findEquipmentProblems(empty), ["name"]);
     for (const quantity of ["0", "1.5", "", "-1"]) {
@@ -211,25 +259,78 @@ describe("the form of a record (#894)", () => {
 });
 
 describe("the preview of a record (#894)", () => {
-  const tabs = (changed: Partial<EquipmentRecord> = {}, canReadPurchases = true, history = loaded([entry])) =>
+  const nothing = { orders: [], replaces: null, replacedBy: [] };
+  const tabs = (
+    changed: Partial<EquipmentRecord> = {},
+    canReadPurchases = true,
+    history = loaded([entry]),
+    related: Partial<Omit<EquipmentDetail, "equipment" | "history">> = {}
+  ) =>
     getEquipmentDetailTabs({
       canReadPurchases,
       equipment: { ...scope, ...changed },
+      primaryCurrency: "PLN",
       today: TODAY,
-      detail: { ...history, data: history.data && { equipment: scope, history: history.data } }
+      detail: { ...history, data: history.data && { equipment: scope, ...nothing, ...related, history: history.data } }
     });
   const details = (...input: Parameters<typeof tabs>) => renderDetailTab(tabs(...input)[0].content);
 
   test("it has the record, its warranty and its purchase", () => {
     const html = details();
 
-    for (const text of ["Lab / Shelf", "DS1ZA1", "Ends soon", "Meter Shop", "1499 PLN", "A-17", "Price per piece"]) {
+    for (const text of ["Lab / Shelf", "DS1ZA1", "Ends soon", "Meter Shop", "1499.00 PLN", "1218.6992 PLN", "A-17", "Net price per piece"]) {
       assert.ok(html.includes(text), text);
     }
     assert.match(html, /<a [^>]*href="https:\/\/example.com\/manual.pdf"[^>]*rel="noreferrer"[^>]*>Open the manual/);
     assert.doesNotMatch(html, /Lent to/);
     assert.match(details({ purchase: null }), /No purchase is recorded/);
     assert.match(details({ state: "LENT", lentTo: "Ola", lentUntil: "2027-02-10" }), /Lent to.*Ola.*Lent until/);
+  });
+
+  test("a record from an order links to it, with the price in the primary currency too (#895)", () => {
+    const purchase = {
+      ...scope.purchase!,
+      currency: "EUR",
+      netPrice: "110.00",
+      grossPrice: "135.30",
+      netPricePrimary: "440.00",
+      grossPricePrimary: "541.20",
+      purchaseOrderId: "order-1"
+    };
+    const order = {
+      purchaseOrderId: "order-1",
+      orderNumber: "A-17",
+      supplierName: "Meter Shop",
+      receivedAt: "2026-12-10T10:00:00.000Z",
+      quantity: 4,
+      isReplacement: false,
+      netPrice: "110.00",
+      grossPrice: "135.30",
+      currency: "EUR",
+      netPricePrimary: "440.00",
+      grossPricePrimary: "541.20"
+    };
+    const html = (orders: EquipmentDetail["orders"], changed: Partial<EquipmentRecord> = { purchase }) =>
+      details(changed, true, loaded([entry]), { orders });
+
+    assert.match(html([order]), /≈440.00 PLN.*≈541.20 PLN.*Purchase order<.*aria-label="Go to A-17"/);
+    // One delivery is the purchase itself; a second one makes a list of both.
+    assert.doesNotMatch(html([order]), /Bought on orders/);
+    const more = { ...order, purchaseOrderId: "order-2", orderNumber: "A-18", isReplacement: true };
+    assert.match(html([order, more]), /Bought on orders.*A-17.*A-18.*replacement/);
+    // A record without a purchase of its own, to which an order added.
+    assert.match(html([order], { purchase: null }), /Bought on orders.*A-17/);
+    assert.doesNotMatch(html([order], { purchase: null }), /No purchase is recorded/);
+  });
+
+  test("an old price says that net or gross is not recorded, and a replacement names the other record (#895)", () => {
+    const old = { ...scope.purchase!, netPrice: null, grossPrice: null, taxRate: null, unmarkedPrice: "1499" };
+    assert.match(details({ purchase: old }), /Price per piece.*1499 PLN.*net or gross not recorded/);
+
+    const other = { id: "equipment-2", name: "Bench scope", serialNumber: "SN-2" };
+    const related = (input: Partial<EquipmentDetail>) => details({}, true, loaded([entry]), input);
+    assert.match(related({ replaces: other }), /Replacement for<.*Bench scope \(SN-2\)/);
+    assert.match(related({ replacedBy: [other] }), /Replaced by<.*Bench scope \(SN-2\)/);
   });
 
   test("without the right to purchases nothing says there is one", () => {

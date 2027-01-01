@@ -7,6 +7,7 @@ import { conditionQuantitySelect, emptyConditionQuantities, toConditionQuantitie
 import { loadStockState, takesPiecesOut } from "@/server/inventory/stockState";
 import { getPartEvents, restorePartAverages, type PartEvents } from "@/server/purchase-orders/averageReplay";
 import { getItemOutstanding, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
+import { takeBackEquipment } from "@/server/purchase-orders/orderEquipment";
 import { lockOrderParts, lockPurchaseOrder } from "@/server/purchase-orders/purchaseOrderMutations";
 import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
 
@@ -16,7 +17,8 @@ import { UndoRefusedError } from "@/server/purchase-orders/undoRefusal";
  * `receiveItems` writes each delivery down as a `PurchaseOrderReceipt`: its lines, the movement each
  * line booked, and what every part held and cost just before. {@link undoReceipt} books an issue
  * against each of those movements, puts the parts' averages back to what they would be without the
- * delivery, and puts the order back to waiting for it.
+ * delivery, takes its equipment out of its records (`orderEquipment.ts`), and puts the order back to
+ * waiting for it.
  */
 
 export async function undoReceipt(input: {
@@ -40,6 +42,11 @@ export async function undoReceipt(input: {
     await assertNoCostAddedSince(tx, input.orderId, receipt);
     const laterEvents = await getLaterPartEvents(tx, input.workspaceId, receipt);
     await assertPiecesWhereReceived(tx, input.workspaceId, receipt);
+    await takeBackEquipment(tx, {
+      workspaceId: input.workspaceId,
+      userId: input.undoneByUserId,
+      where: { receiptLine: { receiptId: receipt.id } }
+    });
 
     // One issue for each movement of the delivery, at the same cost. The history keeps both.
     for (const { inventoryEntry: entry, item } of stockLines(receipt)) {

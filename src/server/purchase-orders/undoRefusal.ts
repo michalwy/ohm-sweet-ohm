@@ -4,6 +4,8 @@ import type { StockCondition } from "@/lib/stockConditions";
 export type UndoRefusalDetails = {
   /** The part's catalog number, or the free-text item's description. */
   item?: string;
+  /** The equipment record, by its name and serial number (#895). */
+  equipment?: string;
   /** The additional cost's label. */
   cost?: string;
   locationName?: string;
@@ -20,6 +22,7 @@ export type UndoRefusalDetails = {
  * - `receipt-followed-by-cost`: an additional cost was added to the order since; it is removed first.
  * - `receipt-pieces-used`: pieces of the part were taken out of stock since, or sent back.
  * - `receipt-pieces-moved`: fewer pieces than it brought are where it put them, in that condition.
+ * - `receipt-equipment-changed`: the state or the quantity of a record it made or added to changed since.
  * - `receipt-cannot-be-undone`: the part's stock no longer follows from its movements.
  *
  * Pieces a started build holds there are `stock-reserved-by-build`, as for any issue.
@@ -31,6 +34,7 @@ export type UndoRefusalDetails = {
  * - `return-followed-by-return`: more of the item was sent back since; that return is undone first.
  * - `return-followed-by-cost`: an additional cost was added to the order since; it is removed first.
  * - `return-pieces-used`: pieces of the part were taken out of stock since.
+ * - `return-equipment-changed`: the state or the quantity of the equipment record changed since.
  * - `return-cannot-be-undone`: it was recorded before #748, or the part's stock no longer follows from
  *   its movements.
  *
@@ -47,11 +51,13 @@ export class UndoRefusedError extends Error {
       | "receipt-followed-by-cost"
       | "receipt-pieces-used"
       | "receipt-pieces-moved"
+      | "receipt-equipment-changed"
       | "receipt-cannot-be-undone"
       | "return-followed-by-receipt"
       | "return-followed-by-return"
       | "return-followed-by-cost"
       | "return-pieces-used"
+      | "return-equipment-changed"
       | "return-cannot-be-undone"
       | "cost-followed-by-receipt"
       | "cost-pieces-used"

@@ -7,9 +7,11 @@ import { DetailColumns, DetailMessage, type DetailPanelTab } from "@/app/detail-
 import { DetailField, DetailFields, getRowsTab, type Loaded } from "@/app/detail-tab-content";
 import { equipmentCopy, equipmentStateNames } from "@/app/equipment-copy";
 import { WarrantyBadge } from "@/app/equipment-state-badge";
+import { EquipmentLink, PoLink } from "@/app/entity-links";
 import { InnerList, type InnerListColumn } from "@/app/inner-list";
 import { EmptyCell } from "@/app/list-table-cell";
 import { warrantyNotice } from "@/lib/equipment";
+import { equipmentLabel } from "@/lib/orderEquipment";
 import type { EquipmentRecord } from "@/server/equipment/equipment";
 import type { EquipmentDetail } from "@/server/equipment/equipmentActions";
 
@@ -23,19 +25,29 @@ export function getEquipmentDetailTabs({
   canReadPurchases,
   detail,
   equipment,
+  primaryCurrency,
   today
 }: {
   canReadPurchases: boolean;
   detail: Loaded<EquipmentDetail>;
   /** The record as the list has it, there before its history is. */
   equipment: EquipmentRecord;
+  primaryCurrency: string;
   today: string;
 }): DetailPanelTab[] {
   return [
     {
       id: "details",
       label: copy.detailsTab,
-      content: <EquipmentDetails canReadPurchases={canReadPurchases} equipment={equipment} today={today} />
+      content: (
+        <EquipmentDetails
+          canReadPurchases={canReadPurchases}
+          detail={detail.data}
+          equipment={equipment}
+          primaryCurrency={primaryCurrency}
+          today={today}
+        />
+      )
     },
     {
       id: "history",
@@ -50,16 +62,55 @@ export function getEquipmentDetailTabs({
   ];
 }
 
+/** One of the two prices; an old one that is neither says so in both places (#895). */
+export function EquipmentPrice({
+  field,
+  purchase
+}: {
+  field: "netPrice" | "grossPrice";
+  purchase: EquipmentRecord["purchase"];
+}) {
+  const price = purchase?.[field] ?? purchase?.unmarkedPrice;
+  if (!purchase || !price) return <EmptyCell />;
+  return (
+    <>
+      {price} {purchase.currency}
+      {purchase.unmarkedPrice ? (
+        <span className="block text-xs text-[var(--color-text-muted)]">{copy.unmarkedPrice}</span>
+      ) : null}
+    </>
+  );
+}
+
 function EquipmentDetails({
   canReadPurchases,
+  detail,
   equipment,
+  primaryCurrency,
   today
 }: {
   canReadPurchases: boolean;
+  /** What comes after the record itself: its orders and what it was replaced by. */
+  detail: EquipmentDetail | undefined;
   equipment: EquipmentRecord;
+  primaryCurrency: string;
   today: string;
 }) {
   const { purchase } = equipment;
+  const inPrimary = (price: string | null | undefined) =>
+    price && purchase?.currency !== primaryCurrency ? (
+      <span className="block text-xs text-[var(--color-text-muted)]">
+        ≈{price} {primaryCurrency}
+      </span>
+    ) : null;
+  // The first delivery of a record that an order made is the purchase itself.
+  const orders = detail && detail.orders.length > (purchase?.purchaseOrderId ? 1 : 0) ? detail.orders : [];
+  const others = (records: EquipmentDetail["replacedBy"]) =>
+    records.map(({ id, name, serialNumber }) => (
+      <div className="group" key={id}>
+        <EquipmentLink equipmentId={id} name={equipmentLabel({ name, serialNumber })} />
+      </div>
+    ));
   const record = (
     <Section heading={copy.recordHeading}>
       <DetailFields>
@@ -92,6 +143,10 @@ function EquipmentDetails({
             </a>
           ) : null}
         </DetailField>
+        {detail?.replaces ? <DetailField label={copy.replaces}>{others([detail.replaces])}</DetailField> : null}
+        {detail && detail.replacedBy.length > 0 ? (
+          <DetailField label={copy.replacedBy}>{others(detail.replacedBy)}</DetailField>
+        ) : null}
         <DetailField label={copy.created}>
           <DateDisplay value={equipment.createdAt} />
         </DetailField>
@@ -113,16 +168,100 @@ function EquipmentDetails({
             <DetailField label={copy.purchasedOn}>
               {purchase.purchasedOn ? <DayDisplay day={purchase.purchasedOn} /> : null}
             </DetailField>
-            <DetailField label={copy.price}>
-              {purchase.price === null ? null : `${purchase.price} ${purchase.currency}`}
-            </DetailField>
-            <DetailField label={copy.orderNumber}>{purchase.orderNumber}</DetailField>
+            {purchase.unmarkedPrice ? (
+              <DetailField label={copy.price}>
+                <EquipmentPrice field="netPrice" purchase={purchase} />
+              </DetailField>
+            ) : (
+              <>
+                <DetailField label={copy.netPrice}>
+                  {purchase.netPrice ? <EquipmentPrice field="netPrice" purchase={purchase} /> : null}
+                  {inPrimary(purchase.netPricePrimary)}
+                </DetailField>
+                <DetailField label={copy.grossPrice}>
+                  {purchase.grossPrice ? <EquipmentPrice field="grossPrice" purchase={purchase} /> : null}
+                  {inPrimary(purchase.grossPricePrimary)}
+                </DetailField>
+              </>
+            )}
+            {purchase.purchaseOrderId ? (
+              <DetailField label={copy.purchaseOrder}>
+                <span className="group">
+                  <PoLink
+                    poId={purchase.purchaseOrderId}
+                    reference={purchase.orderNumber ?? copy.orders.noNumber}
+                  />
+                </span>
+              </DetailField>
+            ) : (
+              <DetailField label={copy.orderNumber}>{purchase.orderNumber}</DetailField>
+            )}
           </DetailFields>
-        ) : (
+        ) : orders.length > 0 ? null : (
           <DetailMessage>{copy.noPurchase}</DetailMessage>
         )}
+        {orders.length > 0 ? <EquipmentOrders orders={orders} /> : null}
       </Section>
     </DetailColumns>
+  );
+}
+
+/** The orders its pieces came on, where that is more than its own purchase says (#895). */
+function EquipmentOrders({ orders }: { orders: EquipmentDetail["orders"] }) {
+  const columns: InnerListColumn<EquipmentDetail["orders"][number]>[] = [
+    {
+      id: "order",
+      label: copy.orders.order,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 180,
+      sortBy: ({ orderNumber }) => orderNumber,
+      cell: ({ isReplacement, orderNumber, purchaseOrderId, supplierName }) => (
+        <>
+          <PoLink poId={purchaseOrderId} reference={orderNumber ?? copy.orders.noNumber} />
+          <span className="block text-xs text-[var(--color-text-muted)]">
+            {supplierName}
+            {isReplacement ? ` · ${copy.orders.replacement}` : ""}
+          </span>
+        </>
+      )
+    },
+    {
+      id: "receivedAt",
+      label: copy.orders.receivedAt,
+      defaultWidth: 110,
+      sortBy: ({ receivedAt }) => receivedAt,
+      cell: ({ receivedAt }) => (receivedAt ? <DateDisplay value={receivedAt} /> : <EmptyCell />)
+    },
+    {
+      id: "quantity",
+      label: copy.orders.quantity,
+      align: "right",
+      defaultWidth: 80,
+      sortBy: ({ quantity }) => quantity,
+      cell: ({ quantity }) => quantity
+    },
+    ...(["netPrice", "grossPrice"] as const).map((field) => ({
+      id: field,
+      label: copy[field],
+      align: "right" as const,
+      defaultWidth: 130,
+      cell: (row: EquipmentDetail["orders"][number]) => (row[field] ? `${row[field]} ${row.currency}` : <EmptyCell />)
+    }))
+  ];
+
+  return (
+    <div className="grid gap-2">
+      <h4 className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.ordersHeading}</h4>
+      <InnerList
+        alignTop
+        columns={columns}
+        getRowKey={(row) => `${row.purchaseOrderId}-${row.receivedAt}-${row.quantity}-${row.isReplacement}`}
+        label={copy.ordersHeading}
+        listKey="equipment-orders"
+        rows={orders}
+      />
+    </div>
   );
 }
 

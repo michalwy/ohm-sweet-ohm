@@ -12,7 +12,9 @@ import {
   LabelWithError,
   openDialog
 } from "@/app/dialog-shell";
+import { orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { StockConditionSelect } from "@/app/stock-condition-select";
+import type { ReturnableRecord } from "@/lib/orderEquipment";
 import { getReturnSources, returnableQuantity } from "@/lib/purchaseOrderReturns";
 import { compareStockConditions, type StockCondition } from "@/lib/stockConditions";
 import { getPartBalancesForWorkspace } from "@/server/inventory/entryActions";
@@ -53,7 +55,10 @@ export type PurchaseOrderReturnCopy = {
 const fieldClassName =
   "min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 py-1.5 text-sm text-[var(--color-text-primary)] outline-none transition hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]";
 
-type Errors = { quantity?: string; location?: string; condition?: string; submit?: string };
+/** Chosen for pieces that no record has. */
+const NO_RECORD = "none";
+
+type Errors = { quantity?: string; record?: string; location?: string; condition?: string; submit?: string };
 
 /**
  * Sends received pieces of one order item back to the supplier (#423, ADR 0050): how many, where
@@ -63,6 +68,7 @@ type Errors = { quantity?: string; location?: string; condition?: string; submit
 export function PurchaseOrderReturnDialog({
   closeLabel,
   copy,
+  equipment,
   getErrorMessage,
   item,
   locations,
@@ -73,6 +79,8 @@ export function PurchaseOrderReturnDialog({
 }: {
   closeLabel: string;
   copy: PurchaseOrderReturnCopy;
+  /** The records the item's pieces are in (#895); none for what is no equipment. */
+  equipment: ReturnableRecord[];
   /** The page's message for an error that is not about the return itself. */
   getErrorMessage: (error: string) => string;
   item: PurchaseOrderItem;
@@ -91,6 +99,14 @@ export function PurchaseOrderReturnDialog({
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const partId = item.partId;
+  const [chosenRecordId, setChosenRecordId] = useState("");
+  const inRecords = equipment.reduce((sum, record) => sum + record.quantity, 0);
+  // Received by a release that made no records, or its record is gone.
+  const withoutRecord = item.isEquipment ? Number(returnableQuantity(item)) - inRecords : 0;
+  // One record needs no choice; several are asked for, never guessed.
+  const recordId = chosenRecordId || (equipment.length === 1 && withoutRecord <= 0 ? equipment[0]!.equipmentId : "");
+  const record = equipment.find(({ equipmentId }) => equipmentId === recordId);
+  const upTo = record ? String(record.quantity) : recordId === NO_RECORD ? String(withoutRecord) : returnableQuantity(item);
 
   useEffect(() => {
     openDialog(dialogRef.current);
@@ -127,6 +143,7 @@ export function PurchaseOrderReturnDialog({
       }
       void queryClient.invalidateQueries({ queryKey: ["part-balances", workspaceSlug, partId] });
       void queryClient.invalidateQueries({ queryKey: ["part-inventory-history", workspaceSlug, partId] });
+      void queryClient.invalidateQueries({ queryKey: ["equipment", workspaceSlug] });
       onReturned();
       closeDialog(dialogRef.current);
     }
@@ -143,7 +160,12 @@ export function PurchaseOrderReturnDialog({
 
   function submit() {
     const missing: Errors = {
-      ...(Number(quantity) > 0 ? {} : { quantity: copy.quantityRequired }),
+      ...(!(Number(quantity) > 0)
+        ? { quantity: copy.quantityRequired }
+        : recordId && Number(quantity) > Number(upTo)
+          ? { quantity: orderEquipmentCopy.returned.exceedsRecord }
+          : {}),
+      ...(equipment.length === 0 || recordId ? {} : { record: orderEquipmentCopy.returned.recordRequired }),
       ...(partId === null || locationId ? {} : { location: copy.locationRequired }),
       ...(partId === null || !locationId || condition ? {} : { condition: copy.conditionRequired })
     };
@@ -156,6 +178,7 @@ export function PurchaseOrderReturnDialog({
       quantity: quantity.trim(),
       locationId: partId === null ? null : locationId,
       condition: partId === null || !condition ? null : condition,
+      equipmentId: record?.equipmentId ?? null,
       replacement,
       reason: reason.trim() || null
     });
@@ -167,7 +190,7 @@ export function PurchaseOrderReturnDialog({
       closeLabel={closeLabel}
       title={`${copy.title}: ${item.partCatalogNumber ?? item.description ?? ""}`}
       titleId="return-dialog-title"
-      description={copy.body}
+      description={item.isEquipment ? orderEquipmentCopy.returned.body : copy.body}
       widthClassName="w-[min(32rem,calc(100vw-3rem))]"
       onClose={onClose}
     >
@@ -179,9 +202,36 @@ export function PurchaseOrderReturnDialog({
         }}
       >
         <DialogBody className="grid gap-4">
+          {equipment.length > 0 ? (
+            <div className="grid gap-2">
+              <LabelWithError error={errors.record} htmlFor="po-return-record">
+                {orderEquipmentCopy.returned.record}
+              </LabelWithError>
+              <select
+                id="po-return-record"
+                className={getFieldInputClassName(fieldClassName, Boolean(errors.record))}
+                value={recordId}
+                onChange={(event) => {
+                  const chosen = equipment.find(({ equipmentId }) => equipmentId === event.target.value);
+                  setChosenRecordId(event.target.value);
+                  if (chosen?.quantity === 1) setQuantity("1");
+                }}
+              >
+                <option value="">{orderEquipmentCopy.returned.chooseRecord}</option>
+                {equipment.map(({ equipmentId, name, quantity: held }) => (
+                  <option key={equipmentId} value={equipmentId}>
+                    {orderEquipmentCopy.returned.recordOption
+                      .replace("{name}", () => name)
+                      .replace("{quantity}", String(held))}
+                  </option>
+                ))}
+                {withoutRecord > 0 ? <option value={NO_RECORD}>{orderEquipmentCopy.returned.noRecord}</option> : null}
+              </select>
+            </div>
+          ) : null}
           <div className="grid gap-2">
             <LabelWithError error={errors.quantity} htmlFor="po-return-quantity">
-              {copy.quantity.replace("{quantity}", returnableQuantity(item))}
+              {copy.quantity.replace("{quantity}", upTo)}
             </LabelWithError>
             <input
               id="po-return-quantity"

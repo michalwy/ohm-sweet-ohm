@@ -660,7 +660,10 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
     getEquipmentNamesAction: probe(equipmentActions.getEquipmentNamesAction, (_c, workspaceSlug) => [
       { workspaceSlug }
     ]),
-    createEquipmentAction: probe(equipmentActions.createEquipmentAction, ({ id, fresh }, workspaceSlug) => [
+    getEquipmentToAddToAction: probe(equipmentActions.getEquipmentToAddToAction, (_c, workspaceSlug) => [
+      { workspaceSlug }
+    ]),
+    addEquipmentAction: probe(equipmentActions.addEquipmentAction, ({ id, fresh }, workspaceSlug) => [
       {
         workspaceSlug,
         name: fresh("Scope"),
@@ -668,7 +671,7 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
         purchase: { supplierId: id("supplierId") }
       }
     ]),
-    updateEquipmentAction: probe(equipmentActions.updateEquipmentAction, ({ id }, workspaceSlug) => [
+    saveEquipmentAction: probe(equipmentActions.saveEquipmentAction, ({ id }, workspaceSlug) => [
       {
         workspaceSlug,
         id: id("equipmentId"),
@@ -1040,7 +1043,10 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
           ({ id }) => ({
             order: { id: id("draftOrderId") },
             items: {
-              added: [{ partId: id("partId"), quantity: "1" }],
+              added: [
+                { partId: id("partId"), quantity: "1" },
+                { partId: null, isEquipment: true, equipmentId: id("equipmentId"), quantity: "1" }
+              ],
               changed: [{ id: id("draftItemId"), seen: NOTHING_SEEN, set: {} }]
             },
             costs: { changed: [{ id: id("draftCostId"), seen: NOTHING_SEEN, set: {} }] }

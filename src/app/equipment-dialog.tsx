@@ -20,15 +20,17 @@ import { SupplierPickerCombobox } from "@/app/supplier-picker-combobox";
 import { isEquipmentGone } from "@/lib/equipment";
 import {
   changeEquipmentForm,
+  fillPriceDefaults,
   findEquipmentProblems,
   movesOrCounts,
   openEquipmentForm,
   readEquipmentChanges,
   readNewEquipment,
   type EquipmentForm,
-  type EquipmentProblem
+  type EquipmentProblem,
+  type PriceDefaults
 } from "@/lib/equipmentForm";
-import { createEquipmentAction, updateEquipmentAction } from "@/server/equipment/equipmentActions";
+import { addEquipmentAction, saveEquipmentAction } from "@/server/equipment/equipmentActions";
 import type { EquipmentRecord } from "@/server/equipment/equipment";
 import type { StorageLocationListItem } from "@/server/inventory/locationMutations";
 
@@ -37,6 +39,7 @@ const copy = equipmentCopy;
 const problemTexts: Record<EquipmentProblem, { field: keyof EquipmentForm; text: string }> = {
   name: { field: "name", text: "Enter a name." },
   quantity: { field: "quantity", text: "Whole number ≥ 1." },
+  priceMode: { field: "priceMode", text: "Choose net or gross." },
   warrantyMonths: { field: "warrantyMonths", text: "1 to 600 months." },
   warrantyMonthsDay: { field: "purchasedOn", text: "Needed to count the warranty." }
 };
@@ -143,7 +146,7 @@ export function EquipmentDialog({
   locationTree,
   locations,
   manufacturers,
-  primaryCurrency,
+  priceDefaults,
   workspaceSlug,
   onClose,
   onSaved
@@ -157,13 +160,13 @@ export function EquipmentDialog({
   locationTree: LocationTreeItem[];
   locations: StorageLocationListItem[];
   manufacturers: string[];
-  primaryCurrency: string;
+  priceDefaults: PriceDefaults;
   workspaceSlug: string;
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [opened] = useState(() => openEquipmentForm(equipment, primaryCurrency));
+  const [opened] = useState(() => openEquipmentForm(equipment, priceDefaults));
   const [form, setForm] = useState(opened);
   // Nothing is marked as wrong before the first try to save.
   const [isChecked, setIsChecked] = useState(false);
@@ -175,12 +178,12 @@ export function EquipmentDialog({
   const mutation = useMutation({
     mutationFn: async () => {
       const result = equipment
-        ? await updateEquipmentAction({
+        ? await saveEquipmentAction({
             workspaceSlug,
             id: equipment.id,
             ...readEquipmentChanges(opened, form, canReadPurchases)
           })
-        : await createEquipmentAction({ workspaceSlug, ...readNewEquipment(form, canReadPurchases) });
+        : await addEquipmentAction({ workspaceSlug, ...readNewEquipment(form, canReadPurchases) });
       if (!result.ok) throw new Error(result.error);
       return result.data;
     },
@@ -195,7 +198,7 @@ export function EquipmentDialog({
     if (mutation.isError) mutation.reset();
   }
 
-  const problems = findEquipmentProblems(form);
+  const problems = findEquipmentProblems(form, opened);
   const refusal = mutation.isError ? describeEquipmentRefusal(mutation.error.message) : undefined;
   function errorOf(field: keyof EquipmentForm) {
     const problem = isChecked ? problems.find((candidate) => problemTexts[candidate].field === field) : undefined;
@@ -227,6 +230,7 @@ export function EquipmentDialog({
   }
 
   const hasPlace = canReadLocations && !(equipment && isEquipmentGone(equipment.state));
+  const purchase = equipment?.purchase ?? null;
   const currencyCodes = [...new Set([form.currency, ...CURRENCIES.map(({ code }) => code)])];
 
   return (
@@ -282,16 +286,20 @@ export function EquipmentDialog({
               : null}
           </div>
 
-          {canReadPurchases ? (
+          {canReadPurchases && purchase?.purchaseOrderId ? (
+            <Section heading={copy.purchaseHeading}>
+              <p className="text-sm text-[var(--color-text-secondary)] sm:col-span-full">
+                {copy.form.fromOrder.replace("{order}", () => purchase.orderNumber ?? purchase.supplierName ?? "")}
+              </p>
+            </Section>
+          ) : canReadPurchases ? (
             <Section heading={copy.purchaseHeading}>
               <EquipmentField error={errorOf("supplierId")} id="equipment-supplier" label={copy.supplier} wide="two">
                 <div className="mt-1">
                   <SupplierPickerCombobox
                     offersNew
                     initialValue={
-                      equipment?.purchase?.supplierId
-                        ? { id: equipment.purchase.supplierId, name: equipment.purchase.supplierName ?? "" }
-                        : null
+                      purchase?.supplierId ? { id: purchase.supplierId, name: purchase.supplierName ?? "" } : null
                     }
                     inputId="equipment-supplier"
                     isInvalid={Boolean(errorOf("supplierId"))}
@@ -300,13 +308,37 @@ export function EquipmentDialog({
                     placeholder={copy.form.chooseSupplier}
                     workspaceSlug={workspaceSlug}
                     onSupplierClear={() => change({ supplierId: "" })}
-                    onSupplierSelect={({ id }) => change({ supplierId: id })}
+                    onSupplierSelect={({ id, currency, defaultPriceEntryMode, defaultTaxRate }) => {
+                      change({ supplierId: id });
+                      const priceMode =
+                        defaultPriceEntryMode === "net" || defaultPriceEntryMode === "gross" ? defaultPriceEntryMode : undefined;
+                      setForm((current) =>
+                        fillPriceDefaults(current, { currency: currency ?? undefined, priceMode, taxRate: defaultTaxRate })
+                      );
+                    }}
                   />
                 </div>
               </EquipmentField>
               {textField("purchasedOn", copy.purchasedOn, { type: "date" })}
               {textField("price", copy.price, { inputMode: "decimal" })}
-              <EquipmentField id="equipment-currency" label={copy.form.currency}>
+              <EquipmentField error={errorOf("priceMode")} id="equipment-priceMode" label={copy.form.priceMode}>
+                <select
+                  className={getFieldInputClassName(controlClassName, Boolean(errorOf("priceMode")))}
+                  id="equipment-priceMode"
+                  value={form.priceMode}
+                  onChange={(event) => change({ priceMode: event.target.value as EquipmentForm["priceMode"] })}
+                >
+                  {(["", "net", "gross"] as const)
+                    .filter((mode) => mode !== "" || opened.priceMode === "")
+                    .map((mode) => (
+                      <option key={mode} value={mode}>
+                        {copy.form.priceModes[mode]}
+                      </option>
+                    ))}
+                </select>
+              </EquipmentField>
+              {textField("taxRate", copy.taxRate, { inputMode: "decimal", placeholder: "0" })}
+              <EquipmentField error={errorOf("currency")} id="equipment-currency" label={copy.form.currency}>
                 <select
                   className={controlClassName}
                   id="equipment-currency"

@@ -1,4 +1,10 @@
-import { addMonthsToDay, isEquipmentGone, type EquipmentState, type SETTABLE_EQUIPMENT_STATES } from "@/lib/equipment";
+import {
+  addMonthsToDay,
+  isEquipmentGone,
+  MAX_WARRANTY_MONTHS,
+  type EquipmentState,
+  type SETTABLE_EQUIPMENT_STATES
+} from "@/lib/equipment";
 
 /**
  * What the two windows of the Equipment page hold, and what they send (#894). Pure, so unit tests reach it. What
@@ -10,10 +16,18 @@ type Purchase = {
   supplierId: string | null;
   supplierName: string | null;
   purchasedOn: string | null;
-  price: string | null;
+  netPrice: string | null;
+  grossPrice: string | null;
+  taxRate: string | null;
+  /** Typed before net and gross were told apart. */
+  unmarkedPrice: string | null;
   currency: string | null;
   orderNumber: string | null;
 };
+
+type PriceMode = "net" | "gross";
+/** How a price is typed when nobody says otherwise (ADR 0015): a supplier's defaults, else the workspace's. */
+export type PriceDefaults = { currency: string; priceMode: PriceMode; taxRate: string | null };
 
 /** The record as the form needs it. */
 export type EditedEquipment = {
@@ -44,6 +58,9 @@ export type EquipmentForm = {
   supplierId: string;
   purchasedOn: string;
   price: string;
+  /** Empty for a price of which nobody said whether it is net or gross (#895). */
+  priceMode: PriceMode | "";
+  taxRate: string;
   currency: string;
   orderNumber: string;
   /** Typed in place of the last day, which then follows it and the day of the purchase. Never sent. */
@@ -54,8 +71,10 @@ export type EquipmentForm = {
   changeNote: string;
 };
 
-export function openEquipmentForm(record: EditedEquipment | null, defaultCurrency: string): EquipmentForm {
+export function openEquipmentForm(record: EditedEquipment | null, defaults: PriceDefaults): EquipmentForm {
   const purchase = record?.purchase;
+  const { priceMode } = defaults;
+  const marked = (priceMode === "gross" ? purchase?.grossPrice : purchase?.netPrice) ?? null;
   return {
     name: record?.name ?? "",
     manufacturerName: record?.manufacturerName ?? "",
@@ -66,8 +85,10 @@ export function openEquipmentForm(record: EditedEquipment | null, defaultCurrenc
     locationId: record?.locationId ?? "",
     supplierId: purchase?.supplierId ?? "",
     purchasedOn: purchase?.purchasedOn ?? "",
-    price: purchase?.price ?? "",
-    currency: purchase?.currency ?? defaultCurrency,
+    price: marked ?? purchase?.unmarkedPrice ?? "",
+    priceMode: purchase?.unmarkedPrice ? "" : priceMode,
+    taxRate: (marked === null ? defaults.taxRate : purchase?.taxRate) ?? "",
+    currency: purchase?.currency ?? defaults.currency,
     orderNumber: purchase?.orderNumber ?? "",
     warrantyMonths: "",
     warrantyEndsOn: record?.warrantyEndsOn ?? "",
@@ -80,7 +101,7 @@ export function openEquipmentForm(record: EditedEquipment | null, defaultCurrenc
 /** Whole months, as many as the operations take; null for anything else. */
 function readMonths(typed: string): number | null {
   const months = /^\d{1,3}$/.test(typed.trim()) ? Number(typed) : 0;
-  return months >= 1 && months <= 600 ? months : null;
+  return months >= 1 && months <= MAX_WARRANTY_MONTHS ? months : null;
 }
 
 /** Months typed for the warranty move its last day, and so does the day of the purchase while they stand there. */
@@ -92,6 +113,13 @@ export function changeEquipmentForm(form: EquipmentForm, changed: Partial<Equipm
   return months && next.purchasedOn && (changed.warrantyMonths !== undefined || changed.purchasedOn !== undefined)
     ? { ...next, warrantyEndsOn: addMonthsToDay(next.purchasedOn, months) }
     : next;
+}
+
+/** A supplier's defaults, for a price that is not typed yet. */
+export function fillPriceDefaults(form: EquipmentForm, supplier: Partial<PriceDefaults>): EquipmentForm {
+  if (form.price.trim()) return form;
+  const given = Object.entries(supplier).filter(([, value]) => value !== null && value !== undefined);
+  return { ...form, ...Object.fromEntries(given) };
 }
 
 const text = (typed: string) => typed.trim() || null;
@@ -112,7 +140,10 @@ function readFields(form: EquipmentForm) {
     purchase: {
       supplierId: text(form.supplierId),
       purchasedOn: text(form.purchasedOn),
-      price,
+      // One of the two, the other follows; neither while nobody says which it is.
+      ...((!price || form.priceMode === "net") && { netPrice: price }),
+      ...(price && form.priceMode === "gross" && { grossPrice: price }),
+      taxRate: price && form.priceMode ? text(form.taxRate) : null,
       currency: price && form.currency,
       orderNumber: text(form.orderNumber)
     }
@@ -138,7 +169,12 @@ export function readEquipmentChanges(before: EquipmentForm, form: EquipmentForm,
   const { purchase: oldPurchase, ...old } = readFields(before);
   const { purchase, ...fields } = readFields(form);
   const changes = differences<Omit<Fields, "purchase">>(old, fields);
-  const purchaseChanges = canReadPurchases ? differences(oldPurchase, purchase) : {};
+  const purchaseChanges: Partial<Fields["purchase"]> = canReadPurchases ? differences(oldPurchase, purchase) : {};
+  // The price that stands in the form is the one that stays when only the tax rate is changed.
+  if (purchaseChanges.taxRate !== undefined) {
+    const { netPrice, grossPrice } = purchase;
+    Object.assign(purchaseChanges, grossPrice === undefined ? { netPrice } : { grossPrice });
+  }
   // The note is about these two, and refused without them.
   const note = "quantity" in changes || "locationId" in changes ? text(form.changeNote) : null;
 
@@ -154,13 +190,16 @@ export function movesOrCounts(before: EquipmentForm, form: EquipmentForm) {
   return before.locationId !== form.locationId || before.quantity.trim() !== form.quantity.trim();
 }
 
-export type EquipmentProblem = "name" | "quantity" | "warrantyMonths" | "warrantyMonthsDay";
+export type EquipmentProblem = "name" | "quantity" | "priceMode" | "warrantyMonths" | "warrantyMonthsDay";
 
 /** What would not even be a call to the server, or not say there what was typed. */
-export function findEquipmentProblems(form: EquipmentForm): EquipmentProblem[] {
+export function findEquipmentProblems(form: EquipmentForm, before?: EquipmentForm): EquipmentProblem[] {
   const problems: EquipmentProblem[] = [];
   if (!form.name.trim()) problems.push("name");
   if (!/^[1-9]\d{0,8}$/.test(form.quantity.trim())) problems.push("quantity");
+  // An old price may stay as it is; a typed one is net or gross.
+  const isPriceTyped = form.price !== before?.price || form.currency !== before.currency;
+  if (form.price.trim() && !form.priceMode && isPriceTyped) problems.push("priceMode");
   if (form.warrantyMonths.trim()) {
     if (!readMonths(form.warrantyMonths)) problems.push("warrantyMonths");
     else if (!form.purchasedOn) problems.push("warrantyMonthsDay");

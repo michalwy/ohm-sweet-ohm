@@ -554,14 +554,16 @@ export const operationIsolation: Record<string, OperationIsolation> = {
     { input: ({ id }) => ({ orderId: id("orderedOrderId"), parcels: [{ carrier: "DPD", trackingNumber: "1" }] }) }
   ),
   delete_purchase_order: probe(({ id }) => ({ orderId: id("draftOrderId") })),
-  add_purchase_order_item: probe(({ id }) => ({
-    orderId: id("draftOrderId"),
-    partId: id("partId"),
-    quantity: "1"
-  })),
+  add_purchase_order_item: probes(
+    { input: ({ id }) => ({ orderId: id("draftOrderId"), partId: id("partId"), quantity: "1" }) },
+    { input: ({ id }) => ({ orderId: id("draftOrderId"), equipmentId: id("equipmentId"), quantity: "1" }) }
+  ),
   add_purchase_order_items: probe(({ id }) => ({
     orderId: id("draftOrderId"),
-    items: [{ partId: id("partId"), quantity: "1" }]
+    items: [
+      { partId: id("partId"), quantity: "1" },
+      { equipmentId: id("equipmentId"), quantity: "1" }
+    ]
   })),
   update_purchase_order_item: probe(({ id }) => ({
     orderId: id("draftOrderId"),
@@ -581,17 +583,48 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   })),
   delete_purchase_order_cost: probe(({ id }) => ({ orderId: id("draftOrderId"), costId: id("draftCostId") })),
   mark_purchase_order_ordered: probe(({ id }) => ({ orderId: id("draftOrderId") })),
-  receive_purchase_order_items: probe(({ id }) => ({
-    orderId: id("orderedOrderId"),
-    items: [{ itemId: id("orderedItemId"), quantity: "1", locationId: id("locationId") }]
-  })),
-  return_purchase_order_item: probe(({ id }) => ({
-    orderId: id("receivedOrderId"),
-    itemId: id("receivedItemId"),
-    quantity: "1",
-    locationId: id("receivedLocationId"),
-    replacement: true
-  })),
+  receive_purchase_order_items: probes(
+    {
+      input: ({ id }) => ({
+        orderId: id("orderedOrderId"),
+        items: [{ itemId: id("orderedItemId"), quantity: "1", locationId: id("locationId") }]
+      })
+    },
+    {
+      input: ({ id }) => ({
+        orderId: id("equipmentOrderId"),
+        items: [
+          { itemId: id("equipmentItemId"), quantity: "1", locationId: null, equipment: { equipmentId: id("equipmentId") } }
+        ]
+      })
+    },
+    {
+      input: ({ id }) => ({
+        orderId: id("equipmentOrderId"),
+        items: [{ itemId: id("equipmentItemId"), quantity: "1", locationId: id("locationId") }]
+      })
+    }
+  ),
+  return_purchase_order_item: probes(
+    {
+      input: ({ id }) => ({
+        orderId: id("receivedOrderId"),
+        itemId: id("receivedItemId"),
+        quantity: "1",
+        locationId: id("receivedLocationId"),
+        replacement: true
+      })
+    },
+    {
+      input: ({ id }) => ({
+        orderId: id("equipmentOrderId"),
+        itemId: id("equipmentItemId"),
+        quantity: "1",
+        equipmentId: id("orderEquipmentId")
+      }),
+      refusals: { "equipment-not-on-item": "a record that is none of the item's, wherever it is" }
+    }
+  ),
   change_purchase_order_receipt_date: probe(({ id }) => ({
     orderId: id("undoableOrderId"),
     receiptId: id("undoableReceiptId"),

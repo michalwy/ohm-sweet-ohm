@@ -80,6 +80,10 @@ export type WorkspaceIds = {
   invitationId: string;
   /** A piece of equipment kept in the second location (#893). */
   equipmentId: string;
+  /** An ordered order of two devices, of which one arrived and made a record (#895). */
+  equipmentOrderId: string;
+  equipmentItemId: string;
+  orderEquipmentId: string;
 };
 
 export type IsolationSide = {
@@ -468,7 +472,32 @@ export async function createIsolationSide(
     manufacturerName: `Isolation maker ${marker}`,
     serialNumber: `SN-${marker}`,
     locationId: location2.id,
-    purchase: { supplierId: supplier.id, price: "100", currency: "EUR", orderNumber: `SO-${marker}` }
+    purchase: { supplierId: supplier.id, netPrice: "100", currency: "EUR", orderNumber: `SO-${marker}` }
+  });
+
+  const equipmentOrder = await runAs<{ id: string }>(actor, "create_purchase_order", { supplierId: supplier.id });
+  const { itemId: equipmentItemId } = await runAs<{ itemId: string }>(actor, "add_purchase_order_item", {
+    orderId: equipmentOrder.id,
+    isEquipment: true,
+    description: `Isolation meter ${marker}`,
+    quantity: "2",
+    unitPrice: "40"
+  });
+  await runAs(actor, "mark_purchase_order_ordered", { orderId: equipmentOrder.id });
+  await runAs(actor, "receive_purchase_order_items", {
+    orderId: equipmentOrder.id,
+    items: [
+      {
+        itemId: equipmentItemId,
+        quantity: "1",
+        locationId: location2.id,
+        equipment: { serialNumbers: [`OSN-${marker}`], warrantyMonths: 24 }
+      }
+    ]
+  });
+  const pieces = await prisma.purchaseOrderEquipment.findFirstOrThrow({
+    where: { workspaceId },
+    select: { equipmentId: true }
   });
 
   await runAs(actor, "send_feedback", {
@@ -561,7 +590,10 @@ export async function createIsolationSide(
       tokenId: apiToken.token.id,
       connectedAppId: app.grantId,
       invitationId: invited.invitation.id,
-      equipmentId: equipment.id
+      equipmentId: equipment.id,
+      equipmentOrderId: equipmentOrder.id,
+      equipmentItemId,
+      orderEquipmentId: pieces.equipmentId
     }
   };
 }

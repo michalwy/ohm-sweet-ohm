@@ -87,6 +87,9 @@ The rules of [`architecture.md`](architecture.md) come first; these are the area
   keys to locations and organizations are SET NULL, so only the app refuses to archive or delete one it names
   (`location-has-equipment`, `referenced-by-equipment`): a new way to remove either needs that check too, under a
   lock on the row.
+- Equipment on purchase orders (#895): an equipment line is `partId` null and `isEquipment`, so code that tells a part
+  line by `partId` needs no change. Every change of a record's state or quantity raises `Equipment.changeCount`, or
+  undoing a receipt or a return would overwrite it. A record's price is worked out from its order on reading, never stored.
 - Default locations (#37, #39): a part's own `defaultLocationId` wins; a part with none falls back to
   the workspace's `Workspace.defaultLocationId` (Settings → Inventory). Both must name a non-archived
   location of the same workspace when set, and a location that either names cannot be deleted

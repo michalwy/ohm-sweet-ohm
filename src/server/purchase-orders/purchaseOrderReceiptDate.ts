@@ -1,7 +1,7 @@
 import "server-only";
 
-import type { Prisma } from "@/generated/prisma/client";
-import { calendarDay } from "@/server/currency/exchangeRates";
+import { Prisma } from "@/generated/prisma/client";
+import { calendarDay, dayToDate } from "@/server/currency/exchangeRates";
 import { workspaceDb } from "@/server/db/prisma";
 import { toMovementDate } from "@/server/inventory/movementDate";
 import { lastDelivery, type LastDelivery } from "@/server/purchase-orders/orderProgress";
@@ -46,6 +46,14 @@ export async function changeReceiptDate(input: {
     await tx.inventoryEntry.updateMany({
       where: { workspaceId, receiptLine: { receiptId } },
       data: { occurredAt: receivedAt }
+    });
+    // The equipment records it made were bought that day (#895). Their warranty stays as it was entered.
+    await tx.equipment.updateMany({
+      where: {
+        workspaceId,
+        orderPieces: { some: { receiptLine: { receiptId }, equipmentBefore: { equals: Prisma.DbNull } } }
+      },
+      data: { purchasedOn: dayToDate(calendarDay(receivedAt ?? receipt.createdAt, timeZone)) }
     });
 
     /** The order's date as it was at some moment, with the delivery's new day in it. */

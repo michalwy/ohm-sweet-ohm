@@ -25,6 +25,9 @@ export const GONE_EQUIPMENT_STATES = ["SOLD", "RETIRED", "RETURNED"] as const sa
 export const isEquipmentGone = (state: EquipmentState) =>
   (GONE_EQUIPMENT_STATES as readonly EquipmentState[]).includes(state);
 
+/** Fifty years. A lifetime warranty is an end date far away. */
+export const MAX_WARRANTY_MONTHS = 600;
+
 /**
  * The day that many months after a day, both `YYYY-MM-DD`. A month without that day ends it: a warranty
  * of a month from 31 January ends with February.

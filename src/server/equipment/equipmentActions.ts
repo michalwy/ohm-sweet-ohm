@@ -21,13 +21,14 @@ import {
   deleteEquipment,
   getEquipmentAtLocation,
   getEquipmentNames,
+  getEquipmentToAddTo,
   getEquipmentWithHistory,
   listEquipment,
   updateEquipment,
   type EquipmentFields,
   type EquipmentRecord
 } from "@/server/equipment/equipment";
-import { visibleTo } from "@/server/equipment/equipmentApi";
+import { detailVisibleTo, visibleTo } from "@/server/equipment/equipmentApi";
 import {
   changeEquipmentStateOperation,
   createEquipmentOperation,
@@ -89,8 +90,7 @@ export async function getEquipmentDetailAction(input: {
   return answer(async () => {
     const { workspaceSlug, data } = parse(getEquipmentOperation, input);
     const actor = await getAuthorizedSessionActor(workspaceSlug, getEquipmentOperation.permission);
-    const { equipment, history } = await getEquipmentWithHistory({ workspaceId: actor.workspace.id, ...data });
-    return { equipment: visibleTo(actor, equipment), history };
+    return detailVisibleTo(actor, await getEquipmentWithHistory({ workspaceId: actor.workspace.id, ...data }));
   });
 }
 
@@ -132,7 +132,17 @@ export async function getEquipmentNamesAction(input: {
   });
 }
 
-export async function createEquipmentAction(
+/** The records that an order can buy more of, and a delivery be added to, by name (#895). */
+export async function getEquipmentToAddToAction(input: {
+  workspaceSlug: string;
+}): Promise<EquipmentActionResult<Awaited<ReturnType<typeof getEquipmentToAddTo>>>> {
+  return answer(async () => {
+    const actor = await getAuthorizedSessionActor(input.workspaceSlug, listEquipmentOperation.permission);
+    return getEquipmentToAddTo(actor.workspace.id);
+  });
+}
+
+export async function addEquipmentAction(
   input: EquipmentFields & { workspaceSlug: string; name: string }
 ): Promise<EquipmentActionResult<{ id: string }>> {
   return answer(async () => {
@@ -142,7 +152,7 @@ export async function createEquipmentAction(
   });
 }
 
-export async function updateEquipmentAction(
+export async function saveEquipmentAction(
   input: EquipmentFields & { workspaceSlug: string; id: string; name?: string; changeNote?: string | null }
 ): Promise<EquipmentActionResult<{ id: string }>> {
   return answer(async () => {

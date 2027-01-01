@@ -66,7 +66,8 @@ const pages: Record<string, PageReads> = {
   organizations: { roundTrips: 6, read: (actor) => getOrganizationsForWorkspace(ids(actor)) },
   locations: { roundTrips: 3, read: (actor) => getStorageLocations(actor.workspace.id) },
   equipment: {
-    roundTrips: 11,
+    // Three of them for what came on orders (#895).
+    roundTrips: 14,
     read: (actor) =>
       Promise.all([listEquipment({ workspaceId: actor.workspace.id }), getStorageLocations(actor.workspace.id)])
   },

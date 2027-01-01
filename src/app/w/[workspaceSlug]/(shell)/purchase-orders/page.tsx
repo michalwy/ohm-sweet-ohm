@@ -275,7 +275,7 @@ const copy = {
   nonInventoryItem: "Other item",
   addOtherItem: "Other item",
   itemDescription: "Description",
-  itemDescriptionPlaceholder: "e.g. Oscilloscope, cable reel",
+  itemDescriptionPlaceholder: "e.g. Cable reel, packaging",
   descriptionRequired: "Enter a description.",
   noInventoryEffect: "No inventory effect",
   returnedCount: "{quantity} returned",

@@ -29,6 +29,18 @@ export function visibleTo(actor: WorkspaceActor, equipment: EquipmentRecord): Eq
   return actorHasPermission(actor, "purchase-orders:read") ? equipment : { ...equipment, purchase: null };
 }
 
+/** One record with its history, and what of it came on orders (#895). */
+export function detailVisibleTo(
+  actor: WorkspaceActor,
+  detail: Awaited<ReturnType<typeof getEquipmentWithHistory>>
+): typeof detail {
+  return {
+    ...detail,
+    equipment: visibleTo(actor, detail.equipment),
+    orders: actorHasPermission(actor, "purchase-orders:read") ? detail.orders : []
+  };
+}
+
 const readRecord = async (actor: WorkspaceActor, id: string) =>
   visibleTo(actor, await getEquipment({ workspaceId: actor.workspace.id, id }));
 
@@ -40,11 +52,9 @@ export const listEquipmentImplementation = implementOperation(listEquipmentOpera
   return { ...page, items: page.items.map((item) => visibleTo(actor, item)) };
 });
 
-export const getEquipmentImplementation = implementOperation(getEquipmentOperation, async (actor, { id }) => {
-  const { equipment, history } = await getEquipmentWithHistory({ workspaceId: actor.workspace.id, id });
-
-  return { equipment: visibleTo(actor, equipment), history };
-});
+export const getEquipmentImplementation = implementOperation(getEquipmentOperation, async (actor, { id }) =>
+  detailVisibleTo(actor, await getEquipmentWithHistory({ workspaceId: actor.workspace.id, id }))
+);
 
 export const createEquipmentImplementation = implementOperation(createEquipmentOperation, async (actor, input) => {
   const { id } = await createEquipment({ ...by(actor), ...input });

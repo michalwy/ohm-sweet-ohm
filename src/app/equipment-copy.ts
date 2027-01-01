@@ -59,8 +59,13 @@ export const equipmentCopy = {
   created: "Created",
   supplier: "Supplier",
   purchasedOn: "Purchased on",
-  // Net or gross is not recorded yet (#895), so the name says neither.
   price: "Price per piece",
+  netPrice: "Net price per piece",
+  grossPrice: "Gross price per piece",
+  taxRate: "Tax rate (%)",
+  /** After a price typed before net and gross were told apart (#895). */
+  unmarkedPrice: "net or gross not recorded",
+  purchaseOrder: "Purchase order",
   orderNumber: "Order number",
 
   detailsTab: "Details",
@@ -68,6 +73,16 @@ export const equipmentCopy = {
   recordHeading: "Equipment",
   purchaseHeading: "Purchase",
   noPurchase: "No purchase is recorded.",
+  ordersHeading: "Bought on orders",
+  orders: {
+    order: "Order",
+    receivedAt: "Received",
+    quantity: "Pieces",
+    replacement: "replacement",
+    noNumber: "Order without a number"
+  },
+  replaces: "Replacement for",
+  replacedBy: "Replaced by",
   loadingDetails: "Loading details…",
   requestFailed: requestFailedText,
   warrantyEndsSoon: "Ends soon",
@@ -99,6 +114,9 @@ export const equipmentCopy = {
     warrantyHeading: "Warranty and manual",
     manualUrl: "Link to the manual",
     currency: "Currency",
+    priceMode: "The price is",
+    priceModes: { "": "not recorded", net: "Net", gross: "Gross" },
+    fromOrder: "It came on order {order}. Supplier, day and price follow the order and change there.",
     chooseLocation: "Choose a location",
     changeNote: "Note for the history",
     changeNotePlaceholder: "Why the location or the quantity changes",
@@ -152,6 +170,13 @@ export type EquipmentRefusal = { field?: string; text: string };
 const refusals: Record<string, EquipmentRefusal> = {
   "equipment-name-required": { field: "name", text: "Enter a name." },
   "invalid-manual-url": { field: "manualUrl", text: "Enter a whole http(s) address." },
+  "purchase-currency-required": { field: "currency", text: "Choose a currency." },
+  "purchase-price-required": { field: "price", text: "Enter the price." },
+  "invalid-tax-rate": { field: "taxRate", text: "Not a valid tax rate." },
+  "purchase-from-order": { text: "Its purchase follows the order it came on. Change it there." },
+  "equipment-from-order": {
+    text: "It came on a purchase order, so it is not deleted. Retire it, or undo the receipt on the order."
+  },
   "invalid-purchase-price": { field: "price", text: "Enter 0 or more, at most 4 decimals." },
   "supplier-not-found": { field: "supplierId", text: "It no longer exists. Choose again." },
   "manufacturer-not-found": { text: "The manufacturer was deleted at the same moment. Try again." },

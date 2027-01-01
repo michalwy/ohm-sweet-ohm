@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { closeDialog, DialogActions, DialogBody, DialogShell, openDialog } from "@/app/dialog-shell";
+import { orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import { isStockCondition } from "@/lib/stockConditions";
 import type { UndoActionResult } from "@/server/purchase-orders/purchaseOrderActions";
@@ -67,6 +68,7 @@ export function UndoDialog({
       }
       void queryClient.invalidateQueries({ queryKey: ["part-balances", workspaceSlug] });
       void queryClient.invalidateQueries({ queryKey: ["part-inventory-history", workspaceSlug] });
+      void queryClient.invalidateQueries({ queryKey: ["equipment", workspaceSlug] });
       onUndone();
       closeDialog(dialogRef.current);
     }
@@ -91,7 +93,7 @@ export function UndoDialog({
           <p>{copy.confirmBody}</p>
           {refusal ? (
             <p role="alert" className="text-[var(--color-error)]">
-              {describeRefusal(copy.refusals, refusal) ?? getErrorMessage(refusal.error)}
+              {describeRefusal({ ...orderEquipmentCopy.refusals, ...copy.refusals }, refusal) ?? getErrorMessage(refusal.error)}
             </p>
           ) : null}
         </DialogBody>
@@ -114,6 +116,7 @@ export function describeRefusal(refusals: Record<string, string>, { error, detai
   const values: Record<string, string | undefined> = {
     item: details.item ?? details.catalogNumber,
     cost: details.cost,
+    equipment: details.equipment,
     location: details.locationName,
     condition: condition && isStockCondition(condition) ? STOCK_CONDITION_LABELS[condition] : undefined,
     needed: details.neededQuantity,

@@ -13,6 +13,9 @@
 //   and shows for each part line how many are in stock now and how many of its pieces are gone (#789).
 // - A part line goes into its part's default location, else the workspace's default location, when
 //   either can take stock; a free-text line books no stock and has no location.
+// - An equipment line (#895) becomes equipment records: one for each piece or one with the quantity,
+//   at the location shown, or more of the record the line names. Serial numbers and warranties are
+//   entered in the app or told to the assistant.
 //
 // The order's lines carry no location list, so the view reads `list_locations` (the locations that
 // can take stock) and `get_workspace` (its default location). Every call goes through the host as
@@ -68,18 +71,19 @@ const locationChoices = (locations) =>
 /**
  * The order's open lines (something still to receive), in the order's own order, each as a row the
  * user edits: `{ itemId, partId, catalogNumber, manufacturerName, description, ordered, received,
- * open, quantity, gone, inStock, locationId, selected }`. The quantity starts at what is open; a part line's
+ * open, quantity, gone, inStock, locationId, records, addsTo, selected }`. The quantity starts at what is open; a part line's
  * location at its part's default location, else `defaultLocationId`, when either is in `choices`.
  */
 const openRows = (order, { choices = [], defaultLocationId = null } = {}) => {
   const allowed = new Set(choices.map((location) => location.id));
+  const goesSomewhere = (item) => item.partId !== null || (item.isEquipment && !item.equipmentId);
 
   return (order?.items ?? [])
     .map((item) => ({ item, open: item.outstandingQuantity }))
     .filter(({ open }) => open !== "0")
     .map(({ item, open }) => {
       const preferred =
-        item.partId === null
+        !goesSomewhere(item)
           ? null
           : ([item.partDefaultLocationId, defaultLocationId].find((id) => id && allowed.has(id)) ?? null);
 
@@ -96,6 +100,9 @@ const openRows = (order, { choices = [], defaultLocationId = null } = {}) => {
         gone: "",
         inStock: item.partCurrentStock ?? null,
         locationId: preferred,
+        // Null for what becomes no new record.
+        records: item.isEquipment && !item.equipmentId ? "EACH" : null,
+        addsTo: item.equipmentName ?? null,
         selected: false
       };
     });
@@ -150,7 +157,10 @@ const receiveArguments = ({ orderId, row, timeZone, receivedAt, requestId }) => 
           itemId: row.itemId,
           quantity,
           ...(gone ? { goneQuantity: gone } : {}),
-          locationId: row.partId === null ? null : row.locationId
+          // Whether new records need one is the tool's to say: replacements can go back into their own.
+          locationId: row.partId === null && !row.records ? null : row.locationId,
+          // A record for each piece is what the tool does by itself.
+          ...(row.records === "ONE" ? { equipment: { records: "ONE" } } : {})
         }
       ],
       ...(arrived ? { receivedAt: arrived.toISOString() } : {}),
@@ -269,7 +279,7 @@ const start = async () => {
           const before = kept.get(row.itemId);
           const result = state.results.get(row.itemId);
 
-          return before && result?.status === "error" ? { ...row, quantity: before.quantity, gone: before.gone, locationId: before.locationId, selected: true } : row;
+          return before && result?.status === "error" ? { ...row, quantity: before.quantity, gone: before.gone, locationId: before.locationId, records: before.records, selected: true } : row;
         });
       }
     } catch {
@@ -338,9 +348,28 @@ const start = async () => {
     render();
   };
 
-  const partCell = (row) =>
+  const describeKind = (row) =>
+    row.records ? "equipment" : row.addsTo ? `equipment, more of ${row.addsTo}` : "free text, not stocked";
+
+  const recordsChoice = (row, editable) =>
+    row.records
+      ? el("div", {}, el(
+          "select",
+          {
+            disabled: !editable,
+            "aria-label": `Records for ${row.description ?? "the line"}`,
+            onchange: (event) => updateRow(row.itemId, { records: event.target.value, selected: true })
+          },
+          [
+            el("option", { value: "EACH", selected: row.records === "EACH" }, "A record for each piece"),
+            el("option", { value: "ONE", selected: row.records === "ONE" }, "One record with the quantity")
+          ]
+        ))
+      : null;
+
+  const partCell = (row, editable) =>
     row.partId === null
-      ? el("span", {}, [row.description ?? "", el("span", { className: "status" }, " · free text, not stocked")])
+      ? el("span", {}, [row.description ?? "", el("span", { className: "status" }, ` · ${describeKind(row)}`), recordsChoice(row, editable)])
       : el("span", {}, [
           el("strong", {}, row.catalogNumber ?? ""),
           row.manufacturerName ? el("span", { className: "status" }, ` · ${row.manufacturerName}`) : null,
@@ -364,7 +393,7 @@ const start = async () => {
         ]);
 
   const locationCell = (row, editable) => {
-    if (row.partId === null) {
+    if (row.partId === null && !row.records) {
       return el("span", { className: "empty" }, "—");
     }
 
@@ -374,7 +403,7 @@ const start = async () => {
       "select",
       {
         disabled: !editable || choices.length === 0,
-        "aria-label": `Location for ${row.catalogNumber ?? "the line"}`,
+        "aria-label": `Location for ${row.catalogNumber ?? row.description ?? "the line"}`,
         onchange: (event) => updateRow(row.itemId, { locationId: event.target.value || null, selected: true })
       },
       [
@@ -505,7 +534,7 @@ const start = async () => {
           disabled: !editable,
           onchange: (event) => updateRow(row.itemId, { selected: event.target.checked })
         })),
-        el("td", {}, partCell(row)),
+        el("td", {}, partCell(row, editable)),
         el("td", { className: "number" }, row.ordered),
         el("td", { className: "number" }, row.received),
         el("td", { className: "number" }, row.open),

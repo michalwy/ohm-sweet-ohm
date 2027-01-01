@@ -8,7 +8,7 @@ import { DateDisplay, DayDisplay } from "@/app/date-display";
 import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import { DeleteConfirmationDialog } from "@/app/dialog-shell";
 import { describeEquipmentRefusal, equipmentCopy as copy, equipmentStateNames } from "@/app/equipment-copy";
-import { getEquipmentDetailTabs, WarrantyEnd } from "@/app/equipment-detail-tabs";
+import { EquipmentPrice, getEquipmentDetailTabs, WarrantyEnd } from "@/app/equipment-detail-tabs";
 import { EquipmentDialog } from "@/app/equipment-dialog";
 import { EquipmentStateBadge } from "@/app/equipment-state-badge";
 import { EquipmentStateDialog } from "@/app/equipment-state-dialog";
@@ -35,7 +35,7 @@ import {
   type EquipmentOptionalField,
   type EquipmentSortField
 } from "@/lib/equipment";
-import type { SettableState } from "@/lib/equipmentForm";
+import type { PriceDefaults, SettableState } from "@/lib/equipmentForm";
 import { readFilterChoices } from "@/lib/filterChoices";
 import { localToday } from "@/lib/orderDateField";
 import {
@@ -70,7 +70,8 @@ const purchaseColumns: ListColumnDefinition[] = [
   { id: "supplier", label: copy.supplier, defaultWidth: 160, minWidth: 80, sortable: true, defaultVisible: false },
   { id: "purchasedOn", label: copy.purchasedOn, defaultWidth: 140, minWidth: 80, sortable: true, defaultVisible: false },
   // Not sortable: prices may be in several currencies.
-  { id: "price", label: copy.price, defaultWidth: 140, minWidth: 80, align: "right", defaultVisible: false },
+  { id: "netPrice", label: copy.netPrice, defaultWidth: 160, minWidth: 80, align: "right", defaultVisible: false },
+  { id: "grossPrice", label: copy.grossPrice, defaultWidth: 160, minWidth: 80, align: "right", defaultVisible: false },
   { id: "orderNumber", label: copy.orderNumber, defaultWidth: 150, minWidth: 80, sortable: true, defaultVisible: false }
 ];
 const lastColumns: ListColumnDefinition[] = [
@@ -87,7 +88,8 @@ type EquipmentClientProps = {
   initialPage?: ListPage<EquipmentRecord>;
   initialSelectedId?: string;
   locations: StorageLocationListItem[];
-  primaryCurrency: string;
+  /** How a price typed here starts: the workspace's own defaults. */
+  priceDefaults: PriceDefaults;
   workspaceSlug: string;
 };
 
@@ -103,7 +105,7 @@ export function EquipmentClient({
   initialPage,
   initialSelectedId,
   locations,
-  primaryCurrency,
+  priceDefaults,
   workspaceSlug
 }: EquipmentClientProps) {
   const queryClient = useQueryClient();
@@ -351,15 +353,17 @@ export function EquipmentClient({
         header: copy.purchasedOn,
         cell: ({ getValue }) => day(getValue())
       }),
-      columnHelper.accessor((record) => record.purchase?.price, {
-        id: "price",
-        header: copy.price,
-        cell: ({ getValue, row }) => (
-          <span className="block text-right">
-            {getValue() == null ? <EmptyCell /> : `${getValue()} ${row.original.purchase?.currency}`}
-          </span>
-        )
-      }),
+      ...(["netPrice", "grossPrice"] as const).map((id) =>
+        columnHelper.accessor((record) => record.purchase?.[id], {
+          id,
+          header: copy[id],
+          cell: ({ row }) => (
+            <span className="block text-right">
+              <EquipmentPrice field={id} purchase={row.original.purchase} />
+            </span>
+          )
+        })
+      ),
       columnHelper.accessor((record) => record.purchase?.orderNumber ?? null, {
         id: "orderNumber",
         header: copy.orderNumber,
@@ -519,7 +523,13 @@ export function EquipmentClient({
             {...(canWrite ? getPanelActions(shown, setDialog) : {})}
             state={<EquipmentStateBadge state={shown.state} />}
             subtitle={[shown.manufacturerName, shown.model].filter(Boolean).join(" ")}
-            tabs={getEquipmentDetailTabs({ canReadPurchases, detail: detailQuery, equipment: shown, today })}
+            tabs={getEquipmentDetailTabs({
+              canReadPurchases,
+              detail: detailQuery,
+              equipment: shown,
+              primaryCurrency: priceDefaults.currency,
+              today
+            })}
             title={shown.name}
             workspaceSlug={workspaceSlug}
             onClose={closeDetails}
@@ -536,7 +546,7 @@ export function EquipmentClient({
           locationTree={locationTree}
           locations={locations}
           manufacturers={names?.manufacturers ?? []}
-          primaryCurrency={primaryCurrency}
+          priceDefaults={priceDefaults}
           workspaceSlug={workspaceSlug}
           onClose={() => setDialog(null)}
           onSaved={(id) => {

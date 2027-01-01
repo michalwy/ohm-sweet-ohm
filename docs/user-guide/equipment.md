@@ -14,6 +14,8 @@ Equipment is not a [part](parts.md). It never counts as stock, and no design, bu
 - **Small accessories that are all alike**, such as ten probes, can be one record with a **Quantity**. They then
   share one place and one state: when you lend the record, all of them are lent.
 
+Equipment you order gets its record when you [receive the order](purchasing.md#ordering-equipment). What you have already, you add here.
+
 ## Add And Edit Equipment
 
 1. Open **Equipment** in the **Inventory** group of the sidebar.
@@ -29,8 +31,12 @@ out. Only the last day is kept, so changing the day of purchase later does not m
 
 **Link to the manual** is a web address. Files and pictures cannot be stored.
 
-Under **Purchase** you can note the supplier, the day, the price for one piece and the order number. You see these
-fields, and the purchase anywhere on the page, only if you may read purchase orders.
+Under **Purchase** you can note the supplier, the day, the price for one piece and the order number. Type the price
+**net** or **gross** and the tax rate; OSO works out the other one. Both start as the supplier is set up, or else as your
+workspace is. You see these fields, and the purchase anywhere on the page, only if you may read purchase orders.
+
+A price you typed before OSO asked for net or gross says **net or gross not recorded**. Click **Edit**, choose which one it is under
+**The price is**, and save.
 
 To change a record, click **Edit** in its row or its panel. When you change the location or the quantity, you can
 add a note, which is kept in the history.
@@ -58,13 +64,24 @@ Sold, retired and returned equipment is left out of the list. To see it, tick th
 If you sold or retired something by mistake, **Change state** brings it back; then give it its location again.
 
 **Delete**, in the **⋯** menu, removes the record together with its history. It is meant for a record made by mistake;
-what you sold or scrapped is better kept as **Sold** or **Retired**.
+what you sold or scrapped is better kept as **Sold** or **Retired**. Equipment that came on a purchase order is not deleted:
+retire it, or [undo the receipt](purchasing.md#undoing-a-receipt) if it was the mistake.
 
 ## The Details Panel
 
 Click a row to open it. **Details** holds the record, its warranty and its purchase. **History** lists every change of state,
 location and quantity, the newest first, with its day, its note and who entered it. A name you entered under
 **Lent to** stays in the history after the equipment is back, until you delete the record.
+
+### Equipment From A Purchase Order
+
+The purchase of such a record shows the order with a link to it, and the price for one piece, net and gross, with its
+share of the shipping and other costs of the order; for an order in another currency also in your primary currency. It
+follows the order: when a customs invoice comes later and you add it there, the price here includes it. So the purchase is not
+edited here. When pieces of one record came on several orders, **Bought on orders** lists them all.
+
+A device that [went back to the supplier](purchasing.md#returning-equipment) is **Returned** and stays for its history. When a replacement came, each
+of the two records links to the other.
 
 ## Warranties That End Soon
 

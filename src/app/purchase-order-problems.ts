@@ -1,4 +1,5 @@
 import { recordEditCopy } from "@/app/record-edit-copy";
+import { orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { storedText, type OrderForm } from "@/lib/purchaseOrderForm";
 import type { EditProblem } from "@/lib/recordEdit";
 
@@ -52,6 +53,8 @@ export function describeOrderProblem(
       return field === "label" ? copy.labelRequired : field === "quantity" ? copy.quantityRequired : copy.descriptionRequired;
     case "invalid-quantity":
       return copy.quantityRequired;
+    case "fractional-equipment-quantity":
+      return orderEquipmentCopy.wholePieces;
     case "invalid-tax-rate":
       return copy.taxRateInvalid;
     case "invalid-item-price":

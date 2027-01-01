@@ -5,7 +5,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { draft, freeText, otherParcel, parcel, part, states, type Order } from "./purchaseOrderFixtures";
+import { draft, equipmentLine, freeText, otherParcel, parcel, part, states, type Order } from "./purchaseOrderFixtures";
 import { keysAsCopy, renderDetailTab } from "./renderDetailTab";
 
 import { LineEditRow, LineTextCell } from "@/app/line-edit-table";
@@ -73,6 +73,13 @@ describe("PurchaseOrderDialog", () => {
       assert.ok(html.includes(control), control);
     }
     assert.match(html, /totalNetValue.*53\.90 EUR.*totalGrossValue.*66\.30 EUR/);
+  });
+
+  test("a line of equipment says so, and that it buys more of a record (#895)", () => {
+    const more = { ...equipmentLine, id: "item-4", equipmentId: "equipment-9", equipmentName: "Probe", description: "Probes" };
+    const html = dialogHtml({ ...draft, items: [equipmentLine, more] });
+    assert.match(html, /Bench scope.*>Equipment<.*More of Probe/);
+    assert.match(html, /<button[^>]*>Equipment<\/button>/);
   });
 
   test("an ordered order adds its date", () => {

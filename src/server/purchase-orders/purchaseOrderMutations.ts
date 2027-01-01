@@ -14,7 +14,9 @@ import { receiveQuantitiesWithinTx } from "@/server/inventory/receiveQuantities"
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { bookOnce, findAppliedRequest, type AppliedRequestKey } from "@/server/db/appliedRequests";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
+import type { EquipmentState } from "@/lib/equipment";
 import { toFilterList } from "@/lib/filterChoices";
+import { equipmentLabel } from "@/lib/orderEquipment";
 import { cleanTrackingNumber, type ParcelInput } from "@/lib/parcels";
 import { RECEIVED_CONDITION, type StockCondition } from "@/lib/stockConditions";
 import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
@@ -63,9 +65,18 @@ import { lockShoppingListItems } from "@/server/shopping-lists/shoppingListLocks
 import { toMovementDate } from "@/server/inventory/movementDate";
 import { lockPartsInIdOrder, lockStillDivisible } from "@/server/inventory/partLocks";
 import { readStockStates, storeStockState } from "@/server/inventory/stockState";
-import { allocateCosts, getAllocationBase, hasOwnRate } from "@/server/purchase-orders/costAllocation";
 import { bookLateCost, splitLateCost, takeBackLateCost, type LateCostSplit } from "@/server/purchase-orders/lateCosts";
 import { getItemOutstanding, getLastDelivery, getOrderReturns, sumReplacements } from "@/server/purchase-orders/orderProgress";
+import {
+  assertEquipmentQuantity,
+  planReceivedEquipment,
+  readEquipmentLine,
+  readEquipmentNames,
+  writeReceivedEquipment,
+  type EquipmentLineInput,
+  type ReceivedEquipmentInput
+} from "@/server/purchase-orders/orderEquipment";
+import { getPieceCosts } from "@/server/purchase-orders/pieceCost";
 import { PARCEL_ORDER, parcelAsRead, parcelSelect, replaceParcels, type PurchaseOrderParcel } from "@/server/purchase-orders/purchaseOrderParcels";
 import { getReplacementCosts, type ReturnedCost } from "@/server/purchase-orders/returnedCosts";
 import { CONCURRENT_CHANGE_TRY_AGAIN } from "@/server/db/retryableErrors";
@@ -118,6 +129,25 @@ export type PurchaseOrderItem = {
   partDefaultLocationId: string | null;
   /** How many of the part are in stock now; null for a free-text item. */
   partCurrentStock: string | null;
+  /** Workshop equipment (#895): its name is in `description`, and receiving it makes records. */
+  isEquipment: boolean;
+  /** The record that more is bought of, and how it is named; null for new ones. */
+  equipmentId: string | null;
+  equipmentName: string | null;
+};
+
+/** Received pieces of an equipment line and the record they are in (#895). */
+export type PurchaseOrderEquipmentPieces = {
+  itemId: string;
+  /** The delivery that brought them; null for one received before deliveries were kept. */
+  receiptId: string | null;
+  equipmentId: string;
+  /** With its serial number, where it has one. */
+  equipmentName: string;
+  state: EquipmentState;
+  quantity: number;
+  /** The record was made for them; false: they were added to one that was there. */
+  isNew: boolean;
 };
 
 /** Received pieces of an item sent back to the supplier (#423). */
@@ -141,6 +171,9 @@ export type PurchaseOrderReturnRecord = {
   undoneByName: string | null;
   /** False for one recorded before #748: nothing says what the stock and the order were before it. */
   undoable: boolean;
+  /** The equipment record they were in (#895). */
+  equipmentId: string | null;
+  equipmentName: string | null;
 };
 
 /** One delivery received on an order (#713). One received before deliveries were kept is not listed. */
@@ -226,6 +259,8 @@ export type PurchaseOrderDetail = {
   receipts: PurchaseOrderReceiptRecord[];
   /** Oldest first (#423). */
   returns: PurchaseOrderReturnRecord[];
+  /** Which received pieces are in which equipment record, as they came (#895). */
+  equipment: PurchaseOrderEquipmentPieces[];
   /** What it comes in, as added (#851). */
   parcels: PurchaseOrderParcel[];
 };
@@ -731,6 +766,17 @@ export async function getPurchaseOrderDetail(
           partId: true,
           description: true,
           sourceShoppingListItemId: true,
+          isEquipment: true,
+          equipment: { select: { id: true, name: true, serialNumber: true } },
+          equipmentPieces: {
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              quantity: true,
+              equipmentBefore: true,
+              receiptLine: { select: { receiptId: true } },
+              equipment: { select: { id: true, name: true, serialNumber: true, state: true } }
+            }
+          },
           quantity: true,
           receivedQuantity: true,
           undeliveredQuantity: true,
@@ -769,6 +815,7 @@ export async function getPurchaseOrderDetail(
               undoneAt: true,
               undoneByUser: { select: { name: true } },
               orderBefore: true,
+              equipment: { select: { id: true, name: true, serialNumber: true } },
               inventoryEntries: {
                 select: { condition: true, unitCostPrimary: true, fromLocation: { select: { name: true } } }
               }
@@ -878,7 +925,10 @@ export async function getPurchaseOrderDetail(
       lineGrossValuePrimary: item.lineGrossValuePrimary?.toFixed(2) ?? null,
       currency: item.currency,
       partDefaultLocationId: item.part?.defaultLocationId ?? null,
-      partCurrentStock: item.part?.currentStock.toFixed() ?? null
+      partCurrentStock: item.part?.currentStock.toFixed() ?? null,
+      isEquipment: item.isEquipment,
+      equipmentId: item.equipment?.id ?? null,
+      equipmentName: item.equipment && equipmentLabel(item.equipment)
     })),
     receipts: order.receipts.map((receipt) => ({
       id: receipt.id,
@@ -910,8 +960,21 @@ export async function getPurchaseOrderDetail(
       authorName: row.createdByUser?.name ?? null,
       undoneAt: row.undoneAt?.toISOString() ?? null,
       undoneByName: row.undoneByUser?.name ?? null,
-      undoable: row.undoneAt === null && row.orderBefore !== null
+      undoable: row.undoneAt === null && row.orderBefore !== null,
+      equipmentId: row.equipment?.id ?? null,
+      equipmentName: row.equipment && equipmentLabel(row.equipment)
     })),
+    equipment: order.items.flatMap((item) =>
+      item.equipmentPieces.map(({ equipment, equipmentBefore, quantity, receiptLine }) => ({
+        itemId: item.id,
+        receiptId: receiptLine?.receiptId ?? null,
+        equipmentId: equipment.id,
+        equipmentName: equipmentLabel(equipment),
+        state: equipment.state,
+        quantity,
+        isNew: equipmentBefore === null
+      }))
+    ),
     parcels: order.parcels.map(parcelAsRead)
   };
 }
@@ -1478,13 +1541,17 @@ export async function addOrderItem(input: {
   taxRate?: string | null;
   notes?: string | null;
   sourceShoppingListItemId?: string | null;
-}) {
+} & EquipmentLineInput) {
   const order = await assertOrderBelongsToWorkspace(input.workspaceId, input.orderId);
 
   assertOrderOpen(order.status);
 
-  const { description, quantity, prices, taxRate: itemTaxRate } = parseNewItem(
+  const equipment = readEquipmentLine(
     input,
+    await readEquipmentNames(workspaceDb(input.workspaceId), input.workspaceId, [input])
+  );
+  const { description, quantity, prices, taxRate: itemTaxRate } = parseNewItem(
+    { ...input, ...equipment },
     input.partId ? await assertPartBelongsToWorkspace(input.workspaceId, input.partId) : null
   );
   assertItemCurrency(input.currency, order.currency);
@@ -1524,6 +1591,8 @@ export async function addOrderItem(input: {
       data: {
         purchaseOrderId: input.orderId,
         partId: input.partId ?? null,
+        isEquipment: equipment.isEquipment,
+        equipmentId: equipment.equipmentId,
         description,
         quantity,
         supplierSku: normalizeOptionalText(input.supplierSku),
@@ -1599,6 +1668,7 @@ export async function updateOrderItem(input: {
   // A fraction already stored (before #461) may stay while the item's other fields are edited.
   if (!newQuantity.equals(oldItem.quantity)) {
     assertQuantityFitsPart(newQuantity, item.part);
+    if (item.isEquipment) assertEquipmentQuantity(newQuantity);
   }
 
   // Looked up before the transaction, which never waits for the rate service (#411).
@@ -1989,7 +2059,8 @@ export type NewOrderLine = {
   supplierSku?: string | null;
   notes?: string | null;
   taxRate?: string | null;
-} & SentPrices;
+} & EquipmentLineInput &
+  SentPrices;
 
 /** Lines of a bulk add that cannot be taken: all of them, each by its place in the call (#795). */
 class OrderLinesRefusedError extends Error {
@@ -2121,10 +2192,12 @@ export async function addOrderItems(input: {
     }
 
     await tx.purchaseOrderItem.createMany({
-      data: created.map(({ id, partId, description, quantity, supplierSku, notes, prices, taxRate, joins }) => ({
+      data: created.map(({ id, partId, description, quantity, supplierSku, notes, prices, taxRate, joins, ...line }) => ({
         id,
         purchaseOrderId: input.orderId,
         partId,
+        isEquipment: line.isEquipment,
+        equipmentId: line.equipmentId,
         description,
         quantity,
         supplierSku,
@@ -2163,6 +2236,7 @@ async function parseOrderLines(
     select: { id: true, divisible: true }
   });
   const partsById = new Map(parts.map((part) => [part.id, part]));
+  const equipmentNames = await readEquipmentNames(workspaceDb(workspaceId), workspaceId, lines);
 
   const refused: Array<{ index: number; code: string }> = [];
   const parsed = lines.flatMap((line, index) => {
@@ -2171,11 +2245,12 @@ async function parseOrderLines(
       const part = partId ? partsById.get(partId) : null;
       if (part === undefined) throw new Error("part-not-found");
       assertSentPrices(order, line);
-      const item = parseNewItem({ ...line, unitPrice: netUnitPriceSent(line) }, part);
+      const { isEquipment, equipmentId, description } = readEquipmentLine(line, equipmentNames);
+      const item = parseNewItem({ ...line, description, isEquipment, unitPrice: netUnitPriceSent(line) }, part);
       const supplierSku = normalizeOptionalText(line.supplierSku);
       const notes = normalizeOptionalText(line.notes);
       const hasDetails = item.description || supplierSku || notes || item.taxRate || item.prices.unit || item.prices.lineTotal;
-      return [{ ...item, partId, supplierSku, notes, joins: partId !== null && !hasDetails }];
+      return [{ ...item, partId, isEquipment, equipmentId, supplierSku, notes, joins: partId !== null && !hasDetails }];
     } catch (error) {
       // Every check above refuses with a code; anything else is a fault and stays one.
       if (!isRefusal(error)) throw error;
@@ -2253,6 +2328,8 @@ export type ReceiveItemInput = {
   locationId: string | null;
   /** The condition of the received pieces (#627); new when left out. */
   condition?: StockCondition | null;
+  /** What becomes of the pieces of an equipment line (#895); only for one. */
+  equipment?: ReceivedEquipmentInput | null;
 };
 
 export async function receiveItems(input: {
@@ -2350,6 +2427,9 @@ export async function receiveItems(input: {
       select: {
         id: true,
         partId: true,
+        description: true,
+        isEquipment: true,
+        equipmentId: true,
         quantity: true,
         receivedQuantity: true,
         undeliveredQuantity: true,
@@ -2388,6 +2468,12 @@ export async function receiveItems(input: {
       }
 
       const gone = parseGoneQuantity(receiveInput.goneQuantity, qty, orderItem.part);
+      if (orderItem.isEquipment) {
+        assertEquipmentQuantity(qty);
+        assertEquipmentQuantity(gone);
+      } else if (receiveInput.equipment) {
+        throw new Error("item-not-equipment");
+      }
 
       // More than is still outstanding may arrive (the owner, 2026-12-16, #408): the whole
       // quantity goes into stock, only the outstanding part leaves On order, and the caller is warned.
@@ -2411,15 +2497,64 @@ export async function receiveItems(input: {
             outstanding.ordered,
             returns.filter((row) => row.purchaseOrderItemId === orderItem.id)
           )
-        ),
+        ).map((lot) => ({ ...lot, receiptLineId: "" })),
+        equipment: receiveInput.equipment ?? {},
         bringsStock: orderItem.partId !== null && gone.lessThan(qty),
         locationId: receiveInput.locationId,
         condition: receiveInput.condition ?? RECEIVED_CONDITION
       });
     }
+    // The delivery's lines, in the order of the items.
+    const allLots = receipts.flatMap(({ lots }) => lots);
+    for (const [index, id] of createAscendingIds(allLots.length).entries()) allLots[index]!.receiptLineId = id;
+
+    const pieceCosts = getPieceCosts({
+      currency: orderPricing.currency,
+      taxRate: orderPricing.taxRate,
+      primaryCurrency,
+      items: allOrderItems,
+      costs: additionalCostRows
+    });
+
+    // What one ordered piece costs, including the item's share of the order's additional costs. Not asked
+    // for an Other item, which books nothing and so needs no rate.
+    const getOrderedCost = (orderItem: (typeof allOrderItems)[number]) => {
+      const costCurrency = pieceCosts.currencyOf(orderItem.id);
+      let usedRate: ResolvedExchangeRate | null = null;
+      if (costCurrency && costCurrency !== primaryCurrency) {
+        usedRate = rates.get(costCurrency) ?? null;
+        if (!usedRate) throw new ExchangeRateUnavailableError(costCurrency, primaryCurrency, receiptDay);
+      }
+      return { ...pieceCosts.costOf(orderItem.id, usedRate?.rate ?? null), costCurrency, rate: usedRate };
+    };
+
+    // What the equipment becomes (#895): worked out, and its records locked, before any location is.
+    const equipment = await planReceivedEquipment(tx, {
+      workspaceId: input.workspaceId,
+      order: orderPricing,
+      day: receiptDay,
+      items: receipts
+        .filter(({ orderItem }) => orderItem.isEquipment)
+        .map(({ orderItem, lots, locationId, equipment: details }) => ({
+          item: orderItem,
+          input: details,
+          locationId,
+          lots: lots.map(({ receiptLineId, returnId, qty, covered, gone }) => ({
+            receiptLineId,
+            returnId,
+            quantity: qty,
+            covered,
+            gone
+          })),
+          getRate: () => getOrderedCost(orderItem).rate?.rate ?? null
+        }))
+    });
     await assertReceiptLocations(tx, {
       workspaceId: input.workspaceId,
-      locationIds: receipts.filter(({ bringsStock }) => bringsStock).map(({ locationId }) => locationId)
+      locationIds: [
+        ...receipts.filter(({ bringsStock }) => bringsStock).map(({ locationId }) => locationId),
+        ...equipment.locationIds
+      ]
     });
     const replacedReturnIds = receipts.flatMap(({ lots }) => lots.flatMap((lot) => lot.returnId ?? []));
     const replacementCosts = await getReplacementCosts(tx, { ...input, returnIds: replacedReturnIds });
@@ -2432,66 +2567,14 @@ export async function receiveItems(input: {
     });
     bookedReceiptId = receiptId;
 
-    // Additional costs (shipping, customs, etc.) are spread across the order's line
-    // items proportional to lineNetValue, computed from the full ordered quantity so
-    // the per-unit figure stays stable across partial receive sessions. Net and gross
-    // totals are allocated separately (using the same lineNetValue weights) so each
-    // cost row's own effective tax rate carries through to the gross unit cost. See
-    // docs/decisions/0015-po-pricing-and-costing.md.
-    const allocationBase = getAllocationBase(allOrderItems, orderPricing.currency);
-    const allCosts = allocateCosts(allocationBase, additionalCostRows);
-    // A cost with a rate of its own is in the primary currency already (#714); the others follow the
-    // receipt's rate, as the prices do.
-    const costsAtReceiptRate = allocateCosts(allocationBase, additionalCostRows.filter((cost) => !hasOwnRate(cost)));
-    const costsAtOwnRate = allocateCosts(allocationBase, additionalCostRows.filter(hasOwnRate));
-
-    // What one ordered piece costs, for inventory tracking, including the item's allocated share of
-    // the order's additional costs.
-    const getOrderedCost = (orderItem: (typeof allOrderItems)[number]) => {
-      const zero = new Prisma.Decimal(0);
-      const shareOf = (shares: Map<string, Prisma.Decimal>) => shares.get(orderItem.id) ?? zero;
-      const hasCost = orderItem.unitPrice != null || allCosts.net.has(orderItem.id);
-      const hasGrossCost = orderItem.lineGrossValue != null || allCosts.gross.has(orderItem.id);
-      // An order without a currency is priced in the primary currency, as its totals are (#373).
-      const costCurrency =
-        hasCost || hasGrossCost ? (orderItem.currency ?? orderPricing.currency ?? primaryCurrency) : null;
-      let usedRate: ResolvedExchangeRate | null = null;
-      // A free-text item books nothing, so it needs no rate.
-      if (costCurrency && costCurrency !== primaryCurrency && orderItem.partId !== null) {
-        usedRate = rates.get(costCurrency) ?? null;
-        if (!usedRate) throw new ExchangeRateUnavailableError(costCurrency, primaryCurrency, receiptDay);
-      }
-      const toPrimary = (amount: Prisma.Decimal) => (usedRate ? amount.mul(usedRate.rate) : amount);
-
-      let unitCost: Prisma.Decimal | null = null;
-      let unitCostPrimary: Prisma.Decimal | null = null;
-      let unitGrossCostPrimary: Prisma.Decimal | null = null;
-      if (hasCost) {
-        const unitPrice = orderItem.unitPrice ?? zero;
-        unitCost = unitPrice.plus(shareOf(allCosts.net));
-        unitCostPrimary = toPrimary(unitPrice.plus(shareOf(costsAtReceiptRate.net))).plus(shareOf(costsAtOwnRate.netPrimary));
-      }
-      if (hasGrossCost) {
-        // From the unit price and the tax rate, not from the line's gross value rounded to cents,
-        // which drifts for sub-cent prices: 0.0012 at 23 % is 0.0015, not 0.01 / 5 = 0.002 (#414).
-        // A unit price typed gross is used as typed (#607).
-        const effectiveTaxRate = orderItem.taxRate ?? orderPricing.taxRate ?? NO_TAX;
-        const baseGrossPerUnit = grossUnitPrice(orderItem, effectiveTaxRate) ?? zero;
-        unitGrossCostPrimary = toPrimary(baseGrossPerUnit.plus(shareOf(costsAtReceiptRate.gross))).plus(
-          shareOf(costsAtOwnRate.grossPrimary)
-        );
-      }
-
-      return { unitCost, costCurrency, unitCostPrimary, unitGrossCostPrimary, rate: usedRate };
-    };
-
     // One movement for the ordered pieces and one for the replacements of each return, because each
     // has a cost of its own: a replacement comes in at what the piece it replaces left at (#423),
     // with its share of the additional costs added since (#736).
     const booked = receipts.flatMap(({ orderItem, lots, locationId, condition }) => {
-      const orderedCost = lots.some((lot) => lot.returnId === null && lot.gone.lessThan(lot.qty))
-        ? getOrderedCost(orderItem)
-        : null;
+      const orderedCost =
+        orderItem.partId !== null && lots.some((lot) => lot.returnId === null && lot.gone.lessThan(lot.qty))
+          ? getOrderedCost(orderItem)
+          : null;
       return lots.map((lot) => {
         // A free-text item brings nothing into stock, and neither do pieces that are gone (#789).
         if (orderItem.partId === null || locationId === null || lot.gone.equals(lot.qty)) {
@@ -2542,6 +2625,7 @@ export async function receiveItems(input: {
 
     await tx.purchaseOrderReceiptLine.createMany({
       data: booked.map(({ orderItem, lot, movement }) => ({
+        id: lot.receiptLineId,
         workspaceId: input.workspaceId,
         receiptId,
         purchaseOrderItemId: orderItem.id,
@@ -2552,6 +2636,7 @@ export async function receiveItems(input: {
         inventoryEntryId: movement && entryIdOf.get(movement)!
       }))
     });
+    await writeReceivedEquipment(tx, { workspaceId: input.workspaceId, userId: input.createdByUserId }, equipment);
     await countReceived(tx, {
       workspaceId: input.workspaceId,
       items: receipts.map(({ orderItem, qty }) => ({ id: orderItem.id, quantity: qty })),
@@ -3552,7 +3637,7 @@ export async function getPlannedAgain(
 async function assertItemBelongsToOrder(workspaceId: string, orderId: string, itemId: string) {
   const item = await workspaceDb(workspaceId).purchaseOrderItem.findFirst({
     where: { id: itemId, purchaseOrderId: orderId },
-    select: { id: true, partId: true, part: { select: { divisible: true } } }
+    select: { id: true, partId: true, isEquipment: true, part: { select: { divisible: true } } }
   });
   if (!item) throw new Error("purchase-order-item-not-found");
   return item;
@@ -3669,9 +3754,9 @@ function parseGoneQuantity(rawValue: string | null | undefined, received: Prisma
   return gone;
 }
 
-/** What a new item is given, read and checked, for a part of the workspace or a free-text item. */
+/** What a new item is given, read and checked, for a part of the workspace, equipment or a free-text item. */
 function parseNewItem(
-  input: { description?: string | null; quantity: string; taxRate?: string | null } & SentPrices,
+  input: { description?: string | null; isEquipment: boolean; quantity: string; taxRate?: string | null } & SentPrices,
   part: { divisible: boolean } | null
 ) {
   const description = normalizeOptionalText(input.description);
@@ -3679,6 +3764,7 @@ function parseNewItem(
 
   const quantity = parseQuantity(input.quantity);
   assertQuantityFitsPart(quantity, part);
+  if (input.isEquipment) assertEquipmentQuantity(quantity);
   const prices = parseItemPrices(input);
   assertPricesAgree(quantity, prices);
   return { description, quantity, prices, taxRate: input.taxRate ? parseTaxRate(input.taxRate) : null };

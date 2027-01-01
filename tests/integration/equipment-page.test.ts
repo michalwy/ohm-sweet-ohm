@@ -16,13 +16,13 @@ import {
 import {
   changeEquipmentStateAction,
   countWarrantiesEndingSoonAction,
-  createEquipmentAction,
+  addEquipmentAction,
   deleteEquipmentAction,
   getEquipmentAtLocationAction,
   getEquipmentDetailAction,
   getEquipmentNamesAction,
   getEquipmentPageAction,
-  updateEquipmentAction
+  saveEquipmentAction
 } from "../../src/server/equipment/equipmentActions";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
 import { runInRequest } from "./isolation/requestScope";
@@ -185,17 +185,17 @@ describe("the page's actions", () => {
     };
 
     const { id } = await done(() =>
-      createEquipmentAction({
+      addEquipmentAction({
         workspaceSlug,
         name: "Scope",
         category: "Oscilloscopes",
         manufacturerName: "Rigol",
         locationId: shelf.id,
-        purchase: { price: "1499", currency: "PLN" }
+        purchase: { netPrice: "1499", currency: "PLN" }
       })
     );
-    await done(() => updateEquipmentAction({ workspaceSlug, id, model: "DS1054Z" }));
-    await done(() => updateEquipmentAction({ workspaceSlug, id, locationId: drawer.id, changeNote: "More room" }));
+    await done(() => saveEquipmentAction({ workspaceSlug, id, model: "DS1054Z" }));
+    await done(() => saveEquipmentAction({ workspaceSlug, id, locationId: drawer.id, changeNote: "More room" }));
     await done(() =>
       changeEquipmentStateAction({ workspaceSlug, id, state: "LENT", lentTo: "Ola", lentUntil: "2099-01-01" })
     );
@@ -204,8 +204,8 @@ describe("the page's actions", () => {
 
     const { equipment, history } = await done(() => getEquipmentDetailAction({ workspaceSlug, id }));
     assert.deepEqual(
-      [equipment.state, equipment.model, equipment.locationId, equipment.purchase?.price],
-      ["RETIRED", "DS1054Z", null, "1499"]
+      [equipment.state, equipment.model, equipment.locationId, equipment.purchase?.netPrice],
+      ["RETIRED", "DS1054Z", null, "1499.00"]
     );
     assert.deepEqual(
       history.map(({ toState, lentTo, toLocationPath, note }) => [toState, lentTo, toLocationPath, note]),
@@ -258,7 +258,7 @@ describe("the page's actions", () => {
     const bought = (purchasedOn: string, category: string) => ({
       locationId: shelf.id,
       category,
-      purchase: { purchasedOn, price: "5", currency: "EUR" },
+      purchase: { purchasedOn, netPrice: "5", currency: "EUR" },
       manufacturerName: "Rigol"
     });
     const id = await add("First", bought("2026-09-01", "Meters"));
@@ -274,8 +274,8 @@ describe("the page's actions", () => {
       () => getEquipmentNamesAction({ workspaceSlug })
     ];
     const writes = [
-      () => createEquipmentAction({ workspaceSlug, name: "x" }),
-      () => updateEquipmentAction({ workspaceSlug, id, name: "x" }),
+      () => addEquipmentAction({ workspaceSlug, name: "x" }),
+      () => saveEquipmentAction({ workspaceSlug, id, name: "x" }),
       () => changeEquipmentStateAction({ workspaceSlug, id, state: "BROKEN" }),
       () => deleteEquipmentAction({ workspaceSlug, id })
     ];

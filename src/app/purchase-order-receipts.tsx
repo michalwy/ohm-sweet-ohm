@@ -3,12 +3,18 @@
 import { useState } from "react";
 
 import { DateDisplay, useDateFormat } from "@/app/date-display";
+import { EquipmentLink } from "@/app/entity-links";
+import { orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { ReceiptDateDialog, type ReceiptDateCopy } from "@/app/purchase-order-receipt-date-dialog";
 import { UndoDialog, type UndoCopy } from "@/app/purchase-order-undo-dialog";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import { isSameLocalDay } from "@/lib/orderDateField";
 import { undoReceiptForWorkspace } from "@/server/purchase-orders/purchaseOrderActions";
-import type { PurchaseOrderItem, PurchaseOrderReceiptRecord } from "@/server/purchase-orders/purchaseOrderMutations";
+import type {
+  PurchaseOrderEquipmentPieces,
+  PurchaseOrderItem,
+  PurchaseOrderReceiptRecord
+} from "@/server/purchase-orders/purchaseOrderMutations";
 
 export type PurchaseOrderReceiptsCopy = {
   /** `{date}` is filled in; said of a delivery that was entered on another day than it arrived (#788). */
@@ -28,6 +34,7 @@ export function PurchaseOrderReceipts({
   canWrite,
   closeLabel,
   copy,
+  equipment,
   getErrorMessage,
   items,
   onDateChanged,
@@ -39,6 +46,8 @@ export function PurchaseOrderReceipts({
   canWrite: boolean;
   closeLabel: string;
   copy: PurchaseOrderReceiptsCopy;
+  /** What of the order is in which equipment record (#895). */
+  equipment: PurchaseOrderEquipmentPieces[];
   /** The page's message for an error that is not about undoing itself. */
   getErrorMessage: (error: string) => string;
   items: PurchaseOrderItem[];
@@ -57,6 +66,15 @@ export function PurchaseOrderReceipts({
       .replace("{quantity}", line.quantity)
       .replace("{item}", () => item?.partCatalogNumber ?? item?.description ?? "");
   };
+  const piecesOf = (receipt: PurchaseOrderReceiptRecord) => equipment.filter(({ receiptId }) => receiptId === receipt.id);
+  const describeUndo = (receipt: PurchaseOrderReceiptRecord) => [
+    ...receipt.lines.map(describe),
+    ...piecesOf(receipt).map(({ equipmentName, isNew, quantity }) =>
+      (isNew ? orderEquipmentCopy.undo.deletes : orderEquipmentCopy.undo.takesOff)
+        .replace("{quantity}", String(quantity))
+        .replace("{name}", () => equipmentName)
+    )
+  ];
   const target = (line: PurchaseOrderReceiptRecord["lines"][number]) =>
     [
       line.locationName && line.condition
@@ -112,6 +130,15 @@ export function PurchaseOrderReceipts({
                 </li>
               ))}
             </ul>
+            {piecesOf(receipt).length > 0 ? (
+              <ul className="text-xs text-[var(--color-text-secondary)]">
+                {piecesOf(receipt).map(({ equipmentId, equipmentName }, index) => (
+                  <li className="group" key={index}>
+                    {orderEquipmentCopy.equipment}: <EquipmentLink equipmentId={equipmentId} name={equipmentName} />
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {receipt.undoneAt ? (
               <p className="text-xs text-[var(--color-text-secondary)]">
                 {copy.undone} <DateDisplay value={receipt.undoneAt} className="whitespace-nowrap" />
@@ -141,7 +168,7 @@ export function PurchaseOrderReceipts({
           closeLabel={closeLabel}
           copy={copy}
           getErrorMessage={getErrorMessage}
-          lines={receiptToUndo.lines.map(describe)}
+          lines={describeUndo(receiptToUndo)}
           onClose={() => setReceiptToUndo(null)}
           onUndone={onUndone}
           undo={() => undoReceiptForWorkspace({ workspaceSlug, orderId, receiptId: receiptToUndo.id })}

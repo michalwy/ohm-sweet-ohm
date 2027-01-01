@@ -5,11 +5,12 @@ import { useId, type ReactNode } from "react";
 import { DateDisplay } from "@/app/date-display";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import { DetailField, DetailFields, DetailTableBar, tableBarButtonClassName } from "@/app/detail-tab-content";
-import { PartLink } from "@/app/entity-links";
+import { EquipmentLink, PartLink } from "@/app/entity-links";
 import { InlineEdit } from "@/app/inline-edit";
 import { InnerList, type InnerListColumn } from "@/app/inner-list";
 import { sortableNumber } from "@/app/inner-list-layout";
 import { EmptyCell } from "@/app/list-table-cell";
+import { orderEquipmentCopy } from "@/app/order-equipment-copy";
 import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
 import {
@@ -296,7 +297,9 @@ function OrderItemsTable({
             />
           </div>
         ) : (
-          <span className="italic text-[var(--color-text-muted)]">{copy.nonInventoryItem}</span>
+          <span className="italic text-[var(--color-text-muted)]">
+            {item.isEquipment ? orderEquipmentCopy.equipment : copy.nonInventoryItem}
+          </span>
         )
     },
     {
@@ -315,7 +318,10 @@ function OrderItemsTable({
       cell: (item) =>
         item.partId === null ? (
           // Its only name, so never cut.
-          <span className="font-medium text-[var(--color-text-primary)]">{item.description || <EmptyCell />}</span>
+          <>
+            <span className="font-medium text-[var(--color-text-primary)]">{item.description || <EmptyCell />}</span>
+            <ItemEquipment item={item} order={order} />
+          </>
         ) : item.partDescription ? (
           <span className="line-clamp-2" title={item.partDescription}>
             {item.partDescription}
@@ -449,6 +455,26 @@ function OrderItemsTable({
       listKey="purchase-order-items"
       rows={order.items}
     />
+  );
+}
+
+/** The records that came of an equipment item, or the one that more is bought of (#895). */
+function ItemEquipment({ item, order }: { item: PurchaseOrderItem; order: PurchaseOrderDetail }) {
+  const records = new Map(
+    order.equipment.flatMap((row) => (row.itemId === item.id ? [[row.equipmentId, row.equipmentName] as const] : []))
+  );
+  if (item.equipmentId && item.equipmentName && !records.has(item.equipmentId)) {
+    records.set(item.equipmentId, orderEquipmentCopy.moreOf.replace("{name}", () => item.equipmentName!));
+  }
+  if (records.size === 0) return null;
+  return (
+    <ul className="text-xs text-[var(--color-text-secondary)]">
+      {[...records].map(([equipmentId, name]) => (
+        <li key={equipmentId}>
+          <EquipmentLink equipmentId={equipmentId} name={name} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -639,6 +665,7 @@ function OrderReceiptsTab({
       canWrite={canWrite}
       closeLabel={closeLabel}
       copy={copy.receipts}
+      equipment={order.equipment}
       getErrorMessage={getErrorMessage}
       items={order.items}
       orderId={order.id}

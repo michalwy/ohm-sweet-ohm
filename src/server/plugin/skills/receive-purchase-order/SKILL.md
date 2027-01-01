@@ -30,6 +30,10 @@ received item becomes a **Receipt** stock movement at a storage location, carryi
    (`partDefaultLocationId` on the item), else the workspace's default location (`get_workspace`),
    else ask the user. `list_locations` gives every location with its full path. The location must
    not be archived.
+   Equipment items (`isEquipment`: tools, instruments, accessories) become equipment records instead
+   of stock. For each, agree whether every piece gets its own record (devices: ask for the serial
+   numbers and the warranty) or all go into one record with the quantity (small alike accessories),
+   and where they are kept. An item with an `equipmentId` adds to that record, which stays where it is.
 6. Show the user the plan (item, quantity, location) and, once confirmed, call
    `receive_purchase_order_items` with every item of this delivery at once. The call is all or
    nothing: when it fails, nothing was received, so fix what it names and send it again. When it

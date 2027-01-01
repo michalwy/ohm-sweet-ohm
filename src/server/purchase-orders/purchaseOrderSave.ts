@@ -25,6 +25,12 @@ import {
 } from "@/server/purchase-orders/itemPricing";
 import { bookLateCost, takeBackLateCost } from "@/server/purchase-orders/lateCosts";
 import {
+  assertEquipmentQuantity,
+  readEquipmentLine,
+  readEquipmentNames,
+  type EquipmentNames
+} from "@/server/purchase-orders/orderEquipment";
+import {
   additionalCostFigures,
   assertOrderDate,
   assertOrderOpen,
@@ -206,7 +212,8 @@ type OrderState = {
   parcels: PurchaseOrderParcel[];
 };
 
-type Parts = Map<string, { divisible: boolean }>;
+/** What the lines name: parts, and the equipment records that more is bought of (#895). */
+type Named = { parts: Map<string, { divisible: boolean }>; equipment: EquipmentNames };
 
 export async function savePurchaseOrder(input: SavePurchaseOrderInput): Promise<{ orderId: string }> {
   const { workspaceId } = input;
@@ -214,7 +221,7 @@ export async function savePurchaseOrder(input: SavePurchaseOrderInput): Promise<
     const orderId = input.order.id;
     const before = await readWorkspace(workspaceId, async (db) => {
       const state = await readOrderState(db, workspaceId, orderId);
-      return { state, parts: await readParts(db, workspaceId, touchedPartIds(input, state)) };
+      return { state, named: await readNamed(db, input, state) };
     });
     await save(input, before, async (tx) => {
       await lockPurchaseOrder(tx, workspaceId, orderId);
@@ -241,7 +248,7 @@ export async function savePurchaseOrder(input: SavePurchaseOrderInput): Promise<
       costs: [],
       parcels: []
     },
-    parts: await readWorkspace(workspaceId, (db) => readParts(db, workspaceId, touchedPartIds(input, null)))
+    named: await readWorkspace(workspaceId, (db) => readNamed(db, input, null))
   };
   const createNumbered = (orderNumber: string) =>
     save(input, before, async (tx) => {
@@ -258,11 +265,11 @@ export async function savePurchaseOrder(input: SavePurchaseOrderInput): Promise<
  */
 async function save(
   input: SavePurchaseOrderInput,
-  before: { state: OrderState; parts: Parts },
+  before: { state: OrderState; named: Named },
   open: (tx: Prisma.TransactionClient) => Promise<{ orderId: string; state: OrderState }>
 ): Promise<string> {
   const { workspaceId } = input;
-  const planned = planSave(input, before.state, before.parts);
+  const planned = planSave(input, before.state, before.named);
   const rates = await resolveRates(workspaceId, planned);
 
   try {
@@ -282,7 +289,7 @@ async function save(
       const partIds = touchedPartIds(input, state);
       await lockPartsInIdOrder(tx, workspaceId, [...partIds, ...sources.map((source) => source.partId)]);
 
-      const plan = planSave(input, state, await readParts(tx, workspaceId, partIds));
+      const plan = planSave(input, state, await readNamed(tx, input, state));
       assertSameRepricing(
         { plan: planned.repricing, currency: before.state.order.currency },
         { plan: plan.repricing, currency: state.order.currency }
@@ -315,13 +322,21 @@ async function readOrderState(db: Prisma.TransactionClient, workspaceId: string,
   return { order, items, costs: additionalCosts, parcels };
 }
 
-async function readParts(db: Prisma.TransactionClient, workspaceId: string, partIds: string[]): Promise<Parts> {
-  if (partIds.length === 0) return new Map();
-  const parts = await db.part.findMany({
-    where: { workspaceId, id: { in: partIds } },
-    select: { id: true, divisible: true }
-  });
-  return new Map(parts.map((part) => [part.id, part]));
+async function readNamed(
+  db: Prisma.TransactionClient,
+  input: SavePurchaseOrderInput,
+  state: OrderState | null
+): Promise<Named> {
+  const { workspaceId } = input;
+  const partIds = touchedPartIds(input, state);
+  const parts =
+    partIds.length > 0
+      ? await db.part.findMany({ where: { workspaceId, id: { in: partIds } }, select: { id: true, divisible: true } })
+      : [];
+  return {
+    parts: new Map(parts.map((part) => [part.id, part])),
+    equipment: await readEquipmentNames(db, workspaceId, input.items?.added ?? [])
+  };
 }
 
 /** The parts whose quantities or, by a cost added after a receipt, average costs the save can change. */
@@ -342,12 +357,12 @@ const isReceived = (items: PurchaseOrderItem[]) => items.some((item) => item.rec
 type SavePlan = ReturnType<typeof planSave>;
 
 /** Reads and judges everything that was sent against the order as it is. */
-function planSave(input: SavePurchaseOrderInput, state: OrderState, parts: Parts) {
+function planSave(input: SavePurchaseOrderInput, state: OrderState, named: Named) {
   const refusals = collectRefusals();
   const received = isReceived(state.items);
 
   const header = planHeader(refusals, input, state.order, received);
-  const items = planItems(refusals, input.items ?? {}, state, parts, received);
+  const items = planItems(refusals, input.items ?? {}, state, named, received);
   const costs = planCosts(refusals, input, state, received);
   const parcels = planParcels(refusals, input.parcels ?? {}, state);
   refusals.assertNone();
@@ -427,7 +442,7 @@ function planItems(
   refusals: Refusals,
   { added = [], changed = [], removed = [] }: NonNullable<SavePurchaseOrderInput["items"]>,
   { order, items }: OrderState,
-  parts: Parts,
+  { parts, equipment }: Named,
   received: boolean
 ) {
   // Once anything is received, or the order is finished, its items stay as they are (#407, #408).
@@ -473,9 +488,10 @@ function planItems(
         set.quantity === undefined ? row.quantity : refusals.check(place, ["quantity"], () => parseQuantity(set.quantity!));
       // A fraction stored before #461 may stay while the item's other fields are edited.
       if (quantity && !quantity.equals(row.quantity)) {
-        refusals.check(place, ["quantity"], () =>
-          assertQuantityFitsPart(quantity, row.partId ? (parts.get(row.partId) ?? null) : null)
-        );
+        refusals.check(place, ["quantity"], () => {
+          assertQuantityFitsPart(quantity, row.partId ? (parts.get(row.partId) ?? null) : null);
+          if (row.isEquipment) assertEquipmentQuantity(quantity);
+        });
       }
       const taxRate =
         set.taxRate === undefined
@@ -504,20 +520,24 @@ function planItems(
       const partId = line.partId || null;
       const part = partId ? parts.get(partId) : null;
       if (part === undefined) refusals.add(place, ["partId"], "part-not-found");
-      const description = normalizeOptionalText(line.description);
-      if (!partId && !description) refusals.add(place, ["description"], "missing-required-fields");
+      const kind = refusals.check(place, ["equipmentId"], () => readEquipmentLine(line, equipment));
+      const description = normalizeOptionalText(kind?.description);
+      if (kind && !partId && !description) refusals.add(place, ["description"], "missing-required-fields");
       const quantity = refusals.check(place, ["quantity"], () => {
         const read = parseQuantity(line.quantity);
         assertQuantityFitsPart(read, part ?? null);
+        if (kind?.isEquipment) assertEquipmentQuantity(read);
         return read;
       });
       const taxRate = refusals.check(place, ["taxRate"], () => (line.taxRate ? parseTaxRate(line.taxRate) : null));
       const prices = readPrices(refusals, place, order, line, quantity ?? null);
-      if (part === undefined || !quantity || taxRate === undefined || !prices) return [];
+      if (part === undefined || !kind || !quantity || taxRate === undefined || !prices) return [];
       refusals.check(place, ["unitPrice", "lineTotal"], () => assertPricesAgree(quantity, prices));
       return [
         {
           partId,
+          isEquipment: kind.isEquipment,
+          equipmentId: kind.equipmentId,
           description,
           quantity,
           taxRate,

@@ -13,13 +13,18 @@ import {
   type EquipmentState
 } from "@/lib/equipment";
 import { getLocationSubtreeIds } from "@/lib/locationTree";
+import { UNIT_AMOUNT_DECIMALS } from "@/lib/unitAmount";
 import { readWebLink } from "@/lib/webLink";
 import { assertDay, calendarDay, dayToDate } from "@/server/currency/exchangeRates";
+import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { readWorkspace, workspaceDb } from "@/server/db/prisma";
+import { readOrderPurchases, type OrderPurchases } from "@/server/equipment/orderPurchases";
 import { assertMovementLocations } from "@/server/inventory/entryMutations";
 import { buildStorageLocationPaths, getStorageLocations } from "@/server/inventory/locationMutations";
 import { parseDecimalInput } from "@/server/numbers";
 import { ensureOrganizationWithRole, ORGANIZATION_ROLE_MANUFACTURER } from "@/server/organizations/organizations";
+import { taxFactor } from "@/server/purchase-orders/itemPricing";
+import { parseTaxRate } from "@/server/purchase-orders/purchaseOrderMutations";
 import { decodeListCursor, encodeListCursor, getListPageSize, type ListPage } from "@/server/pagination";
 
 /**
@@ -51,11 +56,17 @@ const equipmentSelect = {
   supplier: { select: { name: true } },
   purchasedOn: true,
   purchasePrice: true,
+  purchaseNetPrice: true,
+  purchaseGrossPrice: true,
+  purchaseTaxRate: true,
   purchaseCurrency: true,
   purchaseOrderNumber: true,
   createdAt: true,
   updatedAt: true
 } satisfies Prisma.EquipmentSelect;
+
+/** The records it was sent for, and those that were sent for it (#895). */
+const replacementSelect = { select: { id: true, name: true, serialNumber: true } };
 
 type EquipmentRow = Prisma.EquipmentGetPayload<{ select: typeof equipmentSelect }>;
 export type EquipmentRecord = ReturnType<typeof toRecord>;
@@ -73,24 +84,51 @@ const readText = (typed: string | null | undefined) => (typed === undefined ? un
 /** One line, as names are kept: repeated spaces become one. */
 const readLine = (typed: string | null | undefined) => readText(typed?.replace(/\s+/g, " ") ?? typed);
 
-function toRecord(row: EquipmentRow, paths: Map<string, string>) {
-  const { manufacturer, supplier, supplierId, purchasedOn, purchasePrice, purchaseCurrency, purchaseOrderNumber, ...own } =
-    row;
-  const purchase = {
-    supplierId,
-    supplierName: supplier?.name ?? null,
-    purchasedOn: toDay(purchasedOn),
-    price: purchasePrice?.toString() ?? null,
-    currency: purchaseCurrency,
-    orderNumber: purchaseOrderNumber
+/**
+ * The purchase: that of the order whose delivery made the record (#895), else what was typed. An amount typed
+ * before net and gross were told apart is `unmarkedPrice`. So is one that is neither of the two beside it: the
+ * release between #893 and #895 writes it alone.
+ */
+function purchaseOf(row: EquipmentRow, purchases: OrderPurchases) {
+  const madeIt = purchases.get(row.id)?.madeIt;
+  const { purchasePrice: typed, purchaseNetPrice: net, purchaseGrossPrice: gross } = row;
+  const isMarked = typed !== null && net !== null && gross !== null && (typed.equals(net) || typed.equals(gross));
+  return {
+    supplierId: row.supplierId,
+    supplierName: row.supplier?.name ?? null,
+    purchasedOn: toDay(row.purchasedOn),
+    netPrice: madeIt ? madeIt.netPrice : isMarked ? formatUnitDecimal(net) : null,
+    grossPrice: madeIt ? madeIt.grossPrice : isMarked ? formatUnitDecimal(gross) : null,
+    taxRate: isMarked ? (row.purchaseTaxRate?.toString() ?? null) : null,
+    unmarkedPrice: isMarked ? null : (typed?.toString() ?? null),
+    currency: madeIt ? madeIt.currency : row.purchaseCurrency,
+    netPricePrimary: madeIt?.netPricePrimary ?? null,
+    grossPricePrimary: madeIt?.grossPricePrimary ?? null,
+    orderNumber: madeIt ? madeIt.orderNumber : row.purchaseOrderNumber,
+    purchaseOrderId: madeIt?.purchaseOrderId ?? null
   };
+}
+
+function toRecord(row: EquipmentRow, paths: Map<string, string>, purchases: OrderPurchases = new Map()) {
+  const purchase = purchaseOf(row, purchases);
 
   return {
-    ...own,
-    manufacturerName: manufacturer?.name ?? null,
+    id: row.id,
+    name: row.name,
+    manufacturerId: row.manufacturerId,
+    manufacturerName: row.manufacturer?.name ?? null,
+    model: row.model,
+    category: row.category,
+    serialNumber: row.serialNumber,
+    quantity: row.quantity,
+    state: row.state,
+    lentTo: row.lentTo,
     lentUntil: toDay(row.lentUntil),
+    locationId: row.locationId,
     locationPath: pathOf(paths, row.locationId),
     warrantyEndsOn: toDay(row.warrantyEndsOn),
+    manualUrl: row.manualUrl,
+    notes: row.notes,
     purchase: Object.values(purchase).some((value) => value !== null) ? purchase : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
@@ -148,7 +186,9 @@ export async function listEquipment(
     });
 
     const paths = buildStorageLocationPaths(locations);
-    const items = rows.slice(0, limit).map((row) => toRecord(row, paths));
+    const shown = rows.slice(0, limit);
+    const purchases = await readOrderPurchases(db, workspaceId, shown.map(({ id }) => id));
+    const items = shown.map((row) => toRecord(row, paths, purchases));
     const last = items.at(-1);
     return {
       items,
@@ -192,7 +232,7 @@ async function listEquipmentSorted(
   }
 ): Promise<ListPage<EquipmentRecord>> {
   const { workspaceId, sortBy, limit } = input;
-  const { records, totalCount } = await readWorkspace(workspaceId, async (db) => {
+  return readWorkspace(workspaceId, async (db) => {
     const locations = await getStorageLocations(workspaceId, db);
     const rows = await db.equipment.findMany({
       where: { AND: [{ workspaceId }, ...filterClauses(input, locations)] },
@@ -201,24 +241,24 @@ async function listEquipmentSorted(
     });
     const paths = buildStorageLocationPaths(locations);
 
+    // The supplier, the day and the order's number are the record's own also where an order made it; what it
+    // cost is worked out for the page that is shown.
+    const sorted = sortInnerListRows(
+      rows.map((row) => ({ row, record: toRecord(row, paths) })),
+      [{ id: sortBy, sortBy: ({ record }: { record: EquipmentRecord }) => SORT_VALUES[sortBy](record) }],
+      [{ id: sortBy, desc: input.sortDir === "desc" }]
+    );
+    const end = (decodeListCursor<OffsetCursor>(input.cursor)?.offset ?? 0) + limit;
+    const shown = sorted.slice(end - limit, end);
+    const purchases = await readOrderPurchases(db, workspaceId, shown.map(({ row }) => row.id));
+
     return {
-      records: rows.map((row) => toRecord(row, paths)),
-      totalCount: await db.equipment.count({ where: { workspaceId } })
+      items: shown.map(({ row }) => toRecord(row, paths, purchases)),
+      nextCursor: sorted.length > end ? encodeListCursor<OffsetCursor>({ offset: end }) : null,
+      totalCount: await db.equipment.count({ where: { workspaceId } }),
+      filteredCount: rows.length
     };
   });
-  const sorted = sortInnerListRows(
-    records,
-    [{ id: sortBy, sortBy: SORT_VALUES[sortBy] }],
-    [{ id: sortBy, desc: input.sortDir === "desc" }]
-  );
-  const end = (decodeListCursor<OffsetCursor>(input.cursor)?.offset ?? 0) + limit;
-
-  return {
-    items: sorted.slice(end - limit, end),
-    nextCursor: sorted.length > end ? encodeListCursor<OffsetCursor>({ offset: end }) : null,
-    totalCount,
-    filteredCount: records.length
-  };
 }
 
 /** A warranty that ends soon, of equipment that is still here: the one rule of the menu's number and the filter (#894). */
@@ -248,7 +288,8 @@ export async function getEquipmentAtLocation(input: {
       select: equipmentSelect
     });
     const paths = buildStorageLocationPaths(locations);
-    return rows.map((row) => toRecord(row, paths));
+    const purchases = await readOrderPurchases(db, workspaceId, rows.map(({ id }) => id));
+    return rows.map((row) => toRecord(row, paths, purchases));
   });
 }
 
@@ -320,13 +361,31 @@ function filterClauses(
   return clauses;
 }
 
+/**
+ * What an order's windows offer to add pieces to: what works and has no serial number, since one with a number
+ * is a single device. The order itself takes any record that works.
+ */
+export async function getEquipmentToAddTo(workspaceId: string) {
+  return readWorkspace(workspaceId, async (db) => {
+    const locations = await getStorageLocations(workspaceId, db);
+    const rows = await db.equipment.findMany({
+      where: { workspaceId, state: "WORKING", serialNumber: null },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: { id: true, name: true, quantity: true, locationId: true }
+    });
+    const paths = buildStorageLocationPaths(locations);
+    return rows.map(({ locationId, ...row }) => ({ ...row, locationPath: pathOf(paths, locationId) }));
+  });
+}
+
 /** One record as the operations return it. */
 export async function getEquipment(input: { workspaceId: string; id: string }): Promise<EquipmentRecord> {
   return readWorkspace(input.workspaceId, async (db) => {
     const row = await db.equipment.findFirst({ where: input, select: equipmentSelect });
     if (!row) throw new Error("equipment-not-found");
 
-    return toRecord(row, buildStorageLocationPaths(await getStorageLocations(input.workspaceId, db)));
+    const paths = buildStorageLocationPaths(await getStorageLocations(input.workspaceId, db));
+    return toRecord(row, paths, await readOrderPurchases(db, input.workspaceId, [row.id]));
   });
 }
 
@@ -337,6 +396,8 @@ export async function getEquipmentWithHistory(input: { workspaceId: string; id: 
       where: input,
       select: {
         ...equipmentSelect,
+        replaces: replacementSelect,
+        replacedBy: { ...replacementSelect, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         history: {
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           include: { createdByUser: { select: { name: true } } }
@@ -345,7 +406,8 @@ export async function getEquipmentWithHistory(input: { workspaceId: string; id: 
     });
     if (!row) throw new Error("equipment-not-found");
 
-    const { history, ...equipment } = row;
+    const { history, replaces, replacedBy, ...equipment } = row;
+    const purchases = await readOrderPurchases(db, input.workspaceId, [row.id]);
     const paths = buildStorageLocationPaths(await getStorageLocations(input.workspaceId, db));
     const entries = history.map((entry) => ({
       id: entry.id,
@@ -367,7 +429,11 @@ export async function getEquipmentWithHistory(input: { workspaceId: string; id: 
     const dayOf = (entry: (typeof entries)[number]) => entry.happenedOn ?? entry.recordedAt.slice(0, 10);
 
     return {
-      equipment: toRecord(equipment, paths),
+      equipment: toRecord(equipment, paths, purchases),
+      /** What of it came on orders, oldest first. */
+      orders: purchases.get(row.id)?.all ?? [],
+      replaces,
+      replacedBy,
       // Sorting is stable: entries of one day stay in the order they were entered.
       history: entries.sort((a, b) => dayOf(b).localeCompare(dayOf(a)))
     };
@@ -377,7 +443,11 @@ export async function getEquipmentWithHistory(input: { workspaceId: string; id: 
 type PurchaseInput = {
   supplierId?: string | null;
   purchasedOn?: string | null;
-  price?: string | null;
+  /** One of the two; the other follows from the tax rate. */
+  netPrice?: string | null;
+  grossPrice?: string | null;
+  /** Left out for a price that is new: the supplier's default, else the workspace's, else none. */
+  taxRate?: string | null;
   currency?: string | null;
   orderNumber?: string | null;
 };
@@ -399,46 +469,117 @@ export type EquipmentFields = {
 
 type StoredPurchase = Pick<
   EquipmentRow,
-  "supplierId" | "purchasedOn" | "purchasePrice" | "purchaseCurrency" | "purchaseOrderNumber"
+  | "supplierId"
+  | "purchasedOn"
+  | "purchasePrice"
+  | "purchaseNetPrice"
+  | "purchaseGrossPrice"
+  | "purchaseTaxRate"
+  | "purchaseCurrency"
+  | "purchaseOrderNumber"
 >;
 
+const NO_PRICE = { purchasePrice: null, purchaseNetPrice: null, purchaseGrossPrice: null, purchaseTaxRate: null };
 const NO_PURCHASE: StoredPurchase = {
   supplierId: null,
   purchasedOn: null,
-  purchasePrice: null,
+  ...NO_PRICE,
   purchaseCurrency: null,
   purchaseOrderNumber: null
 };
 
-function readPurchase(sent: PurchaseInput | null | undefined, stored: StoredPurchase): StoredPurchase {
+function readPurchase(
+  sent: PurchaseInput | null | undefined,
+  stored: StoredPurchase,
+  defaultTaxRate: Prisma.Decimal | null
+): StoredPurchase {
   if (sent === null) return NO_PURCHASE;
 
-  const { supplierId, purchasedOn, purchasePrice, purchaseCurrency, purchaseOrderNumber } = stored;
-  const purchase = { supplierId, purchasedOn, purchasePrice, purchaseCurrency, purchaseOrderNumber };
+  const purchase = Object.fromEntries(
+    Object.keys(NO_PURCHASE).map((key) => [key, stored[key as keyof StoredPurchase]])
+  ) as StoredPurchase;
   if (!sent) return purchase;
   if (sent.supplierId !== undefined) purchase.supplierId = readText(sent.supplierId) ?? null;
   if (sent.purchasedOn !== undefined) purchase.purchasedOn = toDate(sent.purchasedOn);
   if (sent.orderNumber !== undefined) purchase.purchaseOrderNumber = readLine(sent.orderNumber) ?? null;
   if (sent.currency !== undefined) purchase.purchaseCurrency = sent.currency;
-  if (sent.price !== undefined) {
-    const price = readText(sent.price);
-    purchase.purchasePrice = price ? parseDecimalInput(price, "invalid-purchase-price", 4) : null;
-    if (purchase.purchasePrice?.isNegative()) throw new Error("invalid-purchase-price");
-  }
+  Object.assign(purchase, readPrice(sent, stored, defaultTaxRate));
   if (purchase.purchasePrice && !purchase.purchaseCurrency) throw new Error("purchase-currency-required");
   if (purchase.purchaseCurrency && !purchase.purchasePrice) throw new Error("purchase-price-required");
   return purchase;
 }
 
+/**
+ * The price's columns, where anything of it was sent: net or gross as typed, and the other one worked out with
+ * the tax rate, as on an order (ADR 0015). A new tax rate alone keeps the one that was typed.
+ */
+function readPrice(
+  sent: PurchaseInput,
+  stored: StoredPurchase,
+  defaultTaxRate: Prisma.Decimal | null
+): Partial<StoredPurchase> {
+  const { netPrice, grossPrice } = sent;
+  if (netPrice === undefined && grossPrice === undefined && sent.taxRate === undefined) return {};
+  const [net, gross] = [readText(netPrice), readText(grossPrice)];
+  if (net && gross) throw new Error("invalid-net-and-gross-amounts");
+
+  let typed: { basis: "net" | "gross"; amount: Prisma.Decimal };
+  if (net || gross) {
+    const amount = parseDecimalInput((net || gross)!, "invalid-purchase-price", UNIT_AMOUNT_DECIMALS);
+    if (amount.isNegative()) throw new Error("invalid-purchase-price");
+    typed = { basis: gross ? "gross" : "net", amount };
+  } else if (netPrice !== undefined || grossPrice !== undefined) {
+    return NO_PRICE;
+  } else if (stored.purchasePrice && stored.purchaseNetPrice && stored.purchaseGrossPrice) {
+    typed = {
+      basis: stored.purchasePrice.equals(stored.purchaseNetPrice) ? "net" : "gross",
+      amount: stored.purchasePrice
+    };
+  } else {
+    throw new Error("purchase-price-required");
+  }
+
+  const taxRate =
+    sent.taxRate === undefined ? (stored.purchaseTaxRate ?? defaultTaxRate) : sent.taxRate ? parseTaxRate(sent.taxRate) : null;
+  const factor = taxFactor(taxRate ?? new Prisma.Decimal(0));
+  const { basis, amount } = typed;
+  return {
+    purchasePrice: amount,
+    purchaseNetPrice: basis === "net" ? amount : amount.div(factor).toDecimalPlaces(UNIT_AMOUNT_DECIMALS),
+    purchaseGrossPrice: basis === "gross" ? amount : amount.mul(factor).toDecimalPlaces(UNIT_AMOUNT_DECIMALS),
+    purchaseTaxRate: taxRate
+  };
+}
+
+/** The tax rate of a price for which none is given: the supplier's default, else the workspace's (ADR 0015). */
+async function getDefaultTaxRate(workspaceId: string, sent: EquipmentFields, stored: StoredPurchase) {
+  if (!sent.purchase?.netPrice && !sent.purchase?.grossPrice) return null;
+  const db = workspaceDb(workspaceId);
+  const supplierId = sent.purchase.supplierId === undefined ? stored.supplierId : readText(sent.purchase.supplierId);
+  const supplier = supplierId
+    ? await db.organization.findFirst({ where: { id: supplierId, workspaceId }, select: { defaultTaxRate: true } })
+    : null;
+  if (supplier?.defaultTaxRate) return supplier.defaultTaxRate;
+  const workspace = await db.workspace.findUniqueOrThrow({
+    where: { id: workspaceId },
+    select: { defaultTaxRate: true }
+  });
+  return workspace.defaultTaxRate;
+}
+
 /** The fields without a history, as they are to be stored beside `stored`; the manufacturer is by its name. */
-function readDetails(sent: EquipmentFields & { name?: string }, stored: StoredPurchase) {
+function readDetails(
+  sent: EquipmentFields & { name?: string },
+  stored: StoredPurchase,
+  defaultTaxRate: Prisma.Decimal | null
+) {
   const name = readLine(sent.name);
   if (name === null) throw new Error("equipment-name-required");
   const manualLink = readText(sent.manualUrl);
   const manualUrl = manualLink ? readWebLink(manualLink) : manualLink;
   if (manualLink && !manualUrl) throw new Error("invalid-manual-url");
 
-  const purchase = readPurchase(sent.purchase, stored);
+  const purchase = readPurchase(sent.purchase, stored, defaultTaxRate);
 
   return {
     name,
@@ -497,7 +638,7 @@ export async function createEquipment(
   input: EquipmentFields & { workspaceId: string; userId: string; name: string }
 ): Promise<{ id: string }> {
   const { workspaceId } = input;
-  const details = readDetails(input, NO_PURCHASE);
+  const details = readDetails(input, NO_PURCHASE, await getDefaultTaxRate(workspaceId, input, NO_PURCHASE));
   const locationId = readText(input.locationId) ?? null;
   const quantity = input.quantity ?? 1;
   const manufacturerId = await findManufacturer(workspaceId, input.manufacturerName);
@@ -552,12 +693,13 @@ export async function updateEquipment(
   const { workspaceId, id } = input;
   const note = readText(input.changeNote) ?? null;
   // Checked before the manufacturer may be created, so that a change that is refused leaves nothing behind.
-  await assertUpdatable(input);
+  const { defaultTaxRate } = await assertUpdatable(input);
   const manufacturerId = await findManufacturer(workspaceId, input.manufacturerName);
 
   await workspaceDb(workspaceId).$transaction(async (tx) => {
     const current = await lockEquipment(tx, input);
-    const details = readDetails(input, current);
+    const details = readDetails(input, current, defaultTaxRate);
+    if (input.purchase !== undefined) await assertOwnPurchase(tx, input);
     const locationId = readText(input.locationId) ?? (input.locationId === undefined ? current.locationId : null);
     const quantity = input.quantity ?? current.quantity;
     const moves = locationId !== current.locationId;
@@ -573,7 +715,16 @@ export async function updateEquipment(
       supplierId: details.supplierId === current.supplierId ? null : details.supplierId
     });
 
-    await tx.equipment.update({ where: { id }, data: { ...details, manufacturerId, quantity, locationId } });
+    await tx.equipment.update({
+      where: { id },
+      data: {
+        ...details,
+        manufacturerId,
+        quantity,
+        locationId,
+        ...(counts && { changeCount: { increment: 1 } })
+      }
+    });
     if (moves || counts) {
       await tx.equipmentHistoryEntry.create({
         data: {
@@ -596,7 +747,22 @@ async function assertUpdatable(input: EquipmentFields & { workspaceId: string; i
     select: equipmentSelect
   });
   if (!stored) throw new Error("equipment-not-found");
-  readDetails(input, stored);
+  const defaultTaxRate = await getDefaultTaxRate(workspaceId, input, stored);
+  readDetails(input, stored, defaultTaxRate);
+  if (input.purchase !== undefined) await assertOwnPurchase(workspaceDb(workspaceId), input);
+  return { defaultTaxRate };
+}
+
+/** A record that an order made has the order's purchase, and none is typed for it (#895). */
+async function assertOwnPurchase(
+  db: Pick<Prisma.TransactionClient, "purchaseOrderEquipment">,
+  { workspaceId, id }: { workspaceId: string; id: string }
+) {
+  const made = await db.purchaseOrderEquipment.findFirst({
+    where: { workspaceId, equipmentId: id, equipmentBefore: { equals: Prisma.DbNull } },
+    select: { id: true }
+  });
+  if (made) throw new Error("purchase-from-order");
 }
 
 const HALF_DAY_MS = 12 * 60 * 60 * 1000;
@@ -641,7 +807,7 @@ export async function changeEquipmentState(input: {
     const lent = { lentTo, lentUntil: lentUntilDate };
     await tx.equipment.update({
       where: { id },
-      data: { state, ...lent, ...(leaves && { locationId: null }) }
+      data: { state, ...lent, ...(leaves && { locationId: null }), changeCount: { increment: 1 } }
     });
     await tx.equipmentHistoryEntry.create({
       data: {
@@ -660,6 +826,12 @@ export async function changeEquipmentState(input: {
 }
 
 export async function deleteEquipment({ workspaceId, id }: { workspaceId: string; id: string }): Promise<void> {
-  const { count } = await workspaceDb(workspaceId).equipment.deleteMany({ where: { id, workspaceId } });
-  if (count === 0) throw new Error("equipment-not-found");
+  await workspaceDb(workspaceId).$transaction(async (tx) => {
+    await lockEquipment(tx, { workspaceId, id });
+    // Its order would say that pieces are in a record that is not there (#895).
+    if (await tx.purchaseOrderEquipment.findFirst({ where: { workspaceId, equipmentId: id }, select: { id: true } })) {
+      throw new Error("equipment-from-order");
+    }
+    await tx.equipment.delete({ where: { id } });
+  });
 }

@@ -455,6 +455,8 @@ type ReceiveRow = {
   quantity: string;
   gone: string;
   locationId: string | null;
+  records: "EACH" | "ONE" | null;
+  addsTo: string | null;
   selected: boolean;
 };
 type ReceiveOrderItem = {
@@ -468,6 +470,9 @@ type ReceiveOrderItem = {
   receivedQuantity: string;
   outstandingQuantity: string;
   partDefaultLocationId: string | null;
+  isEquipment?: boolean;
+  equipmentId?: string | null;
+  equipmentName?: string | null;
 };
 type ReceiveLocation = { id: string; path: string; isAssignable: boolean; isArchived: boolean };
 type PurchaseOrderReceive = {
@@ -575,6 +580,26 @@ describe("MCP App purchase order receiving view (#356)", () => {
     assert.deepEqual(plain([row.received, row.open, row.quantity]), ["10", "2", "2"]);
     assert.equal(view.isOverDelivery({ ...row, quantity: "2" }), false);
     assert.equal(view.isOverDelivery({ ...row, quantity: "3" }), true);
+  });
+
+  test("equipment goes to a location, as a record for each piece or as one; more of a record does not (#895)", () => {
+    const bought = { partId: null, partCatalogNumber: null, manufacturerName: null, isEquipment: true };
+    const items = [
+      item("f", { ...bought, description: "Scope", outstandingQuantity: "2" }),
+      item("g", { ...bought, description: "Probes", equipmentId: "equipment-1", equipmentName: "Probe" })
+    ];
+    const [device, more] = view.openRows({ items }, { choices: [drawer], defaultLocationId: "drawer" });
+    const send = (row: ReceiveRow) => {
+      const request = view.receiveArguments({ orderId: "order", row });
+      return request.ok && plain(request.arguments.items);
+    };
+
+    assert.deepEqual(plain([device.locationId, device.records, more.locationId, more.addsTo]), ["drawer", "EACH", null, "Probe"]);
+    assert.deepEqual(send(device), [{ itemId: "f", quantity: "2", locationId: "drawer" }]);
+    assert.deepEqual(send({ ...device, records: "ONE" }), [
+      { itemId: "f", quantity: "2", locationId: "drawer", equipment: { records: "ONE" } }
+    ]);
+    assert.deepEqual(send(more), [{ itemId: "g", quantity: "10", locationId: null }]);
   });
 
   test("a receipt sends exactly the line, quantity and location shown", () => {
