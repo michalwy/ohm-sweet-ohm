@@ -74,6 +74,8 @@ export const designParameterSchema = z.object({
   allowedValues: z.array(z.string()).describe("Empty: no list.")
 });
 
+export const designParametersSchema = z.array(designParameterSchema);
+
 export const designOutputPartSchema = z.object({
   id: z.string().describe("The output part's id."),
   catalogNumber: z.string().describe("The output part's (the design's)."),
@@ -100,7 +102,7 @@ export const designVariantSchema = z.object({
 
 export const designSchema = z.object({
   ...designSummaryShape,
-  parameters: z.array(designParameterSchema).describe("What it is built with."),
+  parameters: designParametersSchema.describe("What it is built with."),
   variants: z.array(designVariantSchema).describe("The values it has a part for, each with its own stock."),
   revisions: z.array(designRevisionSchema).describe("The design's revisions, oldest first.")
 });
@@ -348,12 +350,12 @@ export const createDesignOperation = defineOperation({
 export const updateDesignOperation = defineOperation({
   name: "update_design",
   description:
-    "Change a design's name, description or parameters. Only the fields sent change; send description null to clear it. Answers the design.",
+    "Change a design's name, description or parameters. Only the fields sent change. Answers the design.",
   permission: "designs:write",
   input: z.object({
     designId: designIdSchema,
-    name: z.string().min(1).optional().describe("The new name."),
-    description: z.string().nullable().optional().describe("The new description; null clears it."),
+    name: z.string().min(1).optional().describe("Name."),
+    description: z.string().nullable().optional().describe("null clears it."),
     parameters: z
       .array(z.object({ id: z.string().optional().describe("To change its symbol."), ...parameterInputShape }))
       .optional()
@@ -390,7 +392,7 @@ export const addDesignRevisionOperation = defineOperation({
 
 export const updateDesignRevisionOperation = defineOperation({
   name: "update_design_revision",
-  description: "Change a design revision's notes; send null to clear them. Answers the revision.",
+  description: "Change a design revision's notes. Answers the revision.",
   permission: "designs:write",
   input: z.object({ revisionId: revisionIdSchema, notes: notesSchema.optional() }),
   output: designRevisionSchema

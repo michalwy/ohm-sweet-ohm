@@ -11,6 +11,7 @@ import {
 import {
   bomLineItemSchema,
   designOutputPartSchema,
+  designParametersSchema,
   designRevisionSchema,
   designSchema
 } from "@/server/designs/designOperations";
@@ -23,14 +24,15 @@ import {
   myFeedbackSchema
 } from "@/server/feedback/feedbackOperations";
 import { supplierSourceAttributeSchema } from "@/server/integrations/supplierOperations";
-import { inventoryEntrySchema } from "@/server/inventory/inventoryOperations";
+import { inventoryEntrySchema, stockValuePartsSchema } from "@/server/inventory/inventoryOperations";
 import { locationSchema } from "@/server/inventory/locationOperations";
 import { invitationSchema, memberSchema } from "@/server/members/memberOperations";
 import { organizationSchema } from "@/server/organizations/organizationOperations";
 import {
   attributeSchema,
   choiceOptionSchema,
-  effectiveAttributesOutput
+  effectiveAttributesOutput,
+  effectiveDefaultValueObjectSchema
 } from "@/server/parts/attributeOperations";
 import { partCategorySchema } from "@/server/parts/categoryOperations";
 import { partSchema } from "@/server/parts/partOperations";
@@ -47,6 +49,7 @@ import { unitSchema } from "@/server/units/unitOperations";
 import {
   actorWorkspaceSummarySchema,
   displayPreferencesSchema,
+  permissionKeysSchema,
   userWorkspaceSchema,
   workspaceDetailsSchema
 } from "@/server/workspaces/workspaceOperations";
@@ -59,8 +62,8 @@ import {
  * the `tools/list` answer. A tool's schema must stand alone: MCP lets a schema `$ref` only its own
  * `$defs`, and forbids a client to fetch a `$ref` that points elsewhere (revision 2026-07-28,
  * "`$ref` Resolution"). So a shape listed here is written in full in the output schema of the
- * tool that names it, `describedBy`; any other tool's output schema has, in its place, a schema of
- * the same type whose description points to that tool. What a tool returns does not change: the service still
+ * tool that names it, `describedBy`, at the one place `at` says; any other place, in any tool's output
+ * schema, has a schema of the same type whose description points there (#892). What a tool returns does not change: the service still
  * checks its result against the full zod schema (`executeOperation`), and REST's OpenAPI document
  * is untouched.
  *
@@ -235,7 +238,23 @@ export const sharedShapes: readonly SharedShape[] = [
     describedBy: "admin_delete_user_data",
     at: "deletedWorkspaces[]",
     schema: workspaceRefSchema
-  }
+  },
+  // #892: to make room for the tools of workshop equipment. The value parts and the default value are
+  // written out twice by one tool only.
+  { noun: "The permission keys", describedBy: "whoami", at: "permissions", schema: permissionKeysSchema },
+  {
+    noun: "A default value",
+    describedBy: "get_category_attributes",
+    at: "attributes[].defaultValue",
+    schema: effectiveDefaultValueObjectSchema
+  },
+  {
+    noun: "The parts of a stock value",
+    describedBy: "get_stock_value_report",
+    at: "categories[].parts",
+    schema: stockValuePartsSchema
+  },
+  { noun: "A design's parameters", describedBy: "get_design", at: "parameters", schema: designParametersSchema }
 ];
 
 type JsonObject = Record<string, unknown>;
@@ -283,9 +302,29 @@ function escapePointer(segment: string) {
   return segment.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
+/** A JSON Pointer into an output schema as a path in the result, the way `at` is written. */
+function resultPath(pointer: string) {
+  const segments = pointer.split("/").slice(1);
+  let path = "";
+
+  for (let index = 0; index < segments.length; index += 1) {
+    if (segments[index] === "properties") {
+      index += 1;
+      path += `${path && "."}${segments[index]}`;
+    } else if (segments[index] === "items") {
+      path += "[]";
+    } else {
+      // `anyOf/<n>`: a branch of a nullable, at the same place.
+      index += 1;
+    }
+  }
+
+  return path;
+}
+
 /**
- * A tool's output schema with every shared shape that another tool describes replaced by a
- * reference to that tool, and where each one was. The schema passed in is not changed.
+ * A tool's output schema with every shared shape replaced by a reference to where it is described,
+ * except at that place itself, and where each one was. The schema passed in is not changed.
  */
 export function compactOutputSchema(
   toolName: string,
@@ -305,7 +344,7 @@ export function compactOutputSchema(
 
     const shape = shapes.get(shapeKey(node));
 
-    if (shape && shape.describedBy !== toolName) {
+    if (shape && !(shape.describedBy === toolName && resultPath(pointer) === (shape.at ?? ""))) {
       references.push({ pointer, shape });
 
       return {

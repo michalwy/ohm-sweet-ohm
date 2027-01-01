@@ -9,7 +9,8 @@ import { describe, test } from "node:test";
  * The administrator's list (every tool) was 512,214 characters for 135 tools on 2026-12-16, 71% of
  * it output schemas, because every tool that returns a build or a purchase order wrote the whole
  * shape out again. Such shapes are now described by one tool and referred to by the others
- * (`src/server/mcp/sharedShapes.ts`), which brought it to 281,710 characters.
+ * (`src/server/mcp/sharedShapes.ts`), which brought it to 281,710 characters. It had grown to 299,863
+ * for 180 tools when #892 took out what it still said twice, which brought it to about 278,000.
  *
  * The list measured is the recorded wire answer (`tests/integration/records/`), which
  * `mcp-wire-record.test.ts` keeps equal to what the server answers: the member's tools and the

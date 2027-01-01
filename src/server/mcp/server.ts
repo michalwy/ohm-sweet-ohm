@@ -69,6 +69,7 @@ import {
 } from "@/server/mcp/listPageSize";
 import { withoutNameEchoes } from "@/server/mcp/nameEchoes";
 import { withNullableTypes } from "@/server/mcp/nullableTypes";
+import { REQUIRED_FIELDS_INSTRUCTION, withoutCompleteRequired } from "@/server/mcp/requiredFields";
 import { compactOutputSchema } from "@/server/mcp/sharedShapes";
 import {
   MCP_APP_MIME_TYPE,
@@ -140,7 +141,7 @@ const largeCalls = createConcurrencyGate(MCP_LARGE_CALLS_AT_ONCE);
 const SERVER_INFO = { name: "ohm-sweet-ohm", title: "OhmSweetOhm" };
 
 const INSTRUCTIONS =
-  "OhmSweetOhm manages a home electronics workshop: parts, stock in storage locations, suppliers, purchase orders, designs and builds. You act as the connection's user, in the workspaces the connection reaches; every call acts in exactly one of them. Call whoami to see which workspaces, and which permissions you hold in each. When the connection reaches several, name one in each call's workspace argument (its slug or id). A tool needing a permission you lack returns a permission-denied error.";
+  `OhmSweetOhm manages a home electronics workshop: parts, stock in storage locations, suppliers, purchase orders, designs and builds. You act as the connection's user, in the workspaces the connection reaches; every call acts in exactly one of them. Call whoami to see which workspaces, and which permissions you hold in each. When the connection reaches several, name one in each call's workspace argument (its slug or id). A tool needing a permission you lack returns a permission-denied error. ${REQUIRED_FIELDS_INSTRUCTION}`;
 
 export async function handleMcpRequest(
   request: Request,
@@ -565,7 +566,9 @@ function buildToolDescription(tool: McpTool): Tool {
       tool.implementation.actsIn === "workspace" ? withWorkspaceArgument(inputSchema) : inputSchema
     ) as Tool["inputSchema"],
     outputSchema: withShortText(
-      withoutClosedObjects(compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema)
+      withoutCompleteRequired(
+        withoutClosedObjects(compactOutputSchema(operation.name, withoutDialect(schemas.output)).schema)
+      )
     ) as Tool["outputSchema"],
     annotations: toAnnotations(tool.behavior),
     ...(tool.view ? { _meta: viewToolMeta(getMcpAppView(tool.view)) } : {})

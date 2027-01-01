@@ -34,7 +34,7 @@ export const actorWorkspaceSummarySchema = z.object({
   slug: z.string().describe("As in its URL /w/<slug>.")
 });
 
-const permissionKeysSchema = z.array(z.enum(API_TOKEN_PERMISSION_KEYS));
+export const permissionKeysSchema = z.array(z.enum(API_TOKEN_PERMISSION_KEYS));
 
 export const whoamiOperation = defineOperation({
   name: "whoami",
@@ -107,7 +107,7 @@ export const getWorkspaceOperation = defineOperation({
 const workspaceIdInput = z
   .string()
   .min(1)
-  .describe("The workspace's id, as list_workspaces returns it.");
+  .describe("From list_workspaces.");
 
 export const userWorkspaceSchema = z.object({
   id: z.string(),

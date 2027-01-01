@@ -27,9 +27,7 @@ const entryTypeSchema = z
     "RECEIPT: arrives at toLocationId. ISSUE: leaves fromLocationId. TRANSFER: from fromLocationId to toLocationId. ADJUSTMENT: a correction at toLocationId; a negative quantity lowers the stock."
   );
 
-const adjustmentReasonSchema = z
-  .enum(INVENTORY_ADJUSTMENT_REASONS)
-  .describe("Why an adjustment changed the stock.");
+const adjustmentReasonSchema = z.enum(INVENTORY_ADJUSTMENT_REASONS);
 
 const conditionSchema = z.enum(STOCK_CONDITIONS);
 
@@ -146,7 +144,7 @@ export const createInventoryEntryOperation = defineOperation({
 export const listInventoryEntriesOperation = defineOperation({
   name: "list_inventory_entries",
   description:
-    "A part's stock movement history by occurredAt, newest first unless sortDir is \"asc\", one page at a time; adjustmentReason lists only the adjustments made for that reason.",
+    "A part's stock movement history by occurredAt, one page at a time.",
   permission: "inventory:read",
   input: z.object({
     ...listPageInputShape,
@@ -195,7 +193,7 @@ export const getPartStockBalancesOperation = defineOperation({
 export const getLocationStockOperation = defineOperation({
   name: "get_location_stock",
   description:
-    "Which parts are stored at a location — and, with includeSublocations, anywhere below it — one row per part and location with non-zero stock. Archived locations keep showing their stock.",
+    "Which parts are stored at a location, one row per part and location with non-zero stock. Archived locations keep showing their stock.",
   permission: "inventory:read",
   input: z.object({
     id: z.string().min(1).describe("The location's id."),
@@ -233,11 +231,12 @@ const stockValuePartSchema = z.object({
   value: z.string().describe("quantity × unitCost, 2 decimals.")
 });
 
+export const stockValuePartsSchema = z.array(stockValuePartSchema);
+
 const stockValueGroupShape = {
   value: z.string().describe("The group's value, 2 decimals."),
   partCount: z.number().int().describe("Costed parts in the value."),
-  parts: z
-    .array(stockValuePartSchema)
+  parts: stockValuePartsSchema
     .optional()
     .describe("Its parts, highest value first; only with includeParts.")
 };

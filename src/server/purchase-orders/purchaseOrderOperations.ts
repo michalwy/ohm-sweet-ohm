@@ -400,7 +400,7 @@ export const createPurchaseOrderOperation = defineOperation({
 export const updatePurchaseOrderOperation = defineOperation({
   name: "update_purchase_order",
   description:
-    "Change a purchase order. Only the fields sent change; null clears a field. The currency is fixed. orderedAt can change only on an ordered order, and re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber, platform, parcels and pricesChecked can be sent (else order-locked-after-receipt); a received or closed order takes the same but pricesChecked (else order-already-received, order-closed), a cancelled one nothing.",
+    "Change a purchase order. Only the fields sent change; null clears a field. The currency is fixed. orderedAt re-converts its prices at that day's exchange rate. After a receipt (lockedAfterReceipt) only notes, supplierOrderNumber, platform, parcels and pricesChecked can be sent (else order-locked-after-receipt); a received or closed order takes the same but pricesChecked (else order-already-received, order-closed), a cancelled one nothing.",
   permission: "purchase-orders:write",
   input: z.object({
     orderId: orderIdSchema,

@@ -4,7 +4,7 @@ import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchem
 import { linkedRecord } from "@/server/api/recordLinks";
 import { defineOperation } from "@/server/api/operations";
 import {
-  designParameterSchema,
+  designParametersSchema,
   parameterValuesSchema,
   shownParameterValuesSchema
 } from "@/server/designs/designOperations";
@@ -215,7 +215,7 @@ export const buildSchema = linkedRecord("build", z.object({
   completedAt: z.iso.datetime().nullable().describe("When the build completed; null before."),
   cancelledAt: z.iso.datetime().nullable().describe("When the build was cancelled; null unless cancelled."),
   createdAt: z.iso.datetime(),
-  view: buildViewSchema,
+  view: buildViewSchema.describe("As asked for."),
   lines: z
     .array(buildLineSchema)
     .describe("One page of the build's lines, frozen from the revision's BOM."),
@@ -288,7 +288,7 @@ export const listBuildsOperation = defineOperation({
 export const getBuildOperation = defineOperation({
   name: "get_build",
   description:
-    "One build, by id, with one page of its lines (view compact unless asked; full for the lines' assignments and candidates), each unit's progress and, while allocating, warnings for entries start_build would refuse. Tools that change a build answer its compact first page.",
+    "One build, by id, with one page of its lines (view compact unless asked), each unit's progress and, while allocating, warnings for entries start_build would refuse. Tools that change a build answer its compact first page.",
   permission: "builds:read",
   input: z.object({
     buildId: buildIdSchema,
@@ -316,7 +316,7 @@ export const getBuildCreateOptionsOperation = defineOperation({
             .string()
             .nullable()
             .describe("The output part's; the UI preselects it as the output location."),
-          parameters: z.array(designParameterSchema).describe("What parameterValues takes."),
+          parameters: designParametersSchema.describe("What parameterValues takes."),
           revisions: z
             .array(
               z.object({
