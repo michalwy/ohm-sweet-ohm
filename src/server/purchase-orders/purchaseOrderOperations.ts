@@ -701,7 +701,12 @@ export const addReceivedItemToEquipmentOperation = defineOperation({
     orderId: orderIdSchema,
     itemId: itemIdSchema,
     ...equipmentRecordsShape,
-    locationId: z.string().nullish().describe("Where new records are; not for EXISTING."),
+    locationId: z
+      .string()
+      .nullish()
+      .describe(
+        "Where new records are kept. Required for EACH and ONE, also when records is left out and that means EACH; not for EXISTING."
+      ),
     timeZone: z.string().max(64).nullish().describe("Your IANA time zone, for the deliveries' days. UTC if left out.")
   }),
   output: purchaseOrderSchema

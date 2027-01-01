@@ -813,6 +813,7 @@ describe("MCP elicitation (#357)", () => {
 
         assert.equal(asked.length, 0);
         assert.equal(errorCode(result), "invalid-entry-shape");
+        assert.match(JSON.stringify(result), /items\.0\.locationId/);
         assert.equal(await prisma.inventoryEntry.count({ where: { partId: part.id } }), 0);
 
         await client.close();

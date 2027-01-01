@@ -205,6 +205,8 @@ export type EquipmentPlan = {
   pieces: Pieces[];
   /** The locations it needs, null for one that was not given. */
   locationIds: Array<string | null>;
+  /** The items that need a location and were given none. */
+  unplacedItemIds: string[];
 };
 
 /**
@@ -221,7 +223,7 @@ export async function planReceivedEquipment(
   }
 ): Promise<EquipmentPlan> {
   const { workspaceId } = input;
-  const plan: EquipmentPlan = { created: [], joined: [], history: [], pieces: [], locationIds: [] };
+  const plan: EquipmentPlan = { created: [], joined: [], history: [], pieces: [], locationIds: [], unplacedItemIds: [] };
   const sources = await readReplacedRecords(tx, input);
   const chosen = new Map(
     input.items.map(({ item, input: { records, equipmentId } }) => {
@@ -331,7 +333,10 @@ export async function planReceivedEquipment(
 
     if (serialNumbers.slice(newRecords).some(Boolean)) throw new Error("invalid-serial-numbers");
     if (hasWarranty && newRecords === 0) throw new Error("invalid-warranty");
-    if (needsLocation) plan.locationIds.push(received.locationId);
+    if (needsLocation) {
+      plan.locationIds.push(received.locationId);
+      if (!received.locationId) plan.unplacedItemIds.push(item.id);
+    }
   }
   if ([...joined].some(({ quantity }) => quantity > MAX_QUANTITY)) throw new Error("invalid-quantity");
   plan.joined = [...joined];

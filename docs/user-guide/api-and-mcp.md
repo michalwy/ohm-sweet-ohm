@@ -578,7 +578,11 @@ count as stock. In the app they have [a page of their own](equipment.md).
   (`equipment-from-order`). Undoing a receipt or a return is refused once the state or quantity of its records
   changed (`receipt-equipment-changed`, `return-equipment-changed`, which name the record in `details`).
 - **From an older order**: `POST /purchase-orders/{orderId}/items/{itemId}/equipment` makes records of a free-text item that was
-  already received, with the same fields (`records`, `equipmentId`, `serialNumbers`, the warranty) and a `locationId` for new ones. All received
+  already received, with the same fields (`records`, `equipmentId`, `serialNumbers`, the warranty). `locationId`, the storage
+  location where the new records are kept, is required for `EACH` and `ONE`, also when you leave `records` out and that means
+  `EACH`; adding to a record (`EXISTING`) needs none. A free-text line was received without a location, so there is none to take over.
+  The same holds on receiving: a part and a new equipment record need the item's `locationId`. Without it the call is refused with
+  `invalid-entry-shape`, whose `issues` name the field, and nothing is saved. All received
   pieces that have no record and were not returned get one (`no-pieces-without-record` when there are none). `DELETE` takes it
   back, unless a record changed since (`added-equipment-changed`) or more was received as equipment (`equipment-received-since`).
 - Both ways need the right to purchase orders only.
