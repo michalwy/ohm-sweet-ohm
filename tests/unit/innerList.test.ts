@@ -5,7 +5,8 @@ import { createElement } from "react";
 import { renderDetailTab } from "./renderDetailTab";
 
 import { InnerList, InnerListTable, type InnerListColumn, type InnerListSettings } from "@/app/inner-list";
-import { getInnerListLayout, sortableNumber, sortInnerListRows } from "@/app/inner-list-layout";
+import { getInnerListLayout, keepInnerListOrder, sortableNumber, sortInnerListRows } from "@/app/inner-list-layout";
+import { LineEditRow, LineEditSection, type LineColumn } from "@/app/line-edit-table";
 import { readListConfiguration, type StoredListConfiguration } from "@/app/list-table-config";
 
 type Row = { id: string; name: string; quantity: string | null; place: string };
@@ -49,6 +50,17 @@ describe("the rows of an inner list (#30)", () => {
     assert.equal(ids(sortInnerListRows(rows, byPlace, [{ id: "place", desc: true }])), "123");
     assert.equal(sortedBy("place", false), "123");
     assert.equal(sortedBy("gone", false), "123");
+  });
+});
+
+describe("the rows of a list that is typed in", () => {
+  const order = (changed: Row[]) => ids(keepInnerListOrder(changed, ["3", "1", "2"], ({ id }) => id));
+
+  test("keep the order they were sorted in, whatever is typed, and what is added stands last", () => {
+    assert.equal(order(rows), "312");
+    assert.equal(order(rows.map((row) => ({ ...row, name: `${9 - Number(row.id)}` }))), "312");
+    assert.equal(order([{ ...rows[0]!, id: "5" }, ...rows, { ...rows[0]!, id: "4" }]), "31254");
+    assert.equal(order(rows.slice(0, 2)), "12");
   });
 });
 
@@ -152,5 +164,67 @@ describe("an inner list", () => {
     );
     assert.deepEqual(texts(html, "th"), ["Name", "Place", ""]);
     assert.deepEqual(texts(html, "td").filter(Boolean), ["R10", "Shelf", "R2", "Drawer", "R1", "Drawer"]);
+  });
+
+  test("shows what a dialog is there for, whatever was hidden, and does not offer to hide it", () => {
+    const html = renderDetailTab(
+      createElement(InnerListTable<Row>, {
+        ...list,
+        isTypedIn: true,
+        columns: columns.map((column) => ({ ...column, isAlwaysShown: true })),
+        settings: settings({ columnVisibility: { quantity: false }, sorting: [{ id: "name", desc: false }] })
+      })
+    );
+    assert.deepEqual(texts(html, "th"), ["Name▲", "Quantity", "Place", ""]);
+    assert.deepEqual(texts(html, "td").filter(Boolean), ["R1", "10", "Drawer", "R2", "none", "Drawer", "R10", "2", "Shelf"]);
+    assert.doesNotMatch(html, /Configure list/);
+  });
+});
+
+describe("the lines of an edit dialog", () => {
+  type Line = { key: string; name: string };
+  const lineColumns: LineColumn<Line>[] = [
+    { id: "name", label: "Name", isAlwaysShown: true, grows: true, sortBy: (line) => line.name },
+    { id: "extra", label: "Extra" },
+    { id: "hidden", label: "Hidden", defaultVisible: false }
+  ];
+  const nothing = () => {};
+  const html = renderDetailTab(
+    createElement(LineEditSection<Line>, {
+      title: "Lines",
+      listKey: "test-lines",
+      columns: lineColumns,
+      emptyText: "None",
+      lines: [
+        { key: "a", name: "First" },
+        { key: "b", name: "Second" }
+      ],
+      renderLine: ({ key, name }) =>
+        createElement(LineEditRow, {
+          line: key,
+          name,
+          isRemoved: false,
+          reasons: key === "b" ? [{ fields: ["hidden"], text: "Hidden is wrong" }] : [],
+          removeLabel: "Remove",
+          onKeep: nothing,
+          onRemove: nothing,
+          // In another order than the columns, and the second has none of its own.
+          cells: { hidden: createElement("td", null, "secret"), name: createElement("td", null, name) }
+        })
+    })
+  );
+
+  test("have a cell under each heading, in the order of the columns", () => {
+    assert.equal(html.match(/<th /g)?.length, 3);
+    for (const key of ["a", "b"]) {
+      const row = html.split(`data-line="${key}"`)[1]!.split("</tr>")[0]!;
+      assert.equal(row.match(/<td/g)?.length, 3, key);
+      assert.match(row, key === "a" ? /^><td>First<\/td><td><\/td><td/ : /^><td>Second<\/td><td><\/td><td/);
+    }
+    assert.doesNotMatch(html, /secret/);
+  });
+
+  test("say why one was refused also when its column is hidden, over the whole width", () => {
+    assert.match(html, /colSpan="3"[^>]*><p[^>]*>Hidden is wrong</);
   });
 });

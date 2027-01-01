@@ -1,8 +1,8 @@
 "use client";
 
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { getCoreRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type Table } from "@tanstack/react-table";
+import { getCoreRowModel, useReactTable, type ColumnDef, type ColumnSizingState, type SortingState, type Table } from "@tanstack/react-table";
 
 import { MEASURED_QUANTITY_CELL_CLASS } from "@/app/list-column-align";
 import { InnerListColumnsMenu } from "@/app/inner-list-columns-menu";
@@ -10,6 +10,7 @@ import {
   getInnerListLayout,
   INNER_LIST_COLUMN_WIDTH,
   INNER_LIST_END_WIDTH,
+  keepInnerListOrder,
   sortInnerListRows,
   type SortValue
 } from "@/app/inner-list-layout";
@@ -42,6 +43,8 @@ export type InnerListColumnBase = InnerListSetting &
      * which would forget its settings.
      */
     isAbsent?: boolean;
+    /** What a dialog is there to have filled in: it cannot be hidden, and so it is not offered. */
+    isAlwaysShown?: boolean;
   };
 
 export type InnerListColumn<Row> = InnerListColumnBase & {
@@ -101,7 +104,9 @@ export function useInnerListColumns<Column extends InnerListColumnBase>(settings
       columnSizing: settings.columnSizing,
       columnVisibility: {
         ...settings.columnVisibility,
-        ...Object.fromEntries(columns.filter(({ isAbsent }) => isAbsent).map(({ id }) => [id, false]))
+        ...Object.fromEntries(
+          columns.filter(({ isAbsent, isAlwaysShown }) => isAbsent || isAlwaysShown).map(({ id, isAbsent }) => [id, !isAbsent])
+        )
       },
       sorting: settings.sorting
     },
@@ -121,6 +126,33 @@ export function useInnerListColumns<Column extends InnerListColumnBase>(settings
 const withoutWidth = (sizing: ColumnSizingState, id: string): ColumnSizingState =>
   Object.fromEntries(Object.entries(sizing).filter(([columnId]) => columnId !== id));
 
+/**
+ * The rows as they are sorted. Where they are typed in, their order is worked out when the sorting is chosen and
+ * then kept, so that no row moves away under the cursor; one that is added stands last.
+ */
+export function useInnerListRows<Row>({
+  columns,
+  getRowKey,
+  isTypedIn,
+  rows,
+  sorting
+}: {
+  columns: ReadonlyArray<{ id: string; isAbsent?: boolean; sortBy?: (row: Row) => SortValue }>;
+  getRowKey: (row: Row) => string;
+  isTypedIn: boolean;
+  rows: Row[];
+  sorting: SortingState;
+}): Row[] {
+  const [kept, setKept] = useState<{ sorting: SortingState; keys: string[] } | null>(null);
+  // Without a row there was nothing to keep: they may have come only now.
+  const isKept = kept !== null && kept.sorting === sorting && (kept.keys.length > 0 || rows.length === 0);
+  if (isTypedIn && isKept) return sorting.length > 0 ? keepInnerListOrder(rows, kept.keys, getRowKey) : rows;
+
+  const sorted = sortInnerListRows(rows, columns.filter(({ isAbsent }) => !isAbsent), sorting);
+  if (isTypedIn) setKept({ sorting, keys: sorted.map(getRowKey) });
+  return sorted;
+}
+
 /** The heading of such a list with the widths of its columns. It goes straight into a `table-fixed` table. */
 export function InnerListHead<Column extends InnerListColumnBase>({
   className = "",
@@ -132,6 +164,7 @@ export function InnerListHead<Column extends InnerListColumnBase>({
   layout,
   lead,
   settings,
+  stickyClassName = "top-0",
   table
 }: {
   className?: string;
@@ -144,12 +177,14 @@ export function InnerListHead<Column extends InnerListColumnBase>({
   layout: ReturnType<typeof getInnerListLayout>;
   lead?: { heading: ReactNode; width: number };
   settings: InnerListSettings;
+  /** Where the heading stops while the list scrolls. */
+  stickyClassName?: string;
   table: Table<unknown>;
 }) {
   const { isResizingColumn, setIsResizingColumn } = useColumnResizeCursor();
   const { draggedColumnId, onDragEnd, onDropOnto, onStartDrag } = useColumnDragReorder(settings.setColumnOrder);
   const { setColumnSizing } = settings;
-  const offered = columns.filter(({ isAbsent }) => !isAbsent);
+  const offered = columns.filter(({ isAbsent, isAlwaysShown }) => !isAbsent && !isAlwaysShown);
   const definitions = columns.map((column) => ({ ...column, sortable: isSortable(column) }));
 
   function resetWidth(id: string) {
@@ -181,7 +216,7 @@ export function InnerListHead<Column extends InnerListColumnBase>({
         {layout.hasFiller ? <col /> : null}
         <col style={{ width: endWidth }} />
       </colgroup>
-      <thead className={`sticky top-0 z-10 ${isResizingColumn ? "select-none [&_*]:cursor-col-resize" : ""} ${className}`}>
+      <thead className={`sticky z-10 ${stickyClassName} ${isResizingColumn ? "select-none [&_*]:cursor-col-resize" : ""} ${className}`}>
         <tr>
           {lead ? <th className={`px-2 py-2 text-left ${edgeClassName}`}>{lead.heading}</th> : null}
           {table.getFlatHeaders().map((header, index) => (
@@ -204,7 +239,7 @@ export function InnerListHead<Column extends InnerListColumnBase>({
           ))}
           {layout.hasFiller ? <th aria-hidden="true" className="border-b border-[var(--color-border)] p-0" /> : null}
           <th className="sticky right-0 border-b border-[var(--color-border)] px-2 py-1 text-right align-middle">
-            <InnerListColumnsMenu columns={offered} label={label} settings={settings} />
+            {offered.length > 0 ? <InnerListColumnsMenu columns={offered} label={label} settings={settings} /> : null}
           </th>
         </tr>
       </thead>
@@ -227,6 +262,8 @@ type InnerListProps<Row> = {
   flush?: boolean;
   /** Texts of several lines start on one line with what stands beside them. */
   alignTop?: boolean;
+  /** The rows have fields, so they keep the order they were sorted in while somebody types. */
+  isTypedIn?: boolean;
   getRowProps?: (row: Row) => { className?: string; isSelected?: boolean; onClick?: () => void };
   /** A second row under the first, over the whole width, or null. */
   renderDetails?: (row: Row) => { id: string; content: ReactNode } | null;
@@ -251,6 +288,7 @@ export function InnerListTable<Row>({
   flush = false,
   getRowKey,
   getRowProps,
+  isTypedIn = false,
   label,
   lead,
   renderDetails,
@@ -259,6 +297,7 @@ export function InnerListTable<Row>({
   settings
 }: InnerListProps<Row> & { settings: InnerListSettings }) {
   const { table, visibleColumns } = useInnerListColumns(settings, columns);
+  const sortedRows = useInnerListRows({ columns, getRowKey, isTypedIn, rows, sorting: settings.sorting });
   const endWidth = Math.max(end?.width ?? 0, INNER_LIST_END_WIDTH);
   const layout = getInnerListLayout(visibleColumns, settings.columnSizing, endWidth + (lead?.width ?? 0));
   const cellCount = visibleColumns.length + (lead ? 1 : 0) + (layout.hasFiller ? 1 : 0) + 1;
@@ -285,7 +324,7 @@ export function InnerListTable<Row>({
         table={table}
       />
       <tbody className="text-[var(--color-text-secondary)]">
-        {sortInnerListRows(rows, columns.filter(({ isAbsent }) => !isAbsent), settings.sorting).map((row) => {
+        {sortedRows.map((row) => {
           const key = getRowKey(row);
           const instead = renderInstead?.(row) ?? null;
           if (instead !== null) {

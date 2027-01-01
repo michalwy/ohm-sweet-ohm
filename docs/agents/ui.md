@@ -134,8 +134,12 @@
   - What can be done with a row is the `end` column, which stays last beside the button that chooses the columns;
     a box that selects it is the `lead`. A second row under the first is `renderDetails`, a row being edited
     `renderInstead`.
+  - **A list with fields in its rows says `isTypedIn`**: it is sorted when the sorting is chosen and then stands still, so
+    no row moves away under the cursor. What its dialog cannot do without says `isAlwaysShown` and cannot be hidden.
   - Several lists on one page that are set up as one (the matches under each line of a BOM) share
     `useInnerListSettings` and are `InnerListTable`s.
+  - The allocations of a build (`BuildLineList`) have none of this: a line there is several rows of fields that stand on
+    each other. Nor have forms, cards, the printed lists and the tables of the reports.
   - In a test, `withoutListControls` takes the sorting and the column choice out of the markup.
 - **Filters and buttons above a list take one row** with the list's default filters in a window 1440 px wide
   (#800). `ListPageToolbar` puts the count and *Clear filters* over the buttons for this; a filter shown by
@@ -213,8 +217,10 @@ its rules, never a frame of its own**: extend the shared files when one is missi
   `LineOpenCell` says it in short, `LineEditRow`'s `details` holds it. Never a second dialog on top.
   A field in the bar takes `tableBarFieldClassName`, the height of the buttons beside it. Every cell starts at the top with
   the same space over it, so text, fields and the remove button stand on one line whatever hangs under one of them. **The
-  free width of a wide window goes to the texts at both ends of a line** (a share in percent, from `2xl` where a narrower
-  window needs the room), so that numbers stay near the part they belong to (#867).
+  free width of a wide window goes to the texts at both ends of a line** (they are the columns that `grow`), so that
+  numbers stay near the part they belong to (#867).
+  The columns are those of an `InnerList` (#30): a row gives its `cells` by the id of their column and the section shows
+  them as the person set them up. Sorting changes only what is shown, never the order that is saved.
 - **`src/app/use-record-edit.ts`**: `useRecordEdit` is the life of the form: it reads the record, opens the form,
   saves it, places what was refused, and puts the form on the record as it is now after a `changed-meanwhile`. A
   record passes its `RecordRules`; it writes no effect and no mutation of its own.

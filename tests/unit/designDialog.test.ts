@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 
-import { keysAsCopy } from "./renderDetailTab";
+import { keysAsCopy, renderDetailTab } from "./renderDetailTab";
 
 import { DesignDialog, type DesignDialogCopy } from "@/app/design-dialog";
 import type { DesignRecord } from "@/lib/designForm";
@@ -62,7 +61,7 @@ function dialogHtml(attributes?: ParameterAttribute[]) {
     onClose: () => {},
     onSaved: () => {}
   });
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, dialog));
+  return renderDetailTab(dialog, client);
 }
 
 const fieldsOf = (html: string, name: string) =>

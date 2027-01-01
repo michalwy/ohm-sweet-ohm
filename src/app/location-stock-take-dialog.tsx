@@ -16,6 +16,8 @@ import {
   closeDialog,
   openDialog
 } from "@/app/dialog-shell";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
 import { STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import { StockConditionSelect } from "@/app/stock-condition-select";
 import { STOCK_CONDITIONS, type StockCondition } from "@/lib/stockConditions";
@@ -287,6 +289,102 @@ export function LocationStockTakeDialog({
   const inputClassName =
     "w-24 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-right text-sm tabular-nums text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]";
 
+  const countRows = rows ?? [];
+  /** What was counted more or less than recorded; null while there is no number. */
+  const differenceOf = ({ countedQuantity, recordedQuantity }: Row) => {
+    const difference = Number(countedQuantity) - Number(recordedQuantity);
+    return countedQuantity.trim() !== "" && Number.isFinite(difference) ? Number(difference.toFixed(6)) : null;
+  };
+  // With its place in the count, by which it is changed.
+  const columns: InnerListColumn<{ index: number; row: Row }>[] = [
+    {
+      id: "part",
+      label: copy.stockTakePart,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 130,
+      sortBy: ({ row }) => row.catalogNumber,
+      cell: ({ row }) => (
+        <>
+          <span className="font-medium text-[var(--color-text-primary)]">{row.catalogNumber}</span>{" "}
+          <span className="text-xs text-[var(--color-text-muted)]">{row.manufacturerName}</span>
+        </>
+      )
+    },
+    {
+      id: "condition",
+      label: copy.stockTakeCondition,
+      defaultWidth: 140,
+      sortBy: ({ row }) => STOCK_CONDITION_LABELS[row.condition],
+      cell: ({ index, row }) =>
+        row.added ? (
+          <StockConditionSelect
+            ariaLabel={`${copy.stockTakeCondition}: ${row.catalogNumber}`}
+            className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+            conditions={STOCK_CONDITIONS.filter(
+              (condition) =>
+                condition === row.condition || freeConditions(countRows, row.partId).includes(condition)
+            )}
+            onChange={(condition) =>
+              updateRows(
+                countRows.map((other, otherIndex) =>
+                  otherIndex === index && condition ? { ...other, condition } : other
+                )
+              )
+            }
+            value={row.condition}
+          />
+        ) : (
+          STOCK_CONDITION_LABELS[row.condition]
+        )
+    },
+    {
+      id: "recorded",
+      label: copy.stockTakeRecorded,
+      align: "right",
+      defaultWidth: 84,
+      cellClassName: "tabular-nums",
+      sortBy: ({ row }) => sortableNumber(row.recordedQuantity),
+      cell: ({ row }) => row.recordedQuantity
+    },
+    {
+      id: "counted",
+      label: copy.stockTakeCounted,
+      isAlwaysShown: true,
+      align: "right",
+      defaultWidth: 116,
+      sortBy: ({ row }) => sortableNumber(row.countedQuantity),
+      cell: ({ index, row }) => (
+        <input
+          aria-label={`${copy.stockTakeCounted}: ${row.catalogNumber}, ${STOCK_CONDITION_LABELS[row.condition]}`}
+          className={inputClassName}
+          inputMode="decimal"
+          type="text"
+          value={row.countedQuantity}
+          onChange={(event) =>
+            updateRows(
+              countRows.map((other, otherIndex) =>
+                otherIndex === index ? { ...other, countedQuantity: event.target.value } : other
+              )
+            )
+          }
+        />
+      )
+    },
+    {
+      id: "difference",
+      label: copy.stockTakeDifference,
+      align: "right",
+      defaultWidth: 96,
+      cellClassName: "tabular-nums",
+      sortBy: ({ row }) => differenceOf(row),
+      cell: ({ row }) => {
+        const difference = differenceOf(row);
+        return difference ? `${difference > 0 ? "+" : ""}${difference}` : "";
+      }
+    }
+  ];
+
   return (
     <DialogShell
       ref={dialogRef}
@@ -303,75 +401,14 @@ export function LocationStockTakeDialog({
           </p>
         ) : (
           <>
-            <table className="flush-table w-full text-left text-sm">
-              <thead className="text-[var(--color-text-secondary)]">
-                <tr>
-                  <th className="py-1 pr-2 font-semibold">{copy.stockTakePart}</th>
-                  <th className="py-1 pr-2 font-semibold">{copy.stockTakeCondition}</th>
-                  <th className="py-1 pr-2 text-right font-semibold">{copy.stockTakeRecorded}</th>
-                  <th className="py-1 pr-2 text-right font-semibold">{copy.stockTakeCounted}</th>
-                  <th className="py-1 text-right font-semibold">{copy.stockTakeDifference}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, index) => {
-                  const difference = Number(row.countedQuantity) - Number(row.recordedQuantity);
-                  const showDifference = row.countedQuantity.trim() !== "" && Number.isFinite(difference);
-                  return (
-                    <tr key={row.added ? `added:${index}` : rowKey(row)} className="border-t border-[var(--color-border)]">
-                      <td className="py-1.5 pr-2">
-                        <span className="font-medium text-[var(--color-text-primary)]">{row.catalogNumber}</span>{" "}
-                        <span className="text-xs text-[var(--color-text-muted)]">{row.manufacturerName}</span>
-                      </td>
-                      <td className="py-1.5 pr-2 text-[var(--color-text-secondary)]">
-                        {row.added ? (
-                          <StockConditionSelect
-                            ariaLabel={`${copy.stockTakeCondition}: ${row.catalogNumber}`}
-                            className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                            conditions={STOCK_CONDITIONS.filter(
-                              (condition) =>
-                                condition === row.condition || freeConditions(rows, row.partId).includes(condition)
-                            )}
-                            onChange={(condition) =>
-                              updateRows(
-                                rows.map((other, otherIndex) =>
-                                  otherIndex === index && condition ? { ...other, condition } : other
-                                )
-                              )
-                            }
-                            value={row.condition}
-                          />
-                        ) : (
-                          STOCK_CONDITION_LABELS[row.condition]
-                        )}
-                      </td>
-                      <td className="py-1.5 pr-2 text-right tabular-nums">{row.recordedQuantity}</td>
-                      <td className="py-1.5 pr-2 text-right">
-                        <input
-                          aria-label={`${copy.stockTakeCounted}: ${row.catalogNumber}, ${STOCK_CONDITION_LABELS[row.condition]}`}
-                          className={inputClassName}
-                          inputMode="decimal"
-                          type="text"
-                          value={row.countedQuantity}
-                          onChange={(event) =>
-                            updateRows(
-                              rows.map((other, otherIndex) =>
-                                otherIndex === index ? { ...other, countedQuantity: event.target.value } : other
-                              )
-                            )
-                          }
-                        />
-                      </td>
-                      <td className="py-1.5 text-right tabular-nums text-[var(--color-text-secondary)]">
-                        {showDifference && difference !== 0
-                          ? `${difference > 0 ? "+" : ""}${Number(difference.toFixed(6))}`
-                          : ""}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <InnerList
+              isTypedIn
+              columns={columns}
+              getRowKey={({ index, row }) => (row.added ? `added:${index}` : rowKey(row))}
+              label={copy.stockTakeTitle}
+              listKey="stock-take"
+              rows={countRows.map((row, index) => ({ index, row }))}
+            />
 
             <div className="grid gap-1">
               <span className="text-sm font-medium text-[var(--color-text-secondary)]">

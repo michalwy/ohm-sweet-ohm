@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 
-import { keysAsCopy } from "./renderDetailTab";
+import { keysAsCopy, renderDetailTab } from "./renderDetailTab";
 
 import { ShoppingListDialog, type ShoppingListDialogCopy } from "@/app/shopping-list-dialog";
 import type { ShoppingListDetail } from "@/server/shopping-lists/shoppingListMutations";
@@ -39,19 +38,16 @@ const list = {
 function dialogHtml(shown: ShoppingListDetail | null, stored: ShoppingListDetail | null | "unread" = shown) {
   const client = new QueryClient();
   if (shown && stored !== "unread") client.setQueryData(["shopping-list-detail", "bench", shown.id, "edit"], stored);
-  return renderToStaticMarkup(
-    createElement(
-      QueryClientProvider,
-      { client },
-      createElement(ShoppingListDialog, {
-        copy,
-        list: shown,
-        workspaceSlug: "bench",
-        getErrorMessage: (error) => error,
-        onClose: nothing,
-        onSaved: nothing
-      })
-    )
+  return renderDetailTab(
+    createElement(ShoppingListDialog, {
+      copy,
+      list: shown,
+      workspaceSlug: "bench",
+      getErrorMessage: (error) => error,
+      onClose: nothing,
+      onSaved: nothing
+    }),
+    client
   );
 }
 

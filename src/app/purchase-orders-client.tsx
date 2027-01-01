@@ -46,6 +46,8 @@ import {
   getPurchaseOrderDetailTabs,
   type PurchaseOrderDetailTabsCopy
 } from "@/app/purchase-order-detail-tabs";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
 import { ParcelLink } from "@/app/parcel-link";
 import type { SaveParcels } from "@/app/purchase-order-parcels";
 import { describeOrderProblem } from "@/app/purchase-order-problems";
@@ -1400,6 +1402,164 @@ export function PurchaseOrdersClient({
     getCoreRowModel: getCoreRowModel()
   });
 
+  const receiveColumns: InnerListColumn<PurchaseOrderItem>[] = [
+    {
+      id: "part",
+      label: copy.part,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 150,
+      sortBy: (item) => item.partCatalogNumber ?? item.description,
+      cell: (item) => {
+        if (item.partId === null) {
+          return (
+            <>
+              <div className="font-medium text-[var(--color-text-primary)]">{item.description ?? "—"}</div>
+              <div className="text-xs italic text-[var(--color-text-muted)]">{copy.nonInventoryItem}</div>
+            </>
+          );
+        }
+        return (
+          <>
+            <div className="font-medium text-[var(--color-text-primary)]">{item.partCatalogNumber}</div>
+            <div className="text-xs text-[var(--color-text-muted)]">{item.manufacturerName}</div>
+          </>
+        );
+      }
+    },
+    {
+      id: "remaining",
+      label: copy.remaining,
+      defaultWidth: 90,
+      sortBy: (item) => sortableNumber(item.outstandingQuantity),
+      cell: (item) => item.outstandingQuantity
+    },
+    {
+      id: "quantity",
+      label: copy.receivedQty,
+      isAlwaysShown: true,
+      defaultWidth: 116,
+      cell: (item) => {
+        const row = receiveRows.get(item.id) ?? NO_RECEIVE_ROW;
+        const extra = overDeliveredQuantity(row.quantity, item.outstandingQuantity);
+        return (
+          <>
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-describedby={extra !== null ? `receive-over-${item.id}` : undefined}
+              value={row.quantity}
+              onChange={(e) => setReceiveRows((prev) => {
+                const next = new Map(prev);
+                next.set(item.id, { ...row, quantity: e.target.value });
+                return next;
+              })}
+              className="w-24 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+            />
+            {extra !== null ? (
+              // An over-delivery is allowed, with a warning before confirming (#408).
+              <p id={`receive-over-${item.id}`} className="mt-1 max-w-56 text-xs text-amber-700">
+                {copy.overDeliveryWarning.replace("{extra}", extra)}
+              </p>
+            ) : null}
+          </>
+        );
+      }
+    },
+    {
+      id: "gone",
+      label: copy.goneQty,
+      // Only for an order from the past.
+      isAbsent: !showGone,
+      isAlwaysShown: true,
+      defaultWidth: 116,
+      cell: (item) => {
+        const row = receiveRows.get(item.id) ?? NO_RECEIVE_ROW;
+        if (item.partId === null) return null;
+        return (
+          <>
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label={`${copy.goneQty}: ${item.partCatalogNumber}`}
+              aria-describedby={`receive-stock-${item.id}`}
+              value={row.gone}
+              onChange={(e) => setReceiveRows((prev) => {
+                const next = new Map(prev);
+                next.set(item.id, { ...row, gone: e.target.value });
+                return next;
+              })}
+              className="w-24 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+            />
+            <p id={`receive-stock-${item.id}`} className="mt-1 text-xs text-[var(--color-text-muted)]">
+              {copy.inStockNow.replace("{quantity}", item.partCurrentStock ?? "0")}
+            </p>
+          </>
+        );
+      }
+    },
+    {
+      id: "condition",
+      label: copy.condition,
+      defaultWidth: 160,
+      cell: (item) => {
+        const row = receiveRows.get(item.id) ?? NO_RECEIVE_ROW;
+        if (item.partId === null) return null;
+        return (
+          <StockConditionSelect
+            ariaLabel={`${copy.condition}: ${item.partCatalogNumber}`}
+            className="w-36 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
+            onChange={(condition) => setReceiveRows((prev) => {
+              const next = new Map(prev);
+              next.set(item.id, { ...row, condition: condition || RECEIVED_CONDITION });
+              return next;
+            })}
+            value={row.condition}
+          />
+        );
+      }
+    },
+    {
+      id: "location",
+      label: copy.location,
+      isAlwaysShown: true,
+      grows: true,
+      defaultWidth: 140,
+      cell: (item) => {
+        const row = receiveRows.get(item.id) ?? NO_RECEIVE_ROW;
+        if (item.partId === null) {
+          return (
+            <span className="text-sm italic text-[var(--color-text-muted)]">{copy.noInventoryEffect}</span>
+          );
+        }
+        return (
+          <LocationTreeSelect
+            locations={allLocations}
+            locationTree={locationTree}
+            copy={copy}
+            name={`location-${item.id}`}
+            selectedId={row.locationId ?? ""}
+            buttonClassName={receiveMissingLocationIds.has(item.id)
+              ? `flex-1 grid min-h-8 w-full grid-cols-[1fr_auto] items-center gap-2 rounded-md border bg-[var(--color-bg-elevated)] px-2 py-1 text-left text-sm text-[var(--color-text-primary)] outline-none transition border-[var(--color-error-border)] ring-1 ring-[var(--color-error-border)]`
+              : undefined}
+            onSelectedIdChange={(locationId) => {
+              setReceiveMissingLocationIds((prev) => {
+                const next = new Set(prev);
+                next.delete(item.id);
+                return next;
+              });
+              setReceiveRows((prev) => {
+                const next = new Map(prev);
+                next.set(item.id, { ...row, locationId });
+                return next;
+              });
+            }}
+          />
+        );
+      }
+    }
+  ];
+
   return (
     <>
       <ListWithDetails>
@@ -1616,134 +1776,15 @@ export function PurchaseOrdersClient({
               {assignableLocations.length === 0 ? (
                 <p className="text-sm text-amber-700">{copy.noLocations}</p>
               ) : (
-                <div className="overflow-auto rounded-md border border-[var(--color-border)]">
-                  <table className="w-full border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-[var(--color-border)] bg-[var(--color-bg-subtle)]">
-                        <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.part}</th>
-                        <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.remaining}</th>
-                        <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.receivedQty}</th>
-                        {showGone ? (
-                          <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.goneQty}</th>
-                        ) : null}
-                        <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.condition}</th>
-                        <th className="px-3 py-2 text-left font-semibold text-[var(--color-text-secondary)]">{copy.location}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {unreceived.map((item) => {
-                        const row = receiveRows.get(item.id) ?? NO_RECEIVE_ROW;
-                        const remaining = item.outstandingQuantity;
-                        const extra = overDeliveredQuantity(row.quantity, remaining);
-                        const isNonInventory = item.partId === null;
-                        return (
-                          <tr key={item.id} className="border-b border-[var(--color-border)] last:border-b-0">
-                            <td className="px-3 py-2">
-                              {isNonInventory ? (
-                                <>
-                                  <div className="font-medium text-[var(--color-text-primary)]">{item.description ?? "—"}</div>
-                                  <div className="text-xs italic text-[var(--color-text-muted)]">{copy.nonInventoryItem}</div>
-                                </>
-                              ) : (
-                                <>
-                                  <div className="font-medium text-[var(--color-text-primary)]">{item.partCatalogNumber}</div>
-                                  <div className="text-xs text-[var(--color-text-muted)]">{item.manufacturerName}</div>
-                                </>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-[var(--color-text-secondary)]">{remaining}</td>
-                            <td className="px-3 py-2">
-                              <input
-                                type="text"
-                                inputMode="decimal"
-                                aria-describedby={extra !== null ? `receive-over-${item.id}` : undefined}
-                                value={row.quantity}
-                                onChange={(e) => setReceiveRows((prev) => {
-                                  const next = new Map(prev);
-                                  next.set(item.id, { ...row, quantity: e.target.value });
-                                  return next;
-                                })}
-                                className="w-24 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                              />
-                              {extra !== null ? (
-                                // An over-delivery is allowed, with a warning before confirming (#408).
-                                <p id={`receive-over-${item.id}`} className="mt-1 max-w-56 text-xs text-amber-700">
-                                  {copy.overDeliveryWarning.replace("{extra}", extra)}
-                                </p>
-                              ) : null}
-                            </td>
-                            {showGone ? (
-                              <td className="px-3 py-2">
-                                {isNonInventory ? null : (
-                                  <>
-                                    <input
-                                      type="text"
-                                      inputMode="decimal"
-                                      aria-label={`${copy.goneQty}: ${item.partCatalogNumber}`}
-                                      aria-describedby={`receive-stock-${item.id}`}
-                                      value={row.gone}
-                                      onChange={(e) => setReceiveRows((prev) => {
-                                        const next = new Map(prev);
-                                        next.set(item.id, { ...row, gone: e.target.value });
-                                        return next;
-                                      })}
-                                      className="w-24 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                                    />
-                                    <p id={`receive-stock-${item.id}`} className="mt-1 text-xs text-[var(--color-text-muted)]">
-                                      {copy.inStockNow.replace("{quantity}", item.partCurrentStock ?? "0")}
-                                    </p>
-                                  </>
-                                )}
-                              </td>
-                            ) : null}
-                            <td className="px-3 py-2">
-                              {isNonInventory ? null : (
-                                <StockConditionSelect
-                                  ariaLabel={`${copy.condition}: ${item.partCatalogNumber}`}
-                                  className="w-36 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-1 text-sm text-[var(--color-text-primary)] outline-none focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)]"
-                                  onChange={(condition) => setReceiveRows((prev) => {
-                                    const next = new Map(prev);
-                                    next.set(item.id, { ...row, condition: condition || RECEIVED_CONDITION });
-                                    return next;
-                                  })}
-                                  value={row.condition}
-                                />
-                              )}
-                            </td>
-                            <td className="px-3 py-2">
-                              {isNonInventory ? (
-                                <span className="text-sm italic text-[var(--color-text-muted)]">{copy.noInventoryEffect}</span>
-                              ) : (
-                                <LocationTreeSelect
-                                  locations={allLocations}
-                                  locationTree={locationTree}
-                                  copy={copy}
-                                  name={`location-${item.id}`}
-                                  selectedId={row.locationId ?? ""}
-                                  buttonClassName={receiveMissingLocationIds.has(item.id)
-                                    ? `flex-1 grid min-h-8 w-full grid-cols-[1fr_auto] items-center gap-2 rounded-md border bg-[var(--color-bg-elevated)] px-2 py-1 text-left text-sm text-[var(--color-text-primary)] outline-none transition border-[var(--color-error-border)] ring-1 ring-[var(--color-error-border)]`
-                                    : undefined}
-                                  onSelectedIdChange={(locationId) => {
-                                    setReceiveMissingLocationIds((prev) => {
-                                      const next = new Set(prev);
-                                      next.delete(item.id);
-                                      return next;
-                                    });
-                                    setReceiveRows((prev) => {
-                                      const next = new Map(prev);
-                                      next.set(item.id, { ...row, locationId });
-                                      return next;
-                                    });
-                                  }}
-                                />
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <InnerList
+                  alignTop
+                  isTypedIn
+                  columns={receiveColumns}
+                  getRowKey={(item) => item.id}
+                  label={copy.receiveItemsTitle}
+                  listKey="purchase-order-receive"
+                  rows={unreceived}
+                />
               )}
             </DialogBody>
             {detail?.currency && detail.currency !== primaryCurrency ? (

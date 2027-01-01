@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 
-import { keysAsCopy } from "./renderDetailTab";
+import { keysAsCopy, renderDetailTab } from "./renderDetailTab";
 
 import { BomDialog, type BomDialogCopy } from "@/app/bom-dialog";
 import { BomSpecEditor, type BomSpecEditorCopy } from "@/app/bom-spec-editor";
@@ -43,7 +42,7 @@ const bom: BomRecord = { revision: { id: "rev-2", notes: "USB-C" }, parameters: 
 function render(element: React.ReactElement, stored: Array<[unknown[], unknown]> = []) {
   const client = new QueryClient();
   for (const [key, data] of stored) client.setQueryData(key, data);
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, element));
+  return renderDetailTab(element, client);
 }
 
 /** The dialog with the BOM it read, null when its revision is gone, or "unread" as it is before that. */

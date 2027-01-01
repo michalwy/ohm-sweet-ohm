@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { describeDesignProblem, type DesignProblemCopy } from "@/app/design-problems";
 import { tableBarButtonClassName } from "@/app/detail-tab-content";
+import { sortableNumber } from "@/app/inner-list-layout";
 import {
   focusLineField,
   LineEditRow,
@@ -183,14 +184,19 @@ async function readDesign(workspaceSlug: string, designId: string): Promise<Desi
   return result.data;
 }
 
-const COLUMN_WIDTHS: Partial<Record<ParameterField, string>> = {
-  symbol: "w-24",
-  attributeId: "w-48",
-  unit: "w-28",
-  defaultValue: "w-32",
-  minValue: "w-32",
-  maxValue: "w-32"
+const COLUMN_WIDTHS: Record<ParameterField, number> = {
+  name: 180,
+  symbol: 96,
+  attributeId: 192,
+  unit: 112,
+  defaultValue: 128,
+  minValue: 128,
+  maxValue: 128,
+  allowedValues: 180
 };
+const GROWING: readonly ParameterField[] = ["name", "allowedValues"];
+/** What a parameter cannot be without. */
+const NEEDED: readonly ParameterField[] = ["name", "symbol", "defaultValue"];
 const NUMBERS: readonly ParameterField[] = ["defaultValue", "minValue", "maxValue"];
 const LIMITS: readonly ParameterField[] = ["minValue", "maxValue", "allowedValues"];
 const alignOf = (field: ParameterField) => (NUMBERS.includes(field) ? "right" : undefined);
@@ -209,11 +215,16 @@ function DesignParameters({
   onChange: (form: DesignForm, line: string | null, fields: string[]) => void;
 }) {
   const columns = PARAMETER_FIELDS.map(
-    (field): LineColumn => ({
+    (field): LineColumn<ParameterLine> => ({
       id: field,
       label: copy.parameterFields[field],
       align: alignOf(field),
-      className: COLUMN_WIDTHS[field]
+      defaultWidth: COLUMN_WIDTHS[field],
+      grows: GROWING.includes(field),
+      isAlwaysShown: NEEDED.includes(field),
+      // A value may be no number: an option of a choice, or a quantity with its unit.
+      sortBy: ({ attribute, text }) =>
+        field === "attributeId" ? attribute?.name : NUMBERS.includes(field) ? (sortableNumber(text[field]) ?? text[field]) : text[field]
     })
   );
 
@@ -242,16 +253,13 @@ function DesignParameters({
           </button>
         </>
       }
-      count={form.parameters.length}
       emptyText={copy.noParameters}
-      title={copy.parameters}
-    >
-      {form.parameters.map((line) => {
+      lines={form.parameters}
+      listKey="design-edit-parameters"
+      renderLine={(line) => {
         const { key, isRemoved, text } = line;
         return (
           <LineEditRow
-            key={key}
-            columnCount={columns.length}
             isRemoved={isRemoved}
             line={key}
             name={text.name.trim() || text.symbol.trim() || copy.newParameter}
@@ -259,22 +267,25 @@ function DesignParameters({
             removeLabel={copy.removeParameter}
             onKeep={() => onChange({ ...form, parameters: keepLine(form.parameters, key) }, key, [])}
             onRemove={() => onChange({ ...form, parameters: removeLine(form.parameters, key) }, key, [])}
-          >
-            {PARAMETER_FIELDS.map((field) => (
-              <ParameterCell
-                key={field}
-                attributes={attributes}
-                copy={copy}
-                field={field}
-                line={line}
-                onAttributeChange={(attribute) => onChange(setParameterAttribute(form, key, attribute), key, [...PARAMETER_FIELDS])}
-                onValueChange={(value) => onChange(setParameterField(form, key, field, value), key, [field])}
-              />
-            ))}
-          </LineEditRow>
+            cells={Object.fromEntries(
+              PARAMETER_FIELDS.map((field) => [
+                field,
+                <ParameterCell
+                  key={field}
+                  attributes={attributes}
+                  copy={copy}
+                  field={field}
+                  line={line}
+                  onAttributeChange={(attribute) => onChange(setParameterAttribute(form, key, attribute), key, [...PARAMETER_FIELDS])}
+                  onValueChange={(value) => onChange(setParameterField(form, key, field, value), key, [field])}
+                />
+              ])
+            )}
+          />
         );
-      })}
-    </LineEditSection>
+      }}
+      title={copy.parameters}
+    />
   );
 }
 

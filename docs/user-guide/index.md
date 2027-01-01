@@ -109,7 +109,9 @@ have room for their columns.
   the third time back to the list's own order. Drag a heading to move the column and its right edge to change the
   width; a double click on that edge gives the first width back. The small table icon at the right end of the headings chooses which
   columns are shown. Your browser remembers all of it for each list and workspace, so the next part, order or
-  design opens the same way. What has no value is always last.
+  design opens the same way. What has no value is always last. The lists in the windows where you edit, receive or count
+  something can be arranged too. There the rows stay where they are while you type, a new one is added at the end, and the order you
+  choose is only for you: it does not change the record. What such a window needs filled in cannot be hidden.
 - **Change its height** by dragging its upper edge. The list always keeps a few rows and the panel its
   first lines. Your browser remembers the height for each list; in a lower window the panel is lower, and
   gets its height back with the window.
