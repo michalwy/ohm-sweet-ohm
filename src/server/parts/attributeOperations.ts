@@ -67,18 +67,20 @@ const attributeConfigurationEntryInput = z.object({
     .describe("Shown in the parts list's primary columns; false when omitted.")
 });
 
-const effectiveDefaultValueSchema = z
-  .object({
-    textValue: z.string().nullable().describe("A TEXT attribute's default."),
-    numberValue: z.string().nullable().describe("A NUMBER attribute's, a decimal string."),
-    quantityBaseValue: z
-      .string()
-      .nullable()
-      .describe("A QUANTITY attribute's, in its base unit, a decimal string."),
-    booleanValue: z.boolean().nullable().describe("A BOOLEAN attribute's."),
-    choiceOptionId: z.string().nullable().describe("A CHOICE attribute's option."),
-    displayValue: z.string().nullable().describe("The default as the app shows it, e.g. \"4.7 kΩ\".")
-  })
+/** A default value as it is stored, by the type of its attribute. */
+export const effectiveDefaultValueObjectSchema = z.object({
+  textValue: z.string().nullable().describe("A TEXT attribute's default."),
+  numberValue: z.string().nullable().describe("A NUMBER attribute's, a decimal string."),
+  quantityBaseValue: z
+    .string()
+    .nullable()
+    .describe("A QUANTITY attribute's, in its base unit, a decimal string."),
+  booleanValue: z.boolean().nullable().describe("A BOOLEAN attribute's."),
+  choiceOptionId: z.string().nullable().describe("A CHOICE attribute's option."),
+  displayValue: z.string().nullable().describe("The default as the app shows it, e.g. \"4.7 kΩ\".")
+});
+
+const effectiveDefaultValueSchema = effectiveDefaultValueObjectSchema
   .nullable()
   .describe("The default value parts get; null for none.");
 
@@ -133,7 +135,7 @@ export const listAttributesOperation = defineOperation({
 export const createAttributeOperation = defineOperation({
   name: "create_attribute",
   description:
-    "Create an attribute in the workspace's dictionary. A QUANTITY attribute needs a base unit symbol; a CHOICE attribute may be created with its options.",
+    "Create an attribute in the workspace's dictionary.",
   permission: "attributes:write",
   input: z.object({
     name: z.string().min(1).describe("The attribute's name, unique in the workspace (case and spacing are ignored)."),
@@ -168,7 +170,7 @@ export const updateAttributeOperation = defineOperation({
     attributeId: attributeIdInput,
     name: z.string().min(1).optional().describe("The new name, unique in the workspace."),
     description: z.string().nullable().optional().describe("The new description; null clears it."),
-    type: attributeSchema.shape.type.optional().describe("The new type."),
+    type: attributeSchema.shape.type.optional().describe("Type."),
     baseUnitSymbol: z
       .string()
       .nullable()
@@ -179,13 +181,13 @@ export const updateAttributeOperation = defineOperation({
     choiceOptions: z
       .array(
         z.object({
-          id: z.string().optional().describe("An existing option's id; omit to add a new option."),
+          id: z.string().optional().describe("An existing option's id."),
           label: z.string().min(1).describe("The option's label."),
           sortOrder: z.number().int().describe("Position among the options, ascending.")
         })
       )
       .optional()
-      .describe("The complete list; omit to leave the options alone.")
+      .describe("The complete list.")
   }),
   output: attributeSchema
 });

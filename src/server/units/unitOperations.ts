@@ -29,7 +29,7 @@ export const listUnitsOperation = defineOperation({
   output: listPageOutputSchema(unitSchema)
 });
 
-const unitIdInput = z.string().min(1).describe("The unit's id, as list_units returns it.");
+const unitIdInput = z.string().min(1).describe("From list_units.");
 
 export const createUnitOperation = defineOperation({
   name: "create_unit",

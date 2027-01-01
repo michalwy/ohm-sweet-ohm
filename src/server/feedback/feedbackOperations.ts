@@ -107,7 +107,7 @@ export const feedbackDetailSchema = feedbackSummarySchema.extend({
         .optional()
         .describe("mcp: sent with send_feedback.")
     })
-    .describe("What the browser attached."),
+    .describe("What the browser attached; any field may be missing."),
   adminNote: z.string().nullable().describe("The triager's note, never shown to the reporter."),
   fixCommitSha: z.string().nullable().describe("The fix's merge commit on main; null when none."),
   fixCommittedAt: z.iso.datetime().nullable().describe("That commit's committer time."),
@@ -135,7 +135,7 @@ export const adminGetFeedbackAttachmentOperation = defineOperation({
 
 export const adminListFeedbackOperation = defineOperation({
   name: "admin_list_feedback",
-  description: `${ADMIN_ONLY} Feedback reports sent with "Send feedback", newest first. \`status\` narrows them; \`needsAttention\` keeps those that are new or whose reporter wrote last. Open one with admin_get_feedback for its context and conversation.`,
+  description: `${ADMIN_ONLY} Feedback reports sent with "Send feedback", newest first. Open one with admin_get_feedback for its context and conversation.`,
   permission: null,
   input: z.object({
     number: z
@@ -172,8 +172,8 @@ export const adminUpdateFeedbackOperation = defineOperation({
       .string()
       .max(FEEDBACK_ISSUE_URL_MAX)
       .optional()
-      .describe("The GitHub issue URL; \"\" clears it."),
-    adminNote: z.string().max(FEEDBACK_NOTE_MAX).optional().describe("The internal note; empty clears it."),
+      .describe("The GitHub issue URL."),
+    adminNote: z.string().max(FEEDBACK_NOTE_MAX).optional().describe("The internal note."),
     fixCommitSha: z.string().max(40).optional().describe("The fix's commit SHA; empty clears the fix."),
     fixCommittedAt: z.string().max(40).optional().describe("Its committer time, ISO 8601.")
   }),

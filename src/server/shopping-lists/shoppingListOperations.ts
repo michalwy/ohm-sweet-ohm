@@ -156,14 +156,14 @@ export const createShoppingListOperation = defineOperation({
 export const updateShoppingListOperation = defineOperation({
   name: "update_shopping_list",
   description:
-    "Rename a shopping list or change its description. Only the fields sent change; send description null to clear it.",
+    "Rename a shopping list or change its description. Only the fields sent change.",
   permission: "shopping-lists:write",
   input: z.object({
     listId: listIdSchema,
     name: z
       .string()
       .optional()
-      .describe("The new name; must not be empty. Unchanged when omitted."),
+      .describe("Must not be empty."),
     description: descriptionSchema.optional()
   }),
   output: shoppingListSchema
@@ -213,7 +213,7 @@ export const addShoppingListItemsOperation = defineOperation({
 export const updateShoppingListItemOperation = defineOperation({
   name: "update_shopping_list_item",
   description:
-    "Change an item's quantity or note. Only the fields sent change; send description null to clear it. While the item is not on a purchase order, the part's planned quantity follows the new quantity.",
+    "Change an item's quantity or note. Only the fields sent change. While the item is not on a purchase order, the part's planned quantity follows the new quantity.",
   permission: "shopping-lists:write",
   input: z.object({
     listId: listIdSchema,

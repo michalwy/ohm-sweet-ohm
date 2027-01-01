@@ -92,7 +92,7 @@ export const updateLocationOperation = defineOperation({
     isArchived: z
       .boolean()
       .optional()
-      .describe("true archives it (only with zero stock of every part and no active build using it), false restores it.")
+      .describe("true archives it, false restores it.")
   }),
   output: locationSchema
 });

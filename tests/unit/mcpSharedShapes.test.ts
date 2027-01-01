@@ -135,7 +135,12 @@ describe("MCP shared output shapes (#347)", async () => {
         const original = at(full, pointer) as JsonObject;
         const reference = at(schema, pointer) as JsonObject;
 
-        assert.notEqual(shape.describedBy, operation.name);
+        // In the tool that describes the shape, only its other places refer to it (#892).
+        assert.ok(
+          shape.describedBy !== operation.name ||
+            schemasAtPath(schema, shape.at).some((node) => shapeKey(node) === shapeKey(original)),
+          `${operation.name} ${pointer} refers to a place that has ${shape.noun} in full`
+        );
         assert.equal(
           shapeKey(original),
           shapeKey(getOperationJsonSchemas({ input: shape.schema, output: shape.schema }).output as JsonObject),
@@ -161,7 +166,7 @@ describe("MCP shared output shapes (#347)", async () => {
     }
   });
 
-  test("the tool a shape refers to describes it in full, and some other tool refers to it", () => {
+  test("the tool a shape refers to describes it in full, and some other place refers to it", () => {
     const referred = new Set<string>();
 
     for (const operation of operations) {
@@ -192,7 +197,7 @@ describe("MCP shared output shapes (#347)", async () => {
         ),
         `${shape.describedBy} describes ${shape.noun} in full`
       );
-      assert.ok(referred.has(shape.noun), `${shape.noun} is referred to by another tool`);
+      assert.ok(referred.has(shape.noun), `${shape.noun} is referred to from another place`);
     }
   });
 

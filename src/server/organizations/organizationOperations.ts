@@ -140,7 +140,7 @@ export const updateOrganizationOperation = defineOperation({
     name: z
       .string()
       .optional()
-      .describe("The new name; unique in the workspace. Unchanged when omitted."),
+      .describe("Unique in the workspace."),
     roles: organizationRolesSchema.optional(),
     currency: currencySchema.optional(),
     defaultPriceEntryMode: priceEntryModeSchema.optional(),

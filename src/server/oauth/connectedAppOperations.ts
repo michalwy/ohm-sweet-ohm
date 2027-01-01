@@ -50,10 +50,10 @@ export const listConnectedAppsOperation = defineOperation({
 export const disconnectConnectedAppOperation = defineOperation({
   name: "disconnect_connected_app",
   description:
-    "Disconnect one of the user's connected apps, by its id from list_connected_apps: its access ends at once, also when it is this connection's own app. Needs a connection that may write. Errors: connected-app-not-found.",
+    "Disconnect one of the user's connected apps: its access ends at once, also when it is this connection's own app. Needs a connection that may write. Errors: connected-app-not-found.",
   permission: "workspace:write",
   input: z.object({
-    connectedAppId: z.string().min(1).max(64).describe("The connection's id, from list_connected_apps.")
+    connectedAppId: z.string().min(1).max(64).describe("From list_connected_apps.")
   }),
   output: z.object({ disconnected: z.literal(true).describe("The app was disconnected.") })
 });

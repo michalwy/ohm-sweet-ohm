@@ -148,8 +148,8 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    overwrite is `destructive: true`, and a tool that reaches outside the app (the supplier lookup)
    adds `openWorld: true`.
    **The tool list has a size budget** (#347), so a shape several tools return (a purchase order, a
-   build, a part, …) is described in full by one tool and referred to by name in the others
-   (`describedBy`, `src/server/mcp/sharedShapes.ts`). A new tool that returns such a shape gets the
+   build, a part, …) is described in full at one place of one tool and referred to by name everywhere
+   else, in that tool too (`describedBy` and `at`, `src/server/mcp/sharedShapes.ts`). A new tool that returns such a shape gets the
    reference by itself; a new large shape returned by two tools is added to the list when
    `mcpToolListBudget.test.ts` reports it, and a smaller one may be when the list needs the room. Do
    not try `$ref`s instead: MCP allows only a schema's own `$defs`, and those made the list larger.
@@ -162,7 +162,12 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    A description that only repeats the field's name (`"Build id."` on `buildId`) stays in zod and is
    left out of `tools/list` (`src/server/mcp/nameEchoes.ts`), and a nullable plain value is written there
    as `"type": [..., "null"]` (`nullableTypes.ts`, #787) and `minLength: 1` is left out (`server.ts`, #788; the server still refuses an
-   empty text), all without anything to do in the operation. Never shorten away an error code, a
+   empty text). An object of a result that always has all its fields has no `required` list there
+   (`requiredFields.ts`, #892): the server's instructions say how to read that, one with a field that may be
+   missing keeps its list, and one whose every field may be missing says so in its description ("any field
+   may be missing"). All of this needs nothing else in the operation. **Say a thing once in a tool**: what
+   the argument's description says (that null clears it, its default, its example) is not in the tool's
+   description as well. Never shorten away an error code, a
    condition or where a value comes from.
    **A list tool's page is 15 items over MCP when the call names no `pageSize`** (`listPageSize.ts`),
    50 over REST and in the app: a model reads it, and Claude Code moves a text result over 50,000
