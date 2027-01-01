@@ -8,6 +8,7 @@ import {
   getPurchaseOrders,
   type PurchaseOrderSortBy
 } from "../../src/server/purchase-orders/purchaseOrderMutations";
+import { getBuildsForWorkspace } from "../../src/server/builds/builds";
 import { getShoppingLists, type ShoppingListSortBy } from "../../src/server/shopping-lists/shoppingListMutations";
 import { createApiTestWorkspace, uniqueSuffix } from "./apiFixtures";
 
@@ -139,6 +140,61 @@ describe("lists lose no rows when paged (#464)", () => {
         getPurchaseOrders(scope.workspaceId, { sortBy: "orderedAt", sortDirection, pageSize: PAGE_SIZE, cursor })
       );
       assert.deepEqual(listed, expected, sortDirection);
+    }
+  });
+
+  test("purchase orders and builds in several statuses at once: every one of them, over pages and in the count (#881)", async () => {
+    const scope = await setup("paging-statuses");
+    const userId = (await prisma.workspaceMember.findFirstOrThrow({ where: { workspaceId: scope.workspaceId } })).userId;
+    const orderStatuses = ["DRAFT", "ORDERED", "RECEIVED"] as const;
+    const buildStates = ["ALLOCATING", "IN_PROGRESS", "COMPLETED"] as const;
+    const design = await prisma.design.create({
+      data: {
+        workspaceId: scope.workspaceId,
+        name: "Blinky",
+        outputPartId: scope.partId,
+        revisions: { create: { workspaceId: scope.workspaceId, revisionNumber: 1 } }
+      },
+      select: { revisions: { select: { id: true } } }
+    });
+    await prisma.purchaseOrder.createMany({
+      data: Array.from({ length: 24 }, (_, index) => ({
+        workspaceId: scope.workspaceId,
+        supplierId: scope.supplierIds[0],
+        status: orderStatuses[index % 3],
+        createdAt: SAME_INSTANT
+      }))
+    });
+    await prisma.build.createMany({
+      data: Array.from({ length: 24 }, (_, index) => ({
+        workspaceId: scope.workspaceId,
+        designRevisionId: design.revisions[0].id,
+        targetQuantity: 1,
+        state: buildStates[index % 3],
+        createdAt: SAME_INSTANT
+      }))
+    });
+    const orders = await prisma.purchaseOrder.findMany({ where: { workspaceId: scope.workspaceId } });
+    const builds = await prisma.build.findMany({ where: { workspaceId: scope.workspaceId } });
+
+    // None is all, and one alone is what a page opened before this change still sends.
+    const choose = <Status>([first, second, third]: readonly Status[]): Array<Status | Status[]> => [[], first, [second], [first, third]];
+    const isIn = (status: string, chosen: string | string[]) => chosen.length === 0 || [chosen].flat().includes(status);
+
+    for (const statusFilter of choose(orderStatuses)) {
+      const expected = orders.filter(({ status }) => isIn(status, statusFilter)).map(({ id }) => id);
+      const read = (cursor: string | null) =>
+        getPurchaseOrders(scope.workspaceId, { statusFilter, pageSize: PAGE_SIZE, cursor });
+      assert.deepEqual((await walk(read)).sort(), expected.sort(), String(statusFilter));
+      assert.equal((await read(null)).filteredCount, expected.length, String(statusFilter));
+    }
+
+    for (const stateFilter of choose(buildStates)) {
+      const expected = builds.filter(({ state }) => isIn(state, stateFilter)).map(({ id }) => id);
+      const read = (cursor: string | null) =>
+        getBuildsForWorkspace({ userId, workspaceId: scope.workspaceId, stateFilter, pageSize: PAGE_SIZE, cursor });
+      assert.deepEqual((await walk(read)).sort(), expected.sort(), String(stateFilter));
+      assert.equal((await read(null)).filteredCount, expected.length, String(stateFilter));
     }
   });
 

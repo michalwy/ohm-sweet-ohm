@@ -9,6 +9,7 @@ import { createAscendingIds } from "@/server/db/ascendingIds";
 import { LARGE_TRANSACTION_OPTIONS, readWorkspace, workspaceDb } from "@/server/db/prisma";
 import { deserializeDateRangeFilter, dateRangeToUtcBounds } from "@/app/date-range-filter-value";
 import { isBuildTooLarge } from "@/lib/buildSize";
+import { toFilterList } from "@/lib/filterChoices";
 import { parseDesignatorRange } from "@/lib/designators";
 import { lockPartsInIdOrder, lockStillDivisible } from "@/server/inventory/partLocks";
 import { distributeAllocations } from "@/lib/buildAllocation";
@@ -384,7 +385,8 @@ async function readBuilds(
     sortBy?: BuildSortBy;
     sortDir?: "asc" | "desc";
     searchQuery?: string | null;
-    stateFilter?: BuildState | null;
+    /** Builds in any of these states (#881); none means all. */
+    stateFilter?: BuildState | BuildState[] | null;
     createdAtFilter?: string | null;
     designIdFilter?: string | null;
   }
@@ -409,8 +411,9 @@ async function readBuilds(
   if (searchQuery) {
     whereClauses.push({ designRevision: { design: { name: { contains: searchQuery, mode: "insensitive" } } } });
   }
-  if (stateFilter) {
-    whereClauses.push({ state: stateFilter });
+  const states = toFilterList(stateFilter);
+  if (states.length > 0) {
+    whereClauses.push({ state: { in: states } });
   }
   if (createdAtFilter) {
     const parsed = deserializeDateRangeFilter(createdAtFilter);

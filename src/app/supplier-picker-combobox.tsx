@@ -38,6 +38,8 @@ type SupplierPickerComboboxProps = {
   /** Typing over a chosen supplier leaves none. */
   onSupplierClear?: () => void;
   isInvalid?: boolean;
+  /** As high as the other fields of a filter bar. */
+  isCompact?: boolean;
 };
 
 export function SupplierPickerCombobox({
@@ -52,6 +54,7 @@ export function SupplierPickerCombobox({
   onSupplierSelect,
   onSupplierClear,
   isInvalid,
+  isCompact = false,
 }: SupplierPickerComboboxProps) {
   const [inputValue, setInputValue] = useState(initialValue?.name ?? "");
   const [selectedId, setSelectedId] = useState(initialValue?.id ?? "");
@@ -132,6 +135,7 @@ export function SupplierPickerCombobox({
         inputId={inputId}
         inputValue={inputValue}
         inputAriaInvalid={isInvalid}
+        isCompact={isCompact}
         placeholder={placeholder}
         disabled={disabled || addSupplier.isPending}
         openGate={!selectedId}

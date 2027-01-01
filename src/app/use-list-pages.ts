@@ -13,7 +13,7 @@ type UseListPagesOptions<TItem> = {
   serverPage?: ListPage<TItem>;
   /** Nothing in the key narrows or sorts the list, so that `serverPage` is its first page. */
   isPlainList: boolean;
-  /** When false nothing is read. Defaults to true. */
+  /** When false nothing is read and nothing shown. Defaults to true. */
   enabled?: boolean;
   readPage: (cursor: string | null) => Promise<ListPage<TItem>>;
 };
@@ -28,7 +28,7 @@ export function useListPages<TItem>({
 }: UseListPagesOptions<TItem>) {
   const queryClient = useQueryClient();
 
-  if (serverPage) {
+  if (serverPage && enabled) {
     renewCopyBeforeShown(queryClient, queryKey, serverPage, isPlainList);
   }
 
@@ -39,10 +39,11 @@ export function useListPages<TItem>({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a page drawn anew brings something newer
   }, [serverPage]);
 
-  const start = isPlainList ? serverPage : undefined;
+  const start = isPlainList && enabled ? serverPage : undefined;
 
   return useInfiniteQuery({
-    queryKey,
+    // While it is not known yet what narrows the list, a copy of another list must not be shown in its place.
+    queryKey: enabled ? queryKey : [...queryKey, "not-asked"],
     enabled,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => readPage(pageParam),

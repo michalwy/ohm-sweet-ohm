@@ -13,6 +13,8 @@ export type { DesignSummary };
 
 type UseDesignsQueryOpts = {
   workspaceSlug: string;
+  /** When false nothing is read. */
+  enabled: boolean;
   initialPage?: ListPage<DesignSummary>;
   sorting: SortingState;
   searchQuery?: string | null;
@@ -25,7 +27,7 @@ const SORT_COLUMN_TO_SORT_BY: Record<string, DesignSortBy> = {
   createdAt: "createdAt"
 };
 
-export function useDesignsQuery({ workspaceSlug, initialPage, sorting, searchQuery, createdAtFilter }: UseDesignsQueryOpts) {
+export function useDesignsQuery({ workspaceSlug, enabled, initialPage, sorting, searchQuery, createdAtFilter }: UseDesignsQueryOpts) {
   const activeSort = sorting[0];
   const sortBy: DesignSortBy = activeSort
     ? (SORT_COLUMN_TO_SORT_BY[activeSort.id] ?? "name")
@@ -34,6 +36,7 @@ export function useDesignsQuery({ workspaceSlug, initialPage, sorting, searchQue
 
   const query = useListPages({
     queryKey: ["designs", workspaceSlug, { sorting, search: searchQuery, createdAt: createdAtFilter }],
+    enabled,
     serverPage: initialPage,
     isPlainList: sorting.length === 0 && !searchQuery && !createdAtFilter,
     readPage: async (cursor) => {

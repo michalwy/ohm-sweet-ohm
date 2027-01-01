@@ -103,6 +103,7 @@ const copy = {
   noLocations: "No locations yet.",
   filterArchived: "Archived",
   filterParentLocation: "Parent location",
+  anyParentLocation: "Any",
   actions: "Actions",
   invalidInput: "Check the location fields and try again.",
   duplicateLocationName: "A sibling location with this name already exists.",

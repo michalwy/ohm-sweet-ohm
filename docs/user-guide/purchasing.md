@@ -30,14 +30,14 @@ A list is **Ordered** when every item on it is on a purchase order, and **Open**
 You do not set this yourself: OSO works it out from the items, and an item counts from the moment it shows the
 **On order** badge, on a draft order too.
 
-The page shows the open lists. To see the others, choose **Ordered** or **All** in the **Status** filter; the
+The page shows the open lists until you choose otherwise, and then [remembers your choice](index.md#working-with-lists). To see the others, tick **Ordered** or **All** in the **Status** filter; the
 number above the buttons, such as *3 of 10 lists*, says how many there are in all. **Clear filters** brings the
 open ones back. When you put the last item on an order, the list leaves the open ones, but its details panel stays
 until you close it. A link to an ordered list opens it as before.
 
 An ordered list opens again by itself when:
 
-- you add a part to it: choose **Ordered** in the **Status** filter, open the list and **Edit** it;
+- you add a part to it: tick **Ordered** in the **Status** filter, open the list and **Edit** it;
 - an item comes off its order, because the order was cancelled or deleted or the line was removed from it.
 
 Where you choose a list to add parts to from elsewhere (the parts list, **Low Stock**, a shortage), only open lists
@@ -442,7 +442,7 @@ An ordered order with nothing received yet can be cancelled with **Cancel order*
 
 **Shopping list items on cancel and on close.** Cancelling an order hands its shopping list items back, exactly as deleting it does: they count as **Planned** again with their own quantity, lose their **On order** badge, and can be converted to an order again; a list that was [**Ordered**](#open-and-ordered-lists) is open again. The cancelled order keeps its lines for the record. Closing an order short does not: its shopping list items stay on the closed order, and what was not delivered is not put back on any list. If you still need it, add it to a list again.
 
-The order list can be filtered by every status: Draft, Ordered, Received, Closed and Cancelled. It can also be filtered by **Net value**; **≠** and **∉** (not between) show the orders without a total too. A value that is not a number is refused.
+The order list can be filtered by status, one or several at once: Draft, Ordered, Received, Closed and Cancelled. It can also be filtered by **Net value**; **≠** and **∉** (not between) show the orders without a total too. A value that is not a number is refused.
 
 ### Deleting An Order
 

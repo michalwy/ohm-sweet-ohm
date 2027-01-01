@@ -9,7 +9,7 @@ import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
-import { useDebouncedValue } from "@/app/use-debounced-value";
+import { NoMatchesState } from "@/app/no-matches-state";
 import {
   createColumnHelper,
   getCoreRowModel,
@@ -261,6 +261,7 @@ export function DesignsClient({
         type: "text",
         urlParam: "q",
         debounceMs: 300,
+        isRemembered: false,
         alwaysVisible: true
       },
       {
@@ -274,8 +275,8 @@ export function DesignsClient({
     [copy.searchDesigns, copy.filterCreatedAt]
   );
 
-  const { filterValues, setFilterValue, clearFilterValues, hasActiveFilters } =
-    useFilterUrlState(designFilterDefs);
+  const { filterValues, settledFilterValues, areFiltersLoaded, setFilterValue, clearFilterValues, hasActiveFilters } =
+    useFilterUrlState(designFilterDefs, "designs");
 
   const { filterVisibility, filterOrder, configurableFilters, setFilterVisible, setFilterOrder } =
     useListFilterConfiguration({
@@ -283,12 +284,17 @@ export function DesignsClient({
       filters: designFilterDefs
     });
 
-  const debouncedSearch = useDebouncedValue(filterValues.search ?? "", 300);
-
   // --- Data ---
 
   const { currentDesigns, totalCount, filteredCount, isLoading, isError, isFetchingNextPage, hasNextPage, fetchNextPage } =
-    useDesignsQuery({ workspaceSlug, initialPage, sorting, searchQuery: debouncedSearch || null, createdAtFilter: filterValues.createdAt || null });
+    useDesignsQuery({
+      workspaceSlug,
+      enabled: isConfigLoaded && areFiltersLoaded,
+      initialPage,
+      sorting,
+      searchQuery: settledFilterValues.search || null,
+      createdAtFilter: settledFilterValues.createdAt || null
+    });
 
   // --- Detail panel ---
 
@@ -628,12 +634,14 @@ export function DesignsClient({
           loadingLabel={copy.loadingDesigns}
           loadingMoreLabel={copy.loadingMoreDesigns}
           loadMore={() => void fetchNextPage()}
-          emptyState={
+          emptyState={hasActiveFilters && totalCount ? (
+            <NoMatchesState onClearFilters={clearFilterValues} />
+          ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 py-20 text-center">
               <p className="text-base font-medium text-[var(--color-text-primary)]">{copy.noDesigns}</p>
               <p className="text-sm text-[var(--color-text-muted)]">{copy.noDesignsBody}</p>
             </div>
-          }
+          )}
           errorState={<p className="px-4 py-10 text-sm text-[var(--color-error)]">{copy.loadError}</p>}
           onRowClick={openDesignDetails}
           openRowId={selectedDesign?.id ?? null}

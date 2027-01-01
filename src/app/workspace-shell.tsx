@@ -18,6 +18,7 @@ type WorkspaceShellProps = {
   workspaceSlug: string;
   workspaceName: string;
   userEmail: string;
+  userId: string;
   children: ReactNode;
 };
 
@@ -40,6 +41,7 @@ export function WorkspaceShell({
   workspaceSlug,
   workspaceName,
   userEmail,
+  userId,
   children
 }: WorkspaceShellProps) {
   // In external identity mode the person's account lives at the provider (ADR 0045 § 8).
@@ -110,7 +112,7 @@ export function WorkspaceShell({
           <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
             <WorkspacePageHeader external={external !== null} />
 
-            <WorkspaceProvider workspaceSlug={workspaceSlug}>
+            <WorkspaceProvider personId={userId} workspaceSlug={workspaceSlug}>
               <WorkspacePageBody workspaceSlug={workspaceSlug}>{children}</WorkspacePageBody>
             </WorkspaceProvider>
           </div>

@@ -25,7 +25,8 @@ export function DateRangeFilterControl({
   const [localTo, setLocalTo] = useState("");
   const [rangeError, setRangeError] = useState(false);
 
-  const lastEmittedRef = useRef(value);
+  // Empty at first, as the fields are: a control that comes with a value shows it.
+  const lastEmittedRef = useRef("");
 
   useEffect(() => {
     if (value === lastEmittedRef.current) return;

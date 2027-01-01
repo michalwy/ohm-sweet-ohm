@@ -35,14 +35,14 @@ export function ManufacturerAutocomplete({
   const matchingSuggestions = getManufacturerMatches(value, suggestions);
 
   const inputClassName = getFieldInputClassName(
-    `rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)] ${
+    `w-full min-w-0 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-[var(--color-text-primary)] outline-none transition placeholder:text-[var(--color-text-placeholder)] hover:border-[var(--color-border-hover)] focus:border-[var(--color-border-hover)] focus:ring-2 focus:ring-[var(--color-ring)] disabled:cursor-not-allowed disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-placeholder)] ${
       compact ? "min-h-9 py-1.5 text-sm" : "min-h-11 py-2 text-base"
     }`,
     Boolean(error)
   );
 
   return (
-    <div className={`relative grid text-sm font-medium text-[var(--color-text-secondary)] ${compact ? "gap-1.5" : "gap-2"}`}>
+    <div className={`relative grid grid-cols-[minmax(0,1fr)] text-sm font-medium text-[var(--color-text-secondary)] ${compact ? "gap-1.5" : "gap-2"}`}>
       <LabelWithError htmlFor={inputId} error={error}>
         {label}
       </LabelWithError>

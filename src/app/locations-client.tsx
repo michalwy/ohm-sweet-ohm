@@ -7,6 +7,7 @@ import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
+import { NoMatchesState } from "@/app/no-matches-state";
 import { TREE_SELECT_NONE_ID } from "@/app/tree-select";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
@@ -47,6 +48,7 @@ import {
 import { toggleExpandedId } from "@/app/tree-list-expansion";
 import {
   LocationTreeSelect,
+  compactLocationSelectButtonClassName,
   type LocationTreeItem,
   type LocationTreeSelectCopy
 } from "@/app/location-tree-select";
@@ -96,6 +98,7 @@ type Copy = {
   locationUsedByActiveBuild: string;
   filterArchived: string;
   filterParentLocation: string;
+  anyParentLocation: string;
   storedParts: string;
   includeSublocations: string;
   part: string;
@@ -258,6 +261,7 @@ export function LocationsClient({
         type: "text",
         urlParam: "q",
         debounceMs: 300,
+        isRemembered: false,
         alwaysVisible: true
       },
       {
@@ -273,27 +277,34 @@ export function LocationsClient({
         type: "tree",
         urlParam: "parent",
         defaultVisible: true,
+        isKnownValue: (value) =>
+          value === TREE_SELECT_NONE_ID ||
+          (isDatabaseAvailable ? locations.some((location) => location.id === value) : undefined),
         renderControl: ({ value, onChange, disabled }) => (
-          <LocationTreeSelect
-            locations={locations}
-            locationTree={locationTree}
-            copy={{
-              chooseLocation: copy.filterParentLocation,
-              searchLocations: copy.searchLocations,
-              noMatchingLocations: copy.noMatchingLocations,
-              expandLocation: copy.expandLocation,
-              collapseLocation: copy.collapseLocation
-            }}
-            name="parentId-filter"
-            selectedId={value || ""}
-            onSelectedIdChange={onChange}
-            noneOptionLabel={copy.rootLocation}
-            emptyLabel={copy.filterParentLocation}
-            clearable={Boolean(value)}
-            onClear={() => onChange("")}
-            className="w-48"
-            disabled={disabled}
-          />
+          <div className="grid gap-1.5">
+            <span className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.filterParentLocation}</span>
+            <LocationTreeSelect
+              buttonClassName={compactLocationSelectButtonClassName}
+              locations={locations}
+              locationTree={locationTree}
+              copy={{
+                chooseLocation: copy.filterParentLocation,
+                searchLocations: copy.searchLocations,
+                noMatchingLocations: copy.noMatchingLocations,
+                expandLocation: copy.expandLocation,
+                collapseLocation: copy.collapseLocation
+              }}
+              name="parentId-filter"
+              selectedId={value || ""}
+              onSelectedIdChange={onChange}
+              noneOptionLabel={copy.rootLocation}
+              emptyLabel={copy.anyParentLocation}
+              clearable={Boolean(value)}
+              onClear={() => onChange("")}
+              className="w-48"
+              disabled={disabled}
+            />
+          </div>
         )
       }
     ],
@@ -301,17 +312,19 @@ export function LocationsClient({
       copy.searchLocations,
       copy.filterArchived,
       copy.filterParentLocation,
+      copy.anyParentLocation,
       copy.noMatchingLocations,
       copy.expandLocation,
       copy.collapseLocation,
       copy.rootLocation,
+      isDatabaseAvailable,
       locations,
       locationTree
     ]
   );
 
-  const { filterValues, setFilterValue, clearFilterValues, hasActiveFilters } =
-    useFilterUrlState(locationFilterDefs);
+  const { filterValues, areFiltersLoaded, setFilterValue, clearFilterValues, hasActiveFilters } =
+    useFilterUrlState(locationFilterDefs, "locations");
 
   const { filterVisibility, filterOrder, configurableFilters, setFilterVisible, setFilterOrder } =
     useListFilterConfiguration({
@@ -496,12 +509,13 @@ export function LocationsClient({
       <ListWithDetails>
         <ListSection>
           <div ref={listRef} className="min-h-0 flex-1 overflow-auto rounded-lg" onKeyDown={handleListKeyDown}>
-            {locations.length === 0 ? (
+            {/* Not every location for a moment, before it is known what narrows them. */}
+            {!areFiltersLoaded ? null : locations.length === 0 ? (
               <p className="px-4 py-6 text-sm text-[var(--color-text-secondary)]">{copy.noLocations}</p>
             ) : filteredLocations !== null ? (
               <div className="p-4">
                 {filteredLocations.length === 0 ? (
-                  <p className="text-sm text-[var(--color-text-muted)]">{copy.noMatchingLocations}</p>
+                  <NoMatchesState onClearFilters={clearFilterValues} />
                 ) : (
                   <TreeList
                     expandedIds={expandedLocationIds}

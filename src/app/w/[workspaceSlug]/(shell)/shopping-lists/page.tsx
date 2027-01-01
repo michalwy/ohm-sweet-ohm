@@ -33,7 +33,6 @@ const copy = {
   deleteList: "Delete list",
   noLists: "No shopping lists yet. Create one to start collecting parts to buy.",
   noOpenLists: "No open shopping lists. Lists with every item on an order are under Ordered in the Status filter.",
-  noMatchingLists: "No shopping lists match the filters.",
   pinnedFilterLabel: "Filtered to 1 shopping list",
   clearPinnedFilter: "Show all lists",
   loadError: "Failed to load lists.",
@@ -111,7 +110,6 @@ const copy = {
   status: "Status",
   statusOpen: "Open",
   statusOrdered: "Ordered",
-  statusAll: "All",
   multiAdd: {
     // picker step
     pickerTitle: "Add multiple items",

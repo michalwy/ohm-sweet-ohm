@@ -6,7 +6,8 @@ import type { FilterBarHandle } from "@/app/list-filter-bar";
 import type { FilterDefinition } from "@/app/list-filter-config";
 import { useListFilterConfiguration } from "@/app/list-filter-config";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
-import { useDebouncedValue } from "@/app/use-debounced-value";
+import { isAmongRecords } from "@/app/filter-values";
+import { NoMatchesState } from "@/app/no-matches-state";
 import {
   createColumnHelper,
   getCoreRowModel,
@@ -70,6 +71,7 @@ import {
 } from "@/app/location-tree-select";
 import { isErrorCode } from "@/app/page-renewal";
 import { typedFromShown } from "@/lib/designParameterValues";
+import { readFilterChoices } from "@/lib/filterChoices";
 import type { NewBuildStart } from "@/lib/newBuildForm";
 import { formatStockReservedMessage } from "@/lib/stockReservedMessage";
 
@@ -245,6 +247,17 @@ function locationTreeSelectCopy(copy: BuildsCopy): LocationTreeSelectCopy {
 const smallSelectClass =
   "h-10 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-input)] px-2 py-1 text-sm text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)] disabled:opacity-60";
 
+function useAllDesigns(workspaceSlug: string) {
+  return useQuery({
+    queryKey: ["design-search", workspaceSlug, ""],
+    queryFn: async () => {
+      const result = await searchDesignsForWorkspace({ workspaceSlug, searchQuery: undefined });
+      return result.ok ? result.data : ([] as DesignOption[]);
+    },
+    staleTime: 30_000
+  });
+}
+
 function DesignFilterControl({
   value,
   onChange,
@@ -259,20 +272,13 @@ function DesignFilterControl({
   copy: { chooseDesign: string; filterDesign: string };
 }) {
   const [lastSelectedName, setLastSelectedName] = useState<string | null>(null);
-  const { data: allDesigns } = useQuery({
-    queryKey: ["design-search", workspaceSlug, ""],
-    queryFn: async () => {
-      const result = await searchDesignsForWorkspace({ workspaceSlug, searchQuery: undefined });
-      return result.ok ? result.data : ([] as DesignOption[]);
-    },
-    staleTime: 30_000
-  });
+  const { data: allDesigns } = useAllDesigns(workspaceSlug);
   const resolvedName = value
     ? (allDesigns?.find((d) => d.id === value)?.name ?? lastSelectedName ?? value)
     : null;
 
-  if (value && resolvedName) {
-    return (
+  const field =
+    value && resolvedName ? (
       <div className="flex min-h-9 w-36 items-center gap-2 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-3 text-sm text-[var(--color-text-primary)]">
         <span className="flex-1 truncate">{resolvedName}</span>
         <button
@@ -285,20 +291,24 @@ function DesignFilterControl({
           ×
         </button>
       </div>
+    ) : (
+      <DesignCombobox
+        allDesigns={allDesigns ?? []}
+        disabled={disabled}
+        workspaceSlug={workspaceSlug}
+        placeholder={copy.chooseDesign}
+        onSelect={(design) => {
+          setLastSelectedName(design.name);
+          onChange(design.id);
+        }}
+      />
     );
-  }
 
   return (
-    <DesignCombobox
-      allDesigns={allDesigns ?? []}
-      disabled={disabled}
-      workspaceSlug={workspaceSlug}
-      placeholder={copy.chooseDesign}
-      onSelect={(design) => {
-        setLastSelectedName(design.name);
-        onChange(design.id);
-      }}
-    />
+    <div className="grid gap-1.5">
+      <span className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.filterDesign}</span>
+      {field}
+    </div>
   );
 }
 
@@ -435,6 +445,8 @@ export function BuildsClient({
 
   // --- Filters ---
 
+  const { data: designs, isFetching: isReadingDesigns } = useAllDesigns(workspaceSlug);
+
   const buildFilterDefs = useMemo<FilterDefinition[]>(
     () => [
       {
@@ -443,12 +455,13 @@ export function BuildsClient({
         type: "text",
         urlParam: "q",
         debounceMs: 300,
+        isRemembered: false,
         alwaysVisible: true
       },
       {
         id: "state",
         label: copy.filterState,
-        type: "choice",
+        type: "multi-choice",
         urlParam: "state",
         defaultVisible: true,
         choiceOptions: BUILD_STATES.map((s) => ({ id: s, label: copy.states[s] ?? s }))
@@ -466,6 +479,7 @@ export function BuildsClient({
         type: "select",
         urlParam: "design",
         defaultVisible: true,
+        isKnownValue: (value) => isAmongRecords(designs, isReadingDesigns, (design) => design.id === value),
         renderControl: ({ value, onChange, disabled }) => (
           <DesignFilterControl
             copy={{ chooseDesign: copy.chooseDesign, filterDesign: copy.filterDesign }}
@@ -477,11 +491,11 @@ export function BuildsClient({
         )
       }
     ],
-    [copy.searchBuilds, copy.filterState, copy.filterCreatedAt, copy.filterDesign, copy.chooseDesign, copy.states, workspaceSlug]
+    [copy.searchBuilds, copy.filterState, copy.filterCreatedAt, copy.filterDesign, copy.chooseDesign, copy.states, designs, isReadingDesigns, workspaceSlug]
   );
 
-  const { filterValues, setFilterValue, clearFilterValues, hasActiveFilters } =
-    useFilterUrlState(buildFilterDefs);
+  const { filterValues, settledFilterValues, areFiltersLoaded, setFilterValue, clearFilterValues, hasActiveFilters } =
+    useFilterUrlState(buildFilterDefs, "builds");
 
   const { filterVisibility, filterOrder, configurableFilters, setFilterVisible, setFilterOrder } =
     useListFilterConfiguration({
@@ -489,20 +503,19 @@ export function BuildsClient({
       filters: buildFilterDefs
     });
 
-  const debouncedSearch = useDebouncedValue(filterValues.search ?? "", 300);
-
   // --- Data ---
 
   const { currentBuilds, totalCount, filteredCount, isLoading, isError, isFetchingNextPage, hasNextPage, fetchNextPage } =
     useBuildsQuery({
       workspaceSlug,
+      enabled: isConfigLoaded && areFiltersLoaded,
       initialPage,
       pinnedId: pinnedBuildId,
       sorting,
-      searchQuery: debouncedSearch || null,
-      stateFilter: (filterValues.state as BuildState) || null,
-      createdAtFilter: filterValues.createdAt || null,
-      designIdFilter: filterValues.design || null
+      searchQuery: settledFilterValues.search || null,
+      stateFilter: readFilterChoices(settledFilterValues.state, BUILD_STATES),
+      createdAtFilter: settledFilterValues.createdAt || null,
+      designIdFilter: settledFilterValues.design || null
     });
 
   // --- Detail ---
@@ -876,12 +889,14 @@ export function BuildsClient({
           loadingLabel={copy.loadingBuilds}
           loadingMoreLabel={copy.loadingMoreBuilds}
           loadMore={() => void fetchNextPage()}
-          emptyState={
+          emptyState={hasActiveFilters && totalCount ? (
+            <NoMatchesState onClearFilters={clearFilterValues} />
+          ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 py-20 text-center">
               <p className="text-base font-medium text-[var(--color-text-primary)]">{copy.noBuilds}</p>
               <p className="text-sm text-[var(--color-text-muted)]">{copy.noBuildsBody}</p>
             </div>
-          }
+          )}
           errorState={<p className="px-4 py-10 text-sm text-[var(--color-error)]">{copy.loadError}</p>}
           onRowClick={(build) => openBuildDetails(build.id)}
           openRowId={panelBuild?.id ?? null}

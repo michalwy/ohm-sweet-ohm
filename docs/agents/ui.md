@@ -125,6 +125,14 @@
 - **Filters and buttons above a list take one row** with the list's default filters in a window 1440 px wide
   (#800). `ListPageToolbar` puts the count and *Clear filters* over the buttons for this; a filter shown by
   default stays narrow (about `w-44`), and only the search field grows.
+- **A filter over a fixed set of statuses takes several** (#881): type `multi-choice` in `FilterDefinition`, its text
+  read with `readFilterChoices` (`src/lib/filterChoices.ts`). Nothing chosen is all.
+- **A list remembers its filters** (#882) through `useFilterUrlState(filters, listKey)`: per list, workspace and
+  person, in the browser. An address with any parameter wins and changes nothing remembered.
+  - Ask for the list only once `areFiltersLoaded` (and the column settings) are, with `settledFilterValues`:
+    `useListPages` takes `enabled`, so the unfiltered list is neither shown nor asked for.
+  - The search says `isRemembered: false`. **A filter that names a record says `isKnownValue`**, or the list would
+    open on a deleted one. An empty list with filters set shows `NoMatchesState`.
 - Reserve URL state for navigation, filters, sorting, pagination, selected records and deep-linkable
   UI. Never put ephemeral success feedback in URL parameters; use a local toast.
 - **Measured quantities are centered** — the part Value column and Quantity-type attribute columns,

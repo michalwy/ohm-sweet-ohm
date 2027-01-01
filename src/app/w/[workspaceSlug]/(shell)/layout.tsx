@@ -26,6 +26,7 @@ export default async function WorkspaceShellLayout({
   return (
     <WorkspaceShell
       userEmail={context.user.email}
+      userId={context.user.id}
       workspaceName={context.workspace.name}
       workspaceSlug={workspaceSlug}
     >

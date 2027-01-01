@@ -4,7 +4,8 @@ import type { Dispatch, SetStateAction } from "react";
 import { forwardRef, useRef, useMemo, useImperativeHandle, useState } from "react";
 
 import type { FilterDefinition } from "@/app/list-filter-config";
-import type { FilterValues } from "@/app/use-filter-url-state";
+import { NO_VALUE_CHOICE, type FilterValues } from "@/app/filter-values";
+import { MultiChoiceFilterControl } from "@/app/multi-choice-filter-control";
 import { NumericFilterControl } from "@/app/numeric-filter-control";
 import { DateRangeFilterControl } from "@/app/date-range-filter-control";
 import { BooleanFilterControl } from "@/app/boolean-filter-control";
@@ -16,6 +17,7 @@ import {
   closeDialog,
   openDialog
 } from "@/app/dialog-shell";
+import { readFilterChoices, writeFilterChoices } from "@/lib/filterChoices";
 
 export type FilterBarHandle = {
   openConfigure: () => void;
@@ -70,10 +72,11 @@ export const FilterBar = forwardRef<FilterBarHandle, FilterBarProps>(function Fi
     for (const id of filterOrder) {
       const f = filterById.get(id);
       if (!f || f.alwaysVisible) continue;
-      if (filterVisibility[id] !== false) ordered.push(f);
+      // A filter in use is in sight even when it is not among those chosen for the bar (#882).
+      if (filterVisibility[id] !== false || filterValues[id]) ordered.push(f);
     }
     return ordered;
-  }, [filters, filterOrder, filterVisibility, filterById]);
+  }, [filters, filterOrder, filterVisibility, filterById, filterValues]);
 
   // Disabled configurable filters in definition order (left column).
   const availableFilters = useMemo(
@@ -102,6 +105,8 @@ export const FilterBar = forwardRef<FilterBarHandle, FilterBarProps>(function Fi
 
   function removeFilter(id: string) {
     setFilterVisible(id, false);
+    // It would stay in the bar while it is in use.
+    if (filterValues[id]) onFilterChange(id, "");
   }
 
   // Drag-and-drop reorder within the enabled (right) list.
@@ -131,13 +136,22 @@ export const FilterBar = forwardRef<FilterBarHandle, FilterBarProps>(function Fi
   return (
     <div className="flex flex-wrap items-end gap-x-3 gap-y-2" data-reload-safe="">
       {visibleFilters.map((filter) => (
-        <FilterControl
+        // The frame of a filter in use takes the accent colour, whatever its control is.
+        <div
           key={filter.id}
-          filter={filter}
-          value={filterValues[filter.id] ?? ""}
-          onChange={(value) => onFilterChange(filter.id, value)}
-          disabled={disabled}
-        />
+          className={`contents ${
+            filterValues[filter.id]
+              ? "[--color-border-hover:var(--color-accent)] [--color-border-strong:var(--color-accent)]"
+              : ""
+          }`}
+        >
+          <FilterControl
+            filter={filter}
+            value={filterValues[filter.id] ?? ""}
+            onChange={(value) => onFilterChange(filter.id, value)}
+            disabled={disabled}
+          />
+        </div>
       ))}
 
       {configurableFilters.length > 0 ? (
@@ -286,6 +300,20 @@ function FilterControl({ filter, value, onChange, disabled }: FilterControlProps
     );
   }
 
+  if (filter.type === "multi-choice") {
+    const options = filter.choiceOptions ?? [];
+    const ids = options.map(({ id }) => id);
+    return (
+      <MultiChoiceFilterControl
+        chosen={readFilterChoices(value, ids, filter.startChoices)}
+        disabled={disabled}
+        label={filter.label}
+        options={options}
+        onChange={(chosen) => onChange(writeFilterChoices(chosen, filter.startChoices))}
+      />
+    );
+  }
+
   if (filter.renderControl) {
     return <>{filter.renderControl({ value, onChange, disabled })}</>;
   }
@@ -320,12 +348,16 @@ function ChoiceFilterControl({
         onChange={(e) => onChange(e.currentTarget.value)}
       >
         <option value="">All</option>
-        <option value="__none__">No value</option>
+        <option value={NO_VALUE_CHOICE}>No value</option>
         {choiceOptions.map((opt) => (
           <option key={opt.id} value={opt.id}>
             {opt.label}
           </option>
         ))}
+        {/* One that is not among the options is in use all the same, so the field must not say "All". */}
+        {value && value !== NO_VALUE_CHOICE && !choiceOptions.some((opt) => opt.id === value) ? (
+          <option value={value}>{value}</option>
+        ) : null}
       </select>
     </label>
   );
