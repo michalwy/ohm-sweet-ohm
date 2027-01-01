@@ -20,8 +20,10 @@ import type { StorageLocationListItem } from "@/server/inventory/locationMutatio
 import type { LocationStockItem } from "@/server/inventory/locationStock";
 import { formatConditionSplit } from "@/app/stock-condition-copy";
 import { getLocationStockForWorkspace } from "@/server/inventory/entryActions";
-import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
+import { DetailMessage, DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
+import { DetailTableBar, type Loaded } from "@/app/detail-tab-content";
 import { PartLink } from "@/app/entity-links";
+import { equipmentCopy } from "@/app/equipment-copy";
 import { InnerList, type InnerListColumn } from "@/app/inner-list";
 import { sortableNumber } from "@/app/inner-list-layout";
 import { nextRowIndex } from "@/app/list-table-keys";
@@ -60,6 +62,7 @@ import {
   type LocationGeneratorCopy
 } from "@/app/location-generator-dialog";
 import { getNextToastId, ToastNotice, type ToastMessage } from "@/app/toast-notice";
+import { LocationEquipment, useEquipmentAtLocation } from "@/app/location-equipment";
 import { LocationStockTakeDialog, type StockTakeCopy } from "@/app/location-stock-take-dialog";
 
 type Copy = {
@@ -120,6 +123,7 @@ type LocationFormErrors = Partial<
 >;
 
 export function LocationsClient({
+  canReadEquipment,
   canReadInventory,
   canWriteInventory,
   canWriteLocations,
@@ -129,6 +133,7 @@ export function LocationsClient({
   isDatabaseAvailable,
   workspaceSlug
 }: {
+  canReadEquipment: boolean;
   canReadInventory: boolean;
   /** Whether the stock-take of a location is offered (#417). */
   canWriteInventory: boolean;
@@ -159,13 +164,25 @@ export function LocationsClient({
   const [expandedLocationIds, setExpandedLocationIds] = useState<Set<string>>(() =>
     getAncestorIds(initialLocations, initialSelectedLocationId)
   );
-  const canOpenLocations = isDatabaseAvailable && canReadInventory;
+  const canOpenLocations = isDatabaseAvailable && (canReadInventory || canReadEquipment);
   const [selectedLocationId, setSelectedLocationId] = useState<string | null>(
     canOpenLocations ? initialSelectedLocationId : null
   );
   const selectedLocation = selectedLocationId
     ? (locations.find((location) => location.id === selectedLocationId) ?? null)
     : null;
+  // One choice for both tabs of the preview: the parts and the equipment are of the same places.
+  const [includeSublocations, setIncludeSublocations] = useState(false);
+  const stockQuery = useLocationStock(
+    workspaceSlug,
+    canReadInventory ? (selectedLocation?.id ?? null) : null,
+    includeSublocations
+  );
+  const equipmentQuery = useEquipmentAtLocation(
+    workspaceSlug,
+    canReadEquipment ? (selectedLocation?.id ?? null) : null,
+    includeSublocations
+  );
   const canStockTake =
     canWriteInventory && selectedLocation !== null && selectedLocation.isAssignable && !selectedLocation.isArchived;
   const [isStockTakeOpen, setIsStockTakeOpen] = useState(false);
@@ -627,12 +644,50 @@ export function LocationsClient({
                 </span>
               ) : null
             }
+            tabs={[
+              ...(canReadInventory
+                ? [
+                    {
+                      id: "stock",
+                      label: copy.storedParts,
+                      count: stockQuery.isError ? undefined : stockQuery.data?.length,
+                      content: (
+                        <>
+                          <IncludeSublocations
+                            checked={includeSublocations}
+                            label={copy.includeSublocations}
+                            onChange={setIncludeSublocations}
+                          />
+                          <LocationStock copy={copy} includeSublocations={includeSublocations} stock={stockQuery} />
+                        </>
+                      )
+                    }
+                  ]
+                : []),
+              ...(canReadEquipment
+                ? [
+                    {
+                      id: "equipment",
+                      label: equipmentCopy.atLocation.tab,
+                      count: equipmentQuery.isError ? undefined : equipmentQuery.data?.length,
+                      content: (
+                        <>
+                          <IncludeSublocations
+                            checked={includeSublocations}
+                            label={copy.includeSublocations}
+                            onChange={setIncludeSublocations}
+                          />
+                          <LocationEquipment equipment={equipmentQuery} includeSublocations={includeSublocations} />
+                        </>
+                      )
+                    }
+                  ]
+                : [])
+            ]}
             title={selectedLocation.name}
             workspaceSlug={workspaceSlug}
             onClose={closeLocationDetails}
-          >
-            <LocationStockSection copy={copy} location={selectedLocation} workspaceSlug={workspaceSlug} />
-          </DetailPanel>
+          />
         ) : null}
         {selectedLocation && canStockTake && isStockTakeOpen ? (
           <LocationStockTakeDialog
@@ -931,31 +986,51 @@ function getAncestorIds(
   return ancestorIds;
 }
 
-function LocationStockSection({
-  copy,
-  location,
-  workspaceSlug
-}: {
-  copy: Copy;
-  location: StorageLocationListItem;
-  workspaceSlug: string;
-}) {
-  const locationId = location.id;
-  const [includeSublocations, setIncludeSublocations] = useState(false);
-  const stockQuery = useQuery({
+/** What is in a location; nothing is read while `locationId` is null. */
+function useLocationStock(workspaceSlug: string, locationId: string | null, includeSublocations: boolean) {
+  return useQuery({
     queryKey: ["location-stock", workspaceSlug, locationId, includeSublocations],
     queryFn: async () => {
       const result = await getLocationStockForWorkspace({
         workspaceSlug,
-        locationId,
+        locationId: locationId!,
         includeSublocations
       });
       if (!result.ok) throw new Error(result.error);
       return result.data;
-    }
+    },
+    enabled: locationId !== null
   });
-  const messageClassName =
-    "rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-secondary)]";
+}
+
+function IncludeSublocations({
+  checked,
+  label,
+  onChange
+}: {
+  checked: boolean;
+  label: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <DetailTableBar>
+      <label className="inline-flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+        <input checked={checked} type="checkbox" onChange={(event) => onChange(event.target.checked)} />
+        {label}
+      </label>
+    </DetailTableBar>
+  );
+}
+
+function LocationStock({
+  copy,
+  includeSublocations,
+  stock
+}: {
+  copy: Copy;
+  includeSublocations: boolean;
+  stock: Loaded<LocationStockItem[]>;
+}) {
   const columns: InnerListColumn<LocationStockItem>[] = [
     {
       id: "part",
@@ -1011,41 +1086,22 @@ function LocationStockSection({
     }
   ];
 
+  if (stock.isError) return <DetailMessage>{copy.loadStockError}</DetailMessage>;
+  if (!stock.data) return <DetailMessage>{copy.loadingStock}</DetailMessage>;
+  if (stock.data.length === 0) {
+    return (
+      <DetailMessage>{includeSublocations ? copy.noStoredPartsWithSublocations : copy.noStoredParts}</DetailMessage>
+    );
+  }
+
   return (
-    <section className="grid gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-          {copy.storedParts}
-        </h3>
-        <div className="flex items-center gap-3">
-          <label className="inline-flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
-            <input
-              type="checkbox"
-              checked={includeSublocations}
-              onChange={(event) => setIncludeSublocations(event.target.checked)}
-            />
-            {copy.includeSublocations}
-          </label>
-        </div>
-      </div>
-      {stockQuery.isLoading ? (
-        <p className={messageClassName}>{copy.loadingStock}</p>
-      ) : stockQuery.isError ? (
-        <p className={messageClassName}>{copy.loadStockError}</p>
-      ) : (stockQuery.data ?? []).length === 0 ? (
-        <p className={messageClassName}>
-          {includeSublocations ? copy.noStoredPartsWithSublocations : copy.noStoredParts}
-        </p>
-      ) : (
-        <InnerList
-          alignTop
-          columns={columns}
-          getRowKey={(row) => `${row.partId}:${row.locationId}`}
-          label={copy.storedParts}
-          listKey="location-stock"
-          rows={stockQuery.data ?? []}
-        />
-      )}
-    </section>
+    <InnerList
+      alignTop
+      columns={columns}
+      getRowKey={(row) => `${row.partId}:${row.locationId}`}
+      label={copy.storedParts}
+      listKey="location-stock"
+      rows={stock.data}
+    />
   );
 }

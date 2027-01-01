@@ -250,3 +250,14 @@ export function BuildLink({
   const href = `/w/${encodeURIComponent(workspaceSlug)}/builds?selectedBuildId=${buildId}&pinnedId=${buildId}`;
   return <EntityLink label={label} href={href} onClick={onClick} />;
 }
+
+/** The equipment page with this record open. */
+export function EquipmentLink({ equipmentId, name }: { equipmentId: string; name: string }) {
+  const workspaceSlug = useWorkspaceSlug();
+  return (
+    <EntityLink
+      label={name}
+      href={`/w/${encodeURIComponent(workspaceSlug)}/equipment?selectedEquipmentId=${encodeURIComponent(equipmentId)}`}
+    />
+  );
+}

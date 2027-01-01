@@ -1,0 +1,175 @@
+import type { EquipmentState } from "@/lib/equipment";
+import { WARRANTY_SOON_DAYS } from "@/lib/equipment";
+import { requestFailedText } from "@/app/request-failed-copy";
+
+// The texts of workshop equipment (#894), on its page, in the menu and in a location's preview.
+
+export const equipmentStateNames: Record<EquipmentState, string> = {
+  WORKING: "Working",
+  BROKEN: "Broken",
+  IN_REPAIR: "In repair",
+  LENT: "Lent",
+  SOLD: "Sold",
+  RETIRED: "Retired",
+  RETURNED: "Returned"
+};
+
+export const warrantiesEndingSoonText = (count: number) =>
+  `${count} ${count === 1 ? "warranty ends" : "warranties end"} within ${WARRANTY_SOON_DAYS} days`;
+
+export const equipmentCopy = {
+  add: "Add equipment",
+  edit: "Edit",
+  delete: "Delete",
+  close: "Close",
+  cancel: "Cancel",
+  lend: "Lend",
+  takeBack: "Take back",
+  changeState: "Change state",
+
+  search: "Search equipment",
+  configureList: "Configure list",
+  visibleColumns: "Visible columns",
+  countSummary: "{visible} of {total} records",
+  loading: "Loading equipment…",
+  loadingMore: "Loading more equipment…",
+  loadError: "Failed to load the equipment.",
+  empty: "No equipment yet.",
+  emptyHere: "All equipment is sold, retired or returned. The State filter shows it.",
+  noLocation: "No location",
+  anyLocation: "All",
+  warrantyFilter: "Warranty",
+  warrantySoonFilter: `Ends within ${WARRANTY_SOON_DAYS} days`,
+
+  name: "Name",
+  category: "Category",
+  categoryPlaceholder: "e.g. Oscilloscopes",
+  manufacturer: "Manufacturer",
+  model: "Model",
+  serialNumber: "Serial number",
+  quantity: "Quantity",
+  state: "State",
+  lentTo: "Lent to",
+  lentUntil: "Lent until",
+  location: "Location",
+  warrantyEndsOn: "Warranty ends on",
+  manual: "Manual",
+  openManual: "Open the manual",
+  notes: "Notes",
+  created: "Created",
+  supplier: "Supplier",
+  purchasedOn: "Purchased on",
+  // Net or gross is not recorded yet (#895), so the name says neither.
+  price: "Price per piece",
+  orderNumber: "Order number",
+
+  detailsTab: "Details",
+  historyTab: "History",
+  recordHeading: "Equipment",
+  purchaseHeading: "Purchase",
+  noPurchase: "No purchase is recorded.",
+  loadingDetails: "Loading details…",
+  requestFailed: requestFailedText,
+  warrantyEndsSoon: "Ends soon",
+  warrantyEnded: "Ended",
+
+  history: {
+    day: "Day",
+    change: "Change",
+    note: "Note",
+    author: "Entered by",
+    recorded: "Entered",
+    added: "Added: {quantity} pcs., {location}",
+    state: "{from} → {to}",
+    lent: "{from} → Lent to {lentTo}",
+    lentUntil: "{from} → Lent to {lentTo} until {day}",
+    moved: "Location: {from} → {to}",
+    counted: "Quantity: {from} → {to}",
+    noLocation: "no location",
+    empty: "No history."
+  },
+
+  form: {
+    addTitle: "Add equipment",
+    editTitle: "Edit equipment",
+    create: "Add equipment",
+    save: "Save changes",
+    warrantyMonths: "Warranty in months",
+    warrantyMonthsPlaceholder: "e.g. 24",
+    warrantyHeading: "Warranty and manual",
+    manualUrl: "Link to the manual",
+    currency: "Currency",
+    chooseLocation: "Choose a location",
+    changeNote: "Note for the history",
+    changeNotePlaceholder: "Why the location or the quantity changes",
+    chooseSupplier: "Choose a supplier",
+    noSuppliers: "No matching suppliers",
+    loadingSuppliers: "Loading suppliers…"
+  },
+  locationSelect: {
+    chooseLocation: "Choose a location",
+    searchLocations: "Search locations",
+    noMatchingLocations: "No matching locations",
+    expandLocation: "Expand",
+    collapseLocation: "Collapse"
+  },
+  stateForm: {
+    lendTitle: "Lend {name}",
+    takeBackTitle: "Take back {name}",
+    changeTitle: "Change the state of {name}",
+    save: "Save",
+    newState: "New state",
+    chooseState: "Choose a state",
+    day: "Day it happened",
+    lentTo: "Lent to",
+    lentUntil: "Until when",
+    note: "Note",
+    allPieces: "All {quantity} pieces change together.",
+    leavesPlace: "It will no longer have a location: {location}."
+  },
+
+  deleteTitle: "Delete",
+  deleteBody:
+    "The record and its whole history are deleted for good. To keep what was sold or scrapped on record, change its state instead.",
+
+  addedToast: "Equipment added.",
+  savedToast: "Changes saved.",
+  stateToast: "State changed.",
+  deletedToast: "Equipment deleted.",
+
+  atLocation: {
+    tab: "Equipment",
+    loading: "Loading equipment…",
+    loadError: "Equipment could not be loaded.",
+    empty: "No equipment is kept here.",
+    emptyWithSublocations: "No equipment is kept here or in any sublocation."
+  }
+};
+
+/** Why a save was refused, in words, and the field it is about; without one it stands by the button. */
+export type EquipmentRefusal = { field?: string; text: string };
+
+const refusals: Record<string, EquipmentRefusal> = {
+  "equipment-name-required": { field: "name", text: "Enter a name." },
+  "invalid-manual-url": { field: "manualUrl", text: "Enter a whole http(s) address." },
+  "invalid-purchase-price": { field: "price", text: "Enter 0 or more, at most 4 decimals." },
+  "supplier-not-found": { field: "supplierId", text: "It no longer exists. Choose again." },
+  "manufacturer-not-found": { text: "The manufacturer was deleted at the same moment. Try again." },
+  "location-not-found": { field: "locationId", text: "It no longer exists. Choose again." },
+  "location-not-assignable": { field: "locationId", text: "It only groups other locations." },
+  "location-archived": { field: "locationId", text: "It is archived." },
+  "equipment-is-gone": { field: "locationId", text: "Sold or retired equipment has no location." },
+  "invalid-date-in-future": { field: "happenedOn", text: "It cannot be in the future." },
+  "invalid-date": { text: "One of the days does not exist. Check them and try again." },
+  "lent-to-required": { field: "lentTo", text: "Enter who has it." },
+  "invalid-lent-until": { field: "lentUntil", text: "It is before the day it was lent." },
+  "equipment-already-in-state": { field: "state", text: "It is in this state already." },
+  "equipment-returned": { text: "It was returned to the supplier, so its state cannot change." },
+  "equipment-not-found": { text: "This record no longer exists. Reload the page." },
+  "concurrent-change-try-again": { text: "Someone changed it at the same moment. Nothing was saved: try again." },
+  "workspace-permission-denied": { text: "You do not have permission to do this." },
+  "invalid-input": { text: "Check the fields and try again." }
+};
+
+export const describeEquipmentRefusal = (code: string): EquipmentRefusal =>
+  refusals[code] ?? { text: requestFailedText };

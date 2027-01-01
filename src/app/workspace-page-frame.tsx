@@ -5,8 +5,10 @@ import { useSelectedLayoutSegments } from "next/navigation";
 import { Fragment, type ReactNode } from "react";
 
 import { ContentSkeleton, ListSkeleton, LoadingState } from "@/app/loading-state";
+import { EquipmentNavLink } from "@/app/equipment-nav-link";
 import { NavIcon } from "@/app/nav-icons";
 import { SidebarItem } from "@/app/sidebar";
+import { SidebarPageLink } from "@/app/sidebar-page-link";
 import { sidebarLabelClass, sidebarLinkClass } from "@/app/sidebar-classes";
 import {
   findWorkspacePage,
@@ -14,7 +16,8 @@ import {
   SETTINGS_ENTRY_PATH,
   workspaceNavGroups,
   workspacePages,
-  workspaceSettingsGroups
+  workspaceSettingsGroups,
+  type WorkspacePagePath
 } from "@/app/workspace-pages";
 
 /**
@@ -34,7 +37,15 @@ const copy = {
  * The sidebar's links: the groups, which scroll when the window is low, and under them the one link
  * to the settings, always in sight.
  */
-export function WorkspaceNav({ workspaceSlug, label }: { workspaceSlug: string; label: string }) {
+export function WorkspaceNav({
+  workspaceSlug,
+  label,
+  hiddenPages
+}: {
+  workspaceSlug: string;
+  label: string;
+  hiddenPages: readonly WorkspacePagePath[];
+}) {
   const segments = useSelectedLayoutSegments();
   const activePath = segments.join("/");
   const inSettings = isSettingsPage(segments);
@@ -52,18 +63,10 @@ export function WorkspaceNav({ workspaceSlug, label }: { workspaceSlug: string; 
               >
                 {group.label}
               </p>
-              {group.pages.map((path) => (
-                <SidebarItem key={path} label={workspacePages[path].label}>
-                  <Link
-                    aria-current={path === activePath ? "page" : undefined}
-                    className={sidebarLinkClass(path === activePath)}
-                    href={`/w/${workspaceSlug}/${path}`}
-                  >
-                    <NavIcon name={workspacePages[path].icon} />
-                    <span className={sidebarLabelClass}>{workspacePages[path].label}</span>
-                  </Link>
-                </SidebarItem>
-              ))}
+              {group.pages.filter((path) => !hiddenPages.includes(path)).map((path) => {
+                const PageLink = path === "equipment" ? EquipmentNavLink : SidebarPageLink;
+                return <PageLink key={path} isActive={path === activePath} path={path} workspaceSlug={workspaceSlug} />;
+              })}
             </div>
           </Fragment>
         ))}
@@ -140,10 +143,17 @@ export function WorkspacePageBody({ workspaceSlug, children }: { workspaceSlug: 
   );
 }
 
-export function WorkspacePageHeader({ external }: { external: boolean }) {
-  const page = findWorkspacePage(useSelectedLayoutSegments());
+export function WorkspacePageHeader({
+  external,
+  hiddenPages
+}: {
+  external: boolean;
+  hiddenPages: readonly WorkspacePagePath[];
+}) {
+  const segments = useSelectedLayoutSegments();
+  const page = findWorkspacePage(segments);
 
-  if (!page) {
+  if (!page || hiddenPages.some((path) => path === segments.join("/"))) {
     return null;
   }
 

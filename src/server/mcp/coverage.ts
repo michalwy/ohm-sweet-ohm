@@ -193,6 +193,21 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     generateLocationsForWorkspace: { tool: "generate_locations" },
     deleteLocationForWorkspace: { tool: "delete_location" }
   },
+  "src/server/equipment/equipmentActions.ts": {
+    getEquipmentPageAction: { tool: "list_equipment" },
+    getEquipmentDetailAction: { tool: "get_equipment" },
+    getEquipmentAtLocationAction: { tool: "list_equipment" },
+    countWarrantiesEndingSoonAction: {
+      excluded: `UI-only helper: the number in the menu; list_equipment finds warranties that end before a day (${UI_HELPER}).`
+    },
+    getEquipmentNamesAction: {
+      excluded: `UI-only helper: the category filter's options and the form's suggestions (${UI_HELPER}).`
+    },
+    createEquipmentAction: { tool: "create_equipment" },
+    updateEquipmentAction: { tool: "update_equipment" },
+    changeEquipmentStateAction: { tool: "change_equipment_state" },
+    deleteEquipmentAction: { tool: "delete_equipment" }
+  },
   "src/server/organizations/organizationActions.ts": {
     getOrganizationsPageForWorkspace: { tool: "list_organizations" },
     findSupplierToAddForWorkspace: {
@@ -406,7 +421,12 @@ export const pageCoverage: PageCoverageMap = {
   },
   "src/app/w/[workspaceSlug]/(shell)/attributes/page.tsx": { tools: ["list_attributes"] },
   "src/app/w/[workspaceSlug]/(shell)/units/page.tsx": { tools: ["list_units"] },
-  "src/app/w/[workspaceSlug]/(shell)/locations/page.tsx": { tools: ["list_locations", "get_location", "get_location_stock"] },
+  "src/app/w/[workspaceSlug]/(shell)/locations/page.tsx": {
+    tools: ["list_locations", "get_location", "get_location_stock", "list_equipment"]
+  },
+  "src/app/w/[workspaceSlug]/(shell)/equipment/page.tsx": {
+    tools: ["list_equipment", "get_equipment", "list_locations"]
+  },
   "src/app/w/[workspaceSlug]/(shell)/stock-value/page.tsx": { tools: ["get_stock_value_report"] },
   "src/app/w/[workspaceSlug]/(shell)/low-stock/page.tsx": { tools: ["list_low_stock_parts"] },
   "src/app/w/[workspaceSlug]/(shell)/organizations/page.tsx": { tools: ["list_organizations", "get_organization"] },

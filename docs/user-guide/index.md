@@ -73,7 +73,7 @@ If you are setting up a new workspace, this sequence usually works best:
   short preview without leaving the page — manufacturer, catalog number and description for a part;
   supplier, status and number of items for a purchase order; name, description and number of items
   for a shopping list. Click the icon to open that record.
-- **The details panel.** Click a row in **Parts**, **Storage Locations**, **Designs**, **Builds**,
+- **The details panel.** Click a row in **Parts**, **Storage Locations**, **Equipment**, **Designs**, **Builds**,
   **Shopping Lists** or **Purchase Orders** and what is in it opens in a panel under the list. A click means
   the same on every one of them; see [The Details Panel](#the-details-panel).
 - **Filters and buttons.** The filters a list starts with stand in one row with its buttons; more filters
@@ -101,8 +101,8 @@ have room for their columns.
   the list also show the record they move to. While it is closed they only move.
 - **Its first line** names the record and its state, and for an order its gross value. On the right are the
   buttons used most, the one that matters most now last and in colour; the rest is in the **⋯** menu, with **Archive** and **Delete**.
-- **Tabs** divide what is in a part, a shopping list, a purchase order, a design or a build; a number beside a name says how many
-  entries the tab has. A storage location holds one thing, its stock, so it has no tabs. Your browser remembers for each list the tab you chose last, so the next record opens
+- **Tabs** divide what is in a part, a shopping list, a purchase order, a design, a build, a storage location or equipment; a number beside a name says how many
+  entries the tab has. Your browser remembers for each list the tab you chose last, so the next record opens
   on the same one. With the keyboard, **←**, **→**, **Home** and **End** go from tab to tab. A tab you have no
   permission for is not there.
 - **Arrange the lists in it as you arrange the main ones.** Click a heading to sort by it: once up, twice down,
@@ -139,7 +139,8 @@ A page you have open goes on working after an update; you do not need to reload 
 
 The sidebar on the left groups the pages of a workspace:
 
-- **Inventory** — Parts, Storage Locations, Low Stock, Stock Value
+- **Inventory** — Parts, Storage Locations, Equipment, Low Stock, Stock Value. A number beside Equipment
+  says how many [warranties end soon](equipment.md#warranties-that-end-soon)
 - **Production** — Designs, Builds
 - **Purchases** — Shopping Lists, Purchase Orders, Organizations
 - **Dictionaries** — Part categories, Attributes, Units
@@ -177,6 +178,7 @@ To report a security vulnerability, do not open an issue. Follow the
 - [Designs](designs.md) — designs, revisions, and bills of materials
 - [Builds](builds.md) — production runs that allocate, reserve, and consume stock
 - [Inventory](inventory.md) — storage locations and stock movements
+- [Equipment](equipment.md) — tools and instruments: where they are, who has them, their warranty
 - [Purchasing](purchasing.md) — shopping lists and purchase orders
 - [Integrations](integrations.md) — DigiKey, TME, and currency settings
 - [Settings & Permissions](settings.md) — workspace settings, access control and personal API tokens

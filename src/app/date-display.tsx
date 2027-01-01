@@ -87,6 +87,16 @@ export function useDateTimeFormat(): (value: Date | string | number) => string {
   return (value) => formatDateTime(new Date(value), dateFormat, timeFormat);
 }
 
+/** A calendar day (`YYYY-MM-DD`) as the dates are shown. Read as a local day: as an instant it is the day before in America. */
+export function useDayFormat(): (day: string) => string {
+  const { dateFormat } = useDateFormatPrefs();
+  return (day) => formatDate(new Date(`${day}T00:00:00`), dateFormat);
+}
+
+export function DayDisplay({ day, className }: { day: string; className?: string }) {
+  return <span className={className}>{useDayFormat()(day)}</span>;
+}
+
 interface DateDisplayProps {
   value: Date | string | number;
   relative?: boolean;

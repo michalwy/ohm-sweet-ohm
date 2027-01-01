@@ -10,6 +10,7 @@ import { sidebarIconButtonClass, sidebarMenuItemClass } from "@/app/sidebar-clas
 import { ThemeToggle } from "@/app/theme-toggle";
 import { WorkspaceProvider } from "@/app/workspace-context";
 import { WorkspaceNav, WorkspacePageBody, WorkspacePageHeader } from "@/app/workspace-page-frame";
+import type { WorkspacePagePath } from "@/app/workspace-pages";
 import { getAppVersionLabel } from "@/lib/version";
 import { getExternalIdentityConfig } from "@/server/auth/identitySource";
 import { workspaceListAddress } from "@/server/workspaces/workspaceListAddress";
@@ -19,6 +20,8 @@ type WorkspaceShellProps = {
   workspaceName: string;
   userEmail: string;
   userId: string;
+  /** What this person has no right to see at all. */
+  hiddenPages: readonly WorkspacePagePath[];
   children: ReactNode;
 };
 
@@ -42,6 +45,7 @@ export function WorkspaceShell({
   workspaceName,
   userEmail,
   userId,
+  hiddenPages,
   children
 }: WorkspaceShellProps) {
   // In external identity mode the person's account lives at the provider (ADR 0045 § 8).
@@ -66,7 +70,7 @@ export function WorkspaceShell({
             </div>
             <SidebarCollapseButton />
           </div>
-          <WorkspaceNav label={copy.navigation} workspaceSlug={workspaceSlug} />
+          <WorkspaceNav hiddenPages={hiddenPages} label={copy.navigation} workspaceSlug={workspaceSlug} />
           <div className="border-t border-[var(--color-border)] px-3 py-2 sidebar-collapsed:px-2">
             <div className="flex items-center gap-1 pl-1 sidebar-collapsed:flex-col sidebar-collapsed:pl-0">
               <SendFeedback variant="sidebar" workspace={{ slug: workspaceSlug, name: workspaceName }} />
@@ -110,7 +114,7 @@ export function WorkspaceShell({
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
-            <WorkspacePageHeader external={external !== null} />
+            <WorkspacePageHeader external={external !== null} hiddenPages={hiddenPages} />
 
             <WorkspaceProvider personId={userId} workspaceSlug={workspaceSlug}>
               <WorkspacePageBody workspaceSlug={workspaceSlug}>{children}</WorkspacePageBody>

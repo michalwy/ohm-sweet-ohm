@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2027-01-01
 
-Built by #893 (records, API and MCP); the page is #894, equipment lines on purchase orders #895. The owner's decisions of
+Built by #893 (records, API and MCP) and #894 (the page); equipment lines on purchase orders #895. The owner's decisions of
 2027-01-01 are recorded in those issues.
 
 ## Context
@@ -40,6 +40,10 @@ purchase orders; to anyone else it is null.
 **Warranty** is its last day, null when unknown. Months can be sent instead and are counted from the day of purchase or
 delivery; only the day they give is kept, so a later change of the purchase date does not move it.
 
+**The warranty reminder** (#894) is a count in the menu and a filter of the list, both from one condition
+(`warrantySoonClause`): the warranty ends from today to the sixtieth day, both included, and the equipment is not gone.
+Today is the day where the person is, which only the browser knows, so the browser asks for the count and no page waits for it.
+
 **Organizations and locations.** Manufacturer and supplier are organizations of the workspace. One that equipment names
 cannot be deleted (`referenced-by-equipment`). Equipment is kept only in a location that could hold stock; a location
 with equipment cannot be archived, made organizational or deleted (`location-has-equipment`), and one that only its history
@@ -56,5 +60,5 @@ and *editor*, writing to *editor*. The migration adds them to the roles that exi
 ## Not included
 
 - No files or pictures: a link to the manual only (the owner; #897).
-- No reminder outside the app when a warranty ends (the owner); #894 shows a count.
+- No reminder outside the app when a warranty ends (the owner).
 - No count of use (telemetry): the issue adds none.

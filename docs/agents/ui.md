@@ -57,6 +57,11 @@
   its text `sr-only`), one about the person goes into the menu under their email
   (`SidebarAccountMenu`), never into a new full row. Single groups do not collapse and items cannot be
   pinned (the owner, 2026-12-25).
+- **A page that not every member may open** (#894) names its `permission` in the registry. The layout works out the
+  hidden pages (`getHiddenPages`) and the frame leaves out their link and heading; the page itself still answers
+  `notFound()` without the right, and its actions check it again. **A number beside a menu entry** is the `notice` of
+  `SidebarPageLink`: the browser asks for it, so no page waits, nothing is shown for zero, and it has a text for a screen
+  reader (`equipment-nav-link.tsx`).
 - Hierarchical management lists (part categories, storage locations) are built on
   `src/app/tree-list.tsx`: `TreeList` owns the nested list, the expand/collapse toggle and indentation,
   `TreeListRow` the row chrome, `getTreeListRowToneClassName` the assignable/organizational colouring,

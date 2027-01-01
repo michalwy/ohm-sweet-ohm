@@ -555,7 +555,7 @@ only; see [Instance administration](admin.md).
 ### Equipment
 
 Oscilloscopes, meters, soldering irons and the like are kept as equipment, apart from your parts: they never
-count as stock. There is no page for them in the app yet, only the API and MCP.
+count as stock. In the app they have [a page of their own](equipment.md).
 
 - **One record for each device.** Small accessories that are all alike, such as probes, can be one record with a
   `quantity`; they then share one state and one place.

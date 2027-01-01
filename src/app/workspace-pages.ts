@@ -1,4 +1,5 @@
 import type { NavIconName } from "@/app/nav-icons";
+import type { PermissionKey } from "@/server/access-control/permissions";
 
 /**
  * The pages of a workspace: their navigation link, heading and the shape of their loading state, by
@@ -25,6 +26,8 @@ export type WorkspacePage = {
   /** The intro in external identity mode, where the provider manages what the page is about (ADR 0045). */
   externalIntro?: string;
   loadingShape: WorkspacePageLoadingShape;
+  /** Without this right there is no such page: no link, no heading, and the page itself says "not found" (#894). */
+  permission?: PermissionKey;
 };
 
 export const workspacePages = {
@@ -55,6 +58,14 @@ export const workspacePages = {
     title: "Storage locations",
     intro: "Manage the location tree used to track inventory balances.",
     loadingShape: "list"
+  },
+  equipment: {
+    label: "Equipment",
+    icon: "presentation-chart-line",
+    title: "Equipment",
+    intro: "Meters, tools and their accessories: what there is, where it lies, who has it and how long its warranty lasts.",
+    loadingShape: "list",
+    permission: "equipment:read"
   },
   "stock-value": {
     label: "Stock Value",
@@ -192,7 +203,7 @@ export type WorkspaceNavGroup = { label: string; pages: readonly WorkspacePagePa
 export const workspaceNavGroups: readonly WorkspaceNavGroup[] = [
   {
     label: "Inventory",
-    pages: ["parts", "locations", "low-stock", "stock-value"]
+    pages: ["parts", "locations", "equipment", "low-stock", "stock-value"]
   },
   {
     label: "Production",
@@ -236,6 +247,13 @@ export const SETTINGS_ENTRY_PATH: WorkspacePagePath = "settings/general";
 /** Whether the page at these segments is one of the settings. */
 export function isSettingsPage(segments: readonly string[]): boolean {
   return segments[0] === "settings";
+}
+
+/** The pages that do not exist for somebody, by what they may do. */
+export function getHiddenPages(may: (permission: PermissionKey) => boolean): WorkspacePagePath[] {
+  return (Object.entries(workspacePages) as [WorkspacePagePath, WorkspacePage][])
+    .filter(([, { permission }]) => permission && !may(permission))
+    .map(([path]) => path);
 }
 
 /** The page at a path below `/w/<slug>/`, given as its segments; null when no page is there. */
