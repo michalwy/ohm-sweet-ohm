@@ -49,7 +49,7 @@ cloud thread. Throughout, `R=repos/michalwy/ohm-sweet-ohm`.
    ```
 2. **Review what merged since the last tag** (`git fetch origin main --tags`, then
    `git log <last-tag>..origin/main`). Any `feat:` → minor; only `fix:`/`chore:`/`docs:`/`ci:` →
-   patch. Never major unless the owner asks for one. If a release does not seem warranted (nothing
+   patch, unless it needs a new setting (*Migrations and releases*, below). Never major unless the owner asks for one. If a release does not seem warranted (nothing
    shippable, or only process work), **say so in the reply** and stop — do not skip silently and do
    not proceed silently.
 3. **Wait for `main`'s CI run on the exact commit** — one call, with Bash's `timeout: 600000`:
@@ -163,6 +163,13 @@ The rule that a schema change works with the code of the release before it
   release has been published, and it ships in the release after it, never in the same one.
 - A release thread does not check this; the author of the migration does, and says so in the pull
   request.
+- **A patch release needs no new setting**, so that an installation can take it by changing the version alone. A fix that
+  needs one makes the release a minor.
+- **The migration step (`pnpm migrate`) is safe to run again at any time**: beside the running version, and on the
+  schema of the next minor version, because an installation that goes back runs the older version's step on the newer
+  schema. A new part of the step keeps to this. A second run may wait, or give up without harm.
+- **The exception is a migration that stopped halfway**: Prisma then refuses every later run, another version's
+  included, until a person has looked at the database and marked that migration (`prisma migrate resolve`).
 
 ## Where the version comes from
 
