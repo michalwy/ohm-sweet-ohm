@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { failed, keysAsCopy, loaded, loading, renderDetailTab } from "./renderDetailTab";
+import { failed, keysAsCopy, loaded, loading, renderDetailTab, withoutListControls } from "./renderDetailTab";
 
 import {
   getShoppingListDetailTabs,
@@ -100,7 +100,7 @@ describe("getShoppingListDetailTabs", () => {
   test("Items: quantity and description are edited where they stand, and nothing else changes a line", () => {
     // Beside the links to the parts.
     const buttons = (html: string) =>
-      [...html.matchAll(/<button[^>]*aria-label="(?!Go to)([^"]*)"/g)].map(([, label]) => label);
+      [...withoutListControls(html).matchAll(/<button[^>]*aria-label="(?!Go to)([^"]*)"/g)].map(([, label]) => label);
 
     assert.deepEqual(buttons(tabHtml("items")), [
       "quantity: NE555P, 150",

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { BUILD_STATE_BADGE_CLASS } from "@/app/build-state-badge";
 import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import { BuildLink } from "@/app/entity-links";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
 import { EmptyCell } from "@/app/list-table-cell";
 import { describeBuild } from "@/lib/designParameterValues";
 import type { PartProductionBuildItem } from "@/server/builds/builds";
@@ -95,50 +96,66 @@ export type ProductionBuildsCopy = {
   buildStates: Record<string, string>;
 };
 
+/** The state of a build, as a badge. */
+export function BuildStateBadge({ labels, state }: { labels: Record<string, string>; state: string }) {
+  return (
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[state] ?? ""}`}>
+      {labels[state] ?? state}
+    </span>
+  );
+}
+
 /** The builds that are making a part, on the part and on its design. */
 export function ProductionBuildsTable({
   copy,
   flush = false,
+  label,
+  listKey,
   rows
 }: {
   copy: ProductionBuildsCopy;
   /** The table reaches the panel's edges. */
   flush?: boolean;
+  label: string;
+  /** Names the list in what this browser remembers; the part's and the design's are two. */
+  listKey: string;
   rows: PartProductionBuildItem[];
 }) {
-  const cellClassName = flush ? "px-4 py-2" : "px-3 py-2";
+  const columns: InnerListColumn<PartProductionBuildItem>[] = [
+    {
+      id: "build",
+      label: copy.productionBuildsColBuild,
+      grows: true,
+      defaultWidth: 180,
+      sortBy: describeBuild,
+      cell: (entry) => <BuildLink buildId={entry.buildId} label={describeBuild(entry)} />
+    },
+    {
+      id: "state",
+      label: copy.productionBuildsColState,
+      defaultWidth: 130,
+      sortBy: (entry) => copy.buildStates[entry.state] ?? entry.state,
+      cell: (entry) => <BuildStateBadge labels={copy.buildStates} state={entry.state} />
+    },
+    {
+      id: "quantity",
+      label: copy.productionBuildsColQty,
+      align: "right",
+      defaultWidth: 120,
+      cellClassName: "tabular-nums text-[var(--color-text-primary)]",
+      sortBy: (entry) => entry.inProductionQty,
+      cell: (entry) => entry.inProductionQty
+    }
+  ];
 
   return (
-    <table className="w-full text-left text-sm">
-      <thead className="sticky top-0 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-        <tr>
-          <th className={`${cellClassName} font-semibold`}>{copy.productionBuildsColBuild}</th>
-          <th className={`${cellClassName} font-semibold`}>{copy.productionBuildsColState}</th>
-          <th className={`${cellClassName} text-right font-semibold`}>{copy.productionBuildsColQty}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((entry) => (
-          <tr key={entry.buildId} className="group border-t border-[var(--color-border)] first:border-t-0">
-            <td className={`${cellClassName} align-middle`}>
-              <BuildLink
-                buildId={entry.buildId}
-                label={describeBuild(entry)}
-              />
-            </td>
-            <td className={`${cellClassName} align-middle`}>
-              <span
-                className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[entry.state] ?? ""}`}
-              >
-                {copy.buildStates[entry.state] ?? entry.state}
-              </span>
-            </td>
-            <td className={`${cellClassName} text-right align-middle tabular-nums text-[var(--color-text-primary)]`}>
-              {entry.inProductionQty}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <InnerList
+      columns={columns}
+      flush={flush}
+      getRowKey={(entry) => entry.buildId}
+      label={label}
+      listKey={listKey}
+      rows={rows}
+    />
   );
 }

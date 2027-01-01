@@ -7,6 +7,8 @@ import { DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
 import { DetailField, DetailFields, DetailTableBar, tableBarButtonClassName } from "@/app/detail-tab-content";
 import { PartLink } from "@/app/entity-links";
 import { InlineEdit } from "@/app/inline-edit";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
 import { EmptyCell } from "@/app/list-table-cell";
 import { PartLifecycleBadge, type PartLifecycleCopy } from "@/app/part-lifecycle-badge";
 import { usePurchaseOrderPlatforms } from "@/app/purchase-order-platform-input";
@@ -202,12 +204,6 @@ export function getPurchaseOrderDetailTabs(input: PurchaseOrderDetailTabsInput):
   ];
 }
 
-const tableClassName =
-  "w-full text-left text-sm [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4";
-// Over the rows: one that is dimmed is drawn on a layer of its own.
-const tableHeadClassName = "sticky top-0 z-10 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]";
-const numberHeadingClassName = "whitespace-nowrap px-3 py-2 text-right font-semibold";
-
 /** Why something cannot change, under a table that reaches the panel's edges. */
 function TableNote({ children }: { children: ReactNode }) {
   return <p className="px-4 py-2 text-xs text-[var(--color-text-muted)]">{children}</p>;
@@ -250,33 +246,7 @@ function OrderItemsTab(props: OrderTabProps) {
           <DetailMessage>{copy.noItems}</DetailMessage>
         </div>
       ) : (
-        <table className={tableClassName}>
-          <thead className={tableHeadClassName}>
-            <tr>
-              <th className="px-3 py-2 font-semibold">{copy.part}</th>
-              <th className="px-3 py-2 font-semibold">{copy.manufacturer}</th>
-              <th className="px-3 py-2 font-semibold">{copy.itemDescription}</th>
-              <th className="whitespace-nowrap px-3 py-2 font-semibold">{copy.supplierSku}</th>
-              <th className={numberHeadingClassName}>{copy.quantity}</th>
-              <th className={numberHeadingClassName}>{isGrossMode ? copy.grossUnitPrice : copy.unitPrice}</th>
-              <th className={numberHeadingClassName}>{copy.taxRateShort}</th>
-              <th className={numberHeadingClassName}>{isGrossMode ? copy.grossLineTotal : copy.lineTotal}</th>
-              <th className={numberHeadingClassName}>{copy.received}</th>
-              {showReturns ? <th className="px-3 py-2" /> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {order.items.map((item) => (
-              <OrderItemRow
-                key={item.id}
-                {...props}
-                isGrossMode={isGrossMode}
-                item={item}
-                showReturns={showReturns}
-              />
-            ))}
-          </tbody>
-        </table>
+        <OrderItemsTable {...props} isGrossMode={isGrossMode} showReturns={showReturns} />
       )}
 
       {order.status === "ORDERED" && order.lockedAfterReceipt ? <TableNote>{copy.orderLockedNotice}</TableNote> : null}
@@ -284,42 +254,39 @@ function OrderItemsTab(props: OrderTabProps) {
   );
 }
 
-function OrderItemRow({
+function OrderItemsTable({
   canWrite,
   copy,
   isGrossMode,
-  item,
   order,
   showReturns,
   ...input
-}: OrderTabProps & {
-  isGrossMode: boolean;
-  item: PurchaseOrderItem;
-  showReturns: boolean;
-}) {
+}: OrderTabProps & { isGrossMode: boolean; showReturns: boolean }) {
   // All that was ordered came, and no replacement is awaited (#423).
-  const isFullyReceived = outstandingQuantity(item) === "0" && item.outstandingQuantity === "0";
-  const name = item.partCatalogNumber ?? item.description ?? "";
-  const inline = (field: InlineItemField, label: string) => ({
+  const isFullyReceived = (item: PurchaseOrderItem) =>
+    outstandingQuantity(item) === "0" && item.outstandingQuantity === "0";
+  const inline = (item: PurchaseOrderItem, field: InlineItemField, label: string) => ({
     // Once anything is received, items and prices are fixed (#407).
     canEdit: canWrite && canEditInline(order, "item"),
-    label: `${label}: ${name}`,
+    label: `${label}: ${item.partCatalogNumber ?? item.description ?? ""}`,
     onLost: input.onInlineLost,
     onSave: (text: string, saveAgain: () => void) => input.onSaveInline(order.id, { item: item.id, field }, text, saveAgain)
   });
-  const amount = (value: string | null) => (value === null ? copy.noAttribute : formatOrderAmount(value, item.currency));
-  const unitPrice = shownUnitPrice(item, { grossMode: isGrossMode });
-  const lineTotal = shownLineTotal(item, { grossMode: isGrossMode });
+  const amount = (item: PurchaseOrderItem, value: string | null) =>
+    value === null ? copy.noAttribute : formatOrderAmount(value, item.currency);
+  const unitPrice = (item: PurchaseOrderItem) => shownUnitPrice(item, { grossMode: isGrossMode });
+  const lineTotal = (item: PurchaseOrderItem) => shownLineTotal(item, { grossMode: isGrossMode });
+  const unitPriceLabel = isGrossMode ? copy.grossUnitPrice : copy.unitPrice;
+  const lineTotalLabel = isGrossMode ? copy.grossLineTotal : copy.lineTotal;
 
-  return (
-    <tr
-      className={`group border-t border-[var(--color-border)] first:border-t-0 ${
-        // The Return button at the end stays as clear as it is usable.
-        !isFullyReceived ? "" : showReturns ? "[&>td:not(:last-child)]:opacity-60" : "opacity-60"
-      }`}
-    >
-      <td className="px-3 py-2">
-        {item.partId ? (
+  const columns: InnerListColumn<PurchaseOrderItem>[] = [
+    {
+      id: "part",
+      label: copy.part,
+      defaultWidth: 190,
+      sortBy: (item) => item.partCatalogNumber,
+      cell: (item) =>
+        item.partId ? (
           <div className="flex flex-wrap items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
             <PartLink name={item.partCatalogNumber ?? item.partId} partId={item.partId} />
             <PartLifecycleBadge
@@ -330,11 +297,23 @@ function OrderItemRow({
           </div>
         ) : (
           <span className="italic text-[var(--color-text-muted)]">{copy.nonInventoryItem}</span>
-        )}
-      </td>
-      <td className="px-3 py-2 text-[var(--color-text-secondary)]">{item.manufacturerName ?? <EmptyCell />}</td>
-      <td className="min-w-48 px-3 py-2 text-[var(--color-text-secondary)]">
-        {item.partId === null ? (
+        )
+    },
+    {
+      id: "manufacturer",
+      label: copy.manufacturer,
+      defaultWidth: 140,
+      sortBy: (item) => item.manufacturerName,
+      cell: (item) => item.manufacturerName ?? <EmptyCell />
+    },
+    {
+      id: "description",
+      label: copy.itemDescription,
+      grows: true,
+      defaultWidth: 200,
+      sortBy: (item) => (item.partId === null ? item.description : item.partDescription),
+      cell: (item) =>
+        item.partId === null ? (
           // Its only name, so never cut.
           <span className="font-medium text-[var(--color-text-primary)]">{item.description || <EmptyCell />}</span>
         ) : item.partDescription ? (
@@ -343,79 +322,133 @@ function OrderItemRow({
           </span>
         ) : (
           <EmptyCell />
-        )}
-      </td>
-      <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-        <InlineEdit {...inline("supplierSku", copy.supplierSku)} value={item.supplierSku ?? ""} />
-      </td>
-      <td className="whitespace-nowrap px-3 py-2 text-[var(--color-text-secondary)]">
-        <InlineEdit {...inline("quantity", copy.quantity)} align="right" inputMode="decimal" value={item.quantity} />
-      </td>
-      <td
-        className="whitespace-nowrap px-3 py-2 text-right text-[var(--color-text-secondary)]"
-        title={item.unitPrice === null ? undefined : amount(item.unitPrice)}
-      >
-        <InlineEdit
-          {...inline("unitPrice", isGrossMode ? copy.grossUnitPrice : copy.unitPrice)}
-          isMono
-          align="right"
-          inputMode="decimal"
-          value={unitPrice ?? ""}
-        >
-          {amount(unitPrice)}
-        </InlineEdit>
-        {item.priceEstimated ? (
-          <div className="text-xs text-amber-700" title={copy.priceEstimatedHelp}>
-            {copy.priceEstimated}
-          </div>
-        ) : null}
-      </td>
-      <td className="whitespace-nowrap px-3 py-2 text-right text-[var(--color-text-muted)]">
-        {`${effectiveTaxRate(item.taxRate, order.taxRate) ?? 0}%`}
-      </td>
-      <td
-        className="whitespace-nowrap px-3 py-2 text-[var(--color-text-secondary)]"
-        title={item.lineNetValue === null ? undefined : amount(item.lineNetValue)}
-      >
-        <InlineEdit
-          {...inline("lineTotal", isGrossMode ? copy.grossLineTotal : copy.lineTotal)}
-          isMono
-          align="right"
-          inputMode="decimal"
-          value={lineTotal ?? ""}
-        >
-          {amount(lineTotal)}
-        </InlineEdit>
-      </td>
-      <td className="whitespace-nowrap px-3 py-2 text-right text-[var(--color-text-secondary)]">
-        {item.receivedQuantity}
-        {isFullyReceived ? <span className="ml-1 text-xs text-[var(--color-success)]">✓</span> : null}
-        {item.returnedQuantity !== "0" ? (
-          <div className="text-xs text-[var(--color-text-muted)]">
-            {copy.returnedCount.replace("{quantity}", item.returnedQuantity)}
-          </div>
-        ) : null}
-        {item.returnedQuantity !== "0" && item.outstandingQuantity !== "0" ? (
-          <div className="text-xs text-amber-700">
-            {copy.awaitedCount.replace("{quantity}", item.outstandingQuantity)}
-          </div>
-        ) : null}
-      </td>
-      {showReturns ? (
-        <td className="px-3 py-2 text-right">
-          {returnableQuantity(item) !== "0" ? (
-            <button
-              aria-label={`${copy.returnItem}: ${item.partCatalogNumber ?? item.description ?? ""}`}
-              className="min-h-7 whitespace-nowrap rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)]"
-              type="button"
-              onClick={() => input.onReturnItem(item)}
-            >
-              {copy.returnItem}
-            </button>
+        )
+    },
+    {
+      id: "supplierSku",
+      label: copy.supplierSku,
+      defaultWidth: 150,
+      sortBy: (item) => item.supplierSku,
+      cell: (item) => <InlineEdit {...inline(item, "supplierSku", copy.supplierSku)} value={item.supplierSku ?? ""} />
+    },
+    {
+      id: "quantity",
+      label: copy.quantity,
+      align: "right",
+      defaultWidth: 90,
+      sortBy: (item) => sortableNumber(item.quantity),
+      cell: (item) => (
+        <InlineEdit {...inline(item, "quantity", copy.quantity)} align="right" inputMode="decimal" value={item.quantity} />
+      )
+    },
+    {
+      id: "unitPrice",
+      label: unitPriceLabel,
+      align: "right",
+      defaultWidth: 130,
+      cellTitle: (item) => (item.unitPrice === null ? undefined : amount(item, item.unitPrice)),
+      sortBy: (item) => sortableNumber(unitPrice(item)),
+      cell: (item) => (
+        <>
+          <InlineEdit
+            {...inline(item, "unitPrice", unitPriceLabel)}
+            isMono
+            align="right"
+            inputMode="decimal"
+            value={unitPrice(item) ?? ""}
+          >
+            {amount(item, unitPrice(item))}
+          </InlineEdit>
+          {item.priceEstimated ? (
+            <div className="text-xs text-amber-700" title={copy.priceEstimatedHelp}>
+              {copy.priceEstimated}
+            </div>
           ) : null}
-        </td>
-      ) : null}
-    </tr>
+        </>
+      )
+    },
+    {
+      id: "taxRate",
+      label: copy.taxRateShort,
+      align: "right",
+      defaultWidth: 70,
+      cellClassName: "text-[var(--color-text-muted)]",
+      sortBy: (item) => sortableNumber(effectiveTaxRate(item.taxRate, order.taxRate) ?? 0),
+      cell: (item) => `${effectiveTaxRate(item.taxRate, order.taxRate) ?? 0}%`
+    },
+    {
+      id: "lineTotal",
+      label: lineTotalLabel,
+      align: "right",
+      defaultWidth: 130,
+      cellTitle: (item) => (item.lineNetValue === null ? undefined : amount(item, item.lineNetValue)),
+      sortBy: (item) => sortableNumber(lineTotal(item)),
+      cell: (item) => (
+        <InlineEdit
+          {...inline(item, "lineTotal", lineTotalLabel)}
+          isMono
+          align="right"
+          inputMode="decimal"
+          value={lineTotal(item) ?? ""}
+        >
+          {amount(item, lineTotal(item))}
+        </InlineEdit>
+      )
+    },
+    {
+      id: "received",
+      label: copy.received,
+      align: "right",
+      defaultWidth: 110,
+      sortBy: (item) => sortableNumber(item.receivedQuantity),
+      cell: (item) => (
+        <>
+          {item.receivedQuantity}
+          {isFullyReceived(item) ? <span className="ml-1 text-xs text-[var(--color-success)]">✓</span> : null}
+          {item.returnedQuantity !== "0" ? (
+            <div className="text-xs text-[var(--color-text-muted)]">
+              {copy.returnedCount.replace("{quantity}", item.returnedQuantity)}
+            </div>
+          ) : null}
+          {item.returnedQuantity !== "0" && item.outstandingQuantity !== "0" ? (
+            <div className="text-xs text-amber-700">
+              {copy.awaitedCount.replace("{quantity}", item.outstandingQuantity)}
+            </div>
+          ) : null}
+        </>
+      )
+    }
+  ];
+
+  return (
+    <InnerList
+      flush
+      columns={columns}
+      end={
+        showReturns
+          ? {
+              width: 90,
+              cell: (item) =>
+                returnableQuantity(item) !== "0" ? (
+                  <button
+                    aria-label={`${copy.returnItem}: ${item.partCatalogNumber ?? item.description ?? ""}`}
+                    className="min-h-7 whitespace-nowrap rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-elevated)] px-2 py-0.5 text-xs font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-bg-hover)]"
+                    type="button"
+                    onClick={() => input.onReturnItem(item)}
+                  >
+                    {copy.returnItem}
+                  </button>
+                ) : null
+            }
+          : undefined
+      }
+      getRowKey={(item) => item.id}
+      // The Return button at the end stays as clear as it is usable.
+      getRowProps={(item) => ({ className: isFullyReceived(item) ? "[&>td:not(:last-child)]:opacity-60" : "" })}
+      label={copy.items}
+      listKey="purchase-order-items"
+      rows={order.items}
+    />
   );
 }
 
@@ -504,6 +537,48 @@ function OrderCostsTab({ canWrite, copy, onAddCost, onRemoveCost, order, primary
   // Only a cost that comes after a receipt is entered here (#714); the others are in the order's dialog.
   const takesLateCosts = canWrite && order.additionalCostsLocked && order.status !== "CANCELLED";
   const canRemoveSome = canWrite && costs.some((cost) => cost.afterReceipt);
+  const shownAmount = (cost: PurchaseOrderAdditionalCost) =>
+    isGrossMode ? (cost.grossAmount ?? cost.amount) : cost.amount;
+  const columns: InnerListColumn<PurchaseOrderAdditionalCost>[] = [
+    {
+      id: "label",
+      label: copy.costLabel,
+      grows: true,
+      defaultWidth: 240,
+      cellClassName: "text-[var(--color-text-primary)]",
+      sortBy: (cost) => cost.label,
+      cell: (cost) => (
+        <>
+          {cost.label}
+          <CostDetails
+            copy={copy}
+            cost={cost}
+            grossMode={isGrossMode}
+            orderCurrency={order.currency}
+            primaryCurrency={primaryCurrency}
+          />
+        </>
+      )
+    },
+    {
+      id: "taxRate",
+      label: copy.taxRateShort,
+      align: "right",
+      defaultWidth: 90,
+      cellClassName: "text-[var(--color-text-muted)]",
+      sortBy: (cost) => sortableNumber(effectiveTaxRate(cost.taxRate, order.taxRate) ?? 0),
+      cell: (cost) => `${effectiveTaxRate(cost.taxRate, order.taxRate) ?? 0}%`
+    },
+    {
+      id: "amount",
+      label: isGrossMode ? copy.costAmountGross : copy.costAmount,
+      align: "right",
+      defaultWidth: 180,
+      cellClassName: "font-mono text-[var(--color-text-primary)]",
+      sortBy: (cost) => sortableNumber(shownAmount(cost)),
+      cell: (cost) => formatOrderAmount(shownAmount(cost), order.currency)
+    }
+  ];
 
   return (
     <>
@@ -522,43 +597,23 @@ function OrderCostsTab({ canWrite, copy, onAddCost, onRemoveCost, order, primary
           <DetailMessage>{copy.additionalCostsEmpty}</DetailMessage>
         </div>
       ) : (
-        <table className={tableClassName}>
-          <thead className={tableHeadClassName}>
-            <tr>
-              <th className="px-3 py-2 font-semibold">{copy.costLabel}</th>
-              <th className={numberHeadingClassName}>{copy.taxRateShort}</th>
-              <th className={numberHeadingClassName}>{isGrossMode ? copy.costAmountGross : copy.costAmount}</th>
-              {canRemoveSome ? <th className="w-16 px-3 py-2" /> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {costs.map((cost) => (
-              <tr key={cost.id} className="border-t border-[var(--color-border)] first:border-t-0">
-                <td className="px-3 py-2 text-[var(--color-text-primary)]">
-                  {cost.label}
-                  <CostDetails
-                    copy={copy}
-                    cost={cost}
-                    grossMode={isGrossMode}
-                    orderCurrency={order.currency}
-                    primaryCurrency={primaryCurrency}
-                  />
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right text-[var(--color-text-muted)]">
-                  {`${effectiveTaxRate(cost.taxRate, order.taxRate) ?? 0}%`}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-[var(--color-text-primary)]">
-                  {formatOrderAmount(isGrossMode ? (cost.grossAmount ?? cost.amount) : cost.amount, order.currency)}
-                </td>
-                {canRemoveSome ? (
-                  <td className="px-3 py-2 text-right">
-                    {cost.afterReceipt ? <RemoveLineButton label={copy.removeCost} onClick={() => onRemoveCost(cost)} /> : null}
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <InnerList
+          flush
+          columns={columns}
+          end={
+            canRemoveSome
+              ? {
+                  width: 56,
+                  cell: (cost) =>
+                    cost.afterReceipt ? <RemoveLineButton label={copy.removeCost} onClick={() => onRemoveCost(cost)} /> : null
+                }
+              : undefined
+          }
+          getRowKey={(cost) => cost.id}
+          label={copy.costsTab}
+          listKey="purchase-order-costs"
+          rows={costs}
+        />
       )}
       {order.additionalCostsLocked ? <TableNote>{copy.additionalCostsLockedNotice}</TableNote> : null}
     </>

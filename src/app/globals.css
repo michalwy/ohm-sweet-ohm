@@ -171,6 +171,11 @@ body {
  * cell is part of its row. `data-line-more` is a second row that belongs to the one above it.
  */
 @layer base {
+  /* Of its own, because the last cell of an inner list takes it over what scrolls under that cell (#30). */
+  [data-inner-list] > tbody > tr {
+    background-color: var(--color-bg-elevated);
+  }
+
   :is([data-detail-panel], dialog) tbody > tr:not(td tr):is(:hover, :has(+ [data-line-more]:hover)),
   :is([data-detail-panel], dialog) tbody > tr:hover + [data-line-more] {
     background-color: var(--color-bg-hover);

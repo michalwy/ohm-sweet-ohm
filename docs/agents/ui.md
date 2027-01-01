@@ -122,6 +122,21 @@
     record's state leaves empty by definition (the units of a build that has not started) is left out.
 - **A free text in a list takes one line** (`OneLineCell` in `list-table-cell.tsx`, #864), so a long description does not
   make its row higher. **An option of a select names its record and nothing more**; notes stand whole beside or under it.
+- **A list inside a details panel, a record or a dialog is an `InnerList`** (`inner-list.tsx`, #30), never a `<table>` of
+  its own: it has the column widths, order, choice and sorting of the main lists, remembered by the same
+  `useListTableConfiguration` under its `listKey`.
+  - Each column says its `id`, `label`, `defaultWidth` and `cell`, and `sortBy` unless there is nothing to sort by (a
+    number in a text through `sortableNumber`). The one that `grows` takes the free width until somebody sets one.
+  - All rows are there at once, so the list sorts them itself. The order in which you give them is the one it
+    opens with.
+  - **A column that this person or record does not have says `isAbsent`.** Left out of the array, it loses its
+    remembered settings.
+  - What can be done with a row is the `end` column, which stays last beside the button that chooses the columns;
+    a box that selects it is the `lead`. A second row under the first is `renderDetails`, a row being edited
+    `renderInstead`.
+  - Several lists on one page that are set up as one (the matches under each line of a BOM) share
+    `useInnerListSettings` and are `InnerListTable`s.
+  - In a test, `withoutListControls` takes the sorting and the column choice out of the markup.
 - **Filters and buttons above a list take one row** with the list's default filters in a window 1440 px wide
   (#800). `ListPageToolbar` puts the count and *Clear filters* over the buttons for this; a filter shown by
   default stays narrow (about `w-44`), and only the search field grows.

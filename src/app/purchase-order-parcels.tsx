@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { DetailMessage } from "@/app/detail-panel";
 import { DetailTableBar, tableBarButtonClassName } from "@/app/detail-tab-content";
 import { DeleteConfirmationDialog } from "@/app/dialog-shell";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
 import { ParcelLink } from "@/app/parcel-link";
 import { RemoveLineButton } from "@/app/remove-line-button";
 import { PARCEL_CARRIERS, parcelCarrierName, takesParcels, type ParcelField } from "@/lib/parcels";
@@ -73,6 +74,25 @@ export function PurchaseOrderParcels({
   const isEditedGone = editing !== null && editing !== "new" && !parcels.some(({ id }) => id === editing);
   const notice = removeRefusal ?? (isEditedGone ? copy.gone : null);
 
+  const columns: InnerListColumn<PurchaseOrderParcel>[] = [
+    {
+      id: "carrier",
+      label: copy.carrier,
+      defaultWidth: 256,
+      cellClassName: "text-[var(--color-text-primary)]",
+      sortBy: (parcel) => parcelCarrierName(parcel.carrier),
+      cell: (parcel) => parcelCarrierName(parcel.carrier)
+    },
+    {
+      id: "trackingNumber",
+      label: copy.trackingNumber,
+      grows: true,
+      defaultWidth: 240,
+      sortBy: (parcel) => parcel.trackingNumber,
+      cell: (parcel) => <ParcelLink noNumberLabel={copy.trackingPage} parcel={parcel} />
+    }
+  ];
+
   function stopEditing() {
     setEditing(null);
     addButton.current?.focus();
@@ -116,53 +136,10 @@ export function PurchaseOrderParcels({
           <DetailMessage>{order.status === "DRAFT" ? copy.notOnDraft : copy.none}</DetailMessage>
         </div>
       ) : (
-        <table className="w-full text-left text-sm [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
-          <thead className="sticky top-0 z-10 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-            <tr>
-              <th className="w-64 px-3 py-2 font-semibold">{copy.carrier}</th>
-              <th className="px-3 py-2 font-semibold">{copy.trackingNumber}</th>
-              {canChange ? <th className="w-48 px-3 py-2" /> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {parcels.map((parcel) =>
-              editing === parcel.id && canChange ? (
-                <ParcelEditRow
-                  key={parcel.id}
-                  copy={copy}
-                  start={parcelTexts(parcel)}
-                  onCancel={stopEditing}
-                  onSave={(set) => onSave(order.id, { changed: [{ id: parcel.id, seen: seenParcel(parcel), set }] })}
-                  onSaved={stopEditing}
-                />
-              ) : (
-                <tr key={parcel.id} className="border-t border-[var(--color-border)] first:border-t-0">
-                  <td className="px-3 py-2 text-[var(--color-text-primary)]">{parcelCarrierName(parcel.carrier)}</td>
-                  <td className="px-3 py-2">
-                    <ParcelLink noNumberLabel={copy.trackingPage} parcel={parcel} />
-                  </td>
-                  {canChange ? (
-                    <td className="whitespace-nowrap px-3 py-2 text-right">
-                      <span className="inline-flex items-center gap-2">
-                        <button
-                          aria-label={`${copy.edit}: ${parcelName(parcel)}`}
-                          className={rowButtonClassName}
-                          type="button"
-                          onClick={() => {
-                            setRemoveRefusal(null);
-                            setEditing(parcel.id);
-                          }}
-                        >
-                          {copy.edit}
-                        </button>
-                        <RemoveLineButton label={copy.remove} onClick={() => setPendingRemove(parcel)} />
-                      </span>
-                    </td>
-                  ) : null}
-                </tr>
-              )
-            )}
-            {editing === "new" && canChange ? (
+        <InnerList
+          flush
+          after={
+            editing === "new" && canChange ? (
               <ParcelEditRow
                 copy={copy}
                 start={{ carrier: parcels.at(-1)?.carrier ?? PARCEL_CARRIERS[0], trackingNumber: "", trackingUrl: "" }}
@@ -170,9 +147,48 @@ export function PurchaseOrderParcels({
                 onSave={(set) => onSave(order.id, { added: [set] })}
                 onSaved={stopEditing}
               />
-            ) : null}
-          </tbody>
-        </table>
+            ) : null
+          }
+          columns={columns}
+          end={
+            canChange
+              ? {
+                  width: 130,
+                  cell: (parcel) => (
+                    <span className="inline-flex items-center gap-2">
+                      <button
+                        aria-label={`${copy.edit}: ${parcelName(parcel)}`}
+                        className={rowButtonClassName}
+                        type="button"
+                        onClick={() => {
+                          setRemoveRefusal(null);
+                          setEditing(parcel.id);
+                        }}
+                      >
+                        {copy.edit}
+                      </button>
+                      <RemoveLineButton label={copy.remove} onClick={() => setPendingRemove(parcel)} />
+                    </span>
+                  )
+                }
+              : undefined
+          }
+          getRowKey={(parcel) => parcel.id}
+          label={copy.title}
+          listKey="purchase-order-parcels"
+          renderInstead={(parcel) =>
+            editing === parcel.id && canChange ? (
+              <ParcelEditRow
+                copy={copy}
+                start={parcelTexts(parcel)}
+                onCancel={stopEditing}
+                onSave={(set) => onSave(order.id, { changed: [{ id: parcel.id, seen: seenParcel(parcel), set }] })}
+                onSaved={stopEditing}
+              />
+            ) : null
+          }
+          rows={parcels}
+        />
       )}
       {canChange ? (
         <DeleteConfirmationDialog
@@ -259,8 +275,8 @@ function ParcelEditRow({
   };
 
   return (
-    <tr className="border-t border-[var(--color-border)] align-top first:border-t-0" onKeyDown={handleKeyDown}>
-      <td className="px-3 py-1.5">
+    <div className="flex flex-wrap items-start gap-3" onKeyDown={handleKeyDown}>
+      <div className="w-64 max-w-full">
         <select {...field("carrier", copy.carrier)}>
           {PARCEL_CARRIERS.map((carrier) => (
             <option key={carrier} value={carrier}>
@@ -268,8 +284,8 @@ function ParcelEditRow({
             </option>
           ))}
         </select>
-      </td>
-      <td className="px-3 py-1.5">
+      </div>
+      <div className="min-w-60 flex-1">
         <div className="flex gap-2">
           <input {...field("trackingNumber", copy.trackingNumber)} ref={numberField} autoComplete="off" placeholder={copy.trackingNumber} />
           {text.carrier === "OTHER" ? (
@@ -286,17 +302,15 @@ function ParcelEditRow({
             {refusal.reason}
           </p>
         ) : null}
-      </td>
-      <td className="whitespace-nowrap px-3 py-1.5 text-right">
-        <span className="inline-flex items-center gap-2">
-          <button className={rowButtonClassName} disabled={isSaving} type="button" onClick={() => void save()}>
-            {isSaving ? copy.saving : copy.save}
-          </button>
-          <button className={rowButtonClassName} disabled={isSaving} type="button" onClick={onCancel}>
-            {copy.cancel}
-          </button>
-        </span>
-      </td>
-    </tr>
+      </div>
+      <span className="inline-flex items-center gap-2">
+        <button className={rowButtonClassName} disabled={isSaving} type="button" onClick={() => void save()}>
+          {isSaving ? copy.saving : copy.save}
+        </button>
+        <button className={rowButtonClassName} disabled={isSaving} type="button" onClick={onCancel}>
+          {copy.cancel}
+        </button>
+      </span>
+    </div>
   );
 }

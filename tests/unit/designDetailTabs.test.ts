@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { failed, keysAsCopy, loaded, loading, renderDetailTab } from "./renderDetailTab";
+import { failed, keysAsCopy, loaded, loading, renderDetailTab, withoutListControls } from "./renderDetailTab";
 
 import {
   getDesignDetailTabs,
@@ -118,7 +118,7 @@ describe("getDesignDetailTabs", () => {
   });
 
   test("BOM: the lines, and nothing that changes them", () => {
-    const html = tabHtml("bom");
+    const html = withoutListControls(tabHtml("bom"));
     for (const text of ["R1-R4", "Resistors", "Resistance = 10 kΩ", "7"]) {
       assert.ok(html.includes(text), text);
     }
@@ -132,7 +132,7 @@ describe("getDesignDetailTabs", () => {
     const html = tabHtml("revisions");
     assert.match(html, /addRevision/);
     assert.equal(html.match(/<button[^>]*aria-label="editRevision"/g)?.length, 2);
-    assert.doesNotMatch(tabHtml("revisions", { canWrite: false }), /<button/);
+    assert.doesNotMatch(withoutListControls(tabHtml("revisions", { canWrite: false })), /<button/);
     assert.match(html, /aria-selected="false"[^]*v1[^]*aria-selected="true"[^]*v2[^]*USB-C/);
   });
 

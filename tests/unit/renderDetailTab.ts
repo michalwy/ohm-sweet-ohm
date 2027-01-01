@@ -25,3 +25,12 @@ export function renderDetailTab(content: ReactNode) {
     createElement(QueryClientProvider, { client: new QueryClient() }, createElement(WorkspaceProvider, workspace))
   );
 }
+
+/**
+ * The page without what arranges its lists (#30): the sorting in their headings and the choice of columns. What is
+ * left is what a test means by "nothing else can be pressed here"; `innerList.test.ts` looks at the rest.
+ */
+export const withoutListControls = (html: string) =>
+  html.replace(/<table data-inner-list[^>]*>.*?<\/thead>/g, (heading) =>
+    heading.replace(/<button[^>]*aria-label="Configure list: [^>]*>.*?<\/button>/, "").replace(/<\/?button[^>]*>/g, "")
+  );

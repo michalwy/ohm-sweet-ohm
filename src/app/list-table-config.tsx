@@ -29,12 +29,67 @@ export type ListColumnDefinition = {
   measuredQuantity?: boolean;
 };
 
-type StoredListConfiguration = {
+export type StoredListConfiguration = {
   columnVisibility: VisibilityState;
   columnOrder: ColumnOrderState;
   sorting: SortingState;
   columnSizing: ColumnSizingState;
 };
+
+/** What was remembered of a list, put on the columns it has now: one it lost is left out, a new one comes last. */
+export function readListConfiguration(
+  rawValue: string | null,
+  defaults: StoredListConfiguration,
+  fixedColumnIds: ListColumnId[]
+): StoredListConfiguration {
+  if (!rawValue) {
+    return defaults;
+  }
+
+  try {
+    const parsed = JSON.parse(rawValue) as Partial<StoredListConfiguration>;
+    const allowedColumnIds = new Set(defaults.columnOrder);
+    const fixedColumnIdSet = new Set(fixedColumnIds);
+    const parsedOrder = (parsed.columnOrder ?? []).filter((columnId) =>
+      allowedColumnIds.has(columnId)
+    );
+    const missingOrder = defaults.columnOrder.filter(
+      (columnId) => !parsedOrder.includes(columnId)
+    );
+    const mergedOrderUnnormalized = [...parsedOrder, ...missingOrder];
+    const mergedOrder = [
+      ...mergedOrderUnnormalized.filter((columnId) => !fixedColumnIdSet.has(columnId)),
+      ...fixedColumnIds.filter((columnId) => mergedOrderUnnormalized.includes(columnId))
+    ];
+    const mergedVisibility: VisibilityState = { ...defaults.columnVisibility };
+
+    Object.entries(parsed.columnVisibility ?? {}).forEach(([columnId, isVisible]) => {
+      if (allowedColumnIds.has(columnId)) {
+        mergedVisibility[columnId] = isVisible;
+      }
+    });
+
+    const mergedSizing: ColumnSizingState = { ...defaults.columnSizing };
+    Object.entries(parsed.columnSizing ?? {}).forEach(([columnId, width]) => {
+      if (allowedColumnIds.has(columnId) && typeof width === "number") {
+        mergedSizing[columnId] = width;
+      }
+    });
+
+    const mergedSorting = (parsed.sorting ?? []).filter((item) =>
+      allowedColumnIds.has(item.id)
+    );
+
+    return {
+      columnVisibility: mergedVisibility,
+      columnOrder: mergedOrder,
+      sorting: mergedSorting,
+      columnSizing: mergedSizing
+    };
+  } catch {
+    return defaults;
+  }
+}
 
 type UseListTableConfigurationInput = {
   storageKey: string;
@@ -93,59 +148,11 @@ export function useListTableConfiguration({
   );
 
   function getStoredState() {
-    if (typeof window === "undefined") {
-      return defaults;
-    }
-
-    const rawValue = window.localStorage.getItem(storageKey);
-
-    if (!rawValue) {
-      return defaults;
-    }
-
-    try {
-      const parsed = JSON.parse(rawValue) as Partial<StoredListConfiguration>;
-      const allowedColumnIds = new Set(defaults.columnOrder);
-      const fixedColumnIdSet = new Set(fixedColumnIds);
-      const parsedOrder = (parsed.columnOrder ?? []).filter((columnId) =>
-        allowedColumnIds.has(columnId)
-      );
-      const missingOrder = defaults.columnOrder.filter(
-        (columnId) => !parsedOrder.includes(columnId)
-      );
-      const mergedOrderUnnormalized = [...parsedOrder, ...missingOrder];
-      const mergedOrder = [
-        ...mergedOrderUnnormalized.filter((columnId) => !fixedColumnIdSet.has(columnId)),
-        ...fixedColumnIds.filter((columnId) => mergedOrderUnnormalized.includes(columnId))
-      ];
-      const mergedVisibility: VisibilityState = { ...defaults.columnVisibility };
-
-      Object.entries(parsed.columnVisibility ?? {}).forEach(([columnId, isVisible]) => {
-        if (allowedColumnIds.has(columnId)) {
-          mergedVisibility[columnId] = isVisible;
-        }
-      });
-
-      const mergedSizing: ColumnSizingState = { ...defaults.columnSizing };
-      Object.entries(parsed.columnSizing ?? {}).forEach(([columnId, width]) => {
-        if (allowedColumnIds.has(columnId) && typeof width === "number") {
-          mergedSizing[columnId] = width;
-        }
-      });
-
-      const mergedSorting = (parsed.sorting ?? []).filter((item) =>
-        allowedColumnIds.has(item.id)
-      );
-
-      return {
-        columnVisibility: mergedVisibility,
-        columnOrder: mergedOrder,
-        sorting: mergedSorting,
-        columnSizing: mergedSizing
-      };
-    } catch {
-      return defaults;
-    }
+    return readListConfiguration(
+      typeof window === "undefined" ? null : window.localStorage.getItem(storageKey),
+      defaults,
+      fixedColumnIds
+    );
   }
 
   const [isLoaded, setIsLoaded] = useState(false);

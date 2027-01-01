@@ -1,12 +1,12 @@
 "use client";
 
 import { BooleanIndicator } from "@/app/boolean-indicator";
-import { BUILD_STATE_BADGE_CLASS } from "@/app/build-state-badge";
 import { DateDisplay } from "@/app/date-display";
 import { DetailColumns, DetailMessage, type DetailPanelTab } from "@/app/detail-panel";
-import { DetailFact, getRowsTab, ProductionBuildsTable, type Loaded } from "@/app/detail-tab-content";
+import { BuildStateBadge, DetailFact, getRowsTab, ProductionBuildsTable, type Loaded } from "@/app/detail-tab-content";
 import { BuildLink, PartLink, PoLink, SlLink } from "@/app/entity-links";
-import { MEASURED_QUANTITY_CELL_CLASS } from "@/app/list-column-align";
+import { InnerList, type InnerListColumn } from "@/app/inner-list";
+import { sortableNumber } from "@/app/inner-list-layout";
 import { PartSupplierPrices } from "@/app/part-supplier-prices";
 import { formatConditionSplit, STOCK_CONDITION_LABELS } from "@/app/stock-condition-copy";
 import { StockConditionSelect } from "@/app/stock-condition-select";
@@ -211,47 +211,7 @@ function PartDetailsTab({
           {part.attributeValues.length === 0 ? (
             <DetailMessage>{copy.noAttributes}</DetailMessage>
           ) : (
-            <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-              <table className="w-full table-fixed text-left text-sm">
-                <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">Attribute</th>
-                    <th className={`px-3 py-2 font-semibold ${MEASURED_QUANTITY_CELL_CLASS}`}>Value</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {part.attributeValues.map((attributeValue) => {
-                    const workspaceAttribute = workspaceAttributes.find(
-                      (attribute) =>
-                        attribute.id === attributeValue.attributeId
-                    );
-                    const attributeName =
-                      workspaceAttribute?.name ?? copy.newAttribute;
-
-                    return (
-                      <tr
-                        key={attributeValue.attributeId}
-                        className="border-t border-[var(--color-border)]"
-                      >
-                        <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                          {attributeName}
-                        </td>
-                        <td className={`px-3 py-2 text-[var(--color-text-primary)] ${MEASURED_QUANTITY_CELL_CLASS}`}>
-                          {workspaceAttribute?.type === "BOOLEAN" ? (
-                            <BooleanIndicator
-                              value={attributeValue.displayValue === "Yes"}
-                              label={attributeValue.displayValue}
-                            />
-                          ) : (
-                            attributeValue.displayValue
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <PartAttributesTable copy={copy} part={part} workspaceAttributes={workspaceAttributes} />
           )}
         </section>
         <PartSupplierPrices
@@ -262,6 +222,44 @@ function PartDetailsTab({
         />
       </DetailColumns>
     </>
+  );
+}
+
+function PartAttributesTable({
+  copy,
+  part,
+  workspaceAttributes
+}: {
+  copy: PartDetailTabsCopy;
+  part: PartsListItem;
+  workspaceAttributes: AttributeListItem[];
+}) {
+  type Row = { id: string; attribute: AttributeListItem | undefined; name: string; displayValue: string };
+  const rows = part.attributeValues.map(({ attributeId, displayValue }): Row => {
+    const attribute = workspaceAttributes.find(({ id }) => id === attributeId);
+    return { id: attributeId, attribute, name: attribute?.name ?? copy.newAttribute, displayValue };
+  });
+  const columns: InnerListColumn<Row>[] = [
+    { id: "attribute", label: "Attribute", grows: true, defaultWidth: 140, sortBy: (row) => row.name, cell: (row) => row.name },
+    {
+      id: "value",
+      label: "Value",
+      grows: true,
+      defaultWidth: 140,
+      measuredQuantity: true,
+      cellClassName: "text-[var(--color-text-primary)]",
+      sortBy: (row) => row.displayValue,
+      cell: (row) =>
+        row.attribute?.type === "BOOLEAN" ? (
+          <BooleanIndicator value={row.displayValue === "Yes"} label={row.displayValue} />
+        ) : (
+          row.displayValue
+        )
+    }
+  ];
+
+  return (
+    <InnerList columns={columns} getRowKey={(row) => row.id} label={copy.attributes} listKey="part-attributes" rows={rows} />
   );
 }
 
@@ -297,6 +295,64 @@ function PartStockTab({
     }))
     .filter((row) => Number(row.quantity) !== 0)
     .sort((left, right) => left.locationName.localeCompare(right.locationName, "en"));
+  const locationColumns: InnerListColumn<(typeof rows)[number]>[] = [
+    {
+      id: "location",
+      label: "Location",
+      grows: true,
+      defaultWidth: 160,
+      sortBy: (row) => row.locationName,
+      cell: (row) => row.locationName
+    },
+    {
+      id: "stock",
+      label: "Stock",
+      defaultWidth: 130,
+      cellClassName: "font-semibold text-[var(--color-text-primary)]",
+      sortBy: (row) => sortableNumber(row.quantity),
+      cell: (row) => (
+        <>
+          {row.quantity}
+          {row.split ? <div className="text-xs font-normal text-[var(--color-text-secondary)]">{row.split}</div> : null}
+        </>
+      )
+    },
+    {
+      id: "available",
+      label: copy.available,
+      defaultWidth: 110,
+      isAbsent: condition !== "",
+      cellClassName: "font-semibold text-[var(--color-text-primary)]",
+      sortBy: (row) => sortableNumber(row.availableQuantity),
+      cell: (row) => row.availableQuantity
+    }
+  ];
+  const conditionColumns: InnerListColumn<(typeof conditions)[number]>[] = [
+    {
+      id: "condition",
+      label: copy.stockCondition,
+      grows: true,
+      defaultWidth: 140,
+      sortBy: (held) => STOCK_CONDITION_LABELS[held.condition],
+      cell: (held) => STOCK_CONDITION_LABELS[held.condition]
+    },
+    {
+      id: "stock",
+      label: copy.stock,
+      defaultWidth: 110,
+      cellClassName: "font-semibold text-[var(--color-text-primary)]",
+      sortBy: (held) => sortableNumber(held.quantity),
+      cell: (held) => held.quantity
+    },
+    {
+      id: "avgNetCost",
+      label: copy.avgNetCost,
+      defaultWidth: 150,
+      cellClassName: "tabular-nums",
+      sortBy: (held) => sortableNumber(held.avgNetCost),
+      cell: (held) => (held.avgNetCost === null ? "—" : `${held.avgNetCost} ${primaryCurrency}`)
+    }
+  ];
 
   return (
     <DetailColumns>
@@ -321,78 +377,56 @@ function PartStockTab({
         ) : rows.length === 0 ? (
           <DetailMessage>{copy.noStock}</DetailMessage>
         ) : (
-          <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-            <table className="w-full table-fixed text-left text-sm">
-              <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Location</th>
-                  <th className="px-3 py-2 font-semibold">Stock</th>
-                  {condition ? null : (
-                    <th className="px-3 py-2 font-semibold">{copy.available}</th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr
-                    key={row.locationId}
-                    className="border-t border-[var(--color-border)]"
-                  >
-                    <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                      {row.locationName}
-                    </td>
-                    <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
-                      {row.quantity}
-                      {row.split ? (
-                        <div className="text-xs font-normal text-[var(--color-text-secondary)]">
-                          {row.split}
-                        </div>
-                      ) : null}
-                    </td>
-                    {condition ? null : (
-                      <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
-                        {row.availableQuantity}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <InnerList
+            alignTop
+            columns={locationColumns}
+            getRowKey={(row) => row.locationId}
+            label={copy.locationsAndStock}
+            listKey="part-locations"
+            rows={rows}
+          />
         )}
       </section>
       {conditions.some((held) => held.condition !== "NOT_STATED") ? (
         <section className="grid gap-2">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{copy.stockByCondition}</h3>
-          <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-            <table className="w-full table-fixed text-left text-sm">
-              <thead className="bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">{copy.stockCondition}</th>
-                  <th className="px-3 py-2 font-semibold">{copy.stock}</th>
-                  <th className="px-3 py-2 font-semibold">{copy.avgNetCost}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {conditions.map((held) => (
-                  <tr key={held.condition} className="border-t border-[var(--color-border)]">
-                    <td className="px-3 py-2 text-[var(--color-text-secondary)]">
-                      {STOCK_CONDITION_LABELS[held.condition]}
-                    </td>
-                    <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">
-                      {held.quantity}
-                    </td>
-                    <td className="px-3 py-2 tabular-nums text-[var(--color-text-secondary)]">
-                      {held.avgNetCost === null ? "—" : `${held.avgNetCost} ${primaryCurrency}`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <InnerList
+            columns={conditionColumns}
+            getRowKey={(held) => held.condition}
+            label={copy.stockByCondition}
+            listKey="part-stock-conditions"
+            rows={conditions}
+          />
         </section>
       ) : null}
     </DetailColumns>
+  );
+}
+
+/** An amount in the workspace's currency, with the one it was typed in under it. */
+function PurchasePrice({
+  currency,
+  original,
+  primary,
+  primaryCurrency
+}: {
+  currency: string | null;
+  original: string | null;
+  primary: string | null;
+  primaryCurrency: string;
+}) {
+  if (primary === null) return original === null ? "—" : `${original}${currency ? ` ${currency}` : ""}`;
+  return (
+    <>
+      <span>
+        {primary} {primaryCurrency}
+      </span>
+      {currency && currency !== primaryCurrency && original !== null ? (
+        <p className="text-xs text-[var(--color-text-placeholder)]">
+          {original} {currency}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -405,105 +439,192 @@ function PartPurchaseOrdersTable({
   primaryCurrency: string;
   rows: PartPurchaseOrderHistoryItem[];
 }) {
+  const columns: InnerListColumn<PartPurchaseOrderHistoryItem>[] = [
+    {
+      id: "order",
+      label: copy.poHistoryColOrder,
+      defaultWidth: 160,
+      cellClassName: "font-mono text-xs",
+      sortBy: (entry) => entry.orderNumber ?? entry.orderId.slice(0, 8),
+      cell: (entry) => <PoLink poId={entry.orderId} reference={entry.orderNumber ?? entry.orderId.slice(0, 8)} />
+    },
+    {
+      id: "supplier",
+      label: copy.poHistoryColSupplier,
+      grows: true,
+      defaultWidth: 160,
+      sortBy: (entry) => entry.supplierName,
+      cell: (entry) => entry.supplierName
+    },
+    {
+      id: "status",
+      label: copy.poHistoryColStatus,
+      defaultWidth: 130,
+      sortBy: (entry) => entry.status,
+      cell: (entry) => (
+        <span
+          className={`inline-block rounded px-1.5 py-0.5 font-mono text-xs font-medium ${
+            entry.status === "RECEIVED" || entry.status === "CLOSED"
+              ? "bg-green-100 text-green-800"
+              : entry.status === "ORDERED"
+                ? "bg-amber-100 text-amber-800"
+                : "bg-[var(--color-bg-muted)] text-[var(--color-text-secondary)]"
+          }`}
+        >
+          {entry.status}
+        </span>
+      )
+    },
+    {
+      id: "date",
+      label: copy.poHistoryColDate,
+      defaultWidth: 130,
+      cellClassName: "text-xs text-[var(--color-text-placeholder)]",
+      sortBy: (entry) => (entry.orderedAt ? new Date(entry.orderedAt).getTime() : null),
+      cell: (entry) => (entry.orderedAt ? <DateDisplay value={entry.orderedAt} /> : "—")
+    },
+    {
+      id: "quantity",
+      label: copy.poHistoryColQty,
+      align: "right",
+      defaultWidth: 100,
+      cellClassName: "tabular-nums text-[var(--color-text-primary)]",
+      sortBy: (entry) => sortableNumber(entry.quantity),
+      cell: (entry) => entry.quantity
+    },
+    {
+      id: "unitPriceNet",
+      label: copy.poHistoryColUnitPriceNet,
+      align: "right",
+      defaultWidth: 160,
+      cellClassName: "tabular-nums",
+      sortBy: (entry) => sortableNumber(entry.unitPriceNetPrimary ?? entry.unitPriceNet),
+      cell: (entry) => (
+        <PurchasePrice
+          currency={entry.currency}
+          original={entry.unitPriceNet}
+          primary={entry.unitPriceNetPrimary}
+          primaryCurrency={primaryCurrency}
+        />
+      )
+    },
+    {
+      id: "unitPriceGross",
+      label: copy.poHistoryColUnitPriceGross,
+      align: "right",
+      defaultWidth: 160,
+      cellClassName: "tabular-nums",
+      sortBy: (entry) => sortableNumber(entry.unitPriceGrossPrimary ?? entry.unitPriceGross),
+      cell: (entry) => (
+        <PurchasePrice
+          currency={entry.currency}
+          original={entry.unitPriceGross}
+          primary={entry.unitPriceGrossPrimary}
+          primaryCurrency={primaryCurrency}
+        />
+      )
+    }
+  ];
+
   return (
-    <table className="w-full text-left text-sm">
-      <thead className="sticky top-0 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-        <tr>
-          <th className="px-4 py-2 font-semibold">{copy.poHistoryColOrder}</th>
-          <th className="px-4 py-2 font-semibold">{copy.poHistoryColSupplier}</th>
-          <th className="px-4 py-2 font-semibold">{copy.poHistoryColStatus}</th>
-          <th className="px-4 py-2 font-semibold">{copy.poHistoryColDate}</th>
-          <th className="px-4 py-2 text-right font-semibold">{copy.poHistoryColQty}</th>
-          <th className="px-4 py-2 text-right font-semibold">{copy.poHistoryColUnitPriceNet}</th>
-          <th className="px-4 py-2 text-right font-semibold">{copy.poHistoryColUnitPriceGross}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((entry) => (
-          <tr key={`${entry.orderId}`} className="group border-t border-[var(--color-border)] first:border-t-0">
-            <td className="px-4 py-2 align-middle font-mono text-xs text-[var(--color-text-secondary)]">
-              <PoLink poId={entry.orderId} reference={entry.orderNumber ?? entry.orderId.slice(0, 8)} />
-            </td>
-            <td className="px-4 py-2 align-middle text-[var(--color-text-secondary)]">
-              {entry.supplierName}
-            </td>
-            <td className="px-4 py-2 align-middle">
-              <span className={[
-                "inline-block rounded px-1.5 py-0.5 font-mono text-xs font-medium",
-                entry.status === "RECEIVED" || entry.status === "CLOSED"
-                  ? "bg-green-100 text-green-800"
-                  : entry.status === "ORDERED"
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-[var(--color-bg-muted)] text-[var(--color-text-secondary)]"
-              ].join(" ")}>
-                {entry.status}
-              </span>
-            </td>
-            <td className="whitespace-nowrap px-4 py-2 align-middle text-xs text-[var(--color-text-placeholder)]">
-              {entry.orderedAt
-                ? <DateDisplay value={entry.orderedAt} />
-                : "—"}
-            </td>
-            <td className="px-4 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-              {entry.quantity}
-            </td>
-            <td className="px-4 py-2 align-middle text-right tabular-nums text-[var(--color-text-secondary)]">
-              {entry.unitPriceNetPrimary != null ? (
-                <>
-                  <span>{entry.unitPriceNetPrimary} {primaryCurrency}</span>
-                  {entry.currency && entry.currency !== primaryCurrency && entry.unitPriceNet != null ? (
-                    <p className="text-xs text-[var(--color-text-placeholder)]">{entry.unitPriceNet} {entry.currency}</p>
-                  ) : null}
-                </>
-              ) : entry.unitPriceNet != null ? (
-                <span>{entry.unitPriceNet}{entry.currency ? ` ${entry.currency}` : ""}</span>
-              ) : "—"}
-            </td>
-            <td className="px-4 py-2 align-middle text-right tabular-nums text-[var(--color-text-secondary)]">
-              {entry.unitPriceGrossPrimary != null ? (
-                <>
-                  <span>{entry.unitPriceGrossPrimary} {primaryCurrency}</span>
-                  {entry.currency && entry.currency !== primaryCurrency && entry.unitPriceGross != null ? (
-                    <p className="text-xs text-[var(--color-text-placeholder)]">{entry.unitPriceGross} {entry.currency}</p>
-                  ) : null}
-                </>
-              ) : entry.unitPriceGross != null ? (
-                <span>{entry.unitPriceGross}{entry.currency ? ` ${entry.currency}` : ""}</span>
-              ) : "—"}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <InnerList
+      flush
+      columns={columns}
+      getRowKey={(entry) => entry.orderId}
+      label={copy.poHistory}
+      listKey="part-purchase-orders"
+      rows={rows}
+    />
   );
 }
 
 function PartShoppingListsTable({ copy, rows }: { copy: PartDetailTabsCopy; rows: PartShoppingListMembershipItem[] }) {
+  const columns: InnerListColumn<PartShoppingListMembershipItem>[] = [
+    {
+      id: "list",
+      label: copy.slMembershipColList,
+      defaultWidth: 280,
+      sortBy: (entry) => entry.shoppingListName,
+      cell: (entry) => <SlLink slId={entry.shoppingListId} name={entry.shoppingListName} />
+    },
+    {
+      id: "quantity",
+      label: copy.slMembershipColQty,
+      align: "right",
+      defaultWidth: 110,
+      cellClassName: "tabular-nums text-[var(--color-text-primary)]",
+      sortBy: (entry) => sortableNumber(entry.quantity),
+      cell: (entry) => entry.quantity
+    },
+    {
+      id: "notes",
+      label: copy.slMembershipColNotes,
+      grows: true,
+      defaultWidth: 240,
+      cellClassName: "text-[var(--color-text-muted)]",
+      sortBy: (entry) => entry.notes,
+      cell: (entry) => entry.notes ?? "—"
+    }
+  ];
+
   return (
-    <table className="w-full text-left text-sm">
-      <thead className="sticky top-0 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-        <tr>
-          <th className="px-4 py-2 font-semibold">{copy.slMembershipColList}</th>
-          <th className="px-4 py-2 text-right font-semibold">{copy.slMembershipColQty}</th>
-          <th className="px-4 py-2 font-semibold">{copy.slMembershipColNotes}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((entry) => (
-          <tr key={entry.shoppingListId} className="group border-t border-[var(--color-border)] first:border-t-0">
-            <td className="px-4 py-2 align-middle">
-              <SlLink slId={entry.shoppingListId} name={entry.shoppingListName} />
-            </td>
-            <td className="px-4 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-              {entry.quantity}
-            </td>
-            <td className="px-4 py-2 align-middle text-[var(--color-text-muted)]">
-              {entry.notes ?? "—"}
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <InnerList
+      flush
+      columns={columns}
+      getRowKey={(entry) => entry.shoppingListId}
+      label={copy.shoppingLists}
+      listKey="part-shopping-lists"
+      rows={rows}
+    />
+  );
+}
+
+function PartAllocationsTable({ copy, rows }: { copy: PartDetailTabsCopy; rows: PartBuildAllocationItem[] }) {
+  const quantity = {
+    align: "right",
+    defaultWidth: 110,
+    cellClassName: "tabular-nums text-[var(--color-text-primary)]"
+  } as const;
+  const columns: InnerListColumn<PartBuildAllocationItem>[] = [
+    {
+      id: "build",
+      label: copy.buildAllocationsColBuild,
+      grows: true,
+      defaultWidth: 180,
+      sortBy: describeBuild,
+      cell: (entry) => <BuildLink buildId={entry.buildId} label={describeBuild(entry)} />
+    },
+    {
+      id: "state",
+      label: copy.buildAllocationsColState,
+      defaultWidth: 130,
+      sortBy: (entry) => copy.buildStates[entry.state] ?? entry.state,
+      cell: (entry) => <BuildStateBadge labels={copy.buildStates} state={entry.state} />
+    },
+    {
+      ...quantity,
+      id: "allocated",
+      label: copy.buildAllocationsColAllocated,
+      sortBy: (entry) => entry.allocatedQty,
+      cell: (entry) => (entry.allocatedQty > 0 ? entry.allocatedQty : "—")
+    },
+    {
+      ...quantity,
+      id: "reserved",
+      label: copy.buildAllocationsColReserved,
+      sortBy: (entry) => entry.reservedQty,
+      cell: (entry) => (entry.reservedQty > 0 ? entry.reservedQty : "—")
+    }
+  ];
+
+  return (
+    <InnerList
+      columns={columns}
+      getRowKey={(entry) => entry.buildId}
+      label={copy.buildAllocations}
+      listKey="part-build-allocations"
+      rows={rows}
+    />
   );
 }
 
@@ -531,51 +652,18 @@ function PartBuildsTab({
       {allocations.data.length > 0 ? (
         <section className="grid gap-2">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{copy.buildAllocations}</h3>
-          <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-          <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-              <tr>
-                <th className="px-3 py-2 font-semibold">{copy.buildAllocationsColBuild}</th>
-                <th className="px-3 py-2 font-semibold">{copy.buildAllocationsColState}</th>
-                <th className="px-3 py-2 text-right font-semibold">{copy.buildAllocationsColAllocated}</th>
-                <th className="px-3 py-2 text-right font-semibold">{copy.buildAllocationsColReserved}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {allocations.data.map((entry) => (
-                <tr key={entry.buildId} className="group border-t border-[var(--color-border)] first:border-t-0">
-                  <td className="px-3 py-2 align-middle">
-                    <BuildLink
-                      buildId={entry.buildId}
-                      label={describeBuild(entry)}
-                    />
-                  </td>
-                  <td className="px-3 py-2 align-middle">
-                    <span
-                      className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${BUILD_STATE_BADGE_CLASS[entry.state] ?? ""}`}
-                    >
-                      {copy.buildStates[entry.state] ?? entry.state}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-                    {entry.allocatedQty > 0 ? entry.allocatedQty : "—"}
-                  </td>
-                  <td className="px-3 py-2 align-middle text-right tabular-nums text-[var(--color-text-primary)]">
-                    {entry.reservedQty > 0 ? entry.reservedQty : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
+          <PartAllocationsTable copy={copy} rows={allocations.data} />
         </section>
       ) : null}
       {production.data.length > 0 ? (
         <section className="grid gap-2">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">{copy.productionBuilds}</h3>
-          <div className="overflow-hidden rounded-md border border-[var(--color-border)]">
-            <ProductionBuildsTable copy={copy} rows={production.data} />
-          </div>
+          <ProductionBuildsTable
+            copy={copy}
+            label={copy.productionBuilds}
+            listKey="part-production-builds"
+            rows={production.data}
+          />
         </section>
       ) : null}
     </DetailColumns>
