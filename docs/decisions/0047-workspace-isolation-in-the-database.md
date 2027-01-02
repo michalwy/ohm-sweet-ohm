@@ -56,6 +56,7 @@ None can write, and there is no blanket bypass in the app.
 | `workspace_address` | `Workspace` | `oso.instance_task` = `workspace-address` | Whether an address is taken, before a workspace is created at an address someone else chose (ADR 0045 § 6). |
 | `retention_sweep` | `Workspace` | `oso.instance_task` = `retention-sweep` | The worker's search for archived workspaces whose retention has run out. Archived rows only. |
 | `workspace_invitation` | `WorkspaceInvitation`, `Workspace` | `oso.instance_task` = `workspace-invitation` | Finding a workspace invitation (#58) before its invitee belongs to the workspace: by its link's token hash, or by the signed-in person's email for the workspace picker and for admission in external mode (ADR 0045 § 4). Only workspaces that have an invitation; no members, roles or records. Accepting one is a write acting for the workspace. The worker also reads here which workspaces have an invitation old enough to remove (#667); it removes them acting for each workspace. |
+| `picture_preparation` | `StoredFile` | `oso.instance_task` = `picture-preparation` | The worker's search for pictures whose smaller versions are still to be made (#910, ADR 0057 § 5). Only those; the work itself acts for each workspace. |
 
 What a person may do in a workspace (their roles and the roles' permissions) is the workspace's own
 data and has no way through: it is read acting for the workspace, in the same transaction that has
@@ -88,6 +89,7 @@ it is a person's or the operator's row about it.
 | `ApiToken`, `ApiTokenWorkspace` | A person's credential, found by its secret before anyone is known, and the workspaces it reaches: the token's scope, not a workspace's record. |
 | `OAuthClient`, `OAuthGrant`, `OAuthGrantWorkspace`, `OAuthAuthorizationCode`, `OAuthToken` | Registered apps and a person's connections to them, found by their secrets. |
 | `FeedbackReport`, `FeedbackComment`, `FeedbackAttachment` | Reports to the instance's operator; a report may name the workspace it was sent from. |
+| `StoredObject` | What the file store holds, under random names (#910, ADR 0057 § 2). It names no workspace, and its clean-up must see every row: a hidden one would pass for an object without a record. |
 | `_prisma_migrations` | The migration history; the app's role may only read it. |
 
 The job queue's tables (schema `pgboss`) are the queue's; a job names a workspace only as its

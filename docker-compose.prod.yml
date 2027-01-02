@@ -15,6 +15,12 @@
 # once it has succeeded, and each old container is stopped cleanly: the app
 # finishes the requests it is serving, the worker the jobs it has in hand (#550).
 
+# Files that people add (#910) are kept outside the database, and only where .env
+# names a store: OSO_FILE_STORE. An S3-compatible storage needs nothing here. For
+# a directory of this server, add docker-compose.files.yml to COMPOSE_FILE: it
+# mounts that directory into the app and the worker, which both need it.
+# See docs/user-guide/deployment.md, "Files".
+
 services:
   # The migration step: applies the database migrations of this image, makes
   # sure the app's own database role exists with its rights, brings the stored

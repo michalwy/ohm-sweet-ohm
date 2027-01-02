@@ -101,6 +101,13 @@ commands; this file has the rules.
   worker alike; unset, nothing is sent. The installer does not ask about them, and no example may name a real
   address. → [`telemetry.md`](telemetry.md)
 
+- **Files** (#910, ADR 0057): off unless `OSO_FILE_STORE` is `directory` or `s3`; the web process and the worker need the same
+  `OSO_FILE_STORE…` and `OSO_FILE_MAX_MB` settings, and for a directory the same directory. `docker-compose.files.yml` mounts one of the
+  server (`OSO_FILES_PATH`). A wrong setting turns files off and is named in the log (`setting-ignored`); the app starts all the
+  same. The web process needs four times the largest file in its temporary directory, the worker up to about 400 MB of memory for
+  the largest picture. `OSO_FILE_STORE_CLEAN_UP=off` comes before a database is brought back to an earlier day. The installer does not
+  ask about files, and keeps the overlay when it is run again.
+
 **Keep these in sync** when changing runtime environment variables, the worker command,
 migrations-on-start behavior, or the Dockerfile `runner` target: the prod compose file, the env
 template, the installer, ADR 0022 and this file.

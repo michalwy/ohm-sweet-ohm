@@ -524,6 +524,17 @@ export async function createIsolationSide(
     select: { equipmentId: true }
   });
 
+  // The record of a file (#910); it has no content, as the suite runs without a file store.
+  await prisma.storedFile.create({
+    data: {
+      workspaceId,
+      name: `isolation-${marker}.txt`,
+      contentType: "application/octet-stream",
+      size: 1,
+      createdByUserId: user.id
+    }
+  });
+
   await runAs(actor, "send_feedback", {
     kind: "idea",
     message: `Isolation feedback ${marker}`,

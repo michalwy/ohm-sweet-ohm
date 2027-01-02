@@ -10,6 +10,7 @@
  *   acceptable.
  * - `…-request-failed` → 502: a supplier (DigiKey, TME) did not answer the request made on the
  *   caller's behalf (#285).
+ * - `file-too-large` → 413, and `files-unavailable` (the file store does not answer) → 503 (#910).
  * - every other domain code → 409: the request is valid, but the current state forbids it
  *   (e.g. `order-already-received`).
  */
@@ -32,6 +33,14 @@ export function errorStatusForCode(code: string): number {
 
   if (code.endsWith("-request-failed")) {
     return 502;
+  }
+
+  if (code === "file-too-large") {
+    return 413;
+  }
+
+  if (code === "files-unavailable") {
+    return 503;
   }
 
   return 409;

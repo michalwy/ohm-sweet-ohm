@@ -42,6 +42,10 @@ export async function deleteDomainRows(
   // from it, so it goes before both.
   await tx.equipment.deleteMany({ where: { workspaceId } });
 
+  // Files go with the records they belong to. Their contents stay marked as unused (StoredObject), and the
+  // worker takes them out of the file store.
+  await tx.storedFile.deleteMany({ where: { workspaceId } });
+
   // Part RESTRICT-references Unit and Organization
   await tx.part.deleteMany({ where: { workspaceId } });
 

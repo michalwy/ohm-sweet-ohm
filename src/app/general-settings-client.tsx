@@ -13,6 +13,7 @@ import {
   closeDialog
 } from "@/app/dialog-shell";
 import { UsageCountingClient } from "@/app/usage-counting-client";
+import { formatFileSize } from "@/server/feedback/feedbackAttachmentPolicy";
 import {
   archiveWorkspace,
   loadStarterDictionaries,
@@ -25,6 +26,8 @@ type GeneralSettingsClientProps = {
   canLoadStarterDictionaries: boolean;
   /** Null where this installation does not count use, or this person may not change it (#659). */
   usageCounting: { isOn: boolean } | null;
+  /** Null where this installation keeps no files (#910). */
+  usedFileBytes: number | null;
   workspaceName: string;
   workspaceSlug: string;
 };
@@ -32,6 +35,8 @@ type GeneralSettingsClientProps = {
 const copy = {
   workspaceName: "Workspace name",
   workspaceSlug: "Workspace URL",
+  usedFileSpace: "Space used by files",
+  noFiles: "No files yet",
   dangerZone: "Danger zone",
   archiveWorkspace: "Archive workspace",
   archiveIntro:
@@ -69,6 +74,7 @@ export function GeneralSettingsClient({
   canReset,
   canLoadStarterDictionaries,
   usageCounting,
+  usedFileBytes,
   workspaceName,
   workspaceSlug
 }: GeneralSettingsClientProps) {
@@ -140,6 +146,14 @@ export function GeneralSettingsClient({
           <p className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.workspaceSlug}</p>
           <p className="font-mono text-sm text-[var(--color-text-muted)]">/w/{workspaceSlug}</p>
         </div>
+        {usedFileBytes !== null && (
+          <div className="grid gap-1">
+            <p className="text-sm font-medium text-[var(--color-text-secondary)]">{copy.usedFileSpace}</p>
+            <p className="text-sm text-[var(--color-text-primary)]">
+              {usedFileBytes === 0 ? copy.noFiles : formatFileSize(usedFileBytes)}
+            </p>
+          </div>
+        )}
       </div>
 
       {canLoadStarterDictionaries && (

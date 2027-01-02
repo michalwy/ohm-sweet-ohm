@@ -28,6 +28,7 @@ BRANCH="main"
 RAW_BASE="https://raw.githubusercontent.com/${REPO}/${BRANCH}"
 COMPOSE_FILE_NAME="docker-compose.prod.yml"
 NETWORK_FILE_NAME="docker-compose.network.yml"
+FILES_FILE_NAME="docker-compose.files.yml"
 ENV_EXAMPLE=".env.prod.example"
 APP_TITLE="OhmSweetOhm installer"
 
@@ -271,6 +272,9 @@ main() {
   download "${RAW_BASE}/${COMPOSE_FILE_NAME}" "${COMPOSE_FILE_NAME}"
   info "Downloading ${NETWORK_FILE_NAME}"
   download "${RAW_BASE}/${NETWORK_FILE_NAME}" "${NETWORK_FILE_NAME}"
+  # Used only where somebody adds it to COMPOSE_FILE; nothing is asked about it.
+  info "Downloading ${FILES_FILE_NAME}"
+  download "${RAW_BASE}/${FILES_FILE_NAME}" "${FILES_FILE_NAME}"
 
   # Use an existing .env as the base for defaults (reconfigure in place), or seed
   # a fresh one from the template. Either way the interview runs and only the
@@ -295,9 +299,11 @@ main() {
 
   # --- Interview -----------------------------------------------------------
   local database_url auth_url http_port secret db_mode secret_mode net_name db_hint
-  local db_default="port" existing_secret
+  local db_default="port" existing_secret files_overlay=""
 
   if [ "$is_reconfigure" -eq 1 ]; then
+    # An overlay the operator turned on by hand stays on.
+    case "$(get_env COMPOSE_FILE)" in *"$FILES_FILE_NAME"*) files_overlay=":${FILES_FILE_NAME}" ;; esac
     case "$(get_env COMPOSE_FILE)" in *"$NETWORK_FILE_NAME"*) db_default="network" ;; esac
   fi
 
@@ -309,7 +315,7 @@ main() {
     ui_prompt net_name "Name of the shared Docker network your PostgreSQL container is attached to" "$(dflt OSO_DB_NETWORK oso)"
     [ -n "$net_name" ] || net_name="oso"
     set_env OSO_DB_NETWORK "$net_name"
-    set_env COMPOSE_FILE "${COMPOSE_FILE_NAME}:${NETWORK_FILE_NAME}"
+    set_env COMPOSE_FILE "${COMPOSE_FILE_NAME}:${NETWORK_FILE_NAME}${files_overlay}"
     if ! docker network inspect "$net_name" >/dev/null 2>&1; then
       if ui_confirm "The Docker network '$net_name' does not exist yet. Create it now? You will still need to attach your PostgreSQL container to it."; then
         docker network create "$net_name" >/dev/null
@@ -320,7 +326,7 @@ main() {
     fi
     db_hint="Use your PostgreSQL CONTAINER name as the host and its internal port, e.g. postgresql://user:pass@$net_name-postgres:5432/ohm_sweet_ohm?schema=public"
   else
-    set_env COMPOSE_FILE "${COMPOSE_FILE_NAME}"
+    set_env COMPOSE_FILE "${COMPOSE_FILE_NAME}${files_overlay}"
     db_hint="If PostgreSQL runs on this host outside Docker, use host.docker.internal as the host."
   fi
 

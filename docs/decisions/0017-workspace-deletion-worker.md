@@ -47,10 +47,10 @@ Every job has a class that says who waits for it, and a free worker takes the hi
 
 | Class | Who waits | Higher classes may hold it back for at most | Jobs today |
 | --- | --- | --- | --- |
-| `interactive` | a person, looking at the screen | – | none |
+| `interactive` | a person, looking at the screen | – | `picture-preparation` of a picture just added (#910) |
 | `soon` | a person, but not at the screen | 10 minutes | none |
-| `background` | nobody | 1 hour | `workspace-deletion` asked for by a workspace or instance administrator |
-| `housekeeping` | nobody, and nobody would miss it for a day | 24 hours | `workspace-deletion` queued by the nightly sweep, `retention-check`, `account-purge`, `feedback-fix-delivery`, `ended-records-removal`, `feedback-retention` |
+| `background` | nobody | 1 hour | `workspace-deletion` asked for by a workspace or instance administrator, `picture-preparation` for pictures that wait without a job |
+| `housekeeping` | nobody, and nobody would miss it for a day | 24 hours | `workspace-deletion` queued by the nightly sweep, `retention-check`, `account-purge`, `feedback-fix-delivery`, `ended-records-removal`, `feedback-retention`, `file-removal`, `file-clean-up` |
 
 - **The class follows who waits for this job.** Each kind has a default (`DEFAULT_JOB_CLASS`, `src/server/jobs/jobClasses.ts`; a kind without one does not compile), and `sendJob` takes another. The app queues and schedules only through `src/server/jobs/jobQueue.ts`.
 - **The class is the job's pg-boss `priority`.** Queues need no order between them: each has its own place in the worker.

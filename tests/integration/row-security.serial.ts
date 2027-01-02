@@ -76,6 +76,7 @@ const WORKSPACE_TABLES = [
   "Role",
   "ShoppingList",
   "StorageLocation",
+  "StoredFile",
   "SupplierAttributeIgnoreStat",
   "SupplierAttributeMappingStat",
   "SupplierCategoryMappingStat",
@@ -132,6 +133,8 @@ const INSTANCE_TABLES: Record<string, string> = {
   FeedbackReport: "a report to the instance's operator; it may name the workspace it was sent from",
   FeedbackComment: "the conversation on a report to the operator",
   FeedbackAttachment: "the files of a report to the operator",
+  StoredObject:
+    "what the file store holds, under random names: it names no workspace, and its clean-up must see every row (ADR 0057)",
   _prisma_migrations: "the migration history; the app's role may only read it"
 };
 
@@ -154,7 +157,9 @@ const WAYS_THROUGH: readonly (readonly [table: string, policy: string])[] = [
   ["Workspace", "retention_sweep"],
   // An invited person's invitations, and the workspace behind one (workspace-invitation, #58).
   ["WorkspaceInvitation", "workspace_invitation"],
-  ["Workspace", "workspace_invitation"]
+  ["Workspace", "workspace_invitation"],
+  // The worker's search for pictures whose smaller versions are still to be made (picture-preparation, #910).
+  ["StoredFile", "picture_preparation"]
 ];
 
 const RLS_REFUSED = "42501";
@@ -689,6 +694,40 @@ describe("the ways through, one by one", () => {
       });
     } finally {
       await prisma.workspace.delete({ where: { id: without.id } });
+    }
+  });
+
+  test("picture_preparation: the pictures still in preparation, in any workspace, and nothing else", async () => {
+    const picture = await prisma.storedFile.create({
+      data: { workspaceId: b.ids.workspaceId, name: "a.jpg", contentType: "image/jpeg", size: 1, pictureState: "PREPARING" },
+      select: { id: true }
+    });
+
+    try {
+      await asApp({ task: "picture-preparation" }, async (client) => {
+        const { rows } = await client.query<{ id: string; pictureState: string }>(`SELECT "id", "pictureState" FROM "StoredFile"`);
+        const column = await firstColumn("StoredFile");
+
+        assert.ok(rows.some(({ id }) => id === picture.id));
+        assert.ok(rows.every(({ pictureState }) => pictureState === "PREPARING"), "not the files that need nothing");
+        assert.deepEqual(await visible(client), {
+          Workspace: 0,
+          WorkspaceMember: 0,
+          WorkspaceMemberRole: 0,
+          Role: 0,
+          RolePermission: 0,
+          Part: 0,
+          Unit: 0
+        });
+        assert.deepEqual(
+          await attempt(client, `UPDATE "StoredFile" t SET ${column} = t.${column}`),
+          { rows: 0, code: null },
+          "no update"
+        );
+        assert.deepEqual(await attempt(client, `DELETE FROM "StoredFile"`), { rows: 0, code: null }, "no delete");
+      });
+    } finally {
+      await prisma.storedFile.delete({ where: { id: picture.id } });
     }
   });
 

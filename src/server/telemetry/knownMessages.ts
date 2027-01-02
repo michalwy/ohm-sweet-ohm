@@ -17,6 +17,13 @@ export const KNOWN_ERROR_MESSAGES: ReadonlySet<string> = new Set([
   "discovery names no usable jwks_uri",
   "usePageRenewal needs the PageRenewalProvider above it",
   "useWorkspaceSlug must be used within a WorkspaceProvider",
+  "Stored files could not be deleted after many tries.",
+  "Unusually many stored files have no record; none was deleted.",
+  "The file store did not answer as it should.",
+  "An object of a file was given up before the file was stored.",
+  "A stored file has no object.",
+  "The installation has no identifier for its file store.",
+  "Not a name of a stored object.",
   // The connection to the database (pg)
   "Connection terminated",
   "Connection terminated unexpectedly",

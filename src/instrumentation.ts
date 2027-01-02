@@ -35,6 +35,10 @@ export async function register() {
   const { startTelemetry } = await import("@/server/telemetry/telemetry");
   startTelemetry("app");
 
+  // Files that cannot be kept do not stop the app (ADR 0057): it says so here and runs without them.
+  const { warnOfFileStoreSetting } = await import("@/server/files/fileStoreSetting");
+  warnOfFileStoreSetting();
+
   if (process.env.OSO_E2E_SUPPLIER_FIXTURE) {
     process.on("uncaughtException", (error: NodeJS.ErrnoException) => {
       if (error.code !== "ECONNRESET" && error.message !== "aborted") throw error;

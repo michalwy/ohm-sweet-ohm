@@ -300,7 +300,8 @@ type InstanceModel =
   | "oAuthToken"
   | "feedbackReport"
   | "feedbackComment"
-  | "feedbackAttachment";
+  | "feedbackAttachment"
+  | "storedObject";
 
 type RawOperation = "$queryRaw" | "$queryRawUnsafe" | "$executeRaw" | "$executeRawUnsafe";
 
@@ -409,6 +410,8 @@ export function readUser<T>(userId: string, fn: (tx: UserTransaction) => Promise
  *   member: an invitation found by its link's token or by the person's email, and the workspace's
  *   own row behind an invitation to it (its name). Nothing else inside the workspace. Also the
  *   worker's search for the workspaces that have an invitation old enough to remove (#667).
+ * - `picture-preparation`: the worker's search for pictures whose smaller versions are still to be
+ *   made (#910). The records of those pictures only; it then acts for the workspace of each.
  */
 type InstanceTaskTransactions = {
   "workspace-directory": InstanceTransaction &
@@ -416,6 +419,7 @@ type InstanceTaskTransactions = {
   "workspace-address": ReadOnly<"workspace">;
   "retention-sweep": ReadOnly<"workspace">;
   "workspace-invitation": InstanceTransaction & ReadOnly<"workspace" | "workspaceInvitation">;
+  "picture-preparation": ReadOnly<"storedFile">;
 };
 
 export type InstanceTask = keyof InstanceTaskTransactions;

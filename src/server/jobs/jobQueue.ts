@@ -37,9 +37,11 @@ export async function scheduleJob(boss: PgBoss, kind: JobKind, cron: string): Pr
 export async function workJobs<T extends object>(
   boss: PgBoss,
   kind: JobKind,
-  handler: (jobs: Job<T>[]) => Promise<void>
+  handler: (jobs: Job<T>[]) => Promise<void>,
+  /** More than one job at a time, for a kind that comes in bunches: the queue is only asked every two seconds. */
+  batchSize = 1
 ): Promise<void> {
-  await boss.work<T>(kind, async (jobs) => {
+  await boss.work<T>(kind, { batchSize }, async (jobs) => {
     try {
       await handler(jobs);
     } catch (error) {

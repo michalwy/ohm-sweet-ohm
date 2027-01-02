@@ -127,13 +127,19 @@ off or on for the whole workspace. Switched off, nothing new is counted from tha
 It does not name anybody: the workspace stands there as a code. Reports of errors, and events that belong to no
 workspace, are not covered by the switch. If you do not see it, your installation does not count use.
 
+### Space Used By Files
+
+Where your installation keeps files, **Settings → General** shows every member how much space this workspace's files take. It is
+the size of what people added: the smaller versions that OSO makes of pictures are not counted. There is no limit for a
+workspace, only one for a single file, which whoever runs the installation sets. If you do not see it, your installation keeps no files.
+
 ### Resetting A Workspace To Demo Data
 
 If you use a workspace as a sandbox or playground, you can wipe all its domain data and replace it with a fresh demo preset in one step — without deleting and recreating the workspace.
 
 **What is preserved:** the workspace name, URL slug, member list, roles, and integration settings.
 
-**What is deleted:** all parts, inventory entries, categories, attributes, locations, organizations, purchase orders, and shopping lists currently in the workspace.
+**What is deleted:** all parts, inventory entries, categories, attributes, locations, organizations, purchase orders, shopping lists, and files currently in the workspace.
 
 **Presets available:**
 - **Parts only** — categories, attributes, manufacturers, storage locations, and 200+ real electronic parts with plausible stock levels.

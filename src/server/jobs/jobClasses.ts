@@ -18,7 +18,10 @@ export const JOB_KINDS = [
   "account-purge",
   "feedback-fix-delivery",
   "ended-records-removal",
-  "feedback-retention"
+  "feedback-retention",
+  "picture-preparation",
+  "file-removal",
+  "file-clean-up"
 ] as const;
 
 export type JobKind = (typeof JOB_KINDS)[number];
@@ -31,7 +34,11 @@ export const DEFAULT_JOB_CLASS: Record<JobKind, JobClass> = {
   "account-purge": "housekeeping",
   "feedback-fix-delivery": "housekeeping",
   "ended-records-removal": "housekeeping",
-  "feedback-retention": "housekeeping"
+  "feedback-retention": "housekeeping",
+  // The search for pictures that wait; one somebody has just added is `interactive` (`queuePicturePreparation`).
+  "picture-preparation": "background",
+  "file-removal": "housekeeping",
+  "file-clean-up": "housekeeping"
 };
 
 const MINUTE_MS = 60_000;
