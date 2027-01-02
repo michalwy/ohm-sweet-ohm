@@ -7,6 +7,7 @@ import {
   createInventoryEntry,
   getPartLocationBalances
 } from "../../src/server/inventory/entryMutations";
+import { workspaceDb } from "../../src/server/db/prisma";
 
 function uniqueSuffix(label: string) {
   return `${label}-${randomBytes(4).toString("hex")}`;
@@ -50,6 +51,27 @@ describe("inventory concurrency safety", () => {
 
     const balances = await getPartLocationBalances({ workspaceId, partId });
     assert.equal(balances.get(locationAId)?.toString(), "3");
+  });
+
+  // A loaded machine does this by itself: every connection is taken and a request waits (#915).
+  test("a movement that waits for a free connection longer than 2 s is booked, not refused", async () => {
+    const { workspaceId, partId, locationAId } = await createFixture(uniqueSuffix("busy"));
+
+    // Ten is every connection the pool has: the movement cannot start before one of these ends.
+    const holders = Array.from({ length: 10 }, () =>
+      workspaceDb(workspaceId).$transaction((tx) => tx.$executeRaw`SELECT pg_sleep(3)`, { timeout: 30_000 })
+    );
+    const movement = createInventoryEntry({
+      workspaceId,
+      partId,
+      entryType: "RECEIPT",
+      quantity: "10",
+      toLocationId: locationAId
+    });
+    await Promise.all([...holders, movement]);
+
+    const balances = await getPartLocationBalances({ workspaceId, partId });
+    assert.equal(balances.get(locationAId)?.toString(), "10");
   });
 
   test("prevents concurrent transfers from over-drawing the source location", async () => {
