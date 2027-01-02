@@ -18,6 +18,7 @@ import { readWebLink } from "@/lib/webLink";
 import { assertDay, calendarDay, dayToDate } from "@/server/currency/exchangeRates";
 import { formatUnitDecimal } from "@/server/currency/unitAmounts";
 import { readWorkspace, workspaceDb } from "@/server/db/prisma";
+import { readFileFacts, readFirstFiles, type FileFacts } from "@/server/equipment/equipmentFiles";
 import { readOrderPurchases, type OrderPurchases } from "@/server/equipment/orderPurchases";
 import { assertMovementLocations } from "@/server/inventory/entryMutations";
 import { buildStorageLocationPaths, getStorageLocations } from "@/server/inventory/locationMutations";
@@ -109,7 +110,21 @@ function purchaseOf(row: EquipmentRow, purchases: OrderPurchases) {
   };
 }
 
-function toRecord(row: EquipmentRow, paths: Map<string, string>, purchases: OrderPurchases = new Map()) {
+/** What of a record is not in its own row (#895, #911). */
+type Beside = { purchases: OrderPurchases; files: FileFacts };
+
+async function readBeside(db: Prisma.TransactionClient, workspaceId: string, ids: string[]): Promise<Beside> {
+  return {
+    purchases: await readOrderPurchases(db, workspaceId, ids),
+    files: await readFileFacts(db, workspaceId, ids)
+  };
+}
+
+function toRecord(
+  row: EquipmentRow,
+  paths: Map<string, string>,
+  { purchases, files }: Beside = { purchases: new Map(), files: new Map() }
+) {
   const purchase = purchaseOf(row, purchases);
 
   return {
@@ -130,6 +145,8 @@ function toRecord(row: EquipmentRow, paths: Map<string, string>, purchases: Orde
     manualUrl: row.manualUrl,
     notes: row.notes,
     purchase: Object.values(purchase).some((value) => value !== null) ? purchase : null,
+    fileCount: files.get(row.id)?.fileCount ?? 0,
+    mainPictureId: files.get(row.id)?.mainPictureId ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString()
   };
@@ -187,8 +204,8 @@ export async function listEquipment(
 
     const paths = buildStorageLocationPaths(locations);
     const shown = rows.slice(0, limit);
-    const purchases = await readOrderPurchases(db, workspaceId, shown.map(({ id }) => id));
-    const items = shown.map((row) => toRecord(row, paths, purchases));
+    const beside = await readBeside(db, workspaceId, shown.map(({ id }) => id));
+    const items = shown.map((row) => toRecord(row, paths, beside));
     const last = items.at(-1);
     return {
       items,
@@ -250,10 +267,10 @@ async function listEquipmentSorted(
     );
     const end = (decodeListCursor<OffsetCursor>(input.cursor)?.offset ?? 0) + limit;
     const shown = sorted.slice(end - limit, end);
-    const purchases = await readOrderPurchases(db, workspaceId, shown.map(({ row }) => row.id));
+    const beside = await readBeside(db, workspaceId, shown.map(({ row }) => row.id));
 
     return {
-      items: shown.map(({ row }) => toRecord(row, paths, purchases)),
+      items: shown.map(({ row }) => toRecord(row, paths, beside)),
       nextCursor: sorted.length > end ? encodeListCursor<OffsetCursor>({ offset: end }) : null,
       totalCount: await db.equipment.count({ where: { workspaceId } }),
       filteredCount: rows.length
@@ -288,8 +305,8 @@ export async function getEquipmentAtLocation(input: {
       select: equipmentSelect
     });
     const paths = buildStorageLocationPaths(locations);
-    const purchases = await readOrderPurchases(db, workspaceId, rows.map(({ id }) => id));
-    return rows.map((row) => toRecord(row, paths, purchases));
+    const beside = await readBeside(db, workspaceId, rows.map(({ id }) => id));
+    return rows.map((row) => toRecord(row, paths, beside));
   });
 }
 
@@ -385,7 +402,7 @@ export async function getEquipment(input: { workspaceId: string; id: string }): 
     if (!row) throw new Error("equipment-not-found");
 
     const paths = buildStorageLocationPaths(await getStorageLocations(input.workspaceId, db));
-    return toRecord(row, paths, await readOrderPurchases(db, input.workspaceId, [row.id]));
+    return toRecord(row, paths, await readBeside(db, input.workspaceId, [row.id]));
   });
 }
 
@@ -407,7 +424,7 @@ export async function getEquipmentWithHistory(input: { workspaceId: string; id: 
     if (!row) throw new Error("equipment-not-found");
 
     const { history, replaces, replacedBy, ...equipment } = row;
-    const purchases = await readOrderPurchases(db, input.workspaceId, [row.id]);
+    const beside = await readBeside(db, input.workspaceId, [row.id]);
     const paths = buildStorageLocationPaths(await getStorageLocations(input.workspaceId, db));
     const entries = history.map((entry) => ({
       id: entry.id,
@@ -429,11 +446,12 @@ export async function getEquipmentWithHistory(input: { workspaceId: string; id: 
     const dayOf = (entry: (typeof entries)[number]) => entry.happenedOn ?? entry.recordedAt.slice(0, 10);
 
     return {
-      equipment: toRecord(equipment, paths, purchases),
+      equipment: toRecord(equipment, paths, beside),
       /** What of it came on orders, oldest first. */
-      orders: purchases.get(row.id)?.all ?? [],
+      orders: beside.purchases.get(row.id)?.all ?? [],
       replaces,
       replacedBy,
+      files: await readFirstFiles(db, { workspaceId: input.workspaceId, equipmentId: row.id }),
       // Sorting is stable: entries of one day stay in the order they were entered.
       history: entries.sort((a, b) => dayOf(b).localeCompare(dayOf(a)))
     };
@@ -825,6 +843,7 @@ export async function changeEquipmentState(input: {
   });
 }
 
+/** Deletes a record with its history and its files: the database takes both along. */
 export async function deleteEquipment({ workspaceId, id }: { workspaceId: string; id: string }): Promise<void> {
   await workspaceDb(workspaceId).$transaction(async (tx) => {
     await lockEquipment(tx, { workspaceId, id });

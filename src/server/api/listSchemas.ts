@@ -9,10 +9,7 @@ export function listPageSizeDescription(defaultPageSize: number) {
 
 /** The cursor-paging input every list operation shares (see `src/server/pagination.ts`). */
 export const listPageInputShape = {
-  cursor: z
-    .string()
-    .nullish()
-    .describe("The previous page's nextCursor."),
+  cursor: z.string().nullish().describe("The last nextCursor."),
   pageSize: z
     .number()
     .int()
@@ -29,6 +26,6 @@ export function listPageOutputSchema<TItem extends z.ZodType>(item: TItem) {
     items: z.array(item),
     nextCursor: z.string().nullable(),
     totalCount: z.number().int().describe("Before any filter."),
-    filteredCount: z.number().int().describe("Matching the filters.")
+    filteredCount: z.number().int()
   });
 }

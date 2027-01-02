@@ -715,7 +715,7 @@ export const addReceivedItemToEquipmentOperation = defineOperation({
 export const undoAddReceivedItemToEquipmentOperation = defineOperation({
   name: "undo_add_received_item_to_equipment",
   description:
-    "Undo add_received_item_to_equipment: its records are deleted or as before, and the item is a free-text one again. Refused once their state or quantity changed (added-equipment-changed) or more of it was received as equipment (equipment-received-since).",
+    "Undo add_received_item_to_equipment: its records are deleted or as before, and the item is a free-text one again. Refused once their state or quantity changed (added-equipment-changed), one has files (equipment-has-files) or more of it was received as equipment (equipment-received-since).",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, itemId: itemIdSchema }),
   output: purchaseOrderSchema
@@ -724,7 +724,7 @@ export const undoAddReceivedItemToEquipmentOperation = defineOperation({
 export const undoPurchaseOrderReceiptOperation = defineOperation({
   name: "undo_purchase_order_receipt",
   description:
-    "Undo a delivery received by mistake (receiptId from the order's receipts), whole: its pieces leave stock, average costs are as without it, and the order is ORDERED again. Refused once pieces of a part were taken out of stock since (receipt-pieces-used), are not where it put them (receipt-pieces-moved) its item was received again (receipt-followed-by-receipt) or a cost was added (receipt-followed-by-cost). Equipment records it made are deleted and quantities it added are taken off; refused once their state or quantity changed (receipt-equipment-changed).",
+    "Undo a delivery received by mistake (receiptId from the order's receipts), whole: its pieces leave stock, average costs are as without it, and the order is ORDERED again. Refused once pieces of a part were taken out of stock since (receipt-pieces-used), are not where it put them (receipt-pieces-moved), its item was received again (receipt-followed-by-receipt) or a cost was added (receipt-followed-by-cost). Equipment records it made are deleted and quantities it added are taken off; refused once their state or quantity changed (receipt-equipment-changed) or one has files (equipment-has-files).",
   permission: "purchase-orders:write",
   input: z.object({ orderId: orderIdSchema, receiptId: z.string().min(1) }),
   output: purchaseOrderSchema

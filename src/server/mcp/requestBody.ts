@@ -1,7 +1,7 @@
 /**
  * Reading one MCP call (#644). A call is held whole in memory, so its size is bounded, and so is the
  * number of large ones held at once. A call of up to 4 MiB, the SDK's own default, is read as ever;
- * only what is over that, files sent with feedback in practice, takes one of the few places.
+ * only what is over that, files in practice, takes one of the few places.
  *
  * Pure (no Prisma, no `server-only`), so unit tests drive it.
  */
@@ -101,7 +101,7 @@ export function mcpCallRefused(reason: "too-large" | "busy"): Response {
     reason === "too-large"
       ? [
           413,
-          "Payload Too Large: one call can be at most 8 MiB. Files sent with feedback can be at most 6,000,000 bytes together, counted before base64."
+          "Payload Too Large: one call can be at most 8 MiB. Files sent in a call can be at most 6,000,000 bytes together, counted before base64."
         ]
       : [429, "Another large call is being handled. Nothing was done. Try again in a few seconds."];
 

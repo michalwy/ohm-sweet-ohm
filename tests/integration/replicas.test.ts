@@ -641,6 +641,52 @@ describe("what every answer of a production build says to a browser (#843)", () 
     web.child.kill("SIGTERM");
     await web.exited;
   });
+
+  // Nothing is stored here: `stored-files.test.ts`, which runs beside this, looks at all there is in the installation.
+  test("a file of an equipment record keeps its own policy, and one over 10 MB arrives whole (#911)", async () => {
+    const maxMb = 11;
+    const web = await startWeb("web for the files of records", databaseUrl, {
+      OSO_FILE_STORE: "directory",
+      OSO_FILE_STORE_DIRECTORY: "/nowhere",
+      OSO_FILE_MAX_MB: String(maxMb)
+    });
+    const { owner, workspace } = await createApiTestWorkspace("record-files");
+    const { value: token } = await createTestToken(owner.id, workspace.id, { access: "read-write" });
+    const { id } = await prisma.equipment.create({ data: { workspaceId: workspace.id, name: "Scope" }, select: { id: true } });
+    const files = `${web.url}/api/v1/equipment/${id}/files`;
+    const authorization = `Bearer ${token}`;
+
+    for (const [headers, code] of [[{ authorization }, 404], [{}, 401]] as const) {
+      const response = await fetch(`${files}/none/content`, { headers: { ...headers } });
+
+      assert.equal(response.status, code);
+      assert.deepEqual(said(response), [
+        ATTACHMENT_RESPONSE_HEADERS["Content-Security-Policy"],
+        "DENY",
+        "nosniff",
+        "no-referrer",
+        null
+      ]);
+    }
+    assert.deepEqual(said(await fetch(files, { headers: { authorization } })), everywhere);
+
+    // In pieces, so that only what has arrived says how large it is.
+    const pieces = async function* () {
+      for (let sent = 0; sent <= maxMb; sent += 1) yield new Uint8Array(1024 * 1024);
+    };
+    const upload = await fetch(`${files}?name=film.bin`, {
+      method: "POST",
+      headers: { authorization },
+      body: pieces(),
+      duplex: "half"
+    } as unknown as RequestInit);
+
+    assert.equal(upload.status, 413);
+    assert.equal(((await upload.json()) as { error: { code: string } }).error.code, "file-too-large");
+
+    web.child.kill("SIGTERM");
+    await web.exited;
+  });
 });
 
 describe("the reporter's feedback pages of a production build (#651, #652)", () => {

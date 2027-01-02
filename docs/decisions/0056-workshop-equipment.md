@@ -3,8 +3,8 @@
 **Status:** Accepted
 **Date:** 2027-01-01
 
-Built by #893 (records, API and MCP), #894 (the page), #895 (equipment lines on purchase orders) and #896 (records from older orders). The owner's decisions of
-2027-01-01 are recorded in those issues.
+Built by #893 (records, API and MCP), #894 (the page), #895 (equipment lines on purchase orders), #896 (records from older orders) and #911 (files, over
+the API and MCP; their page is #897). The owner's decisions of 2027-01-01 and 2027-01-02 are recorded in those issues.
 
 ## Context
 
@@ -125,8 +125,40 @@ so each delivery can still be undone. Pieces that no delivery names (before ADR 
 as undoing a receipt is (`added-equipment-changed`), and while the line has records that a later delivery made
 (`equipment-received-since`).
 
+## Files of a record (#911)
+
+**A record has files**: its pictures, the invoice, the warranty card, the manual. How they are kept is ADR 0057; an installation
+without a store has none, and a record there says `files: null`. The link to the manual stays beside them.
+
+**A file belongs to one record**, by a column of its own (`StoredFile.equipmentId`), not by a table that joins files to anything. The key is
+`CASCADE`: a record that is deleted takes its files along in the same statement, also when the release before this one deletes it. What the store
+holds of them goes as ADR 0057 § 6 says. What uses files next gets a column too, and the check that a file has one owner.
+
+**Rights are those of equipment**: reading needs `equipment:read`, adding, renaming and deleting `equipment:write`. A file of another
+record is *not found*, as one of another workspace is.
+
+**One picture is the main one.** `Equipment.mainPictureId` is the one somebody chose. While it is null, which it is again after the chosen
+one was deleted, the first picture that was added counts. So nothing has to be written when the first one comes or a file goes. A
+picture that could not be read is never the main one. Something that is no picture cannot be.
+
+**Files leave no entry in the history** and do not raise `changeCount`: they say nothing about where the thing is or how it is. Selling,
+retiring or returning it keeps them, as it keeps the record.
+
+**What would delete a record that has files is refused** with `equipment-has-files`, naming the record: undoing the receipt that made it, and
+taking back "Add to equipment". Whoever does that corrects an order and may not know that an invoice would go with it. Deleting the record
+itself is no such surprise and is not refused. Undoing a *return* deletes no record: a replacement is undone first, by its own
+receipt. A file that is being added holds the record's row, so it is either seen by the undoing or refused.
+
+**Over REST the file is the body** of the request or of the answer, read as it comes, up to the installation's limit. **Over MCP it travels
+inside the call**, up to the 6,000,000 bytes of ADR 0042. A picture is handed over as an image of the size made for the page, which
+is what a model can look at; any other file whole, as an embedded resource. A picture in preparation says so. The tools are left out of the
+list where there is no store, and answer `files-not-offered` when called all the same.
+
+There is no limit to how many files a record has, so its list comes in pages and the record itself names the first 50. Files are not a counted
+use of their own (ADR 0054): adding one counts as use of equipment.
+
 ## Not included
 
-- No files or pictures: a link to the manual only (the owner; #897).
+- No page for files yet (#897).
 - No reminder outside the app when a warranty ends (the owner).
 - No count of use (telemetry): the issue adds none.

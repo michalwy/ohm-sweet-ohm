@@ -10,6 +10,10 @@ import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
 // In-app feedback is on for this suite (#546); the off state has its own suite, feedback-setting.test.ts.
 process.env.OSO_FEEDBACK_ENABLED = "1";
 
+// And so is the file store (#911), which nothing here opens; the off state is in equipment-files.serial.ts.
+process.env.OSO_FILE_STORE = "directory";
+process.env.OSO_FILE_STORE_DIRECTORY = "/nowhere";
+
 /**
  * What an MCP client sees on the wire, recorded (#345).
  *

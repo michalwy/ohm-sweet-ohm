@@ -541,6 +541,8 @@ model Equipment {
   changeCount         Int            @default(0)
   /// The returned record that the supplier sent this one for (#895).
   replacesId          String?
+  /// The picture that was chosen as the main one; null: the first one added is (#911).
+  mainPictureId       String?
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
@@ -551,6 +553,8 @@ model Equipment {
   replaces     Equipment?              @relation("EquipmentReplacement", fields: [replacesId], references: [id], onDelete: SetNull)
   replacedBy   Equipment[]             @relation("EquipmentReplacement")
   history      EquipmentHistoryEntry[]
+  files        StoredFile[]            @relation("EquipmentFiles")
+  mainPicture  StoredFile?             @relation("EquipmentMainPicture", fields: [mainPictureId], references: [id], onDelete: SetNull)
 
   /// The pieces of it that came on orders, the order lines that are to add to it, and its returns.
   orderPieces  PurchaseOrderEquipment[]
@@ -564,6 +568,7 @@ model Equipment {
   @@index([supplierId])
   @@index([locationId])
   @@index([replacesId])
+  @@index([mainPictureId])
 }
 
 /// One change of a record's state, location or quantity (#893). What did not change is null on both sides;
@@ -2195,13 +2200,18 @@ model StoredFile {
   pictureState    PictureState?
   pictureAttempts Int           @default(0)
   createdByUserId String?
+  /// The equipment record it belongs to (#911); it goes with the record.
+  equipmentId     String?
   createdAt       DateTime      @default(now())
 
-  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdBy User?          @relation("StoredFileCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  objects   StoredObject[]
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy     User?          @relation("StoredFileCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  equipment     Equipment?     @relation("EquipmentFiles", fields: [equipmentId], references: [id], onDelete: Cascade)
+  mainPictureOf Equipment[]    @relation("EquipmentMainPicture")
+  objects       StoredObject[]
 
   @@index([workspaceId, size])
+  @@index([equipmentId, createdAt])
   @@index([pictureState])
 }
 

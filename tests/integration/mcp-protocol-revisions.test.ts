@@ -18,6 +18,9 @@ import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
 // In-app feedback is on here (#546), so the full tool catalogue is offered; with it off, the
 // feedback tools are left out (feedback-setting.test.ts).
 process.env.OSO_FEEDBACK_ENABLED = "1";
+// The file store is set too (#911), so that the tools over files are in the list; nothing here opens it.
+process.env.OSO_FILE_STORE = "directory";
+process.env.OSO_FILE_STORE_DIRECTORY = "/nowhere";
 
 /**
  * Both generations of the MCP protocol on one address (#346, ADR 0032 § 2).

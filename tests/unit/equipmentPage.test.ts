@@ -56,6 +56,8 @@ const scope: EquipmentRecord = {
     orderNumber: "A-17",
     purchaseOrderId: null
   },
+  fileCount: 0,
+  mainPictureId: null,
   createdAt: "2026-12-01T10:00:00.000Z",
   updatedAt: "2026-12-01T10:00:00.000Z"
 };
@@ -259,7 +261,7 @@ describe("the form of a record (#894)", () => {
 });
 
 describe("the preview of a record (#894)", () => {
-  const nothing = { orders: [], replaces: null, replacedBy: [] };
+  const nothing = { orders: [], replaces: null, replacedBy: [], files: null };
   const tabs = (
     changed: Partial<EquipmentRecord> = {},
     canReadPurchases = true,

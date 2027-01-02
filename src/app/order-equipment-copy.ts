@@ -77,7 +77,9 @@ export const orderEquipmentCopy = {
     "added-equipment-changed":
       "The state or the quantity of {equipment} was changed after it was added, so this can no longer be undone.",
     "equipment-received-since":
-      "More of {item} was received as equipment since. Undo that receipt first."
+      "More of {item} was received as equipment since. Undo that receipt first.",
+    "equipment-has-files":
+      "{equipment} has files, and they would be deleted with it. Delete them first if you mean to undo this."
   } as Record<string, string>,
 
   /** By error code, where the order's own words say nothing. */

@@ -30,7 +30,8 @@ process.env.OSO_BUILD_ID ??= randomUUID();
  *   an installation at home. The proxy that holds the certificate sets it (docs/user-guide/deployment.md).
  *
  * **These headers replace what a route sets itself.** A route with a stricter policy of its own is left out of the source,
- * as the files of feedback are: their policy is what keeps a stranger's file from running as a page of the app.
+ * as the files of feedback and of equipment records are (#911): their policy is what keeps a stranger's file from running
+ * as a page of the app.
  */
 const SECURITY_HEADERS = [
   { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
@@ -38,7 +39,8 @@ const SECURITY_HEADERS = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
 ];
-const ALL_BUT_FEEDBACK_FILES = '/((?!admin/feedback/[^/]+/attachments/[^/]+$).*)';
+const ALL_BUT_FILES =
+  '/((?!admin/feedback/[^/]+/attachments/[^/]+$|api/v1/equipment/[^/]+/files/[^/]+/content$).*)';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -47,7 +49,7 @@ const nextConfig = {
   // Written into the code of the page and of the server as the build makes them: `/api/version` answers
   // the server's, and a page that finds another one than its own is from before an update.
   env: { OSO_BUILD_ID: process.env.OSO_BUILD_ID },
-  headers: async () => [{ source: ALL_BUT_FEEDBACK_FILES, headers: SECURITY_HEADERS }],
+  headers: async () => [{ source: ALL_BUT_FILES, headers: SECURITY_HEADERS }],
 };
 
 export default nextConfig;

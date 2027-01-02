@@ -99,7 +99,8 @@ the workspace stay. Refused, with the reason on screen:
 
 ## Storage
 
-OSO keeps everything in its PostgreSQL database; there are no uploaded files. The panel shows:
+OSO keeps everything in its PostgreSQL database, except the [files of records](deployment.md#files), if your installation keeps any.
+Those are not counted here. The panel shows:
 
 - **Database size** — the whole database on disk;
 - each **workspace** — the size of its rows. Indexes and database overhead are not attributed, so

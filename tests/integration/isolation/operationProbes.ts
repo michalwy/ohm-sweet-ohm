@@ -512,6 +512,20 @@ export const operationIsolation: Record<string, OperationIsolation> = {
   })),
   change_equipment_state: probe(({ id, fresh }) => ({ id: id("equipmentId"), state: "LENT", lentTo: fresh("Friend") })),
   delete_equipment: probe(({ id }) => ({ id: id("equipmentId") })),
+  list_equipment_files: probe(({ id }) => ({ id: id("equipmentId") })),
+  add_equipment_file: probe(({ id, fresh }) => ({
+    id: id("equipmentId"),
+    name: `${fresh("File")}.txt`,
+    contentBase64: "AAAA"
+  })),
+  get_equipment_file: probe(({ id }) => ({ id: id("equipmentId"), fileId: id("equipmentFileId") })),
+  update_equipment_file: probe(({ id, fresh }) => ({
+    id: id("equipmentId"),
+    fileId: id("equipmentFileId"),
+    name: fresh("File"),
+    isMainPicture: true
+  })),
+  delete_equipment_file: probe(({ id }) => ({ id: id("equipmentId"), fileId: id("equipmentFileId") })),
   get_location_stock: probe(({ id }) => ({ id: id("locationId"), includeSublocations: true })),
   post_stock_take: probes(
     {

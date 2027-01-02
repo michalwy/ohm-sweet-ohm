@@ -13,10 +13,15 @@ const MESSAGES = {
   "files-unavailable": "Files are not available right now. Try again later.",
   "stored-file-not-found": "There is no such file.",
   "file-empty": "The file is empty.",
+  "file-name-required": "A file needs a name.",
   "file-too-large": "The file is too large.",
   "picture-heic-not-supported": "HEIC pictures cannot be stored. Save the picture as JPEG and add that.",
   "picture-too-many-pixels": "The picture has more than 50 megapixels. Save a smaller version and add that.",
   "picture-unreadable": "The picture is damaged or cannot be read.",
+  "file-not-a-picture": "Only a picture can be the main one.",
+  "file-over-mcp-limit":
+    "Over MCP a file can have at most 6,000,000 bytes, counted before base64. Nothing was done. Use the REST API for larger ones.",
+  "invalid-file-content": "contentBase64 is not valid base64.",
   "picture-in-preparation": "The picture is in preparation. Try again in a moment."
 } as const;
 

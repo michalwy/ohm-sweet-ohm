@@ -50,6 +50,9 @@ import {
 
 // In-app feedback is off by default (#546); the suite probes it switched on, where it reaches the most.
 process.env.OSO_FEEDBACK_ENABLED = "1";
+// So are the files of records (#911). Each probe of theirs is refused before the store is asked for anything.
+process.env.OSO_FILE_STORE = "directory";
+process.env.OSO_FILE_STORE_DIRECTORY = "/nowhere";
 
 const allTools: readonly McpTool[] = [...mcpTools, ...adminMcpTools];
 const toolByName = new Map(allTools.map((tool) => [tool.implementation.operation.name, tool]));
@@ -274,9 +277,15 @@ async function callRest(
     ...(bearer(token) as Record<string, string>),
     ...(endpoint.actsFor === "user" ? {} : { [WORKSPACE_HEADER]: workspaceSlug })
   };
-  let body: string | undefined;
+  let body: string | Buffer | undefined;
 
-  if (endpoint.method === "get") {
+  if (endpoint.file === "request") {
+    // The file is the body, and what the tool takes beside it is in the query (#911).
+    body = Buffer.from(String(rest.contentBase64), "base64");
+    delete rest.contentBase64;
+  }
+
+  if (endpoint.method === "get" || endpoint.file === "request") {
     for (const [key, value] of Object.entries(rest)) {
       // A list is the parameter repeated (`readQueryInput`).
       for (const one of Array.isArray(value) ? value : [value]) {
@@ -288,7 +297,7 @@ async function callRest(
     body = JSON.stringify(rest);
   }
 
-  const response = await handler(new Request(url, { method: endpoint.method.toUpperCase(), headers, body }), {
+  const response = await handler(new Request(url, { method: endpoint.method.toUpperCase(), headers, body: body as BodyInit | undefined }), {
     params: Promise.resolve(params)
   });
   const answer = (await response.json()) as { error?: { code?: string } };

@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2027-01-02
 
-Built by #910. What uses it, files on a piece of equipment, is #911 and #897. The owner's decisions of 2027-01-01 and
+Built by #910. What uses it: the files of an equipment record (#911, ADR 0056 § *Files of a record*), and their page (#897). The owner's decisions of 2027-01-01 and
 2027-01-02 are recorded in #910.
 
 ## Context
@@ -114,8 +114,8 @@ Files are not searched for viruses, and the operator's guide says so.
 
 ## Consequences
 
-- A file's rights are those of the record it belongs to, so the functions of `storedFiles.ts` take the permission to ask for and no
-  address of its own serves files.
+- A file's rights are those of the record it belongs to, so the functions of `storedFiles.ts` take the permission to ask for, and
+  a file is served only at an address under its record's.
 - New packages: `@aws-sdk/client-s3`, and `sharp` by name, in the version Next.js uses.
 - The web process needs room in its temporary directory, the worker memory for the largest picture.
 - A store that loses an object shows a file that is *not available*; the log says `stored-object-missing`.

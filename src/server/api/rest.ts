@@ -13,12 +13,18 @@ import { protectedResourceMetadataUrl } from "@/server/oauth/oauthValues";
 import { errorStatusForCode } from "@/server/api/errorStatus";
 import {
   executeOperation,
+  implementOperation,
+  internalErrorFailure,
   type OperationFailure,
-  type OperationImplementation
+  type OperationImplementation,
+  type WithoutRecordUrl
 } from "@/server/api/execute";
-import { getOperationJsonSchemas } from "@/server/api/operations";
+import { getOperationJsonSchemas, type Operation } from "@/server/api/operations";
 import { readQueryInput } from "@/server/api/queryInput";
 import { withBoundedBody } from "@/server/boundedBody";
+import { ATTACHMENT_RESPONSE_HEADERS } from "@/server/feedback/feedbackAttachmentPolicy";
+import { fileOfRequest, fileResponse } from "@/server/files/fileRequests";
+import type { OpenedFile } from "@/server/files/storedFiles";
 import { WORKSPACE_HEADER } from "@/server/mcp/workspaceArgument";
 import { withRequestOrigin, type RequestOrigin } from "@/server/telemetry/requestOrigin";
 
@@ -112,7 +118,7 @@ export async function authenticateApiRequest(request: Request): Promise<ScopedCo
 async function chooseRequestActor(
   request: Request,
   connection: ScopedConnection,
-  implementation: OperationImplementation<z.ZodType, z.ZodType>
+  implementation: Endpoint
 ): Promise<{ ok: true; actor: WorkspaceActor | UserActor } | { ok: false; failure: OperationFailure }> {
   if (implementation.actsIn === "user") {
     return { ok: true, actor: connection.userActor };
@@ -135,6 +141,35 @@ async function chooseRequestActor(
  */
 export type RestRouteContext = { params: Promise<Record<string, string | string[] | undefined>> };
 
+type Endpoint = Pick<OperationImplementation<z.ZodType, z.ZodType>, "actsIn"> & {
+  operation: Operation<z.ZodType, z.ZodType>;
+};
+
+/** What every endpoint does before it reads its input: who calls, and in which workspace. */
+function restEndpoint(
+  endpoint: Endpoint,
+  answer: (actor: WorkspaceActor | UserActor, request: Request, pathParams: Record<string, unknown>) => Promise<Response>
+) {
+  async function handle(request: Request, context?: RestRouteContext): Promise<Response> {
+    const connection = await authenticateApiRequest(request);
+
+    if (!connection) {
+      return errorResponse(currentUnauthorizedFailure());
+    }
+
+    const caller = await chooseRequestActor(request, connection, endpoint);
+
+    return caller.ok
+      ? answer(caller.actor, request, context ? await context.params : {})
+      : errorResponse(caller.failure);
+  }
+
+  const origin: RequestOrigin = { surface: "api", route: () => endpointRoute(endpoint.operation.name) };
+
+  return (request: Request, context?: RestRouteContext) =>
+    withRequestOrigin(origin, () => handle(request, context));
+}
+
 /**
  * A route handler for one operation. `GET` reads the input from the query string, every other
  * method from a JSON body (an empty body is `{}`). Path parameters (`/organizations/{id}`, served by
@@ -146,39 +181,94 @@ export function restOperation<TInput extends z.ZodType, TOutput extends z.ZodTyp
 ) {
   const inputJsonSchema = getOperationJsonSchemas(implementation.operation).input;
 
-  async function handle(request: Request, context?: RestRouteContext): Promise<Response> {
-    const connection = await authenticateApiRequest(request);
-
-    if (!connection) {
-      return errorResponse(currentUnauthorizedFailure());
-    }
-
-    const caller = await chooseRequestActor(request, connection, implementation);
-
-    if (!caller.ok) {
-      return errorResponse(caller.failure);
-    }
-
+  return restEndpoint(implementation, async (actor, request, pathParams) => {
     const rawInput = await readRequestInput(request, inputJsonSchema);
 
     if (!rawInput.ok) {
       return errorResponse(rawInput.failure);
     }
 
-    const pathParams = context ? await context.params : {};
     const input = isPlainObject(rawInput.input)
       ? { ...rawInput.input, ...pathParams }
       : rawInput.input;
 
-    const result = await executeOperation(caller.actor, implementation, input);
+    const result = await executeOperation(actor, implementation, input);
 
     return result.ok ? jsonResponse(result.data) : errorResponse(result);
-  }
+  });
+}
 
-  const origin: RequestOrigin = { surface: "api", route: () => endpointRoute(implementation.operation.name) };
+/**
+ * A route handler for an operation that takes a file (#911): the body is the file itself, read as it comes by
+ * `run` (`fileOfRequest`), so the input is in the query string and the path. The file store bounds its size,
+ * not `REST_BODY_MAX_BYTES`.
+ */
+export function restFileUpload<TInput extends z.ZodType, TOutput extends z.ZodType>(
+  operation: Operation<TInput, TOutput>,
+  run: (
+    actor: WorkspaceActor,
+    input: z.output<TInput>,
+    file: ReturnType<typeof fileOfRequest>
+  ) => Promise<WithoutRecordUrl<z.input<TOutput>>>
+) {
+  const inputJsonSchema = getOperationJsonSchemas(operation).input;
 
-  return (request: Request, context?: RestRouteContext) =>
-    withRequestOrigin(origin, () => handle(request, context));
+  return restEndpoint({ actsIn: "workspace", operation }, async (actor, request, pathParams) => {
+    const result = await executeOperation(
+      actor,
+      implementOperation(operation, (workspaceActor, input) => run(workspaceActor, input, fileOfRequest(request))),
+      { ...readQueryInput(new URL(request.url).searchParams, inputJsonSchema), ...pathParams }
+    );
+
+    return result.ok ? jsonResponse(result.data) : errorResponse(result);
+  });
+}
+
+/**
+ * A route handler for an operation that answers with a file (#911) instead of JSON; a refusal is the error every
+ * endpoint answers. Its address is left out of the headers in `next.config.mjs`, so each answer brings its own.
+ */
+export function restFileDownload<TInput extends z.ZodType>(
+  operation: Operation<TInput, z.ZodNull>,
+  open: (actor: WorkspaceActor, input: z.output<TInput>) => Promise<OpenedFile>
+) {
+  const inputJsonSchema = getOperationJsonSchemas(operation).input;
+
+  const handle = restEndpoint({ actsIn: "workspace", operation }, async (actor, request, pathParams) => {
+    let file: OpenedFile | undefined;
+    const result = await executeOperation(
+      actor,
+      implementOperation(operation, async (workspaceActor, input) => {
+        file = await open(workspaceActor, input);
+        return null;
+      }),
+      { ...readQueryInput(new URL(request.url).searchParams, inputJsonSchema), ...pathParams }
+    );
+
+    if (!result.ok || !file) {
+      return errorResponse(result.ok ? internalErrorFailure() : result);
+    }
+
+    const answer = fileResponse(file);
+
+    if (request.method !== "HEAD") {
+      return answer;
+    }
+
+    await answer.body?.cancel();
+    return new Response(null, { headers: answer.headers });
+  });
+
+  return async (request: Request, context?: RestRouteContext) => {
+    const response = await handle(request, context);
+
+    // A refusal too has only the headers it brings; it stays out of every cache, as any other.
+    for (const [name, value] of Object.entries(ATTACHMENT_RESPONSE_HEADERS)) {
+      if (!response.headers.has(name)) response.headers.set(name, value);
+    }
+
+    return response;
+  };
 }
 
 /** An operation's route as a pattern, for telemetry. The list of endpoints is large, so it is loaded only then. */

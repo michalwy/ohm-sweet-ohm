@@ -320,6 +320,7 @@ describe("MCP elicitation (#357)", () => {
         delete_bom_line_item: { lineItemId: missing },
         delete_location: { id: missing },
         delete_equipment: { id: missing },
+        delete_equipment_file: { id: missing, fileId: missing },
         delete_purchase_order: { orderId: missing },
         remove_purchase_order_item: { orderId: missing, itemId: missing },
         delete_purchase_order_cost: { orderId: missing, costId: missing },

@@ -237,7 +237,8 @@ kept**, because they are kept outside the database, and you have to look after t
 Until then nothing about files is offered, and everything else works as it does without them. (Files attached to feedback
 reports are something else; those stay in the database.)
 
-**No record takes files yet in this version**: workshop equipment is the first that will. You can already set the place up.
+**In this version only workshop equipment takes files**, and only [through the API and MCP](api-and-mcp.md#files-of-a-record), not yet on its
+page.
 
 ### Turning it on
 

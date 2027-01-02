@@ -34,3 +34,12 @@ function isHeic(head: Buffer): boolean {
     (brands.some((brand) => PICTURE_CONTAINER_BRANDS.has(brand)) && !brands.some((brand) => AVIF_BRANDS.has(brand)))
   );
 }
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** A file that travels inside an MCP call as base64; null when the text is none. */
+export function decodeBase64File(contentBase64: string): Buffer | null {
+  const text = contentBase64.replace(/\s+/g, "");
+
+  return BASE64.test(text) && text.length % 4 !== 1 ? Buffer.from(text, "base64") : null;
+}

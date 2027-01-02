@@ -4,6 +4,8 @@ import { CURRENCIES } from "@/app/currencies";
 import { EQUIPMENT_STATES, MAX_WARRANTY_MONTHS, SETTABLE_EQUIPMENT_STATES } from "@/lib/equipment";
 import { listPageInputShape, listPageOutputSchema } from "@/server/api/listSchemas";
 import { defineOperation } from "@/server/api/operations";
+import { FEEDBACK_ATTACHMENT_NAME_MAX } from "@/server/feedback/feedbackAttachmentPolicy";
+import { MCP_CALL_MAX_BYTES } from "@/server/mcp/requestBody";
 
 /**
  * Workshop equipment — meters, tools, their accessories — in the API and MCP (#893, ADR 0056). Pure, so
@@ -20,7 +22,7 @@ const CURRENCY_CODES = CURRENCIES.map((currency) => currency.code) as [
 /** What PostgreSQL's INTEGER holds. */
 const MAX_QUANTITY = 2_147_483_647;
 
-const idSchema = z.string().min(1).describe("The equipment record's id.");
+const idSchema = z.string().min(1);
 const stateSchema = z.enum(EQUIPMENT_STATES);
 /** A calendar day. Whether there is such a day is checked by the domain (`invalid-date`): zod's own check is a long pattern. */
 const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -66,8 +68,24 @@ export const equipmentSchema = z.object({
   purchase: purchaseSchema
     .nullable()
     .describe("Null when nothing is recorded, or without purchase-orders:read."),
+  fileCount: z.number().int(),
+  mainPictureId: z.string().nullable().describe("One of its files."),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime()
+});
+
+export const equipmentFileSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  size: z.number().int().describe("Bytes."),
+  contentType: z.string().describe("An image type, or application/octet-stream."),
+  pictureState: z
+    .enum(["PREPARING", "READY", "FAILED"])
+    .nullable()
+    .describe("Null for other files. A picture can be read once READY, soon after it was added; FAILED: unreadable."),
+  isMainPicture: z.boolean(),
+  addedByName: z.string().nullable(),
+  createdAt: z.iso.datetime()
 });
 
 const historyEntrySchema = z.object({
@@ -139,7 +157,11 @@ export const getEquipmentOperation = defineOperation({
       )
       .describe("Its pieces that came on purchase orders, oldest first."),
     replaces: otherRecordSchema.nullable().describe("The returned record it was sent for."),
-    replacedBy: z.array(otherRecordSchema)
+    replacedBy: z.array(otherRecordSchema),
+    files: z
+      .array(equipmentFileSchema)
+      .nullable()
+      .describe("The first 50. Null: this installation keeps no files.")
   })
 });
 
@@ -217,8 +239,66 @@ export const changeEquipmentStateOperation = defineOperation({
 export const deleteEquipmentOperation = defineOperation({
   name: "delete_equipment",
   description:
-    "Delete an equipment record with its history, e.g. one made by mistake; not one with pieces from an order (equipment-from-order). What was sold or scrapped is kept on record with change_equipment_state instead.",
+    "Delete an equipment record with its history and files, e.g. one made by mistake; not one with pieces from an order (equipment-from-order). What was sold or scrapped is kept on record with change_equipment_state instead.",
   permission: "equipment:write",
   input: z.object({ id: idSchema }),
+  output: z.object({ id: z.string() })
+});
+
+const fileIdSchema = z.string().min(1);
+const fileNameSchema = z.string().min(1).max(FEEDBACK_ATTACHMENT_NAME_MAX);
+
+export const listEquipmentFilesOperation = defineOperation({
+  name: "list_equipment_files",
+  description: "The files of an equipment record (pictures, invoice, manual), in the order they were added.",
+  permission: "equipment:read",
+  input: z.object({ id: idSchema, ...listPageInputShape }),
+  output: listPageOutputSchema(equipmentFileSchema)
+});
+
+/** Over MCP. Over REST the file is the body of the request (`equipmentFileEndpoints.ts`). */
+export const addEquipmentFileOperation = defineOperation({
+  name: "add_equipment_file",
+  description:
+    "Add a file to an equipment record. The first picture is its main one. Hidden data of pictures (place, camera) is removed; HEIC is refused.",
+  permission: "equipment:write",
+  // The file travels as base64, so the size of the call is what bounds it.
+  maxTextLength: MCP_CALL_MAX_BYTES,
+  input: z.object({
+    id: idSchema,
+    name: fileNameSchema,
+    contentBase64: z.string().describe("At most 6,000,000 bytes before base64.")
+  }),
+  output: equipmentFileSchema
+});
+
+/** Over MCP; the file comes beside this result (`equipmentFileContent`). Over REST it is the answer itself. */
+export const getEquipmentFileOperation = defineOperation({
+  name: "get_equipment_file",
+  description:
+    "Read a file of an equipment record: a picture as an image of at most 1600 pixels, any other file whole, up to 6,000,000 bytes.",
+  permission: "equipment:read",
+  input: z.object({ id: idSchema, fileId: fileIdSchema }),
+  output: equipmentFileSchema
+});
+
+export const updateEquipmentFileOperation = defineOperation({
+  name: "update_equipment_file",
+  description: "Rename a file of an equipment record, or make a picture its main one.",
+  permission: "equipment:write",
+  input: z.object({
+    id: idSchema,
+    fileId: fileIdSchema,
+    name: fileNameSchema.optional(),
+    isMainPicture: z.literal(true).optional()
+  }),
+  output: equipmentFileSchema
+});
+
+export const deleteEquipmentFileOperation = defineOperation({
+  name: "delete_equipment_file",
+  description: "Delete a file of an equipment record for good.",
+  permission: "equipment:write",
+  input: z.object({ id: idSchema, fileId: fileIdSchema }),
   output: z.object({ id: z.string() })
 });

@@ -26,7 +26,7 @@ import {
 import type { ScopedConnection } from "@/server/access-control/workspaceScope";
 import { resolveApiTokenConnection } from "@/server/api-tokens/apiTokenAccess";
 import { resolveCallActor } from "@/server/api/callWorkspace";
-import { executeOperation } from "@/server/api/execute";
+import { executeOperation, toOperationFailure } from "@/server/api/execute";
 import {
   getOperationJsonSchemas,
   parseOperationInput,
@@ -56,6 +56,7 @@ import {
   adminMcpTools,
   isFeedbackTool,
   isFeedbackTriageTool,
+  isFileTool,
   isLocalCredentialTool,
   mcpTools,
   type McpTool,
@@ -101,6 +102,7 @@ import {
 import { splitWorkspaceArgument, withWorkspaceArgument } from "@/server/mcp/workspaceArgument";
 import { createConcurrencyGate } from "@/server/feedback/feedbackAttachmentPolicy";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
+import { keepsFiles } from "@/server/files/fileStoreSetting";
 
 /**
  * The MCP server at `/api/mcp` (#275): Streamable HTTP, inside the app (ADR 0030, ADR 0032).
@@ -374,7 +376,7 @@ export function createMcpServer(
   const toolsByName = new Map(tools.map((tool) => [tool.implementation.operation.name, tool]));
 
   server.setRequestHandler("tools/list", async () => ({
-    tools: tools.map(describeTool)
+    tools: (keepsFiles() ? tools : tools.filter((tool) => !isFileTool(tool))).map(describeTool)
   }));
 
   // The MCP App views of the offered tools (#355): static pages, the same for every caller. A view
@@ -493,7 +495,17 @@ export function createMcpServer(
       }
 
       const data = result.data as Record<string, unknown>;
-      const extra = tool.content ? await tool.content(request.params.arguments ?? {}) : [];
+      let extra: ContentBlock[] = [];
+
+      if (tool.content) {
+        try {
+          // Only a tool that acts in a workspace uses its caller, and has had one chosen above.
+          extra = await tool.content(input, actor as WorkspaceActor);
+        } catch (error) {
+          return toolError(toOperationFailure(error).error);
+        }
+      }
+
       const notice: ContentBlock[] = tool.notice ? [{ type: "text", text: tool.notice }] : [];
 
       return {
@@ -614,7 +626,7 @@ const SAFE_INTEGER_BOUNDS = { minimum: Number.MIN_SAFE_INTEGER, maximum: Number.
 /**
  * Drops what a JSON Schema repeats without telling a client anything (#437): the regular
  * expression zod writes beside `"format": "date-time"` (the format already says it, and the
- * expression is ~300 characters a field), the ±(2^53 − 1) bounds it writes on every integer, and
+ * expression is ~300 characters a field; a `"date"` has one of ~220), the ±(2^53 − 1) bounds it writes on every integer, and
  * `"minLength": 1` (an id, a name or a text that is sent is not empty, #788; ~5,000 characters).
  * The service still validates every input and result with the full zod schema; only what
  * `tools/list` describes is shorter. Applied after `compactOutputSchema`, whose shape matching
@@ -632,7 +644,7 @@ export function withoutRedundantKeywords(node: unknown): unknown {
   const entries = Object.entries(node as Record<string, unknown>).filter(([key, value]) => {
     const record = node as Record<string, unknown>;
 
-    if (key === "pattern" && record.format === "date-time") {
+    if (key === "pattern" && (record.format === "date-time" || record.format === "date")) {
       return false;
     }
 

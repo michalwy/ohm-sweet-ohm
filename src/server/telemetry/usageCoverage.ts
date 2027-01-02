@@ -73,6 +73,9 @@ export const operationUsage: Record<string, UsageCoverage> = {
   update_equipment: "equipment",
   change_equipment_state: "equipment",
   delete_equipment: "equipment",
+  add_equipment_file: "equipment",
+  update_equipment_file: "equipment",
+  delete_equipment_file: "equipment",
 
   create_part: ["part_created"],
   create_part_from_supplier: ["part_created"],
