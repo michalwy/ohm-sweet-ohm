@@ -350,7 +350,7 @@ function describePart({ id, part }: PartDeletionPreview) {
 
 // ── 2. Receiving locations ───────────────────────────────────────────────────────────────────────
 
-type ReceiveLine = { itemId: string; quantity: string; locationId: string | null };
+type ReceiveLine = { itemId: string; quantity: string; locationId?: string | null };
 
 export type LocationsOutcome =
   | { kind: "go"; input: Record<string, unknown> }

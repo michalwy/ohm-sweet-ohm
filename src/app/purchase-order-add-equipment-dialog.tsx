@@ -17,7 +17,7 @@ const copy = orderEquipmentCopy.add;
 
 /**
  * Makes equipment records of an item's pieces that were received without one (#896): what becomes of them and
- * where they are. Mount it with the item's id as its key; it opens itself.
+ * where they are, if that is known. Mount it with the item's id as its key; it opens itself.
  */
 export function PurchaseOrderAddEquipmentDialog({
   closeLabel,
@@ -50,7 +50,7 @@ export function PurchaseOrderAddEquipmentDialog({
     startReceivedEquipment(order, { ...item, outstandingQuantity: String(pieces) })
   );
   const [locationId, setLocationId] = useState("");
-  const [errors, setErrors] = useState<{ location?: string; submit?: string }>({});
+  const [errors, setErrors] = useState<{ submit?: string }>({});
   const locationTree = useMemo(() => buildTree(locations), [locations]);
   const makesRecords = texts.records !== "EXISTING";
 
@@ -77,18 +77,14 @@ export function PurchaseOrderAddEquipmentDialog({
 
   function submit() {
     const read = readReceivedEquipment(texts, pieces);
-    const missing = {
-      ...(read.ok ? {} : { submit: getErrorMessage(read.code) }),
-      ...(makesRecords && !locationId ? { location: copy.locationRequired } : {})
-    };
-    setErrors(missing);
-    if (!read.ok || Object.keys(missing).length > 0) return;
+    setErrors(read.ok ? {} : { submit: getErrorMessage(read.code) });
+    if (!read.ok) return;
     addMutation.mutate({
       workspaceSlug,
       orderId: order.id,
       itemId: item.id,
       equipment: read.equipment,
-      locationId: makesRecords ? locationId : null,
+      locationId: (makesRecords && locationId) || null,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
     });
   }
@@ -123,10 +119,11 @@ export function PurchaseOrderAddEquipmentDialog({
             <>
               <p className="text-xs text-[var(--color-text-muted)]">{copy.warrantyHint}</p>
               <div className="grid gap-2">
-                <LabelWithError error={errors.location}>{copy.location}</LabelWithError>
+                <LabelWithError htmlFor="add-equipment-location-button">{copy.location}</LabelWithError>
                 <LocationTreeSelect
                   className="w-full"
                   copy={locationCopy}
+                  emptyLabel={orderEquipmentCopy.receive.noLocation}
                   locationTree={locationTree}
                   locations={locations}
                   name="add-equipment-location"

@@ -1,7 +1,7 @@
 import type { InputIssue } from "@/server/api/operations";
 
 /**
- * Pieces of an order that need a storage location and were sent without one (#906). The code is the one a
+ * Parts of an order that need a storage location and were sent without one (#906). The code is the one a
  * stock movement without its location has always answered; the API also gets what to send, and where.
  */
 export class MissingLocationError extends Error {

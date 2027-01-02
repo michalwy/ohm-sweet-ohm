@@ -976,7 +976,7 @@ export function PurchaseOrdersClient({
   /** What is sent of an equipment line. A replacement for accessories goes back into their record by itself. */
   function readEquipmentRow(item: PurchaseOrderItem, row: ReceiveRowState) {
     const replaced = detail ? getReplacedRecord(detail, item) : null;
-    if (replaced) return { ok: true, equipment: null, needsLocation: replaced.isReturned } as const;
+    if (replaced) return { ok: true, equipment: null, takesLocation: replaced.isReturned } as const;
     return readReceivedEquipment(row.equipment ?? startReceivedEquipment({ equipment: [] }, item), piecesHere(row));
   }
 
@@ -992,8 +992,8 @@ export function PurchaseOrdersClient({
       const gone = !isNonInventory && showGone ? row.gone.trim() : "";
       const equipment = item?.isEquipment ? readEquipmentRow(item, row) : null;
       if (equipment && !equipment.ok) { setReceiveFormErrors({ submit: getErrorMsg(copy, equipment.code) }); return; }
-      const needsLocation = equipment ? equipment.needsLocation : !isNonInventory;
-      if (needsLocation && !row.locationId && !(gone && isAllGone(row))) { missingLocations.add(itemId); continue; }
+      // Only a part has to go somewhere: equipment can get its place later (#908).
+      if (item?.partId && !row.locationId && !(gone && isAllGone(row))) { missingLocations.add(itemId); continue; }
       itemsToReceive.push({
         itemId,
         quantity: row.quantity,
@@ -1070,6 +1070,9 @@ export function PurchaseOrdersClient({
   // Once anything is received, items, prices and order details are fixed; only notes change (#407).
   const detailLocked = detail?.lockedAfterReceipt ?? false;
   const unreceived = detailItems.filter((item) => item.outstandingQuantity !== "0");
+  // Without a location that takes stock, only what is not a part can be received (#908).
+  const lacksLocations = assignableLocations.length === 0 && unreceived.some((item) => item.partId !== null);
+  const canReceiveHere = !lacksLocations || unreceived.some((item) => item.partId === null);
 
   const isGrossMode = (detail?.priceEntryMode ?? selectedOrder?.priceEntryMode ?? "net") === "gross";
   const orderPricing = { grossMode: isGrossMode, orderTaxRate: detail ? detail.taxRate : selectedOrder?.taxRate };
@@ -1144,7 +1147,7 @@ export function PurchaseOrdersClient({
     if (detail?.status === "ORDERED") {
       const receiveItems: DetailPanelAction = {
         label: copy.receiveItems,
-        disabled: !canWrite || assignableLocations.length === 0,
+        disabled: !canWrite || !canReceiveHere,
         onSelect: openReceiveDialog
       };
       const endOrder: RowAction = {
@@ -1564,7 +1567,7 @@ export function PurchaseOrdersClient({
       cell: (item) => {
         const row = receiveRows.get(item.id) ?? NO_RECEIVE_ROW;
         const equipment = item.isEquipment ? readEquipmentRow(item, row) : null;
-        if (equipment ? equipment.ok && !equipment.needsLocation : item.partId === null) {
+        if (equipment ? equipment.ok && !equipment.takesLocation : item.partId === null) {
           return (
             <span className="text-sm italic text-[var(--color-text-muted)]">
               {equipment ? orderEquipmentCopy.receive.staysWhereItIs : copy.noInventoryEffect}
@@ -1576,6 +1579,7 @@ export function PurchaseOrdersClient({
             locations={allLocations}
             locationTree={locationTree}
             copy={copy}
+            emptyLabel={item.isEquipment ? orderEquipmentCopy.receive.noLocation : undefined}
             name={`location-${item.id}`}
             selectedId={row.locationId ?? ""}
             buttonClassName={receiveMissingLocationIds.has(item.id)
@@ -1833,9 +1837,8 @@ export function PurchaseOrdersClient({
                 <p id="po-received-at-help" className="text-xs text-[var(--color-text-muted)]">{copy.receivedDateHelp}</p>
                 {showGone ? <p className="text-xs text-[var(--color-text-muted)]">{copy.goneHelp}</p> : null}
               </div>
-              {assignableLocations.length === 0 ? (
-                <p className="text-sm text-amber-700">{copy.noLocations}</p>
-              ) : (
+              {lacksLocations ? <p className="text-sm text-amber-700">{copy.noLocations}</p> : null}
+              {canReceiveHere ? (
                 <InnerList
                   alignTop
                   isTypedIn
@@ -1846,7 +1849,7 @@ export function PurchaseOrdersClient({
                   renderDetails={renderReceivedEquipment}
                   rows={unreceived}
                 />
-              )}
+              ) : null}
             </DialogBody>
             {detail?.currency && detail.currency !== primaryCurrency ? (
               <div className="grid gap-1 px-6 pb-2">
@@ -1869,7 +1872,7 @@ export function PurchaseOrdersClient({
             ) : null}
             <DialogActions
               actionLabel={copy.receiveItems}
-              disabled={isMutating || assignableLocations.length === 0}
+              disabled={isMutating || !canReceiveHere}
               error={receiveFormErrors.submit}
               onAction={handleReceiveSubmit}
             />

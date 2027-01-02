@@ -73,8 +73,9 @@ release before, it is an Other item: prices, totals, additional costs and the or
 average cost or shopping list knows it.
 
 **Receiving makes the records.** For each line of a delivery: a record for each piece (the default, at most 50 at once), one
-record with the quantity, or more of a record there is. The first two need a location and take serial numbers and a
-warranty, counted from the day the delivery arrived. A record that is added to keeps its place, number and warranty, and
+record with the quantity, or more of a record there is. The first two take serial numbers and a
+warranty, counted from the day the delivery arrived, and a location. That one may stay empty, as on a record typed by hand, and be set
+later (the owner, 2027-01-02, #908; until then it was required). A record that is added to keeps its place, number and warranty, and
 has to be `WORKING`. Pieces that are gone by now (#789) make none.
 
 **`PurchaseOrderEquipment` joins received pieces to their record**: how many, the delivery's line, the rate of its day, and

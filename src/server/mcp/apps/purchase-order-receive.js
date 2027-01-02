@@ -14,7 +14,7 @@
 // - A part line goes into its part's default location, else the workspace's default location, when
 //   either can take stock; a free-text line books no stock and has no location.
 // - An equipment line (#895) becomes equipment records: one for each piece or one with the quantity,
-//   at the location shown, or more of the record the line names. Serial numbers and warranties are
+//   at the location shown, if any, or more of the record the line names. Serial numbers and warranties are
 //   entered in the app or told to the assistant.
 //
 // The order's lines carry no location list, so the view reads `list_locations` (the locations that
@@ -157,7 +157,7 @@ const receiveArguments = ({ orderId, row, timeZone, receivedAt, requestId }) => 
           itemId: row.itemId,
           quantity,
           ...(gone ? { goneQuantity: gone } : {}),
-          // Whether new records need one is the tool's to say: replacements can go back into their own.
+          // New records may have none.
           locationId: row.partId === null && !row.records ? null : row.locationId,
           // A record for each piece is what the tool does by itself.
           ...(row.records === "ONE" ? { equipment: { records: "ONE" } } : {})
@@ -407,7 +407,7 @@ const start = async () => {
         onchange: (event) => updateRow(row.itemId, { locationId: event.target.value || null, selected: true })
       },
       [
-        el("option", { value: "", selected: !row.locationId }, choices.length === 0 ? "No location can take stock" : "Choose…"),
+        el("option", { value: "", selected: !row.locationId }, row.records ? "No location" : choices.length === 0 ? "No location can take stock" : "Choose…"),
         ...choices.map((location) =>
           el("option", { value: location.id, selected: location.id === row.locationId }, location.path)
         )

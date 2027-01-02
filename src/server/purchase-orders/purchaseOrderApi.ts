@@ -379,7 +379,7 @@ export const receivePurchaseOrderItemsImplementation = implementOperation(
       workspaceId: actor.workspace.id,
       orderId: input.orderId,
       createdByUserId: actor.user.id,
-      items: input.items,
+      items: input.items.map((item) => ({ ...item, locationId: item.locationId ?? null })),
       timeZone: input.timeZone,
       receivedAt: input.receivedAt ? new Date(input.receivedAt) : null,
       exchangeRate: input.exchangeRate,

@@ -7,8 +7,7 @@ import {
   resolveExchangeRate
 } from "@/server/currency/exchangeRates";
 import { LARGE_TRANSACTION_OPTIONS, workspaceDb } from "@/server/db/prisma";
-import { assertReceiptLocations } from "@/server/inventory/entryMutations";
-import { MissingLocationError } from "@/server/purchase-orders/missingLocation";
+import { assertMovementLocations } from "@/server/inventory/entryMutations";
 import {
   assertEquipmentQuantity,
   planReceivedEquipment,
@@ -75,7 +74,7 @@ async function readUnrecordedLots(db: Tx, { workspaceId, orderId, itemId }: Orde
 export async function addReceivedToEquipment(
   input: OrderItem & {
     userId: string;
-    /** Where new records are. */
+    /** Where new records are; null while that is not known. */
     locationId: string | null;
     /** Whose calendar day a delivery's day is; UTC without one. */
     timeZone?: string | null;
@@ -122,7 +121,7 @@ export async function addReceivedToEquipment(
         {
           item,
           input,
-          locationId: input.locationId,
+          locationId: input.locationId || null,
           addedLater: true,
           lots: lots.map((lot) => ({
             ...lot,
@@ -139,12 +138,7 @@ export async function addReceivedToEquipment(
         }
       ]
     });
-    if (plan.unplacedItemIds.length > 0) {
-      throw new MissingLocationError([
-        { path: "locationId", message: "Send locationId: the storage location where the new equipment records are kept." }
-      ]);
-    }
-    await assertReceiptLocations(tx, { workspaceId, locationIds: plan.locationIds });
+    await assertMovementLocations(tx, { workspaceId, locationIds: plan.locationIds });
     await writeReceivedEquipment(tx, input, plan);
     if (!item.isEquipment) {
       await tx.purchaseOrderItem.update({

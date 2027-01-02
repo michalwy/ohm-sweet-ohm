@@ -364,7 +364,9 @@ When it arrives, [receive it](#receiving-items) like everything else. Under each
 - **One record with the quantity**: for small accessories that are all alike.
 - **Add to a record there is**: its quantity goes up; it keeps its place, its serial number and its warranty. It has to be **Working**.
 
-New records need a location, and can get a warranty: its length in months, counted from the received date, or its last day.
+New records can get a location and a warranty. Choose **No location** when you do not know the place yet, and
+[set it on the record](equipment.md#add-and-edit-equipment) later.
+For the warranty enter its length in months, counted from the received date, or its last day.
 Supplier, order, day and price come from the order, the price with its share of the [additional costs](#additional-costs-shipping-customs-handling).
 
 Equipment never counts as stock and changes no part's average cost. Shopping lists hold only parts.
@@ -376,7 +378,8 @@ the purchase again:
 
 1. Open the order in the details panel. It can be **Received**, **Closed**, or **Ordered** with a part of it received.
 2. In **Items**, click **Add to equipment** at the item.
-3. Choose what its pieces become, as for [new equipment](#ordering-equipment), and where they are. Confirm with **Add to equipment**.
+3. Choose what its pieces become, as for [new equipment](#ordering-equipment), and where they are, if you know it: **No location** is
+   fine, and can be changed on the record later. Confirm with **Add to equipment**.
 
 The records get the supplier, the price and the day of the delivery they came with. A warranty in months counts from that day. The order
 keeps its quantities, prices, costs and status; the item is **Equipment** from then on, so a [return](#returning-equipment) and
@@ -498,7 +501,7 @@ Deleting a draft order takes its items out of the **Planned** column in the part
 When parts arrive:
 
 1. Click **Receive items** in the detail panel.
-2. For each item, enter the quantity received and choose a destination storage location using the tree picker. If the part has a default location set, the picker is pre-filled with that location; a part without one gets the [workspace default location](inventory.md#workspace-default-location), if set. The picker shows your full location hierarchy — click the arrow to expand a node, or type in the search box to filter by name.
+2. For each item, enter the quantity received and choose a destination storage location using the tree picker. If the part has a default location set, the picker is pre-filled with that location; a part without one gets the [workspace default location](inventory.md#workspace-default-location), if set. The picker shows your full location hierarchy — click the arrow to expand a node, or type in the search box to filter by name. A part needs a location; [equipment](#ordering-equipment) can have **No location**.
 3. The pieces are booked as **New**; choose another [condition](inventory.md#condition-of-stock) for a line that brings used, NOS or salvaged ones.
 4. The **Received date** is filled in with now. Change it when the delivery arrived on an earlier day ([Entering Past Purchases](#entering-past-purchases)); in a foreign currency the rate of that day applies.
 5. When the received date is in the past, each line also has **No longer in stock**: how many of the pieces are not there any more. Beside it you see how many of the part are in stock now.

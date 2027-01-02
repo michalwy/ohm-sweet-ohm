@@ -268,7 +268,7 @@ describe("adding what was received to equipment (#896)", () => {
     await refuses(scope, "too-many-equipment-records", () => tryAdd(scope, order, "Screws"));
     await refuses(scope, "no-pieces-without-record", () => tryAdd(scope, order, "Late"));
     await refuses(scope, "invalid-serial-numbers", () => tryAdd(scope, order, "Meter", { serialNumbers: ["1", "2", "3"] }));
-    await refuses(scope, "invalid-entry-shape", () => tryAdd(scope, order, "Meter", { locationId: null }));
+    await refuses(scope, "location-not-found", () => tryAdd(scope, order, "Meter", { locationId: "nowhere" }));
     await refuses(scope, "equipment-not-found", () => tryAdd(scope, order, "Meter", { equipmentId: "nowhere" }));
     await refuses(scope, "nothing-added-to-equipment", () => tryTakeBack(scope, order, "Meter"));
     const other = { ...order, items: { Meter: "nowhere" } };
@@ -276,7 +276,7 @@ describe("adding what was received to equipment (#896)", () => {
     await refuses(scope, "purchase-order-item-not-found", () => tryTakeBack(scope, other, "Meter"));
   });
 
-  test("without a location the API names the field and saves nothing, then adds with one (#906)", async () => {
+  test("without a location the API makes the records all the same, and they get one later (#908)", async () => {
     const scope = await setup("add-equipment-no-location");
     const order = await buy(scope, [{ name: "NE555", partId: scope.partId, quantity: "1", price: "2" }, meter]);
     // As an old order was received: the free-text line with no location.
@@ -287,33 +287,34 @@ describe("adding what was received to equipment (#896)", () => {
         new Request("http://localhost/api/v1", { method: "POST", headers: bearer(value), body: JSON.stringify(body) }),
         { params: Promise.resolve({ orderId: order.orderId, itemId: order.items.Meter! }) }
       );
-      return { status: response.status, body: await response.json() };
+      assert.equal(response.status, 200);
     };
     const before = await everything(scope);
 
-    for (const records of ["EACH", "ONE", undefined]) {
-      const refused = await call({ records });
-      assert.equal(refused.status, 400);
-      assert.equal(refused.body.error.code, "invalid-entry-shape");
-      assert.match(refused.body.error.message, /locationId.*records are kept/);
+    for (const [body, quantities] of [
+      [{}, [1, 1]],
+      [{ records: "EACH", locationId: null }, [1, 1]],
+      [{ records: "ONE" }, [2]]
+    ] as const) {
+      await call(body);
+      await assertAgree(scope, { unplaced: ["Meter"] });
+      const made = await records(scope);
       assert.deepEqual(
-        refused.body.error.issues.map(({ path, code }: { path: string; code: string }) => [path, code]),
-        [["locationId", "missing-location"]]
+        made.map((row) => [row.quantity, row.state, row.supplierId, row.locationId, row.purchasedOn && calendarDay(row.purchasedOn)]),
+        quantities.map((quantity) => [quantity, "WORKING", scope.supplierId, null, calendarDay(new Date())])
       );
+      assert.equal((await open(scope, made[0]!.id))!.equipment.purchase?.netPrice, "100.00");
+      await takeBack(scope, order, "Meter");
+      assert.deepEqual(await everything(scope), before);
     }
-    assert.deepEqual(await everything(scope), before);
 
-    assert.equal((await call({ locationId: scope.a })).status, 200);
+    await call({ records: "ONE" });
+    const [record] = await records(scope);
+    await updateEquipment({ workspaceId: scope.workspaceId, userId: scope.userId, id: record!.id, locationId: scope.b });
     await assertAgree(scope);
-    const made = await records(scope);
-    assert.deepEqual(
-      made.map((row) => [row.supplierId, row.locationId, row.purchasedOn && calendarDay(row.purchasedOn)]),
-      [1, 2].map(() => [scope.supplierId, scope.a, calendarDay(new Date())])
-    );
-    assert.equal((await open(scope, made[0]!.id))!.equipment.purchase?.netPrice, "100.00");
   });
 
-  test("receiving without a location names each item's locationId and receives nothing (#906)", async () => {
+  test("receiving needs a location for a part only, and names its item (#906, #908)", async () => {
     const scope = await setup("receive-no-location");
     const order = await buy(scope, [
       { name: "NE555", partId: scope.partId, quantity: "1", price: "2" },
@@ -321,20 +322,19 @@ describe("adding what was received to equipment (#896)", () => {
       { name: "Scope", quantity: "1", price: "100", isEquipment: true }
     ]);
     const before = await everything(scope);
-    const refusal = await take(scope, order, {
-      NE555: { quantity: "1", locationId: null },
-      Note: { quantity: "1", locationId: null },
-      Scope: { quantity: "1", locationId: null }
-    }).then(
-      () => assert.fail("received without a location"),
+    const lines = { Note: { quantity: "1", locationId: null }, Scope: { quantity: "1", locationId: null } };
+    const refusal = await take(scope, order, { Scope: lines.Scope, NE555: { quantity: "1", locationId: null }, Note: lines.Note }).then(
+      () => assert.fail("received a part without a location"),
       (error: Error & { issues: Array<{ path: string; message: string }> }) => error
     );
 
     assert.equal(refusal.message, "invalid-entry-shape");
-    assert.deepEqual(refusal.issues.map(({ path }) => path), ["items.0.locationId", "items.2.locationId"]);
+    assert.deepEqual(refusal.issues.map(({ path }) => path), ["items.1.locationId"]);
     assert.match(refusal.issues[0]!.message, new RegExp(`${order.items.NE555}.*the part goes`));
-    assert.match(refusal.issues[1]!.message, new RegExp(`${order.items.Scope}.*records are kept`));
     assert.deepEqual(await everything(scope), before);
+
+    await take(scope, order, { ...lines, NE555: { quantity: "1" } }, { unplaced: ["Scope"] });
+    assert.deepEqual((await records(scope)).map(({ name, locationId }) => [name, locationId]), [["Scope", null]]);
   });
 
   test("two at the same moment make the records once", async () => {

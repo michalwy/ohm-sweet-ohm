@@ -24,7 +24,9 @@ export const orderEquipmentCopy = {
     serialNumber: "Serial number",
     serialNumberOf: "Serial number {number}",
     goesBack: "Goes back into {name}, which it was returned from.",
-    staysWhereItIs: "Stays where it is"
+    staysWhereItIs: "Stays where it is",
+    /** Chosen in the location field; the record can get one later. */
+    noLocation: "No location"
   },
 
   returned: {
@@ -46,7 +48,6 @@ export const orderEquipmentCopy = {
     body: "The {quantity} received pieces without a record get theirs, with the supplier, the price and the delivery date of this order. The order's figures stay as they are.",
     warrantyHint: "A warranty in months counts from the day the pieces were received.",
     location: "Location",
-    locationRequired: "Choose where it is.",
     submit: "Add to equipment",
     addedToast: "Added to equipment."
   },

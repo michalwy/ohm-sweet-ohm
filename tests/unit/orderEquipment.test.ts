@@ -88,11 +88,11 @@ describe("receiving equipment of an order (#895)", () => {
   });
 
   test("only what makes a record needs a location", () => {
-    const needsLocation = (changed: Partial<ReceivedEquipmentTexts>) => {
+    const takesLocation = (changed: Partial<ReceivedEquipmentTexts>) => {
       const result = readReceivedEquipment({ ...texts, ...changed }, 2);
-      return result.ok && result.needsLocation;
+      return result.ok && result.takesLocation;
     };
-    assert.deepEqual([needsLocation({}), needsLocation({ records: "EXISTING", equipmentId: "pack" })], [true, false]);
+    assert.deepEqual([takesLocation({}), takesLocation({ records: "EXISTING", equipmentId: "pack" })], [true, false]);
   });
 
   test("what would be refused is said before it is sent", () => {
