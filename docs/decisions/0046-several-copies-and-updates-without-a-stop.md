@@ -64,6 +64,7 @@ process:
    **Deliberately per process**, because each is a cache of something the build or a provider
    gives, or guards the process's own memory:
    - the feedback upload gate (2 uploads read at once, #536): it bounds this process's memory;
+   - the turns of file uploads (4 at once, #910, ADR 0057 § 3): they bound this process's temporary directory;
    - the OAuth client metadata cache (`clientMetadataFetch.ts`): fetched documents with an expiry;
    - the record of exchange-rate provider requests made for list reads (#500): at most one request
      per pair and day per copy instead of per installation;
@@ -76,7 +77,9 @@ process:
    writes nothing to the container's disk that must survive it: data, files of feedback reports
    and limits are in the database. Every copy gets the same `DATABASE_URL` and
    `BETTER_AUTH_SECRET`. *Amended by ADR 0047 (#554):* a copy connects with the app's role, which
-   it derives from `DATABASE_URL` or reads from `OSO_APP_DATABASE_URL`.
+   it derives from `DATABASE_URL` or reads from `OSO_APP_DATABASE_URL`. *Amended by
+   [ADR 0057](0057-file-store.md) (#910):* an upload passes through the temporary directory, in a file without a name that ends
+   with the request; a directory for files, where one is set up, is one that every copy and the worker share.
 7. **A simple installation keeps working** with one copy of each. The update command it always used
    still works; the recommended one migrates first, while the running version still serves:
    `docker compose pull && docker compose run --rm migrate && docker compose up -d

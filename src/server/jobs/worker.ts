@@ -9,6 +9,21 @@ import {
   deleteOldClosedFeedback
 } from "@/server/feedback/feedbackRetention";
 import { FEEDBACK_RETENTION_SETTING, readFeedbackRetention } from "@/server/feedback/feedbackSetting";
+import {
+  FILE_CLEAN_UP_CRON,
+  FILE_CLEAN_UP_JOB,
+  FILE_REMOVAL_CRON,
+  FILE_REMOVAL_JOB,
+  cleanUpFileStore,
+  removeUnusedObjects
+} from "@/server/files/fileRemoval";
+import { keepsFiles, warnOfFileStoreSetting } from "@/server/files/fileStoreSetting";
+import {
+  PICTURE_PREPARATION_CRON,
+  preparePicture,
+  prepareWaitingPictures
+} from "@/server/files/picturePreparation";
+import { PICTURE_PREPARATION_JOB, type PicturePreparationJobData } from "@/server/files/pictureQueue";
 import { JOB_KINDS, type JobKind } from "@/server/jobs/jobClasses";
 import { raiseOverdueJobs, scheduleJob, sendJob, workJobs } from "@/server/jobs/jobQueue";
 import {
@@ -33,7 +48,7 @@ import { enqueueExpiredArchivedWorkspaces } from "@/server/workspaces/retentionS
  * **Several copies may run against one database.** pg-boss hands each job to one copy, and its
  * schedules send each run once whatever the number of copies. Every job here may run again safely:
  * a deletion that finds its workspace gone skips it, and the sweeps (retention, account purge,
- * feedback delivery, ended records, old feedback) act only on what is still due.
+ * feedback delivery, ended records, old feedback, files) act only on what is still due.
  *
  * **A clean stop** (`stopWorker`): the worker takes no new jobs, lets the jobs in hand finish for up
  * to `WORKER_STOP_TIMEOUT_MS`, and gives back to the queue (fails, to be retried) any still running
@@ -72,7 +87,7 @@ export async function startWorker(queues: WorkerQueues = registerAppQueues): Pro
 
 /**
  * The app's queues: workspace deletion, the retention sweep, the account purge, feedback delivery,
- * the removal of ended records and of old closed feedback.
+ * the removal of ended records and of old closed feedback, and the files' (`registerFileQueues`).
  */
 export async function registerAppQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(WORKSPACE_DELETION_JOB);
@@ -134,6 +149,8 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
     console.log(JSON.stringify({ event: "feedback-retention-complete", deletedCount: deleted }));
   });
 
+  await registerFileQueues(boss);
+
   const allJobs = await boss.findJobs<WorkspaceDeletionJobData>(WORKSPACE_DELETION_JOB);
   const failedIds = allJobs.filter((j) => j.state === "failed").map((j) => j.id);
   if (failedIds.length > 0) {
@@ -164,6 +181,67 @@ export async function registerAppQueues(boss: PgBoss): Promise<void> {
         throw err;
       }
     }
+  });
+}
+
+/**
+ * The queues of the files people add (#910, ADR 0057). Without a file store they are there and nothing
+ * happens in them: what was stored before the setting was taken out stays as it is.
+ */
+export async function registerFileQueues(boss: PgBoss): Promise<void> {
+  const schedules = [
+    [PICTURE_PREPARATION_JOB, PICTURE_PREPARATION_CRON],
+    [FILE_REMOVAL_JOB, FILE_REMOVAL_CRON],
+    [FILE_CLEAN_UP_JOB, FILE_CLEAN_UP_CRON]
+  ] as const;
+
+  warnOfFileStoreSetting();
+
+  for (const [kind, cron] of schedules) {
+    await boss.createQueue(kind);
+
+    if (keepsFiles()) {
+      await scheduleJob(boss, kind, cron);
+    } else {
+      await boss.unschedule(kind);
+    }
+  }
+
+  if (!keepsFiles()) {
+    return;
+  }
+
+  // One picture at a time, although ten are taken at once: people add them by the handful.
+  await workJobs<PicturePreparationJobData>(
+    boss,
+    PICTURE_PREPARATION_JOB,
+    async (jobs) => {
+      for (const { data } of jobs) {
+        if (data?.workspaceId && data.fileId) {
+          await preparePicture(data.workspaceId, data.fileId);
+        } else {
+          const preparedCount = await prepareWaitingPictures();
+
+          if (preparedCount > 0) {
+            console.log(JSON.stringify({ event: "waiting-pictures-prepared", preparedCount }));
+          }
+        }
+      }
+    },
+    10
+  );
+
+  await workJobs(boss, FILE_REMOVAL_JOB, async () => {
+    const removedCount = await removeUnusedObjects();
+
+    if (removedCount > 0) {
+      console.log(JSON.stringify({ event: "file-removal-complete", removedCount }));
+    }
+  });
+
+  await workJobs(boss, FILE_CLEAN_UP_JOB, async () => {
+    const removedCount = await cleanUpFileStore();
+    console.log(JSON.stringify({ event: "file-clean-up-complete", removedCount }));
   });
 }
 

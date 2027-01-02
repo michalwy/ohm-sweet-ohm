@@ -122,6 +122,19 @@ disagree, the ADR is the decision: fix this file. Read the file for the area as 
   (#619). Keep what needs a session in a module of its own (`instanceAdminSession.ts`);
   `worker-sign-in-library.serial.ts` fails otherwise.
 
+## Files
+
+What people add to a record goes through `src/server/files/storedFiles.ts` (#910, ADR 0057), never into the database:
+
+- **The record owns the rights**: pass `storeFile`, `openStoredFile` and `deleteStoredFile` the permission that the record asks for.
+  Connect the file to the record in `storeFile`'s `attach`, inside its transaction.
+- **Deleting the `StoredFile` row is deleting the file**: the worker takes its objects out of the store. So a record that goes has to
+  take its `StoredFile` rows with it; a cascade from the file to the record's own link is the wrong way round.
+- A route hands the request over with `fileOfRequest` and answers with `fileResponse`; its address is left out of the
+  headers of `next.config.mjs`, as that of feedback files is.
+- Offer nothing about files where `keepsFiles()` is false, and never touch a store but through `FileStore`.
+- `tests/integration/stored-files.test.ts` runs everything with both kinds of store; `tests/support/pictures.ts` makes pictures with hidden data.
+
 ## An open page outlives a release
 
 People keep pages open over an update, and an action keeps its id over it (#676, ADR 0051), so **a server
@@ -150,6 +163,7 @@ action is called by pages of the release before**:
 - **A route handler reads the body of a request through `src/server/boundedBody.ts`** (`/api/mcp` through
   `mcp/requestBody.ts`), also when a library reads it in the end: Next.js limits a server action's body (1 MB), a handler
   sets its own limit. At most 64 KB where people who are not signed in are answered too, 4 MiB in the REST API.
+  A file for the file store is the one thing read otherwise: `fileOfRequest` and `storeFile` take it as it comes (below).
 - **Every answer carries the headers of `next.config.mjs`** (#843): shown in no frame, taken for the type it declares, no
   page's address to other sites. **They replace what a route handler sets itself**: a route with a stricter policy of its own is
   left out of their `source` and has a test over HTTP (`tests/integration/replicas.test.ts`), since calling the handler

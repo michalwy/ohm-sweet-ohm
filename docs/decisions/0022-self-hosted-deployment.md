@@ -91,6 +91,12 @@ Introduce a **self-hosting deployment path** built from boring, well-supported t
    network. This keeps the "never edit compose" invariant while supporting private,
    port-less database connectivity.
 
+8. **Files outside the database, optional** (#910, [ADR 0057](0057-file-store.md)). `OSO_FILE_STORE` in `.env` names where files that
+   people add are kept: a directory or an S3-compatible storage, and by default nowhere. For a directory of the server, the
+   overlay `docker-compose.files.yml` mounts it into the app and the worker alike; it is turned on through
+   `COMPOSE_FILE`, as the network overlay is. The installer does not ask about it. Backing the store up, together with the database,
+   is the operator's.
+
 ## Consequences
 
 - Raspberry Pi and similar low-power hosts run OSO without local builds.

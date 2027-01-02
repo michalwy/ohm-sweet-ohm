@@ -1,0 +1,30 @@
+# Optional overlay — keep the files that people add in a directory of this server.
+#
+# Enable it by adding this file to COMPOSE_FILE in .env and naming the directory,
+# for example:
+#
+#   COMPOSE_FILE=docker-compose.prod.yml:docker-compose.files.yml
+#   OSO_FILES_PATH=/srv/oso-files
+#
+# The directory has to exist already: a disk that is not mounted must not be
+# mistaken for an empty one. The app and the worker both need it, every copy of
+# them. Back it up together with the database.
+# See docs/user-guide/deployment.md, "Files".
+
+x-files: &files
+  environment:
+    OSO_FILE_STORE: directory
+    OSO_FILE_STORE_DIRECTORY: /files
+  volumes:
+    - type: bind
+      source: ${OSO_FILES_PATH:?Set OSO_FILES_PATH in .env to an existing directory}
+      target: /files
+      bind:
+        create_host_path: false
+
+services:
+  app:
+    <<: *files
+
+  worker:
+    <<: *files

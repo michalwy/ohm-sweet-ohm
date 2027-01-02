@@ -45,6 +45,7 @@ const COLLATED_COLUMNS = [
   "Role.name",
   "ShoppingList.name",
   "StorageLocation.name",
+  "StoredFile.name",
   "Unit.name",
   "Workspace.name"
 ];

@@ -1022,6 +1022,7 @@ model User {
   purchaseOrderReceiptsUndone  PurchaseOrderReceipt[]  @relation("PurchaseOrderReceiptUndoneBy")
   buildsCreated                Build[]
   equipmentChanges             EquipmentHistoryEntry[]
+  storedFiles                  StoredFile[]            @relation("StoredFileCreatedBy")
   apiTokens                    ApiToken[]
   oauthGrants                  OAuthGrant[]
   feedbackReports              FeedbackReport[]
@@ -1225,6 +1226,7 @@ model Workspace {
   bomLineItems                     BomLineItem[]
   bomMatchers                      BomMatcher[]
   feedbackReports                  FeedbackReport[]
+  storedFiles                      StoredFile[]
   builds                           Build[]
   buildLineItems                   BuildLineItem[]
   buildLineAllocations             BuildLineAllocation[]
@@ -2032,6 +2034,9 @@ model InstanceSettings {
   registrationOpen            Boolean?
   registrationUpdatedAt       DateTime?
   registrationUpdatedByUserId String?
+  /// What the names of everything this installation keeps in a file store begin with (#910, ADR 0057), so
+  /// that it never touches what another installation keeps there. Random, and never changed.
+  fileStoreId                 String    @default(dbgenerated("gen_random_uuid()"))
   createdAt                   DateTime  @default(now())
   updatedAt                   DateTime  @updatedAt
 }
@@ -2166,6 +2171,68 @@ model FeedbackAttachment {
   createdAt    DateTime       @default(now())
 
   @@index([reportId])
+}
+
+/// How far the smaller versions of a picture are (#910).
+enum PictureState {
+  PREPARING
+  READY
+  /// It could not be read; it is never given out.
+  FAILED
+}
+
+/// A file somebody added (#910, ADR 0057): what is known about it. The content is in the file store, never
+/// here. Written once the store has the whole content, so a row always has one.
+model StoredFile {
+  id              String        @id @default(cuid())
+  workspaceId     String
+  name            String
+  /// Told from the content: one of the four kinds of picture, else `application/octet-stream`.
+  contentType     String
+  /// Bytes of what was added, as they are kept; the smaller versions of a picture are not in it.
+  size            BigInt
+  /// Null for what is not a picture.
+  pictureState    PictureState?
+  pictureAttempts Int           @default(0)
+  createdByUserId String?
+  createdAt       DateTime      @default(now())
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User?          @relation("StoredFileCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  objects   StoredObject[]
+
+  @@index([workspaceId, size])
+  @@index([pictureState])
+}
+
+/// What an object in the file store is of its file.
+enum StoredObjectKind {
+  CONTENT
+  PAGE_PICTURE
+  LIST_PICTURE
+}
+
+/// One object in the file store (#910, ADR 0057), recorded before it is written there and until it is gone
+/// from there. The installation's own table: it says nothing of a workspace, and has to outlive one.
+///
+/// Without a file it is to be deleted from the store once `leaseEndsAt` has passed. It starts like that,
+/// with a day for the upload to end; deleting the file, in whatever way, brings it back to it (SET NULL).
+model StoredObject {
+  /// Its name in the store: `<InstanceSettings.fileStoreId>/<random>`.
+  key             String           @id
+  /// The store it was written to (`FileStore.id`).
+  store           String
+  kind            StoredObjectKind
+  size            BigInt
+  fileId          String?
+  leaseEndsAt     DateTime
+  /// How often deleting it from the store has failed.
+  removalAttempts Int              @default(0)
+  createdAt       DateTime         @default(now())
+
+  file StoredFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@unique([fileId, kind])
 }
 
 /// Where a part's supplier price came from (#421): typed in by hand, or read from a DigiKey or TME

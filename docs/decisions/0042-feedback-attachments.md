@@ -7,6 +7,8 @@ app (Darkroom), with its limits (5 files, 10 MB each, 20 MB together) and its ru
 image only when its content is one, and left where the bytes are kept to this change (#515
 *Decisions*). The mechanism is recorded here.
 
+Files of workspaces follow § *Decision*'s rules on kinds and headers, and are kept outside the database: [ADR 0057](0057-file-store.md) (#910).
+
 ## Context
 
 OSO has no file storage: no object store, no upload directory, no volume for user files. A report is

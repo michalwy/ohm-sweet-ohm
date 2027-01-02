@@ -3,8 +3,8 @@ import "server-only";
 import { instanceTaskDb, prisma, workspaceDb } from "@/server/db/prisma";
 
 /**
- * Storage used, for the admin panel (#324). OhmSweetOhm keeps everything in PostgreSQL — there are
- * no uploaded files — so storage is measured in the database:
+ * Storage used, for the admin panel (#324), measured in the database. The contents of the files people
+ * add are not in it (#910): what a workspace's files take is in its own settings (`getUsedFileBytes`).
  *
  * - the instance: `pg_database_size`, the whole database on disk (indexes, free space and
  *   PostgreSQL's own catalogs included);

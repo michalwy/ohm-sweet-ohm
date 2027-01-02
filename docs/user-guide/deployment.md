@@ -230,6 +230,93 @@ something waits for them. Where an [external sign-in provider](#signing-in-throu
 mail, `OSO_OIDC_FEEDBACK_MAIL=1` makes **My feedback** say so; with the installation's own accounts the
 setting is ignored.
 
+## Files
+
+People can add files to their records: pictures, manuals, receipts. **This is off until you say where the files are to be
+kept**, because they are kept outside the database, and you have to look after that place as you do after the database.
+Until then nothing about files is offered, and everything else works as it does without them. (Files attached to feedback
+reports are something else; those stay in the database.)
+
+**No record takes files yet in this version**: workshop equipment is the first that will. You can already set the place up.
+
+### Turning it on
+
+**In a directory of the server.** Make a directory, name it in `.env`, and add the overlay to `COMPOSE_FILE`:
+
+```bash
+mkdir -p /srv/oso-files
+```
+
+```
+COMPOSE_FILE=docker-compose.prod.yml:docker-compose.files.yml
+OSO_FILES_PATH=/srv/oso-files
+```
+
+If `docker-compose.files.yml` is not beside your `docker-compose.prod.yml` yet, run the installer again, or download it from
+the repository. **Every copy of the app and every worker must see this same directory.** On more than one server that means a
+shared disk, or the other way:
+
+**In an S3-compatible storage**, your own or a provider's. Make a bucket for OSO alone, which nobody else can read, and a key
+that may read, write, list and delete in it:
+
+```
+OSO_FILE_STORE=s3
+OSO_FILE_STORE_S3_ENDPOINT=https://storage.example.com
+OSO_FILE_STORE_S3_REGION=us-east-1
+OSO_FILE_STORE_S3_BUCKET=workshop-files
+OSO_FILE_STORE_S3_ACCESS_KEY_ID=…
+OSO_FILE_STORE_S3_SECRET_ACCESS_KEY=…
+```
+
+The region is `us-east-1` if you leave it out, which most storages accept; the others tell you theirs. People's browsers never
+talk to the storage, only the app and the worker do.
+
+Then apply it with `docker compose up -d`. If you run the app without the compose file, give the **same settings to the app and
+the worker**; for a directory they are `OSO_FILE_STORE=directory` and `OSO_FILE_STORE_DIRECTORY=/the/path`.
+
+**If nothing about files appears**, look at the log: a setting that is wrong or missing is named there in a line with
+`setting-ignored` (its value is not written), and OSO runs on without files.
+
+### What it needs
+
+- **The largest file** is 25 MB; `OSO_FILE_MAX_MB` changes that. A reverse proxy often has a limit of its own, which has to be
+  at least as high (nginx: `client_max_body_size`; Caddy has none).
+- **Room for uploads on their way.** Each copy of the app takes at most four at a time and keeps them in its temporary
+  directory meanwhile: four times the largest file, 100 MB unless you change it.
+- **Memory for the worker.** It makes smaller versions of each picture, one picture at a time. For most this takes little; the
+  largest it takes, 50 megapixels, can need about 400 MB. If you limit the worker's memory, allow for that.
+
+How much space each workspace's files take is shown in its **Settings → General**. There is no limit on it.
+
+### Good to know
+
+- **Files are not searched for viruses.** Only pictures (JPEG, PNG, WebP and GIF) are shown in the browser; anything else is
+  downloaded, and never opened as a page of OSO. What is in a file, people should trust as far as they trust who added it.
+- **Pictures lose their hidden data when they are added**: where they were taken, with what camera, comments and the like. The
+  picture itself stays as sharp as it was. HEIC pictures, as some phones make them, are refused with a request to save
+  them as JPEG.
+- **Deleted files** go from the storage within minutes. When the storage cannot be reached they wait, and the log says
+  `stored-files-not-deleted` if that goes on for hours.
+- **While the storage is away**, only files are not available. Everything else works.
+- **Turning it off** again deletes nothing: take the settings out, and the files are there when you put them back.
+
+### Backing up and restoring
+
+**Back the files up together with the database**: the database says which file belongs to what, the directory or the
+bucket holds their contents, and neither is of use without the other. Copy the database first and the files after it, so that
+every file the copy of the database knows is in the copy of the files.
+
+**Before you start OSO on an older copy of the database**, set `OSO_FILE_STORE_CLEAN_UP=off`. Every night OSO removes files that
+it finds in the storage and not in the database, and after going back to an earlier day every file added since is one. It takes only
+files older than a day, and stops by itself when there are more than 50 (`file-clean-up-stopped` in the log), but do not rely
+on that. Once you are sure that you will not go forward again, set it to `all` for one night to have those files removed,
+and then take the setting out.
+
+**Do not run a copy of your database against the same storage**, for instance to try something out: to OSO the two are one
+installation, and what you delete in one is gone from both. Give the copy a storage of its own, or none.
+
+**To move to another storage**, stop OSO, copy everything under the same names, change the settings and start it again.
+
 ## Error Reports
 
 OSO can report its unexpected errors to an error tracker of yours, so that you learn of them without
@@ -554,7 +641,7 @@ Kubernetes). What OSO provides for it:
   copy with the same `BETTER_AUTH_SECRET` accepts. What stays per copy is only a cache or a
   safeguard of that process's own memory.
 - **All configuration comes from the environment**, and nothing that must survive is written to
-  the container's disk. Give every copy the same `.env` — above all the same `DATABASE_URL` and
+  the container's disk. [Files](#files), if you keep any, are in a directory that all copies share, or in a storage of their own. Give every copy the same `.env` — above all the same `DATABASE_URL` and
   `BETTER_AUTH_SECRET`.
 
 ## Rolling Back
@@ -733,7 +820,7 @@ Two things are worth knowing:
 ## Backups
 
 **Database backups** are your responsibility, since you own the database. Back it up with
-your usual PostgreSQL tooling. Keep a copy of `.env` as well, in another place: without
+your usual PostgreSQL tooling. If you keep [files](#files), they belong to the same backup. Keep a copy of `.env` as well, in another place: without
 `OSO_SUPPLIER_CREDENTIALS_SECRET` a restored database asks for the
 [supplier credentials](#encrypting-supplier-credentials) again.
 

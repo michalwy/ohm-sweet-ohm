@@ -43,6 +43,7 @@ export const TABLES_WITHOUT_WORKSPACE_ROWS: Record<string, string> = {
   RateLimit: "sign-in rate limits, keyed by address and path; no workspace data",
   RateLimitWindow: "the app's own rate-limit counters (#550), keyed by limit and caller; no workspace data",
   SpentWorkspaceGrant: "identifiers of used workspace creation grants (#552, ADR 0045 § 6), instance-wide; no workspace data",
+  StoredObject: "what the file store holds (#910), under random names and without a workspace; the files are compared",
   _prisma_migrations: "the migration history"
 };
 
