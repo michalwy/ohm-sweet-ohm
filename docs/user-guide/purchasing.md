@@ -390,7 +390,8 @@ what is still to come work as for any other equipment.
 - An item of a fraction, such as 2.5 m of cable, cannot be equipment.
 
 **Undo adding**, in the same place, deletes these records, takes off what was added to one, and makes the item an **Other item** again. It is
-refused once the state or the quantity of one of the records was changed, or more of the item was received since.
+refused once the state or the quantity of one of the records was changed or more of the item was received since, and while a record it would
+delete has [files](api-and-mcp.md#files-of-a-record).
 
 An item that is **Equipment** already has **Add to equipment** too when some of its pieces came without a record, which can happen
 while OSO is being updated.
@@ -550,6 +551,7 @@ Sometimes a receipt can no longer be undone. OSO then changes nothing and says w
 - **The same item was received again later.** Undo the later receipt first. "Later" always means entered later, whatever date the receipts carry.
 - **An additional cost was added after it.** [Remove that cost](#a-cost-that-comes-after-the-delivery) first.
 - **The state or the quantity of its equipment was changed since**, for example it was lent, broke or was sold, also when that was changed back. Moving it to another location is no obstacle.
+- **A record it would delete has [files](api-and-mcp.md#files-of-a-record).** Delete them first, if you mean to lose them.
 
 Receipts saved before this function came to OSO are not listed and cannot be undone. When an order has only such receipts, the tab says so.
 

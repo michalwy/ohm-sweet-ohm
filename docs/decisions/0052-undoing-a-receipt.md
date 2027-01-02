@@ -53,7 +53,7 @@ What the owner's decision left open **(reading)**:
   then; any other waits for the undone delivery alone.
 - **Deliveries booked before #713 cannot be undone**: nothing says what belonged together or what the
   average was. They are not listed on the order.
-- **Equipment records that the delivery made go with it**, and what it added to one is taken off, unless the record changed
+- **Equipment records that the delivery made go with it**, unless one has files (#911), and what it added to one is taken off, unless the record changed
   since (#895, ADR 0056).
 - **The permission is that of receiving**, `purchase-orders:write`.
 

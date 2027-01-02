@@ -46,11 +46,18 @@ import {
   updateDesignRevisionOperation
 } from "@/server/designs/designOperations";
 import {
+  addEquipmentFileFromBodyOperation,
+  getEquipmentFileContentOperation
+} from "@/server/equipment/equipmentFileEndpoints";
+import {
   changeEquipmentStateOperation,
   createEquipmentOperation,
+  deleteEquipmentFileOperation,
   deleteEquipmentOperation,
   getEquipmentOperation,
+  listEquipmentFilesOperation,
   listEquipmentOperation,
+  updateEquipmentFileOperation,
   updateEquipmentOperation
 } from "@/server/equipment/equipmentOperations";
 import {
@@ -218,6 +225,8 @@ export type RestEndpoint = {
    * implementations.
    */
   actsFor?: "user";
+  /** Where the endpoint carries a file instead of JSON (#911): as the body of the request, or as its answer. */
+  file?: "request" | "response";
 };
 
 export const REST_API_BASE_PATH = "/api/v1";
@@ -288,6 +297,11 @@ export const restEndpoints: RestEndpoint[] = [
   { method: "patch", path: "/equipment/{id}", summary: "Update an equipment record", tag: "Equipment", operation: updateEquipmentOperation },
   { method: "delete", path: "/equipment/{id}", summary: "Delete an equipment record", tag: "Equipment", operation: deleteEquipmentOperation },
   { method: "post", path: "/equipment/{id}/state", summary: "Change the state of equipment", tag: "Equipment", operation: changeEquipmentStateOperation },
+  { method: "get", path: "/equipment/{id}/files", summary: "List the files of an equipment record", tag: "Equipment", operation: listEquipmentFilesOperation },
+  { method: "post", path: "/equipment/{id}/files", summary: "Add a file to an equipment record", tag: "Equipment", operation: addEquipmentFileFromBodyOperation, file: "request" },
+  { method: "patch", path: "/equipment/{id}/files/{fileId}", summary: "Rename a file, or make a picture the main one", tag: "Equipment", operation: updateEquipmentFileOperation },
+  { method: "delete", path: "/equipment/{id}/files/{fileId}", summary: "Delete a file of an equipment record", tag: "Equipment", operation: deleteEquipmentFileOperation },
+  { method: "get", path: "/equipment/{id}/files/{fileId}/content", summary: "Download a file of an equipment record", tag: "Equipment", operation: getEquipmentFileContentOperation, file: "response" },
   // Part categories (#278)
   { method: "get", path: "/part-categories", summary: "The category tree", tag: "Part categories", operation: getPartCategoryTreeOperation },
   { method: "post", path: "/part-categories", summary: "Create a category", tag: "Part categories", operation: createPartCategoryOperation },

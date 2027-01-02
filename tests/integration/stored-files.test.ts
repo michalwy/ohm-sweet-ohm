@@ -41,8 +41,9 @@ import {
 
 /**
  * The file store (#910, ADR 0057) with each of its two kinds: a directory, and a server that speaks as much of
- * the S3 interface as the app uses. The jobs are called as the worker calls them. No other file of the suite
- * keeps files, so what belongs to the whole installation is this file's alone.
+ * the S3 interface as the app uses. The jobs are called as the worker calls them. No other file that runs beside
+ * this one keeps files (`equipment-files.serial.ts` comes after it), so what belongs to the whole installation is this
+ * file's alone.
  */
 
 const MB = 1024 * 1024;

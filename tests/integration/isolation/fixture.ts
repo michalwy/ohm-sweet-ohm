@@ -78,8 +78,9 @@ export type WorkspaceIds = {
   connectedAppId: string;
   /** A pending invitation to the workspace (#58), with one role. */
   invitationId: string;
-  /** A piece of equipment kept in the second location (#893). */
+  /** A piece of equipment kept in the second location (#893), and a picture of it (#911). */
   equipmentId: string;
+  equipmentFileId: string;
   /** An ordered order of two devices, of which one arrived and made a record (#895). */
   equipmentOrderId: string;
   equipmentItemId: string;
@@ -524,13 +525,15 @@ export async function createIsolationSide(
     select: { equipmentId: true }
   });
 
-  // The record of a file (#910); it has no content, as the suite runs without a file store.
-  await prisma.storedFile.create({
+  // The record of a file (#910); it has no content, as no probe may come as far as to ask for it.
+  const equipmentFile = await prisma.storedFile.create({
     data: {
       workspaceId,
-      name: `isolation-${marker}.txt`,
-      contentType: "application/octet-stream",
+      equipmentId: equipment.id,
+      name: `isolation-${marker}.png`,
+      contentType: "image/png",
       size: 1,
+      pictureState: "READY",
       createdByUserId: user.id
     }
   });
@@ -626,6 +629,7 @@ export async function createIsolationSide(
       connectedAppId: app.grantId,
       invitationId: invited.invitation.id,
       equipmentId: equipment.id,
+      equipmentFileId: equipmentFile.id,
       equipmentOrderId: equipmentOrder.id,
       equipmentItemId,
       orderEquipmentId: pieces.equipmentId,

@@ -125,10 +125,14 @@ export function servedContentType(bytes: Uint8Array): string {
  * at most 200 characters; "attachment" when nothing is left.
  */
 export function safeAttachmentName(name: string): string {
-  const base = name.split(/[\\/]/).pop() ?? "";
-  const clean = base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  return cleanFileName(name) || "attachment";
+}
 
-  return clean.slice(0, FEEDBACK_ATTACHMENT_NAME_MAX) || "attachment";
+/** The same name, or an empty one when nothing is left. */
+export function cleanFileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "";
+
+  return base.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, FEEDBACK_ATTACHMENT_NAME_MAX);
 }
 
 /**

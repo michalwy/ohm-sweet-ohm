@@ -113,6 +113,27 @@ describe("OpenAPI document", () => {
     );
   });
 
+  test("an endpoint that carries a file has it as bytes, and its other input in the query (#911)", () => {
+    const { paths } = buildOpenApiDocument(restEndpoints) as unknown as {
+      paths: Record<string, Record<string, {
+        parameters: { name: string; in: string }[];
+        requestBody?: { content: object };
+        responses: Record<string, { description: string; content: object }>;
+      }>>;
+    };
+    const upload = paths["/equipment/{id}/files"].post;
+    const download = paths["/equipment/{id}/files/{fileId}/content"].get;
+    const places = (of: typeof upload) => of.parameters.map((parameter) => `${parameter.in} ${parameter.name}`);
+    const bytes = { "application/octet-stream": {} };
+
+    assert.deepEqual(upload.requestBody?.content, bytes);
+    assert.deepEqual(places(upload), ["path id", "query name", "header OSO-Workspace"]);
+    assert.match(upload.responses["413"].description, /file-too-large/);
+    assert.deepEqual(Object.keys(upload.responses["200"].content), ["application/json"]);
+    assert.deepEqual(places(download), ["path id", "path fileId", "query version", "header OSO-Workspace"]);
+    assert.deepEqual(download.responses["200"].content, bytes);
+  });
+
   test("the workspace header is described on workspace endpoints only (#349)", () => {
     const document = buildOpenApiDocument(restEndpoints) as unknown as OpenApiDocument;
     const headerOf = (path: string, method: string) =>

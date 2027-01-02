@@ -37,7 +37,7 @@ const errorSchema = z.object({
     .describe("The error.")
 });
 
-const errorResponses: Record<string, { description: string; when: (endpoint: RestEndpoint) => boolean }> = {
+const errorResponses: Record<string, { description: string; file?: string; when: (endpoint: RestEndpoint) => boolean }> = {
   "400": {
     description: `The input is invalid (\`invalid-input\`, with \`issues\`) or not acceptable, or the token reaches several workspaces and the \`${WORKSPACE_HEADER}\` header names none (\`workspace-required\`, listing them).`,
     when: () => true
@@ -61,6 +61,7 @@ const errorResponses: Record<string, { description: string; when: (endpoint: Res
   },
   "413": {
     description: "The body of the request is over 4 MiB (`body-too-large`). Nothing was done.",
+    file: "The file is over what this installation takes, which the error names (`file-too-large`). Nothing was done.",
     when: (endpoint) => endpoint.method !== "get"
   }
 };
@@ -105,6 +106,9 @@ export function buildOpenApiDocument(
   };
 }
 
+/** A file as it is, of whatever kind; OpenAPI 3.1 describes bytes by their media type alone. */
+const FILE_CONTENT = { "application/octet-stream": {} };
+
 function describeEndpoint(endpoint: RestEndpoint): JsonObject {
   const { operation } = endpoint;
   const schemas = getOperationJsonSchemas(operation);
@@ -112,14 +116,15 @@ function describeEndpoint(endpoint: RestEndpoint): JsonObject {
   const responses: Record<string, JsonObject> = {
     "200": {
       description: "Success.",
-      content: { "application/json": { schema: toSchema(schemas.output) } }
+      content:
+        endpoint.file === "response" ? FILE_CONTENT : { "application/json": { schema: toSchema(schemas.output) } }
     }
   };
 
   for (const [status, response] of Object.entries(errorResponses)) {
     if (response.when(endpoint)) {
       responses[status] = {
-        description: response.description,
+        description: (endpoint.file && response.file) ?? response.description,
         content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } }
       };
     }
@@ -141,7 +146,10 @@ function describeEndpoint(endpoint: RestEndpoint): JsonObject {
   const { pathInput, otherInput } = splitPathInput(input, pathNames);
   const parameters = describeParameters(pathInput, "path");
 
-  if (endpoint.method === "get") {
+  if (endpoint.file === "request") {
+    parameters.push(...describeParameters(otherInput, "query"));
+    described.requestBody = { required: true, content: FILE_CONTENT };
+  } else if (endpoint.method === "get") {
     parameters.push(...describeParameters(otherInput, "query"));
   } else if (Object.keys((otherInput.properties ?? {}) as JsonObject).length > 0) {
     described.requestBody = {
@@ -175,7 +183,8 @@ export function getPathParameterNames(path: string) {
 
 /**
  * An operation's input schema split in two: the fields its path carries (`{id}`) and the rest,
- * which is the query string of a `get` and the JSON body of any other method (#279).
+ * which is the query string of a `get`, or of a request whose body is a file (#911), and the JSON body of any
+ * other method (#279).
  */
 function splitPathInput(input: JsonObject, pathNames: string[]) {
   const properties = (input.properties ?? {}) as Record<string, JsonObject>;

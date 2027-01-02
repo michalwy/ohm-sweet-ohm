@@ -75,6 +75,9 @@ before(async () => {
   process.env.OSO_OIDC_API_AUDIENCE = EXTRA_AUDIENCE;
   process.env.BETTER_AUTH_URL = PUBLIC_URL;
   delete process.env.OSO_FEEDBACK_ENABLED;
+  // So that the tools over files are in the list, as they are in the record (#911).
+  process.env.OSO_FILE_STORE = "directory";
+  process.env.OSO_FILE_STORE_DIRECTORY = "/nowhere";
 
   app = await loadApp();
 });

@@ -447,8 +447,8 @@ const writeHistory = (tx: Tx, { workspaceId, userId }: { workspaceId: string; us
 
 /**
  * Takes received pieces out of their records again: one made for them goes, and one they joined is what it was
- * before. Refused as soon as the state or the quantity of any of them changed since; that it was moved does not
- * matter.
+ * before. Refused as soon as the state or the quantity of any of them changed since (that it was moved does not
+ * matter), and while one that would go has files.
  */
 export async function takeBackEquipment(
   tx: Tx,
@@ -492,6 +492,19 @@ export async function takeBackEquipment(
     }
     if (!restored.has(record.id)) restored.set(record.id, { at: snapshot(record), record });
     putBack(record, before);
+  }
+
+  // Their files would go with them, and nobody said so (#911). The records are locked, so none is added meanwhile.
+  const kept = await tx.storedFile.findFirst({
+    where: { workspaceId, equipmentId: { in: removed } },
+    orderBy: [{ equipmentId: "asc" }],
+    select: { equipmentId: true }
+  });
+  if (kept) {
+    throw new UndoRefusedError("equipment-has-files", {
+      item: rows.find(({ equipmentId }) => equipmentId === kept.equipmentId)?.purchaseOrderItem.description ?? "",
+      equipment: equipmentLabel(held.get(kept.equipmentId!)!)
+    });
   }
 
   if (removed.length > 0) await tx.equipment.deleteMany({ where: { workspaceId, id: { in: removed } } });

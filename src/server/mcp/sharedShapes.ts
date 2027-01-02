@@ -27,6 +27,7 @@ import {
 import { supplierSourceAttributeSchema } from "@/server/integrations/supplierOperations";
 import { inventoryEntrySchema, stockValuePartsSchema } from "@/server/inventory/inventoryOperations";
 import { locationSchema } from "@/server/inventory/locationOperations";
+import { equipmentFileSchema } from "@/server/equipment/equipmentOperations";
 import { invitationSchema, memberSchema } from "@/server/members/memberOperations";
 import { organizationSchema } from "@/server/organizations/organizationOperations";
 import {
@@ -256,7 +257,9 @@ export const sharedShapes: readonly SharedShape[] = [
     at: "categories[].parts",
     schema: stockValuePartsSchema
   },
-  { noun: "A design's parameters", describedBy: "get_design", at: "parameters", schema: designParametersSchema }
+  { noun: "A design's parameters", describedBy: "get_design", at: "parameters", schema: designParametersSchema },
+  // #911: described where it is offered with and without a place to keep files.
+  { noun: "A file of an equipment record", describedBy: "get_equipment", at: "files[]", schema: equipmentFileSchema }
 ];
 
 type JsonObject = Record<string, unknown>;

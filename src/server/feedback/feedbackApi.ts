@@ -3,6 +3,7 @@ import "server-only";
 import type { ContentBlock } from "@modelcontextprotocol/server";
 
 import { implementUserOperation } from "@/server/api/execute";
+import { decodeBase64File } from "@/server/files/fileContent";
 import { requireInstanceAdminActor } from "@/server/admin/instanceAdmin";
 
 import {
@@ -223,6 +224,17 @@ export const reopenMyFeedbackImplementation = implementUserOperation(reopenMyFee
   toMyFeedbackOutput(await reopenMyFeedback(actor.user.id, input.feedbackId, input.body))
 );
 
+/** A file sent over MCP (#515): its name and its bytes, from base64; `invalid-feedback` otherwise. */
+function decodeAttachment(file: { name: string; contentBase64: string }): FeedbackAttachmentUpload {
+  const bytes = decodeBase64File(file.contentBase64);
+
+  if (!bytes) {
+    throw new Error("invalid-feedback");
+  }
+
+  return { name: file.name, bytes: new Uint8Array(bytes) };
+}
+
 /**
  * Sends a report as the actor's user, marked as sent through MCP (#352). It names the workspace a
  * call without the `workspace` argument acts in, and none when the connection reaches several (#348).
@@ -230,19 +242,6 @@ export const reopenMyFeedbackImplementation = implementUserOperation(reopenMyFee
  * is left empty and the context holds only the source. The rate limit is the user's, as in the app;
  * the files may weigh less than there (#644).
  */
-const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
-
-/** A file sent over MCP (#515): its name and its bytes, from base64; `invalid-feedback` otherwise. */
-function decodeAttachment(file: { name: string; contentBase64: string }): FeedbackAttachmentUpload {
-  const text = file.contentBase64.replace(/\s+/g, "");
-
-  if (!BASE64.test(text) || text.length % 4 === 1) {
-    throw new Error("invalid-feedback");
-  }
-
-  return { name: file.name, bytes: new Uint8Array(Buffer.from(text, "base64")) };
-}
-
 export const sendFeedbackImplementation = implementUserOperation(sendFeedbackOperation, async (actor, input) => {
   const attachments = (input.attachments ?? []).map(decodeAttachment);
   const limitError = mcpAttachmentLimitError(attachments.map((file) => file.bytes.length));

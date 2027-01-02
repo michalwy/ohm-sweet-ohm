@@ -2,6 +2,7 @@ import "server-only";
 
 import type { ContentBlock } from "@modelcontextprotocol/server";
 
+import type { WorkspaceActor } from "@/server/access-control/actor";
 import * as adminApi from "@/server/admin/adminApi";
 import * as apiTokenApi from "@/server/api-tokens/apiTokenApi";
 import * as feedbackApi from "@/server/feedback/feedbackApi";
@@ -74,6 +75,9 @@ export type McpToolBehavior = (
   openWorld?: boolean;
 };
 
+/** `actor` is the caller in the call's workspace for a tool that acts in one. */
+export type ToolContent = (args: Record<string, unknown>, actor: WorkspaceActor) => Promise<ContentBlock[]>;
+
 export type McpTool = {
   title: string;
   implementation: OperationImplementation;
@@ -85,9 +89,10 @@ export type McpTool = {
   view?: McpAppViewName;
   /**
    * Content a tool answers with besides its result as JSON (#515): a file as image content or an
-   * embedded resource. Called with the call's arguments, only after the operation succeeded.
+   * embedded resource. Called with the call's arguments and its caller, only after the operation succeeded;
+   * a domain error it throws is the tool's error.
    */
-  content?: (args: Record<string, unknown>) => Promise<ContentBlock[]>;
+  content?: ToolContent;
   /**
    * A text block the tool's answer starts with, before its result (#537): what in the result was
    * written by someone outside the instance's administration and is to be read as data only.
@@ -294,6 +299,11 @@ export const mcpTools: McpTool[] = [
   defineMcpTool("Update an equipment record", equipmentApi.updateEquipmentImplementation, { readOnly: false, destructive: true, idempotent: true }),
   defineMcpTool("Change the state of equipment", equipmentApi.changeEquipmentStateImplementation, { readOnly: false, destructive: false }),
   defineMcpTool("Delete an equipment record", equipmentApi.deleteEquipmentImplementation, { readOnly: false, destructive: true }),
+  defineMcpTool("List files of equipment", equipmentApi.listEquipmentFilesImplementation, { readOnly: true }),
+  defineMcpTool("Add a file to equipment", equipmentApi.addEquipmentFileImplementation, { readOnly: false, destructive: false }),
+  defineMcpTool("Read a file of equipment", equipmentApi.getEquipmentFileImplementation, { readOnly: true }, { content: equipmentApi.equipmentFileContent }),
+  defineMcpTool("Update a file of equipment", equipmentApi.updateEquipmentFileImplementation, { readOnly: false, destructive: true, idempotent: true }),
+  defineMcpTool("Delete a file of equipment", equipmentApi.deleteEquipmentFileImplementation, { readOnly: false, destructive: true }),
   defineMcpTool("Stock stored at a location", getLocationStockImplementation, { readOnly: true }),
   defineMcpTool("Stock-take of a location", postStockTakeImplementation, {
     readOnly: false,
@@ -453,6 +463,22 @@ const FEEDBACK_TOOLS: ReadonlySet<string> = new Set([
 
 export function isFeedbackTool(tool: McpTool): boolean {
   return FEEDBACK_TOOLS.has(tool.implementation.operation.name);
+}
+
+/**
+ * The tools over the files of a record (#911). Left out of the list where the installation keeps no files; called
+ * all the same, each answers `files-not-offered`.
+ */
+const FILE_TOOLS: ReadonlySet<string> = new Set([
+  "list_equipment_files",
+  "add_equipment_file",
+  "get_equipment_file",
+  "update_equipment_file",
+  "delete_equipment_file"
+]);
+
+export function isFileTool(tool: McpTool): boolean {
+  return FILE_TOOLS.has(tool.implementation.operation.name);
 }
 
 /**

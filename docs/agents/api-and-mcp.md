@@ -140,6 +140,10 @@ An area exposes an operation in seven steps (#274, #275, #276, #287, #353):
    uses that area's segment name (#281: `GET /parts/{id}/shopping-lists` lives under
    `src/app/api/v1/parts/[id]/`, beside the parts area's own `[id]` route); a batch variant of a
    create is a static `…/batch` segment beside the dynamic one.
+   **A file is the body, not JSON** (#911): `restFileUpload` takes one as the request, its other input in the query
+   string, and `restFileDownload` answers with one. Their entries say `file: "request"` or `"response"`, and their operations,
+   which have the tool's name, are kept out of `*Operations.ts` (`equipmentFileEndpoints.ts`), where a name stands once. The
+   address of a download goes into `ALL_BUT_FILES` of `next.config.mjs`.
    A database constraint error is turned into the domain's code by `withDomainErrors`
    (`src/server/api/domainErrors.ts`, #278), never left as an `internal-error`.
 3. **MCP**: `defineMcpTool(title, implementation, behavior)` appended to `mcpTools`
@@ -206,7 +210,7 @@ names `from`, `to`, `date`): REST answers
 `{ "error": … }` with the status from `errorStatus.ts` — 401 `unauthorized` (missing, malformed,
 unknown, revoked or expired token), 403 `permission-denied`, 404
 `…-not-found` (a record of another workspace is *not found*, never *forbidden*), 400 `invalid-input`
-/ `invalid-json` / `invalid-…` / `missing-…` / `…-required`, 413 `body-too-large` (over 4 MiB), 502 `…-request-failed` (a supplier did not answer, #285), 409 any other domain code, 500
+/ `invalid-json` / `invalid-…` / `missing-…` / `…-required`, 413 `body-too-large` (over 4 MiB) and `file-too-large` (over the installation's limit), 502 `…-request-failed` (a supplier did not answer, #285), 409 any other domain code, 500
 `internal-error` for anything that is not a domain code (its message is logged, never sent). MCP
 returns the same object as a tool error (`isError`, JSON text). Both authenticate **only** a
 `Authorization: Bearer` token (`bearer.ts`) through `resolveWorkspaceActor`; cookies are never read.

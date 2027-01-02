@@ -64,7 +64,8 @@ In the details panel:
 Sold, retired and returned equipment is left out of the list. To see it, tick these states in the **State** filter.
 If you sold or retired something by mistake, **Change state** brings it back; then give it its location again.
 
-**Delete**, in the **⋯** menu, removes the record together with its history. It is meant for a record made by mistake;
+**Delete**, in the **⋯** menu, removes the record together with its history and its
+[files](api-and-mcp.md#files-of-a-record), if it was given any. It is meant for a record made by mistake;
 what you sold or scrapped is better kept as **Sold** or **Retired**. Equipment that came on a purchase order is not deleted:
 retire it, or [undo the receipt](purchasing.md#undoing-a-receipt) if it was the mistake. A record
 [made from an older order](purchasing.md#equipment-you-bought-earlier) goes with **Undo adding** there.

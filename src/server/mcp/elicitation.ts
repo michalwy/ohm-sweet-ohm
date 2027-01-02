@@ -75,6 +75,7 @@ export const CONFIRMED_TOOLS: ReadonlySet<string> = new Set([
   "delete_bom_line_item",
   "delete_location",
   "delete_equipment",
+  "delete_equipment_file",
   "delete_purchase_order",
   "remove_purchase_order_item",
   "delete_purchase_order_cost",

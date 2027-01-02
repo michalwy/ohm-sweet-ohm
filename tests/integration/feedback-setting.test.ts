@@ -33,6 +33,10 @@ const FEEDBACK_TOOLS = new Set([
 const endpoint = new URL("http://localhost/api/mcp");
 const recordsDir = new URL("./records/", import.meta.url);
 
+// The file store is set too (#911), so that the tools over files are in the list; nothing here opens it.
+process.env.OSO_FILE_STORE = "directory";
+process.env.OSO_FILE_STORE_DIRECTORY = "/nowhere";
+
 function turnOff() {
   delete process.env.OSO_FEEDBACK_ENABLED;
 }

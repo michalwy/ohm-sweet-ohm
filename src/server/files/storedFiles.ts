@@ -234,12 +234,20 @@ export async function openStoredFile({
   };
 }
 
-/** Deletes a file. Its record goes now; the worker removes what the store has of it. */
-export async function deleteStoredFile({ actor, permission, fileId }: Access & { fileId: string }): Promise<void> {
+/**
+ * Deletes a file, in the transaction of its caller where one is given. Its record goes now; the worker removes
+ * what the store has of it.
+ */
+export async function deleteStoredFile({
+  actor,
+  permission,
+  fileId,
+  tx
+}: Access & { fileId: string; tx?: Prisma.TransactionClient }): Promise<void> {
   requireActorPermission(actor, permission);
   await requireStore();
 
-  const { count } = await workspaceDb(actor.workspace.id).storedFile.deleteMany({
+  const { count } = await (tx ?? workspaceDb(actor.workspace.id)).storedFile.deleteMany({
     where: { id: fileId, workspaceId: actor.workspace.id }
   });
 
