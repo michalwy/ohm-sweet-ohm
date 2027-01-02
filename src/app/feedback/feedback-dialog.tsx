@@ -20,12 +20,12 @@ import { pastedFiles } from "@/app/feedback/pasted-files";
 import { NavIcon } from "@/app/nav-icons";
 import { SidebarIconItem } from "@/app/sidebar";
 import { sidebarIconButtonClass } from "@/app/sidebar-classes";
+import { formatFileSize } from "@/lib/fileSize";
 import { submitFeedbackAction, type SubmitFeedbackResult } from "@/server/feedback/feedbackActions";
 import {
   attachmentLimitError,
   FEEDBACK_ATTACHMENT_MAX_FILES,
-  FEEDBACK_UPLOAD_HEADER,
-  formatFileSize
+  FEEDBACK_UPLOAD_HEADER
 } from "@/server/feedback/feedbackAttachmentPolicy";
 import {
   cleanFeedbackContext,

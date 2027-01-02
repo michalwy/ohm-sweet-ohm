@@ -684,6 +684,15 @@ export const actionIsolation: Record<string, Record<string, ActionIsolation>> = 
     ]),
     deleteEquipmentAction: probe(equipmentActions.deleteEquipmentAction, ({ id }, workspaceSlug) => [
       { workspaceSlug, id: id("equipmentId") }
+    ]),
+    getEquipmentFilesAction: probe(equipmentActions.getEquipmentFilesAction, ({ id }, workspaceSlug) => [
+      { workspaceSlug, id: id("equipmentId") }
+    ]),
+    saveEquipmentFileAction: probe(equipmentActions.saveEquipmentFileAction, ({ id, fresh }, workspaceSlug) => [
+      { workspaceSlug, id: id("equipmentId"), fileId: id("equipmentFileId"), name: fresh("File"), isMainPicture: true as const }
+    ]),
+    deleteEquipmentFileAction: probe(equipmentActions.deleteEquipmentFileAction, ({ id }, workspaceSlug) => [
+      { workspaceSlug, id: id("equipmentId"), fileId: id("equipmentFileId") }
     ])
   },
   "src/server/organizations/organizationActions.ts": {

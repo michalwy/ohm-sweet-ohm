@@ -594,8 +594,7 @@ count as stock. In the app they have [a page of their own](equipment.md).
 
 Pictures, the invoice, the warranty card or the manual can be kept with a record, where the installation
 [keeps files](deployment.md#files). Where it does not, the record says `files: null`, every call about files is refused with
-`files-not-offered`, and the MCP server does not list these tools. For now this is offered through the API and MCP only, not yet on the
-Equipment page.
+`files-not-offered`, and the MCP server does not list these tools. In the app they are on the [Equipment page](equipment.md#pictures-and-files).
 
 Send a file as the body of the request, as it is, and its name in the address:
 

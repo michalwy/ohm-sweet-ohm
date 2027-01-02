@@ -445,6 +445,10 @@ const ROUTES_OUTSIDE_THE_REST_API: Record<string, string> = {
   "src/app/api/oauth/token/route.ts":
     "Issues and refreshes a connected app's tokens, for the workspaces of its grant (oauth-workspace-scope.test.ts).",
   "src/app/api/oauth/revoke/route.ts": "Revokes a connected app's own token; no workspace data.",
+  "src/app/api/workspaces/[workspaceSlug]/equipment/[equipmentId]/files/route.ts":
+    "Adds a file to an equipment record with the session (#897): another workspace, its records and its files are tried in equipment-files.serial.ts.",
+  "src/app/api/workspaces/[workspaceSlug]/equipment/[equipmentId]/files/[fileId]/route.ts":
+    "Opens a file of an equipment record with the session (#897): tried in equipment-files.serial.ts in the same way.",
   "src/app/api/v1/openapi.json/route.ts": "The public OpenAPI document; no workspace data.",
   "src/app/api/v1/[...path]/route.ts": "The JSON 404 for any other path under /api/v1."
 };

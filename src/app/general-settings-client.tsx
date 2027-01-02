@@ -13,7 +13,7 @@ import {
   closeDialog
 } from "@/app/dialog-shell";
 import { UsageCountingClient } from "@/app/usage-counting-client";
-import { formatFileSize } from "@/server/feedback/feedbackAttachmentPolicy";
+import { formatFileSize } from "@/lib/fileSize";
 import {
   archiveWorkspace,
   loadStarterDictionaries,

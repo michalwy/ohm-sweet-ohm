@@ -6,9 +6,9 @@ import { MyFeedbackLayout, myFeedbackCardClass } from "@/app/feedback/my-feedbac
 import { ReportStatus, reportStatusSentence } from "@/app/feedback/report-status";
 import { SendFeedback } from "@/app/feedback/send-feedback";
 import { LocalTime } from "@/app/local-time";
+import { formatFileSize } from "@/lib/fileSize";
 import { getCurrentSession } from "@/server/auth/currentContext";
 import { getMyFeedback } from "@/server/feedback/feedbackConversation";
-import { formatFileSize } from "@/server/feedback/feedbackAttachmentPolicy";
 import { feedbackExcerpt } from "@/server/feedback/feedbackPolicy";
 import { isFeedbackEnabled } from "@/server/feedback/feedbackSetting";
 

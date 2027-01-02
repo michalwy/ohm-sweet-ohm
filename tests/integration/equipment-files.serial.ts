@@ -1,3 +1,6 @@
+// First, before anything that imports `next/headers`.
+import "./isolation/nextRuntime";
+
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,16 +11,24 @@ import { setTimeout as wait } from "node:timers/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import sharp from "sharp";
 
+import { HEAD as headPageRoute, GET as openPageRoute } from "../../src/app/api/workspaces/[workspaceSlug]/equipment/[equipmentId]/files/[fileId]/route";
+import { POST as sendPageRoute } from "../../src/app/api/workspaces/[workspaceSlug]/equipment/[equipmentId]/files/route";
 import { POST as mcpPost } from "../../src/app/api/mcp/route";
 import { DELETE as deleteRecordRoute, GET as getRecordRoute } from "../../src/app/api/v1/equipment/[id]/route";
 import { GET as listRoute, POST as addRoute } from "../../src/app/api/v1/equipment/[id]/files/route";
 import { DELETE as deleteRoute, PATCH as updateRoute } from "../../src/app/api/v1/equipment/[id]/files/[fileId]/route";
 import { GET as contentRoute } from "../../src/app/api/v1/equipment/[id]/files/[fileId]/content/route";
 import { GET as listRecordsRoute } from "../../src/app/api/v1/equipment/route";
+import { equipmentFilesUrl, equipmentFileUrl, FILE_UPLOAD_HEADER, type FileVersion } from "../../src/lib/equipmentFiles";
 import type { PermissionKey } from "../../src/server/access-control/permissions";
 import { resolveMemberActor } from "../../src/server/access-control/actor";
 import { getPgBoss } from "../../src/server/db/pgBoss";
 import { createEquipment, deleteEquipment } from "../../src/server/equipment/equipment";
+import {
+  deleteEquipmentFileAction,
+  getEquipmentFilesAction,
+  saveEquipmentFileAction
+} from "../../src/server/equipment/equipmentActions";
 import { addEquipmentFile } from "../../src/server/equipment/equipmentFiles";
 import { ATTACHMENT_RESPONSE_HEADERS } from "../../src/server/feedback/feedbackAttachmentPolicy";
 import { removeUnusedObjects } from "../../src/server/files/fileRemoval";
@@ -27,6 +38,8 @@ import { HIDDEN, jpegWithHiddenData, plainPicture } from "../support/pictures";
 import { bearer, createApiTestWorkspace, createTestToken } from "./apiFixtures";
 import { buy, probes, records, refuses, scope1, take, undoDelivery } from "./orderEquipmentFixtures";
 import { prisma } from "./ownerPrisma";
+import { runInRequest } from "./isolation/requestScope";
+import { signInAsOwner } from "./signedInOwner";
 import { setup as setupOrders } from "./receiptFixtures";
 
 /**
@@ -630,5 +643,217 @@ describe("undoing what made a record that has files (#911)", () => {
     await prisma.storedFile.delete({ where: { id: file.id } });
     await undoAddReceivedToEquipment(item);
     assert.deepEqual(await records(scope), []);
+  });
+});
+
+describe("the files of a record on its page (#897)", () => {
+  type Sent = { ok: true; id: string } | { ok: false; error: string; maxBytes?: number };
+  const origin = "http://localhost";
+
+  /** The page of a workspace for somebody with these rights, or its owner. */
+  async function page(label: string, permissions?: PermissionKey[]) {
+    const scope = await setup(label);
+    const { slug } = await prisma.workspace.findUniqueOrThrow({ where: { id: scope.workspaceId }, select: { slug: true } });
+    return { ...scope, slug, ...(await as(scope.workspaceId, slug, permissions)) };
+  }
+
+  async function as(workspaceId: string, slug: string, permissions?: PermissionKey[]) {
+    const cookie = await signInAsOwner(workspaceId);
+    if (permissions) {
+      const member = await prisma.workspaceMember.findFirstOrThrow({ where: { workspaceId }, orderBy: { createdAt: "desc" } });
+      const role = await prisma.role.create({
+        data: {
+          workspaceId,
+          name: `some-${Date.now()}`,
+          isSystem: false,
+          permissions: { create: permissions.map((permissionKey) => ({ permissionKey })) }
+        }
+      });
+      await prisma.workspaceMemberRole.deleteMany({ where: { workspaceMemberId: member.id } });
+      await prisma.workspaceMemberRole.create({ data: { workspaceMemberId: member.id, roleId: role.id } });
+    }
+
+    const send = async (equipmentId: string, name: string, bytes: Buffer, headers: Record<string, string> = { [FILE_UPLOAD_HEADER]: "1" }) => {
+      const record = { workspaceSlug: slug, equipmentId };
+      const url = `${origin}${equipmentFilesUrl(record)}?${new URLSearchParams({ name })}`;
+      const request = new Request(url, { method: "POST", headers, body: bytes as BodyInit });
+      const response = await runInRequest(cookie, () => sendPageRoute(request, params(record) as never));
+      return { status: response.status, body: (await response.json()) as Sent };
+    };
+    const open = (equipmentId: string, fileId: string, version?: FileVersion, method: "GET" | "HEAD" = "GET") => {
+      const record = { workspaceSlug: slug, equipmentId };
+      const request = new Request(`${origin}${equipmentFileUrl(record, fileId, version)}`, { method });
+      const route = method === "HEAD" ? headPageRoute : openPageRoute;
+      return runInRequest(cookie, () => route(request, params({ ...record, fileId }) as never));
+    };
+    const act = <T>(action: () => Promise<T>) => runInRequest(cookie, action);
+    return { send, open, act };
+  }
+
+  const sent = async (answer: Promise<{ body: Sent }>) => {
+    const { body } = await answer;
+    assert.ok(body.ok, JSON.stringify(body));
+    return body.id;
+  };
+  const codeOf = async (response: Promise<Response>) => {
+    const answer = await response;
+    assert.equal(answer.headers.get("cache-control"), "no-store");
+    return [answer.status, ((await answer.json()) as { error: string }).error];
+  };
+
+  test("added, listed, opened in each version, renamed, made the main one and deleted", async () => {
+    const { recordId, slug, workspaceId, send, open, act } = await page("eq-page");
+    const card = await sent(send(recordId, `${"x".repeat(250)}.pdf`, PDF));
+    const first = await sent(send(recordId, "front.jpg", await jpegWithHiddenData({ picture: plainPicture(2000, 1000) })));
+    const second = await sent(send(recordId, "back.png", await png()));
+    const list = async () => {
+      const result = await act(() => getEquipmentFilesAction({ workspaceSlug: slug, id: recordId }));
+      assert.ok(result.ok);
+      return result.data.items;
+    };
+
+    const listed = await list();
+    assert.deepEqual(listed.map(({ id, pictureState, isMainPicture }) => [id, pictureState, isMainPicture]), [
+      [card, null, false],
+      [first, "PREPARING", true],
+      [second, "PREPARING", false]
+    ]);
+    assert.equal(listed[0]!.name.length, 200, "a name from a disk is cut, not refused");
+    assert.ok(listed.every(({ addedByName }) => addedByName));
+    assert.deepEqual(await codeOf(open(recordId, first, "list")), [409, "picture-in-preparation"]);
+    await preparePicture(workspaceId, first);
+
+    for (const [version, type, width] of [[undefined, "image/jpeg", 2000], ["page", "image/webp", 1600], ["list", "image/webp", 320]] as const) {
+      const response = await open(recordId, first, version);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      assert.deepEqual([response.status, response.headers.get("content-type")], [200, type]);
+      assert.equal((await sharp(bytes).metadata()).width, width);
+      assert.ok(!bytes.includes(HIDDEN));
+    }
+    const download = await open(recordId, card);
+    assert.match(download.headers.get("content-disposition")!, /^attachment; /);
+    for (const name of Object.keys(ATTACHMENT_RESPONSE_HEADERS) as Array<keyof typeof ATTACHMENT_RESPONSE_HEADERS>) {
+      assert.equal(download.headers.get(name), ATTACHMENT_RESPONSE_HEADERS[name], name);
+    }
+    assert.ok(Buffer.from(await download.arrayBuffer()).equals(PDF));
+    const head = await open(recordId, card, undefined, "HEAD");
+    assert.deepEqual([head.status, head.body, head.headers.get("content-length")], [200, null, String(PDF.length)]);
+
+    const save = (change: { name?: string; isMainPicture?: true; fileId: string }) =>
+      act(() => saveEquipmentFileAction({ workspaceSlug: slug, id: recordId, ...change }));
+    assert.ok((await save({ fileId: card, name: "Card.pdf" })).ok);
+    assert.ok((await save({ fileId: second, isMainPicture: true })).ok);
+    assert.deepEqual(await save({ fileId: card, name: " " }), { ok: false, error: "file-name-required" });
+    assert.ok((await act(() => deleteEquipmentFileAction({ workspaceSlug: slug, id: recordId, fileId: first }))).ok);
+    assert.deepEqual((await list()).map(({ name, isMainPicture }) => [name, isMainPicture]), [
+      ["Card.pdf", false],
+      ["back.png", true]
+    ]);
+    assert.deepEqual(await codeOf(open(recordId, first)), [404, "stored-file-not-found"]);
+  });
+
+  test("what cannot be stored is refused with its reason, a large one with the limit", async () => {
+    const { recordId, send, open } = await page("eq-page-refused");
+    setStore({ OSO_FILE_MAX_MB: "1" });
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(64)]);
+
+    assert.deepEqual(await send(recordId, "large.bin", Buffer.alloc(MB + 1)), {
+      status: 413,
+      body: { ok: false, error: "file-too-large", maxBytes: MB }
+    });
+    assert.deepEqual((await send(recordId, "photo.heic", heic)).body, { ok: false, error: "picture-heic-not-supported" });
+    assert.deepEqual((await send(recordId, "empty.txt", Buffer.alloc(0))).body, { ok: false, error: "file-empty" });
+    assert.equal(await prisma.storedFile.count({ where: { equipmentId: recordId } }), 0);
+
+    const card = await sent(send(recordId, "card.pdf", PDF));
+    assert.deepEqual(await codeOf(open(recordId, card, "huge" as FileVersion)), [400, "invalid-input"]);
+    assert.deepEqual(await codeOf(open(recordId, card, "list")), [404, "stored-file-not-found"]);
+  });
+
+  test("another site cannot send a file with somebody's cookie", async () => {
+    const { recordId, send } = await page("eq-page-foreign");
+
+    for (const headers of [
+      {} as Record<string, string>,
+      { [FILE_UPLOAD_HEADER]: "0" },
+      { [FILE_UPLOAD_HEADER]: "1", "sec-fetch-site": "cross-site" },
+      { [FILE_UPLOAD_HEADER]: "1", "sec-fetch-site": "same-site" }
+    ]) {
+      assert.deepEqual(await send(recordId, "card.pdf", PDF, headers), { status: 403, body: { ok: false, error: "forbidden" } });
+    }
+    await sent(send(recordId, "card.pdf", PDF, { [FILE_UPLOAD_HEADER]: "1", "sec-fetch-site": "same-origin" }));
+    assert.equal(await prisma.storedFile.count({ where: { equipmentId: recordId } }), 1);
+  });
+
+  test("a reader opens files and changes none; without the right to equipment there are none", async () => {
+    const { recordId, slug, workspaceId, send } = await page("eq-page-rights");
+    const fileId = await sent(send(recordId, "card.pdf", PDF));
+    const change = { workspaceSlug: slug, id: recordId, fileId };
+    const denied = { ok: false, error: "workspace-permission-denied" };
+
+    for (const [permission, mayRead] of [["equipment:read", true], ["locations:read", false]] as const) {
+      const person = await as(workspaceId, slug, [permission]);
+      assert.deepEqual(await person.send(recordId, "x.txt", PDF), { status: 403, body: denied });
+      assert.deepEqual(await person.act(() => saveEquipmentFileAction({ ...change, name: "x" })), denied);
+      assert.deepEqual(await person.act(() => deleteEquipmentFileAction(change)), denied);
+      const listed = await person.act(() => getEquipmentFilesAction({ workspaceSlug: slug, id: recordId }));
+      if (mayRead) {
+        assert.ok(listed.ok && listed.data.items.length === 1);
+        assert.ok(Buffer.from(await (await person.open(recordId, fileId)).arrayBuffer()).equals(PDF));
+      } else {
+        assert.deepEqual(listed, denied);
+        assert.deepEqual(await codeOf(person.open(recordId, fileId)), [403, denied.error]);
+        assert.equal((await person.open(recordId, fileId, undefined, "HEAD")).status, 403);
+      }
+    }
+    assert.equal((await prisma.storedFile.findUniqueOrThrow({ where: { id: fileId } })).name, "card.pdf");
+  });
+
+  test("nobody reaches a record of another workspace or a file of another record, and nobody signed out any", async () => {
+    const mine = await page("eq-page-mine");
+    const theirs = await page("eq-page-theirs");
+    const ofTheirs = await sent(theirs.send(theirs.recordId, "card.pdf", PDF));
+    const ofOther = await sent(mine.send(await mine.addRecord("Another"), "card.pdf", PDF));
+
+    assert.deepEqual((await mine.send(theirs.recordId, "x.txt", PDF)).body, { ok: false, error: "equipment-not-found" });
+    assert.deepEqual(await codeOf(mine.open(theirs.recordId, ofTheirs)), [404, "equipment-not-found"]);
+    for (const fileId of [ofTheirs, ofOther]) {
+      assert.deepEqual(await codeOf(mine.open(mine.recordId, fileId)), [404, "stored-file-not-found"]);
+      const own = { workspaceSlug: mine.slug, id: mine.recordId, fileId };
+      const missing = { ok: false, error: "stored-file-not-found" };
+      assert.deepEqual(await mine.act(() => saveEquipmentFileAction({ ...own, name: "x" })), missing);
+      assert.deepEqual(await mine.act(() => deleteEquipmentFileAction(own)), missing);
+    }
+
+    // The address names their workspace, the cookie is mine; then none at all.
+    const address = { workspaceSlug: theirs.slug, equipmentId: theirs.recordId };
+    const openTheirs = () => openPageRoute(new Request(`${origin}/x`), params({ ...address, fileId: ofTheirs }) as never);
+    const sendTheirs = () =>
+      sendPageRoute(
+        new Request(`${origin}/x?name=x.txt`, { method: "POST", headers: { [FILE_UPLOAD_HEADER]: "1" }, body: PDF as BodyInit }),
+        params(address) as never
+      );
+    for (const attempt of [openTheirs, sendTheirs]) {
+      for (const answer of [mine.act(attempt), runInRequest("", attempt)]) {
+        assert.deepEqual(await codeOf(answer), [404, "workspace-not-found"]);
+      }
+    }
+    assert.equal(await prisma.storedFile.count({ where: { equipmentId: theirs.recordId } }), 1);
+  });
+
+  test("a store that is away, and an installation without one, say so", async () => {
+    const { recordId, slug, send, open, act } = await page("eq-page-away");
+    const fileId = await sent(send(recordId, "card.pdf", PDF));
+
+    setStore({ OSO_FILE_STORE_DIRECTORY: path.join(directory, "gone") });
+    assert.equal((await open(recordId, fileId, undefined, "HEAD")).status, 503);
+    assert.deepEqual(await codeOf(open(recordId, fileId)), [503, "files-unavailable"]);
+    assert.deepEqual((await send(recordId, "x.txt", PDF)).body, { ok: false, error: "files-unavailable" });
+    const listed = await act(() => getEquipmentFilesAction({ workspaceSlug: slug, id: recordId }));
+    assert.ok(listed.ok && listed.data.items.length === 1, "what there is can still be listed");
+
+    setStore(null);
+    assert.deepEqual((await send(recordId, "x.txt", PDF)).body, { ok: false, error: "files-not-offered" });
+    assert.deepEqual((await codeOf(open(recordId, fileId)))[1], "files-not-offered");
   });
 });

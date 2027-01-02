@@ -7,9 +7,16 @@ import { createColumnHelper, getCoreRowModel, useReactTable } from "@tanstack/re
 import { DateDisplay, DayDisplay } from "@/app/date-display";
 import { DetailPanel, ListSection, ListWithDetails } from "@/app/detail-panel";
 import { DeleteConfirmationDialog } from "@/app/dialog-shell";
-import { describeEquipmentRefusal, equipmentCopy as copy, equipmentStateNames } from "@/app/equipment-copy";
-import { EquipmentPrice, getEquipmentDetailTabs, WarrantyEnd } from "@/app/equipment-detail-tabs";
+import {
+  describeEquipmentDeletion,
+  describeEquipmentRefusal,
+  describeFileRefusal,
+  equipmentCopy as copy,
+  equipmentStateNames
+} from "@/app/equipment-copy";
+import { EquipmentPrice, FILES_TAB_ID, getEquipmentDetailTabs, WarrantyEnd } from "@/app/equipment-detail-tabs";
 import { EquipmentDialog } from "@/app/equipment-dialog";
+import { EquipmentFiles, equipmentFilesKey } from "@/app/equipment-files";
 import { EquipmentStateBadge } from "@/app/equipment-state-badge";
 import { EquipmentStateDialog } from "@/app/equipment-state-dialog";
 import { isAmongRecords, NO_VALUE_CHOICE } from "@/app/filter-values";
@@ -24,9 +31,11 @@ import { compactLocationSelectButtonClassName, LocationTreeSelect } from "@/app/
 import { NoMatchesState } from "@/app/no-matches-state";
 import { RowActionsMenu } from "@/app/row-actions-menu";
 import { writeSelectedRecordParam } from "@/app/selected-record-url";
+import { StoredPicture } from "@/app/stored-picture";
 import { getNextToastId, ToastNotice, type ToastMessage } from "@/app/toast-notice";
 import { buildTree } from "@/app/tree-picker-utils";
 import { TREE_SELECT_NONE_ID } from "@/app/tree-select";
+import { useFileUploads } from "@/app/use-file-uploads";
 import { useFilterUrlState } from "@/app/use-filter-url-state";
 import { useListPages } from "@/app/use-list-pages";
 import {
@@ -35,7 +44,9 @@ import {
   type EquipmentOptionalField,
   type EquipmentSortField
 } from "@/lib/equipment";
+import { equipmentFilesUrl, equipmentFileUrl } from "@/lib/equipmentFiles";
 import type { PriceDefaults, SettableState } from "@/lib/equipmentForm";
+import { droppedFiles, type ChosenFile } from "@/lib/fileUploads";
 import { readFilterChoices } from "@/lib/filterChoices";
 import { localToday } from "@/lib/orderDateField";
 import {
@@ -66,6 +77,9 @@ const baseColumns: ListColumnDefinition[] = [
   { id: "lentTo", label: copy.lentTo, defaultWidth: 150, minWidth: 80, sortable: true, defaultVisible: false },
   { id: "lentUntil", label: copy.lentUntil, defaultWidth: 130, minWidth: 80, sortable: true, defaultVisible: false }
 ];
+const pictureColumns: ListColumnDefinition[] = [
+  { id: "picture", label: copy.files.picture, defaultWidth: 90, minWidth: 64, defaultVisible: false }
+];
 const purchaseColumns: ListColumnDefinition[] = [
   { id: "supplier", label: copy.supplier, defaultWidth: 160, minWidth: 80, sortable: true, defaultVisible: false },
   { id: "purchasedOn", label: copy.purchasedOn, defaultWidth: 140, minWidth: 80, sortable: true, defaultVisible: false },
@@ -85,6 +99,8 @@ type EquipmentClientProps = {
   canWrite: boolean;
   canReadPurchases: boolean;
   canReadLocations: boolean;
+  /** Where the installation keeps files: how large one may be. Otherwise nothing on the page speaks of files (#897). */
+  files: { maxBytes: number } | null;
   initialPage?: ListPage<EquipmentRecord>;
   initialSelectedId?: string;
   locations: StorageLocationListItem[];
@@ -102,6 +118,7 @@ export function EquipmentClient({
   canWrite,
   canReadPurchases,
   canReadLocations,
+  files,
   initialPage,
   initialSelectedId,
   locations,
@@ -110,6 +127,7 @@ export function EquipmentClient({
 }: EquipmentClientProps) {
   const queryClient = useQueryClient();
   const today = localToday();
+  const keepsFiles = files !== null;
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [toastMessages, setToastMessages] = useState<ToastMessage[]>([]);
@@ -129,8 +147,13 @@ export function EquipmentClient({
   // --- Columns ---
 
   const listColumns = useMemo(
-    () => [...baseColumns, ...(canReadPurchases ? purchaseColumns : []), ...lastColumns],
-    [canReadPurchases]
+    () => [
+      ...(keepsFiles ? pictureColumns : []),
+      ...baseColumns,
+      ...(canReadPurchases ? purchaseColumns : []),
+      ...lastColumns
+    ],
+    [canReadPurchases, keepsFiles]
   );
   const listConfig = useListTableConfiguration({
     storageKey: `oso:list-config:equipment:${workspaceSlug}`,
@@ -280,8 +303,8 @@ export function EquipmentClient({
 
   // --- Saves ---
 
-  function addToast(message: string) {
-    setToastMessages((messages) => [...messages, { id: getNextToastId(nextToastIdRef), message }]);
+  function addToast(message: string, variant?: ToastMessage["variant"]) {
+    setToastMessages((messages) => [...messages, { id: getNextToastId(nextToastIdRef), message, variant }]);
   }
 
   function finishSave(message: string) {
@@ -303,6 +326,26 @@ export function EquipmentClient({
     }
   });
 
+  // --- Files ---
+
+  const fileUploads = useFileUploads({
+    maxBytes: files?.maxBytes ?? 0,
+    describe: describeFileRefusal,
+    onAdded: (equipmentId) => {
+      void queryClient.invalidateQueries({ queryKey: equipmentFilesKey({ workspaceSlug, equipmentId }) });
+    },
+    // The panel of a record says it beside the file; here for somebody who has gone on to another one.
+    onRefused: (equipmentId, name, reason) => {
+      if (equipmentId === selectedId) return;
+      addToast(copy.files.refusedElsewhere.replace("{name}", () => name).replace("{reason}", () => reason), "error");
+    },
+    // The number of files and the main picture, in the list and on the record.
+    onDone: () => void queryClient.invalidateQueries({ queryKey: ["equipment", workspaceSlug] })
+  });
+
+  const addFiles = (equipmentId: string, chosen: ChosenFile[]) =>
+    fileUploads.add(equipmentId, equipmentFilesUrl({ workspaceSlug, equipmentId }), chosen);
+
   // --- Table ---
 
   const columns = useMemo(() => {
@@ -310,6 +353,23 @@ export function EquipmentClient({
     const day = (value: string | null | undefined) => (value ? <DayDisplay day={value} /> : <EmptyCell />);
 
     return [
+      columnHelper.accessor("mainPictureId", {
+        id: "picture",
+        header: copy.files.picture,
+        cell: ({ getValue, row }) => {
+          const fileId = getValue();
+          if (!fileId) return <EmptyCell />;
+          return (
+            <StoredPicture
+              key={fileId}
+              alt=""
+              className="h-10 w-full object-contain object-left"
+              fallback={<EmptyCell />}
+              src={equipmentFileUrl({ workspaceSlug, equipmentId: row.original.id }, fileId, "list")}
+            />
+          );
+        }
+      }),
       columnHelper.accessor("name", {
         header: copy.name,
         cell: ({ getValue }) => (
@@ -416,7 +476,7 @@ export function EquipmentClient({
         onSelect: () => setDialog({ kind: "delete", equipment })
       };
     }
-  }, [canWrite, today]);
+  }, [canWrite, today, workspaceSlug]);
 
   // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
@@ -425,6 +485,7 @@ export function EquipmentClient({
     state: {
       // Those without a right to them are not in `listColumns`, and so have no setting that hides them.
       columnVisibility: {
+        picture: keepsFiles,
         ...Object.fromEntries(purchaseColumns.map(({ id }) => [id, canReadPurchases])),
         ...listConfig.columnVisibility
       },
@@ -519,6 +580,15 @@ export function EquipmentClient({
         {shown ? (
           <DetailPanel
             closeLabel={copy.close}
+            fileDrop={
+              files && canWrite
+                ? {
+                    tabId: FILES_TAB_ID,
+                    label: copy.files.drop.replace("{name}", () => shown.name),
+                    onDrop: (data) => addFiles(shown.id, droppedFiles(data))
+                  }
+                : undefined
+            }
             listKey="equipment"
             {...(canWrite ? getPanelActions(shown, setDialog) : {})}
             state={<EquipmentStateBadge state={shown.state} />}
@@ -527,6 +597,18 @@ export function EquipmentClient({
               canReadPurchases,
               detail: detailQuery,
               equipment: shown,
+              files: files ? (
+                <EquipmentFiles
+                  key={shown.id}
+                  canWrite={canWrite}
+                  maxBytes={files.maxBytes}
+                  record={{ workspaceSlug, equipmentId: shown.id }}
+                  uploads={fileUploads.uploads.filter(({ recordId }) => recordId === shown.id)}
+                  onAdd={(chosen) => addFiles(shown.id, chosen)}
+                  onDismiss={fileUploads.dismiss}
+                  onNotice={addToast}
+                />
+              ) : undefined,
               primaryCurrency: priceDefaults.currency,
               today
             })}
@@ -565,7 +647,7 @@ export function EquipmentClient({
         />
       ) : null}
       <DeleteConfirmationDialog
-        body={copy.deleteBody}
+        body={dialog?.kind === "delete" ? describeEquipmentDeletion(dialog.equipment.fileCount) : copy.deleteBody}
         cancelLabel={copy.cancel}
         closeLabel={copy.close}
         confirmLabel={copy.delete}

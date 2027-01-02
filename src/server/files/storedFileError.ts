@@ -1,4 +1,4 @@
-import { formatFileSize } from "@/server/feedback/feedbackAttachmentPolicy";
+import { formatFileSize } from "@/lib/fileSize";
 
 /**
  * Why a file is not stored or not given out (#910). The code is the error's message, as everywhere in the
