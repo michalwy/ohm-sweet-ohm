@@ -514,7 +514,10 @@ for (const kind of ["directory", "s3"] as const) {
       setFlagsFromString("--expose_gc");
 
       const collect = runInNewContext("gc") as () => void;
+      // Twice: the first one goes on freeing after it returns, and until then what it frees still counts. On a busy
+      // machine that was up to 60 MB, of 6 in use. The second one waits for it.
       const inUse = () => {
+        collect();
         collect();
         return process.memoryUsage().arrayBuffers;
       };
