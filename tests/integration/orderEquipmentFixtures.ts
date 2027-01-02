@@ -45,6 +45,9 @@ export async function buy(scope: Scope, lines: Line[], options: { currency?: str
 export const scope1 = { name: "Scope", quantity: "2", price: "100", isEquipment: true };
 export const probes = { name: "Probe", quantity: "10", price: "3", isEquipment: true };
 
+/** The names of the records that were made without a location (#908). */
+type Unplaced = { unplaced?: string[] };
+
 export type Received = Partial<Omit<ReceiveItemInput, "itemId">> & { quantity: string };
 
 /** Receives by item name and answers the delivery's id. */
@@ -52,7 +55,7 @@ export async function take(
   scope: Scope,
   order: Ordered,
   items: Record<string, Received>,
-  options: Partial<Pick<Parameters<typeof receiveItems>[0], "receivedAt" | "once">> = {}
+  { unplaced, ...options }: Partial<Pick<Parameters<typeof receiveItems>[0], "receivedAt" | "once">> & Unplaced = {}
 ) {
   await receiveItems({
     workspaceId: scope.workspaceId,
@@ -61,7 +64,7 @@ export async function take(
     items: Object.entries(items).map(([name, item]) => ({ itemId: order.items[name]!, locationId: scope.a, ...item })),
     ...options
   });
-  await assertAgree(scope);
+  await assertAgree(scope, { unplaced });
   return (await read(scope, order)).receipts.at(-1)!.id;
 }
 
@@ -131,9 +134,9 @@ export async function refuses(scope: Scope, code: string, run: () => Promise<unk
 /**
  * The order's view and the records' agree: of each equipment item, the pieces that came and neither went back
  * nor were gone are the pieces in its records; and a record that orders alone filled, and nobody changed, holds
- * exactly its pieces. The stock's own counters agree too.
+ * exactly its pieces, in a place unless it is `unplaced`. The stock's own counters agree too.
  */
-export async function assertAgree(scope: Scope) {
+export async function assertAgree(scope: Scope, { unplaced = [] }: Unplaced = {}) {
   const where = { workspaceId: scope.workspaceId };
   const equipment = await records(scope);
   const pieces = await prisma.purchaseOrderEquipment.findMany({ where });
@@ -165,7 +168,8 @@ export async function assertAgree(scope: Scope) {
     const changes = own.length - 1 + returns.filter(({ equipmentId }) => equipmentId === record.id).length;
     if (!byOrders || record.changeCount !== changes) continue;
     assert.equal(inRecord(record.id), record.state === "RETURNED" ? 0 : record.quantity, `${record.name}: its pieces`);
-    assert.equal(record.locationId === null, record.state === "RETURNED", `${record.name}: its place`);
+    const isUnplaced = record.state === "RETURNED" || unplaced.includes(record.name);
+    assert.equal(record.locationId === null, isUnplaced, `${record.name}: its place`);
   }
   await assertConsistent(scope);
 }

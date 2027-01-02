@@ -451,8 +451,8 @@ like the order's **Receive items** dialog in OSO:
 - **Open lines**: every line not yet received in full, with **Ordered**, **Received** so far and
   **Open**. **Quantity** starts at what is open, and **Location** at the part's default location,
   or the [workspace default location](inventory.md#workspace-default-location) when the part has
-  none. A free-text line (no part) is received without a location, as in OSO. Equipment has a
-  location too, and a choice between a record for each piece and one record with the quantity; tell Claude
+  none. A free-text line (no part) is received without a location, as in OSO. Equipment can have a
+  location or **No location**, and has a choice between a record for each piece and one record with the quantity; tell Claude
   the serial numbers and the warranty, or enter them in OSO afterwards.
 - **Choose what arrived**: tick the lines that came, or tick the box in the header for all of them.
   Changing a line's quantity or location ticks it. Lines you do not tick are not received.
@@ -579,9 +579,8 @@ count as stock. In the app they have [a page of their own](equipment.md).
   changed (`receipt-equipment-changed`, `return-equipment-changed`, which name the record in `details`).
 - **From an older order**: `POST /purchase-orders/{orderId}/items/{itemId}/equipment` makes records of a free-text item that was
   already received, with the same fields (`records`, `equipmentId`, `serialNumbers`, the warranty). `locationId`, the storage
-  location where the new records are kept, is required for `EACH` and `ONE`, also when you leave `records` out and that means
-  `EACH`; adding to a record (`EXISTING`) needs none. A free-text line was received without a location, so there is none to take over.
-  The same holds on receiving: a part and a new equipment record need the item's `locationId`. Without it the call is refused with
+  location where the new records are kept, is optional, as it is on receiving: without it they have none, until you set it with
+  `PATCH /equipment/{id}`. Only a part needs the item's `locationId` when it is received: without it the call is refused with
   `invalid-entry-shape`, whose `issues` name the field, and nothing is saved. All received
   pieces that have no record and were not returned get one (`no-pieces-without-record` when there are none). `DELETE` takes it
   back, unless a record changed since (`added-equipment-changed`) or more was received as equipment (`equipment-received-since`).

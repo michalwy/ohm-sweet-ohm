@@ -234,7 +234,7 @@ describe("receiving equipment (#895)", () => {
       ["equipment-not-working", "Scope", { quantity: "1", equipment: { equipmentId: lent.id } }]
     ];
     for (const [code, name, item] of cases) await refuses(scope, code, () => take(scope, order, { [name]: item }));
-    await assert.rejects(take(scope, order, { Scope: { quantity: "1", locationId: null } }));
+    await refuses(scope, "location-not-found", () => take(scope, order, { Scope: { quantity: "1", locationId: "nowhere" } }));
     assert.equal((await records(scope)).length, 2);
     const day = calendarDay(new Date());
     await saveManualExchangeRate({ ...ref, from: "XTS", to: "EUR", day, rate: "2" });
@@ -426,7 +426,10 @@ describe("returning equipment (#895)", () => {
     const returnId = await giveBack(scope, order, "Probe", "10", { replacement: true });
     assert.deepEqual(await shelf(scope), [{ name: "Probe", serialNumber: null, quantity: 10, state: "RETURNED" }]);
     const waiting = await everything(scope);
-    await assert.rejects(take(scope, order, { Probe: { quantity: "4", locationId: null } }));
+    const unplaced = await take(scope, order, { Probe: { quantity: "4", locationId: null } }, { unplaced: ["Probe"] });
+    assert.deepEqual((await records(scope)).map(({ quantity, state, locationId }) => [quantity, state, locationId]), [[4, "WORKING", null]]);
+    await undoDelivery(scope, order, unplaced);
+    assert.deepEqual(await everything(scope), waiting);
     const arrival = await take(scope, order, { Probe: { quantity: "4", locationId: scope.b } });
     const [record] = await records(scope);
     assert.deepEqual([record!.quantity, record!.state, record!.locationId], [4, "WORKING", scope.b]);
@@ -559,7 +562,8 @@ describe("equipment lines over REST (#895)", () => {
     const tooMany = await call(receiveRoute, { items: [{ ...line, equipment: { serialNumbers: ["1", "2", "3"] } }] });
     assert.deepEqual([tooMany.http, tooMany.code], [400, "invalid-serial-numbers"]);
     const received = await call(receiveRoute, {
-      items: [{ ...line, equipment: { records: "EACH", serialNumbers: ["SN-1", "SN-2"], warrantyEndsOn: "2029-01-01" } }]
+      // The location may be left out (#908).
+      items: [{ itemId, quantity: "2", equipment: { records: "EACH", serialNumbers: ["SN-1", "SN-2"], warrantyEndsOn: "2029-01-01" } }]
     });
     assert.equal(received.http, 200, JSON.stringify(received));
     const order = await call(orderRoute);
@@ -574,7 +578,7 @@ describe("equipment lines over REST (#895)", () => {
     const returned = await call(returnRoute, { ...back, equipmentId: order.equipment[1].equipmentId });
     assert.equal(returned.http, 200, JSON.stringify(returned));
     assert.equal((await call(orderRoute)).returns[0].equipmentName, "Scope (SN-2)");
-    await assertAgree(scope);
+    await assertAgree(scope, { unplaced: ["Scope"] });
     assert.deepEqual((await records(scope)).map(({ warrantyEndsOn }) => warrantyEndsOn && calendarDay(warrantyEndsOn)), ["2029-01-01", "2029-01-01"]);
   });
 });

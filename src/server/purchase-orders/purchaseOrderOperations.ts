@@ -624,9 +624,9 @@ export const receivePurchaseOrderItemsOperation = defineOperation({
             ),
           locationId: z
             .string()
-            .nullable()
+            .nullish()
             .describe(
-              "Where to put a part item or new equipment records (not archived): usually its partDefaultLocationId, else the workspace's defaultLocationId (get_workspace); null only for a free-text item, for EXISTING or when all are gone."
+              "Where it goes (not archived). Required for a part, unless all are gone: usually its partDefaultLocationId, else the workspace's defaultLocationId (get_workspace). Optional for new equipment records; not for a free-text item or EXISTING."
             ),
           condition: z.enum(STOCK_CONDITIONS).nullish().describe("The pieces' condition; NEW when omitted."),
           equipment: z
@@ -705,7 +705,7 @@ export const addReceivedItemToEquipmentOperation = defineOperation({
       .string()
       .nullish()
       .describe(
-        "Where new records are kept. Required for EACH and ONE, also when records is left out and that means EACH; not for EXISTING."
+        "Where new records are kept; it can be set later (update_equipment). Not for EXISTING."
       ),
     timeZone: z.string().max(64).nullish().describe("Your IANA time zone, for the deliveries' days. UTC if left out.")
   }),

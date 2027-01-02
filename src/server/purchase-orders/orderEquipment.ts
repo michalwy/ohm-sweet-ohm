@@ -189,6 +189,7 @@ type ReceivedLot = {
 export type ReceivedEquipmentItem = {
   item: { id: string; description: string | null; equipmentId: string | null };
   input: ReceivedEquipmentInput;
+  /** Where the new records are; null while that is not known. */
   locationId: string | null;
   /** Oldest first. */
   lots: ReceivedLot[];
@@ -203,10 +204,8 @@ export type EquipmentPlan = {
   joined: Held[];
   history: HistoryEntry[];
   pieces: Pieces[];
-  /** The locations it needs, null for one that was not given. */
-  locationIds: Array<string | null>;
-  /** The items that need a location and were given none. */
-  unplacedItemIds: string[];
+  /** The locations it puts records in. One without a location gets none (the owner, 2027-01-02, #908). */
+  locationIds: string[];
 };
 
 /**
@@ -223,7 +222,7 @@ export async function planReceivedEquipment(
   }
 ): Promise<EquipmentPlan> {
   const { workspaceId } = input;
-  const plan: EquipmentPlan = { created: [], joined: [], history: [], pieces: [], locationIds: [], unplacedItemIds: [] };
+  const plan: EquipmentPlan = { created: [], joined: [], history: [], pieces: [], locationIds: [] };
   const sources = await readReplacedRecords(tx, input);
   const chosen = new Map(
     input.items.map(({ item, input: { records, equipmentId } }) => {
@@ -253,7 +252,7 @@ export async function planReceivedEquipment(
     const hasWarranty = Boolean(details.warrantyMonths || details.warrantyEndsOn);
     let onlyRecord: EquipmentPlan["created"][number] | null = null;
     let newRecords = 0;
-    let needsLocation = false;
+    let takesLocation = false;
 
     for (const lot of received.lots) {
       const here = lot.quantity.minus(lot.gone).toNumber();
@@ -277,7 +276,7 @@ export async function planReceivedEquipment(
         const before = snapshot(joins);
         if (joins.state === "RETURNED" && goesBack) {
           Object.assign(joins, { state: "WORKING", quantity: here, locationId: received.locationId });
-          needsLocation = true;
+          takesLocation = true;
         } else {
           if (isEquipmentGone(joins.state)) throw new Error("equipment-is-gone");
           if (joins.state !== "WORKING") throw new Error("equipment-not-working");
@@ -301,7 +300,7 @@ export async function planReceivedEquipment(
         continue;
       }
 
-      needsLocation = true;
+      takesLocation = true;
       const count = together ? 1 : here;
       if (newRecords + count > MAX_NEW_EQUIPMENT_RECORDS) throw new Error("too-many-equipment-records");
       for (const [index, id] of newIds.splice(0, count).entries()) {
@@ -333,10 +332,7 @@ export async function planReceivedEquipment(
 
     if (serialNumbers.slice(newRecords).some(Boolean)) throw new Error("invalid-serial-numbers");
     if (hasWarranty && newRecords === 0) throw new Error("invalid-warranty");
-    if (needsLocation) {
-      plan.locationIds.push(received.locationId);
-      if (!received.locationId) plan.unplacedItemIds.push(item.id);
-    }
+    if (takesLocation && received.locationId) plan.locationIds.push(received.locationId);
   }
   if ([...joined].some(({ quantity }) => quantity > MAX_QUANTITY)) throw new Error("invalid-quantity");
   plan.joined = [...joined];

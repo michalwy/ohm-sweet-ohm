@@ -83,8 +83,9 @@ export function getReplacedRecord(
 export const countNewRecords = ({ records }: Pick<ReceivedEquipmentTexts, "records">, pieces: number): number =>
   records === "EACH" ? pieces : records === "ONE" && pieces > 0 ? 1 : 0;
 
+/** `takesLocation`: it makes records, which can be given a place; they may also have none (#908). */
 export type ReadReceivedEquipment =
-  | { ok: true; equipment: SentEquipment; needsLocation: boolean }
+  | { ok: true; equipment: SentEquipment; takesLocation: boolean }
   | { ok: false; code: "too-many-equipment-records" | "equipment-record-required" | "invalid-warranty" };
 type SentEquipment = {
   records: EquipmentRecordsChoice;
@@ -112,7 +113,7 @@ export function readReceivedEquipment(texts: ReceivedEquipmentTexts, pieces: num
       warrantyMonths: months,
       warrantyEndsOn: count > 0 && months === null ? texts.warrantyEndsOn || null : null
     },
-    needsLocation: count > 0
+    takesLocation: count > 0
   };
 }
 

@@ -2329,7 +2329,7 @@ export type ReceiveItemInput = {
    * change neither the stock nor the average cost, and their price stays on the order. None when left out.
    */
   goneQuantity?: string | null;
-  /** Where the pieces go; needed for a part, unless all of them are gone. */
+  /** Where the pieces go; needed for a part, unless all of them are gone. Equipment may have none (#908). */
   locationId: string | null;
   /** The condition of the received pieces (#627); new when left out. */
   condition?: StockCondition | null;
@@ -2505,7 +2505,7 @@ export async function receiveItems(input: {
         ).map((lot) => ({ ...lot, receiptLineId: "" })),
         equipment: receiveInput.equipment ?? {},
         bringsStock: orderItem.partId !== null && gone.lessThan(qty),
-        locationId: receiveInput.locationId,
+        locationId: receiveInput.locationId || null,
         condition: receiveInput.condition ?? RECEIVED_CONDITION
       });
     }
@@ -2556,11 +2556,9 @@ export async function receiveItems(input: {
     });
     // Named by their place in the call, which is the order of `receipts` (#906).
     const unplaced = receipts.flatMap(({ orderItem, bringsStock, locationId }, index) => {
-      const isRecord = equipment.unplacedItemIds.includes(orderItem.id);
-      if (!isRecord && !(bringsStock && !locationId)) return [];
-      const what = isRecord ? "the new equipment records are kept" : "the part goes";
+      if (!bringsStock || locationId) return [];
       const path = `items.${index}.locationId`;
-      return [{ path, message: `Send ${path} (item ${orderItem.id}): the storage location where ${what}.` }];
+      return [{ path, message: `Send ${path} (item ${orderItem.id}): the storage location where the part goes.` }];
     });
     if (unplaced.length > 0) throw new MissingLocationError(unplaced);
     await assertReceiptLocations(tx, {

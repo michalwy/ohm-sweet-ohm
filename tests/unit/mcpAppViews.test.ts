@@ -582,7 +582,7 @@ describe("MCP App purchase order receiving view (#356)", () => {
     assert.equal(view.isOverDelivery({ ...row, quantity: "3" }), true);
   });
 
-  test("equipment goes to a location, as a record for each piece or as one; more of a record does not (#895)", () => {
+  test("equipment goes to a location or to none, as a record for each piece or as one; more of a record does not (#895)", () => {
     const bought = { partId: null, partCatalogNumber: null, manufacturerName: null, isEquipment: true };
     const items = [
       item("f", { ...bought, description: "Scope", outstandingQuantity: "2" }),
@@ -596,6 +596,7 @@ describe("MCP App purchase order receiving view (#356)", () => {
 
     assert.deepEqual(plain([device.locationId, device.records, more.locationId, more.addsTo]), ["drawer", "EACH", null, "Probe"]);
     assert.deepEqual(send(device), [{ itemId: "f", quantity: "2", locationId: "drawer" }]);
+    assert.deepEqual(send({ ...device, locationId: null }), [{ itemId: "f", quantity: "2", locationId: null }]);
     assert.deepEqual(send({ ...device, records: "ONE" }), [
       { itemId: "f", quantity: "2", locationId: "drawer", equipment: { records: "ONE" } }
     ]);
