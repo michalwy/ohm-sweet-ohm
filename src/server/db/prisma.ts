@@ -31,6 +31,15 @@ import { withoutCallValues } from "@/server/db/valueFreeErrors";
  */
 
 /**
+ * How long a transaction waits for a free connection before it is refused (`P2028`), for every
+ * transaction that gives no `maxWait` of its own (#915). Prisma's default, 2 s, is shorter than a
+ * busy moment on slow or loaded hardware: requests that only had to wait for their turn, such as
+ * many movements of one part that queue on its row lock, failed. It limits the wait for a
+ * connection, not how long the transaction may run.
+ */
+const TRANSACTION_MAX_WAIT_MS = 30_000;
+
+/**
  * The client, with every query's failure passed through the stock rules (#381): a write that
  * breaks one of the database's stock rules fails with that rule's fixed error code
  * (`stockRules.ts`), wherever it was made, in a transaction or not; a query the database aborted
@@ -47,7 +56,7 @@ export function createPrismaClient(connectionString: string): PrismaClient {
 
 function createClientOn(pool: Pool): PrismaClient {
   const adapter = new PrismaPg(pool, { disposeExternalPool: true });
-  const client = new PrismaClient({ adapter }).$extends({
+  const client = new PrismaClient({ adapter, transactionOptions: { maxWait: TRANSACTION_MAX_WAIT_MS } }).$extends({
     query: {
       async $allOperations({ args, query }) {
         try {

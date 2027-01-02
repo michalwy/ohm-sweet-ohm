@@ -87,6 +87,9 @@ disagree, the ADR is the decision: fix this file. Read the file for the area as 
   - a page uses the context it has resolved, not a server action, which resolves it again.
 
   It is for reads only; the database refuses a write in it. `page-round-trips.test.ts` counts.
+- **A transaction waits up to 30 s for a free connection** (#915), not Prisma's 2 s: requests that
+  queue behind one another, as movements of one part do on its row lock, are not refused for it. It
+  is set once on the client (`prisma.ts`); how long a transaction may run is a separate limit.
 - **A `"use server"` module exports only server actions.** Next.js publishes every exported async
   function of such a module as an action the browser can call directly, past any authorization its
   caller performs. An internal helper that a server action calls — one that takes a transaction or a
