@@ -204,6 +204,17 @@ What a value sends belongs to the record: for orders `src/lib/purchaseOrderInlin
 `use-purchase-order-inline-save.ts`, for shopping lists `shoppingListForm.ts` and `use-shopping-list-inline-save.ts`.
 Both go through `useInlineSave` (`src/app/use-inline-save.ts`) and the same call as the large dialog, one value at a time.
 
+## Files of a record
+
+Built for equipment (#897), to be used by the next record that takes files:
+
+- **`useFileUploads`** (`src/app/use-file-uploads.ts`) sends them one after another and says how far each is. It belongs to the page's client
+  component, so that it goes on when the tab or the record changes. What can be said before sending is `src/lib/fileUploads.ts`, without React.
+- **`DetailPanel` takes `fileDrop`**: files dropped anywhere on the panel, and the tab that shows them. Pass it only to who may add some.
+- **`StoredPicture`** (`src/app/stored-picture.tsx`) shows one version of a picture, and its `fallback` while it does not come. Use `list` for
+  anything small and `page` for the large view, never the original.
+- A file field sits under `data-reload-safe`, as it is emptied at once.
+
 ## A record with its lines
 
 The large dialog is shared code, used by purchase orders (#805), shopping lists (#808), BOMs (#809) and designs (#828). **A record adds its fields and

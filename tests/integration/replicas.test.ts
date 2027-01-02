@@ -13,6 +13,7 @@ import { PgBoss } from "pg-boss";
 import { prisma } from "./ownerPrisma";
 import { workspacePages } from "../../src/app/workspace-pages";
 import { BROWSER_FILE } from "../../src/lib/browserErrorForm";
+import { FILE_UPLOAD_HEADER } from "../../src/lib/equipmentFiles";
 import { ATTACHMENT_RESPONSE_HEADERS } from "../../src/server/feedback/feedbackAttachmentPolicy";
 import { feedbackNumber } from "../../src/server/feedback/feedbackNumber";
 import { FEEDBACK_RATE_LIMIT } from "../../src/server/feedback/feedbackPolicy";
@@ -671,8 +672,10 @@ describe("what every answer of a production build says to a browser (#843)", () 
     assert.deepEqual(said(await fetch(files, { headers: { authorization } })), everywhere);
 
     // In pieces, so that only what has arrived says how large it is.
+    // And one byte over the limit, no more: whoever still sends when the refusal comes may not get to read it.
     const pieces = async function* () {
-      for (let sent = 0; sent <= maxMb; sent += 1) yield new Uint8Array(1024 * 1024);
+      for (let sent = 0; sent < maxMb; sent += 1) yield new Uint8Array(1024 * 1024);
+      yield new Uint8Array(1);
     };
     const upload = await fetch(`${files}?name=film.bin`, {
       method: "POST",
@@ -683,6 +686,33 @@ describe("what every answer of a production build says to a browser (#843)", () 
 
     assert.equal(upload.status, 413);
     assert.equal(((await upload.json()) as { error: { code: string } }).error.code, "file-too-large");
+
+    // The same for the addresses of the Equipment page, which take the session (#897).
+    const cookie = await sessionCookie(owner.id);
+    const onPage = `${web.url}/api/workspaces/${workspace.slug}/equipment/${id}/files`;
+    for (const [headers, error] of [[{ cookie }, "stored-file-not-found"], [{}, "workspace-not-found"]] as const) {
+      const response = await fetch(`${onPage}/none?version=list`, { headers: { ...headers } });
+
+      assert.equal(response.status, 404);
+      assert.equal(((await response.json()) as { error: string }).error, error);
+      assert.deepEqual(said(response), [
+        ATTACHMENT_RESPONSE_HEADERS["Content-Security-Policy"],
+        "DENY",
+        "nosniff",
+        "no-referrer",
+        null
+      ]);
+    }
+    const fromPage = await fetch(`${onPage}?name=film.bin`, {
+      method: "POST",
+      headers: { cookie, [FILE_UPLOAD_HEADER]: "1" },
+      body: pieces(),
+      duplex: "half"
+    } as unknown as RequestInit);
+
+    assert.equal(fromPage.status, 413);
+    assert.deepEqual(said(fromPage), everywhere);
+    assert.deepEqual(await fromPage.json(), { ok: false, error: "file-too-large", maxBytes: maxMb * 1024 * 1024 });
 
     web.child.kill("SIGTERM");
     await web.exited;

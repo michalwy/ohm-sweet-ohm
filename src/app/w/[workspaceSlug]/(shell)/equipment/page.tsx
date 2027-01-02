@@ -5,6 +5,7 @@ import { actorHasPermission } from "@/server/access-control/actor";
 import { getCurrentSession, getCurrentWorkspaceContextBySlug } from "@/server/auth/currentContext";
 import { listEquipment } from "@/server/equipment/equipment";
 import { visibleTo } from "@/server/equipment/equipmentApi";
+import { readFileStoreSetting } from "@/server/files/fileStoreSetting";
 import { getStorageLocations } from "@/server/inventory/locationMutations";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,7 @@ export default async function EquipmentPage({ params, searchParams }: EquipmentP
   }
 
   const workspaceId = context.workspace.id;
+  const { setting: fileStore } = readFileStoreSetting();
   const canReadLocations = actorHasPermission(context, "locations:read");
   const [initialPage, locations] = await Promise.all([
     // What the page shows until a filter says otherwise.
@@ -45,6 +47,7 @@ export default async function EquipmentPage({ params, searchParams }: EquipmentP
       canReadLocations={canReadLocations}
       canReadPurchases={actorHasPermission(context, "purchase-orders:read")}
       canWrite={actorHasPermission(context, "equipment:write")}
+      files={fileStore && { maxBytes: fileStore.maxFileBytes }}
       initialPage={initialPage}
       initialSelectedId={resolvedSearchParams?.selectedEquipmentId}
       locations={locations}

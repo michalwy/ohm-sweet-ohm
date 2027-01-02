@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
   ReactNode
@@ -119,6 +120,8 @@ export type DetailPanelProps = {
   menuActions?: RowAction[];
   /** The record's key figures: in sight on every tab, over what scrolls. A line or two, the panel may be low. */
   summary?: ReactNode;
+  /** Files can be dropped anywhere on the panel (#897). It then opens the tab that shows what becomes of them. */
+  fileDrop?: { tabId: string; label: string; onDrop: (data: DataTransfer) => void };
   closeLabel: string;
   onClose: () => void;
 } & (
@@ -198,6 +201,7 @@ export function DetailPanel({
   mainAction,
   menuActions = [],
   summary,
+  fileDrop,
   closeLabel,
   onClose,
   tabs,
@@ -211,6 +215,7 @@ export function DetailPanel({
   const [wantedHeight, setWantedHeight] = useState<number | null>(null);
   const [isFullSize, setIsFullSize] = useState(false);
   const [chosenTabId, setChosenTabId] = useState<string | null>(null);
+  const [isUnderFiles, setIsUnderFiles] = useState(false);
 
   const heightKey = detailPanelStorageKey(listKey, "height", workspaceSlug);
   const tabKey = detailPanelStorageKey(listKey, "tab", workspaceSlug);
@@ -285,6 +290,29 @@ export function DetailPanel({
     window.localStorage.setItem(tabKey, id);
   }
 
+  // A text or a column that is dragged is not ours.
+  const holdsFiles = (event: ReactDragEvent) => fileDrop !== undefined && event.dataTransfer.types.includes("Files");
+
+  function handleFileDragOver(event: ReactDragEvent) {
+    if (!holdsFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setIsUnderFiles(true);
+  }
+
+  function handleFileDragLeave(event: ReactDragEvent<HTMLElement>) {
+    // Not when it only moves from one thing in the panel to the next.
+    if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setIsUnderFiles(false);
+  }
+
+  function handleFileDrop(event: ReactDragEvent) {
+    setIsUnderFiles(false);
+    if (!fileDrop || !holdsFiles(event)) return;
+    event.preventDefault();
+    chooseTab(fileDrop.tabId);
+    fileDrop.onDrop(event.dataTransfer);
+  }
+
   const sizeLabel = isFullSize ? copy.restoreSize : copy.fullSize;
 
   const contentHeightClassName = summary ? "min-h-32 flex-1" : "min-h-0";
@@ -314,7 +342,15 @@ export function DetailPanel({
       data-detail-panel=""
       data-full-size={isFullSize ? "" : undefined}
       style={isFullSize ? undefined : { height: height ?? "45%" }}
+      onDragLeave={handleFileDragLeave}
+      onDragOver={handleFileDragOver}
+      onDrop={handleFileDrop}
     >
+      {fileDrop && isUnderFiles ? (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-[var(--color-accent)] bg-[var(--color-accent-soft)] px-4 text-center text-sm font-semibold text-[var(--color-text-primary)] opacity-95">
+          {fileDrop.label}
+        </div>
+      ) : null}
       {isFullSize ? null : (
         <div
           aria-label={copy.resize}

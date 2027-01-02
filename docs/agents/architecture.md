@@ -132,6 +132,9 @@ What people add to a record goes through `src/server/files/storedFiles.ts` (#910
   take its `StoredFile` rows with it; a cascade from the file to the record's own link is the wrong way round.
 - A route hands the request over with `fileOfRequest` and answers with `fileResponse`; its address is left out of the
   headers of `next.config.mjs`, as that of feedback files is.
+- **A page has addresses of its own**, for the session, under `/api/workspaces/` (`equipmentFileRoutes.ts`, #897): `src/proxy.ts` leaves
+  out `/api/`, and Next.js cuts a body off at 10 MB wherever the proxy looks. An upload asks for a header of ours, so that no other site
+  can send one. The isolation suite tries no such route by itself: its own test does (`equipment-files.serial.ts`).
 - Offer nothing about files where `keepsFiles()` is false, and never touch a store but through `FileStore`.
 - `tests/integration/stored-files.test.ts` runs everything with both kinds of store; `tests/support/pictures.ts` makes pictures with hidden data.
 

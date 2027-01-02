@@ -30,11 +30,20 @@ import {
 } from "@/server/equipment/equipment";
 import { detailVisibleTo, visibleTo } from "@/server/equipment/equipmentApi";
 import {
+  deleteEquipmentFile,
+  listEquipmentFiles,
+  updateEquipmentFile,
+  type EquipmentFile
+} from "@/server/equipment/equipmentFiles";
+import {
   changeEquipmentStateOperation,
   createEquipmentOperation,
+  deleteEquipmentFileOperation,
   deleteEquipmentOperation,
   getEquipmentOperation,
+  listEquipmentFilesOperation,
   listEquipmentOperation,
+  updateEquipmentFileOperation,
   updateEquipmentOperation
 } from "@/server/equipment/equipmentOperations";
 import type { ListPage } from "@/server/pagination";
@@ -189,6 +198,51 @@ export async function deleteEquipmentAction(input: {
     const actor = await getAuthorizedSessionActor(workspaceSlug, deleteEquipmentOperation.permission);
     await deleteEquipment({ workspaceId: actor.workspace.id, id: data.id });
     return { id: data.id };
+  });
+}
+
+// --- Files (#897); adding and opening one is `equipmentFileRoutes.ts` ---
+
+export async function getEquipmentFilesAction(input: {
+  workspaceSlug: string;
+  id: string;
+  cursor?: string | null;
+}): Promise<EquipmentActionResult<ListPage<EquipmentFile>>> {
+  return answer(async () => {
+    const { workspaceSlug, data } = parse(listEquipmentFilesOperation, input);
+    const actor = await getAuthorizedSessionActor(workspaceSlug, listEquipmentFilesOperation.permission);
+    const { id: equipmentId, ...page } = data;
+    return listEquipmentFiles({ workspaceId: actor.workspace.id, equipmentId, ...page });
+  });
+}
+
+/** Renames a file, or makes a picture the main one. */
+export async function saveEquipmentFileAction(input: {
+  workspaceSlug: string;
+  id: string;
+  fileId: string;
+  name?: string;
+  isMainPicture?: true;
+}): Promise<EquipmentActionResult<{ id: string }>> {
+  return answer(async () => {
+    const { workspaceSlug, data } = parse(updateEquipmentFileOperation, input);
+    const actor = await getAuthorizedSessionActor(workspaceSlug, updateEquipmentFileOperation.permission);
+    const { id: equipmentId, ...change } = data;
+    await updateEquipmentFile({ workspaceId: actor.workspace.id, equipmentId, ...change });
+    return { id: data.fileId };
+  });
+}
+
+export async function deleteEquipmentFileAction(input: {
+  workspaceSlug: string;
+  id: string;
+  fileId: string;
+}): Promise<EquipmentActionResult<{ id: string }>> {
+  return answer(async () => {
+    const { workspaceSlug, data } = parse(deleteEquipmentFileOperation, input);
+    const actor = await getAuthorizedSessionActor(workspaceSlug, deleteEquipmentFileOperation.permission);
+    await deleteEquipmentFile({ actor, equipmentId: data.id, fileId: data.fileId });
+    return { id: data.fileId };
   });
 }
 

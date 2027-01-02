@@ -30,7 +30,8 @@ manufacturer. **Location** is one of your [storage locations](inventory.md#build
 For the **warranty**, enter its last day, or its length in months and the day of purchase, and OSO works the last day
 out. Only the last day is kept, so changing the day of purchase later does not move it.
 
-**Link to the manual** is a web address. Files and pictures cannot be stored.
+**Link to the manual** is a web address. The manual itself, like pictures and papers, can be added to
+the record once it is there: see [Pictures And Files](#pictures-and-files).
 
 Under **Purchase** you can note the supplier, the day, the price for one piece and the order number. Type the price
 **net** or **gross** and the tax rate; OSO works out the other one. Both start as the supplier is set up, or else as your
@@ -65,7 +66,7 @@ Sold, retired and returned equipment is left out of the list. To see it, tick th
 If you sold or retired something by mistake, **Change state** brings it back; then give it its location again.
 
 **Delete**, in the **⋯** menu, removes the record together with its history and its
-[files](api-and-mcp.md#files-of-a-record), if it was given any. It is meant for a record made by mistake;
+[pictures and files](#pictures-and-files); the question before it says how many those are. It is meant for a record made by mistake;
 what you sold or scrapped is better kept as **Sold** or **Retired**. Equipment that came on a purchase order is not deleted:
 retire it, or [undo the receipt](purchasing.md#undoing-a-receipt) if it was the mistake. A record
 [made from an older order](purchasing.md#equipment-you-bought-earlier) goes with **Undo adding** there.
@@ -85,6 +86,37 @@ edited here. When pieces of one record came on several orders, **Bought on order
 
 A device that [went back to the supplier](purchasing.md#returning-equipment) is **Returned** and stays for its history. When a replacement came, each
 of the two records links to the other.
+
+## Pictures And Files
+
+Keep the pictures of a device, its invoice, its warranty card and its manual with its record: open the record and choose
+the **Files** tab. The number on the tab says how many there are. If there is no such tab, your installation
+[does not keep files](deployment.md#files).
+
+**To add some**, drop them anywhere on the panel, or click **Add files** and choose them. You can take several at once. Each
+shows how far it has come, and you can go on working on the page meanwhile; closing or reloading the page stops what has not
+arrived yet. A file can be added only to a record that is there, not in the **Add equipment** window.
+
+One that cannot be added says why:
+
+- It is **too large**. The tab says how large one file may be: 25 MB, unless your installation has another limit.
+- It is a **HEIC picture**, as some phones make them. Save it as JPEG and add that.
+- It is empty, it is a folder, or the picture is damaged or has more than 50 megapixels.
+
+**Pictures** are PNG, JPEG, WebP and GIF. Where a picture was taken, with what camera and the like is taken out before it is
+kept. A new one says for a moment that it is in preparation, and then appears by itself. Click a picture to see it
+large, and **Download** there to get it in its full size. Every **other file** is listed with its name, its size and the day it was added, and
+is only downloaded, a PDF too.
+
+- **To rename** a picture or a file, click its name.
+- **The main picture** is the first one added. To choose another, open the **⋯** menu of a picture and click **Make main picture**.
+  To see the main pictures in the list, tick **Picture** in **Configure list**; the column is off until you do.
+- **Delete** in the same menu asks first. A deleted file does not come back.
+
+Equipment you sell, retire or return keeps its files. They leave no entry in the history.
+
+If files are **not available right now**, the place where they are kept cannot be reached. Everything else on the page works;
+try again later.
 
 ## Warranties That End Soon
 
@@ -110,7 +142,8 @@ deleted; move the equipment first.
 
 ## Who Can Do What
 
-Members who may only read equipment see the list, the panel and the number, and no buttons that change anything. For
+Members who may only read equipment see the list, the panel with its pictures and files, and the number, and no buttons that
+change anything. For
 members who may not read it, the page and its entry in the sidebar are not there.
 
 Scripts and Claude can do the same through the [API and MCP](api-and-mcp.md#equipment).

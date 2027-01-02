@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2027-01-02
 
-Built by #910. What uses it: the files of an equipment record (#911, ADR 0056 § *Files of a record*), and their page (#897). The owner's decisions of 2027-01-01 and
+Built by #910. What uses it: the files of an equipment record (#911, ADR 0056 § *Files of a record*), also on their page (#897). The owner's decisions of 2027-01-01 and
 2027-01-02 are recorded in #910.
 
 ## Context

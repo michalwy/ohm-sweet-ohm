@@ -15,16 +15,20 @@ import { equipmentLabel } from "@/lib/orderEquipment";
 import type { EquipmentRecord } from "@/server/equipment/equipment";
 import type { EquipmentDetail } from "@/server/equipment/equipmentActions";
 
-// The tabs of the equipment's details panel (#894): the record with its purchase, and its history.
+// The tabs of the equipment's details panel (#894): the record with its purchase, its files and its history.
 
 const copy = equipmentCopy;
 
 export type EquipmentHistoryEntry = EquipmentDetail["history"][number];
 
+/** Where files that are dropped on the panel show up. */
+export const FILES_TAB_ID = "files";
+
 export function getEquipmentDetailTabs({
   canReadPurchases,
   detail,
   equipment,
+  files,
   primaryCurrency,
   today
 }: {
@@ -32,6 +36,8 @@ export function getEquipmentDetailTabs({
   detail: Loaded<EquipmentDetail>;
   /** The record as the list has it, there before its history is. */
   equipment: EquipmentRecord;
+  /** Its files (#897); nothing where the installation keeps none, and then there is no tab for them. */
+  files?: ReactNode;
   primaryCurrency: string;
   today: string;
 }): DetailPanelTab[] {
@@ -49,6 +55,7 @@ export function getEquipmentDetailTabs({
         />
       )
     },
+    ...(files ? [{ id: FILES_TAB_ID, label: copy.files.tab, count: equipment.fileCount, content: files }] : []),
     {
       id: "history",
       label: copy.historyTab,

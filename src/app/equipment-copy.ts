@@ -1,6 +1,8 @@
 import type { EquipmentState } from "@/lib/equipment";
 import { WARRANTY_SOON_DAYS } from "@/lib/equipment";
 import { requestFailedText } from "@/app/request-failed-copy";
+import { formatFileSize } from "@/lib/fileSize";
+import type { UploadRefusal } from "@/lib/fileUploads";
 
 // The texts of workshop equipment (#894), on its page, in the menu and in a location's preview.
 
@@ -146,9 +148,40 @@ export const equipmentCopy = {
     leavesPlace: "It will no longer have a location: {location}."
   },
 
+  files: {
+    tab: "Files",
+    picture: "Picture",
+    add: "Add files",
+    hint: "Drop pictures and files anywhere on this panel, or choose them. One may have at most {size}.",
+    drop: "Drop to add to {name}",
+    loading: "Loading files…",
+    empty: "No pictures or files yet.",
+    showMore: "Show more",
+    pictures: "Pictures",
+    others: "Other files",
+    name: "Name",
+    size: "Size",
+    added: "Added",
+    addedBy: "Added by",
+    open: "Open {name}",
+    download: "Download",
+    mainPicture: "Main picture",
+    makeMain: "Make main picture",
+    preparing: "In preparation. It appears here in a moment.",
+    failed: "This picture is damaged and cannot be shown. Delete it and add it again.",
+    unavailable: "Not available right now.",
+    uploadsLabel: "Files being added",
+    uploadStates: { waiting: "Waiting", storing: "Storing…" },
+    dismiss: "Dismiss {name}",
+    refusedElsewhere: "{name} was not added. {reason}",
+    deleteBody: "The file is deleted for good.",
+    deletedToast: "File deleted."
+  },
+
   deleteTitle: "Delete",
   deleteBody:
     "The record and its whole history are deleted for good. To keep what was sold or scrapped on record, change its state instead.",
+  deleteBodyFiles: { one: "Its file is deleted with it.", many: "Its {count} files are deleted with it." },
 
   addedToast: "Equipment added.",
   savedToast: "Changes saved.",
@@ -198,3 +231,31 @@ const refusals: Record<string, EquipmentRefusal> = {
 
 export const describeEquipmentRefusal = (code: string): EquipmentRefusal =>
   refusals[code] ?? { text: requestFailedText };
+
+/** What is asked before a record is deleted: the files that go with it are named, as nothing brings them back. */
+export function describeEquipmentDeletion(fileCount: number): string {
+  const { one, many } = equipmentCopy.deleteBodyFiles;
+  if (fileCount === 0) return equipmentCopy.deleteBody;
+  return `${fileCount === 1 ? one : many.replace("{count}", String(fileCount))} ${equipmentCopy.deleteBody}`;
+}
+
+const fileRefusals: Record<string, string> = {
+  "file-too-large": "It is too large: one file may have at most {size}.",
+  "file-empty": "It is empty.",
+  "file-is-folder": "A folder cannot be added. Add the files in it.",
+  "file-name-required": "Enter a name.",
+  "picture-heic-not-supported": "HEIC pictures cannot be added. Save it as JPEG and add that.",
+  "picture-too-many-pixels": "It has more than 50 megapixels. Save a smaller version and add that.",
+  "picture-unreadable": "The picture is damaged or cannot be read.",
+  "files-unavailable": "Files are not available right now. Try again later.",
+  "files-not-offered": "Files cannot be kept here any more. Reload the page.",
+  "stored-file-not-found": "This file no longer exists.",
+  "no-answer": "The connection broke off. Look whether the file is there before you add it again."
+};
+
+/** Why a file was not added, changed or opened, in words (#897). */
+export function describeFileRefusal({ error, maxBytes }: UploadRefusal): string {
+  const text = fileRefusals[error];
+  if (text === undefined) return describeEquipmentRefusal(error).text;
+  return text.replace("{size}", () => (maxBytes ? formatFileSize(maxBytes) : "the limit of this installation"));
+}

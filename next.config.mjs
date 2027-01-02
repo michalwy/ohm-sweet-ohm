@@ -30,7 +30,7 @@ process.env.OSO_BUILD_ID ??= randomUUID();
  *   an installation at home. The proxy that holds the certificate sets it (docs/user-guide/deployment.md).
  *
  * **These headers replace what a route sets itself.** A route with a stricter policy of its own is left out of the source,
- * as the files of feedback and of equipment records are (#911): their policy is what keeps a stranger's file from running
+ * as the files of feedback and of equipment records are (#911, #897): their policy is what keeps a stranger's file from running
  * as a page of the app.
  */
 const SECURITY_HEADERS = [
@@ -40,7 +40,7 @@ const SECURITY_HEADERS = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
 ];
 const ALL_BUT_FILES =
-  '/((?!admin/feedback/[^/]+/attachments/[^/]+$|api/v1/equipment/[^/]+/files/[^/]+/content$).*)';
+  '/((?!admin/feedback/[^/]+/attachments/[^/]+$|api/v1/equipment/[^/]+/files/[^/]+/content$|api/workspaces/[^/]+/equipment/[^/]+/files/[^/]+$).*)';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

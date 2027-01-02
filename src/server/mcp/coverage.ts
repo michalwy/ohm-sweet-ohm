@@ -209,7 +209,10 @@ export const serverActionCoverage: ServerActionCoverageMap = {
     addEquipmentAction: { tool: "create_equipment" },
     saveEquipmentAction: { tool: "update_equipment" },
     changeEquipmentStateAction: { tool: "change_equipment_state" },
-    deleteEquipmentAction: { tool: "delete_equipment" }
+    deleteEquipmentAction: { tool: "delete_equipment" },
+    getEquipmentFilesAction: { tool: "list_equipment_files" },
+    saveEquipmentFileAction: { tool: "update_equipment_file" },
+    deleteEquipmentFileAction: { tool: "delete_equipment_file" }
   },
   "src/server/organizations/organizationActions.ts": {
     getOrganizationsPageForWorkspace: { tool: "list_organizations" },
@@ -430,7 +433,7 @@ export const pageCoverage: PageCoverageMap = {
     tools: ["list_locations", "get_location", "get_location_stock", "list_equipment"]
   },
   "src/app/w/[workspaceSlug]/(shell)/equipment/page.tsx": {
-    tools: ["list_equipment", "get_equipment", "list_locations"]
+    tools: ["list_equipment", "get_equipment", "list_equipment_files", "list_locations"]
   },
   "src/app/w/[workspaceSlug]/(shell)/stock-value/page.tsx": { tools: ["get_stock_value_report"] },
   "src/app/w/[workspaceSlug]/(shell)/low-stock/page.tsx": { tools: ["list_low_stock_parts"] },

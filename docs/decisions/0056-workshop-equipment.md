@@ -3,8 +3,8 @@
 **Status:** Accepted
 **Date:** 2027-01-01
 
-Built by #893 (records, API and MCP), #894 (the page), #895 (equipment lines on purchase orders), #896 (records from older orders) and #911 (files, over
-the API and MCP; their page is #897). The owner's decisions of 2027-01-01 and 2027-01-02 are recorded in those issues.
+Built by #893 (records, API and MCP), #894 (the page), #895 (equipment lines on purchase orders), #896 (records from older orders), #911 (files, over
+the API and MCP) and #897 (files on the page). The owner's decisions of 2027-01-01 and 2027-01-02 are recorded in those issues.
 
 ## Context
 
@@ -157,8 +157,21 @@ list where there is no store, and answer `files-not-offered` when called all the
 There is no limit to how many files a record has, so its list comes in pages and the record itself names the first 50. Files are not a counted
 use of their own (ADR 0054): adding one counts as use of equipment.
 
+### On the Equipment page (#897)
+
+**Two addresses of its own**, under `/api/workspaces/…/equipment/…/files` (`equipmentFileRoutes.ts`). A server action takes no file of this size and
+a picture needs an address, and those of the REST API take a token, never the browser's session: a route there that took both could be
+used by another site. An upload from the page carries a header that another site cannot send. They are under `/api/` because
+Next.js cuts a body off at 10 MB wherever `src/proxy.ts` looks at the request.
+
+**A file is asked about before it is sent** (`refuseBeforeSending`): too large, empty, a folder. What only its content tells, such as HEIC, the
+server says. The files of one choice go one after another, so that the first picture stays the first. What is on its way belongs
+to the page and not to the tab, so opening another record stops nothing.
+
+**A picture in preparation is asked for again** while the tab is open: every two seconds in its first minute, then every fifteen. **A download is asked
+about first** (`HEAD`), because a browser shows a refused one as a broken file. So a store that is away is said in words.
+
 ## Not included
 
-- No page for files yet (#897).
 - No reminder outside the app when a warranty ends (the owner).
 - No count of use (telemetry): the issue adds none.
